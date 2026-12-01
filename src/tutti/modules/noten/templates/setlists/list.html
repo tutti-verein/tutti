@@ -1,0 +1,41 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Setlists of a group, planned ones first as the service orders them #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Setlists</h1>
+    <p>{{ setlists | length }} {{ "Setlist" if setlists | length == 1 else "Setlists" }}</p>
+  </div>
+  {% if ctx.can("noten.schreiben") %}
+  <a href="/g/{{ ctx.group.slug }}/setlists/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Setlist anlegen</a>
+  {% endif %}
+</div>
+{% if setlists %}
+<ul class="nw-list">
+  {% for setlist in setlists %}
+  <li>
+    <a href="/g/{{ ctx.group.slug }}/setlists/{{ setlist.id }}">
+      <i class="bi bi-list-ol nw-icon" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <strong>{{ setlist.name }}</strong>
+        <small>{{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}</small>
+      </span>
+      <span class="nw-badge{% if setlist.status.value == 'planned' %} nw-badge-accent{% endif %}">{{ SETLIST_STATUS_LABELS[setlist.status] }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-list-ol" aria-hidden="true"></i>
+  <strong>Noch keine Setlists.</strong>
+  {% if ctx.can("noten.schreiben") %}
+  <p>Lege eine Setlist für euren nächsten Auftritt an und füge Stücke aus den Noten hinzu.</p>
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/setlists/new">Setlist anlegen</a>
+  {% else %}
+  <p>Dein Notenwart legt die Setlists für eure Auftritte an.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

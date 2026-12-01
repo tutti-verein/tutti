@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import assistant: upload form and the jobs of the group #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Importe{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Importe</h1>
+    <p>Lade PDFs hoch, einzelne Stimmen oder ein Gesamt-PDF. Die Verarbeitung läuft im Hintergrund.</p>
+    {% if ctx.can("noten.schreiben") %}<p>Eine forScore-Setlist mit PDFs (.4ss) wird eine neue Setlist, ihre PDFs bringen Titel, Stimme, Tonart, Taktart und Tempo aus forScore mit.</p>{% endif %}
+  </div>
+</div>
+{% if error %}
+<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
+{% endif %}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card nw-inline">
+  {% include "_csrf.html" %}
+  {% if target %}
+  <input type="hidden" name="target_score_set_id" value="{{ target.id }}">
+  <p class="nw-grow mb-0 align-self-center" id="import-target">
+    <i class="bi bi-plus-circle" aria-hidden="true"></i> Die Stimmen kommen zum Notensatz <strong>{{ target.piece.title }}</strong>{% if target.archive_number %} ({{ target.archive_number }}){% endif %}.
+    <a href="{{ base }}">Ziel entfernen</a>
+  </p>
+  {% endif %}
+  <div class="nw-grow">
+    <label class="form-label" for="files">PDF-Dateien{% if ctx.can("noten.schreiben") %} oder forScore-Setlist{% endif %}</label>
+    <input class="form-control" type="file" id="files" name="files" accept="application/pdf,.pdf{% if ctx.can("noten.schreiben") %},.4ss{% endif %}" multiple required>
+  </div>
+  <button class="btn btn-primary align-self-end"><i class="bi bi-cloud-upload" aria-hidden="true"></i> Hochladen</button>
+</form>
+<section class="nw-section" aria-labelledby="jobs-heading">
+  <h2 id="jobs-heading">Aufträge</h2>
+  {% include "importer/_jobs.html" %}
+</section>
+{% endblock %}

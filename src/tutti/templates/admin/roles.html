@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Role list of the group: standard roles (managed by the app) and own roles, plus a form for a new role. #}
+{% extends "admin/group_base.html" %}
+{% from "admin/_permission_boxes.html" import permission_boxes %}
+{% block admin_title %}Rollen{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Rollen</h1>
+    <p>Rollen bündeln Berechtigungen. Die Rechte aller Rollen eines Mitglieds addieren sich.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/roles/log"><i class="bi bi-clock-history" aria-hidden="true"></i> Änderungsprotokoll</a>
+</div>
+
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+
+<ul class="nw-list">
+  {% for role in roles %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <a href="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}"><strong>{{ role.name }}</strong></a>
+      {% if role.key %}<span class="nw-badge" title="Standardrolle: Die App verwaltet ihre Rechte, sie lässt sich weder ändern noch löschen."><i class="bi bi-lock-fill" aria-hidden="true"></i> Standard</span>{% endif %}
+      <small>{{ role.permissions | length }} {{ "Berechtigung" if role.permissions | length == 1 else "Berechtigungen" }} · {{ counts.get(role.id, 0) }} {{ "Mitglied" if counts.get(role.id, 0) == 1 else "Mitglieder" }}</small>
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/roles" class="nw-card nw-section">
+  {% include "_csrf.html" %}
+  <h2>Neue Rolle</h2>
+  <label class="form-label" for="role-name">Name</label>
+  <input class="form-control" id="role-name" name="name" maxlength="60" required>
+  {{ permission_boxes(sections, []) }}
+  <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Rolle anlegen</button>
+</form>
+{% endblock %}

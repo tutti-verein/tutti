@@ -1,0 +1,56 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Macros for loans (tutti.loans), used by every module that lends objects.
+   loan_badge: short mark in lists, color only adds to the text.
+   loan_section: block on the page of an object with the open loan and its actions.
+   ``word``, ``action`` and ``idle`` let a module use its own words (the inventory "gibt aus").
+   ``slip`` is the title of the printable slip (#340, "Leihschein", inventory "Ausgabeschein"), shown as a button
+   with the open loan for people who may lend.
+   Import with context, like _purchase.html. #}
+
+{% macro loan_badge(loan, show_name=False, word="ausgeliehen") -%}
+{% if loan %}
+{% set overdue = loan.due_on and loan.due_on < today_date() %}
+<span class="nw-badge {{ 'nw-badge-danger' if overdue else 'nw-badge-accent' }}">
+  <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+  {% if overdue %}überfällig{% else %}{{ word }}{% endif %}{% if show_name %} · {{ loan.recipient_name }}{% endif %}{% if loan.due_on and not overdue %} bis {{ loan.due_on|date_de }}{% endif %}
+</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro loan_section(ctx, loan, kind, object_id, can_lend, label="Ausleihe", action="Ausleihen", word="ausgeliehen", idle="Im Archiv, nicht ausgeliehen.", slip="Leihschein") -%}
+{% if loan or can_lend %}
+<section class="nw-section" id="ausleihe" aria-labelledby="loan-heading">
+  <div class="nw-section-head">
+    <h2 id="loan-heading">{{ label }}</h2>
+    {% if can_lend and not loan %}
+    <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ kind }}&amp;object_id={{ object_id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ action }}</a>
+    {% endif %}
+  </div>
+  {% if loan %}
+  {% set overdue = loan.due_on and loan.due_on < today_date() %}
+  <div class="nw-card">
+    <p class="mb-2">{{ loan_badge(loan, word=word) }}</p>
+    <dl class="nw-facts">
+      {% if can_lend %}
+      <div><dt>Bei</dt><dd>{{ loan.recipient_name }}{% if loan.recipient_kind.value == "member" and not loan.recipient_membership_id %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}</dd></div>
+      {% if loan.recipient_contact %}<div><dt>Kontakt</dt><dd>{{ loan.recipient_contact }}</dd></div>{% endif %}
+      {% endif %}
+      <div><dt>Seit</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
+      <div><dt>Zurück bis</dt><dd>{{ loan.due_on|date_de if loan.due_on else "offen" }}</dd></div>
+      {% if can_lend and loan.condition_out %}<div><dt>Zustand</dt><dd>{{ loan.condition_out }}</dd></div>{% endif %}
+      {% if can_lend and loan.note %}<div><dt>Notiz</dt><dd>{{ loan.note }}</dd></div>{% endif %}
+    </dl>
+    {% if can_lend %}
+    <div class="nw-actions mt-3">
+      <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> Verlängern</a>
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ slip }} drucken</a>
+    </div>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="nw-muted">{{ idle }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{%- endmacro %}

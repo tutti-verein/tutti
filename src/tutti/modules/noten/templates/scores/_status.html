@@ -1,0 +1,4 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Status of a score set as a badge; color only adds to the text, never replaces it #}
+{% set status_class = {"complete": "nw-badge-ok", "incomplete": "nw-badge-warn", "missing": "nw-badge-danger"}[score_set.status.value] %}
+<span class="nw-badge {{ status_class }}">{{ SCORE_STATUS_LABELS[score_set.status] }}</span>

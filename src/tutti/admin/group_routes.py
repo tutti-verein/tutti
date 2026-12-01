@@ -1,0 +1,583 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Group administration below ``/g/{slug}/admin`` for the editors of a group (U4).
+
+Sections: settings with print design, logo and the switch for modules, members, and the instrument
+list as far as editors may change it. Every route depends on ``GroupAdminAccess``; objects named in
+the path are loaded through dependencies that filter by the group.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from tutti.access import GroupAdminAccess, GroupContext
+from tutti.admin import instruments
+from tutti.db import DbSession
+from tutti.filestore import file_store
+from tutti.flash import flash
+from tutti.groups.account_export import csv_bytes
+from tutti.groups.accounts import accounts_visible
+from tutti.groups.design import HEX_COLOR, PRINT_FONTS, store_heading_font, store_logo
+from tutti.groups.membership import MemberAddError, add_member, users_without_membership
+from tutti.groups.role_admin import (
+    Actor,
+    RoleError,
+    check_member_removal,
+    list_roles,
+    log_member_removed,
+    role_in_group,
+)
+from tutti.groups.roles import standard_role
+from tutti.groups.routes import not_found, redirect_to
+from tutti.models import MemberInstrument, Membership, QuotaMetric, Role, User
+from tutti.modules import MODULES
+from tutti.permissions import ROLES_ADMIN
+from tutti.quotas.entitlements import entitlements_for
+from tutti.quotas.reconcile import refresh_storage
+from tutti.quotas.usage import QuotaExceededError, ensure_room, usage_of
+from tutti.stats.labels import label_for
+from tutti.stats.overview import stats_charts
+from tutti.stats.read import export_rows, group_stats
+from tutti.storage import RejectedUploadError
+from tutti.templating import templates
+
+router = APIRouter(prefix="/g/{slug}/admin")
+
+INSTRUMENTS_BY_APP_ADMIN = "Die Instrumentenliste pflegt der App-Admin."
+# The previews show the saved design, so the browser asks again each time, after an upload too
+PREVIEW_HEADERS = {"Cache-Control": "no-cache"}
+
+
+def admin_path(ctx: GroupContext, section: str) -> str:
+    """Builds the path of a section of the group administration.
+
+    :param ctx: Group context of the request.
+    :param section: Section path starting with a slash, for example ``/members``.
+    :return: Path below ``/g/{slug}/admin``.
+    """
+    return f"/g/{ctx.group.slug}/admin{section}"
+
+
+@router.get("")
+def admin_entry(ctx: GroupAdminAccess) -> Response:
+    """Sends the editor to the entry section, the settings.
+
+    :param ctx: Group context, editor role.
+    :return: Redirect to the settings.
+    """
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+def render_settings(request: Request, ctx: GroupContext, error: str | None = None) -> HTMLResponse:
+    """Renders the settings page, with status 400 when an error is shown.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param error: Message shown above the form.
+    :return: Rendered settings page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/settings.html",
+        {"ctx": ctx, "error": error, "PRINT_FONTS": PRINT_FONTS, "MODULES": MODULES},
+        status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
+    )
+
+
+@router.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, ctx: GroupAdminAccess) -> HTMLResponse:
+    """Shows name, short name and print design of the group.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :return: Rendered settings page.
+    """
+    return render_settings(request, ctx)
+
+
+@router.get("/settings/preview", response_class=HTMLResponse)
+def print_head_preview(request: Request, ctx: GroupAdminAccess) -> HTMLResponse:
+    """Shows the head of a printout with the saved print design, for the frame on the settings page.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :return: Page that always stays light, like the printout.
+    """
+    return templates.TemplateResponse(
+        request, "admin/print_preview.html", {"ctx": ctx}, headers=PREVIEW_HEADERS
+    )
+
+
+@router.get("/settings/font-sample", response_class=HTMLResponse)
+def heading_font_sample(request: Request, ctx: GroupAdminAccess) -> HTMLResponse:
+    """Shows the heading font in use on a few lines, for the frame on the settings page.
+
+    The font may only appear in the print view, so the sample is a page of its own that the
+    settings page embeds, like the preview of the print head.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :return: Page that always stays light, like the printout.
+    """
+    return templates.TemplateResponse(
+        request, "admin/font_sample.html", {"ctx": ctx}, headers=PREVIEW_HEADERS
+    )
+
+
+@router.post("/settings", response_model=None)
+def update_settings(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    name: Annotated[str, Form(min_length=1)],
+    print_primary_color: Annotated[str, Form()],
+    print_accent_color: Annotated[str, Form()],
+    print_font: Annotated[str, Form()],
+) -> Response:
+    """Saves name and print design of the group.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :param name: Display name.
+    :param print_primary_color: Primary color as ``#rrggbb``.
+    :param print_accent_color: Accent color as ``#rrggbb``.
+    :param print_font: Key of ``PRINT_FONTS``.
+    :return: Redirect to the settings page, or the page with an error.
+    """
+    colors_are_valid = HEX_COLOR.fullmatch(print_primary_color) and HEX_COLOR.fullmatch(
+        print_accent_color
+    )
+    if not colors_are_valid or print_font not in PRINT_FONTS or not name.strip():
+        return render_settings(request, ctx, "Bitte die Eingaben prüfen.")
+
+    ctx.group.name = name.strip()
+    ctx.group.print_primary_color = print_primary_color
+    ctx.group.print_accent_color = print_accent_color
+    ctx.group.print_font = print_font
+    db.commit()
+    flash(request, "Einstellungen gespeichert.")
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/modules")
+def update_modules(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    modules: Annotated[list[str] | None, Form()] = None,
+) -> Response:
+    """Switches the modules of the group on or off.
+
+    Only the visibility changes: the data of a module that is off stays and comes back when the
+    module is switched on again. Unknown keys are ignored, nothing ticked is a valid choice.
+    Modules the quota profile of the account does not include cannot be switched on.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :param modules: Keys of the ticked modules.
+    :return: Redirect to the settings page.
+    """
+    chosen = set(modules or [])
+    # The quota profile of the account decides which modules it includes
+    included = (
+        entitlements_for(request.app.state.settings).limits_for(db, ctx.group.account_id).modules
+    )
+    if included is not None:
+        chosen &= included
+    ctx.group.enabled_modules = [module.key for module in MODULES if module.key in chosen]
+    db.commit()
+    flash(request, "Module gespeichert.")
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/logo", response_model=None)
+def upload_logo(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    logo: Annotated[UploadFile, File()],
+) -> Response:
+    """Replaces the logo of the group and deletes the previous file.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :param logo: Uploaded image.
+    :return: Redirect to the settings, or the settings page with an error.
+    """
+    settings = request.app.state.settings
+    try:
+        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+    except QuotaExceededError as error:
+        return render_settings(request, ctx, error.message)
+    store = file_store(settings)
+    try:
+        logo_name = store_logo(logo.file, store, str(ctx.group.id))
+    except RejectedUploadError as error:
+        return render_settings(request, ctx, error.message)
+
+    previous_logo = ctx.group.logo_path
+    ctx.group.logo_path = logo_name
+    if previous_logo:
+        store.delete(f"{ctx.group.id}/{previous_logo}")
+    refresh_storage(db, store, ctx.group.account_id)
+    db.commit()
+    flash(request, "Logo gespeichert.")
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/logo/delete")
+def delete_logo(request: Request, ctx: GroupAdminAccess, db: DbSession) -> Response:
+    """Removes the logo of the group.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :return: Redirect to the settings page.
+    """
+    store = file_store(request.app.state.settings)
+    previous_logo = ctx.group.logo_path
+    ctx.group.logo_path = None
+    if previous_logo:
+        store.delete(f"{ctx.group.id}/{previous_logo}")
+    refresh_storage(db, store, ctx.group.account_id)
+    db.commit()
+    flash(request, "Logo entfernt.")
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/heading-font", response_model=None)
+def upload_heading_font(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    heading_font: Annotated[UploadFile, File()],
+) -> Response:
+    """Replaces the heading font of the print design and deletes the previous file.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :param heading_font: Uploaded font, TTF, OTF, WOFF or WOFF2.
+    :return: Redirect to the settings, or the settings page with an error.
+    """
+    settings = request.app.state.settings
+    try:
+        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+    except QuotaExceededError as error:
+        return render_settings(request, ctx, error.message)
+    store = file_store(settings)
+    try:
+        stored = store_heading_font(
+            heading_font.file, store, str(ctx.group.id), heading_font.filename or ""
+        )
+    except RejectedUploadError as error:
+        return render_settings(request, ctx, error.message)
+
+    previous_font = ctx.group.print_heading_font_path
+    ctx.group.print_heading_font_path = stored.file_name
+    ctx.group.print_heading_font_name = stored.display_name
+    if previous_font:
+        store.delete(f"{ctx.group.id}/{previous_font}")
+    refresh_storage(db, store, ctx.group.account_id)
+    db.commit()
+    flash(request, "Schmuckschrift gespeichert.")
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/heading-font/delete")
+def delete_heading_font(request: Request, ctx: GroupAdminAccess, db: DbSession) -> Response:
+    """Removes the heading font, the headings of the printout use the print font again.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :return: Redirect to the settings page.
+    """
+    store = file_store(request.app.state.settings)
+    previous_font = ctx.group.print_heading_font_path
+    ctx.group.print_heading_font_path = None
+    ctx.group.print_heading_font_name = None
+    if previous_font:
+        store.delete(f"{ctx.group.id}/{previous_font}")
+    refresh_storage(db, store, ctx.group.account_id)
+    db.commit()
+    flash(request, "Schmuckschrift entfernt.")
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+def get_group_member(membership_id: uuid.UUID, ctx: GroupAdminAccess, db: DbSession) -> Membership:
+    """Loads the membership of the path, restricted to the group.
+
+    :param membership_id: Id from the path.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :return: The membership.
+    :raises HTTPException: 404 when it belongs to another group.
+    """
+    member = db.scalar(
+        select(Membership).where(
+            Membership.id == membership_id, Membership.group_id == ctx.group.id
+        )
+    )
+    if member is None:
+        raise not_found()
+    return member
+
+
+GroupMember = Annotated[Membership, Depends(get_group_member)]
+
+
+@router.get("/usage", response_class=HTMLResponse)
+def usage_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
+    """Shows the usage of the account of the group: storage, members, groups and import pages.
+
+    :param request: Current request.
+    :param ctx: Group context, group admin.
+    :param db: Database session of the request.
+    :return: Rendered page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/usage.html",
+        {
+            "ctx": ctx,
+            "lines": usage_of(db, request.app.state.settings, ctx.group.account_id),
+            "quotas_enabled": request.app.state.settings.quotas_enabled,
+        },
+    )
+
+
+@router.get("/stats", response_class=HTMLResponse)
+def stats_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
+    """Shows the statistics of the group: stock, use, downloads and imports.
+
+    :param request: Current request.
+    :param ctx: Group context, group admin.
+    :param db: Database session of the request.
+    :return: Rendered page; the figures come from the daily table, the charts of spending and
+        due dates live from the modules (``stats_charts``).
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/stats.html",
+        {
+            "ctx": ctx,
+            "stats": group_stats(db, ctx.group, charts=True),
+            "charts": stats_charts(db, ctx),
+        },
+    )
+
+
+@router.get("/stats.csv")
+def stats_csv(ctx: GroupAdminAccess, db: DbSession) -> Response:
+    """Exports the stored figures of the group as CSV (UTF-8 with BOM, semicolon).
+
+    :param ctx: Group context, group admin.
+    :param db: Database session of the request.
+    :return: The CSV file.
+    """
+    rows = [
+        [day.isoformat(), label_for(metric), value]
+        for _, day, metric, value in export_rows(db, [ctx.group.id])
+    ]
+    return Response(
+        csv_bytes(rows, ["Tag", "Kennzahl", "Wert"]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="statistik-{ctx.group.slug}.csv"'},
+    )
+
+
+@router.get("/members", response_class=HTMLResponse)
+def members_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
+    """Shows the members of the group and the signed-in users the board can take in.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :return: Rendered member page.
+    """
+    members = db.scalars(
+        select(Membership)
+        .join(User)
+        .where(Membership.group_id == ctx.group.id)
+        .options(
+            selectinload(Membership.user),
+            selectinload(Membership.roles),
+            selectinload(Membership.instruments).selectinload(MemberInstrument.instrument),
+        )
+        .order_by(User.display_name.collate("german"))
+    ).all()
+    return templates.TemplateResponse(
+        request,
+        "admin/members.html",
+        {
+            "ctx": ctx,
+            "members": members,
+            "roles": list_roles(db, ctx.group),
+            "newcomers": users_without_membership(db, ctx.group),
+        },
+    )
+
+
+@router.post("/members")
+def take_in_member(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    user_id: Annotated[uuid.UUID, Form()],
+    role: Annotated[list[uuid.UUID] | None, Form()] = None,
+) -> Response:
+    """Takes a signed-in user into the group.
+
+    Only owners (``gruppe.rollen``) pick the roles; for everybody else the new member gets the
+    standard member role, like any role change is the business of owners.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an admin.
+    :param db: Database session of the request.
+    :param user_id: User to take in.
+    :param role: Ids of the roles the member gets, honoured only for owners.
+    :return: Redirect to the member page.
+    :raises HTTPException: 404 for an unknown user or a role of another group.
+    """
+    user = db.get(User, user_id)
+    if user is None:
+        raise not_found()
+    chosen = [role_in_group(db, ctx.group, role_id) for role_id in dict.fromkeys(role or [])]
+    if None in chosen:
+        raise not_found()
+    roles = [standard_role(db, ctx.group.id, Role.MEMBER)]
+    if ctx.can(ROLES_ADMIN):
+        # An owner who unticks every role gets the message instead of a silent Mitglied
+        roles = chosen
+    try:
+        add_member(db, ctx.group, user, roles, Actor.of(ctx.user), request.app.state.settings)
+    except (MemberAddError, QuotaExceededError) as error:
+        db.rollback()
+        flash(request, error.message, "danger")
+        return redirect_to(admin_path(ctx, "/members"))
+    db.commit()
+    flash(request, f"{user.display_name} aufgenommen.")
+    return redirect_to(admin_path(ctx, "/members"))
+
+
+@router.post("/members/{membership_id}/remove")
+def remove_member(
+    request: Request, ctx: GroupAdminAccess, member: GroupMember, db: DbSession
+) -> Response:
+    """Removes a member from the group.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param member: Membership from the path.
+    :param db: Database session of the request.
+    :return: Redirect to the member page.
+    :raises HTTPException: 403 when a group admin without the roles right removes an owner,
+        400 for the last owner.
+    """
+    # Taking an owner out of the group is the business of owners, not of group admins
+    holds_roles_right = any(ROLES_ADMIN in role.permission_keys for role in member.roles)
+    if holds_roles_right and not ctx.can(ROLES_ADMIN):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    try:
+        check_member_removal(db, ctx.group, member)
+    except RoleError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
+    log_member_removed(db, ctx.group, member, Actor.of(ctx.user))
+    db.delete(member)
+    db.commit()
+    flash(request, "Mitglied entfernt.")
+    return redirect_to(admin_path(ctx, "/members"))
+
+
+@router.get("/instruments", response_class=HTMLResponse)
+def instruments_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
+    """Shows the shared instrument list; editors may add instruments and synonyms.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :return: Rendered instrument page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/instruments.html",
+        {
+            "ctx": ctx,
+            "instruments": instruments.list_instruments(db),
+            "base": admin_path(ctx, "/instruments"),
+            "can_manage": False,
+            "can_add": not accounts_visible(db),
+            "account_id": ctx.group.account_id,
+        },
+    )
+
+
+@router.post("/instruments")
+def add_instrument(
+    request: Request, ctx: GroupAdminAccess, db: DbSession, name: Annotated[str, Form(min_length=1)]
+) -> Response:
+    """Adds an instrument at the end of the list.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :param name: Name of the instrument.
+    :return: Redirect to the instrument page.
+    :raises HTTPException: 403 when the installation has several accounts: the instrument list
+        is shared by all of them, so only the app admin changes it then.
+    """
+    if accounts_visible(db):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, INSTRUMENTS_BY_APP_ADMIN)
+    instruments.add_instrument(db, name)
+    flash(request, "Instrument hinzugefügt.")
+    return redirect_to(admin_path(ctx, "/instruments"))
+
+
+@router.post("/instruments/{instrument_id}/synonyms/{synonym_id}/delete")
+def delete_own_synonym(
+    request: Request, ctx: GroupAdminAccess, synonym: instruments.SynonymByPath, db: DbSession
+) -> Response:
+    """Deletes a synonym of the account of the group; standard synonyms stay.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param synonym: Synonym from the path.
+    :param db: Database session of the request.
+    :return: Redirect to the instrument page.
+    :raises HTTPException: 404 for a standard synonym or one of another account.
+    """
+    if synonym.account_id != ctx.group.account_id:
+        raise not_found()
+    instruments.delete_synonym(db, synonym)
+    flash(request, "Schreibweise entfernt.")
+    return redirect_to(admin_path(ctx, "/instruments"))
+
+
+@router.post("/instruments/{instrument_id}/synonyms")
+def add_synonym(
+    request: Request,
+    ctx: GroupAdminAccess,
+    instrument: instruments.InstrumentByPath,
+    db: DbSession,
+    synonym: Annotated[str, Form(min_length=1)],
+) -> Response:
+    """Adds a synonym to an instrument.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param instrument: Instrument from the path.
+    :param db: Database session of the request.
+    :param synonym: New spelling.
+    :return: Redirect to the instrument page.
+    """
+    instruments.add_synonym(db, instrument, synonym, ctx.group.account_id)
+    flash(request, "Schreibweise hinzugefügt.")
+    return redirect_to(admin_path(ctx, "/instruments"))

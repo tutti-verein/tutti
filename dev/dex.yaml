@@ -1,0 +1,44 @@
+# Local OIDC provider for development only, never used in production.
+# All test users share the password: tutti-dev
+issuer: http://localhost:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 0.0.0.0:5556
+
+oauth2:
+  skipApprovalScreen: true
+
+staticClients:
+  - id: tutti
+    name: Tutti
+    secret: local-development-only
+    redirectURIs:
+      - http://localhost:8000/auth/callback
+
+enablePasswordDB: true
+
+staticPasswords:
+  - email: admin@tutti.test
+    username: Ada Admin
+    userID: 0b4e6c1a-7a11-4a57-9f40-000000000001
+    hash: "$2y$10$x/qNbMLPElYx09qk6ctiKOjc1jtAkIspLeNnnIGIxpC3Zir6bqWxu"
+    groups: [tutti-admins, tutti-beispielstadt, tutti-musterhausen]
+  - email: editor@tutti.test
+    username: Edda Editor
+    userID: 0b4e6c1a-7a11-4a57-9f40-000000000002
+    hash: "$2y$10$UmW6U9hGjw5NgCYSGaqFo.KQNTDNBOtWKsFpSuEbyJkCPYArIUU0S"
+    # Editor in one group and plain member in the other, as with people in both bands
+    groups: [tutti-beispielstadt-editor, tutti-musterhausen]
+  - email: mitglied@tutti.test
+    username: Max Mitglied
+    userID: 0b4e6c1a-7a11-4a57-9f40-000000000003
+    hash: "$2y$10$NrQyBNwyy4PB2cz4HWkHk.DIwK7A0uKgQ4YdfvYAJ4PfkuLn./CYe"
+    groups: [tutti-beispielstadt]
+  - email: fremd@tutti.test
+    username: Frida Fremd
+    userID: 0b4e6c1a-7a11-4a57-9f40-000000000004
+    hash: "$2y$10$XnS8/1t7wbbIwLmhx373juHnFkjWJ/4lhAJneVZtnNg6PJ60dEZzu"
+    groups: [tutti-musterhausen]

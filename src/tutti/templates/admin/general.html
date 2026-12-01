@@ -1,0 +1,56 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# General page of the app admin: overview of the installation (name, address, login), the running
+   version with its changes, and source code and licence (AGPL section 13). Later general
+   settings belong here too. #}
+{% extends "admin/app_base.html" %}
+{% from "layout/_changelog_macros.html" import change_list, german_date %}
+{% block admin_title %}Allgemein{% endblock %}
+{% block admin_content %}
+{% set full_url = changelog_url(source_url, info) %}
+{% set src_license_url = license_url(source_url) %}
+<div class="nw-page-head">
+  <div>
+    <h1>Allgemein</h1>
+    <p>Hier siehst du, wie diese Installation eingerichtet ist und welcher Stand läuft. Künftige allgemeine Einstellungen kommen ebenfalls hierher.</p>
+  </div>
+</div>
+
+<section class="nw-section" aria-labelledby="general-installation">
+  <h2 id="general-installation">Installation</h2>
+  <dl class="nw-facts">
+    <div><dt>Name</dt><dd>{{ instance_name }}</dd></div>
+    <div><dt>Anmeldung über</dt><dd>{{ provider_label }}</dd></div>
+    {# The address is long: a row of its own instead of wrapping in a narrow column #}
+    <div class="nw-facts-wide"><dt>Adresse</dt><dd>{{ base_url }}</dd></div>
+  </dl>
+</section>
+
+<section class="nw-section" aria-labelledby="general-version">
+  <h2 id="general-version">Version</h2>
+  <dl class="nw-facts">
+    <div><dt>Version</dt><dd>{{ info.label }}</dd></div>
+    {% if info.revision %}
+    {% set short = info.revision[:7] %}
+    {% set rev_link = commit_url(source_url, info.revision) %}
+    <div><dt>Commit</dt><dd>{% if rev_link %}<a class="nw-changelog-commit" href="{{ rev_link }}" target="_blank" rel="noopener">{{ short }}</a>{% else %}<span class="nw-changelog-commit">{{ short }}</span>{% endif %}</dd></div>
+    {% endif %}
+    {% if info.created %}<div><dt>Gebaut am</dt><dd>{{ german_date(info.created) }}</dd></div>{% endif %}
+    {% if info.previous_tag %}<div><dt>Änderungen seit</dt><dd>{{ info.previous_tag }}</dd></div>{% endif %}
+  </dl>
+  <h3 class="fs-6 mt-3">Änderungen dieser Version</h3>
+  {{ change_list(info, source_url) }}
+  {% if full_url %}<p class="mt-3 mb-0"><a href="{{ full_url }}" target="_blank" rel="noopener">Vollständiger Changelog</a></p>{% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="general-license">
+  <h2 id="general-license">Quellcode und Lizenz</h2>
+  <p>Tutti steht unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later).</p>
+  <p>
+    {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener"><i class="bi bi-code-slash" aria-hidden="true"></i> Quellcode</a>{% endif %}
+    {% if source_url and src_license_url %} · {% endif %}
+    {% if src_license_url %}<a href="{{ src_license_url }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Lizenztext</a>{% endif %}
+    {% if not source_url %}<span class="nw-muted">Für diese Installation ist keine Quellcode-Adresse hinterlegt (Variable <code>SOURCE_URL</code>).</span>{% endif %}
+  </p>
+  <p class="nw-muted mb-0">Wer Tutti geändert betreibt, muss den Nutzern den geänderten Quellcode anbieten. Der Link steht für alle Angemeldeten im Fenster „Was ist neu“ unter der Version.</p>
+</section>
+{% endblock %}

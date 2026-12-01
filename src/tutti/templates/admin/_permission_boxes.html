@@ -1,0 +1,16 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Checkboxes of the permissions, grouped by area. ``sections`` comes from permission_sections,
+   ``granted`` is the set of keys that are checked, ``locked`` shows them read-only. #}
+{% macro permission_boxes(sections, granted, locked=False) %}
+{% for label, permissions in sections %}
+<fieldset class="nw-permissions">
+  <legend>{{ label }}</legend>
+  {% for permission in permissions %}
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" name="permission" value="{{ permission.key }}" id="perm-{{ permission.key }}" {{ "checked" if permission.key in granted }} {{ "disabled" if locked }}>
+    <label class="form-check-label" for="perm-{{ permission.key }}">{{ permission.label }} <code>{{ permission.key }}</code></label>
+  </div>
+  {% endfor %}
+</fieldset>
+{% endfor %}
+{% endmacro %}

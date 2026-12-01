@@ -1,0 +1,4 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Options of a datalist with existing values, filled by static/js/suggest.js. #}
+{% for suggestion in suggestions %}<option value="{{ suggestion.value }}"></option>
+{% endfor %}

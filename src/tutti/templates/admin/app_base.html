@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Frame of the app administration (U4): like the group administration, but outside of every
+   group, so the sidebar lists the sections of the app administration instead of a group. #}
+{% extends "base.html" %}
+{% block title %}{% block admin_title %}{% endblock %} · App-Verwaltung · Tutti{% endblock %}
+{% block topbar_title %}App-Verwaltung{% endblock %}
+{# The app administration is the area itself here, its entries are the navigation #}
+{% block side_admin %}{% endblock %}
+{% block nav %}
+{% set admin_links = app_admin_nav(request.url.path) %}
+<nav aria-label="App-Verwaltung">
+  <p class="nw-side-heading"><span>App-Verwaltung</span></p>
+  <ul class="nw-side-list">
+    {% for link in admin_links %}
+    <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="nw-adminband">
+  <div class="nw-adminband-title"><i class="bi bi-shield" aria-hidden="true"></i><strong>App-Verwaltung</strong><span>für alle Gruppen</span></div>
+  <a href="/"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zur Startseite</a>
+</div>
+{% block admin_content %}{% endblock %}
+{% endblock %}

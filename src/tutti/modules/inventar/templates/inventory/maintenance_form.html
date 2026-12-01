@@ -1,0 +1,122 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form for one maintenance record of an item (new_record_form / edit_record_form and the
+   create / update / delete routes in maintenance_routes.py). #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% block content %}
+{# Message of a field: shown below the input, linked through aria-describedby #}
+{% macro field_error(errors, name) -%}
+{% if errors and errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}
+{%- endmacro %}
+{% macro invalid(errors, name) -%}
+{% if errors and errors.get(name) %}is-invalid" aria-describedby="{{ name }}-error{% endif %}
+{%- endmacro %}
+
+{% set editing = record is not none %}
+{{ back_link(item_path, item.number ~ " · " ~ item.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{% if editing %}Eintrag bearbeiten{% else %}Wartung eintragen{% endif %}</h1>
+    <p>{{ item.number }} · {{ item.name }}</p>
+  </div>
+</div>
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+<form method="post" class="nw-form" data-warn-unsaved action="{{ item_path }}/maintenance{{ ('/' ~ record.id) if editing else '' }}">
+  {% include "_csrf.html" %}
+
+  <fieldset class="nw-card">
+    <legend>Eintrag</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="kind">Art</label>
+        <select class="form-select {{ invalid(errors, 'kind') }}" id="kind" name="kind">
+          {% for k, label in kind_labels.items() %}
+          <option value="{{ k.value }}" {{ "selected" if k.value == values.kind }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "kind") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="status">Status</label>
+        <select class="form-select {{ invalid(errors, 'status') }}" id="status" name="status">
+          {% for s, label in status_labels.items() %}
+          <option value="{{ s.value }}" {{ "selected" if s.value == values.status }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ field_error(errors, "status") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="description">Beschreibung / Arbeit</label>
+        <input class="form-control {{ invalid(errors, 'description') }}" id="description" name="description" value="{{ values.description }}" maxlength="500" required placeholder="z. B. Ventil klemmt, jährliche Elektroprüfung">
+        {{ field_error(errors, "description") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="reported_on">Gemeldet am</label>
+        <input class="form-control {{ invalid(errors, 'reported_on') }}" type="date" id="reported_on" name="reported_on" value="{{ values.reported_on }}" max="{{ today.isoformat() }}">
+        {{ field_error(errors, "reported_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="done_on">Erledigt am</label>
+        <input class="form-control {{ invalid(errors, 'done_on') }}" type="date" id="done_on" name="done_on" value="{{ values.done_on }}" max="{{ today.isoformat() }}" aria-describedby="done_on-help">
+        <p class="form-text" id="done_on-help">Nur bei Status Erledigt.</p>
+        {{ field_error(errors, "done_on") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="result">Ergebnis</label>
+        <textarea class="form-control {{ invalid(errors, 'result') }}" id="result" name="result" rows="3" maxlength="5000">{{ values.result }}</textarea>
+        {{ field_error(errors, "result") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>Firma und Kosten</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="provider">Firma</label>
+        <input class="form-control {{ invalid(errors, 'provider') }}" id="provider" name="provider" value="{{ values.provider }}" maxlength="200" {{ suggest_attrs(ctx, "inventar.maintenance_provider", "provider") }}>
+        {{ suggest_list("provider") }}
+        {{ field_error(errors, "provider") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="invoice_number">Rechnungsnummer</label>
+        <input class="form-control {{ invalid(errors, 'invoice_number') }}" id="invoice_number" name="invoice_number" value="{{ values.invoice_number }}" maxlength="200" autocomplete="off">
+        {{ field_error(errors, "invoice_number") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="cost">Kosten in €</label>
+        <input class="form-control {{ invalid(errors, 'cost') }}" id="cost" name="cost" value="{{ values.cost }}" inputmode="decimal" maxlength="20" placeholder="z. B. 49,90">
+        {{ field_error(errors, "cost") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="next_due_on">Nächste Prüfung</label>
+        <input class="form-control {{ invalid(errors, 'next_due_on') }}" type="date" id="next_due_on" name="next_due_on" value="{{ values.next_due_on }}" aria-describedby="next_due_on-help">
+        <p class="form-text" id="next_due_on-help">Leer lassen, dann gilt das Prüfintervall.</p>
+        {{ field_error(errors, "next_due_on") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>Notiz</legend>
+    <label class="form-label visually-hidden" for="note">Notiz</label>
+    <textarea class="form-control {{ invalid(errors, 'note') }}" id="note" name="note" rows="3" maxlength="5000">{{ values.note }}</textarea>
+    {{ field_error(errors, "note") }}
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">Speichern</button>
+    <a class="btn btn-outline-secondary" href="{{ item_path }}#wartung">Abbrechen</a>
+  </div>
+</form>
+
+{% if editing %}
+<form method="post" class="mt-4" action="{{ item_path }}/maintenance/{{ record.id }}/delete" data-confirm="Eintrag wirklich löschen?">
+  {% include "_csrf.html" %}
+  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Eintrag löschen</button>
+  <p class="form-text">Nur für Fehleingaben, der Verlauf behält den Eintrag.</p>
+</form>
+{% endif %}
+{% endblock %}

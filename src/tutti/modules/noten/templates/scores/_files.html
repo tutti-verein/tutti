@@ -1,0 +1,108 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts of a score set as PDF: members see their own parts first, editors upload, correct (instrument, tuning, part; #284) and delete #}
+{% set base_url = "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id %}
+<section class="nw-section" aria-labelledby="parts-heading">
+  <div class="nw-section-head">
+    <h2 id="parts-heading">Stimmen</h2>
+    {% if visible.is_filtered %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}?voices=all">Alle Stimmen anzeigen ({{ visible.files|length + visible.hidden_count }})</a>
+    {% elif own_instruments %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}?voices=mine">Nur meine Stimmen</a>
+    {% endif %}
+  </div>
+
+  {% if not own_instruments %}
+  <p class="nw-muted">
+    Trage in deinem <a href="/g/{{ ctx.group.slug }}/profile">Profil</a> deine Instrumente ein, dann siehst du hier zuerst deine Stimmen.
+  </p>
+  {% endif %}
+
+  {% if visible.files %}
+  <ul class="nw-list">
+    {% for score_file in visible.files %}
+    <li class="nw-row nw-file-row" id="file-{{ score_file.id }}">
+      <span class="nw-grow">
+        <strong data-part-label>{{ score_file.label }}</strong>
+        <small>PDF · {{ score_file.page_count }} {{ "Seite" if score_file.page_count == 1 else "Seiten" }}</small>
+      </span>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}?disposition=inline" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> Ansehen</span><span class="visually-hidden"> {{ score_file.label }} (neuer Tab)</span></a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> Laden</span><span class="visually-hidden"> {{ score_file.label }}</span></a>
+      {% if ctx.can("noten.schreiben") %}
+      {# Native details: works without JS; when open it takes the full row below the buttons #}
+      <details class="nw-file-edit">
+        <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ score_file.label }} bearbeiten"><i class="bi bi-pencil" aria-hidden="true"></i><span class="nw-label-md"> Bearbeiten</span></summary>
+        <form method="post" action="{{ base_url }}/files/{{ score_file.id }}/edit" class="nw-file-edit-form">
+          {% include "_csrf.html" %}
+          <div class="row g-3">
+            <div class="col-12 col-md-4">
+              <label class="form-label" for="edit_instrument_{{ score_file.id }}">Instrument</label>
+              <select class="form-select" id="edit_instrument_{{ score_file.id }}" name="instrument_id">
+                {% for instrument in instruments %}
+                <option value="{{ instrument.id }}"{% if instrument.id == score_file.instrument_id %} selected{% endif %}>{{ instrument.name }}</option>
+                {% endfor %}
+                <option value=""{% if not score_file.instrument_id %} selected{% endif %}>Sonstiges</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" for="edit_tuning_{{ score_file.id }}">Stimmung</label>
+              <input class="form-control" id="edit_tuning_{{ score_file.id }}" name="tuning" type="text" maxlength="20" list="edit_file_tunings" value="{{ score_file.tuning or '' }}" placeholder="z. B. B" autocomplete="off">
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" for="edit_part_{{ score_file.id }}">Stimme</label>
+              <input class="form-control" id="edit_part_{{ score_file.id }}" name="part" type="text" maxlength="20" value="{{ score_file.part or '' }}" placeholder="z. B. 2 oder Solo" autocomplete="off">
+            </div>
+            <div class="col-12 col-md-2 d-flex align-items-end">
+              <button class="btn btn-primary w-100">Speichern</button>
+            </div>
+          </div>
+        </form>
+      </details>
+      <form method="post" action="{{ base_url }}/files/{{ score_file.id }}/delete">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-danger" aria-label="{{ score_file.label }} löschen"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% if ctx.can("noten.schreiben") %}
+  {% set datalist_id = "edit_file_tunings" %}{% include "_tunings_datalist.html" %}
+  {% endif %}
+  {% else %}
+  <p class="nw-muted">
+    {% if visible.is_filtered %}Für dein Instrument gibt es hier noch keine Stimme.{% else %}Noch keine Dateien hochgeladen.{% endif %}
+  </p>
+  {% endif %}
+
+  {% if ctx.can("noten.schreiben") %}
+  <form method="post" action="{{ base_url }}/files" enctype="multipart/form-data" class="nw-card mt-3">
+    {% include "_csrf.html" %}
+    <div class="row g-3 align-items-end">
+      <div class="col-12 col-md-6 col-lg-3">
+        <label class="form-label" for="instrument_id">Instrument</label>
+        <select class="form-select" id="instrument_id" name="instrument_id">
+          {% for instrument in instruments %}
+          <option value="{{ instrument.id }}">{{ instrument.name }}</option>
+          {% endfor %}
+          <option value="">Sonstiges</option>
+        </select>
+      </div>
+      <div class="col-6 col-md-3 col-lg-2">
+        <label class="form-label" for="file_tuning">Stimmung</label>
+        <input class="form-control" id="file_tuning" name="tuning" type="text" maxlength="20" list="file_tunings" placeholder="z. B. B" autocomplete="off">
+        {% set datalist_id = "file_tunings" %}{% include "_tunings_datalist.html" %}
+      </div>
+      <div class="col-6 col-md-3 col-lg-2">
+        <label class="form-label" for="file_part">Stimme</label>
+        <input class="form-control" id="file_part" name="part" type="text" maxlength="20" placeholder="z. B. 2 oder Solo" autocomplete="off">
+      </div>
+      {# The file field needs room for the button and "Keine Datei ausgewählt", otherwise Safari cuts the text (#86): full row on phone and tablet #}
+      <div class="col-12 col-md-8 col-lg-3">
+        <label class="form-label" for="file">PDF-Datei (max. {{ request.app.state.settings.max_upload_mb }} MB)</label>
+        <input class="form-control" id="file" name="file" type="file" accept="application/pdf,.pdf" required>
+      </div>
+      <div class="col-12 col-md-4 col-lg-2"><button class="btn btn-primary w-100"><i class="bi bi-upload" aria-hidden="true"></i> Hochladen</button></div>
+    </div>
+  </form>
+  {% endif %}
+</section>

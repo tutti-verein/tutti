@@ -1,0 +1,113 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a loan in three modes: issue (new loan), extend (change the due date), return (take back).
+   Rendered by render_form in loans/routes.py; ``target`` may be None when the object is gone.
+   ``companions`` are the parts of a set (#211) that go out or come back with the object. #}
+{% extends "group_base.html" %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% set slug = ctx.group.slug %}
+{% set back_url = "/g/" ~ slug ~ target.path if target else "/g/" ~ slug ~ "/loans" %}
+{{ back_link(back_url, target.label if target else "Ausleihe") }}
+<div class="nw-page-head">
+  <div>
+    <h1>
+      {%- if form_mode == "issue" %}{{ kind.label }} {{ kind.verb }}
+      {%- elif form_mode == "extend" %}Rückgabedatum ändern
+      {%- else %}Zurücknehmen{% endif -%}
+    </h1>
+    {% if target %}<p>{{ target.label }}</p>{% endif %}
+  </div>
+</div>
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+<form method="post" class="nw-form"
+      action="/g/{{ slug }}/loans{% if form_mode != 'issue' %}/{{ loan.id }}/{{ form_mode }}{% endif %}">
+  {% include "_csrf.html" %}
+  {% if form_mode == "issue" %}
+  <input type="hidden" name="kind" value="{{ kind.key }}">
+  <input type="hidden" name="object_id" value="{{ object_id }}">
+  {% endif %}
+
+  <div class="nw-card">
+    {% if form_mode != "issue" %}
+    <p class="fw-semibold">Bei {{ loan.recipient_name }} seit {{ loan.issued_on|date_de }}</p>
+    {% endif %}
+    <div class="row g-3">
+      {% if form_mode == "issue" %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="recipient">Empfänger</label>
+        <input class="form-control" id="recipient" name="recipient" value="{{ values.get('recipient', '') }}"
+               required maxlength="200" aria-describedby="recipient-help"
+               {{ suggest_attrs(ctx, kind.module ~ ".loan_recipient", "recipient") }}>
+        {{ suggest_list("recipient") }}
+        <div class="form-text" id="recipient-help">Mitglied der Gruppe oder Name einer Person ohne Konto.</div>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="contact">Kontakt (optional)</label>
+        <input class="form-control" id="contact" name="contact" value="{{ values.get('contact', '') }}"
+               maxlength="200" aria-describedby="contact-help">
+        <div class="form-text" id="contact-help">Nur für Personen ohne Konto, z. B. Telefon.</div>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="issued_on">Ausgegeben am</label>
+        <input class="form-control" type="date" id="issued_on" name="issued_on" value="{{ values.get('issued_on', '') }}">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="due_on">Zurück bis (optional)</label>
+        <input class="form-control" type="date" id="due_on" name="due_on" value="{{ values.get('due_on', '') }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="condition">Zustand (optional)</label>
+        <input class="form-control" id="condition" name="condition" value="{{ values.get('condition', '') }}" maxlength="200">
+      </div>
+      {% elif form_mode == "extend" %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="due_on">Zurück bis</label>
+        <input class="form-control" type="date" id="due_on" name="due_on" value="{{ values.get('due_on', '') }}" aria-describedby="due-help">
+        <div class="form-text" id="due-help">Leer lassen, wenn kein Datum feststeht.</div>
+      </div>
+      {% else %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="returned_on">Zurück am</label>
+        <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ values.get('returned_on', '') }}">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="condition">Zustand (optional)</label>
+        <input class="form-control" id="condition" name="condition" value="{{ values.get('condition', '') }}" maxlength="200">
+      </div>
+      {% endif %}
+      {% if companions and form_mode != "extend" %}
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="with_parts" name="with_parts" value="1"
+                 aria-describedby="with-parts-help" {% if values.get('with_parts') %}checked{% endif %}>
+          <label class="form-check-label" for="with_parts">
+            {%- if form_mode == "issue" %}Mit allen Teilen {{ kind.verb }}{% else %}Teile mit zurücknehmen{% endif -%}
+          </label>
+        </div>
+        <div class="form-text" id="with-parts-help">
+          {%- if form_mode == "issue" %}Jedes Teil bekommt eine eigene Ausgabe und kann einzeln zurückkommen. Teile, die schon {{ kind.done }} sind, bleiben, wo sie sind.
+          {%- else %}Alle Teile, die noch bei {{ loan.recipient_name }} sind.{% endif %}
+          Teile: {% for part in companions %}{% if not loop.first %}, {% endif %}{{ part.label }}{% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      <div class="col-12">
+        <label class="form-label" for="note">Notiz (optional)</label>
+        <textarea class="form-control" id="note" name="note" rows="3" maxlength="2000"
+                  {% if form_mode == "issue" and kind.note_placeholder %}placeholder="{{ kind.note_placeholder }}"{% endif %}
+                  {% if form_mode == "issue" and kind.status_note %}aria-describedby="note-help"{% endif %}>{{ values.get('note', '') }}</textarea>
+        {% if form_mode == "issue" and kind.status_note %}<div class="form-text" id="note-help">{{ kind.status_note }}</div>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">
+      {%- if form_mode == "issue" %}{{ kind.verb|capitalize }}{% elif form_mode == "extend" %}Speichern{% else %}Zurücknehmen{% endif -%}
+    </button>
+    <a class="btn btn-outline-secondary" href="{{ back_url }}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

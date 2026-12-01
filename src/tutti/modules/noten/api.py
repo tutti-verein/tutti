@@ -1,0 +1,1478 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""JSON API of the module "Noten" below ``/api/v1/g/{slug}``.
+
+Reading: score sets with search, details with parts and comments, PDF downloads, setlists with
+their rows (the frozen snapshot once played). Writing needs the editor role and follows the same
+rules as the pages: archive numbers are unique per group, played setlists are read-only, a piece
+of another group never becomes an entry. Search, file selection and rows come from the same
+services as the pages, so web and app behave alike. The router carries the module switch, see
+``tutti.modules.require_api_module``.
+"""
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+from urllib.parse import quote
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import nulls_last, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, object_session, selectinload
+
+from tutti.access import ApiGroupAccess, GroupContext
+from tutti.db import DbSession
+from tutti.filestore import file_store
+from tutti.links.service import link_for, may_create_links
+from tutti.loans.service import is_overdue, open_loan, open_loans_for
+from tutti.models import (
+    Instrument,
+    Loan,
+    ObjectLink,
+    Piece,
+    QuotaMetric,
+    ScoreFile,
+    ScoreSet,
+    ScoreSetComment,
+    ScoreSetStatus,
+    Setlist,
+    SetlistEntry,
+    SetlistEntryKind,
+    SetlistKind,
+    SetlistSortMode,
+    SetlistStatus,
+)
+from tutti.modules.noten.access import WRITE, ApiWriteAccess
+from tutti.modules.noten.catalog.service import (
+    LENT_CANNOT_DELETE,
+    PAGE_SIZES,
+    SCORE_SET_KIND,
+    ScoreFilters,
+    delete_score_set,
+    new_piece,
+    page_size,
+    piece_for_editing,
+    piece_for_group,
+    search_score_sets,
+    suggest_pieces,
+)
+from tutti.modules.noten.delivery import FILE_MISSING, part_response
+from tutti.modules.noten.loans import LEND
+from tutti.modules.noten.scores.lineup import (
+    LineupError,
+    LineupInput,
+    lineup_from_files,
+    lineup_gaps,
+    parts_from_count,
+    refresh_status,
+    set_lineup,
+)
+from tutti.modules.noten.scores.service import (
+    describe_file,
+    download_filename,
+    is_own_file,
+    role_for_instrument,
+)
+from tutti.modules.noten.setlists.export import CSV_MEDIA_TYPE, csv_filename, gema_csv_for
+from tutti.modules.noten.setlists.routes import toc_response
+from tutti.modules.noten.setlists.service import (
+    EntryDraft,
+    InvalidEntryError,
+    KindChangeError,
+    NotPlayableError,
+    SetlistDetails,
+    SetlistRow,
+    apply_details,
+    count_missing_durations,
+    mark_played,
+    reopen,
+    replace_entries,
+    setlist_rows,
+    total_duration,
+)
+from tutti.musical_keys import MAX_TEMPO, MIN_TEMPO, MusicalKey, clean_time_signature
+from tutti.parts import (
+    MAX_PART_LENGTH,
+    MAX_TUNING_LENGTH,
+    clean_part,
+    clean_tuning,
+    is_number,
+    part_as_number,
+)
+from tutti.purchase import PurchaseError, apply_purchase, parse_purchase
+from tutti.quotas.guard import api_error
+from tutti.quotas.reconcile import refresh_storage
+from tutti.quotas.usage import QuotaExceededError, ensure_room
+from tutti.ratelimit import enforce
+from tutti.stats.daily import count_download
+from tutti.storage import RejectedUploadError, score_file_key, score_set_key, store_pdf
+
+router = APIRouter(prefix="/api/v1/g/{slug}", tags=["noten"])
+
+ARCHIVE_NUMBER_TAKEN = "Diese Archivnummer ist in der Gruppe schon vergeben."
+ALREADY_UPLOADED = "Diese Datei ist hier schon hochgeladen."
+ALREADY_PLAYED = "Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern."
+TITLE_REQUIRED = "Bitte einen Titel angeben."
+
+
+# --- Response and request models -------------------------------------------------------------
+
+
+class PieceOut(BaseModel):
+    """A work with its catalog data; pieces are shared by all groups."""
+
+    id: uuid.UUID
+    title: str
+    composer: str | None
+    arranger: str | None
+    publisher: str | None
+    genre: str | None
+    gema_work_number: str | None
+    duration_seconds: int | None
+    difficulty: str | None
+    tags: list[str]
+    tempo_bpm: int | None = Field(description="Tempo in beats per minute")
+    time_signature: str | None = Field(description='Time signature such as "2/4"')
+    musical_key: str | None = Field(
+        description='Sounding key as code: letter, "b" or "#", "m" for minor ("Eb", "F#m")'
+    )
+    musical_key_name: str | None = Field(description='The key in German, e.g. "Es-Dur"')
+
+    @classmethod
+    def of(cls, piece: Piece) -> "PieceOut":
+        """Builds the model from a piece.
+
+        :param piece: Piece to describe.
+        :return: The model.
+        """
+        return cls(
+            id=piece.id,
+            title=piece.title,
+            composer=piece.composer,
+            arranger=piece.arranger,
+            publisher=piece.publisher,
+            genre=piece.genre,
+            gema_work_number=piece.gema_work_number,
+            duration_seconds=piece.duration_seconds,
+            difficulty=piece.difficulty,
+            tags=list(piece.tags or []),
+            tempo_bpm=piece.tempo_bpm,
+            time_signature=piece.time_signature,
+            musical_key=piece.musical_key,
+            musical_key_name=piece.musical_key_name,
+        )
+
+
+class ScoreSetLoanOut(BaseModel):
+    """The open loan of a score set, as far as the role may see it."""
+
+    loan_id: uuid.UUID | None = Field(description="Only for roles with noten.ausleihen")
+    recipient_name: str | None = Field(description="Only for roles with noten.ausleihen")
+    issued_on: date
+    due_on: date | None
+    overdue: bool
+
+
+class PurchaseOut(BaseModel):
+    """Purchase data of a score set, only for roles with noten.schreiben."""
+
+    purchase_date: date | None
+    purchase_shop: str | None
+    invoice_number: str | None
+    purchase_cost: Decimal | None = Field(description="Euros with two decimals")
+    receipt_filename: str | None = Field(description="Name of the receipt, empty without one")
+    receipt_content_type: str | None
+    receipt_size_bytes: int | None
+
+
+class PurchaseInput(BaseModel):
+    """Purchase data of a score set; replaces all four fields, the receipt stays."""
+
+    purchase_date: date | None = None
+    purchase_shop: str | None = Field(None, max_length=200)
+    invoice_number: str | None = Field(None, max_length=200)
+    purchase_cost: Decimal | None = Field(None, ge=0, le=Decimal("99999999.99"), decimal_places=2)
+
+
+class ScoreSetSummary(BaseModel):
+    """A score set in a list."""
+
+    id: uuid.UUID
+    piece: PieceOut
+    archive_number: str | None
+    storage_location: str | None
+    status: ScoreSetStatus
+    loan: ScoreSetLoanOut | None = Field(
+        None, description="Open loan; empty when the score set is in the archive"
+    )
+
+
+class ScoreSetPage(BaseModel):
+    """One page of the score list."""
+
+    items: list[ScoreSetSummary]
+    total: int
+    page: int
+    per_page: int
+
+
+class ScoreFileOut(BaseModel):
+    """A PDF of a score set."""
+
+    id: uuid.UUID
+    role: str = Field(description="`score`, `part` or `other`")
+    instrument_id: uuid.UUID | None
+    tuning: str | None = Field(description="Tuning of the part, e.g. `B` (#282)")
+    part: str | None = Field(description="Part designation, e.g. `2`, `Solo` or `1+2` (#282)")
+    part_number: int | None = Field(
+        description="`part` as a number, empty for words and combinations (kept for older clients)"
+    )
+    label: str = Field(description="Instrument with tuning and part, e.g. `Klarinette in B 2`")
+    filename: str = Field(description="Name the download gets")
+    page_count: int
+    size_bytes: int
+    own: bool = Field(description="Whether it is a part of an instrument the member plays")
+
+
+class ScoreFilePatch(BaseModel):
+    """What a stored file is said to contain; fields left out stay as they are (#284)."""
+
+    instrument_id: uuid.UUID | None = Field(
+        default=None, description="New instrument, `null` for other material"
+    )
+    tuning: str | None = Field(default=None, max_length=MAX_TUNING_LENGTH)
+    part: str | None = Field(default=None, max_length=MAX_PART_LENGTH)
+
+
+class CommentOut(BaseModel):
+    """A note on a score set."""
+
+    id: uuid.UUID
+    author_id: uuid.UUID | None
+    author_name: str | None
+    body: str
+    created_at: datetime
+
+
+class LineupLineOut(BaseModel):
+    """One line of the lineup and what is still missing for it."""
+
+    instrument_id: uuid.UUID
+    instrument: str = Field(description="Name of the instrument")
+    tuning: str | None = Field(description="Tuning of the line, e.g. `B` (#282)")
+    parts: list[str] = Field(description="Part designations, empty for one part (#282)")
+    part_count: int = Field(description="Number of parts, at least 1")
+    missing_parts: list[str] = Field(
+        description='Parts that are not there yet (`["1"]` for a missing one-part line)'
+    )
+    missing: list[int] = Field(
+        description="The numbered ones of `missing_parts` (kept for older clients)"
+    )
+
+
+class LineupLineInput(BaseModel):
+    """One wanted line of a lineup: an instrument once per tuning (#282).
+
+    ``parts`` names the parts; without it ``part_count`` numbers them 1 to the count.
+    """
+
+    instrument_id: uuid.UUID
+    tuning: str | None = Field(default=None, max_length=MAX_TUNING_LENGTH)
+    parts: list[Annotated[str, Field(max_length=MAX_PART_LENGTH)]] | None = Field(
+        default=None, max_length=99
+    )
+    part_count: int = Field(default=1, ge=1, le=99)
+
+    def wanted(self) -> LineupInput:
+        """Turns the line into the input of ``set_lineup``.
+
+        :return: The line with its parts; ``parts`` wins over ``part_count``.
+        """
+        parts = self.parts if self.parts is not None else parts_from_count(self.part_count)
+        return LineupInput(self.instrument_id, self.tuning, parts)
+
+
+class LineupInputBody(BaseModel):
+    """The complete lineup of a score set; an empty list removes it."""
+
+    lines: list[LineupLineInput]
+
+
+class ScoreSetDetail(ScoreSetSummary):
+    """A score set with its parts, lineup and comments.
+
+    With a non-empty ``lineup`` the ``status`` is calculated from the files.
+    """
+
+    files: list[ScoreFileOut]
+    lineup: list[LineupLineOut]
+    comments: list[CommentOut]
+    purchase: PurchaseOut | None = Field(
+        None, description="Purchase data, only filled for roles with noten.schreiben"
+    )
+    short_code: str | None = Field(
+        None,
+        description="Code of the short link (QR code); the address follows short_link_url of "
+        "GET /api/v1/server. GET of the score set creates it, other answers show it once it exists",
+    )
+
+
+class ScoreSetInput(BaseModel):
+    """Fields of a score set together with its piece.
+
+    With ``piece_id`` on creation an existing piece is used and the piece fields are ignored.
+    """
+
+    piece_id: uuid.UUID | None = None
+    title: str = ""
+    composer: str | None = None
+    arranger: str | None = None
+    publisher: str | None = None
+    genre: str | None = None
+    gema_work_number: str | None = None
+    duration_seconds: int | None = Field(default=None, ge=0)
+    difficulty: str | None = None
+    tags: list[str] = []
+    tempo_bpm: int | None = Field(
+        default=None,
+        ge=MIN_TEMPO,
+        le=MAX_TEMPO,
+        description="Beats per minute; left out, the stored value stays unchanged",
+    )
+    time_signature: str | None = Field(
+        default=None,
+        description='Such as "6/8"; left out, the stored value stays unchanged',
+    )
+    musical_key: str | None = Field(
+        default=None,
+        description='Code such as "Eb" or "F#m" ("B" is B major); left out, the stored value '
+        "stays unchanged",
+    )
+    archive_number: str | None = None
+    storage_location: str | None = None
+    status: ScoreSetStatus = ScoreSetStatus.COMPLETE
+    purchase: PurchaseInput | None = Field(
+        None, description="Purchase data; left out, the stored ones stay unchanged"
+    )
+
+    @field_validator("time_signature")
+    @classmethod
+    def check_time_signature(cls, value: str | None) -> str | None:
+        """Checks and normalizes the time signature.
+
+        :param value: As sent.
+        :return: Without spaces, ``None`` when empty.
+        :raises ValueError: When it is no fraction such as "6/8" (422).
+        """
+        return clean_time_signature(value)
+
+    @field_validator("musical_key")
+    @classmethod
+    def check_musical_key(cls, value: str | None) -> str | None:
+        """Checks the key code.
+
+        :param value: As sent.
+        :return: The code, ``None`` when empty.
+        :raises ValueError: When it is no key code (422).
+        """
+        text = (value or "").strip()
+        return MusicalKey.from_code(text).code if text else None
+
+
+class CommentInput(BaseModel):
+    """Text of a new comment."""
+
+    body: str = Field(max_length=2000)
+
+
+class SetlistSummary(BaseModel):
+    """A setlist or repertoire folder in a list."""
+
+    id: uuid.UUID
+    name: str
+    event_date: date | None
+    location: str | None
+    kind: SetlistKind = Field(
+        description="Occasion; `repertoire` is a folder of the current repertoire without date "
+        "or location that is never played and lists each score set once"
+    )
+    status: SetlistStatus
+    played_at: datetime | None
+    sort_mode: SetlistSortMode = Field(
+        description="`alphabetical` keeps the pieces sorted by title between two headings; "
+        "only folders can have it"
+    )
+
+
+class RowOut(BaseModel):
+    """One line of a setlist: a piece or a heading."""
+
+    kind: SetlistEntryKind
+    text: str | None
+    number: int | None
+    title: str | None
+    composer: str | None
+    arranger: str | None
+    publisher: str | None
+    gema_work_number: str | None
+    duration_seconds: int | None
+    archive_number: str | None
+    tempo_bpm: int | None = Field(None, description="Tempo of the piece in beats per minute")
+    time_signature: str | None = Field(None, description="Time signature of the piece, e.g. 6/8")
+    musical_key: str | None = Field(
+        None, description="Sounding key of the piece as a code such as Eb or F#m"
+    )
+    score_set_id: uuid.UUID | None = Field(
+        description="Score set of a piece; empty in the snapshot of a played setlist"
+    )
+
+
+class SetlistDetail(SetlistSummary):
+    """A setlist with its rows; a played setlist shows the frozen snapshot."""
+
+    rows: list[RowOut]
+    total_duration_seconds: int
+    missing_durations: int = Field(description="Pieces without a duration, total is incomplete")
+
+
+class EntryInput(BaseModel):
+    """One line of a setlist to save."""
+
+    kind: SetlistEntryKind
+    score_set_id: uuid.UUID | None = None
+    text: str | None = None
+
+
+class SetlistInput(BaseModel):
+    """Details of a setlist and, if given, all its entries in display order.
+
+    ``entries`` left out keeps the entries as they are; an empty list removes them all.
+    """
+
+    name: str = Field(min_length=1)
+    kind: SetlistKind = Field(
+        description="Occasion, or `repertoire` for a folder; fixed once the setlist exists"
+    )
+    event_date: date | None = Field(None, description="Date of the event; ignored for a folder")
+    location: str | None = Field(None, description="Place of the event; ignored for a folder")
+    sort_mode: SetlistSortMode | None = Field(
+        None,
+        description="Order of the pieces of a folder; left out keeps it (`manual` for a new "
+        "one), other setlists are always `manual`",
+    )
+    entries: list[EntryInput] | None = None
+
+    def details(self, current: SetlistSortMode) -> SetlistDetails:
+        """Turns the request into the details the service writes.
+
+        :param current: Sort mode to keep when the request leaves it out.
+        :return: The details.
+        """
+        return SetlistDetails(
+            name=self.name.strip(),
+            kind=self.kind,
+            event_date=self.event_date,
+            location=blank_to_none(self.location),
+            sort_mode=self.sort_mode or current,
+        )
+
+
+# --- Loading objects of the group ------------------------------------------------------------
+
+
+def get_score_set(score_set_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> ScoreSet:
+    """Loads the score set of the path, restricted to the group of the token's user.
+
+    :param score_set_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: Score set with piece, files and comments.
+    :raises HTTPException: 404 when it does not exist in this group.
+    """
+    score_set = db.scalar(
+        select(ScoreSet)
+        .where(ScoreSet.id == score_set_id, ScoreSet.group_id == ctx.group.id)
+        .options(selectinload(ScoreSet.piece))
+    )
+    if score_set is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return score_set
+
+
+GroupScoreSet = Annotated[ScoreSet, Depends(get_score_set)]
+
+
+def get_score_file(file_id: uuid.UUID, score_set: GroupScoreSet, db: DbSession) -> ScoreFile:
+    """Loads the file of the path, restricted to the score set of the path.
+
+    :param file_id: Id from the path.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: The file.
+    :raises HTTPException: 404 when it does not belong to the score set.
+    """
+    score_file = db.get(ScoreFile, file_id)
+    if score_file is None or score_file.score_set_id != score_set.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return score_file
+
+
+GroupScoreFile = Annotated[ScoreFile, Depends(get_score_file)]
+
+
+def get_comment(comment_id: uuid.UUID, score_set: GroupScoreSet, db: DbSession) -> ScoreSetComment:
+    """Loads the comment of the path, restricted to the score set of the path.
+
+    :param comment_id: Id from the path.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: The comment.
+    :raises HTTPException: 404 when it does not belong to the score set.
+    """
+    comment = db.get(ScoreSetComment, comment_id)
+    if comment is None or comment.score_set_id != score_set.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return comment
+
+
+GroupComment = Annotated[ScoreSetComment, Depends(get_comment)]
+
+
+def get_setlist(setlist_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> Setlist:
+    """Loads the setlist of the path with its entries, restricted to the group.
+
+    :param setlist_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: Setlist with entries, score sets and pieces loaded.
+    :raises HTTPException: 404 when it belongs to another group.
+    """
+    setlist = db.scalar(
+        select(Setlist)
+        .where(Setlist.id == setlist_id, Setlist.group_id == ctx.group.id)
+        .options(
+            selectinload(Setlist.entries)
+            .selectinload(SetlistEntry.score_set)
+            .selectinload(ScoreSet.piece)
+        )
+    )
+    if setlist is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return setlist
+
+
+GroupSetlist = Annotated[Setlist, Depends(get_setlist)]
+
+
+def get_planned_setlist(setlist: GroupSetlist) -> Setlist:
+    """Lets only planned setlists through, played ones are read-only.
+
+    :param setlist: Setlist from the path, already checked against the group.
+    :return: The setlist.
+    :raises HTTPException: 409 when the setlist was played.
+    """
+    if setlist.status == SetlistStatus.PLAYED:
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_PLAYED)
+    return setlist
+
+
+PlannedSetlist = Annotated[Setlist, Depends(get_planned_setlist)]
+
+
+# --- Conversions -----------------------------------------------------------------------------
+
+
+def loan_of(loan: Loan | None, ctx: GroupContext) -> ScoreSetLoanOut | None:
+    """Describes the open loan of a score set for the role of the request.
+
+    :param loan: The open loan, ``None`` when there is none.
+    :param ctx: Group context; recipient and id only with ``noten.ausleihen``.
+    :return: The model, ``None`` without loan.
+    """
+    if loan is None:
+        return None
+    may_see = ctx.can(LEND)
+    return ScoreSetLoanOut(
+        loan_id=loan.id if may_see else None,
+        recipient_name=loan.recipient_name if may_see else None,
+        issued_on=loan.issued_on,
+        due_on=loan.due_on,
+        overdue=is_overdue(loan),
+    )
+
+
+def purchase_of(score_set: ScoreSet, ctx: GroupContext) -> PurchaseOut | None:
+    """Describes the purchase data of a score set for roles with ``noten.schreiben``.
+
+    :param score_set: The score set.
+    :param ctx: Group context of the request.
+    :return: The model, ``None`` for other roles.
+    """
+    if not ctx.can(WRITE):
+        return None
+    return PurchaseOut(
+        purchase_date=score_set.purchase_date,
+        purchase_shop=score_set.purchase_shop,
+        invoice_number=score_set.invoice_number,
+        purchase_cost=score_set.purchase_cost,
+        receipt_filename=score_set.receipt_filename,
+        receipt_content_type=score_set.receipt_content_type,
+        receipt_size_bytes=score_set.receipt_size_bytes,
+    )
+
+
+def summary_of(
+    score_set: ScoreSet, ctx: GroupContext | None = None, loan: Loan | None = None
+) -> ScoreSetSummary:
+    """Describes a score set for a list.
+
+    :param score_set: Score set with its piece loaded.
+    :param ctx: Group context, decides what of the loan is shown; ``None`` shows no loan.
+    :param loan: Open loan of the score set.
+    :return: The model.
+    """
+    return ScoreSetSummary(
+        id=score_set.id,
+        piece=PieceOut.of(score_set.piece),
+        archive_number=score_set.archive_number,
+        storage_location=score_set.storage_location,
+        status=score_set.status,
+        loan=loan_of(loan, ctx) if ctx is not None else None,
+    )
+
+
+def detail_of(score_set: ScoreSet, ctx: GroupContext) -> ScoreSetDetail:
+    """Describes a score set with parts (in score order) and comments.
+
+    :param score_set: Score set with piece, files and comments loaded.
+    :param ctx: Group context, its membership says which parts are the member's own.
+    :return: The model.
+    """
+    own_instruments = ctx.membership.instruments
+    files = [
+        ScoreFileOut(
+            id=f.id,
+            role=f.role.value,
+            instrument_id=f.instrument_id,
+            tuning=f.tuning,
+            part=f.part,
+            part_number=part_as_number(f.part),
+            label=f.label,
+            filename=download_filename(score_set, f),
+            page_count=f.page_count,
+            size_bytes=f.size_bytes,
+            own=is_own_file(f, own_instruments),
+        )
+        for f in sorted(score_set.files, key=lambda f: f.sort_key)
+    ]
+    comments = [
+        CommentOut(
+            id=c.id,
+            author_id=c.author_id,
+            author_name=c.author.display_name if c.author else None,
+            body=c.body,
+            created_at=c.created_at,
+        )
+        for c in score_set.comments
+    ]
+    lineup = [
+        LineupLineOut(
+            instrument_id=gap.entry.instrument_id,
+            instrument=gap.entry.instrument.name,
+            tuning=gap.entry.tuning,
+            parts=gap.entry.parts,
+            part_count=max(1, len(gap.entry.parts)),
+            missing_parts=gap.missing,
+            missing=[int(part) for part in gap.missing if is_number(part)],
+        )
+        for gap in lineup_gaps(score_set)
+    ]
+    db = object_session(score_set)
+    loan = (
+        open_loan(db, score_set.group_id, SCORE_SET_KIND, score_set.id) if db is not None else None
+    )
+    return ScoreSetDetail(
+        **summary_of(score_set, ctx, loan).model_dump(),
+        files=files,
+        lineup=lineup,
+        comments=comments,
+        purchase=purchase_of(score_set, ctx),
+        short_code=db.scalar(
+            select(ObjectLink.code).where(
+                ObjectLink.kind == SCORE_SET_KIND, ObjectLink.object_id == score_set.id
+            )
+        )
+        if db is not None
+        else None,
+    )
+
+
+def row_of(row: SetlistRow) -> RowOut:
+    """Describes a setlist row.
+
+    :param row: Row of a setlist, live or from the snapshot.
+    :return: The model.
+    """
+    return RowOut(
+        kind=row.kind,
+        text=row.text,
+        number=row.number,
+        title=row.title,
+        composer=row.composer,
+        arranger=row.arranger,
+        publisher=row.publisher,
+        gema_work_number=row.gema_work_number,
+        duration_seconds=row.duration_seconds,
+        archive_number=row.archive_number,
+        tempo_bpm=row.tempo_bpm,
+        time_signature=row.time_signature,
+        musical_key=row.musical_key,
+        score_set_id=row.score_set_id,
+    )
+
+
+def setlist_summary(setlist: Setlist) -> SetlistSummary:
+    """Describes a setlist for a list.
+
+    :param setlist: The setlist.
+    :return: The model.
+    """
+    return SetlistSummary(
+        id=setlist.id,
+        name=setlist.name,
+        event_date=setlist.event_date,
+        location=setlist.location,
+        kind=setlist.kind,
+        status=setlist.status,
+        played_at=setlist.played_at,
+        sort_mode=setlist.sort_mode,
+    )
+
+
+def setlist_detail(setlist: Setlist) -> SetlistDetail:
+    """Describes a setlist with its rows, the snapshot when it was played.
+
+    :param setlist: Setlist with entries loaded.
+    :return: The model.
+    """
+    rows = setlist_rows(setlist)
+    return SetlistDetail(
+        **setlist_summary(setlist).model_dump(),
+        rows=[row_of(row) for row in rows],
+        total_duration_seconds=total_duration(rows),
+        missing_durations=count_missing_durations(rows),
+    )
+
+
+def blank_to_none(value: str | None) -> str | None:
+    """Turns blank input into ``None``.
+
+    :param value: Text from the request.
+    :return: Trimmed text, or ``None`` when it is empty.
+    """
+    return (value or "").strip() or None
+
+
+def apply_piece_fields(piece: Piece, data: ScoreSetInput) -> None:
+    """Copies the piece fields of the request onto a piece.
+
+    :param piece: Piece to update.
+    :param data: Request body.
+    """
+    piece.title = data.title.strip()
+    piece.composer = blank_to_none(data.composer)
+    piece.arranger = blank_to_none(data.arranger)
+    piece.publisher = blank_to_none(data.publisher)
+    piece.genre = blank_to_none(data.genre)
+    piece.gema_work_number = blank_to_none(data.gema_work_number)
+    piece.duration_seconds = data.duration_seconds
+    piece.difficulty = blank_to_none(data.difficulty)
+    piece.tags = [tag.strip() for tag in data.tags if tag.strip()]
+    # Added later (#388): clients that do not know them yet must not clear them
+    for name in ("tempo_bpm", "time_signature", "musical_key"):
+        if name in data.model_fields_set:
+            setattr(piece, name, getattr(data, name))
+
+
+def apply_score_set_fields(score_set: ScoreSet, data: ScoreSetInput) -> None:
+    """Copies the score set fields of the request onto a score set.
+
+    :param score_set: Score set to update.
+    :param data: Request body; purchase data only when given.
+    :raises HTTPException: 422 for wrong purchase data.
+    """
+    if data.purchase is not None:
+        given = data.purchase
+        try:
+            values = parse_purchase(
+                given.purchase_date, given.purchase_shop, given.invoice_number, given.purchase_cost
+            )
+        except PurchaseError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        apply_purchase(score_set, values)
+    score_set.archive_number = blank_to_none(data.archive_number)
+    score_set.storage_location = blank_to_none(data.storage_location)
+    if not score_set.lineup:  # with a lineup the status is calculated from the files
+        score_set.status = data.status
+
+
+def file_key(score_set: ScoreSet, stored_name: str) -> str:
+    """Returns the storage key of a file of a score set.
+
+    :param score_set: Score set the file belongs to.
+    :param stored_name: Generated name of the file.
+    :return: Key in the file store.
+    """
+    return score_file_key(score_set.group_id, score_set.id, stored_name)
+
+
+# --- Score sets: reading ---------------------------------------------------------------------
+
+
+@router.get("/scores")
+def list_scores(
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    q: str = "",
+    composer: str = "",
+    genre: str = "",
+    status_filter: Annotated[ScoreSetStatus | None, Query(alias="status")] = None,
+    loan: Annotated[
+        Literal["lent", "overdue"] | None, Query(description="Only lent or overdue score sets")
+    ] = None,
+    sort: Annotated[
+        Literal["title", "purchase_date"],
+        Query(description="purchase_date (newest first) only for roles with noten.schreiben"),
+    ] = "title",
+    page: Annotated[int, Query(ge=1)] = 1,
+    per_page: Annotated[int, Query(description=f"One of {PAGE_SIZES}, else the default")] = 0,
+) -> ScoreSetPage:
+    """Searches the score sets of the group, typos tolerated like in the web.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param q: Search term over title, composer and arranger.
+    :param composer: Exact composer filter.
+    :param genre: Exact genre filter.
+    :param status_filter: Status filter.
+    :param loan: ``lent`` or ``overdue``.
+    :param sort: ``title`` or ``purchase_date``.
+    :param page: Page number, starting at 1.
+    :param per_page: Entries per page, one of the offered sizes.
+    :return: The page with the total number of matches.
+    """
+    filters = ScoreFilters(
+        query=q.strip(),
+        composer=composer,
+        genre=genre,
+        status=status_filter,
+        loan=loan,
+        sort=sort if ctx.can(WRITE) else "title",
+        page=page,
+        per_page=page_size(per_page),
+    )
+    score_sets, total = search_score_sets(db, ctx.group.id, filters)
+    loans = open_loans_for(db, ctx.group.id, SCORE_SET_KIND, [s.id for s in score_sets])
+    return ScoreSetPage(
+        items=[summary_of(s, ctx, loans.get(s.id)) for s in score_sets],
+        total=total,
+        page=page,
+        per_page=filters.per_page,
+    )
+
+
+@router.get("/scores/{score_set_id}")
+def get_score_set_detail(
+    ctx: ApiGroupAccess, score_set: GroupScoreSet, db: DbSession
+) -> ScoreSetDetail:
+    """Returns a score set with all its parts and comments; creates its short link on first use.
+
+    :param ctx: Group context of the request.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: The score set; ``own`` marks the parts of the member's instruments.
+    """
+    link_for(db, ctx.group.id, SCORE_SET_KIND, score_set.id, create=may_create_links(ctx.group))
+    db.commit()
+    return detail_of(score_set, ctx)
+
+
+@router.get("/scores/{score_set_id}/files/{file_id}", response_class=FileResponse)
+def download_score_file(
+    request: Request,
+    ctx: ApiGroupAccess,
+    score_set: GroupScoreSet,
+    score_file: GroupScoreFile,
+    db: DbSession,
+    metadata: bool = False,
+) -> Response:
+    """Sends a PDF; the download name is built here and never stored.
+
+    By default the bytes are the stored file, ``sha256`` and ``size_bytes`` describe them. With
+    ``metadata=true`` a copy carries title, composer, arranger, genre, part and tags in its info
+    dictionary (#345), as the web download does.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param score_set: Score set from the path, already checked against the group.
+    :param score_file: File from the path.
+    :param db: Database session of the request, the access is counted.
+    :param metadata: Whether to write PDF metadata into the delivered copy.
+    :return: The PDF.
+    :raises HTTPException: 404 when the file is missing in the storage.
+    """
+    store = file_store(request.app.state.settings)
+    if store.size(file_key(score_set, score_file.stored_name)) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, FILE_MISSING)
+    count_download(db, ctx.group, score_set.id)
+    db.commit()
+    return part_response(request, score_set, score_file, metadata=metadata)
+
+
+@router.get("/pieces/suggest")
+def suggest_piece_titles(ctx: ApiWriteAccess, db: DbSession, title: str = "") -> list[PieceOut]:
+    """Finds existing pieces for a title, so an editor reuses one instead of making a duplicate.
+
+    :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
+    :param title: Title typed so far.
+    :return: The best matches.
+    """
+    return [PieceOut.of(piece) for piece in suggest_pieces(db, title, ctx.group.account_id)]
+
+
+# --- Score sets: writing ---------------------------------------------------------------------
+
+
+@router.post("/scores", status_code=status.HTTP_201_CREATED)
+def create_score_set(ctx: ApiWriteAccess, db: DbSession, data: ScoreSetInput) -> ScoreSetDetail:
+    """Creates a score set with a new piece or an existing one.
+
+    :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
+    :param data: Fields of the score set and its piece.
+    :return: The new score set.
+    :raises HTTPException: 404 for an unknown piece, 422 without title, 409 for a taken archive
+        number.
+    """
+    chosen_piece = piece_for_group(db, ctx.group, data.piece_id)
+    if data.piece_id and chosen_piece is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    if chosen_piece is None and not data.title.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, TITLE_REQUIRED)
+
+    piece = chosen_piece or new_piece(ctx.group)
+    if chosen_piece is None:
+        apply_piece_fields(piece, data)
+    score_set = ScoreSet(group_id=ctx.group.id, piece=piece)
+    apply_score_set_fields(score_set, data)
+    db.add(score_set)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, ARCHIVE_NUMBER_TAKEN) from error
+    return detail_of(score_set, ctx)
+
+
+@router.put("/scores/{score_set_id}")
+def update_score_set(
+    ctx: ApiWriteAccess, score_set: GroupScoreSet, db: DbSession, data: ScoreSetInput
+) -> ScoreSetDetail:
+    """Replaces the fields of a score set and its piece.
+
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: New field values.
+    :return: The changed score set.
+    :raises HTTPException: 422 without title, 409 for a taken archive number.
+    """
+    if not data.title.strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, TITLE_REQUIRED)
+    # Reaching this point proves that this group owns a score set of the piece
+    apply_piece_fields(piece_for_editing(db, ctx.group, score_set), data)
+    apply_score_set_fields(score_set, data)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, ARCHIVE_NUMBER_TAKEN) from error
+    refresh_status(db, score_set)
+    return detail_of(score_set, ctx)
+
+
+@router.delete("/scores/{score_set_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_score_set_endpoint(
+    request: Request, ctx: ApiWriteAccess, score_set: GroupScoreSet, db: DbSession
+) -> Response:
+    """Deletes a score set with its files, unless a setlist still uses it.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    :raises HTTPException: 409 naming the setlists that still contain the score set, or when it is
+        lent.
+    """
+    names = db.scalars(
+        select(Setlist.name)
+        .join(SetlistEntry, SetlistEntry.setlist_id == Setlist.id)
+        .where(SetlistEntry.score_set_id == score_set.id)
+        .group_by(Setlist.name)
+        .order_by(Setlist.name.collate("german"))
+    ).all()
+    if names:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Dieser Notensatz steht noch auf: {', '.join(names)}."
+        )
+    if open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, LENT_CANNOT_DELETE)
+    prefix = score_set_key(score_set.group_id, score_set.id)
+    had_receipt = score_set.receipt_stored_name is not None
+    delete_score_set(db, score_set)
+    store = file_store(request.app.state.settings)
+    store.delete_prefix(prefix)
+    if had_receipt:
+        # No row event sees the receipt, its bytes leave the counter here
+        refresh_storage(db, store, ctx.group.account_id)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/scores/{score_set_id}/files", status_code=status.HTTP_201_CREATED)
+def upload_score_file(
+    request: Request,
+    ctx: ApiWriteAccess,
+    score_set: GroupScoreSet,
+    db: DbSession,
+    file: Annotated[UploadFile, File()],
+    instrument_id: Annotated[uuid.UUID | None, Form()] = None,
+    part_number: Annotated[int | None, Form(ge=1, le=99)] = None,
+    part: Annotated[str | None, Form(max_length=MAX_PART_LENGTH)] = None,
+    tuning: Annotated[str | None, Form(max_length=MAX_TUNING_LENGTH)] = None,
+) -> ScoreFileOut:
+    """Stores an uploaded PDF as a part of the score set.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param file: Uploaded PDF.
+    :param instrument_id: Instrument of the part, empty for other material.
+    :param part_number: Part number of older clients, ``part`` wins over it.
+    :param part: Part designation ("2", "Solo", "1+2"), ignored for scores.
+    :param tuning: Tuning of the part ("B", "Es"), ignored for scores.
+    :return: The new file.
+    :raises HTTPException: 400 for invalid or duplicate files, 404 for an unknown instrument, 409
+        (code ``quota_exceeded``) when the storage of the account is full.
+    """
+    instrument = db.get(Instrument, instrument_id) if instrument_id else None
+    if instrument_id and instrument is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    is_part = instrument is not None and not instrument.is_score
+    part = clean_part(part if part is not None and part.strip() else part_number)
+    tuning = clean_tuning(tuning)
+
+    enforce(request, "upload", str(ctx.user.id))
+    settings = request.app.state.settings
+    try:
+        ensure_room(db, settings, ctx.group.account_id, QuotaMetric.STORAGE)
+    except QuotaExceededError as error:
+        raise api_error(error) from error
+    store = file_store(settings)
+    max_bytes = settings.max_upload_mb * 1024 * 1024
+    try:
+        stored = store_pdf(
+            file.file, settings, score_set_key(score_set.group_id, score_set.id), max_bytes
+        )
+    except RejectedUploadError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
+
+    is_duplicate = db.scalar(
+        select(ScoreFile.id).where(
+            ScoreFile.score_set_id == score_set.id, ScoreFile.sha256 == stored.sha256
+        )
+    )
+    if is_duplicate:
+        store.delete(file_key(score_set, stored.stored_name))
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, ALREADY_UPLOADED)
+
+    score_file = ScoreFile(
+        score_set_id=score_set.id,
+        role=role_for_instrument(instrument),
+        instrument_id=instrument.id if instrument else None,
+        tuning=tuning if is_part else None,
+        part=part if is_part else None,
+        stored_name=stored.stored_name,
+        sha256=stored.sha256,
+        size_bytes=stored.size_bytes,
+        page_count=stored.page_count,
+        uploaded_by_id=ctx.user.id,
+    )
+    db.add(score_file)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        store.delete(file_key(score_set, stored.stored_name))
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, ALREADY_UPLOADED) from error
+    refresh_status(db, score_set)
+    detail = detail_of(score_set, ctx)
+    return next(f for f in detail.files if f.id == score_file.id)
+
+
+@router.patch("/scores/{score_set_id}/files/{file_id}")
+def change_score_file(
+    ctx: ApiWriteAccess,
+    score_set: GroupScoreSet,
+    score_file: GroupScoreFile,
+    db: DbSession,
+    data: ScoreFilePatch,
+) -> ScoreFileOut:
+    """Changes instrument, tuning and part of a stored file, without uploading it again (#284).
+
+    Only the fields sent change; ``instrument_id`` ``null`` makes the file other material.
+
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param score_file: File from the path.
+    :param db: Database session of the request.
+    :param data: The fields to change.
+    :return: The changed file.
+    :raises HTTPException: 404 for an unknown instrument.
+    """
+    sent = data.model_fields_set
+    instrument_id = data.instrument_id if "instrument_id" in sent else score_file.instrument_id
+    instrument = db.get(Instrument, instrument_id) if instrument_id else None
+    if instrument_id and instrument is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    tuning = data.tuning if "tuning" in sent else score_file.tuning
+    part = data.part if "part" in sent else score_file.part
+    if describe_file(score_file, instrument, tuning, part):
+        db.commit()
+        refresh_status(db, score_set)
+    detail = detail_of(score_set, ctx)
+    return next(f for f in detail.files if f.id == score_file.id)
+
+
+@router.delete("/scores/{score_set_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_score_file(
+    request: Request,
+    ctx: ApiWriteAccess,
+    score_set: GroupScoreSet,
+    score_file: GroupScoreFile,
+    db: DbSession,
+) -> Response:
+    """Deletes a PDF from the database and the storage.
+
+    :param request: Current request.
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param score_file: File from the path.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    """
+    key = file_key(score_set, score_file.stored_name)
+    db.delete(score_file)
+    db.commit()
+    file_store(request.app.state.settings).delete(key)
+    refresh_status(db, score_set)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/scores/{score_set_id}/comments", status_code=status.HTTP_201_CREATED)
+def add_comment(
+    ctx: ApiGroupAccess, score_set: GroupScoreSet, db: DbSession, data: CommentInput
+) -> CommentOut:
+    """Adds a comment to a score set; every member may comment.
+
+    :param ctx: Group context of the request.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: Comment text.
+    :return: The new comment.
+    :raises HTTPException: 422 for a blank comment.
+    """
+    body = data.body.strip()
+    if not body:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Der Kommentar ist leer.")
+    comment = ScoreSetComment(score_set_id=score_set.id, author_id=ctx.user.id, body=body)
+    db.add(comment)
+    db.commit()
+    return CommentOut(
+        id=comment.id,
+        author_id=ctx.user.id,
+        author_name=ctx.user.display_name,
+        body=comment.body,
+        created_at=comment.created_at,
+    )
+
+
+@router.delete(
+    "/scores/{score_set_id}/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_comment(
+    ctx: ApiGroupAccess, score_set: GroupScoreSet, comment: GroupComment, db: DbSession
+) -> Response:
+    """Deletes a comment; authors may delete their own, editors any.
+
+    :param ctx: Group context of the request.
+    :param score_set: Score set from the path, already checked against the group.
+    :param comment: Comment from the path.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    :raises HTTPException: 403 for other members.
+    """
+    if comment.author_id != ctx.user.id and not ctx.can(WRITE):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    db.delete(comment)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Setlists --------------------------------------------------------------------------------
+
+
+@router.get("/setlists")
+def list_setlists(
+    ctx: ApiGroupAccess, db: DbSession, kind: SetlistKind | None = None
+) -> list[SetlistSummary]:
+    """Lists the setlists and repertoire folders of the group, newest event first.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param kind: Only this kind, e.g. `repertoire` for the folders; left out lists all.
+    :return: The setlists of the group.
+    """
+    query = select(Setlist).where(Setlist.group_id == ctx.group.id)
+    if kind is not None:
+        query = query.where(Setlist.kind == kind)
+    setlists = db.scalars(
+        query.order_by(nulls_last(Setlist.event_date.desc()), Setlist.created_at.desc())
+    ).all()
+    return [setlist_summary(s) for s in setlists]
+
+
+@router.get("/setlists/{setlist_id}")
+def get_setlist_detail(ctx: ApiGroupAccess, setlist: GroupSetlist) -> SetlistDetail:
+    """Returns a setlist with its rows; a played setlist shows the frozen snapshot.
+
+    :param ctx: Group context of the request.
+    :param setlist: Setlist from the path, already checked against the group.
+    :return: The setlist.
+    """
+    return setlist_detail(setlist)
+
+
+@router.get("/setlists/{setlist_id}/gema.csv", response_class=Response)
+def export_gema_csv(ctx: ApiWriteAccess, setlist: GroupSetlist) -> Response:
+    """Sends the music sequence for the GEMA as CSV, from the snapshot once the setlist was played.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group.
+    :return: The CSV as download.
+    """
+    return Response(
+        gema_csv_for(setlist),
+        media_type=CSV_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{quote(csv_filename(setlist))}",
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.get(
+    "/setlists/{setlist_id}/toc",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "The PDF"}},
+)
+def get_setlist_toc(request: Request, ctx: ApiGroupAccess, setlist: GroupSetlist) -> Response:
+    """Sends the table of contents of a repertoire folder as A4 PDF (#408).
+
+    The pieces stand in two columns, each heading of the folder as a category above them, with
+    logo, heading font and colour of the group and the month at the bottom. Other setlists have
+    none and answer 404.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param setlist: Setlist from the path, already checked against the group.
+    :return: The PDF.
+    :raises HTTPException: 404 for a setlist that is no repertoire folder.
+    """
+    return toc_response(request, ctx, setlist)
+
+
+@router.post("/setlists", status_code=status.HTTP_201_CREATED)
+def create_setlist(ctx: ApiWriteAccess, db: DbSession, data: SetlistInput) -> SetlistDetail:
+    """Creates a setlist, with entries if the request carries them.
+
+    :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
+    :param data: Details and optional entries.
+    :return: The new setlist.
+    :raises HTTPException: 400 for an invalid entry.
+    """
+    setlist = Setlist(group_id=ctx.group.id)
+    apply_details(setlist, data.details(SetlistSortMode.MANUAL))
+    db.add(setlist)
+    db.commit()
+    if data.entries is not None:
+        try:
+            save_entries(db, setlist, data.entries)
+        except HTTPException:
+            # Invalid entries must not leave a half created setlist behind
+            db.delete(setlist)
+            db.commit()
+            raise
+    return setlist_detail(get_setlist(setlist.id, ctx, db))
+
+
+@router.put("/setlists/{setlist_id}")
+def update_setlist(
+    ctx: ApiWriteAccess, setlist: PlannedSetlist, db: DbSession, data: SetlistInput
+) -> SetlistDetail:
+    """Saves details and, if the request carries them, all entries in one step.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Planned setlist from the path.
+    :param db: Database session of the request.
+    :param data: Details and optional entries.
+    :return: The changed setlist.
+    :raises HTTPException: 400 for an invalid entry, 409 when the setlist was played, 422 when
+        a setlist would become a folder or the other way round.
+    """
+    try:
+        # Details first: the sort mode decides the order in which the entries are stored
+        apply_details(setlist, data.details(setlist.sort_mode))
+    except KindChangeError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    if data.entries is not None:
+        save_entries(db, setlist, data.entries)
+    db.commit()
+    return setlist_detail(get_setlist(setlist.id, ctx, db))
+
+
+def save_entries(db: Session, setlist: Setlist, entries: list[EntryInput]) -> None:
+    """Replaces the entries of a setlist, nothing changes when one of them is invalid.
+
+    :param db: Database session, committed by the service.
+    :param setlist: Planned setlist with entries loaded.
+    :param entries: New entries in display order.
+    :raises HTTPException: 400 when a heading has no text, a piece no score set of this group.
+    """
+    drafts: list[EntryDraft] = []
+    for entry in entries:
+        if entry.kind == SetlistEntryKind.HEADING:
+            text = (entry.text or "").strip()
+            if not text:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST, "Eine Überschrift braucht einen Text."
+                )
+            drafts.append(EntryDraft(SetlistEntryKind.HEADING, text=text))
+        elif entry.score_set_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ein Stück braucht einen Notensatz.")
+        else:
+            drafts.append(EntryDraft(SetlistEntryKind.PIECE, score_set_id=entry.score_set_id))
+    try:
+        replace_entries(db, setlist, drafts)
+    except InvalidEntryError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
+
+
+@router.delete("/setlists/{setlist_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_setlist(ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession) -> Response:
+    """Deletes a setlist with all entries.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    """
+    db.delete(setlist)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/setlists/{setlist_id}/played")
+def mark_setlist_played(
+    ctx: ApiWriteAccess, setlist: PlannedSetlist, db: DbSession
+) -> SetlistDetail:
+    """Marks the setlist as played and freezes its rows.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Planned setlist from the path.
+    :param db: Database session of the request.
+    :return: The played setlist with its snapshot.
+    :raises HTTPException: 409 when it was played already or is a repertoire folder.
+    """
+    try:
+        mark_played(db, setlist)
+    except NotPlayableError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return setlist_detail(setlist)
+
+
+@router.post("/setlists/{setlist_id}/reopen")
+def reopen_setlist(ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession) -> SetlistDetail:
+    """Makes a played setlist editable again.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: The planned setlist.
+    """
+    reopen(db, setlist)
+    return setlist_detail(setlist)
+
+
+@router.put("/scores/{score_set_id}/lineup")
+def replace_lineup(
+    ctx: ApiWriteAccess, score_set: GroupScoreSet, db: DbSession, data: LineupInputBody
+) -> ScoreSetDetail:
+    """Replaces the lineup of a score set and recalculates its status.
+
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: The complete new lineup; an empty list removes it.
+    :return: The changed score set.
+    :raises HTTPException: 422 for an unknown instrument or one that appears twice.
+    """
+    try:
+        set_lineup(db, score_set, [line.wanted() for line in data.lines])
+    except LineupError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return detail_of(score_set, ctx)
+
+
+@router.post("/scores/{score_set_id}/lineup/from-files")
+def lineup_from_existing_files(
+    ctx: ApiWriteAccess, score_set: GroupScoreSet, db: DbSession
+) -> ScoreSetDetail:
+    """Makes the parts the score set has now its lineup.
+
+    :param ctx: Group context, editor role or higher.
+    :param score_set: Score set from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: The changed score set.
+    """
+    set_lineup(db, score_set, lineup_from_files(score_set))
+    return detail_of(score_set, ctx)

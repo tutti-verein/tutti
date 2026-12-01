@@ -1,0 +1,30 @@
+# Issue form for feature requests on GitHub, routed by "Betrifft" like the bug form.
+name: Funktion wünschen
+description: Eine neue Funktion oder eine Änderung an einer vorhandenen.
+labels: ["wunsch"]
+body:
+  - type: dropdown
+    id: betrifft
+    attributes:
+      label: Betrifft
+      options:
+        - Server
+        - iOS-App
+        - Android-App
+        - Website
+    validations:
+      required: true
+  - type: textarea
+    id: ziel
+    attributes:
+      label: Was soll möglich sein?
+      description: Für wen, in welcher Situation?
+    validations:
+      required: true
+  - type: textarea
+    id: warum
+    attributes:
+      label: Warum
+      description: Welches Problem löst es, wie geht es heute?
+    validations:
+      required: true

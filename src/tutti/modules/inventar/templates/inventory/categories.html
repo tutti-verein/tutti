@@ -1,0 +1,120 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Category management of the inventory: per area the categories with inline edit and delete, plus a form to add one (#201).
+   Each category carries an optional inspection interval in months (#212), used by items without an interval of their own. #}
+{% extends "group_base.html" %}
+
+{# Error box shown inside the row or form named by error_at #}
+{% macro error_box(at) -%}
+  {%- if error and error_at == at -%}
+  <div class="alert alert-danger mb-0 nw-cat-error" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>
+  {%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/inventory/categories" %}
+<div class="nw-page-head">
+  <div>
+    <h1>Kategorien</h1>
+    <p>Kategorien unterteilen die Bereiche des Inventars. Das Kürzel steht am Anfang neuer Inventarnummern (zum Beispiel IN-0001). Nummern, die schon vergeben sind, bleiben bei einer Änderung des Kürzels unverändert.</p>
+  </div>
+</div>
+
+{% for item_type in item_types %}
+{% set categories = by_area.get(item_type.key, []) %}
+<section class="nw-section" aria-labelledby="area-{{ item_type.key }}">
+  <h2 id="area-{{ item_type.key }}"><i class="bi bi-{{ item_type.icon }}" aria-hidden="true"></i> {{ item_type.label }}</h2>
+  {% if categories %}
+  <ul class="nw-list">
+    {% for category in categories %}
+    {% set own = error_at == category.id | string %}
+    {% set count = counts.get(category.id, 0) %}
+    <li class="nw-row nw-category">
+      <form method="post" action="{{ base }}/{{ category.id }}" class="nw-cat-form">
+        {% include "_csrf.html" %}
+        <div class="nw-cat-name">
+          <label class="form-label" for="cat-name-{{ category.id }}">Name</label>
+          <input class="form-control {{ 'is-invalid' if own }}" id="cat-name-{{ category.id }}" name="name" maxlength="100" required value="{{ form.get('name', '') if own and form else category.name }}">
+        </div>
+        <div class="nw-cat-prefix">
+          <label class="form-label" for="cat-prefix-{{ category.id }}">Kürzel</label>
+          <input class="form-control {{ 'is-invalid' if own }}" id="cat-prefix-{{ category.id }}" name="prefix" maxlength="10" required value="{{ form.get('prefix', '') if own and form else category.number_prefix }}">
+        </div>
+        <div class="nw-cat-prefix">
+          <label class="form-label" for="cat-interval-{{ category.id }}">Prüfung (Monate)</label>
+          <input class="form-control {{ 'is-invalid' if own }}" id="cat-interval-{{ category.id }}" name="interval" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="z. B. 12" value="{{ form.get('interval', '') if own and form else (category.check_interval_months if category.check_interval_months is not none else '') }}">
+        </div>
+        {% if item_type.key in size_areas %}
+        {# Tells the route that the size fields were sent, so empty ones clear the sizes #}
+        <input type="hidden" name="sizes_sent" value="1">
+        <div class="nw-cat-sizes">
+          <label class="form-label" for="cat-size-label-{{ category.id }}">Größenangabe</label>
+          <input class="form-control {{ 'is-invalid' if own }}" id="cat-size-label-{{ category.id }}" name="size_label" maxlength="50" placeholder="z. B. Konfektionsgröße" value="{{ form.get('size_label', '') if own and form else (category.size_label or '') }}">
+        </div>
+        <div class="nw-cat-sizes">
+          <label class="form-label" for="cat-sizes-{{ category.id }}">Größen</label>
+          <input class="form-control {{ 'is-invalid' if own }}" id="cat-sizes-{{ category.id }}" name="sizes" aria-describedby="cat-sizes-help-{{ category.id }}" placeholder="z. B. 44, 46, 48, 50, 52" value="{{ form.get('sizes', '') if own and form else ((category.size_options or []) | join(', ')) }}">
+          {# Hint only for screen readers here: a visible one would push the field out of line with the others #}
+          <span class="visually-hidden" id="cat-sizes-help-{{ category.id }}">Durch Komma getrennt, in dieser Reihenfolge. Andere Größen bleiben trotzdem möglich.</span>
+        </div>
+        {% endif %}
+        <button class="btn btn-outline-secondary"><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+        {{ error_box(category.id | string) }}
+      </form>
+      <div class="nw-cat-side">
+        <small class="nw-muted">{{ count }} {{ "Gegenstand" if count == 1 else "Gegenstände" }}</small>
+        {% if item_type.key in size_areas and (category.size_label or category.size_options) %}
+        <small class="nw-muted">{% if category.size_label %}{{ category.size_label }}{% endif %}{% if category.size_options %}: {{ category.size_options | join(", ") }}{% endif %}</small>
+        {% endif %}
+        {% if count == 0 %}
+        <form method="post" action="{{ base }}/{{ category.id }}/delete" data-confirm="Kategorie „{{ category.name }}“ löschen?">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
+        </form>
+        {% else %}
+        <small class="nw-muted">Löschen erst möglich, wenn keine Gegenstände mehr darin sind.</small>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">Noch keine Kategorie in diesem Bereich.</p>
+  {% endif %}
+
+  {% set new_at = "new-" ~ item_type.key %}
+  {% set refused = error_at == new_at and form %}
+  <form method="post" action="{{ base }}" class="nw-card nw-cat-form nw-cat-add">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="area" value="{{ item_type.key }}">
+    <div class="nw-cat-name">
+      <label class="form-label" for="new-name-{{ item_type.key }}">Neue Kategorie</label>
+      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-name-{{ item_type.key }}" name="name" maxlength="100" required value="{{ form.get('name', '') if refused }}">
+    </div>
+    <div class="nw-cat-prefix">
+      <label class="form-label" for="new-prefix-{{ item_type.key }}">Kürzel</label>
+      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-prefix-{{ item_type.key }}" name="prefix" maxlength="10" placeholder="{{ item_type.prefix }}" value="{{ form.get('prefix', '') if refused }}">
+    </div>
+    <div class="nw-cat-prefix">
+      <label class="form-label" for="new-interval-{{ item_type.key }}">Prüfung (Monate)</label>
+      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-interval-{{ item_type.key }}" name="interval" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="z. B. 12" value="{{ form.get('interval', '') if refused }}">
+    </div>
+    {% if item_type.key in size_areas %}
+    <div class="nw-cat-sizes">
+      <label class="form-label" for="new-size-label-{{ item_type.key }}">Größenangabe</label>
+      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-size-label-{{ item_type.key }}" name="size_label" maxlength="50" placeholder="z. B. Konfektionsgröße" value="{{ form.get('size_label', '') if refused }}">
+    </div>
+    <div class="nw-cat-sizes">
+      <label class="form-label" for="new-sizes-{{ item_type.key }}">Größen</label>
+      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-sizes-{{ item_type.key }}" name="sizes" aria-describedby="new-sizes-help-{{ item_type.key }}" placeholder="z. B. 44, 46, 48, 50, 52" value="{{ form.get('sizes', '') if refused }}">
+    </div>
+    {% endif %}
+    <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+    {% if item_type.key in size_areas %}
+    {# Hint on its own line below the fields, so the fields stay in line #}
+    <div class="form-text nw-cat-hint" id="new-sizes-help-{{ item_type.key }}">Größen durch Komma getrennt, in dieser Reihenfolge. Andere Größen bleiben trotzdem möglich.</div>
+    {% endif %}
+    {{ error_box(new_at) }}
+  </form>
+</section>
+{% endfor %}
+{% endblock %}

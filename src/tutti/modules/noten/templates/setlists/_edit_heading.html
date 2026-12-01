@@ -1,0 +1,15 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One heading in the edit mode with its text as an input; expects text and optionally is_repertoire (labels say "Kategorie"). Also the template
+   for headings added in the browser. #}
+<li class="nw-entry nw-entry-heading" data-entry>
+  <div class="nw-row">
+    <span data-drag-handle class="nw-drag" title="Ziehen zum Sortieren" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>
+    <input type="hidden" name="entry_kind" value="heading">
+    <input class="form-control form-control-sm nw-grow" name="entry_value" value="{{ text }}" required aria-label="{{ 'Name der Kategorie' if is_repertoire else 'Text der Überschrift' }}" data-entry-value>
+    <span class="nw-move">
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-move="up" aria-label="Nach oben"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-move="down" aria-label="Nach unten"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+    </span>
+    <button class="btn btn-sm btn-outline-danger" type="button" data-remove aria-label="{{ 'Kategorie entfernen' if is_repertoire else 'Überschrift entfernen' }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+  </div>
+</li>

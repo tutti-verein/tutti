@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Audit log of role changes: who changed what and when, newest first. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Änderungsprotokoll{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Änderungsprotokoll</h1>
+    <p><a href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Rollen</a></p>
+  </div>
+</div>
+{% if entries %}
+<ul class="nw-list">
+  {% for entry in entries %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <strong>{{ entry.subject }}</strong>
+      <small>{{ entry.detail or "" }}</small>
+      <small>{{ entry.actor_name }} · {{ entry.at | datetime_de }} · {{ entry.action }}</small>
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty"><i class="bi bi-clock-history" aria-hidden="true"></i><strong>Noch keine Änderungen.</strong></div>
+{% endif %}
+{% endblock %}

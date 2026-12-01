@@ -1,0 +1,16 @@
+# Keep the build context small and free of secrets
+.git
+.forgejo
+.venv
+.data
+.env
+.env.*
+.pytest_cache
+.ruff_cache
+**/__pycache__
+testdata
+tests
+compose*.yaml
+# Documentation stays out, except README.md: pyproject.toml names it as package readme
+*.md
+!README.md

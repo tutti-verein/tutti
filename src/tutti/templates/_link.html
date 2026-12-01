@@ -1,0 +1,24 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Macro for the short link of an object (QR code, short URL, downloads).
+   link_section: block on the page of an object with the QR image, the short link
+   and the actions. label_url is only set for users who may print labels.
+   Import with context, like _loan.html. #}
+
+{% macro link_section(ctx, code, url, label_url=None) -%}
+<section class="nw-section" id="qr-code" aria-labelledby="qr-heading">
+  <h2 id="qr-heading">QR-Code</h2>
+  <div class="nw-card nw-qr">
+    <img class="nw-qr-img" src="/l/{{ code }}/qr.svg" alt="QR-Code für den Kurzlink {{ url }}" width="160" height="160">
+    <div class="nw-qr-body">
+      <p class="mb-2"><code class="nw-qr-url">{{ url }}</code></p>
+      <p class="nw-muted mb-3">Scannen öffnet diesen Eintrag nach der Anmeldung, im Browser oder in der App.</p>
+      <div class="nw-actions">
+        <a class="btn btn-outline-secondary btn-sm" href="/l/{{ code }}/qr.png?size=1024&amp;download=1"><i class="bi bi-download" aria-hidden="true"></i> PNG herunterladen</a>
+        {% if label_url %}
+        <a class="btn btn-outline-secondary btn-sm" href="{{ label_url }}"><i class="bi bi-printer" aria-hidden="true"></i> Etikett drucken</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{%- endmacro %}

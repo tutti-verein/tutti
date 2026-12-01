@@ -1,0 +1,443 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The only place that decides who may do what.
+
+Inside a group, rights are permissions (``noten.schreiben``, see ``tutti.permissions``). A
+membership holds roles, each role grants permissions, and the permissions of all roles add up;
+roles and their permissions live in the database. ``GroupContext.can`` is the question every
+route and template asks. App admin comes from the OIDC admin groups and covers the whole app:
+creating groups, the global instrument list, and every permission in every group, also without
+a membership. Tutti runs as one instance per club, so the admin of the instance is the admin
+of the club (on purpose: elsewhere an instance admin gets no rights inside a tenant).
+
+Every route below /g/{slug} depends on GroupAccess, or on ``RequirePermission`` when it needs a
+permission. App-wide routes live under /admin and depend on AdminUser; they never carry a group.
+
+The JSON API under /api/v1 has its own entrances with the same rules: ApiUser reads only the
+Bearer token (never the session cookie), ApiGroupAccess and ``RequireApiPermission`` mirror
+GroupAccess and ``RequirePermission``. A missing or invalid token answers 401, a foreign group
+404.
+Objects named in a path are loaded through a dependency that filters by the group of this
+context, so a foreign id fails with 404 before the route body runs.
+"""
+
+import json
+import logging
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import select, update
+
+from tutti.api.tokens import IdpUnavailableError, InvalidTokenError
+from tutti.auth.oidc import LoginNotAllowedError, apply_claims
+from tutti.auth.session import CurrentUser
+from tutti.clock import today as local_today
+from tutti.db import DbSession
+from tutti.demo.tokens import is_demo_token
+from tutti.demo.tokens import verify_token as verify_demo_token
+from tutti.history.actor import set_actor
+from tutti.models import (
+    AccountState,
+    Group,
+    Membership,
+    Role,
+    RolePermission,
+    User,
+    membership_roles,
+)
+from tutti.permissions import GROUP_ADMIN, ROLES_ADMIN
+from tutti.ratelimit import client_address, enforce
+from tutti.shared_state import SharedState
+
+logger = logging.getLogger(__name__)
+
+# Answer of the API while the IdP cannot be reached and a token needs it (#143)
+IDP_UNAVAILABLE = (
+    "Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal."
+)
+# Seconds a client waits before it asks again, a little more than the pause of the verifier
+API_RETRY_AFTER_SECONDS = 30
+
+
+@dataclass(frozen=True)
+class GroupContext:
+    """Group of the current path together with the user and what their roles allow in it."""
+
+    group: Group
+    user: User
+    membership: Membership
+    permissions: frozenset[str]
+    # False for an app admin who opens a group without being its member; the membership is then
+    # a stand-in that is never stored (no instruments, no roles)
+    is_member: bool = True
+
+    @property
+    def role(self) -> Role:
+        """Standard level of the member, for display; rights are decided by ``can``.
+
+        :return: ``Role.EDITOR`` when the member holds the editor role, else ``Role.MEMBER``; an
+            app admin without membership holds every right and counts as editor, as in ``/me``.
+        """
+        return self.membership.role if self.is_member else Role.EDITOR
+
+    def can(self, permission: str) -> bool:
+        """Tells whether any role of the member grants a permission.
+
+        :param permission: Key such as ``noten.schreiben``.
+        :return: ``True`` when the permission is granted.
+        """
+        return permission in self.permissions
+
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+READ_ONLY_MESSAGE = "Das Konto dieser Gruppe ist nur lesbar."
+# Lifetime of cached permissions; a change of rights invalidates them at once anyway
+RIGHTS_CACHE_SECONDS = 3600
+
+
+def mark_seen(db: DbSession, membership: Membership) -> None:
+    """Remembers that the member used the group today, to the day.
+
+    Only a date on the membership changes, once a day; what the member did is not recorded.
+
+    :param db: Database session of the request.
+    :param membership: Membership of the user in the group.
+    """
+    today = local_today()
+    if membership.last_seen_on != today:
+        db.execute(
+            update(Membership).where(Membership.id == membership.id).values(last_seen_on=today)
+        )
+        db.commit()
+
+
+def load_group_context(
+    slug: str,
+    user: User,
+    db: DbSession,
+    request: Request | None = None,
+    *,
+    write_allowed: bool = False,
+) -> GroupContext:
+    """Loads the group of the path and checks that the user is a member or the app admin.
+
+    The state of the account of the group counts too: a group of an account marked for deletion
+    does not exist for anybody, and in a read-only account every request that is not a plain
+    read is turned away.
+
+    :param slug: Slug of the group from the path.
+    :param user: Authenticated user, from the session or from a token.
+    :param db: Database session of the request.
+    :param request: Current request, decides between reading and writing; without it nothing
+        is checked for writing.
+    :param write_allowed: Skip the write check for routes that must work in a read-only account,
+        such as leaving the group.
+    :return: Context with group, user, membership and permissions.
+    :raises HTTPException: 404 when the group does not exist, the user is neither member nor app
+        admin or the account is marked for deletion, 403 for writing in a read-only account.
+    """
+    # Read fresh: rights_version decides whether cached permissions still hold
+    group = db.scalar(
+        select(Group).where(Group.slug == slug).execution_options(populate_existing=True)
+    )
+    if group is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+    membership = db.scalar(
+        select(Membership).where(Membership.user_id == user.id, Membership.group_id == group.id)
+    )
+    if membership is None and not user.is_admin:
+        # Same answer as for an unknown slug: outsiders must not learn that a group exists
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    state = group.account.state
+    if state == AccountState.DELETION:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    if (
+        state == AccountState.READ_ONLY
+        and request is not None
+        and not write_allowed
+        and request.method not in SAFE_METHODS
+    ):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, READ_ONLY_MESSAGE)
+    set_actor(db, user)
+    if user.is_admin:
+        # The admin of the instance holds every permission in every group
+        if membership is None:
+            stand_in = Membership(user_id=user.id, group_id=group.id)
+            return GroupContext(group, user, stand_in, all_permission_keys(), is_member=False)
+        mark_seen(db, membership)
+        return GroupContext(group, user, membership, all_permission_keys())
+    if membership is None:  # pragma: no cover - ruled out above, keeps the type checker sure
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    mark_seen(db, membership)
+    shared = getattr(request.app.state, "shared", None) if request is not None else None
+    return GroupContext(group, user, membership, permissions_of(db, group, membership, shared))
+
+
+def all_permission_keys() -> frozenset[str]:
+    """Lists every permission of the catalog, what the app admin holds in each group.
+
+    :return: Keys of the core and of all modules.
+    """
+    # Imported here: the module registry imports this module
+    from tutti.modules import all_permissions
+
+    return frozenset(permission.key for permission in all_permissions())
+
+
+def permissions_of(
+    db: DbSession, group: Group, membership: Membership, shared: SharedState | None
+) -> frozenset[str]:
+    """Collects the permissions of a membership, from the shared cache when it is current.
+
+    The cache key holds ``groups.rights_version``, which database triggers raise on every change
+    of roles, their permissions or the roles of a membership. A changed right therefore never
+    meets an old entry; old entries simply expire. The key also relies on membership ids never
+    coming back: they are random UUIDs, so the nightly demo reset, which starts ``rights_version``
+    anew, still meets no entry from before (#333).
+
+    :param db: Database session.
+    :param group: The group, read fresh in this request.
+    :param membership: The membership.
+    :param shared: Shared state (Valkey or process memory), ``None`` skips the cache.
+    :return: Permission keys of all roles of the membership.
+    """
+    key = f"rights:{membership.id}:{group.rights_version}"
+    cached = shared.get(key) if shared is not None else None
+    if cached is not None:
+        return frozenset(json.loads(cached))
+    permissions = frozenset(
+        db.scalars(
+            select(RolePermission.permission)
+            .join(membership_roles, membership_roles.c.role_id == RolePermission.role_id)
+            .where(membership_roles.c.membership_id == membership.id)
+        )
+    )
+    if shared is not None:
+        shared.set(key, json.dumps(sorted(permissions)), RIGHTS_CACHE_SECONDS)
+    return permissions
+
+
+def get_group_context(
+    request: Request, slug: str, user: CurrentUser, db: DbSession
+) -> GroupContext:
+    """Group context for a page: the user comes from the session.
+
+    :param request: Current request.
+    :param slug: Slug of the group from the path.
+    :param user: Logged-in user.
+    :param db: Database session of the request.
+    :return: Context with group, user, membership and permissions.
+    :raises HTTPException: 404 when the group does not exist or the user is no member, 403 for
+        writing in a read-only account.
+    """
+    return load_group_context(slug, user, db, request)
+
+
+def get_group_context_for_leaving(slug: str, user: CurrentUser, db: DbSession) -> GroupContext:
+    """Group context that also lets writes through in a read-only account.
+
+    :param slug: Slug of the group from the path.
+    :param user: Logged-in user.
+    :param db: Database session of the request.
+    :return: Context with group, user, membership and permissions.
+    :raises HTTPException: 404 when the group does not exist or the user is no member.
+    """
+    return load_group_context(slug, user, db, write_allowed=True)
+
+
+GroupAccess = Annotated[GroupContext, Depends(get_group_context)]
+
+
+def get_member_context(context: GroupAccess) -> GroupContext:
+    """Group context for pages of the own membership (profile, instruments).
+
+    :param context: Group context of the request.
+    :return: The same context when the user is a member.
+    :raises HTTPException: 404 for the app admin outside the group, who has no membership.
+    """
+    if not context.is_member:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return context
+
+
+MemberAccess = Annotated[GroupContext, Depends(get_member_context)]
+GroupAccessForLeaving = Annotated[GroupContext, Depends(get_group_context_for_leaving)]
+
+
+class RequirePermission:
+    """Dependency that lets a route through only for members whose roles grant a permission."""
+
+    def __init__(self, permission: str) -> None:
+        """Stores the permission a route requires.
+
+        :param permission: Key such as ``noten.schreiben``.
+        """
+        self.permission = permission
+
+    def __call__(self, context: GroupAccess) -> GroupContext:
+        """Checks the permissions of the group context.
+
+        :param context: Group context of the request.
+        :return: The same context when the permission is granted.
+        :raises HTTPException: 403 when it is not.
+        """
+        if not context.can(self.permission):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+def require_admin(user: CurrentUser) -> User:
+    """Lets only app admins through, for routes outside of a group.
+
+    :param user: Logged-in user.
+    :return: The user when they are an app admin.
+    :raises HTTPException: 403 for everyone else.
+    """
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    return user
+
+
+GroupAdminAccess = Annotated[GroupContext, Depends(RequirePermission(GROUP_ADMIN))]
+RolesAdminAccess = Annotated[GroupContext, Depends(RequirePermission(ROLES_ADMIN))]
+AdminUser = Annotated[User, Depends(require_admin)]
+
+
+def bearer_challenge() -> dict[str, str]:
+    """Header that tells API clients how to authenticate.
+
+    :return: ``WWW-Authenticate`` header for 401 answers.
+    """
+    return {"WWW-Authenticate": "Bearer"}
+
+
+def get_api_user(request: Request, db: DbSession) -> User:
+    """Authenticates an API request by its Bearer token.
+
+    Only the ``Authorization`` header counts, the session cookie is never looked at, so the API
+    needs no CSRF protection. Groups and roles of the token go through the same code as the web
+    login, rights come only from claims of the signed token. On a demo installation
+    (``DEMO_MODE``) a token issued by ``/api/v1/demo/token`` is checked by ``tutti.demo.tokens``
+    instead and names one of the fixed demo users.
+
+    :param request: Current request.
+    :param db: Database session of the request.
+    :return: The user of the token, created on first use like at a web login.
+    :raises HTTPException: 404 when the API is switched off (no ``OIDC_API_AUDIENCE``), 401 when
+        the token is missing, malformed, forged, expired or meant for another audience, 429 when
+        the user sent too many requests, 503 with ``Retry-After`` when the IdP is needed for the
+        token and cannot be reached.
+    """
+    settings = request.app.state.settings
+    if not settings.oidc_api_audience:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Anmeldung erforderlich.", bearer_challenge()
+        )
+
+    if settings.demo_mode and is_demo_token(token):
+        return demo_api_user(request, db, token)
+
+    verifier = request.app.state.token_verifier
+    try:
+        claims = verifier.verify(token)
+        # Counted per user before the userinfo call, so a runaway client costs the IdP nothing
+        enforce(request, "api", str(claims["sub"]))
+        claims = verifier.with_identity_claims(token, claims)
+    except InvalidTokenError as error:
+        logger.info("API token refused: %s", error)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge()
+        ) from error
+    except IdpUnavailableError as error:
+        # Not the token's fault: a 401 would make the app throw away a valid token (#143)
+        logger.warning("API token not checked, the IdP cannot be reached: %s", error)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            IDP_UNAVAILABLE,
+            {"Retry-After": str(API_RETRY_AFTER_SECONDS)},
+        ) from error
+
+    try:
+        user = apply_claims(db, claims, settings)
+    except LoginNotAllowedError as error:
+        logger.info("API token refused, none of the required groups")
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge()
+        ) from error
+    db.commit()
+    return user
+
+
+def demo_api_user(request: Request, db: DbSession, token: str) -> User:
+    """Authenticates an API request of the demo by a token from ``POST /api/v1/demo/token``.
+
+    The demo users exist since the last reset; a token issued before it names a user that was
+    created again under the same subject, so it keeps working until it expires.
+
+    :param request: Current request.
+    :param db: Database session of the request.
+    :param token: The Bearer token, its header names HS256.
+    :return: The demo user.
+    :raises HTTPException: 401 for a token that does not pass or a user that does not exist or
+        is an app admin, 429 when the visitor sent too many requests.
+    """
+    try:
+        claims = verify_demo_token(request.app.state.settings, token)
+    except InvalidTokenError as error:
+        logger.info("Demo token refused: %s", error)
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge()
+        ) from error
+    # All visitors share four subjects; counting per address keeps one of them from locking out
+    # the others, the reviewers of the app stores among them
+    enforce(request, "api", f"{claims['sub']}@{client_address(request)}")
+    user = db.scalar(select(User).where(User.oidc_subject == claims["sub"]))
+    if user is None or user.is_admin:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge())
+    return user
+
+
+ApiUser = Annotated[User, Depends(get_api_user)]
+
+
+def get_api_group_context(
+    request: Request, slug: str, user: ApiUser, db: DbSession
+) -> GroupContext:
+    """Group context for an API route: the user comes from the Bearer token.
+
+    :param request: Current request.
+    :param slug: Slug of the group from the path.
+    :param user: User of the token.
+    :param db: Database session of the request.
+    :return: Context with group, user, membership and permissions.
+    :raises HTTPException: 404 when the group does not exist or the user is no member.
+    """
+    return load_group_context(slug, user, db, request)
+
+
+ApiGroupAccess = Annotated[GroupContext, Depends(get_api_group_context)]
+
+
+class RequireApiPermission(RequirePermission):
+    """Like ``RequirePermission`` for API routes, the group context comes from the token."""
+
+    def __call__(self, context: ApiGroupAccess) -> GroupContext:  # type: ignore[override]
+        """Checks the permissions of the group context.
+
+        :param context: Group context of the API request.
+        :return: The same context when the permission is granted.
+        :raises HTTPException: 403 when it is not.
+        """
+        if not context.can(self.permission):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+ApiRolesAdminAccess = Annotated[GroupContext, Depends(RequireApiPermission(ROLES_ADMIN))]
+ApiGroupAdminAccess = Annotated[GroupContext, Depends(RequireApiPermission(GROUP_ADMIN))]

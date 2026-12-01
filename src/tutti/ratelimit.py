@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Rate limits for login, uploads and the API, counted in the shared state.
+
+Each limit allows ``count`` hits per ``seconds`` for one user or one address. With Valkey
+(``VALKEY_URL``) all instances count together, without it every instance counts on its own, which
+still stops a single client hammering one instance. ``RATE_LIMITS_ENABLED=false`` switches all
+limits off; ``RATE_LIMITS`` changes single limits, e.g. ``login=10/60,api=1200/60``.
+
+The limits are generous on purpose: they stop scripts and mistakes in clients, not people. A
+rehearsal where thirty musicians download their folder at once stays far below them: downloads
+in the browser are not limited at all, downloads through the API count against ``api`` per user.
+"""
+
+import logging
+from dataclasses import dataclass
+
+from fastapi import HTTPException, Request, status
+
+from tutti.config import Settings
+from tutti.shared_state import SharedState
+
+logger = logging.getLogger(__name__)
+
+TOO_MANY = "Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment und versuche es erneut."
+
+
+@dataclass(frozen=True)
+class Limit:
+    """Allowed hits per window.
+
+    :param count: Hits allowed in one window.
+    :param seconds: Length of the window.
+    """
+
+    count: int
+    seconds: int
+
+
+DEFAULT_LIMITS = {
+    # Starting a login, per address (a script flooding the IdP). Generous, because a whole
+    # band behind one router shares an address before a rehearsal
+    "login": Limit(100, 300),
+    # PDF uploads and import uploads, per user
+    "upload": Limit(300, 3600),
+    # Suggestions while typing in a form field (web and API), per user; a request per keystroke
+    "suggest": Limit(600, 60),
+    # Requests to /api/v1 with a token, per user
+    "api": Limit(1200, 60),
+    # Opening short links and their QR codes (web and API), per user; against trying codes
+    "links": Limit(120, 60),
+    # Drawing label PDFs and previews (web and API), per user; each can hold up to 1000 QR codes
+    "labels": Limit(30, 60),
+    # Drawing loan slips (web and API, #340), per user; like labels, each is a PDF
+    "slips": Limit(30, 60),
+    # Drawing tables of contents of setlists (web and API, #408), per user; each is a PDF
+    "toc": Limit(30, 60),
+    # Downloading the inventory as CSV or Excel (web and API, #205), per user; each holds up to
+    # 20,000 items
+    "export": Limit(30, 60),
+    # Downloading forScore setlists with the PDFs of the parts (web and API, #392), per user; a
+    # build holds the parts of a whole setlist in memory, a member needs one or two per gig
+    "forscore": Limit(10, 60),
+}
+
+
+def parse_limits(text: str) -> dict[str, Limit]:
+    """Reads ``RATE_LIMITS`` such as ``login=10/60,api=1200/60`` over the defaults.
+
+    :param text: Comma-separated ``name=count/seconds`` pairs; unknown names and broken pairs
+        are logged and ignored.
+    :return: The limits in effect.
+    """
+    limits = dict(DEFAULT_LIMITS)
+    for pair in filter(None, (part.strip() for part in text.split(","))):
+        name, _, value = pair.partition("=")
+        count, _, seconds = value.partition("/")
+        try:
+            limit = Limit(int(count), int(seconds))
+            if name.strip() not in limits or limit.count < 1 or limit.seconds < 1:
+                raise ValueError(pair)
+        except ValueError:
+            logger.warning("RATE_LIMITS entry ignored: %r", pair)
+            continue
+        limits[name.strip()] = limit
+    return limits
+
+
+def client_address(request: Request) -> str:
+    """Returns the address of the client as the proxy reported it.
+
+    :param request: Current request.
+    :return: The address, ``unknown`` when there is none (tests, sockets).
+    """
+    return request.client.host if request.client else "unknown"
+
+
+def enforce(request: Request, name: str, subject: str) -> None:
+    """Counts a hit and refuses the request when the limit of the window is used up.
+
+    :param request: Current request, its app holds settings and shared state.
+    :param name: Name of the limit, a key of ``DEFAULT_LIMITS``.
+    :param subject: Whom the limit applies to: a user id or an address.
+    :raises HTTPException: 429 with ``Retry-After`` when the limit is exceeded.
+    """
+    settings: Settings = request.app.state.settings
+    if not settings.rate_limits_enabled:
+        return
+    limit = request.app.state.rate_limits[name]
+    shared: SharedState = request.app.state.shared
+    hits = shared.hit(f"rate:{name}:{subject}", limit.seconds)
+    if hits > limit.count:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            TOO_MANY,
+            headers={"Retry-After": str(limit.seconds)},
+        )

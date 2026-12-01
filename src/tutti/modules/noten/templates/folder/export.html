@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Progress page for a large Meine Mappe download that a worker builds in the background #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/folder/" ~ setlist.id, "Zurück zur Mappe") }}
+<div class="nw-page-head">
+  <div>
+    <h1>Mappe herunterladen</h1>
+    <p>{{ setlist.name }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}</p>
+  </div>
+</div>
+
+{% include "folder/_export_status.html" %}
+{# Live region for the progress; the polled block fills it (hx-swap-oob) #}
+<div id="folder-export-live" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+<p class="nw-muted nw-hint mt-3">
+  <i class="bi bi-info-circle" aria-hidden="true"></i>
+  Große Mappen baut Tutti im Hintergrund. Du kannst die Seite verlassen und später über denselben Link zurückkommen.
+</p>
+{% endblock %}

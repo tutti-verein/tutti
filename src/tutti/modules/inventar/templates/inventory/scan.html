@@ -1,0 +1,159 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Ausgabe per Scan" (#219, render_scan in modules/inventar/scan_routes.py): the camera panel stays outside
+   the form, htmx swaps only #scan-form after every scan (static/js/inventory-scan.js). The add button is the
+   first submit button so Enter in the scan field adds; no field is HTML-required so Enter never gets blocked. #}
+{% extends "group_base.html" %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/inventory-scan.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+{% set slug = ctx.group.slug %}
+{% set base = "/g/" ~ slug ~ "/inventory/scan" %}
+{% set is_issue = scan_mode == "issue" %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ "Ausgabe per Scan" if is_issue else "Rücknahme per Scan" }}</h1>
+    <p>Etiketten nacheinander scannen, die Liste prüfen und einmal bestätigen.</p>
+  </div>
+</div>
+
+{% if slip_loan_id %}
+<div class="alert alert-success" role="status">
+  <p class="mb-2"><i class="bi bi-check-circle" aria-hidden="true"></i> Ausgabe gespeichert. Den Ausgabeschein für alle Gegenstände dieser Ausgabe kannst du jetzt drucken.</p>
+  <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan_id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Ausgabeschein drucken</a>
+</div>
+{% endif %}
+
+<nav class="nw-scan-modes" aria-label="Art">
+  <a class="btn {{ 'btn-primary' if is_issue else 'btn-outline-secondary' }}" href="{{ base }}?mode=issue" {% if is_issue %}aria-current="page"{% endif %}><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Ausgeben</a>
+  <a class="btn {{ 'btn-outline-secondary' if is_issue else 'btn-primary' }}" href="{{ base }}?mode=return" {% if not is_issue %}aria-current="page"{% endif %}><i class="bi bi-box-arrow-in-left" aria-hidden="true"></i> Zurücknehmen</a>
+</nav>
+
+<div class="nw-card nw-scan-camera" data-scan-camera data-jsqr="{{ url_for('static', path='vendor/jsQR.js') }}">
+  <video muted playsinline aria-label="Kamerabild"></video>
+  <button type="button" class="btn btn-outline-secondary" data-scan-start><i class="bi bi-camera" aria-hidden="true"></i> Kamera starten</button>
+  <button type="button" class="btn btn-outline-secondary" data-scan-stop hidden><i class="bi bi-camera-video-off" aria-hidden="true"></i> Kamera aus</button>
+  <p class="nw-scan-status" data-scan-status aria-live="polite"></p>
+  <div class="form-text">Ein Handscanner oder das Eintippen der Inventarnummer geht auch.</div>
+</div>
+
+<form id="scan-form" class="nw-form" method="post" action="{{ base }}" hx-post="{{ base }}" hx-target="this" hx-select="#scan-form" hx-swap="outerHTML">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="mode" value="{{ scan_mode }}">
+
+  {% if message %}<div class="alert alert-success py-2 mb-0" data-scan-message><i class="bi bi-check-circle" aria-hidden="true"></i> {{ message }}</div>{% endif %}
+  {% if error %}<div class="alert alert-danger mb-0" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+
+  <div class="nw-card">
+    <label class="form-label" for="scan-code">Inventarnummer oder QR-Code</label>
+    <div class="nw-count-scan">
+      <input class="form-control" id="scan-code" name="code" type="text" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="QR-Code oder Inventarnummer">
+      <button class="btn btn-primary" id="scan-add" name="step" value="add"><i class="bi bi-upc-scan" aria-hidden="true"></i> Hinzufügen</button>
+    </div>
+  </div>
+
+  <section aria-labelledby="scan-list-heading">
+    <div class="nw-section-head"><h2 id="scan-list-heading" class="h5">Gescannt ({{ rows|length }})</h2></div>
+    {% if rows %}
+    <ul class="nw-list">
+      {% for row in rows %}
+      {% set item = row.visible.item %}
+      <li class="nw-scan-row{% if row.error %} nw-scan-row-error{% endif %}">
+        <input type="hidden" name="item" value="{{ item.id }}">
+        <div class="nw-scan-head">
+          <span class="nw-grow">
+            <a href="/g/{{ slug }}{{ row.path }}">{{ row.label }}</a>
+            <small>
+              {%- if item.category %}{{ item.category.name }}{% endif %}
+              {%- if item.details and item.details.get("size") %}{% if item.category %} · {% endif %}Größe {{ item.details["size"] }}{% endif %}
+              {%- if row.visible.shared %}{% if item.category or (item.details and item.details.get("size")) %} · {% endif %}von {{ row.visible.owner_name }}{% endif %}
+            </small>
+            {% if not is_issue and row.loan %}<small>bei {{ row.loan.recipient_name }} seit {{ row.loan.issued_on|date_de }}</small>{% endif %}
+          </span>
+          <button class="btn btn-sm btn-outline-secondary" name="drop" value="{{ item.id }}" aria-label="{{ row.label }} entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </div>
+        {% if not is_issue %}
+        <div class="nw-scan-fields">
+          <div>
+            <label class="visually-hidden" for="condition-{{ item.id }}">Zustand von {{ row.label }}</label>
+            <select class="form-select" id="condition-{{ item.id }}" name="condition">
+              <option value="">Zustand unverändert</option>
+              {% for value, label in conditions.items() %}
+              <option value="{{ value.value }}" {{ "selected" if row.condition == value.value }}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="visually-hidden" for="line-note-{{ item.id }}">Bemerkung zu {{ row.label }}</label>
+            <input class="form-control" id="line-note-{{ item.id }}" name="line_note" maxlength="2000" value="{{ row.note }}" placeholder="Bemerkung, z. B. fehlt ein Teil">
+          </div>
+        </div>
+        {% endif %}
+        {% if row.error %}<p class="nw-scan-error"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ row.error }}</p>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="nw-empty"><i class="bi bi-upc-scan" aria-hidden="true"></i><p>Noch nichts gescannt. Höchstens {{ max_batch }} Gegenstände auf einmal.</p></div>
+    {% endif %}
+  </section>
+
+  <div class="nw-card">
+    <div class="row g-3">
+      {% if is_issue %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="recipient">Empfänger</label>
+        <input class="form-control" id="recipient" name="recipient" value="{{ form.recipient }}" maxlength="200" aria-describedby="recipient-help"
+               {{ suggest_attrs(ctx, "inventar.loan_recipient", "recipient") }}>
+        {{ suggest_list("recipient") }}
+        <div class="form-text" id="recipient-help">Mitglied der Gruppe oder Name einer Person ohne Konto.</div>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="contact">Kontakt (optional)</label>
+        <input class="form-control" id="contact" name="contact" value="{{ form.contact }}" maxlength="200">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="issued_on">Ausgegeben am</label>
+        <input class="form-control" type="date" id="issued_on" name="issued_on" value="{{ form.issued_on }}">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="due_on">Zurück bis (optional)</label>
+        <input class="form-control" type="date" id="due_on" name="due_on" value="{{ form.due_on }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="issue_condition">Zustand bei Ausgabe (optional)</label>
+        <input class="form-control" id="issue_condition" name="issue_condition" value="{{ form.issue_condition }}" maxlength="200">
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">Notiz (optional)</label>
+        <textarea class="form-control" id="note" name="note" rows="2" maxlength="2000">{{ form.note }}</textarea>
+      </div>
+      {% else %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="returned_on">Zurück am</label>
+        <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ form.returned_on }}">
+      </div>
+      {% endif %}
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="with_parts" name="with_parts" value="1" aria-describedby="with-parts-help" {% if form.with_parts %}checked{% endif %}>
+          <label class="form-check-label" for="with_parts">{{ "Teile von Sätzen mitnehmen" if is_issue else "Teile von Sätzen mit zurücknehmen" }}</label>
+        </div>
+        <div class="form-text" id="with-parts-help">
+          {%- if is_issue %}Ist ein Gegenstand der Hauptteil eines Satzes, gehen seine Teile mit hinaus.
+          {%- else %}Ist ein Gegenstand der Hauptteil eines Satzes, kommen seine Teile vom selben Empfänger mit zurück.{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary btn-lg" name="step" value="confirm" {% if not rows %}disabled{% endif %}>
+      {%- if is_issue %}<i class="bi bi-box-arrow-right" aria-hidden="true"></i> {{ rows|length }} {{ "Gegenstand" if rows|length == 1 else "Gegenstände" }} ausgeben
+      {%- else %}<i class="bi bi-box-arrow-in-left" aria-hidden="true"></i> {{ rows|length }} {{ "Gegenstand" if rows|length == 1 else "Gegenstände" }} zurücknehmen{% endif -%}
+    </button>
+  </div>
+</form>
+{% endblock %}

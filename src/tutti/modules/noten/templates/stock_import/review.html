@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Stock import, step 2: column mapping, preview of the first rows and the report of the dry run.
+   ``table_json`` carries the parsed table to the next step, the file itself is never stored. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}Bestandsimport prüfen{% endblock %}
+{% block admin_content %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/stock-import", "Bestandsimport") }}
+<div class="nw-page-head">
+  <div>
+    <h1>Bestandsimport prüfen</h1>
+    <p>{{ table.rows | length }} Zeilen, {{ table.headers | length }} Spalten</p>
+  </div>
+</div>
+{% if error %}
+<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
+{% endif %}
+
+<form method="post" action="{{ base }}/check" class="nw-card">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="table" value="{{ table_json }}">
+  <h2>Spalten zuordnen</h2>
+  <div class="row g-3">
+    {% for key, label in FIELDS.items() %}
+    <div class="col-md-4">
+      <label class="form-label" for="map_{{ key }}">{{ label }}{% if key == "title" %} *{% endif %}</label>
+      <select class="form-select" id="map_{{ key }}" name="map_{{ key }}">
+        <option value="">– nicht importieren –</option>
+        {% for header in table.headers %}
+        <option value="{{ loop.index0 }}"{% if mapping.get(key) == loop.index0 %} selected{% endif %}>{{ header or "(Spalte " ~ loop.index ~ ")" }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+  </div>
+  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Neu prüfen</button>
+</form>
+
+<section class="nw-section" aria-labelledby="preview-heading">
+  <h2 id="preview-heading">Vorschau der ersten Zeilen</h2>
+  <div class="table-responsive">
+    <table class="table">
+      <thead><tr>{% for header in table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in preview %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if report %}
+<section class="nw-section" aria-labelledby="report-heading">
+  <h2 id="report-heading">Prüfbericht</h2>
+  <p>
+    <span class="nw-badge nw-badge-accent">{{ report.count("create") }} neu</span>
+    <span class="nw-badge">{{ report.count("reuse") }} mit vorhandenem Stück</span>
+    <span class="nw-badge">{{ report.count("skip") }} übersprungen</span>
+    <span class="nw-badge">{{ report.count("error") }} mit Fehler</span>
+  </p>
+  {% set problems = report.rows | rejectattr("action", "in", ["create"]) | list %}
+  {% if problems %}
+  <ul class="nw-list">
+    {% for row in problems %}
+    <li>
+      <div class="nw-row">
+        <span class="nw-grow">
+          <strong>Zeile {{ row.number }}: {{ row.values.get("title", "(ohne Titel)") }}</strong>
+          <small>{{ row.messages | join(" ") }}</small>
+        </span>
+        <span class="nw-badge">{% if row.action == "error" %}Fehler{% elif row.action == "skip" %}übersprungen{% else %}Katalog{% endif %}</span>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if report.importable %}
+  <form method="post" action="{{ base }}/confirm" class="nw-section">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="table" value="{{ table_json }}">
+    {% for key, index in mapping.items() %}<input type="hidden" name="map_{{ key }}" value="{{ index }}">{% endfor %}
+    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ report.importable }} Notensätze anlegen</button>
+    {% if report.count("error") or report.count("skip") %}<p class="form-text">Zeilen mit Fehlern und übersprungene Zeilen werden nicht angelegt. Die Notensätze haben noch keine Stimmen und stehen auf „fehlt“.</p>{% endif %}
+  </form>
+  {% else %}
+  <p class="alert alert-warning">Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben.</p>
+  {% endif %}
+</section>
+{% endif %}
+<p><a href="{{ base }}">Andere Datei wählen</a></p>
+{% endblock %}

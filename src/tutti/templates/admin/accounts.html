@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Account list of the app administration with the form for a new account and the import. #}
+{% extends "admin/app_base.html" %}
+{% block admin_title %}Konten{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Konten</h1>
+    <p>Ein Konto ist ein Kunde, meist ein Verein, und besitzt eine oder mehrere Gruppen.</p>
+  </div>
+  <a class="btn btn-outline-secondary" href="/admin/accounts/import"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> Export importieren</a>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+<ul class="nw-list">
+  {% for account in accounts %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <a href="/admin/accounts/{{ account.id }}"><strong>{{ account.name }}</strong></a>
+      <small>{{ STATE_LABELS[account.state] }} · {{ account.owners | length }} {{ "Besitzer" if account.owners | length == 1 else "Besitzer" }}</small>
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+<form method="post" action="/admin/accounts" class="nw-card nw-inline nw-section">
+  {% include "_csrf.html" %}
+  <div class="nw-grow">
+    <label class="form-label" for="account-name">Name des neuen Kontos</label>
+    <input class="form-control" id="account-name" name="name" maxlength="80" required>
+  </div>
+  <div class="nw-grow">
+    <label class="form-label" for="owner-email">E-Mail des ersten Besitzers</label>
+    <input class="form-control" id="owner-email" name="owner_email" type="email" required>
+  </div>
+  <button class="btn btn-primary align-self-end"><i class="bi bi-plus-lg" aria-hidden="true"></i> Konto anlegen</button>
+</form>
+{% endblock %}

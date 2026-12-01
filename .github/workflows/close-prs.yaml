@@ -1,0 +1,31 @@
+# Closes pull requests on GitHub with a friendly note: contributions are not taken for now,
+# see CONTRIBUTING.md (all rights to the code stay with one person, development is private).
+#
+# pull_request_target runs with the rights of this repository even for forks, so it may
+# comment and close. It never checks out or runs code of the pull request, only the GitHub
+# CLI with the number of the pull request.
+
+name: close-prs
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Comment and close
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          gh pr close "${NUMBER}" --repo "${REPO}" --comment "Danke für den Pull Request! Tutti nimmt zurzeit keine Pull Requests an, der Grund steht in [CONTRIBUTING.md](${GITHUB_SERVER_URL}/${REPO}/blob/main/CONTRIBUTING.md). Ein Issue mit dem Vorschlag hilft genauso, gern mit einer Skizze der Änderung.
+
+          Thanks for the pull request! Tutti does not accept pull requests for now, see CONTRIBUTING.md. An issue describing the change helps just as much."

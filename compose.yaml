@@ -1,0 +1,239 @@
+# Example deployment with PostgreSQL. All values come from .env, see .env.example and
+# docs/konfiguration.md. Local development uses this file together with compose.dev.yaml (make dev).
+#
+# The app has no port of its own here: publish one ("8000:8000") or put a reverse proxy in
+# front. A login in front of the proxy must leave /s/... open, that is where the public
+# setlist links live.
+
+# The app, the worker and the migrate step share image, user, settings and volume. Compose
+# merges this block into each service with "<<:".
+x-tutti: &tutti
+  # Replace with the published image, e.g. ghcr.io/tutti-verein/tutti:latest.
+  # compose.dev.yaml builds it locally under this name.
+  image: tutti:latest
+  restart: unless-stopped
+  # Time between SIGTERM and SIGKILL (Compose default 10 s); a stopping import worker uses up to
+  # IMPORT_STOP_TIMEOUT_SECONDS of it to finish running imports
+  stop_grace_period: 30s
+  # Must be allowed to write to TUTTI_DATA_DIR
+  user: "${PUID}:${PGID}"
+  depends_on:
+    db:
+      condition: service_healthy
+  environment: &tutti-environment
+    TZ: ${TZ}
+    BASE_URL: ${BASE_URL}
+    # Store pages of the native app on /app and the profile page; empty leaves the link out
+    APP_STORE_URL: ${APP_STORE_URL:-}
+    PLAY_STORE_URL: ${PLAY_STORE_URL:-}
+    # Accent of the interface: petrol, red, orange, yellow, blue or purple
+    ACCENT: ${ACCENT:-petrol}
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+    # Former key during a rotation, from .env.local; empty outside a rotation
+    SECRET_KEY_PREVIOUS: ${SECRET_KEY_PREVIOUS:-}
+    # pocketid, authentik, authelia, entra or generic: fills scopes and claims, checks the issuer
+    OIDC_PROVIDER: ${OIDC_PROVIDER:-pocketid}
+    OIDC_ISSUER: ${OIDC_ISSUER}
+    OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+    OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?OIDC_CLIENT_SECRET must be set}
+    # Empty takes the preset of OIDC_PROVIDER
+    OIDC_SCOPES: ${OIDC_SCOPES:-}
+    OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-}
+    # Groups (entra: app roles) whose members are app admin; the provider grants nothing else
+    OIDC_ADMIN_GROUPS: ${OIDC_ADMIN_GROUPS}
+    # Groups of which a user needs one to log in at all; empty lets in whom the provider admits
+    OIDC_REQUIRED_GROUPS: ${OIDC_REQUIRED_GROUPS:-}
+    # aud of the native app's tokens; empty switches the API off
+    OIDC_API_AUDIENCE: ${OIDC_API_AUDIENCE:-}
+    # Client id of the native app, published at /api/v1/server (empty takes the audience)
+    OIDC_API_CLIENT_ID: ${OIDC_API_CLIENT_ID:-}
+    # Issuer of the native app's tokens if not OIDC_ISSUER (Authentik: the app's own application)
+    OIDC_API_ISSUER: ${OIDC_API_ISSUER:-}
+    # Scopes of the native app (empty takes OIDC_SCOPES); Entra needs api://<client-id>/<scope>
+    OIDC_API_SCOPES: ${OIDC_API_SCOPES:-}
+    INSTANCE_NAME: ${INSTANCE_NAME:-Tutti}
+    # Fetch the profile picture of the IdP at login (claim "picture")
+    OIDC_FETCH_PICTURE: ${OIDC_FETCH_PICTURE:-true}
+    # Gravatar of the email address when the IdP has no picture, off by default (see docs/profilbilder.md)
+    GRAVATAR_FALLBACK: ${GRAVATAR_FALLBACK:-false}
+    MAX_UPLOAD_MB: ${MAX_UPLOAD_MB}
+    # Limits of the quota profiles apply only when true, the counters always run
+    QUOTAS_ENABLED: ${QUOTAS_ENABLED:-false}
+    # Prometheus metrics at /metrics, keep the route inside the internal network
+    METRICS_ENABLED: ${METRICS_ENABLED:-false}
+    # Comes from .env.local or a secret, never from .env; empty leaves /metrics without a token
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
+    LOG_FORMAT: ${LOG_FORMAT:-text}
+    # false writes "-" instead of the client address into the access log (e.g. a public demo)
+    ACCESS_LOG_CLIENT_IPS: ${ACCESS_LOG_CLIENT_IPS:-true}
+    # Where the files live: local (DATA_DIR) or s3, see "Mehrere Instanzen" in docs/betrieb.md
+    STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+    S3_BUCKET: ${S3_BUCKET:-}
+    S3_PREFIX: ${S3_PREFIX:-}
+    S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+    S3_REGION: ${S3_REGION:-}
+    S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+    # Comes from .env.local or a secret, never from .env
+    S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+    # false with several instances: the migrate service brings the schema up to date instead
+    MIGRATE_ON_START: ${MIGRATE_ON_START:-true}
+    # false when the worker service processes the import queue
+    IMPORT_WORKER: ${IMPORT_WORKER:-true}
+    IMPORT_WORKER_THREADS: ${IMPORT_WORKER_THREADS:-1}
+    IMPORT_POLL_SECONDS: ${IMPORT_POLL_SECONDS:-2}
+    # Seconds a stopping worker lets running imports finish; keep below stop_grace_period
+    IMPORT_STOP_TIMEOUT_SECONDS: ${IMPORT_STOP_TIMEOUT_SECONDS:-25}
+    # Running import jobs per group across all workers, 0 means no limit
+    IMPORT_MAX_RUNNING_PER_GROUP: ${IMPORT_MAX_RUNNING_PER_GROUP:-0}
+    # Days until unconfirmed import jobs are deleted at night, 0 means never
+    IMPORT_RETENTION_DAYS: ${IMPORT_RETENTION_DAYS:-30}
+    # Optional vision fallback of the import (OpenAI-compatible endpoint); empty keeps every page
+    # on the server, see the privacy note in docs/profilbilder.md
+    IMPORT_VISION_ENDPOINT: ${IMPORT_VISION_ENDPOINT:-}
+    IMPORT_VISION_MODEL: ${IMPORT_VISION_MODEL:-}
+    # Comes from .env.local or a secret, never from .env
+    IMPORT_VISION_API_KEY: ${IMPORT_VISION_API_KEY:-}
+    IMPORT_VISION_TIMEOUT_SECONDS: ${IMPORT_VISION_TIMEOUT_SECONDS:-30}
+    # Cache of the app (service valkey below); the app falls back to its own memory while it is down
+    VALKEY_URL: ${VALKEY_URL:-valkey://valkey:6379/0}
+    # Comes from .env.local or a secret; empty for the valkey service below, which has none
+    VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
+    VALKEY_PREFIX: ${VALKEY_PREFIX:-tutti:}
+    RATE_LIMITS_ENABLED: ${RATE_LIMITS_ENABLED:-true}
+    # Overrides of single limits, e.g. login=10/60 (see docs/konfiguration.md)
+    RATE_LIMITS: ${RATE_LIMITS:-}
+    # Proxies whose forwarding headers count, read by scripts/start.sh (see docs/konfiguration.md)
+    FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+    # Public demo that deletes everything each night, never with real data (docs/betrieb.md)
+    DEMO_MODE: ${DEMO_MODE:-false}
+    DEMO_RESET_HOUR: ${DEMO_RESET_HOUR:-3}
+    DEMO_MAX_UPLOAD_MB: ${DEMO_MAX_UPLOAD_MB:-5}
+    DEMO_STORAGE_MB: ${DEMO_STORAGE_MB:-100}
+  volumes:
+    # With STORAGE_BACKEND=s3 only staging and caches of this instance land here
+    - type: bind
+      source: ${TUTTI_DATA_DIR}
+      target: /data
+  networks:
+    - tutti
+  deploy:
+    resources:
+      limits:
+        cpus: "2"
+        memory: 1G
+
+networks:
+  tutti:
+    driver: bridge
+
+services:
+  db:
+    # pgautoupgrade runs pg_upgrade on start when POSTGRES_VERSION gets a higher major.
+    # Keep the variant the cluster was created with, musl and glibc sort text differently.
+    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-18-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+    volumes:
+      - type: bind
+        source: ${TUTTI_DB_DIR}
+        # Postgres 18+ keeps its data in /var/lib/postgresql/<major>/docker, so the mount
+        # covers the parent and a later major lands next to the old one
+        target: /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tutti
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1G
+
+  # Cache: rate limits, signing keys of the IdP, userinfo answers and permissions, shared by all
+  # instances. Only a cache, the app works on without it, so it runs without persistence and
+  # without a published port.
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - tutti
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 300M
+
+  # Runs "start.sh web": migrates (unless MIGRATE_ON_START=false), then serves on port 8000
+  tutti:
+    <<: *tutti
+
+  # Optional, for several instances ("docker compose --profile scale up"), see "Mehrere
+  # Instanzen" in docs/betrieb.md. Runs the migrations once and exits.
+  migrate:
+    <<: *tutti
+    profiles: ["scale"]
+    restart: "no"
+    command: ["sh", "scripts/start.sh", "migrate"]
+    healthcheck:
+      disable: true
+
+  # Optional: processes the import queue without a web server. Set IMPORT_WORKER=false for the
+  # app then; more workers with "--scale worker=<n>".
+  worker:
+    <<: *tutti
+    profiles: ["scale"]
+    command: ["sh", "scripts/start.sh", "worker"]
+    environment:
+      <<: *tutti-environment
+      IMPORT_WORKER: "true"
+    healthcheck:
+      # The image checks port 8000; the worker reports through its heartbeat file instead
+      test: ["CMD", "python", "-m", "tutti.worker", "--check"]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+
+  # Optional: MCP server for AI assistants (#378), "docker compose --profile mcp up -d". Clients
+  # log in with a Bearer token, not through the identity provider; see docs/mcp.md. Serves
+  # /mcp and /health on port 8000 of its own container, reach it through the reverse proxy.
+  mcp:
+    <<: *tutti
+    profiles: ["mcp"]
+    # Same image as the app, role "mcp" of the start script: no migrations, no worker
+    command: ["sh", "scripts/start.sh", "mcp"]
+    environment:
+      <<: *tutti-environment
+      # Never logs anybody in through the provider, so the client secret stays out of this
+      # container (the server ignores it anyway)
+      OIDC_CLIENT_SECRET: ""
+    # The variables of each client have names of their own (MCP_<NAME>_…), which the list of
+    # the anchor cannot name: the clients and their rights come from .env.mcp, the tokens from
+    # .env.mcp.local (secrets, never in Git), both next to this file
+    # Not required: some Compose versions read the env files of services outside the active
+    # profiles too, and a missing file would stop "docker compose up" for everyone without MCP.
+    # Without them the server stops at once with "MCP_CLIENTS is empty" (exit 78)
+    env_file:
+      - path: .env.mcp
+        required: false
+      - path: .env.mcp.local
+        required: false
+    deploy:
+      resources:
+        # One process serving JSON; the API it calls runs inside it, without the import worker
+        limits:
+          cpus: "1"
+          memory: 512M

@@ -1,0 +1,641 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Maintenance, repairs and inspections of inventory items (#212).
+
+A record (``InventoryMaintenance``) belongs to the primary group of its item, like the history:
+only that group lists, adds, changes and deletes records, with ``inventar.schreiben``. Groups that
+see the item through a grant only see whether it is in repair. Web pages, the API and the import
+of the sheet "Reparaturen-Wartung" write through the functions here, so every way adds the same
+events to the history of the item and numbers the item for the offline sync.
+
+Two things are derived, never stored: an item is "in Reparatur" while a repair is open or in
+progress, and its next inspection is the day of its last one plus the interval of the item, or of
+its category. A finished record that names its next inspection ("nächste Wartung") wins over the
+interval as long as nobody entered a later inspection by hand. A finished service or inspection
+moves ``last_checked_on`` of the item forward, never back.
+"""
+
+import calendar
+import uuid
+from collections import defaultdict
+from collections.abc import Collection, Iterable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
+
+from tutti.clock import today
+from tutti.history.service import jsonable, record_event
+from tutti.models import (
+    Group,
+    InventoryCategory,
+    InventoryItem,
+    InventoryMaintenance,
+    MaintenanceKind,
+    MaintenanceStatus,
+)
+from tutti.modules.inventar.events import mark_item_changed
+from tutti.modules.inventar.service import ITEM_LOAN_KIND, MAX_NOTE_LENGTH, InventoryError
+from tutti.purchase import MAX_COST, format_cost
+
+# German names, in the order of the forms
+KIND_LABELS = {
+    MaintenanceKind.MAINTENANCE: "Wartung",
+    MaintenanceKind.REPAIR: "Reparatur",
+    MaintenanceKind.INSPECTION: "Prüfung",
+}
+STATUS_LABELS = {
+    MaintenanceStatus.OPEN: "Offen",
+    MaintenanceStatus.IN_PROGRESS: "In Bearbeitung",
+    MaintenanceStatus.DONE: "Erledigt",
+    MaintenanceStatus.DEFERRED: "Zurückgestellt",
+}
+# A repair in one of these puts its item "in Reparatur"; deferred ones do not
+OPEN_STATUSES = frozenset({MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS})
+# Finished records of these kinds count as the last inspection of the item
+CHECKING_KINDS = frozenset({MaintenanceKind.MAINTENANCE, MaintenanceKind.INSPECTION})
+# The list "Fällig" shows inspections due within this many days, besides the overdue ones
+DUE_SOON_DAYS = 30
+# Longest texts, the same as the columns
+MAX_LENGTHS = {"description": 500, "provider": 200, "invoice_number": 200}
+# Fields of a record in the history of the item, ``maintenance.<field>`` in ``changes``
+HISTORY_FIELDS = {
+    "kind": "Art",
+    "status": "Status",
+    "description": "Arbeit",
+    "reported_on": "Gemeldet am",
+    "done_on": "Erledigt am",
+    "result": "Ergebnis",
+    "provider": "Firma",
+    "invoice_number": "Rechnungsnummer",
+    "cost": "Kosten",
+    "next_due_on": "Nächste Prüfung",
+    "note": "Notiz",
+}
+
+
+@dataclass(frozen=True)
+class MaintenanceValues:
+    """Values of a record as entered, before they are checked.
+
+    :param kind: Service, repair or inspection.
+    :param status: Where it stands.
+    :param description: Damage or work, required.
+    :param reported_on: Day it was reported or planned, today when empty.
+    :param done_on: Day it was finished, required for finished records.
+    :param result: What came out of it.
+    :param provider: Company or person who did the work.
+    :param invoice_number: Number of the invoice.
+    :param cost: Euros with cents.
+    :param next_due_on: Next inspection as agreed, before the interval.
+    :param note: Free note.
+    """
+
+    kind: MaintenanceKind
+    status: MaintenanceStatus
+    description: str
+    reported_on: date | None = None
+    done_on: date | None = None
+    result: str | None = None
+    provider: str | None = None
+    invoice_number: str | None = None
+    cost: Decimal | None = None
+    next_due_on: date | None = None
+    note: str | None = None
+
+
+@dataclass(frozen=True)
+class CheckState:
+    """What an item needs, as far as maintenance goes.
+
+    :param next_check_on: Day of the next inspection, ``None`` without an interval or date.
+    :param never_checked: Whether it has an interval but no inspection yet.
+    :param in_repair: Whether a repair is open or in progress.
+    """
+
+    next_check_on: date | None = None
+    never_checked: bool = False
+    in_repair: bool = False
+
+    def due(self, day: date | None = None) -> str | None:
+        """Tells how urgent the next inspection is.
+
+        :param day: The day to compare with, today when empty.
+        :return: ``overdue``, ``due`` (within ``DUE_SOON_DAYS`` or never checked) or ``None``.
+        """
+        day = day or today()
+        if self.never_checked:
+            return "due"
+        if self.next_check_on is None:
+            return None
+        if self.next_check_on < day:
+            return "overdue"
+        if self.next_check_on <= day + timedelta(days=DUE_SOON_DAYS):
+            return "due"
+        return None
+
+
+def add_months(day: date, months: int) -> date:
+    """Adds whole months to a day, the end of a shorter month for the 31st.
+
+    :param day: Start day.
+    :param months: Months to add.
+    :return: The day ``months`` later.
+    """
+    month_index = day.month - 1 + months
+    year, month = day.year + month_index // 12, month_index % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _text(value: str | None, key: str, label: str) -> str | None:
+    """Cleans an optional text of a record.
+
+    :param value: Text entered.
+    :param key: Field name, also the key of ``MAX_LENGTHS``.
+    :param label: German name for the message.
+    :return: The text without surrounding blanks, ``None`` when empty.
+    :raises InventoryError: for a text that is too long.
+    """
+    text = (value or "").strip() or None
+    limit = MAX_LENGTHS.get(key, MAX_NOTE_LENGTH)
+    if text is not None and len(text) > limit:
+        raise InventoryError(f"{label} darf höchstens {limit} Zeichen lang sein.", field=key)
+    return text
+
+
+def _apply(record: InventoryMaintenance, values: MaintenanceValues) -> None:
+    """Checks the values and writes them into the record.
+
+    :param record: The record, new or loaded.
+    :param values: Entered values.
+    :raises InventoryError: for any value a record cannot take, naming its field.
+    """
+    description = _text(values.description, "description", "Die Beschreibung")
+    if description is None:
+        raise InventoryError("Bitte beschreiben, worum es geht.", field="description")
+    now = today()
+    reported_on = values.reported_on or now
+    if reported_on > now:
+        raise InventoryError("Das Meldedatum liegt in der Zukunft.", field="reported_on")
+    done_on = values.done_on
+    if values.status == MaintenanceStatus.DONE:
+        if done_on is None:
+            raise InventoryError("Bitte angeben, wann es erledigt wurde.", field="done_on")
+    elif done_on is not None:
+        raise InventoryError("Nur erledigte Einträge haben ein Erledigt-Datum.", field="done_on")
+    if done_on is not None:
+        if done_on > now:
+            raise InventoryError("Das Erledigt-Datum liegt in der Zukunft.", field="done_on")
+        if done_on < reported_on:
+            raise InventoryError("Erledigt kann nicht vor der Meldung liegen.", field="done_on")
+    if values.cost is not None and not Decimal(0) <= values.cost <= MAX_COST:
+        raise InventoryError(
+            "Die Kosten müssen zwischen 0 und 99.999.999,99 € liegen.", field="cost"
+        )
+    # Every text is checked before the first value is written, so a rejected entry leaves the
+    # record as it was
+    result = _text(values.result, "result", "Das Ergebnis")
+    provider = _text(values.provider, "provider", "Die Firma")
+    invoice_number = _text(values.invoice_number, "invoice_number", "Die Rechnungsnummer")
+    note = _text(values.note, "note", "Die Notiz")
+    record.kind = values.kind
+    record.status = values.status
+    record.description = description
+    record.reported_on = reported_on
+    record.done_on = done_on
+    record.result = result
+    record.provider = provider
+    record.invoice_number = invoice_number
+    record.cost = values.cost
+    record.next_due_on = values.next_due_on
+    record.note = note
+
+
+def check_values(values: MaintenanceValues) -> None:
+    """Checks the values of a record without writing anything, for the dry run of the import.
+
+    :param values: Values as read from a file.
+    :raises InventoryError: for any value a record cannot take, like ``create_record``.
+    """
+    _apply(InventoryMaintenance(), values)
+
+
+def _shown(name: str, value: Any) -> Any:
+    """Turns a stored value of a record into what the history shows.
+
+    :param name: Column name.
+    :param value: Stored value.
+    :return: German names for kind and status, costs as text, otherwise the value made
+        JSON-compatible (days as ISO text).
+    """
+    if name == "kind" and value is not None:
+        return KIND_LABELS[MaintenanceKind(value)]
+    if name == "status" and value is not None:
+        return STATUS_LABELS[MaintenanceStatus(value)]
+    if name == "cost" and value is not None:
+        return f"{format_cost(value)} €"
+    return jsonable(value)
+
+
+def _summary(record: InventoryMaintenance) -> dict[str, Any]:
+    """Collects what the history remembers of a record.
+
+    :param record: The record.
+    :return: Kind, work, status and, when set, day finished, company and cost.
+    """
+    data = {
+        "kind": _shown("kind", record.kind),
+        "description": record.description,
+        "status": _shown("status", record.status),
+    }
+    for name in ("done_on", "provider", "cost"):
+        value = getattr(record, name)
+        if value is not None:
+            data[name] = _shown(name, value)
+    return data
+
+
+def _snapshot(record: InventoryMaintenance) -> dict[str, Any]:
+    """Reads every field of a record shown in the history.
+
+    :param record: The record.
+    :return: Shown value by field name.
+    """
+    return {name: _shown(name, getattr(record, name)) for name in HISTORY_FIELDS}
+
+
+def _record_history(
+    db: Session, item: InventoryItem, record: InventoryMaintenance, event_name: str, **extra: Any
+) -> None:
+    """Adds an event about a record to the history of its item.
+
+    :param db: Database session.
+    :param item: The item.
+    :param record: The record.
+    :param event_name: ``maintenance_added``, ``maintenance_changed`` or ``maintenance_deleted``.
+    :param extra: More details, e.g. the changed fields.
+    """
+    record_event(
+        db,
+        group_id=item.group_id,
+        kind=ITEM_LOAN_KIND,
+        object_id=item.id,
+        event=event_name,
+        data={**_summary(record), **extra},
+    )
+
+
+def _update_last_check(item: InventoryItem, record: InventoryMaintenance) -> None:
+    """Moves the last inspection of the item forward to a finished service or inspection.
+
+    :param item: The item.
+    :param record: The record just written.
+    """
+    if record.kind not in CHECKING_KINDS or record.done_on is None:
+        return
+    if item.last_checked_on is None or item.last_checked_on < record.done_on:
+        item.last_checked_on = record.done_on
+
+
+def records_of(db: Session, item: InventoryItem) -> list[InventoryMaintenance]:
+    """Lists the records of an item, open ones first, then the newest.
+
+    :param db: Database session.
+    :param item: The item, already checked against the group.
+    :return: The records.
+    """
+    rows = db.scalars(
+        select(InventoryMaintenance)
+        .where(InventoryMaintenance.item_id == item.id)
+        .order_by(InventoryMaintenance.reported_on.desc(), InventoryMaintenance.created_at.desc())
+    ).all()
+    return sorted(rows, key=lambda record: record.status not in OPEN_STATUSES)
+
+
+def record_in_group(db: Session, group: Group, record_id: uuid.UUID) -> InventoryMaintenance:
+    """Loads a record of the group.
+
+    :param db: Database session.
+    :param group: The primary group of the item.
+    :param record_id: Id of the record.
+    :return: The record.
+    :raises LookupError: for a record of another group or none at all.
+    """
+    record = db.scalar(
+        select(InventoryMaintenance).where(
+            InventoryMaintenance.id == record_id, InventoryMaintenance.group_id == group.id
+        )
+    )
+    if record is None:
+        raise LookupError(record_id)
+    return record
+
+
+def create_record(
+    db: Session, item: InventoryItem, values: MaintenanceValues
+) -> InventoryMaintenance:
+    """Adds a record to an item of the group.
+
+    :param db: Database session, the caller commits.
+    :param item: An own item of the group, not a shared one.
+    :param values: Entered values.
+    :return: The new record.
+    :raises InventoryError: for any value a record cannot take, or a retired item.
+    """
+    if item.retired_on is not None:
+        raise InventoryError("Ausgesonderte Gegenstände bekommen keine Einträge mehr.")
+    record = InventoryMaintenance(id=uuid.uuid4(), group_id=item.group_id, item_id=item.id)
+    _apply(record, values)
+    db.add(record)
+    _update_last_check(item, record)
+    _record_history(db, item, record, "maintenance_added")
+    db.flush()
+    return record
+
+
+def update_record(
+    db: Session, record: InventoryMaintenance, values: MaintenanceValues
+) -> InventoryMaintenance:
+    """Changes a record; a finished service may move the last inspection forward.
+
+    :param db: Database session, the caller commits.
+    :param record: The record, loaded with ``record_in_group``.
+    :param values: All values of the record, as in the form.
+    :return: The record.
+    :raises InventoryError: for any value a record cannot take.
+    """
+    item = db.get(InventoryItem, record.item_id)
+    assert item is not None
+    before = _snapshot(record)
+    _apply(record, values)
+    after = _snapshot(record)
+    changes = {
+        f"maintenance.{name}": [before[name], after[name]]
+        for name in HISTORY_FIELDS
+        if before[name] != after[name]
+    }
+    if changes:
+        _update_last_check(item, record)
+        _record_history(db, item, record, "maintenance_changed", changes=changes)
+    db.flush()
+    return record
+
+
+def delete_record(db: Session, record: InventoryMaintenance) -> None:
+    """Deletes a record made by mistake; the history keeps what it was.
+
+    The last inspection of the item stays as it is, it may have been entered by hand.
+
+    :param db: Database session, the caller commits.
+    :param record: The record, loaded with ``record_in_group``.
+    """
+    item = db.get(InventoryItem, record.item_id)
+    assert item is not None
+    _record_history(db, item, record, "maintenance_deleted")
+    db.delete(record)
+    db.flush()
+
+
+def interval_of(item: InventoryItem) -> int | None:
+    """Finds the months between two inspections of an item.
+
+    :param item: The item, its category is loaded when needed.
+    :return: The interval of the item, else of its category, else ``None``.
+    """
+    if item.check_interval_months is not None:
+        return item.check_interval_months
+    category: InventoryCategory | None = item.category
+    return category.check_interval_months if category is not None else None
+
+
+def check_states(db: Session, items: Iterable[InventoryItem]) -> dict[uuid.UUID, CheckState]:
+    """Works out next inspection and repair state of several items with three queries.
+
+    :param db: Database session.
+    :param items: Items already loaded through ``visible_items`` or ``item_for_group``.
+    :return: State by item id, for every item given.
+    """
+    items = list(items)
+    ids = [item.id for item in items]
+    if not ids:
+        return {}
+    in_repair = repair_items(db, ids)
+    # Held until the loop ends: the session keeps loaded objects only weakly, and ``item.category``
+    # finds them there instead of loading each category on its own (#376)
+    categories = _categories_for_intervals(db, items)
+    # The latest finished record of each item, for an agreed next inspection. DISTINCT ON keeps
+    # only that one per item instead of every inspection of past years (#376); descending, so a
+    # record without a day still wins as it did in ascending order with the last one kept
+    latest: dict[uuid.UUID, InventoryMaintenance] = {
+        record.item_id: record
+        for record in db.scalars(
+            select(InventoryMaintenance)
+            .where(
+                InventoryMaintenance.item_id.in_(ids),
+                InventoryMaintenance.status == MaintenanceStatus.DONE,
+                InventoryMaintenance.kind.in_(CHECKING_KINDS),
+            )
+            .distinct(InventoryMaintenance.item_id)
+            .order_by(
+                InventoryMaintenance.item_id,
+                InventoryMaintenance.done_on.desc(),
+                InventoryMaintenance.created_at.desc(),
+            )
+        )
+    }
+    states: dict[uuid.UUID, CheckState] = {}
+    for item in items:
+        states[item.id] = _state(item, latest.get(item.id), item.id in in_repair)
+    del categories
+    return states
+
+
+def _categories_for_intervals(db: Session, items: list[InventoryItem]) -> list[InventoryCategory]:
+    """Loads in one query the categories whose interval items without their own one fall back to.
+
+    :param db: Database session.
+    :param items: The items whose states are worked out.
+    :return: The categories; the caller holds them while it reads ``item.category``.
+    """
+    ids = {
+        item.category_id
+        for item in items
+        if item.check_interval_months is None and item.category_id is not None
+    }
+    if not ids:
+        return []
+    return list(db.scalars(select(InventoryCategory).where(InventoryCategory.id.in_(ids))))
+
+
+def _state(item: InventoryItem, latest: InventoryMaintenance | None, in_repair: bool) -> CheckState:
+    """Works out the state of one item.
+
+    :param item: The item.
+    :param latest: Its latest finished service or inspection, if any.
+    :param in_repair: Whether a repair of it is open.
+    :return: The state.
+    """
+    agreed = None
+    # An inspection entered by hand after the record makes the agreed date stale
+    if (
+        latest is not None
+        and latest.next_due_on is not None
+        and latest.done_on is not None
+        and (item.last_checked_on is None or item.last_checked_on <= latest.done_on)
+    ):
+        agreed = latest.next_due_on
+    if agreed is not None:
+        return CheckState(next_check_on=agreed, in_repair=in_repair)
+    months = interval_of(item)
+    if months is None:
+        return CheckState(in_repair=in_repair)
+    if item.last_checked_on is None:
+        return CheckState(never_checked=True, in_repair=in_repair)
+    return CheckState(next_check_on=add_months(item.last_checked_on, months), in_repair=in_repair)
+
+
+def repair_items(db: Session, item_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """Tells which of several items are in repair.
+
+    :param db: Database session.
+    :param item_ids: Ids of items already loaded through ``visible_items``.
+    :return: The ids with an open repair.
+    """
+    if not item_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(InventoryMaintenance.item_id).where(
+                InventoryMaintenance.item_id.in_(list(item_ids)),
+                InventoryMaintenance.kind == MaintenanceKind.REPAIR,
+                InventoryMaintenance.status.in_(OPEN_STATUSES),
+            )
+        ).all()
+    )
+
+
+@dataclass(frozen=True)
+class DueEntry:
+    """One item of the list "Fällig".
+
+    :param item: The item.
+    :param state: Its state.
+    :param urgency: ``overdue`` or ``due``, ``None`` when only in repair.
+    """
+
+    item: InventoryItem
+    state: CheckState
+    urgency: str | None
+
+
+@dataclass(frozen=True)
+class CostRow:
+    """Costs of maintenance records in one month or category.
+
+    :param label: Month ("März 2026") or category name.
+    :param total: Sum in euros.
+    :param count: Number of records with a cost.
+    """
+
+    label: str
+    total: Decimal
+    count: int
+
+
+MONTH_NAMES = (
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+)
+# Label of the items without category in the costs
+NO_CATEGORY = "Ohne Kategorie"
+
+
+def due_entries(db: Session, items: Iterable[InventoryItem]) -> list[DueEntry]:
+    """Picks the items whose inspection is due or overdue, or that are in repair.
+
+    :param db: Database session.
+    :param items: Own items in use of the group, loaded through ``visible_items``.
+    :return: Overdue first, then due, then only in repair; each by next inspection and number.
+    """
+    items = list(items)
+    states = check_states(db, items)
+    now = today()
+    picked = []
+    for item in items:
+        state = states[item.id]
+        urgency = state.due(now)
+        if urgency is not None or state.in_repair:
+            picked.append(DueEntry(item, state, urgency))
+    order = {"overdue": 0, "due": 1, None: 2}
+    return sorted(
+        picked,
+        key=lambda entry: (
+            order[entry.urgency],
+            entry.state.next_check_on or date.min,
+            entry.item.number.lower(),
+        ),
+    )
+
+
+def costs_of_year(
+    db: Session, group: Group, year: int
+) -> tuple[list[CostRow], list[CostRow], Decimal]:
+    """Sums the costs of the records of a group in one year, by month and by category.
+
+    A record counts in the month it was finished, an open one in the month it was reported.
+
+    :param db: Database session.
+    :param group: The primary group.
+    :param year: The year.
+    :return: Rows per month (only months with costs, in order), rows per category (largest
+        first) and the total.
+    """
+    rows = db.execute(
+        select(InventoryMaintenance, InventoryItem)
+        .join(InventoryItem, InventoryItem.id == InventoryMaintenance.item_id)
+        .where(InventoryMaintenance.group_id == group.id, InventoryMaintenance.cost.is_not(None))
+    ).all()
+    months: dict[int, list[Decimal]] = defaultdict(list)
+    by_category: dict[str, list[Decimal]] = defaultdict(list)
+    for record, item in rows:
+        day = record.done_on or record.reported_on
+        if day.year != year:
+            continue
+        months[day.month].append(record.cost)
+        category = item.category
+        by_category[category.name if category is not None else NO_CATEGORY].append(record.cost)
+    month_rows = [
+        CostRow(f"{MONTH_NAMES[month - 1]} {year}", sum(costs, Decimal(0)), len(costs))
+        for month, costs in sorted(months.items())
+    ]
+    category_rows = sorted(
+        (CostRow(name, sum(costs, Decimal(0)), len(costs)) for name, costs in by_category.items()),
+        key=lambda row: (-row.total, row.label.lower()),
+    )
+    total = sum((row.total for row in month_rows), Decimal(0))
+    return month_rows, category_rows, total
+
+
+@event.listens_for(InventoryMaintenance, "after_insert")
+@event.listens_for(InventoryMaintenance, "after_update")
+@event.listens_for(InventoryMaintenance, "after_delete")
+def maintenance_changes_item(mapper, connection, target: InventoryMaintenance) -> None:  # noqa: ANN001
+    """Gives the item of a changed record the next change number, for the offline sync.
+
+    :param mapper: Mapper of the record (unused).
+    :param connection: Connection of the flush.
+    :param target: The record.
+    """
+    mark_item_changed(connection, target.item_id)

@@ -1,0 +1,185 @@
+{
+  "features": [
+    "refractivity"
+  ],
+  "groups": [
+    {
+      "blur-material": 0.5,
+      "layers": [
+        {
+          "image-name": "05-schluessel.svg",
+          "name": "05-schluessel",
+          "opacity": 1,
+          "blend-mode": "normal",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.14510,0.09412,0.07059,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "04-notensystem.svg",
+          "name": "04-notensystem",
+          "opacity": 0.32,
+          "blend-mode": "normal",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.14510,0.09412,0.07059,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "03-blatt-vorne.svg",
+          "name": "03-blatt-vorne",
+          "opacity": 1,
+          "blend-mode": "normal",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.94118,0.42353,0.13725,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "name": "Vorderes Blatt",
+      "refractivity": {
+        "depth": 0,
+        "enabled": true,
+        "strength": 0.5180078125
+      },
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    },
+    {
+      "blur-material": null,
+      "layers": [
+        {
+          "image-name": "02-blatt-mitte.svg",
+          "name": "02-blatt-mitte",
+          "opacity": 0.45,
+          "blend-mode": "normal",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.94118,0.42353,0.13725,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "image-name": "01-blatt-hinten.svg",
+          "name": "01-blatt-hinten",
+          "opacity": 0.22,
+          "blend-mode": "normal",
+          "glass": true,
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.94118,0.42353,0.13725,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "name": "Hintere Blaetter",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.81569,0.45490,0.28627,1.00000",
+          "srgb:0.56471,0.25882,0.10196,1.00000"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 1
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 0
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.14510,0.09412,0.07059,1.00000"
+      }
+    }
+  ]
+}

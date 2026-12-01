@@ -1,0 +1,104 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Part "Verlauf" of an object (score set, item), rendered by tutti.history.views.render_history.
+   The page of the object loads it with htmx; filter and pages replace the whole part.
+   Context: kind (HistoryKind), history (EventPage), history_url, history_event, history_events,
+   history_per_page, history_page_sizes, history_default_size, can_correct. Filter and page size
+   share one form, a change starts again at page 1 (#252). Events come as history.views.EventView,
+   loan events without recipient data for roles that may not lend. #}
+<section class="nw-section" id="verlauf" aria-labelledby="history-heading">
+  <div class="nw-section-head">
+    <h2 id="history-heading">Verlauf</h2>
+    <form class="nw-inline nw-history-filter" method="get" action="{{ history_url }}" hx-get="{{ history_url }}" hx-target="#verlauf" hx-swap="outerHTML" hx-trigger="change">
+      <label class="visually-hidden" for="history-event">Ereignis</label>
+      <select class="form-select form-select-sm" id="history-event" name="event">
+        <option value="">Alle Ereignisse</option>
+        {% for key, label in history_events.items() %}
+        <option value="{{ key }}"{% if key == history_event %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <label class="visually-hidden" for="history-per-page">Einträge je Seite</label>
+      <select class="form-select form-select-sm" id="history-per-page" name="per_page">
+        {% for size in history_page_sizes %}
+        <option value="{{ size }}"{% if size == history_per_page %} selected{% endif %}>{{ size }} je Seite</option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-sm btn-outline-secondary">Anzeigen</button></noscript>
+    </form>
+  </div>
+
+  {% if history.events %}
+  <ul class="nw-list">
+    {% for entry in history.events %}
+    {% set data = entry.data or {} %}
+    <li class="nw-note">
+      <div class="nw-note-head">
+        <strong>{{ kind.event_label(entry.event) }}</strong>
+        <small>{{ entry.occurred_at|datetime_de }} · {{ entry.actor_name or "System" }}</small>
+      </div>
+      {% if entry.event == "counted" %}
+      <p>{{ data.scope }}: {{ data.result }}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}{% if data.note %} · {{ data.note }}{% endif %}</p>
+      {% elif entry.event in ("maintenance_added", "maintenance_changed", "maintenance_deleted") %}
+      <p>{{ data.kind }}: {{ data.description }} · {{ data.status }}{% if data.done_on %} · erledigt {{ data.done_on|history_value }}{% endif %}{% if data.provider %} · {{ data.provider }}{% endif %}{% if data.cost %} · {{ data.cost }}{% endif %}</p>
+      {% if entry.event == "maintenance_changed" and data.changes %}
+      <ul class="nw-history-changes">
+        {% for field, values in data.changes.items() %}
+        <li>{{ kind.field_label(field) }}: {{ values[0]|history_value(field in kind.amounts) }} → {{ values[1]|history_value(field in kind.amounts) }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% elif entry.event == "updated" and data.changes %}
+      <ul class="nw-history-changes">
+        {% for field, values in data.changes.items() %}
+        <li>{{ kind.field_label(field) }}: {{ values[0]|history_value(field in kind.amounts) }} → {{ values[1]|history_value(field in kind.amounts) }}</li>
+        {% endfor %}
+      </ul>
+      {% elif entry.event in ("created", "deleted") %}
+      <p>{{ data.archive_number ~ " " if data.archive_number else "" }}{{ data.title or "" }}{% if data.storage_location %} · {{ data.storage_location }}{% endif %}</p>
+      {% elif data.files %}
+      <p>{{ data.files|join(", ") }}</p>
+      {% elif entry.event == "lineup_changed" %}
+      <ul class="nw-history-changes">
+        {% if data.added %}<li>Neu: {{ data.added|join(", ") }}</li>{% endif %}
+        {% if data.changed %}<li>Geändert: {{ data.changed|join(", ") }}</li>{% endif %}
+        {% if data.removed %}<li>Entfernt: {{ data.removed|join(", ") }}</li>{% endif %}
+      </ul>
+      {% elif entry.event in ("set_joined", "set_left", "part_added", "part_removed") %}
+      <p>{{ data.item or "" }}</p>
+      {% elif entry.event == "loaned" %}
+      <p>{% if data.recipient_name %}An {{ data.recipient_name }}{% else %}Seit {{ data.issued_on|history_value }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.due_on %}, zurück bis {{ data.due_on|history_value }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}</p>
+      {% elif entry.event == "extended" %}
+      <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}zurück bis {{ data.due_on[0]|history_value }} → {{ data.due_on[1]|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
+      {% elif entry.event == "returned" %}
+      <p>{% if data.recipient_name %}Von {{ data.recipient_name }} am{% else %}Am{% endif %} {{ data.returned_on|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}</p>
+      {% endif %}
+      {% if entry.note %}<p class="nw-muted">{{ entry.note }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if history.pages > 1 %}
+  {% set filter = ("&event=" ~ history_event if history_event else "") ~ ("&per_page=" ~ history_per_page if history_per_page != history_default_size else "") %}
+  <nav class="nw-pager" aria-label="Seiten des Verlaufs">
+    {% if history.page > 1 %}
+    <a class="btn btn-outline-secondary" href="{{ history_url }}?page={{ history.page - 1 }}{{ filter }}" hx-get="{{ history_url }}?page={{ history.page - 1 }}{{ filter }}" hx-target="#verlauf" hx-swap="outerHTML"><i class="bi bi-chevron-left" aria-hidden="true"></i> Neuer</a>
+    {% endif %}
+    <span class="nw-pager-info">Seite {{ history.page }} von {{ history.pages }}</span>
+    {% if history.page < history.pages %}
+    <a class="btn btn-outline-secondary" href="{{ history_url }}?page={{ history.page + 1 }}{{ filter }}" hx-get="{{ history_url }}?page={{ history.page + 1 }}{{ filter }}" hx-target="#verlauf" hx-swap="outerHTML">Älter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p class="nw-muted">{% if history_event %}Keine Einträge zu diesem Ereignis.{% else %}Noch keine Einträge. Änderungen ab jetzt erscheinen hier.{% endif %}</p>
+  {% endif %}
+
+  {% if can_correct %}
+  <form method="post" action="{{ history_url }}" class="nw-card mt-3">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="history-note">Korrektur eintragen</label>
+    <textarea class="form-control" id="history-note" name="note" rows="2" maxlength="2000" placeholder="z. B. Rückgabe war schon am 12.03." required></textarea>
+    <p class="form-text">Einträge lassen sich nicht ändern. Eine Korrektur steht als eigener Eintrag im Verlauf.</p>
+    <button class="btn btn-outline-secondary btn-sm">Korrektur speichern</button>
+  </form>
+  {% endif %}
+</section>

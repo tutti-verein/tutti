@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Permission catalog: what a role of a group can grant.
+
+A permission is a key of the form ``<area>.<action>``. The core owns ``gruppe.verwalten``; every
+module announces its own through ``ModuleSpec.permissions`` and the core knows nothing about what
+they protect. The standard roles every group starts with are derived from the catalog, see
+``tutti.groups.roles``: "Mitglied" holds the permissions marked ``for_members``, "Vorstand" holds
+every permission, and each module brings one role with every permission of that module
+(``ModuleSpec.role``, e.g. "Notenwart" for the score archive, "Inventarwart" for the inventory).
+
+``access.py`` is the only place that asks ``GroupContext.can``; routes and templates name the
+permission they need and never a role.
+"""
+
+from dataclasses import dataclass
+
+GROUP_ADMIN = "gruppe.verwalten"
+# Whoever holds it is an owner of the group: they manage roles and who holds them. The group
+# must always keep at least one member with it, so nobody can lock the group out.
+ROLES_ADMIN = "gruppe.rollen"
+
+
+@dataclass(frozen=True)
+class Permission:
+    """One grantable permission.
+
+    :param key: stable identifier stored in the database, ``<area>.<action>``
+    :param label: short text for the role administration
+    :param for_members: whether the standard member role holds it (read access, never write)
+    """
+
+    key: str
+    label: str
+    for_members: bool = False
+
+
+CORE_PERMISSIONS = (
+    Permission(GROUP_ADMIN, "Gruppe verwalten (Einstellungen, Mitglieder, Instrumente)"),
+    Permission(ROLES_ADMIN, "Rollen und Rechte verwalten (Besitzer der Gruppe)"),
+)

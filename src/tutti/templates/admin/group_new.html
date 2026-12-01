@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form for a new group (U4) with the names of the OIDC groups to create at the identity provider. #}
+{% extends "admin/app_base.html" %}
+{% block admin_title %}Neue Gruppe{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Neue Gruppe</h1>
+    <p>Du wirst das erste Mitglied und Notenwart der Gruppe.</p>
+  </div>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+<form method="post" action="/admin/groups" class="nw-card nw-form">
+  {% include "_csrf.html" %}
+  <div>
+    <label class="form-label" for="name">Name</label>
+    <input class="form-control" id="name" name="name" value="{{ name }}" required>
+  </div>
+  <div>
+    <label class="form-label" for="slug">Kurzname für die Adresse (optional)</label>
+    <input class="form-control" id="slug" name="slug" value="{{ slug }}" pattern="[a-zA-Z0-9\-]*" aria-describedby="slug-hint">
+    <div class="form-text" id="slug-hint">Ohne Angabe entsteht er aus dem Namen. Er lässt sich später nicht ändern, weil er in den OIDC-Gruppen steht.</div>
+  </div>
+  {% if accounts %}
+  <div>
+    <label class="form-label" for="account">Konto</label>
+    <select class="form-select" id="account" name="account">
+      {% for account in accounts %}<option value="{{ account.id }}">{{ account.name }}</option>{% endfor %}
+    </select>
+  </div>
+  {% endif %}
+  <div class="alert alert-info mb-0" role="note">
+    <i class="bi bi-info-circle" aria-hidden="true"></i>
+    Nach dem Speichern nimmst du auf der Mitgliederseite die angemeldeten Benutzer auf und vergibst ihre Rollen. Beim Anbieter ist nichts anzulegen.
+  </div>
+  <div><button class="btn btn-primary">Gruppe anlegen</button></div>
+</form>
+{% endblock %}

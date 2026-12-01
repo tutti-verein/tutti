@@ -1,0 +1,233 @@
+# Abläufe
+
+Typische Abläufe für die App, jeweils mit den Aufrufen in der richtigen Reihenfolge. Einzelheiten zu jedem Aufruf stehen in [endpunkte.md](endpunkte.md), die Grundlagen in der [README](README.md).
+
+## Server hinzufügen und anmelden
+
+Die App kennt keinen festen Server. Jede Installation ist ein eigener Server (Self-Host), die App unterscheidet sie nur durch die Adresse.
+
+1. Der Benutzer gibt die Adresse ein (`https://noten.example.org`) oder scannt einen QR-Code, der sie enthält. Die App ergänzt ein fehlendes `https://` und entfernt einen Pfad oder `/` am Ende. Der Setup-Code auf der Profilseite der Weboberfläche enthält `<BASE_URL>/app` (öffentliche Seite mit Anleitung, Bild unter `/app/qr.svg`) und wird wie eine eingegebene Adresse behandelt: Der Pfad `/app` fällt weg, weiter mit `GET /api/v1/server`. Kennt die App den Server schon, legt sie nichts Neues an und wechselt bei Bedarf nur zu diesem Server.
+2. `GET <adresse>/api/v1/server` ohne Token. Antwortet der Server nicht mit `200` und einem gültigen [`ServerInfo`](modelle.md#serverinfo), ist dort kein Tutti oder die API ist aus (`404`). Steht `v1` nicht in `api_versions`, passt die App nicht zum Server.
+3. Das Discovery-Dokument von `discovery_url` laden. Sein `issuer` muss gleich `ServerInfo.issuer` sein, sonst bricht die App ab.
+4. Anmelden mit Authorization Code und PKCE: `authorization_endpoint` aus der Discovery, `client_id` und `scopes` aus `ServerInfo` (die Scopes immer von dort nehmen, nie fest in der App, sie unterscheiden sich je nach Anbieter), Redirect auf das feste Schema der App (`tutti://oauth`, fest in der App; `ServerInfo.app_redirect_uri` liefert denselben Wert, weicht er ab, zeigt die App einen Hinweis statt die Anmeldung zu starten). Der Betreiber muss diese URI beim Identitätsanbieter als Redirect-URI des App-Clients eintragen, sonst lehnt der Anbieter die Anmeldung ab. Authelia scheidet für die Apps aus, weil es nur `http`/`https` als Redirect-URI zulässt. Den Code am `token_endpoint` einlösen.
+5. `GET /api/v1/ping` mit dem Access-Token prüft die Anmeldung, danach weiter mit „Einstieg und Navigation“. Antwortet er `401`, passt die Audience nicht: Der Betreiber muss `OIDC_API_AUDIENCE` auf das `aud` der Tokens seines Anbieters setzen.
+
+Die App speichert je Server Adresse, `ServerInfo` und die Tokens im Schlüsselbund und fragt `GET /server` bei jedem Start neu, weil sich Client oder Funktionen ändern können. Abmelden beendet die Sitzung beim Anbieter über den `end_session_endpoint` der Discovery, wenn es ihn gibt.
+
+**http und Zertifikate:** Die App verbindet sich nur über `https://` mit einem gültigen, von einer vertrauenswürdigen Stelle ausgestellten Zertifikat (etwa Let's Encrypt über den Reverse-Proxy). Ein selbst signiertes Zertifikat funktioniert nur, wenn das Gerät der Stelle vertraut (Profil auf dem Gerät installieren). `http://` erlaubt die App nur für Adressen im lokalen Netz (`localhost`, private IP-Adressen, `.local`) und warnt dabei, dass Tokens unverschlüsselt übertragen werden. Für den Anbieter gilt dasselbe, sein `issuer` muss von der App aus erreichbar sein.
+
+## Anmeldung in der Demo
+
+Eine Demo-Installation (`DEMO_MODE`) meldet nicht beim Identitätsanbieter an. Die Daten sind erfunden und werden jede Nacht zurückgesetzt (`DEMO_RESET_HOUR`), Uploads sind begrenzt.
+
+1. `GET /api/v1/server` lesen (Schritte 1 und 2 oben). Enthält `features` den Wert `demo`, folgt statt Schritt 3 und 4 dieser Ablauf.
+2. `GET /api/v1/demo/users` zeigt die Benutzer mit `name`, `label` und `description` zur Auswahl.
+3. `POST /api/v1/demo/token` mit `{"user": "<key>"}` liefert den Token. Ihn sendet die App wie sonst als `Authorization: Bearer`, weiter mit `GET /api/v1/ping` und „Einstieg und Navigation“.
+4. Es gibt keinen Refresh. Nach `expires_in` (12 Stunden) oder bei `401` holt die App einen neuen Token mit Schritt 3, ohne die Auswahl erneut zu zeigen. Abmelden löscht nur den Token, es gibt keine Sitzung beim Anbieter.
+
+Nach dem nächtlichen Zurücksetzen bleibt ein Token bis zu seinem Ablauf gültig, die Daten sind aber wieder der Ausgangsstand. Ohne `demo` in `features` ruft die App die Demo-Endpunkte nie auf.
+
+## Einstieg und Navigation
+
+1. Anmelden beim Identitätsanbieter (Authorization Code mit PKCE), Access-Token im Schlüsselbund speichern.
+2. `GET /api/v1/me` aufrufen. Antwortet der Server mit `401`, ist das Token ungültig oder abgelaufen: neues Token holen, einmal wiederholen, sonst neu anmelden. Antwortet er mit `503` (mit `Retry-After`), erreicht der Server seinen Anmeldedienst gerade nicht: Das Token bleibt im Schlüsselbund, die App wartet `Retry-After` Sekunden und wiederholt denselben Aufruf. Antwortet er mit `404`, ist die API auf diesem Server nicht eingeschaltet.
+3. Aus `groups` die Gruppenauswahl bauen. Je Gruppe bestimmen `role` und `modules`, was die App zeigt: Ohne Modul `noten` gibt es keine Noten und Setlists, ohne `import` keinen Import-Assistenten, die Notenwart-Funktionen erscheinen nur bei `role` = `editor`.
+4. Akzentfarbe (`accent`) und Profilbild (`avatar_url`) übernehmen, die Notenliste zeigt `score_columns`.
+
+Die App fragt `GET /me` bei jedem Start und nach dem Zurückkehren aus dem Hintergrund erneut. Rollen und Module können sich ändern.
+
+## Noten suchen und eine Stimme laden
+
+1. `GET /g/{slug}/scores?q=…` für die Suche, seitenweise mit `page` und `per_page`. Während des Tippens genügt es, die erste Seite zu laden.
+2. `GET /g/{slug}/scores/{score_set_id}` für die Stimmen. `files[].own` markiert die eigenen, die App zeigt sie zuerst.
+3. `GET /g/{slug}/scores/{score_set_id}/files/{file_id}` lädt das PDF, `ScoreFileOut.filename` ist der Name zum Speichern.
+
+### Besetzung und Status
+
+1. Hat `ScoreSetDetail.lineup` Einträge, ist der Notensatz mit einer Besetzung versehen: Der `status` kommt dann aus den Stimmen und lässt sich nicht von Hand setzen. `lineup[].missing_parts` nennt, was fehlt (`missing` nur die Zahlen davon), die App kann es neben dem Status anzeigen. Stimmen tragen seit #282 Stimmung und Bezeichnung (`tuning`, `part`, zum Beispiel `Klarinette in B 2`), `part_number` ist daraus abgeleitet und bei `Solo` oder `1+2` `null`. Ältere Clients, die nur `part_number`, `part_count` und `missing` kennen, funktionieren weiter.
+2. Der Notenwart legt die Besetzung mit `PUT …/lineup` fest, oder mit `POST …/lineup/from-files` aus den vorhandenen Stimmen. Eine leere Liste hebt die Besetzung auf.
+3. Die App lädt den Notensatz nach jeder Änderung an Stimmen (Hochladen, Löschen, Import) neu, der Status ändert sich dabei von selbst.
+
+### Falsch zugeordnete Stimme korrigieren
+
+1. Der Notenwart wählt in `ScoreSetDetail.files` die Datei und sendet `PATCH …/files/{file_id}` mit den geänderten Feldern (`instrument_id`, `tuning`, `part`). `instrument_id` = `null` macht sie zu Sonstigem. Das PDF muss nicht neu hochgeladen werden.
+2. Die Antwort ist die aktualisierte `ScoreFileOut`. Hat der Notensatz eine Besetzung, ändert sich der `status` mit, die App lädt den Notensatz neu.
+3. Der Offline-Abgleich liefert die Änderung beim nächsten `GET /changes`, die Prüfsumme der Datei bleibt gleich.
+
+## Offline-Mappe für einen Auftritt
+
+Die App lädt vorab die Stimmen des Mitglieds für eine Setlist.
+
+1. `GET /g/{slug}/setlists` und die gewünschte Setlist wählen (`GET /g/{slug}/setlists/{setlist_id}` für Details).
+2. `GET /g/{slug}/folder/{setlist_id}` liefert die Stücke mit den eigenen Stimmen. Stücke in `missing` zeigt die App deutlich an („Stimme fehlt“), und ein Mitglied ohne Instrumente (`has_instruments` falsch) bekommt den Hinweis, sie in der Weboberfläche im Profil einzutragen.
+3. Entweder jede Stimme einzeln über ihren `download_path` laden (robust, fortsetzbar, die App behält die Stücke einzeln) oder die ganze Mappe mit `GET /g/{slug}/folder/{setlist_id}/download?format=pdf` (oder `zip`) in einem Zug.
+4. Die App merkt sich pro Datei `id` und `size_bytes`. Ändert sich die Setlist, ruft sie `/folder/{setlist_id}` erneut auf und lädt nur neue oder geänderte Dateien (neue `id`).
+5. Für forScore lädt die App `GET /g/{slug}/folder/{setlist_id}/forscore` (`.4ss`) und öffnet die Datei in forScore. `pdfs=false` liefert nur die Zeilen, wenn die PDFs schon auf dem Gerät liegen. Ein Notenwart wählt mit `part` (Schlüssel aus `…/parts`) die Mappe einer anderen Stimme.
+
+## Offline-Abgleich
+
+Die App hält Notensätze und Setlists einer Gruppe offline aktuell und lädt nur, was sich geändert hat.
+
+1. **Erster Abgleich:** `GET /g/{slug}/changes` ohne `since`. Solange `has_more` wahr ist, sofort mit `since=<cursor>` weiter. Alle Seiten haben `full` wahr. Nach der letzten Seite entfernt die App, was in keiner Seite vorkam, und speichert den letzten `cursor`.
+2. **Später:** `GET /g/{slug}/changes?since=<cursor>`, wieder seitenweise bis `has_more` falsch ist. Notensätze und Setlists in der Antwort ersetzen den gespeicherten Stand ganz, Einträge in `deleted` entfernt die App. Den Cursor speichert sie nach jeder übernommenen Seite, ein abgebrochener Abgleich setzt dort fort.
+3. **Dateien:** Je Notensatz kommen immer alle Dateien mit `sha256`. Die App speichert PDFs unter ihrer Prüfsumme und lädt nur Prüfsummen, die sie noch nicht hat, über `download_path`. Dateien, die kein Notensatz mehr nennt, kann sie löschen. `sha256` und `size_bytes` beschreiben die gespeicherte Datei und damit den Download, solange die App ohne `metadata` lädt (Standard): Sie darf die Prüfsumme der geladenen Datei dagegen prüfen. Will sie PDFs mit Titel, Komponist und Stichwörtern (etwa für forScore), lädt sie mit `?metadata=true`. Die Kopie hat dann eine andere Prüfsumme und evtl. andere Größe, die App prüft sie nicht gegen `sha256` und nutzt `sha256` nur als Schlüssel für unveränderte Dateien. Große Dateien lädt sie mit `Range: bytes=<start>-` weiter, wenn eine Verbindung abbricht (Antwort `206`).
+4. **Zu alter Cursor:** Antwortet der Server `410` mit `code` = `cursor_expired` (länger als 90 Tage kein Abgleich, Server zurückgesetzt), beginnt die App wieder bei Schritt 1.
+
+Ein Abgleich lohnt sich beim Start, nach dem Zurückkehren aus dem Hintergrund und vor einem Auftritt. Ändert sich während eines Abgleichs etwas, kommt es spätestens mit dem nächsten Abgleich. `GET /server` nennt in `features` den Wert `changes`, wenn der Server den Abgleich kennt.
+
+## Setlist bearbeiten (Notenwart)
+
+1. Anlegen mit `POST /g/{slug}/setlists`, bei Bedarf gleich mit `entries`. Das Stück-Suchfeld nutzt `GET /g/{slug}/scores?q=…`, die `id` des Treffers ist die `score_set_id` des Eintrags.
+2. Speichern mit `PUT /g/{slug}/setlists/{setlist_id}`: Die App schickt Angaben und **die ganze Liste** der Einträge in der Reihenfolge, wie sie sie zeigt. So sind Umsortieren, Hinzufügen und Entfernen ein Aufruf und nie halb gespeichert.
+3. Nach dem Auftritt `POST …/played`. Die Setlist ist danach schreibgeschützt (`409` bei `PUT`), zeigt aber den Stand von damals. Für Korrekturen `POST …/reopen`.
+4. `GET …/gema.csv` liefert die Musikfolge für die GEMA.
+
+## Import-Assistent
+
+Nur für Notenwarte und nur, wenn die Gruppe das Modul `import` eingeschaltet hat.
+
+1. **Hochladen:** `POST /g/{slug}/imports` mit einer oder mehreren PDFs (Feld `files`). Antwort: je Datei ein Auftrag mit `status` = `queued`. Sollen die Stimmen in einen vorhandenen Notensatz, zusätzlich `target_score_set_id` mitschicken (etwa aus „Stimmen importieren“ am Notensatz), die Prüfung bietet ihn dann zuerst an. Ein forScore-Setlist-Export (`.4ss`) geht denselben Weg, zusätzlich ist `noten.schreiben` nötig: Er legt eine geplante Setlist an und je PDF einen Auftrag (`source` = `forscore`, `setlist_id`).
+2. **Warten:** `GET /g/{slug}/imports/{job_id}` alle zwei bis drei Sekunden, solange `status` `queued` oder `running` ist, `progress` und `message` zeigen den Stand. Bei `failed` nennt `message` den Grund, der Auftrag lässt sich nur noch mit `DELETE` entfernen.
+3. **Prüfen:** Bei `done` `GET …/review` laden und die gefundenen Stimmen zeigen:
+   - Seitenvorschauen über `GET …/pages/{page}/preview.png`
+   - Stimmen mit `uncertain` hervorheben (`vision_suggested` zusätzlich kennzeichnen)
+   - Instrument und Nummer änderbar machen (Auswahl aus `instruments`), Seiten einer Stimme zuordnen oder verwerfen, Stimmen verwerfen
+   - Titel, Komponist und Arrangeur mit den Vorschlägen vorbelegen, `target_score_sets` und `suggested_piece_id` als Zielauswahl anbieten („zum vorhandenen Notensatz hinzufügen“, „zum vorhandenen Stück“, „neues Stück“), dazu eine Suche über alle Notensätze der Gruppe (`GET /g/{slug}/scores?q=…`), damit auch ein Notensatz gewählt werden kann, den die Erkennung nicht vorgeschlagen hat
+   - Bei `forscore` die Angaben aus forScore anzeigen (Tonart, Taktart, Tempo, Dauer, Genre, Stichwörter, Schwierigkeit). `suggested_piece_id` und `target_score_sets` sind bei jedem Abruf frisch, die Prüfung der nächsten Stimme findet das Stück der ersten
+   - Bei einer Korrektur dem Notenwart „Als Synonym merken“ anbieten, vorbelegt mit der ersten Zeile von `header_text`
+4. **Bestätigen:** `POST …/confirm` mit allem, was nach der Prüfung gilt. Bei `201` ist der Notensatz angelegt (`score_set_id`) und der Auftrag gelöscht. Bei `400` zeigt die App `detail` und der Notenwart korrigiert, es wurde nichts gespeichert und der Auftrag besteht weiter.
+5. **Abbrechen:** `DELETE …/{job_id}` verwirft den Auftrag, bis dahin ist nichts gespeichert.
+
+Ein Auftrag bleibt liegen, bis er bestätigt oder gelöscht wird. Die App zeigt offene Aufträge über `GET /g/{slug}/imports`.
+
+## Bestandsimport aus einer Tabelle
+
+Nur für Notenwarte, Modul `noten`.
+
+1. **Prüfen:** `POST /g/{slug}/stock-import` mit der Datei und **ohne** `dry_run` (der Standard ist Prüfen) und ohne `mapping`. Die Antwort nennt `headers`, die geratene Zuordnung in `mapping` und je Zeile die Aktion.
+2. **Zuordnung zeigen und korrigieren:** Die App stellt die Spalten (`headers`) den Feldern gegenüber und lässt die Zuordnung ändern. Nach jeder Änderung dieselbe Datei erneut mit `mapping` (JSON, Feld auf Spaltenindex) und weiter ohne `dry_run` senden. Die Datei muss dafür jedes Mal neu mitgeschickt werden, der Server behält sie nicht.
+3. **Bericht zeigen:** Zeilen mit `error` und `skip` mit ihren `messages` anzeigen, `importable` nennt, wie viele Notensätze entstehen würden.
+4. **Anlegen:** Nach Bestätigung durch den Notenwart dieselbe Anfrage mit `dry_run=false`. `created` nennt die Zahl der neuen Notensätze, Zeilen mit Fehlern bleiben draußen. Bei `409` wurde eine Archivnummer zwischenzeitlich vergeben, nichts ist angelegt, die App prüft neu.
+
+## forScore-Backup mit dem Bestand abgleichen
+
+Nur für Notenwarte (`noten.schreiben`), Modul `noten`. Es entstehen keine Notensätze und die PDFs eines Exports werden nicht übernommen: Der Abgleich füllt Angaben vorhandener Stücke und legt Setlists als Entwurf an (Status `geplant`, Typ Konzert).
+
+1. **Datei lesen:** `POST /g/{slug}/forscore-sync/read` mit der `.4sb` oder `.4ss` (Feld `file`). Die Antwort enthält `source` (der Inhalt als JSON), die `libraries` und Vorschläge für `library` und `setlists`. Die App zeigt die Bibliotheken und Setlists zur Auswahl.
+2. **Trockenlauf:** `POST /g/{slug}/forscore-sync` mit `source` (unverändert aus Schritt 1), der gewählten `library` und den Indexen in `setlists`. `dry_run` ist standardmäßig `true`, es wird nichts geschrieben. Der Bericht nennt je Werk den Status (`matched`, `uncertain`, `missing`), Kandidaten und die Felder in `changes`.
+3. **Entscheiden:** Die App zeigt die Werke und lässt je Werk wählen. Die Antworten gehen als `decisions` mit dem `key` des Werks in den nächsten Aufruf: `score_set_id` weglassen = automatische Zuordnung, `null` = keinem Notensatz zuordnen, eine UUID = dieser Notensatz. `take` nennt die Felder, bei denen forScores Wert einen abweichenden Wert in Tutti ersetzt. Leere Felder werden immer gefüllt. Danach wieder Trockenlauf, bis der Bericht stimmt.
+4. **Schreiben:** derselbe Aufruf mit `dry_run: false`. `pieces_changed` nennt die geänderten Stücke, `created_setlist_ids` die neuen Entwurfs-Setlists. Werke ohne Notensatz bleiben unberührt.
+
+Der zweite Aufruf braucht nur JSON und geht deshalb auch über `call_api` des MCP-Servers. Die Datei selbst überträgt der MCP-Server nicht, sie geht nur über `…/read`. Ein `400` mit deutschem `detail` heißt: keine forScore-Datei, zu groß, kaputtes `source`, unbekannte Bibliothek oder Setlist, Notensatz einer anderen Gruppe. `.4sb` ohne PDFs lehnt der Import-Assistent ab und verweist hierher.
+
+## Inventarimport aus einer Arbeitsmappe
+
+Nur mit `inventar.schreiben`, Modul `inventar`. Ausleihen kommen nur mit zusätzlich `inventar.ausgeben` mit.
+
+1. **Prüfen:** `POST /g/{slug}/inventory/import/analyze` mit der Datei (`file`) und ohne `plan`. Die Antwort nennt je Blatt die geratene Rolle und Spaltenzuordnung (`sheets`).
+2. **Plan korrigieren:** Die App zeigt Blätter und Spalten und lässt Rolle und Zuordnung ändern. Nach jeder Änderung dieselbe Datei erneut mit `plan` (JSON) an `analyze` senden, die Datei muss jedes Mal neu mitgeschickt werden. Bei `400` ist die Datei oder der Plan fehlerhaft, `detail` nennt den Grund.
+3. **Bericht zeigen:** `items` mit `action`, `errors` und `warnings`, `loans`, `maintenance` (Zeilen des Wartungsblatts, Einträge je Gegenstand in `items[].maintenance`), `new_categories`. Gegenstände mit `error` bleiben draußen, ebenso Ausleih- und Wartungszeilen mit `error`.
+4. **Schreiben:** Nach Bestätigung dieselbe Datei und denselben Plan an `POST …/inventory/import/apply`. `outcome` nennt, was entstand. Bei `409` hat sich das Inventar zwischenzeitlich geändert, nichts wurde geschrieben, die App prüft neu (Schritt 1).
+
+## Wartung eintragen
+
+Nur mit `inventar.schreiben`, Modul `inventar`, nur für Gegenstände der eigenen Gruppe (freigegebene antworten mit `404`).
+
+1. **Fälliges zeigen:** `GET /g/{slug}/inventory/maintenance` liefert überfällige und fällige Gegenstände (`urgency`) und die, die nur in Reparatur sind.
+2. **Einträge zeigen:** `GET …/inventory/items/{item_id}/maintenance` listet die Einträge des Gegenstands.
+3. **Eintragen:** `POST …/inventory/items/{item_id}/maintenance`. Für eine erledigte Wartung oder Prüfung `status` = `done` mit `done_on` senden, optional `provider`, `cost` und `next_due_on` (vereinbarter nächster Termin). Eine Reparatur beginnt mit `open`, der Gegenstand gilt dann als `in_repair`. Bei `422` zeigt die App den deutschen `detail`.
+4. **Abschließen:** `PATCH …/inventory/maintenance/{maintenance_id}` mit `status` = `done` und `done_on`. Danach steht `last_checked_on` des Gegenstands vorn, `next_check_on` ist neu berechnet und die Reparatur beendet. Die App lädt den Gegenstand neu.
+
+## Fotos und Belege am Gegenstand
+
+Fotos sieht jeder mit `inventar.lesen`, Dokumente (Anleitung, Rechnung, Prüfbericht) und alle Änderungen nur, wer am Gegenstand schreiben darf (`inventar.schreiben` in `permissions` des Gegenstands, bei Freigabe Stufe `write`). Modul `inventar`.
+
+1. **Anzeigen:** `ItemOut.attachments` enthält schon die Anhänge, die das Mitglied sehen darf. Das Titelbild (`is_cover`) zeigt die App in Listen über `preview_url`, das volle Bild über `file_url` (beide mit Bearer-Token, `Range` möglich, `Cache-Control: private, max-age=86400`). `sha256` zeigt, ob eine zwischengespeicherte Datei noch gilt.
+2. **Foto hochladen:** `POST …/inventory/items/{item_id}/attachments` als `multipart/form-data` mit `file` und `kind` = `photo`. Die App schickt das Foto, wie es ist (auch HEIC): Der Server dreht es aufrecht, entfernt EXIF und GPS, verkleinert auf höchstens 4000 Pixel und macht aus HEIC JPEG. Das erste Foto wird Titelbild. Mehrere Fotos nacheinander hochladen, je Aufruf eine Datei.
+3. **Kaufbeleg:** Rechnung als `kind` = `document` mit `purchase_receipt` = `true` hochladen (PDF oder Bild). Ein früherer Beleg verliert die Markierung. Die Kaufdaten in `purchase` zeigen ihn über `receipt_filename`, `receipt_content_type`, `receipt_size_bytes` und `receipt_attachment_id`. Nachträglich markieren oder lösen mit `PATCH …/attachments/{attachment_id}` und `purchase_receipt`.
+4. **Ordnen:** `PATCH` mit `title`, `position`, `is_cover` = `true` (anderes Titelbild) oder `maintenance_id` (Anhang einem Wartungseintrag zuordnen, nur in der primären Gruppe, bei Freigabe `403`). `DELETE` entfernt einen Anhang, bei einem Titelbild übernimmt das nächste Foto.
+5. **Fehler:** `409` mit `code` = `quota_exceeded` (Speicher voll, die App weist darauf hin), `422` mit deutschem `detail` (Datei nicht lesbar oder nicht erlaubt, 50 Anhänge erreicht), `429` über der Begrenzung „upload“ (`Retry-After`).
+6. **Offline:** Jede Änderung an einem Anhang gibt dem Gegenstand eine neue Änderungsnummer, er kommt deshalb im nächsten `GET …/inventory/changes` mit seinen aktuellen `attachments` wieder. Die Dateien selbst lädt die App bei Bedarf über `file_url`. Hochladen und Ändern geht nur online.
+
+## Inventar offline abgleichen
+
+Die App hält die Gegenstände, die die Gruppe sieht (eigene und freigegebene, auch ausgesonderte), und die Kategorien der Gruppe offline vor, zum Scannen und Prüfen ohne Netz. Sie braucht `inventar.lesen`, Modul `inventar`. Der Ablauf entspricht dem [Offline-Abgleich](#offline-abgleich) der Noten.
+
+1. **Vollabgleich:** `GET /g/{slug}/inventory/changes` ohne `since`. Solange `has_more` wahr ist, sofort mit `since=<cursor>` weiter. Die Seiten haben `full` wahr: erst die Kategorien, dann alle Gegenstände nach `id`.
+2. **Aufräumen:** Nach der letzten Seite (`full` wahr, `has_more` falsch) löscht die App alles Lokale, was der Vollabgleich nicht genannt hat, und speichert den letzten `cursor`.
+3. **Deltas:** `GET …/inventory/changes?since=<cursor>`, wieder seitenweise bis `has_more` falsch ist. Gegenstände und Kategorien in der Antwort ersetzen den gespeicherten Stand ganz. Den Cursor speichert die App nach jeder übernommenen Seite, ein abgebrochener Abgleich setzt dort fort.
+4. **Gelöscht:** Einträge in `deleted` entfernt die App. Sie bedeuten „für diese Gruppe weg“: gelöscht, in eine andere Gruppe umgebucht oder nicht mehr freigegeben (auch, weil er in eine Kategorie ohne Freigabe gewechselt ist), bei Kategorien gelöscht. Die Gründe unterscheidet die App nicht. `loan.overdue` hängt vom Datum ab und veraltet ohne Änderung, offline leitet die App es aus `issued_until` ab.
+5. **Wann ein Gegenstand wiederkommt:** wenn er geändert wird, ausgegeben oder zurückgenommen wird, Wartung bekommt, ein Teil in seinen Satz kommt oder ihn verlässt oder seine Kategorie umbenannt wird.
+6. **Zu alter oder ungültiger Cursor:** Antwortet der Server `410` mit `code` = `cursor_expired` (länger als 90 Tage kein Abgleich, Freigabe, Modulschalter, Kontowechsel oder Name einer Partnergruppe geändert, Rechte der Gruppe geändert, Cursor unlesbar), beginnt die App wieder bei Schritt 1.
+
+Schreiben bleibt online mit den bestehenden Routen (Gegenstände, Ausgabe, Wartung und so weiter), die App lädt den Gegenstand danach neu oder wartet auf den nächsten Abgleich. `permissions` und `purchase` der Gegenstände folgen den Rechten zum Zeitpunkt des Abgleichs, ändern sich die Rechte der Gruppe, kommt `410`. Ein Abgleich lohnt sich beim Start, nach dem Zurückkehren aus dem Hintergrund und vor einer Inventur oder Ausgabe per Scan.
+
+## Inventur
+
+Nur mit `inventar.schreiben`, Modul `inventar`, nur für eigene Gegenstände in Benutzung (freigegebene werden nie gezählt).
+
+1. **Starten:** `POST /g/{slug}/inventory/counts` mit `area` und/oder `location` (beides optional). Die Antwort enthält die Liste der Einträge. Bei `422` (unbekannter Bereich, nichts zu zählen) zeigt die App den deutschen `detail`.
+2. **Scannen:** Pro Etikett `POST …/inventory/counts/{count_id}/scan` mit der Inventarnummer oder dem gescannten Text des QR-Codes (Adresse oder Code, der Server löst ihn auf). `outcome` `found`, `added` oder `already` aktualisiert den Eintrag, bei `quantity` fragt die App die Menge ab. Bei `422` ist die Nummer kein eigener Gegenstand in Benutzung.
+3. **Mengen und Zustand eintragen:** `PATCH …/counts/{count_id}/entries/{count_entry_id}` mit `counted_quantity` (0 für fehlt, `null` nimmt zurück), `condition` (nur für gefundene Einträge, sonst `422`), `note`. Nicht gescannte Einträge lassen sich so als fehlend markieren.
+4. **Abschließen:** `POST …/counts/{count_id}/finish`, optional mit `adopt_quantities`. `last_checked_on` rückt nur bei gefundenen Gegenständen ohne Prüfintervall auf heute, eine Inventur ersetzt keine Sicherheitsprüfung. Der Zustand wird bei allen gefundenen Gegenständen geschrieben. Danach sind alle Änderungen `409`, die App lädt die Inventur neu.
+5. **Fehlendes aussondern:** `POST …/counts/{count_id}/retire` (leer für alle fehlenden Einträge). Gegenstände, die inzwischen ausgesondert, umgezogen oder gelöscht wurden, sind keine fehlenden Einträge mehr (mit ihrer Id antwortet die Route mit `422`). Gegenstände in `problems` (zum Beispiel ausgegeben) bleiben in Benutzung, die App zeigt ihre `message`.
+
+Eine offene Inventur lässt sich mit `DELETE …/counts/{count_id}` verwerfen.
+
+## Uniform in passender Größe ausgeben
+
+Nur mit `inventar.ausgeben` (die Zahlen `free` und `issued` fehlen sonst), Modul `inventar`.
+
+1. **Bestand zeigen:** `GET /g/{slug}/inventory/sizes?area=uniform` liefert je Kategorie, Bezeichnung und Größe `total`, `free`, `issued` und `in_repair`. Die Größen der Kategorie (`size_options`) bestimmen die Reihenfolge.
+2. **Gegenstände wählen:** `GET …/inventory/items?area=uniform&name=Uniformjacke&size=52&status=available` listet die nicht ausgegebenen Stücke dieses Teils in dieser Größe (`category_id` engt auf die Kategorie ein). `status=available` heißt nur „nicht ausgegeben“: Stücke in Reparatur (`ItemOut.in_repair`) stehen mit in der Liste, die App wählt besser ein anderes. Nur lesend freigegebene (`permissions` ohne `inventar.ausgeben`) und Bestände (Menge über 1) stehen ebenfalls darin, lassen sich aber nicht ausgeben.
+3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` für das gewählte Stück, siehe [Inventar: Ausgabe](endpunkte.md#inventar-ausgabe). Bei `422` zeigt die App den deutschen `detail`, bei `409` ist das Stück inzwischen ausgegeben, die App lädt die Liste neu.
+
+## Satz ausgeben und zurücknehmen
+
+Ein Satz ist ein Hauptgegenstand mit Teilen (zum Beispiel ein Schlagzeug mit Becken und Ständern), Modul `inventar`.
+
+1. **Satz erkennen:** `ItemOut.part_ids` am Hauptgegenstand nennt die Teile (soweit die Gruppe sie sieht), `ItemOut.parent_id` am Teil nennt den Hauptgegenstand.
+2. **Satz bilden oder auflösen:** `PATCH …/inventory/items/{item_id}` mit `parent_id` am Teil setzt es in den Satz, `null` nimmt es heraus. Nur die primäre Gruppe darf das (`403` sonst). Bei `409` ist das Teil schon in einem anderen Satz, bei `422` zeigt die App den deutschen `detail`.
+3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` mit `with_parts: true` am Hauptgegenstand. Die Antwort `ItemLoanOut` enthält in `parts` die Ausleihen der mit ausgegebenen Teile. Was nicht ausgegeben werden konnte, steht mit Grund in `skipped`, die App zeigt es an, die übrigen Teile sind trotzdem draußen.
+4. **Zurücknehmen:** `POST …/inventory/loans/{item_loan_id}/return` mit `with_parts: true` am Hauptstück nimmt auch die offenen Teile zurück, die an denselben Empfänger gingen. Ein Teil lässt sich auch einzeln über seine eigene Ausleihe zurücknehmen.
+
+## Ausgabe per Scan
+
+Der Inventarwart gibt am Ausgabetermin viele Gegenstände an einen Empfänger aus oder nimmt sie zurück: Die App scannt Etikett für Etikett und sendet die Liste einmal. Nur mit `inventar.ausgeben`, Modul `inventar`.
+
+1. **Scannen:** Der Text eines Etiketts ist der Kurzlink des Gegenstands (`short_link_url`, siehe [QR-Code scannen](#qr-code-scannen)) oder, ohne lesbaren QR-Code, die getippte Inventarnummer. Es gibt keine Route, die mehrere Scans auf einmal auflöst, die App löst jeden selbst.
+2. **Kurzlink auflösen:** `GET /api/v1/links/{code}` liefert für `kind` = `inventar.item` die `object_id` (die `item_id`) und `group`. Gehört `group` nicht zur gewählten Gruppe, ist es ein Gegenstand einer anderen Gruppe und kommt nicht in die Liste. Ein Kurzlink löst nur für Mitglieder der Hauptgruppe des Gegenstands auf (sonst `404`). Den Kurzlink eines freigegebenen Gegenstands löst die Partnergruppe deshalb nicht auf, sie findet ihn über die Inventarnummer auf dem Etikett.
+3. **Nummer auflösen:** `GET /g/{slug}/inventory/items/by-number/{inventory_number}` liefert `ItemOut` mit `id`. `404`: kein Gegenstand mit der Nummer, `409`: mehrere Gruppen geben einen Gegenstand mit dieser Nummer frei, die App bittet, den QR-Code zu scannen.
+4. **Liste führen:** Die App zeigt jeden Treffer mit `ItemOut` (Nummer, Name, `issued`, `quantity`, `retired_on`) und weist Unmögliches schon beim Scannen ab (schon ausgegeben beim Ausgeben, nicht ausgegeben beim Zurücknehmen). Ein zweimal gescannter Gegenstand steht nur einmal in der Liste.
+5. **Absenden:** `POST /g/{slug}/inventory/loans/batch` mit `action` `issue` (und `recipient`, optional `due_on`) oder `return` (je Gegenstand `condition` und `note`). Mit `with_parts: true` gehen die Teile von Sätzen mit (siehe [Satz ausgeben und zurücknehmen](#satz-ausgeben-und-zurücknehmen)).
+6. **Ergebnis:** `201` heißt, alles ist gespeichert: `loans` hat die Ausleihen in der Reihenfolge der Liste (ein mit seinem Hauptgegenstand ausgegebenes Teil steht in `parts`), `skipped` nennt nicht ausgegebene Teile. Bei `422` ist nichts gespeichert: `detail.problems` nennt je Gegenstand (`item_id`, `label`, `error`) den Grund, die App markiert diese Zeilen, der Nutzer entfernt sie oder behebt die Ursache und sendet erneut. Ein `422` ohne `problems` ist ein Fehler der Eingabe (zum Beispiel fehlender Empfänger). Die Liste liegt bis zum Erfolg nur in der App, einen Entwurf auf dem Server gibt es nicht.
+
+## Export eines Kontos
+
+Für Besitzer eines Kontos (`GET /accounts`):
+
+1. `POST /accounts/{account_id}/exports` startet den Export, die Antwort ist `202` mit `state` = `queued`.
+2. Die App fragt `GET /accounts/{account_id}/exports` alle paar Sekunden ab, bis der Auftrag `done` oder `failed` ist (`error` nennt den Grund).
+3. Bei `done` lädt `GET …/exports/{export_id}/download` das ZIP. Es liegt sieben Tage bereit (`expires_at`), danach antwortet der Server `404` und die App startet einen neuen Export.
+
+Das ZIP enthält `export.json` (alles, was der Import braucht, Format `tutti-account-export`, Version 3, je Gruppe mit dem Inventar unter `modules.inventar`), CSV-Tabellen unter `metadata/` (u. a. `inventar.csv`) und die PDFs unter `files/<gruppe>/<notensatz>/`. Der Import in eine andere Installation läuft über die Verwaltung im Web.
+
+## QR-Code scannen
+
+Mappen und Notensätze tragen einen QR-Code mit einem Kurzlink (`short_link_url` aus `GET /server`, z. B. `https://noten.example.org/l/{code}`). Etiketten dafür entstehen mit `POST /g/{slug}/scores/labels`. Inventargegenstände tragen ebenso einen Kurzlink, ihre Etiketten entstehen mit `POST /g/{slug}/inventory/labels`.
+
+0. **Art erkennen:** Ist der Pfad der gescannten Adresse genau `/app`, ist es ein Setup-Code (siehe [Server hinzufügen und anmelden](#server-hinzufügen-und-anmelden)). Beginnt er mit `/l/`, ist es ein Kurzlink (`/l/{code}`), weiter mit Schritt 1.
+1. **Link erkennen:** Passt der gescannte Text zum `short_link_url` eines Servers, den die App kennt, ist es ein Kurzlink dieses Servers. Gehört die Adresse zu keinem bekannten Server, bietet die App „Server hinzufügen“ an (siehe [Server hinzufügen und anmelden](#server-hinzufügen-und-anmelden)).
+2. **Auflösen:** `GET /api/v1/links/{code}` mit dem Token dieses Servers. `404` heißt: Code unbekannt, nicht Mitglied, Modul aus oder Objekt gelöscht (nicht zu unterscheiden). `403` heißt: kein Recht der Art. `429`: kurz warten (`Retry-After`).
+3. **Öffnen:** Mit `api_path` das Objekt laden (bei Notensätzen `GET /g/{slug}/scores/{id}`, bei `kind` `inventar.item` `GET /g/{slug}/inventory/items/{id}`; ein nur freigegebener Gegenstand einer fremden Hauptgruppe ergibt `404`). Ist die App offline, sucht sie `object_id` im Bestand des letzten Abgleichs (siehe [Offline-Abgleich](#offline-abgleich)) und öffnet den Notensatz von dort.
+
+**Scanner in der App:** Setup-Code (`<BASE_URL>/app`) und Kurzlinks (`/l/{code}`) auf Etiketten liest die App mit ihrem eigenen QR-Scanner, der schnell erreichbar sein soll, weil Etiketten oft gescannt werden. Bei `/app` übernimmt sie die Serveradresse (ohne Pfad) und startet die Anmeldung (Server hinzufügen bzw. zum bekannten Server wechseln). Bei `/l/{code}` macht sie mit dem Ablauf ab Schritt 2 weiter. Universal Links (iOS) und App Links (Android) gibt es nicht, der Server liefert weder `/.well-known/apple-app-site-association` noch `/.well-known/assetlinks.json`: Die Systeme öffnen nur Links von Domains, die beim Build der App feststehen, und jede Instanz hat ihre eigene Domain. Die Kamera des Systems öffnet beides im Browser. Dort verlangt `/l/{code}` eine Anmeldung und leitet zum Notensatz weiter, `/app` zeigt die öffentliche Anleitung zur Einrichtung. Hat der Betreiber `OIDC_API_AUDIENCE` nicht gesetzt (App-Zugang aus), zeigen `/app` und die Profilseite nur den Hinweis „nicht eingeschaltet“, einen Setup-QR-Code gibt es dann nicht.
+
+## Fehlerbehandlung in der App
+
+- `401`: Token erneuern und genau einmal wiederholen, danach neu anmelden.
+- `503` mit `Retry-After`: Der Anmeldedienst des Servers ist nicht erreichbar. Das Token nicht verwerfen und nicht abmelden, nach `Retry-After` (30 Sekunden) mit demselben Token wiederholen, in der Zwischenzeit den Zwischenspeicher zeigen.
+- `403`: Die Funktion gehört dem Notenwart. Die App sollte sie bei einem Mitglied gar nicht anbieten (`role`), kommt `403` trotzdem, hat sich die Rolle geändert: `GET /me` neu laden.
+- `404`: Auf einen Pfad, den die App vorher aus der Antwort des Servers hatte, heißt das: Das Objekt wurde gelöscht, das Modul ausgeschaltet oder die Mitgliedschaft entfällt. `GET /me` neu laden und die Ansicht aktualisieren.
+- `409`: Den Zustand neu laden (Setlist gespielt? Auftrag noch nicht fertig?) und dem Benutzer `detail` zeigen.
+- `400` und `422`: `detail` dem Benutzer zeigen, Eingaben behalten.

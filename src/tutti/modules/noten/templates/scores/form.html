@@ -1,0 +1,134 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form for a new or changed score set: the piece (shared by all groups) and the data of the group #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_purchase.html" import purchase_fields with context %}
+{# Fields that suggest existing values while typing (ModuleSpec.suggest_fields of "noten") #}
+{% set suggested = ["composer", "arranger", "publisher", "genre"] %}
+{% block content %}
+{% if score_set %}{{ back_link("/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id, score_set.piece.title) }}{% else %}{{ back_link("/g/" ~ ctx.group.slug ~ "/scores", "Notensätze") }}{% endif %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ "Notensatz bearbeiten" if score_set else "Notensatz anlegen" }}</h1>
+    {% if score_set %}<p>{{ score_set.piece.title }}</p>{% endif %}
+  </div>
+</div>
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+<form method="post" class="nw-form" data-warn-unsaved
+      action="/g/{{ ctx.group.slug }}/scores{% if score_set %}/{{ score_set.id }}/edit{% endif %}">
+  {% include "_csrf.html" %}
+
+  <fieldset class="nw-card">
+    <legend>Stück</legend>
+    {% if chosen_piece %}
+    <input type="hidden" name="piece_id" value="{{ chosen_piece.id }}">
+    <p class="fw-semibold mb-0">{{ chosen_piece.title }}</p>
+    <p class="nw-muted">
+      {{ chosen_piece.composer or "" }}{% if chosen_piece.arranger %} · Arr. {{ chosen_piece.arranger }}{% endif %}
+    </p>
+    <a href="/g/{{ ctx.group.slug }}/scores/new">Anderes Stück wählen</a>
+    {% else %}
+    {% if score_set %}
+    <p class="alert alert-warning">Änderungen am Stück gelten für alle Gruppen, die es nutzen.</p>
+    {% endif %}
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="title">Titel</label>
+        <input class="form-control" id="title" name="title" value="{{ values.title }}" required autocomplete="off"
+               {% if not score_set %}
+               hx-get="/g/{{ ctx.group.slug }}/pieces/suggest"
+               hx-trigger="input changed delay:300ms"
+               hx-target="#piece-suggestions"
+               {% endif %}>
+        <div id="piece-suggestions" class="mt-2" aria-live="polite"></div>
+      </div>
+      {% for name, label in [("composer", "Komponist"), ("arranger", "Arrangeur"), ("publisher", "Verlag"), ("genre", "Genre"), ("gema_work_number", "GEMA-Werknummer"), ("difficulty", "Schwierigkeit")] %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="{{ name }}">{{ label }}</label>
+        {% if name in suggested %}
+        <input class="form-control" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" {{ suggest_attrs(ctx, "noten." ~ name, name) }}>
+        {{ suggest_list(name) }}
+        {% else %}
+        <input class="form-control" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}">
+        {% endif %}
+      </div>
+      {% endfor %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="duration">Dauer (Minuten:Sekunden)</label>
+        <input class="form-control" id="duration" name="duration" value="{{ values.duration }}" placeholder="3:30">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="tempo">Tempo</label>
+        <div class="input-group">
+          <input class="form-control" type="number" id="tempo" name="tempo" value="{{ values.tempo }}" min="1" max="400" step="1" inputmode="numeric">
+          <span class="input-group-text" title="Schläge pro Minute">BPM</span>
+        </div>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="time_signature">Taktart</label>
+        <input class="form-control" id="time_signature" name="time_signature" value="{{ values.time_signature }}" placeholder="z. B. 2/4" pattern="\s*[1-9][0-9]?\s*/\s*[1-9][0-9]?\s*" maxlength="7" autocomplete="off">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="musical_key">Tonart</label>
+        <select class="form-select" id="musical_key" name="musical_key">
+          <option value="">—</option>
+          {% if unlisted_key %}
+          <option value="{{ unlisted_key.code }}" selected>{{ unlisted_key.german }}</option>
+          {% endif %}
+          <optgroup label="Dur">
+            {% for key in major_keys %}
+            <option value="{{ key.code }}" {{ "selected" if values.musical_key == key.code }}>{{ key.german }}</option>
+            {% endfor %}
+          </optgroup>
+          <optgroup label="Moll">
+            {% for key in minor_keys %}
+            <option value="{{ key.code }}" {{ "selected" if values.musical_key == key.code }}>{{ key.german }}</option>
+            {% endfor %}
+          </optgroup>
+        </select>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="tags">Schlagwörter (mit Komma getrennt)</label>
+        <input class="form-control" id="tags" name="tags" value="{{ values.tags }}">
+      </div>
+    </div>
+    {% endif %}
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>Notensatz der Gruppe</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="archive_number">Archivnummer</label>
+        <input class="form-control" id="archive_number" name="archive_number" value="{{ values.archive_number }}">
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="storage_location">Lagerort</label>
+        <input class="form-control" id="storage_location" name="storage_location" value="{{ values.storage_location }}" {{ suggest_attrs(ctx, "noten.storage_location", "storage_location") }}>
+        {{ suggest_list("storage_location") }}
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="status">Status</label>
+        {% if score_set and score_set.lineup %}
+        <p class="form-control-plaintext" id="status">{{ SCORE_STATUS_LABELS[score_set.status] }} <small class="nw-muted">(aus der Besetzung berechnet)</small></p>
+        {% else %}
+        <select class="form-select" id="status" name="status">
+          {% for status, label in SCORE_STATUS_LABELS.items() %}
+          <option value="{{ status.value }}" {{ "selected" if status == values.status }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+    </div>
+  </fieldset>
+
+  {{ purchase_fields(ctx, values, "noten.purchase_shop") }}
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">Speichern</button>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores{% if score_set %}/{{ score_set.id }}{% endif %}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

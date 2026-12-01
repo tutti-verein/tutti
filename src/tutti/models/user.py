@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Model of a user known from the identity provider."""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column
+
+from tutti.models.base import Base, utc_now
+
+# Subject of the service users of the MCP server (#378), one per client: ``mcp:<client>``. They
+# stand in the history as the actor of a client, never log in and are never offered as members
+SERVICE_SUBJECT_PREFIX = "mcp:"
+
+
+class User(Base):
+    """User created on the first login.
+
+    ``is_admin`` is set from the OIDC admin groups on every login and never stored per
+    group. It covers app-wide actions only and grants no rights inside a group.
+    The ``picture_*`` columns describe the stored profile picture, see ``tutti.avatars``.
+    """
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    oidc_subject: Mapped[str] = mapped_column(unique=True)
+    email: Mapped[str | None]
+    display_name: Mapped[str]
+    is_admin: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # Profile picture from the IdP: checksum, file type and time of the last fetch, all empty
+    # without a picture. The file lies in DATA_DIR/users/<id>/.
+    picture_sha256: Mapped[str | None]
+    picture_type: Mapped[str | None]
+    picture_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Accent of the interface from the fixed palette (key), empty for the installation default
+    accent: Mapped[str | None]
+    # Fields the score list shows next to the title (keys, see the module "noten"), empty for the
+    # default; an empty list is a deliberate choice of the title only
+    score_columns: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+    # Group the start page opens right away (#255), chosen in the profile; it only counts while
+    # the user may see the group, and goes when the group is deleted
+    default_group_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL")
+    )

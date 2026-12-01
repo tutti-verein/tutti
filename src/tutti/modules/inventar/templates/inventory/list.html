@@ -1,0 +1,134 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Item list of one inventory area: filters on top, results below (inventory/_results.html),
+   reloaded by htmx while typing or changing a filter. With write access the form also leads to the
+   label page (#217): the row checkboxes of _results.html belong to this form, hx-params keeps them
+   and the area out of the list reload. The same form downloads the list as CSV or Excel file (#205),
+   the export buttons send ``format``. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ area.label }}</h1>
+    <p>{{ area.description }}</p>
+  </div>
+  <div class="nw-actions">
+    {% if has_sizes %}
+    <a href="/g/{{ ctx.group.slug }}/inventory/sizes" class="btn btn-outline-secondary"><i class="bi bi-rulers" aria-hidden="true"></i> Größen</a>
+    {% endif %}
+    {% if can_write %}
+    <a href="{{ list_path }}/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neu</a>
+    {% endif %}
+  </div>
+</div>
+
+<form method="get" action="{{ list_path }}" class="nw-filters" role="search" id="inventory-filters"
+      hx-get="{{ list_path }}" hx-params="not area,id" hx-target="#inventory-results" hx-push-url="true"
+      hx-trigger="input changed delay:300ms from:input[name=q], change from:select">
+  {% if filters.name %}
+  {# Exact name from a link of the page "Größen"; stays while the other filters change #}
+  <input type="hidden" name="name" value="{{ filters.name }}">
+  <p class="nw-muted">Nur „{{ filters.name }}“ · <a href="{{ list_path }}">alle anzeigen</a></p>
+  {% endif %}
+  {# Default button for Enter in a field #}
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Filtern</button>
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="q">Suche nach Nummer, Bezeichnung, Seriennummer oder Hersteller</label>
+    <input class="form-control" id="q" name="q" type="search" value="{{ filters.query }}"
+           placeholder="Nummer, Name, Hersteller …">
+  </div>
+  <div class="row g-2">
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="category">Kategorie</label>
+      <select class="form-select" id="category" name="category">
+        <option value="">Alle</option>
+        {% for category in categories %}
+        <option value="{{ category.id }}" {{ "selected" if filters.category_id == category.id }}>{{ category.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="condition">Zustand</label>
+      <select class="form-select" id="condition" name="condition">
+        <option value="">Alle</option>
+        {% for cond, label in condition_labels.items() %}
+        <option value="{{ cond.value }}" {{ "selected" if cond == filters.condition }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="location">Standort</label>
+      <select class="form-select" id="location" name="location">
+        <option value="">Alle</option>
+        {% for location in locations %}
+        <option {{ "selected" if location == filters.location }}>{{ location }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% if sizes %}
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="size">Größe</label>
+      <select class="form-select" id="size" name="size">
+        <option value="">Alle</option>
+        {% for value in sizes %}
+        <option {{ "selected" if value == filters.size }}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select" id="status" name="status">
+        {% for key, label in statuses.items() %}
+        <option value="{{ key }}" {{ "selected" if key == (filters.status or "") }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% if has_received %}
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="origin">Herkunft</label>
+      <select class="form-select" id="origin" name="origin">
+        {% for key, label in origins.items() %}
+        <option value="{{ key }}" {{ "selected" if key == (filters.origin or "") }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="sort">Sortierung</label>
+      <select class="form-select" id="sort" name="sort">
+        {% for key, label in sorts.items() %}
+        <option value="{{ key }}" {{ "selected" if key == filters.sort }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="per_page">Einträge pro Seite</label>
+      <select class="form-select" id="per_page" name="per_page">
+        {% for size in page_sizes %}
+        <option value="{{ size }}" {{ "selected" if size == filters.per_page }}>{{ size }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="nw-actions mt-2">
+    {# Only needed without JavaScript, htmx filters while typing #}
+    <noscript><button class="btn btn-outline-secondary">Filtern</button></noscript>
+    {# Same form, other targets: checked rows (name=id, form attribute) or the current filters go to the label page or the export #}
+    <input type="hidden" name="area" value="{{ area.key }}">
+    {% if can_write %}
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> Etiketten drucken</button>
+    {% endif %}
+    {# One group, so the two formats wrap together on a phone #}
+    <span class="btn-group" role="group" aria-label="Liste exportieren">
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/export" name="format" value="xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</button>
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/export" name="format" value="csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</button>
+    </span>
+  </div>
+  <div class="form-text">{% if can_write %}Ohne Auswahl gelten die Filter. {% endif %}Der Export nimmt alle Seiten der Liste.</div>
+</form>
+
+<div id="inventory-results" aria-live="polite">
+  {% include "inventory/_results.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form for a new setlist or a new folder ("Mappe", repertoire=True); afterwards it opens in the
+   edit mode to add the pieces. A folder has no date or place and its kind can not change later. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% if repertoire %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/repertoire", "Repertoire") }}
+{% else %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/setlists", "Setlists") }}
+{% endif %}
+<div class="nw-page-head">
+  <h1>{{ "Mappe anlegen" if repertoire else "Setlist anlegen" }}</h1>
+</div>
+<form method="post" class="nw-form"
+      action="/g/{{ ctx.group.slug }}/setlists">
+  {% include "_csrf.html" %}
+  {% if repertoire %}<input type="hidden" name="kind" value="repertoire">{% endif %}
+  <fieldset class="nw-card">
+    <legend>{{ "Mappe" if repertoire else "Auftritt" }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="name">Name</label>
+        <input class="form-control" id="name" name="name" value="" required placeholder="{{ 'z. B. Unterhaltungsmappe' if repertoire else 'z. B. Frühjahrskonzert' }}">
+      </div>
+      {% if repertoire %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="sort_mode">Sortierung</label>
+        <select class="form-select" id="sort_mode" name="sort_mode" aria-describedby="sort-mode-hint">
+          {% for mode, label in SETLIST_SORT_LABELS.items() %}
+          <option value="{{ mode.value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+        <div class="form-text" id="sort-mode-hint">Bei „Alphabetisch“ sortiert Tutti die Stücke beim Speichern innerhalb jeder Kategorie nach Titel.</div>
+      </div>
+      {% else %}
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="event_date">Datum</label>
+        <input class="form-control" id="event_date" name="event_date" type="date">
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="location">Ort</label>
+        <input class="form-control" id="location" name="location">
+      </div>
+      <div class="col-12 col-md-6 col-lg-4">
+        <label class="form-label" for="kind">Typ</label>
+        <select class="form-select" id="kind" name="kind">
+          {% for kind, label in SETLIST_KIND_LABELS.items() if kind.value != "repertoire" %}
+          <option value="{{ kind.value }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+  <div class="nw-actions">
+    <button class="btn btn-primary">Anlegen und Stücke hinzufügen</button>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/{{ 'repertoire' if repertoire else 'setlists' }}">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

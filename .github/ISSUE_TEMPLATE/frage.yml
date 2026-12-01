@@ -1,0 +1,32 @@
+# Issue form for questions about setting up an installation, routed by "Betrifft" like the bug form.
+name: Frage zur Einrichtung
+description: Installation, Anmeldeanbieter, Konfiguration oder Betrieb.
+labels: ["frage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bitte zuerst in der Dokumentation nachsehen (https://tutti-verein.app/docs/), vor allem unter „Konfiguration“ und „Anmeldung einrichten“.
+        Keine Secrets, Tokens oder Client-Geheimnisse einfügen, auch nicht in Logs.
+  - type: dropdown
+    id: betrifft
+    attributes:
+      label: Betrifft
+      options:
+        - Server
+        - iOS-App
+        - Android-App
+        - Website
+    validations:
+      required: true
+  - type: textarea
+    id: frage
+    attributes:
+      label: Frage
+    validations:
+      required: true
+  - type: textarea
+    id: umgebung
+    attributes:
+      label: Umgebung
+      description: Version, Anmeldeanbieter, Reverse-Proxy, Auszug aus der Konfiguration ohne Secrets.

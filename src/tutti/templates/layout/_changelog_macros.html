@@ -1,0 +1,23 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Shared pieces of the changelog: German date and the list of changes of a build. Used by the
+   "Was ist neu" modal (_changelog.html) and the general admin page (admin/general.html). #}
+{% macro german_date(created) -%}
+{%- set day = created[:10].split("-") -%}
+{%- if day | length == 3 %}{{ day[2] }}.{{ day[1] }}.{{ day[0] }}{% else %}{{ created }}{% endif -%}
+{%- endmacro %}
+
+{% macro change_list(info, source_url) -%}
+{% if info.changes %}
+<ul class="nw-changelog-list">
+  {% for change in info.changes %}
+  <li>{{ change.subject }}
+    {%- if change.commit %}
+    {% set link = commit_url(source_url, change.commit) %}
+    {% if link %}<a class="nw-changelog-commit" href="{{ link }}" target="_blank" rel="noopener">{{ change.commit }}</a>{% else %}<span class="nw-changelog-commit">{{ change.commit }}</span>{% endif %}
+    {%- endif %}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="mb-0">Für diesen Stand liegt kein Changelog vor.</p>
+{% endif %}
+{%- endmacro %}

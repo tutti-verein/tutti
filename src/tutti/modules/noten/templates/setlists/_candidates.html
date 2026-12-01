@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Score sets of the group to add in the edit mode. "Hinzufügen" only adds a line in the browser
+   (setlist-edit.js); it is saved together with the rest of the setlist. #}
+{% from "_loan.html" import loan_badge with context %}
+{% if score_sets %}
+<ul class="nw-list mt-2">
+  {% for score_set in score_sets %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <strong>{{ score_set.piece.title }}</strong>
+      <small>{{ score_set.piece.composer or "" }}{% if score_set.archive_number %} · Nr. {{ score_set.archive_number }}{% endif %}</small>
+      {% if score_set.id in loans %}
+      <span class="d-block mt-1">{{ loan_badge(loans.get(score_set.id)) }}{% if score_set.id in late_loans %} <span class="nw-badge nw-badge-warn">nicht zurück bis zum Termin</span>{% endif %}</span>
+      {% endif %}
+    </span>
+    <button class="btn btn-sm btn-outline-secondary" type="button" data-add-piece
+            data-id="{{ score_set.id }}" data-title="{{ score_set.piece.title }}"
+            data-subtitle="{{ score_set.piece.composer or '' }}{% if score_set.piece.duration_seconds %} · {{ score_set.piece.duration_seconds|duration }}{% endif %}">
+      <i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen<span class="visually-hidden">: {{ score_set.piece.title }}</span>
+    </button>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="nw-muted mt-2 mb-0">Keine Notensätze gefunden.</p>
+{% endif %}

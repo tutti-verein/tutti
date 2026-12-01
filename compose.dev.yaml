@@ -1,0 +1,27 @@
+# Overlay for local development:
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d --wait db dex
+services:
+  db:
+    ports:
+      - "127.0.0.1:5433:5432"
+
+  tutti:
+    build: .
+    ports:
+      - "127.0.0.1:8001:8000"
+
+  # Local OIDC provider, so the real login code runs without a backdoor in the app.
+  # Test users are listed in dev/dex.yaml.
+  dex:
+    # Dex publishes only full versions, no minor tags
+    image: ghcr.io/dexidp/dex:${DEX_VERSION:-v2.46.1}
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    ports:
+      - "127.0.0.1:5556:5556"
+    volumes:
+      - type: bind
+        source: ./dev/dex.yaml
+        target: /etc/dex/config.yaml
+        read_only: true
+    networks:
+      - tutti

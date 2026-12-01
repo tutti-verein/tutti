@@ -1,0 +1,276 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Response models of the core endpoints; they define the OpenAPI schema the apps generate from."""
+
+import uuid
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from tutti.models import AccountState, ExportState, QuotaMetric, Role
+
+
+class ModuleInfo(BaseModel):
+    """A module a group has switched on."""
+
+    key: str = Field(description="Stable identifier of the module, e.g. `noten`")
+    label: str = Field(description="Name of the module in the interface")
+
+
+class GroupInfo(BaseModel):
+    """A group of the user with their role and the modules the group uses."""
+
+    slug: str = Field(description="Short name of the group, part of every group path")
+    name: str
+    role: Role = Field(description="Role of the user in this group")
+    modules: list[ModuleInfo] = Field(
+        description="Modules switched on for the group, in navigation order"
+    )
+    permissions: list[str] = Field(
+        description="Permission keys the user holds in this group (all their roles added up)"
+    )
+    read_only: bool = Field(
+        description="The account of the group is read-only: every write request answers 403"
+    )
+
+
+class Me(BaseModel):
+    """The signed-in user, with everything an app needs to build its navigation."""
+
+    id: uuid.UUID
+    display_name: str
+    email: str | None
+    is_admin: bool = Field(
+        description="App admin; holds every permission in every group of the instance"
+    )
+    accent: str = Field(description="Key of the accent color: petrol, red, orange, yellow, ...")
+    avatar_url: str | None = Field(
+        description="Path of the profile picture (needs the token), `null` shows initials"
+    )
+    score_columns: list[str] | None = Field(
+        description="Fields the score list shows next to the title, `null` for the default"
+    )
+    groups: list[GroupInfo]
+
+
+class PermissionOut(BaseModel):
+    """A permission a role can grant."""
+
+    key: str = Field(description="Stable identifier such as `noten.schreiben`")
+    label: str = Field(description="Short German description for the role editor")
+    module: str | None = Field(description="Key of the module that owns it, `null` for the core")
+
+
+class RoleOut(BaseModel):
+    """A role of a group with the permissions it grants."""
+
+    id: uuid.UUID
+    name: str
+    standard: bool = Field(
+        description="Standard role (`member`, `editor`): managed by the app, read-only"
+    )
+    permissions: list[str] = Field(description="Permission keys, sorted")
+    member_count: int = Field(description="Number of members holding the role")
+
+
+class RoleInput(BaseModel):
+    """Name and permissions of an own role, to create or replace it."""
+
+    name: str = Field(description="Unique within the group (case-insensitive), up to 60 characters")
+    permissions: list[str] = Field(
+        default_factory=list, description="Permission keys from `GET /permissions`"
+    )
+
+
+class MemberOut(BaseModel):
+    """A member of a group with the roles they hold."""
+
+    id: uuid.UUID = Field(description="Id of the membership")
+    display_name: str
+    email: str | None
+    role_ids: list[uuid.UUID] = Field(description="Ids of the roles the member holds")
+    # Still required in the schema: generated v1 clients keep the field as it was
+    from_oidc: Literal[False] = Field(
+        description="Always `false`: memberships are kept in the app, the IdP grants none. "
+        "Kept for clients of v1",
+    )
+
+
+class MemberRolesInput(BaseModel):
+    """The roles a member holds from now on."""
+
+    role_ids: list[uuid.UUID] = Field(description="At least one role of the group")
+
+
+class RoleLogEntry(BaseModel):
+    """One change of a role or of the roles of a member."""
+
+    at: datetime
+    actor: str = Field(description="Display name of the user who changed it, at that time")
+    action: str = Field(
+        description=(
+            "`role.create`, `role.update`, `role.delete`, `member.add`, `member.roles` "
+            "or `member.remove`"
+        )
+    )
+    subject: str = Field(description="Name of the role or of the member concerned")
+    detail: str | None = Field(description="What changed, in German")
+
+
+class AccountGroupOut(BaseModel):
+    """A group of an account."""
+
+    slug: str
+    name: str
+
+
+class AccountOut(BaseModel):
+    """An account the user owns, with its groups."""
+
+    id: uuid.UUID
+    name: str
+    state: AccountState
+    groups: list[AccountGroupOut]
+    usage: list["UsageOut"] = Field(description="All counters of the account")
+
+
+class ExportOut(BaseModel):
+    """An export job of an account."""
+
+    id: uuid.UUID
+    state: ExportState
+    created_at: datetime
+    finished_at: datetime | None
+    expires_at: datetime | None = Field(description="Until when the file can be downloaded")
+    size_bytes: int | None
+    error: str | None = Field(description="Why a failed export failed, in German")
+
+
+class UsageOut(BaseModel):
+    """One counter of an account with its limit."""
+
+    metric: QuotaMetric
+    used: int = Field(description="Current value (bytes for `storage`)")
+    limit: int | None = Field(description="Limit, `null` for unlimited or when limits are off")
+    percent: int | None = Field(description="Share of the limit that is used, `null` without limit")
+    level: str = Field(
+        description="`ok`, `warning` (from 80 percent) or `full` (new uploads are refused)"
+    )
+
+
+class DayValue(BaseModel):
+    """A figure on one day."""
+
+    day: date
+    value: int
+
+
+class TopScoreSetOut(BaseModel):
+    """A frequently downloaded score set."""
+
+    title: str
+    downloads: int
+
+
+class ModuleFigureOut(BaseModel):
+    """One figure a module announces for the statistics."""
+
+    key: str = Field(description="Stored name, starts with the module key, e.g. `inventar.items`")
+    label: str = Field(description="German name of the figure")
+    value: int = Field(
+        description="Newest snapshot value, or the sum of the last 30 days for a counting figure"
+    )
+    kind: Literal["snapshot", "last_30_days"] = Field(
+        description="`snapshot` for a nightly value, `last_30_days` for a summed counting figure"
+    )
+
+
+class ModuleStatsOut(BaseModel):
+    """The figures of one module the group has switched on."""
+
+    module: str = Field(description="Key of the module")
+    label: str = Field(description="Name of the module")
+    figures: list[ModuleFigureOut]
+
+
+class StatsOut(BaseModel):
+    """The statistics of a group; only counted figures, never who did what."""
+
+    snapshot_day: date | None = Field(
+        description="Day of the newest nightly snapshot, `null` before the first night"
+    )
+    current: dict[str, int] = Field(
+        description=(
+            "Snapshot figures of that day: `sets_complete`, `sets_incomplete`, `sets_missing`, "
+            "`parts`, `storage_bytes`, `setlists`, `members`, `active_7`, `active_30`"
+        )
+    )
+    last_30_days: dict[str, int] = Field(
+        description=(
+            "Counting figures of the last 30 days: `downloads`, `import_jobs`, `import_pages`, "
+            "`import_wait_seconds`, `import_run_seconds`, `import_parts`, "
+            "`import_parts_unchanged`"
+        )
+    )
+    downloads_per_day: list[DayValue]
+    top_score_sets: list[TopScoreSetOut] = Field(
+        description="The most downloaded score sets of the last 30 days, at most 10"
+    )
+    import_unchanged_percent: int | None = Field(
+        description="Share of imported parts confirmed unchanged, `null` without imports"
+    )
+    import_average_wait_seconds: int | None
+    import_average_run_seconds: int | None
+    modules: list[ModuleStatsOut] = Field(
+        description=(
+            "Figures of the modules the group has switched on, one entry per module that "
+            "announces figures; empty when none does"
+        )
+    )
+
+
+class GroupStatsOut(BaseModel):
+    """Statistics of one group of an account."""
+
+    slug: str
+    name: str
+    stats: StatsOut
+
+
+class AccountStatsOut(BaseModel):
+    """Statistics of an account: its groups and the history against the quota."""
+
+    groups: list[GroupStatsOut]
+    quota_history: dict[str, list[DayValue]] = Field(
+        description=(
+            "Per figure (`quota_storage`, `quota_members`, `quota_groups`, `quota_import_pages`) "
+            "the values of the last 90 days"
+        )
+    )
+
+
+class ServerInfo(BaseModel):
+    """Public description of the installation the native app reads before the login."""
+
+    name: str = Field(description="Name of the installation for the server list of the app")
+    api_versions: list[str] = Field(description="Supported API versions, e.g. `v1`")
+    issuer: str = Field(description="Issuer of the identity provider (`iss` of the tokens)")
+    discovery_url: str = Field(description="OpenID discovery document of the issuer")
+    client_id: str = Field(description="Client id of the native app at the identity provider")
+    audience: str = Field(description="Value the access tokens must carry in `aud`")
+    scopes: list[str] = Field(description="Scopes the app asks for at the login")
+    deployment_mode: str = Field(
+        description="Always `selfhost`: Tutti only runs on its own server. Kept so existing "
+        "apps keep working"
+    )
+    features: list[str] = Field(description="Switched-on features the app may use")
+    source_url: str | None = Field(description="Source code of this installation (AGPL)")
+    short_link_url: str = Field(
+        description="Pattern of the short links in QR codes, `{code}` stands for the code; the "
+        "app recognises scanned links of this server by it and resolves them with "
+        "GET /api/v1/links/{code}"
+    )
+    app_redirect_uri: str = Field(
+        description="Redirect URI of the native apps, always `tutti://oauth`; the operator "
+        "registers it at the identity provider, the app may check it against its own"
+    )

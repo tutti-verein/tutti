@@ -1,0 +1,254 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+@page {
+  size: A4;
+  margin: 16mm 16mm 18mm;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #e7e5e4;
+  color: var(--print-primary);
+  font-family: var(--print-font);
+  font-size: 11pt;
+  line-height: 1.35;
+}
+
+/* Group name, title and table head use the heading font of the group, without one the print font */
+.group-name,
+h1,
+th {
+  font-family: var(--print-heading-font, var(--print-font));
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.75rem 1rem;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+.toolbar a,
+.toolbar button,
+.toolbar summary {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #a8a29e;
+  border-radius: 4px;
+  background: #fff;
+  color: #1c1917;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Variant links and the column choice sit in the toolbar, they never print */
+.variants {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.variants a[aria-current="page"] {
+  border-color: #1c1917;
+  background: #1c1917;
+  color: #fff;
+}
+
+.custom summary {
+  list-style: none;
+}
+
+.columns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  max-width: 40rem;
+  margin-top: 0.5rem;
+}
+
+.sheet {
+  width: 210mm;
+  max-width: 100%;
+  min-height: 297mm;
+  margin: 0 auto 1.5rem;
+  padding: 16mm;
+  background: #fff;
+}
+
+/* print.js scales this block down by zoom when the list would not fit on one A4 page */
+.sheet-body {
+  zoom: var(--fit-zoom, 1);
+}
+
+.sheet-header {
+  display: flex;
+  gap: 8mm;
+  align-items: center;
+  padding-bottom: 5mm;
+  border-bottom: 0.7mm solid var(--print-accent);
+}
+
+.sheet-header img {
+  width: auto;
+  max-width: 45mm;
+  height: auto;
+  max-height: 24mm;
+  /* The logo sits in the top right corner, the text starts at the left margin */
+  order: 2;
+  margin-left: auto;
+  align-self: flex-start;
+}
+
+.group-name {
+  margin: 0;
+  color: var(--print-accent);
+  font-size: 10.5pt;
+  font-weight: 700;
+}
+
+h1 {
+  margin: 1mm 0;
+  font-size: 21pt;
+  line-height: 1.15;
+}
+
+.event {
+  margin: 0;
+  font-size: 10.5pt;
+}
+
+table {
+  width: 100%;
+  margin-top: 6mm;
+  border-collapse: collapse;
+}
+
+thead {
+  display: table-header-group;
+}
+
+th {
+  padding: 1mm 2mm;
+  border-bottom: 0.3mm solid var(--print-primary);
+  font-size: 9pt;
+  text-align: left;
+}
+
+td {
+  padding: 2mm;
+  border-bottom: 0.2mm solid #d6d3d1;
+  vertical-align: top;
+}
+
+tr {
+  break-inside: avoid;
+}
+
+.number,
+.archive {
+  width: 12mm;
+}
+
+.archive {
+  width: 20mm;
+}
+
+.publisher {
+  width: 32mm;
+}
+
+.gema {
+  width: 24mm;
+}
+
+.musical {
+  width: 46mm;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.time {
+  width: 16mm;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.title {
+  font-weight: 700;
+}
+
+.credits,
+.comment {
+  display: block;
+  font-size: 9.5pt;
+  font-weight: 400;
+}
+
+.comment {
+  margin-top: 0.5mm;
+  color: var(--print-accent);
+}
+
+.heading-row td {
+  padding-top: 4mm;
+  border-bottom: 0.3mm solid var(--print-accent);
+  color: var(--print-accent);
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.heading-row {
+  break-after: avoid;
+}
+
+.total {
+  margin-top: 5mm;
+  font-size: 10.5pt;
+  font-weight: 700;
+  text-align: right;
+}
+
+@media screen and (max-width: 800px) {
+  .sheet {
+    min-height: 0;
+    padding: 16px;
+  }
+
+  .archive,
+  .publisher,
+  .gema {
+    display: none;
+  }
+
+  /* On a phone the title needs the room more than one line of key and tempo */
+  .musical {
+    width: auto;
+    white-space: normal;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .toolbar {
+    display: none;
+  }
+
+  .sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+}

@@ -1,0 +1,100 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One account in the app administration: name, state, groups, owners and exports. #}
+{% extends "admin/app_base.html" %}
+{% block admin_title %}{{ account.name }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ account.name }}</h1>
+    <p><a href="/admin/accounts"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Konten</a></p>
+  </div>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+
+<form method="post" action="/admin/accounts/{{ account.id }}/rename" class="nw-card nw-inline">
+  {% include "_csrf.html" %}
+  <div class="nw-grow"><label class="form-label" for="rename">Name</label><input class="form-control" id="rename" name="name" value="{{ account.name }}" maxlength="80" required></div>
+  <button class="btn btn-outline-secondary align-self-end">Umbenennen</button>
+</form>
+
+<form method="post" action="/admin/accounts/{{ account.id }}/state" class="nw-card nw-inline nw-section">
+  {% include "_csrf.html" %}
+  <div class="nw-grow">
+    <label class="form-label" for="state">Zustand</label>
+    <select class="form-select" id="state" name="state">
+      {% for state in STATES %}<option value="{{ state.value }}" {{ "selected" if state == account.state }}>{{ STATE_LABELS[state] }}</option>{% endfor %}
+    </select>
+    <div class="form-text">„Nur lesen“ sperrt das Schreiben in allen Gruppen des Kontos, Lesen und Export gehen weiter. „Zur Löschung“ blendet die Gruppen aus.</div>
+  </div>
+  <button class="btn btn-outline-secondary align-self-end">Zustand setzen</button>
+</form>
+
+<h2 class="nw-section">Gruppen</h2>
+<ul class="nw-list">
+  {% for group in groups %}<li class="nw-row"><span class="nw-grow"><strong>{{ group.name }}</strong><small>{{ group.slug }}</small></span></li>{% else %}<li class="nw-row">Keine Gruppen.</li>{% endfor %}
+</ul>
+{% if other_groups %}
+<form method="post" action="/admin/accounts/{{ account.id }}/groups" class="nw-card nw-inline">
+  {% include "_csrf.html" %}
+  <div class="nw-grow">
+    <label class="form-label" for="group-id">Gruppe zuordnen</label>
+    <select class="form-select" id="group-id" name="group_id">
+      {% for group in other_groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <button class="btn btn-outline-secondary align-self-end">Zuordnen</button>
+</form>
+{% endif %}
+
+<h2 class="nw-section">Besitzer</h2>
+<ul class="nw-list">
+  {% for owner in account.owners %}
+  <li class="nw-row">
+    <span class="nw-grow"><strong>{{ owner.display_name }}</strong><small>{{ owner.email or "" }}</small></span>
+    <form method="post" action="/admin/accounts/{{ account.id }}/owners/{{ owner.id }}/remove" data-confirm="{{ owner.display_name }} wirklich als Besitzer entfernen?">{% include "_csrf.html" %}<button class="btn btn-outline-danger">Entfernen</button></form>
+  </li>
+  {% endfor %}
+</ul>
+<form method="post" action="/admin/accounts/{{ account.id }}/owners" class="nw-card nw-inline">
+  {% include "_csrf.html" %}
+  <div class="nw-grow"><label class="form-label" for="owner-email">E-Mail des neuen Besitzers</label><input class="form-control" id="owner-email" name="email" type="email" required></div>
+  <button class="btn btn-outline-secondary align-self-end">Hinzufügen</button>
+</form>
+
+<h2 class="nw-section">Kontingent</h2>
+{% include "_usage.html" %}
+<form method="post" action="/admin/accounts/{{ account.id }}/quota" class="nw-card nw-form">
+  {% include "_csrf.html" %}
+  <div>
+    <label class="form-label" for="quota-profile">Profil</label>
+    <select class="form-select" id="quota-profile" name="profile">
+      <option value="">ohne Profil (unbegrenzt)</option>
+      {% for profile in profiles %}<option value="{{ profile.id }}" {{ "selected" if account.quota_profile_id == profile.id }}>{{ profile.name }}</option>{% endfor %}
+    </select>
+  </div>
+  <p class="form-text">Einzelne Grenzen überschreiben das Profil. Leer lassen übernimmt das Profil.</p>
+  {% for metric, field in PROFILE_FIELDS.items() %}
+  <div>
+    <label class="form-label" for="override-{{ metric.value }}">{{ METRIC_LABELS[metric] }}{% if metric.value == "storage" %} (GB){% endif %}</label>
+    <input class="form-control" id="override-{{ metric.value }}" name="override_{{ metric.value }}" inputmode="decimal" value="{{ display_limit((account.quota_overrides or {}).get(metric.value), metric) }}">
+  </div>
+  {% endfor %}
+  <div><button class="btn btn-outline-secondary">Kontingent speichern</button></div>
+</form>
+
+{% include "_account_exports.html" %}
+
+{# Danger zone: only for accounts in state "deletion" that are not the last account. #}
+{% if deletable %}
+<h2 class="nw-section">Konto endgültig löschen</h2>
+<form method="post" action="/admin/accounts/{{ account.id }}/delete" class="nw-card nw-form" data-confirm="Konto „{{ account.name }}“ mit allen Gruppen und Daten endgültig löschen?">
+  {% include "_csrf.html" %}
+  <p>Alles an diesem Konto wird dauerhaft entfernt: alle Gruppen mit Noten, Setlists, Importen, Inventar, Dateien, Statistiken und Exporten. Das lässt sich nicht rückgängig machen. Sicherungen behalten die Daten, bis ihre Aufbewahrungsfrist abgelaufen ist.</p>
+  <div>
+    <label class="form-label" for="confirm-name">Zum Bestätigen den Namen des Kontos eingeben: <strong>{{ account.name }}</strong></label>
+    <input class="form-control" id="confirm-name" name="confirm_name" autocomplete="off" required>
+  </div>
+  <div><button class="btn btn-danger">Endgültig löschen</button></div>
+</form>
+{% endif %}
+{% endblock %}

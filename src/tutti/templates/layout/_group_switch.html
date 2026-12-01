@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Group block at the top of the sidebar (prototype): initial and name of the active group. With more
+   than one group a tap opens the list of all groups of the user, with one group it is a plain
+   label. In the icon rail only the initial stays. ctx is set, the include sits in group_base.
+   data-bs-display="static" switches Popper off so the CSS places the list. #}
+{% set groups = user_groups(ctx.user) %}
+{% if groups | length > 1 %}
+<div class="dropdown nw-group-switch">
+  <button class="nw-group-button" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+          aria-label="Gruppe wechseln, aktuell {{ ctx.group.name }}" title="{{ ctx.group.name }}">
+    <span class="nw-group-initial" aria-hidden="true">{{ ctx.group.name[:1] }}</span>
+    <span class="nw-group-name">{{ ctx.group.name }}</span>
+    <i class="bi bi-chevron-expand nw-group-chevron" aria-hidden="true"></i>
+  </button>
+  <div class="dropdown-menu nw-menu">
+    <h2 class="dropdown-header">Gruppe wechseln</h2>
+    {% for group in groups %}
+    {% set is_current = group.id == ctx.group.id %}
+    <a class="dropdown-item" href="/g/{{ group.slug }}"{% if is_current %} aria-current="true"{% endif %}>
+      <span class="nw-grow">{{ group.name }}</span>
+      {% if is_current %}<i class="bi bi-check2 nw-check" aria-label="aktiv"></i>{% endif %}
+    </a>
+    {% endfor %}
+    {# The start page itself may open a start group, all=1 always shows the list (#255) #}
+    <div class="dropdown-divider"></div>
+    <a class="dropdown-item" href="/?all=1"><span class="nw-grow">Alle Gruppen</span></a>
+  </div>
+</div>
+{% else %}
+<div class="nw-group-switch">
+  <div class="nw-group-button nw-group-static" title="{{ ctx.group.name }}">
+    <span class="nw-group-initial" aria-hidden="true">{{ ctx.group.name[:1] }}</span>
+    <span class="nw-group-name">{{ ctx.group.name }}</span>
+  </div>
+</div>
+{% endif %}

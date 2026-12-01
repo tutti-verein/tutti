@@ -1,0 +1,24 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Comparison with forScore, step 1: upload a backup (.4sb) or a setlist export (.4ss) #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}forScore-Abgleich{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>forScore-Abgleich</h1>
+    <p>Ein forScore-Backup (.4sb) oder eine Setlist ohne PDFs (.4ss) wird mit den vorhandenen Notensätzen abgeglichen.</p>
+  </div>
+</div>
+{% if error %}
+<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
+{% endif %}
+<form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card">
+  {% include "_csrf.html" %}
+  <label class="form-label" for="file">forScore-Datei (.4sb oder .4ss)</label>
+  <input class="form-control" type="file" id="file" name="file" accept=".4sb,.4ss" required>
+  <p class="form-text">Tempo, Taktart, Tonart, Genre, Stichwörter, Dauer, Schwierigkeit und Arrangeur ergänzen die Stücke. Gewählte Setlists entstehen als Entwürfe. Im nächsten Schritt siehst du, was passieren würde, übernommen wird erst nach deiner Bestätigung.</p>
+  <p class="form-text">Es entstehen keine neuen Notensätze.{% if module_enabled(ctx.group, "import") and ctx.can("import.verwenden") %} Wenn du PDFs übernehmen willst, nimm den <a href="/g/{{ ctx.group.slug }}/admin/imports">Import-Assistenten</a>.{% else %} PDFs übernimmt der Import-Assistent.{% endif %}</p>
+  <p class="form-text">Persönliches aus forScore (Bewertung, Zeichnungen) wird nicht übernommen. Die Datei wird nicht gespeichert.</p>
+  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> Datei prüfen</button>
+</form>
+{% endblock %}

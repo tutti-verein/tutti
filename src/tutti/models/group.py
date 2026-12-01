@@ -1,0 +1,222 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Models for groups and their members."""
+
+import uuid
+from datetime import date, datetime
+from enum import StrEnum
+
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from tutti.models.account import Account
+from tutti.models.base import Base, utc_now
+from tutti.models.instrument import Instrument
+from tutti.models.user import User
+from tutti.parts import describe
+
+
+# The rights of a role live in the database (GroupRole); these keys only name the two levels the
+# OIDC sync assigns. The docstring is part of the API schema.
+class Role(StrEnum):
+    """Level of a user inside a group, ordered from most to least rights.
+
+    The editor ("Notenwart") runs the score archive; further roles such as the board add their
+    rights. App admin is no role in a group, it sits on ``User.is_admin`` and holds every right.
+    """
+
+    EDITOR = "editor"
+    MEMBER = "member"
+
+
+ASSIGNABLE_ROLES = (Role.MEMBER, Role.EDITOR)
+
+
+class Group(Base):
+    """Music group with its own archive, setlists and print design."""
+
+    __tablename__ = "groups"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
+    logo_path: Mapped[str | None]
+    print_heading_font_path: Mapped[str | None]
+    print_heading_font_name: Mapped[str | None]
+    print_primary_color: Mapped[str] = mapped_column(default="#1c1917")
+    print_accent_color: Mapped[str] = mapped_column(default="#b45309")
+    print_font: Mapped[str] = mapped_column(default="serif")
+    # Keys of the modules the group has switched on (see tutti.modules); keys that no module
+    # claims any more are ignored. The database default covers groups created outside the app,
+    # the app itself starts a new group with the default modules of the registry.
+    enabled_modules: Mapped[list[str]] = mapped_column(
+        ARRAY(String), server_default=text("'{noten}'")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # Last change number handed out for score sets and setlists of the group (offline sync of
+    # the app). Raising it locks the row until commit, so changes commit in number order.
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    # Change numbers up to here may have lost their deletion records; older cursors are refused
+    change_floor: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    # Raised by database triggers whenever a role, its permissions or the roles of a membership
+    # change (migration 0033). Cached permissions are keyed by it, so they cannot go stale.
+    rights_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+    account: Mapped[Account] = relationship()
+
+
+class GroupRole(Base):
+    """Named set of permissions inside one group.
+
+    Standard roles carry a ``key`` (see ``Role``) and exist in every group, their permissions
+    follow the catalog of the app. Roles without a key are the group's own.
+    """
+
+    __tablename__ = "roles"
+    __table_args__ = (
+        UniqueConstraint("group_id", "name", name="uq_roles_group_id_name"),
+        UniqueConstraint("group_id", "key", name="uq_roles_group_id_key"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    key: Mapped[str | None] = mapped_column(String(16))
+    name: Mapped[str]
+
+    permissions: Mapped[list["RolePermission"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin"
+    )
+
+    @property
+    def permission_keys(self) -> frozenset[str]:
+        """Keys of the permissions of this role.
+
+        :return: Permission keys such as ``noten.schreiben``.
+        """
+        return frozenset(entry.permission for entry in self.permissions)
+
+
+class RolePermission(Base):
+    """One permission granted by a role, named by a key such as ``noten.schreiben``."""
+
+    __tablename__ = "role_permissions"
+
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True
+    )
+    permission: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class RoleAuditEntry(Base):
+    """Who changed which role or assignment when; shown to the owners of the group.
+
+    ``actor_name`` is a copy, so the entry stays readable after the user is gone.
+    """
+
+    __tablename__ = "role_audit_log"
+    __table_args__ = (Index("ix_role_audit_log_group_id_at", "group_id", "at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    actor_name: Mapped[str]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    action: Mapped[str] = mapped_column(String(32))
+    subject: Mapped[str]
+    detail: Mapped[str | None]
+
+
+# Roles a membership holds; the permissions of all of them add up
+membership_roles = Table(
+    "membership_roles",
+    Base.metadata,
+    Column("membership_id", ForeignKey("memberships.id", ondelete="CASCADE"), primary_key=True),
+    Column("role_id", ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Membership(Base):
+    """Membership of a user in a group; the board or the app admin takes a signed-in user in.
+
+    The IdP grants no memberships and no roles, it only decides who is app admin.
+    """
+
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("user_id", "group_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    # Last day the member used the group, to the day; only this date is kept, not what they did
+    last_seen_on: Mapped[date | None] = mapped_column(Date)
+
+    user: Mapped[User] = relationship()
+    group: Mapped[Group] = relationship()
+    instruments: Mapped[list["MemberInstrument"]] = relationship(
+        back_populates="membership", cascade="all, delete-orphan"
+    )
+    roles: Mapped[list["GroupRole"]] = relationship(secondary="membership_roles")
+
+    @property
+    def role(self) -> Role:
+        """Standard level of the member: editor when they hold the editor role, else member.
+
+        Only a summary for the OIDC sync and the API; what a member may do comes from the
+        permissions of all their roles.
+
+        :return: ``Role.EDITOR`` or ``Role.MEMBER``.
+        """
+        if any(role.key == Role.EDITOR for role in self.roles):
+            return Role.EDITOR
+        return Role.MEMBER
+
+
+class MemberInstrument(Base):
+    """Instrument, tuning and part a member plays in a group.
+
+    Without tuning the member gets the parts of every tuning of the instrument, without part every
+    part (#282, ``is_own_file``).
+    """
+
+    __tablename__ = "member_instruments"
+    __table_args__ = (
+        UniqueConstraint(
+            "membership_id",
+            "instrument_id",
+            "tuning",
+            "part",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    membership_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("memberships.id", ondelete="CASCADE")
+    )
+    instrument_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("instruments.id"))
+    # Tuning and part designation (tutti.parts), each empty for "all"
+    tuning: Mapped[str | None] = mapped_column(String(20))
+    part: Mapped[str | None] = mapped_column(String(20))
+
+    membership: Mapped[Membership] = relationship(back_populates="instruments")
+    instrument: Mapped[Instrument] = relationship()
+
+    @property
+    def label(self) -> str:
+        """Names the entry for the profile and the member list.
+
+        :return: Instrument with tuning and part, e.g. ``Klarinette in B 2``.
+        """
+        return describe(self.instrument.name, self.tuning, self.part)

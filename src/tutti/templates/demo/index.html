@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Public page /demo (#256): explains the demo and lets a visitor sign in as one of the invented
+   demo users without the IdP. One POST form per user. #}
+{% extends "base.html" %}
+{% block title %}Tutti ausprobieren · Tutti{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Tutti ausprobieren</h1>
+    <p>Das ist eine Demo mit erfundenen Vereinen: Stadtkapelle Beispielstadt und Brassband Musterhausen.</p>
+  </div>
+</div>
+<section class="nw-section" aria-labelledby="demo-rules">
+  <h2 id="demo-rules">Bitte beachten</h2>
+  <ul class="nw-demo-rules">
+    <li>Alles, was du hier änderst oder hochlädst, sehen auch andere Besucher.</li>
+    <li>Jede Nacht um {{ reset_hour }} Uhr wird alles gelöscht und neu angelegt.</li>
+    <li>Uploads sind höchstens {{ max_upload_mb }} MB groß.</li>
+    <li>Lade bitte keine echten Noten und keine persönlichen Daten hoch.</li>
+  </ul>
+</section>
+<section class="nw-section" aria-labelledby="demo-users">
+  <h2 id="demo-users">Wähle einen Benutzer</h2>
+  <div class="nw-demo-grid">
+    {% for demo in demo_users %}
+    <form method="post" action="/demo/login" class="nw-card nw-demo-card">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="user" value="{{ demo.key }}">
+      <input type="hidden" name="next" value="{{ next_path }}">
+      <p class="nw-demo-role">{{ demo.label }}</p>
+      <h3 class="nw-demo-name">{{ demo.name }}</h3>
+      <p class="nw-muted nw-demo-text">{{ demo.description }}</p>
+      <button type="submit" class="btn btn-primary">Als {{ demo.label }} anmelden</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

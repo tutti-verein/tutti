@@ -1,0 +1,226 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Module "Inventar": instruments, uniforms, equipment and everything else a club owns.
+
+Only the description lives here; the routes are imported when the app asks for them. The module
+is meant for the people who look after the inventory (Zeug- und Uniformwarte, Vorstand), plain
+members see nothing of it unless a role of their group grants it. Existing groups switch it on in
+their settings.
+"""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from tutti.history.kinds import HistoryKind
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
+from tutti.modules.inventar.access import ISSUE, OWN, READ, SHARE, WRITE
+from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
+from tutti.modules.inventar.links import LINK_KIND
+from tutti.modules.inventar.loans import LOAN_KIND
+from tutti.modules.inventar.mine import MINE_PATH, personal_tiles
+from tutti.modules.inventar.stats import (
+    STAT_FIGURES,
+    overview_charts,
+    overview_figures,
+    stat_snapshot,
+)
+from tutti.modules.inventar.suggest import FIELDS as SUGGEST_FIELDS
+from tutti.modules.inventar.transfer import ACCOUNT_TRANSFER
+from tutti.modules.inventar.types import ITEM_TYPES
+from tutti.permissions import Permission
+
+
+def _load_routers() -> list[APIRouter]:
+    """Imports and returns the page routers of the module.
+
+    :return: routers below ``/g/{slug}/inventory``
+    """
+    from tutti.modules.inventar.attachment_routes import router as attachment_router
+    from tutti.modules.inventar.category_routes import router as category_router
+    from tutti.modules.inventar.count_routes import router as count_router
+    from tutti.modules.inventar.excel_import.routes import router as import_router
+    from tutti.modules.inventar.export_routes import router as export_router
+    from tutti.modules.inventar.history_routes import router as history_router
+    from tutti.modules.inventar.item_routes import router as item_router
+    from tutti.modules.inventar.label_routes import router as label_router
+    from tutti.modules.inventar.maintenance_routes import router as maintenance_router
+    from tutti.modules.inventar.routes import router
+    from tutti.modules.inventar.scan_routes import router as scan_router
+    from tutti.modules.inventar.sizes_routes import router as sizes_router
+
+    # Fixed paths (start page, shares, categories, import, export, maintenance, counts, sizes,
+    # labels)
+    # before the item routes, whose ``/{type_path}`` would catch them otherwise
+    return [
+        router,
+        category_router,
+        import_router,
+        export_router,
+        maintenance_router,
+        count_router,
+        sizes_router,
+        history_router,
+        label_router,
+        scan_router,
+        attachment_router,
+        item_router,
+    ]
+
+
+def _load_api_routers() -> list[APIRouter]:
+    """Imports and returns the JSON routers of the module.
+
+    :return: routers below ``/api/v1/g/{slug}/inventory``: grants, items, categories, the
+        history of items, the import, issuing items, maintenance (#212), counts (#241), the
+        stock per size (#211), labels (#217), the export (#205), the offline sync (#208) and the
+        attachments (#203)
+    """
+    from tutti.modules.inventar.api import router
+    from tutti.modules.inventar.attachments_api import router as attachments_router
+    from tutti.modules.inventar.batch_api import router as batch_router
+    from tutti.modules.inventar.counts_api import router as counts_router
+    from tutti.modules.inventar.excel_import.api import router as import_router
+    from tutti.modules.inventar.export_api import router as export_router
+    from tutti.modules.inventar.history_api import router as history_router
+    from tutti.modules.inventar.items_api import router as items_router
+    from tutti.modules.inventar.label_api import router as label_router
+    from tutti.modules.inventar.loans_api import router as loans_router
+    from tutti.modules.inventar.maintenance_api import router as maintenance_router
+    from tutti.modules.inventar.sizes_api import router as sizes_router
+    from tutti.modules.inventar.sync_api import router as sync_router
+
+    return [
+        router,
+        items_router,
+        attachments_router,
+        history_router,
+        import_router,
+        batch_router,
+        loans_router,
+        maintenance_router,
+        counts_router,
+        sizes_router,
+        label_router,
+        export_router,
+        sync_router,
+    ]
+
+
+def _load_personal_routers() -> list[APIRouter]:
+    """Imports and returns the page routers about the member's own items (#210).
+
+    :return: the router of "Meine Ausrüstung" below ``/g/{slug}/inventory/mine``
+    """
+    from tutti.modules.inventar.mine_routes import router
+
+    return [router]
+
+
+def _load_personal_api_routers() -> list[APIRouter]:
+    """Imports and returns the JSON routers about the member's own items (#210).
+
+    :return: the router of ``/api/v1/g/{slug}/inventory/mine``
+    """
+    from tutti.modules.inventar.mine_api import router
+
+    return [router]
+
+
+MODULE = ModuleSpec(
+    key="inventar",
+    label="Inventar",
+    description=(
+        "Inventar des Vereins: Instrumente, Uniformen, Noten & Zubehör, Technik, Fest & Mobiliar."
+    ),
+    load_routers=_load_routers,
+    load_api_routers=_load_api_routers,
+    # "Meine Ausrüstung" (#210): reachable with inventar.eigene alone, no read permission needed
+    load_personal_routers=_load_personal_routers,
+    load_personal_api_routers=_load_personal_api_routers,
+    personal_tiles=personal_tiles,
+    # Not for members by default: the inventory is run by those who look after it
+    role=ModuleRole("inventar", "Inventarwart"),
+    permissions=(
+        Permission(READ, "Inventar ansehen"),
+        Permission(WRITE, "Inventar anlegen, ändern und aussondern"),
+        Permission(ISSUE, "Inventar ausgeben und zurücknehmen"),
+        Permission(SHARE, "Inventar für andere Gruppen des Kontos freigeben"),
+        Permission(OWN, "Eigene ausgegebene Gegenstände sehen (Meine Ausrüstung)"),
+    ),
+    # Items (#225, written by history.py) and grants to other groups (#227, the key is
+    # sharing.SHARE_HISTORY_KIND)
+    history_kinds=(
+        ITEM_HISTORY_KIND,
+        HistoryKind(
+            "inventar.share",
+            "Freigabe",
+            read_permission=SHARE,
+            write_permission=SHARE,
+            fields={"recipient": "Gruppe", "category": "Umfang", "level": "Stufe"},
+        ),
+    ),
+    read_permission=READ,
+    # Start page plus one entry per object type; the start page is only active on its own path
+    nav=(
+        NavEntry("inventory", "Übersicht", "grid", "/inventory", exact=True),
+        *(
+            NavEntry(
+                f"inventory-{item_type.key}",
+                item_type.label,
+                item_type.icon,
+                f"/inventory/{item_type.path}",
+            )
+            for item_type in ITEM_TYPES
+        ),
+        # Stock of uniform parts per size (#211)
+        NavEntry("inventory-sizes", "Größen", "rulers", "/inventory/sizes"),
+        NavEntry(
+            "inventory-categories", "Kategorien", "tags", "/inventory/categories", permission=WRITE
+        ),
+        NavEntry("inventory-import", "Import", "upload", "/inventory/import", permission=WRITE),
+        # Issued items in the list of loans of the core, only this module (#209)
+        NavEntry(
+            "inventory-loans",
+            "Ausgegeben",
+            "box-arrow-up-right",
+            "/loans?module=inventar",
+            permission=ISSUE,
+        ),
+        # Issuing and taking back several items by scan (#219)
+        NavEntry(
+            "inventory-scan", "Ausgabe per Scan", "upc-scan", "/inventory/scan", permission=ISSUE
+        ),
+        # Due inspections, repairs and their costs (#212)
+        NavEntry(
+            "inventory-maintenance", "Wartung", "wrench", "/inventory/maintenance", permission=WRITE
+        ),
+        # Stocktaking of an area or location (#241)
+        NavEntry(
+            "inventory-counts", "Inventur", "clipboard-check", "/inventory/counts", permission=WRITE
+        ),
+        NavEntry("inventory-shares", "Freigaben", "share", "/inventory/shares", permission=SHARE),
+        # Items issued to oneself (#210), also for members who may not read the inventory
+        NavEntry(
+            "inventory-mine",
+            "Meine Ausrüstung",
+            "person-badge",
+            MINE_PATH,
+            permission=OWN,
+            personal=True,
+        ),
+    ),
+    nav_icon="box-seam",
+    tiles=(OverviewTile("Inventar", "/inventory"),),
+    template_dir=Path(__file__).parent / "templates",
+    overview_figures=overview_figures,
+    overview_charts=overview_charts,
+    suggest_fields=SUGGEST_FIELDS,
+    # Issuing single items to members and others (#209), shared ones at the level "issue" too
+    loan_kinds=(LOAN_KIND,),
+    # Short links and QR codes of own items (#217)
+    link_kinds=(LINK_KIND,),
+    stat_figures=STAT_FIGURES,
+    stat_snapshot=stat_snapshot,
+    # Categories, items, maintenance, counts and grants move with the account (#293)
+    account_transfer=ACCOUNT_TRANSFER,
+)

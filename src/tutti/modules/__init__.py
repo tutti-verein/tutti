@@ -1,0 +1,635 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Module registry: the core reads what each module offers and imports none of its logic.
+
+Every module lives in its own package under ``tutti.modules`` and describes itself with a
+``ModuleSpec``: entries for the group navigation, the overview and the administration, its
+template folder and a function that returns its routers. Navigation, overview and the router list
+of the app are built from these descriptions, so a new module only adds its spec to
+``MODULES``.
+
+A group switches modules on and off in its settings (``Group.enabled_modules``). A module that is
+off disappears from navigation and overview, and its group routes answer 404, as if it did not
+exist. Public routes of a module (share links) are not under a group path and check it themselves.
+"""
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
+from sqlalchemy.orm import Session
+
+from tutti.access import ApiGroupAccess, GroupAccess, GroupContext
+from tutti.config import Settings
+from tutti.groups.transfer_kinds import AccountTransfer
+from tutti.history.kinds import HistoryKind
+from tutti.links.kinds import LinkKind
+from tutti.loans.kinds import LoanKind
+from tutti.models import Group
+from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
+from tutti.stats.charts import OverviewChart
+from tutti.stats.figures import OverviewFigure, StatFigure
+from tutti.suggest.fields import SuggestField
+
+# Path of the list of loans below ``/g/{slug}``, a part of the core
+LOANS_PATH = "/loans"
+
+
+@dataclass(frozen=True)
+class NavEntry:
+    """One entry of a module in the group navigation.
+
+    :param key: stable identifier, also used to mark the active area
+    :param label: text shown in the navigation
+    :param icon: name of the icon in the icon set of the interface
+    :param path: path below ``/g/{slug}``, starting with a slash
+    :param permission: permission that shows the entry, ``None`` for every member of the group
+    :param exact: active only on its own path, not on the pages below it (a start page whose
+        subpages have entries of their own)
+    :param personal: a page about the member's own things (``ModuleSpec.load_personal_routers``),
+        shown to holders of ``permission`` even without the module's read permission
+    """
+
+    key: str
+    label: str
+    icon: str
+    path: str
+    permission: str | None = None
+    exact: bool = False
+    personal: bool = False
+
+
+@dataclass(frozen=True)
+class ModuleRole:
+    """The ready-made role of a module: it holds every permission of the module.
+
+    Modules that belong together name the same key, their permissions then end up in one role
+    (the import is a tool of the score archive, so both fill "Notenwart").
+
+    :param key: Key of the standard role in every group, at most 16 characters.
+    :param name: German name of the role.
+    """
+
+    key: str
+    name: str
+
+
+@dataclass(frozen=True)
+class OverviewTile:
+    """One tile of a module on the overview page of a group.
+
+    :param label: title of the tile
+    :param path: path below ``/g/{slug}``, may carry a query string
+    :param permission: permission that shows the tile, ``None`` for every member of the group
+    """
+
+    label: str
+    path: str
+    permission: str | None = None
+
+
+@dataclass(frozen=True)
+class ModuleSpec:
+    """Description of a module as the core sees it.
+
+    :param key: stable identifier of the module
+    :param label: name of the module in the interface
+    :param description: one sentence for the module switch in the settings of the group
+    :param load_routers: returns the routers of the module below ``/g/{slug}``; called once when the
+        app is built, so importing the module package does not pull in its routes. They are only
+        reachable while the group has the module switched on.
+    :param load_api_routers: returns the JSON routers of the module below ``/api/v1/g/{slug}``,
+        called once when the app is built. They are only reachable while the group has the module
+        switched on, exactly like the page routers.
+    :param load_public_routers: returns routers outside of a group path, such as share links. The
+        module checks the switch itself, because the group is only known from the object.
+    :param start_workers: called when the app starts, may start a background worker and returns the
+        function that stops it (or ``None``); the core knows nothing about what a module runs
+    :param permissions: permissions the module announces; roles of a group can grant them, the
+        standard roles hold them as marked (see ``tutti.permissions``). Keys start with the
+        module key, ``<key>.<action>``.
+    :param role: ready-made role of the module holding all its permissions, ``None`` for none
+    :param read_permission: permission every route of the module below a group needs (the module's
+        "read" right), ``None`` when the module has none. A member without it gets 403 and does
+        not see the module in navigation and overview.
+    :param default_enabled: whether a newly created group starts with the module switched on
+    :param nav: entries for the group navigation, in display order; they form the folding menu
+        of the module in the sidebar, titled with ``label``
+    :param nav_icon: icon of that menu, all that is left of it in the icon rail
+    :param tiles: tiles for the overview page, in display order
+    :param admin_nav: sections for the side navigation of the group administration, in display
+        order after the sections of the core; paths are relative to ``/g/{slug}/admin``
+    :param template_dir: folder with the templates of the module, searched after the core templates
+    :param stat_figures: figures the module announces for the statistics, in display order; keys
+        start with the module key (see ``tutti.stats.figures``)
+    :param stat_snapshot: computes the snapshot figures (those of ``stat_figures`` that are not
+        additive) of one group, called every night for groups that have the module on; returns
+        the values by key. Counting figures are added with ``tutti.stats.daily.bump`` instead.
+    :param suggest_fields: fields whose input suggests existing values (see ``tutti.suggest``)
+    :param history_kinds: kinds of objects whose history the module records (see
+        ``tutti.history``); the module writes the events itself
+    :param loan_kinds: kinds of objects the module lends (see ``tutti.loans``); a module with
+        loan kinds also gets the entry "Ausgeliehen" in the navigation
+    :param link_kinds: kinds of objects with a short link and QR code (see ``tutti.links``)
+    :param overview_figures: counts the current figures for the start page of the module (see
+        ``OverviewFigure``), called when that page is opened; the core shows only those whose
+        permission the member holds. ``None`` for a module without figures.
+    :param overview_charts: draws the current charts of the module (see ``OverviewChart``):
+        spending by month and what falls due, counted live like the figures, shown on its start
+        page and on the statistics page with the same permission filter. The third argument
+        tells whether the member may see a permission (``None`` = read right); the module skips
+        the queries of charts nobody looking may see. ``None`` for a module without charts.
+    :param account_transfer: how the module's data travels with the export and import of an
+        account (see ``tutti.groups.transfer_kinds``); ``None`` for a module whose data does not.
+    :param housekeeping: nightly cleanup of the module across all groups (e.g. deleting old
+        uploads), called with a session and the settings before the quotas are reconciled, so
+        the counters already see what it removed. It commits itself; a failure is logged and
+        does not stop the other modules. ``None`` for a module without one.
+    :param load_personal_routers: returns page routers about the member's own things below
+        ``/g/{slug}``, e.g. the items issued to them (#210). They only need the module switched
+        on, not its read permission, so every route checks a permission of its own. They come
+        before the other routers of the module, whose paths would catch theirs otherwise.
+    :param load_personal_api_routers: the same for the API below ``/api/v1/g/{slug}``.
+    :param personal_tiles: tiles for the overview page that depend on the member's own data
+        (e.g. "Meine Ausrüstung" only while something is issued), called when that page is
+        opened; shown whether or not the member may read the module.
+    """
+
+    key: str
+    label: str
+    description: str
+    load_routers: Callable[[], list[APIRouter]]
+    load_public_routers: Callable[[], list[APIRouter]] = lambda: []
+    load_api_routers: Callable[[], list[APIRouter]] = lambda: []
+    start_workers: Callable[[FastAPI], Callable[[], None] | None] = lambda app: None
+    permissions: tuple[Permission, ...] = ()
+    role: ModuleRole | None = None
+    read_permission: str | None = None
+    default_enabled: bool = False
+    nav: tuple[NavEntry, ...] = ()
+    nav_icon: str = "grid"
+    tiles: tuple[OverviewTile, ...] = ()
+    admin_nav: tuple[NavEntry, ...] = ()
+    template_dir: Path | None = field(default=None)
+    stat_figures: tuple[StatFigure, ...] = ()
+    stat_snapshot: Callable[[Session, Group], Mapping[str, int]] | None = None
+    suggest_fields: tuple[SuggestField, ...] = ()
+    history_kinds: tuple[HistoryKind, ...] = ()
+    loan_kinds: tuple[LoanKind, ...] = ()
+    link_kinds: tuple[LinkKind, ...] = ()
+    overview_figures: Callable[[Session, Group], list[OverviewFigure]] | None = None
+    overview_charts: (
+        Callable[[Session, Group, Callable[[str | None], bool]], list[OverviewChart]] | None
+    ) = None
+    account_transfer: AccountTransfer | None = None
+    housekeeping: Callable[[Session, Settings], object] | None = None
+    load_personal_routers: Callable[[], list[APIRouter]] = lambda: []
+    load_personal_api_routers: Callable[[], list[APIRouter]] = lambda: []
+    personal_tiles: Callable[[Session, GroupContext], list[OverviewTile]] | None = None
+
+
+def _registered_modules() -> tuple[ModuleSpec, ...]:
+    """Collects the specs of all modules.
+
+    Imported here and not at module level, so a module package may use the dataclasses above.
+
+    :return: specs in the order the navigation shows them
+    """
+    from tutti.modules.importer import MODULE as IMPORT
+    from tutti.modules.inventar import MODULE as INVENTAR
+    from tutti.modules.noten import MODULE as NOTEN
+
+    return (NOTEN, IMPORT, INVENTAR)
+
+
+MODULES: tuple[ModuleSpec, ...] = _registered_modules()
+
+
+def default_enabled_modules() -> list[str]:
+    """Lists the modules a newly created group starts with.
+
+    :return: keys in registry order
+    """
+    return [module.key for module in MODULES if module.default_enabled]
+
+
+def all_permissions() -> tuple[Permission, ...]:
+    """Lists every permission a role can grant: those of the core and of all modules.
+
+    :return: Core permissions first, then those of the modules in registry order.
+    """
+    return CORE_PERMISSIONS + tuple(
+        permission for module in MODULES for permission in module.permissions
+    )
+
+
+def module_roles() -> dict[str, tuple[str, frozenset[str]]]:
+    """Collects the ready-made roles of the modules with the permissions they hold.
+
+    :return: Name and permission keys by role key, in registry order; modules naming the same
+        key share one role.
+    """
+    roles: dict[str, tuple[str, frozenset[str]]] = {}
+    for module in MODULES:
+        if module.role is None:
+            continue
+        name, held = roles.get(module.role.key, (module.role.name, frozenset()))
+        granted = {permission.key for permission in module.permissions}
+        roles[module.role.key] = (name, held | granted)
+    return roles
+
+
+def permission_sections(group: Group) -> list[tuple[str, tuple[Permission, ...]]]:
+    """Groups the grantable permissions by area for the role administration.
+
+    :param group: Group whose enabled modules decide which module permissions are offered.
+    :return: Pairs of area label and permissions: the core first, then each enabled module.
+    """
+    sections: list[tuple[str, tuple[Permission, ...]]] = [("Gruppe", CORE_PERMISSIONS)]
+    sections.extend(
+        (module.label, module.permissions)
+        for module in enabled_modules(group)
+        if module.permissions
+    )
+    return sections
+
+
+def module_enabled(group: Group, key: str) -> bool:
+    """Tells whether a group has a module switched on.
+
+    :param group: Group to ask.
+    :param key: Key of the module.
+    :return: ``True`` when the key is in the list of the group.
+    """
+    return key in group.enabled_modules
+
+
+def enabled_modules(group: Group) -> tuple[ModuleSpec, ...]:
+    """Lists the modules a group has switched on.
+
+    :param group: Group to ask.
+    :return: Specs in registry order; keys without a module are ignored.
+    """
+    return tuple(module for module in MODULES if module_enabled(group, module.key))
+
+
+def reject_unless_usable(ctx: GroupContext, key: str) -> None:
+    """Applies the two checks every module route gets: switch and read permission.
+
+    :param ctx: Group context of the request.
+    :param key: Key of the module.
+    :raises HTTPException: 404 when the group has the module switched off, 403 when the module
+        has a read permission the user's roles lack.
+    """
+    if not module_enabled(ctx.group, key):
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    spec = next((module for module in MODULES if module.key == key), None)
+    if spec is not None and spec.read_permission and not ctx.can(spec.read_permission):
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+
+
+def usable_modules(ctx: GroupContext) -> tuple[ModuleSpec, ...]:
+    """Lists the modules the group has on and the user may read.
+
+    :param ctx: Group context of the request.
+    :return: Specs in registry order.
+    """
+    return tuple(
+        module
+        for module in enabled_modules(ctx.group)
+        if module.read_permission is None or ctx.can(module.read_permission)
+    )
+
+
+def require_module(key: str) -> Callable[..., None]:
+    """Creates the dependency that lets a route through only while its group uses the module.
+
+    It builds on ``GroupAccess``, so a visitor who is not logged in is sent to the login and an
+    outsider gets the usual 404 first. Only members learn that a module is off, and for them it
+    answers like an unknown page.
+
+    :param key: Key of the module.
+    :return: Dependency to put on the routers of the module.
+    """
+
+    def check(ctx: GroupAccess) -> None:
+        """Rejects the request when the module is off or the role may not read it.
+
+        :param ctx: Group context of the request.
+        :raises HTTPException: 404 when the module is off, 403 without its read permission.
+        """
+        reject_unless_usable(ctx, key)
+
+    return check
+
+
+def require_api_module(key: str) -> Callable[..., None]:
+    """Like ``require_module`` for the API: the group comes from the Bearer token.
+
+    :param key: Key of the module.
+    :return: Dependency to put on the API routers of the module.
+    """
+
+    def check(ctx: ApiGroupAccess) -> None:
+        """Rejects the request when the module is off or the role may not read it.
+
+        :param ctx: Group context of the API request.
+        :raises HTTPException: 404 when the module is off, 403 without its read permission.
+        """
+        reject_unless_usable(ctx, key)
+
+    return check
+
+
+def require_module_switch(key: str) -> Callable[..., None]:
+    """Creates the dependency of personal page routes: the group must have the module on.
+
+    Unlike ``require_module`` it leaves the permission to the route (``load_personal_routers``).
+
+    :param key: Key of the module.
+    :return: Dependency to put on the personal routers of the module.
+    """
+
+    def check(ctx: GroupAccess) -> None:
+        """Rejects the request when the group has the module switched off.
+
+        :param ctx: Group context of the request.
+        :raises HTTPException: 404 when the module is off.
+        """
+        if not module_enabled(ctx.group, key):
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+    return check
+
+
+def require_api_module_switch(key: str) -> Callable[..., None]:
+    """Like ``require_module_switch`` for the API: the group comes from the Bearer token.
+
+    :param key: Key of the module.
+    :return: Dependency to put on the personal API routers of the module.
+    """
+
+    def check(ctx: ApiGroupAccess) -> None:
+        """Rejects the request when the group has the module switched off.
+
+        :param ctx: Group context of the API request.
+        :raises HTTPException: 404 when the module is off.
+        """
+        if not module_enabled(ctx.group, key):
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+
+    return check
+
+
+def module_routers() -> list[APIRouter]:
+    """Returns the routers of all modules for the app.
+
+    The group routers of a module are wrapped, so every route of them carries the check that the
+    group has the module switched on. Public routers come as they are.
+
+    Personal routers come first and only carry the switch: their routes check a permission of
+    their own, a member who holds it but not the module's read permission still reaches them.
+
+    :return: routers in registry order
+    """
+    routers: list[APIRouter] = []
+    for module in MODULES:
+        personal = APIRouter(dependencies=[Depends(require_module_switch(module.key))])
+        for router in module.load_personal_routers():
+            personal.include_router(router)
+        routers.append(personal)
+        api_personal = APIRouter(dependencies=[Depends(require_api_module_switch(module.key))])
+        for router in module.load_personal_api_routers():
+            api_personal.include_router(router)
+        routers.append(api_personal)
+        guarded = APIRouter(dependencies=[Depends(require_module(module.key))])
+        for router in module.load_routers():
+            guarded.include_router(router)
+        routers.append(guarded)
+        api_guarded = APIRouter(dependencies=[Depends(require_api_module(module.key))])
+        for router in module.load_api_routers():
+            api_guarded.include_router(router)
+        routers.append(api_guarded)
+        routers.extend(module.load_public_routers())
+    return routers
+
+
+def module_template_dirs() -> list[Path]:
+    """Returns the template folders of all modules that have one.
+
+    :return: folders in registry order
+    """
+    return [module.template_dir for module in MODULES if module.template_dir is not None]
+
+
+@dataclass(frozen=True)
+class NavLink:
+    """A navigation entry resolved for one group and request.
+
+    :param key: Identifier of the entry.
+    :param label: Text shown in the navigation.
+    :param icon: Name of the icon.
+    :param url: Full path including the group.
+    :param active: Whether the current page belongs to this entry (``aria-current``).
+    """
+
+    key: str
+    label: str
+    icon: str
+    url: str
+    active: bool
+
+
+@dataclass(frozen=True)
+class NavSection:
+    """The entries of one module, shown as a folding menu in the sidebar.
+
+    :param key: Key of the module.
+    :param label: Name of the module, the title of the menu.
+    :param icon: Icon of the module, all that is left of the title in the icon rail.
+    :param links: Entries the user may see, in display order.
+    """
+
+    key: str
+    label: str
+    icon: str
+    links: tuple[NavLink, ...]
+
+    @property
+    def active(self) -> bool:
+        """Tells whether the current page belongs to the module; its menu is then open.
+
+        :return: ``True`` when one of the entries is active.
+        """
+        return any(link.active for link in self.links)
+
+
+def _is_active(entry: NavEntry, url: str, current_path: str) -> bool:
+    """Tells whether the current page belongs to an entry.
+
+    :param entry: Entry of the navigation.
+    :param url: Full path of the entry.
+    :param current_path: Path of the current request.
+    :return: ``True`` on its own path and, unless ``exact``, on the pages below it.
+    """
+    return current_path == url or (not entry.exact and current_path.startswith(url + "/"))
+
+
+def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
+    """Builds one folding menu per module from its entries.
+
+    :param ctx: Group, user and permissions of the request.
+    :param current_path: Path of the current request, marks the active entry.
+    :return: Sections of the modules the user may use, in registry order; modules without a
+        visible entry are left out. Without the read permission of a module only its personal
+        entries count (``NavEntry.personal``).
+    """
+    base = f"/g/{ctx.group.slug}"
+    sections: list[NavSection] = []
+    for module in enabled_modules(ctx.group):
+        readable = module.read_permission is None or ctx.can(module.read_permission)
+        links = tuple(
+            NavLink(
+                entry.key,
+                entry.label,
+                entry.icon,
+                base + entry.path,
+                _is_active(entry, base + entry.path, current_path),
+            )
+            for entry in module.nav
+            if (readable or (entry.personal and entry.permission))
+            and (not entry.permission or ctx.can(entry.permission))
+        )
+        if links:
+            sections.append(NavSection(module.key, module.label, module.nav_icon, links))
+    return sections
+
+
+def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
+    """Builds the entries of the core that span the modules, shown above their menus.
+
+    :param ctx: Group, user and permissions of the request.
+    :param current_path: Path of the current request, marks the active entry.
+    :return: "Ausgeliehen" when the user may see loans of any module, else nothing.
+    """
+    if not any(
+        ctx.can(kind.permission) for module in usable_modules(ctx) for kind in module.loan_kinds
+    ):
+        return []
+    # Loans of all modules in one list, a part of the core
+    url = f"/g/{ctx.group.slug}{LOANS_PATH}"
+    active = current_path == url or current_path.startswith(url + "/")
+    return [NavLink("loans", "Ausgeliehen", "box-arrow-up-right", url, active)]
+
+
+def group_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
+    """Builds the group navigation from the entries of all modules.
+
+    :param ctx: Group, user and permissions of the request.
+    :param current_path: Path of the current request, marks the active entry.
+    :return: Entries the user may see, in registry order.
+    """
+    return [
+        *(link for section in group_nav_sections(ctx, current_path) for link in section.links),
+        *group_core_nav(ctx, current_path),
+    ]
+
+
+def group_tiles(ctx: GroupContext) -> list[tuple[str, str]]:
+    """Builds the overview tiles from the tiles of all modules.
+
+    :param ctx: Group, user and permissions of the request.
+    :return: Pairs of label and full path the user may see, in registry order.
+    """
+    base = f"/g/{ctx.group.slug}"
+    return [
+        (tile.label, base + tile.path)
+        for module in usable_modules(ctx)
+        for tile in module.tiles
+        if not tile.permission or ctx.can(tile.permission)
+    ]
+
+
+def personal_group_tiles(db: Session, ctx: GroupContext) -> list[tuple[str, str]]:
+    """Builds the overview tiles that depend on the member's own data (``personal_tiles``).
+
+    :param db: Database session of the request.
+    :param ctx: Group, user and permissions of the request.
+    :return: Pairs of label and full path, in registry order; switched-off modules give none.
+    """
+    base = f"/g/{ctx.group.slug}"
+    return [
+        (tile.label, base + tile.path)
+        for module in enabled_modules(ctx.group)
+        if module.personal_tiles is not None
+        for tile in module.personal_tiles(db, ctx)
+        if not tile.permission or ctx.can(tile.permission)
+    ]
+
+
+# Sections of the group administration that belong to the core, paths below /g/{slug}/admin
+CORE_ADMIN_ENTRIES = (
+    NavEntry("settings", "Einstellungen", "gear", "/settings", GROUP_ADMIN),
+    NavEntry("members", "Mitglieder", "people", "/members", GROUP_ADMIN),
+    NavEntry("instruments", "Instrumente", "music-note-beamed", "/instruments", GROUP_ADMIN),
+    NavEntry("usage", "Verbrauch", "speedometer2", "/usage", GROUP_ADMIN),
+    NavEntry("stats", "Statistik", "bar-chart", "/stats", GROUP_ADMIN),
+    NavEntry("roles", "Rollen", "shield-check", "/roles", ROLES_ADMIN),
+)
+
+# Sections of the app administration, paths below /admin; only app admins reach it
+APP_ADMIN_ENTRIES = (
+    # First and the entry of /admin: installation, version, source code and licence, room for
+    # general topics to come
+    NavEntry("general", "Allgemein", "info-circle", "/general"),
+    NavEntry("groups", "Gruppen", "collection", "/groups"),
+    NavEntry("instruments", "Instrumente", "music-note-beamed", "/instruments"),
+    NavEntry("accounts", "Konten", "building", "/accounts"),
+    NavEntry("catalog", "Referenzkatalog", "journal-bookmark", "/catalog"),
+    NavEntry("quotas", "Kontingente", "speedometer2", "/quotas"),
+    NavEntry("stats", "Statistik", "bar-chart", "/stats"),
+)
+
+
+def _links(
+    entries: Iterable[NavEntry], base: str, current_path: str, ctx: GroupContext | None
+) -> list[NavLink]:
+    """Resolves entries to links below a base path and marks the active one.
+
+    :param entries: Entries in display order.
+    :param base: Path the entry paths are relative to.
+    :param current_path: Path of the current request.
+    :param ctx: Group context whose permissions filter the entries, ``None`` to show all.
+    :return: Links for the entries the user may see.
+    """
+    links: list[NavLink] = []
+    for entry in entries:
+        if ctx is not None and entry.permission and not ctx.can(entry.permission):
+            continue
+        url = base + entry.path
+        active = current_path == url or current_path.startswith(url + "/")
+        links.append(NavLink(entry.key, entry.label, entry.icon, url, active))
+    return links
+
+
+def group_admin_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
+    """Builds the side navigation of the group administration.
+
+    :param ctx: Group, user and role of the request.
+    :param current_path: Path of the current request, marks the active section.
+    :return: Core sections first, then the sections of the modules, as far as the role allows.
+    """
+    entries = [
+        *CORE_ADMIN_ENTRIES,
+        *(e for module in enabled_modules(ctx.group) for e in module.admin_nav),
+    ]
+    return _links(entries, f"/g/{ctx.group.slug}/admin", current_path, ctx)
+
+
+def app_admin_nav(current_path: str) -> list[NavLink]:
+    """Builds the side navigation of the app administration.
+
+    :param current_path: Path of the current request, marks the active section.
+    :return: All sections of the app administration.
+    """
+    return _links(APP_ADMIN_ENTRIES, "/admin", current_path, None)

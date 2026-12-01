@@ -1,0 +1,16 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Existing pieces with a similar title, shown while typing a new one, so pieces are not doubled #}
+{% if pieces %}
+<div class="alert alert-warning mb-0">
+  <p class="fw-semibold mb-1">Gibt es dieses Stück schon? Dann bitte auswählen, statt es neu anzulegen:</p>
+  <ul class="list-unstyled mb-0">
+    {% for piece in pieces %}
+    <li>
+      <a class="alert-link" href="/g/{{ ctx.group.slug }}/scores/new?piece_id={{ piece.id }}">
+        {{ piece.title }}{% if piece.composer %} · {{ piece.composer }}{% endif %}{% if piece.arranger %} · Arr. {{ piece.arranger }}{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

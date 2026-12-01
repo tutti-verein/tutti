@@ -1,0 +1,53 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Layout of pages inside a group (sidebar prototype): the sidebar shows the group switch, the
+   overview and core entries, one folding menu per module (open while one of its pages is shown or
+   when it is the only one), the administration of the group for editors and the way to
+   the app administration for app admins. #}
+{% extends "base.html" %}
+{% block title %}{{ ctx.group.name }} · Tutti{% endblock %}
+{% block topbar_title %}{{ ctx.group.name }}{% endblock %}
+{% block switcher %}{% include "layout/_group_switch.html" %}{% endblock %}
+{% block nav %}
+{# A page may name another path for the menu: a repertoire folder lives below /setlists but
+   belongs to "Repertoire" #}
+{% set menu_path = nav_path | default(request.url.path, true) %}
+{% set core_links = group_core_nav(ctx, menu_path) %}
+{% set sections = group_nav_sections(ctx, menu_path) %}
+<nav aria-label="Bereiche der Gruppe">
+  <ul class="nw-side-list">
+    <li><a href="/g/{{ ctx.group.slug }}" title="Übersicht"{% if request.url.path == "/g/" ~ ctx.group.slug %} aria-current="page"{% endif %}><i class="bi bi-house" aria-hidden="true"></i><span class="nw-side-label">Übersicht</span></a></li>
+    {% for link in core_links %}
+    <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>
+    {% endfor %}
+  </ul>
+  {% for section in sections %}
+  <details class="nw-side-group"{% if section.active or sections | length == 1 %} open{% endif %}>
+    <summary class="nw-side-summary" title="{{ section.label }}"><i class="bi bi-{{ section.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ section.label }}</span><i class="bi bi-chevron-down nw-side-caret" aria-hidden="true"></i></summary>
+    <ul class="nw-side-list">
+      {% for link in section.links %}
+      <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endfor %}
+</nav>
+{% endblock %}
+{# Administration of the group and of the app: pinned at the bottom of the sidebar, folded by
+   default and open while one of its pages is shown #}
+{% block side_admin %}
+{% set group_links = group_admin_nav(ctx, request.url.path) %}
+{% set is_app_admin = request.state.user.is_admin %}
+{% if group_links or is_app_admin %}
+<details class="nw-side-admin"{% if group_links | selectattr("active") | list %} open{% endif %}>
+  <summary class="nw-side-summary" title="Verwaltung"><i class="bi bi-tools" aria-hidden="true"></i><span class="nw-side-label">Verwaltung</span><i class="bi bi-chevron-up nw-side-caret" aria-hidden="true"></i></summary>
+  <ul class="nw-side-list">
+    {% for link in group_links %}
+    <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>
+    {% endfor %}
+    {% if is_app_admin %}
+    <li><a href="/admin" title="App-Verwaltung"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">App-Verwaltung</span></a></li>
+    {% endif %}
+  </ul>
+</details>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ setlist.name }} · {{ group.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
+  <link rel="stylesheet" href="{{ design_url }}">
+  <script src="{{ url_for('static', path='js/print.js') }}" defer></script>
+</head>
+<body>
+  <div class="toolbar">
+    {% if back_url %}<a href="{{ back_url }}">Zurück</a>{% endif %}
+    <button type="button" data-print>Drucken</button>
+    {% if options.variant != "public" %}
+    <nav class="variants" aria-label="Variante">
+      {% for key, label in VARIANT_LABELS.items() %}
+      <a href="?variante={{ key }}"{% if options.variant == key %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <details class="custom"{% if options.variant == "custom" %} open{% endif %}>
+      <summary>Anpassen</summary>
+      <form method="get" class="columns">
+        <input type="hidden" name="anpassen" value="1">
+        {% for key, label in COLUMN_LABELS.items() %}
+        <label><input type="checkbox" name="spalten" value="{{ key }}"{% if key in options.columns %} checked{% endif %}> {{ label }}</label>
+        {% endfor %}
+        <button type="submit">Anwenden</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  <main class="sheet">
+    <div class="sheet-body" data-fit>
+    <header class="sheet-header">
+      {% if group.logo_path %}<img src="{{ logo_url }}" alt="Logo {{ group.name }}">{% endif %}
+      <div>
+        <p class="group-name">{{ group.name }}</p>
+        <h1>{{ setlist.name }}</h1>
+        <p class="event">
+          {{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}
+        </p>
+      </div>
+    </header>
+
+    <table>
+      <thead>
+        <tr>
+          <th class="number">Nr.</th>
+          <th>Titel</th>
+          {% if "musical" in options.columns %}<th class="musical">Tonart · Takt · Tempo</th>{% endif %}
+          {% if "publisher" in options.columns %}<th class="publisher">Verlag</th>{% endif %}
+          {% if "gema_work_number" in options.columns %}<th class="gema">GEMA-Nr.</th>{% endif %}
+          {% if "archive_number" in options.columns %}<th class="archive">Archiv</th>{% endif %}
+          {% if "duration" in options.columns %}<th class="time">Dauer</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% if row.kind.value == "heading" %}
+        <tr class="heading-row"><td colspan="{{ options.column_count }}">{{ row.text }}</td></tr>
+        {% else %}
+        <tr>
+          <td class="number">{{ row.number }}</td>
+          <td>
+            <span class="title">{{ row.title }}</span>
+            {% set composer = row.composer if "composer" in options.columns else None %}
+            {% set arranger = row.arranger if "arranger" in options.columns else None %}
+            {% if composer or arranger %}
+            <span class="credits">{{ composer or "" }}{% if composer and arranger %} · {% endif %}{% if arranger %}Arr. {{ arranger }}{% endif %}</span>
+            {% endif %}
+          </td>
+          {% if "musical" in options.columns %}<td class="musical">{{ row.musical_summary }}</td>{% endif %}
+          {% if "publisher" in options.columns %}<td class="publisher">{{ row.publisher or "" }}</td>{% endif %}
+          {% if "gema_work_number" in options.columns %}<td class="gema">{{ row.gema_work_number or "" }}</td>{% endif %}
+          {% if "archive_number" in options.columns %}<td class="archive">{{ row.archive_number or "" }}</td>{% endif %}
+          {% if "duration" in options.columns %}<td class="time">{{ row.duration_seconds|duration }}</td>{% endif %}
+        </tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if total_duration and "duration" in options.columns %}<p class="total">Gesamtdauer {{ total_duration|duration }}</p>{% endif %}
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,211 @@
+# Builds the public image of a release and publishes it with a GitHub release.
+#
+# Runs only in the public repository on GitHub. The tag arrives from the release build of the
+# private repository: one commit per release, its message lists the changes as lines starting
+# with "* ". From that the workflow builds the image for linux/amd64 and
+# linux/arm64, each on a native runner, joins both into one manifest and pushes it as
+#   ghcr.io/<owner>/<repo>:<version> and :latest
+# Then it creates the GitHub release with the same changes, headed by a note on the release stage
+# while RELEASE_STAGE in src/tutti/build_info.py is set, and, if configured, tells the project
+# website to rebuild, so its reference pages show the new release at once.
+#
+# The workflow token (GITHUB_TOKEN) writes the package and the release. The package must be
+# public once in its settings, so self-hosters can pull without a login. Optional: the variable
+# WEBSITE_REPO (<owner>/<repo> of the website) and the secret WEBSITE_DISPATCH_TOKEN (a
+# fine-grained token with "Contents: write" on that repository only) for the rebuild; without
+# them the release runs as before.
+#
+# The actions are pinned to the commit of the version named in the comment behind them.
+
+name: release
+
+on:
+  push:
+    tags:
+      # Release scheme YYYY.MM.N of the Forgejo build
+      - "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9]*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # One image per platform, pushed by digest only; "manifest" names them below
+  build:
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The previous release tag and its commit message for the changelog
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Write build information
+        env:
+          VERSION: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          # The release before this one; empty for the first release
+          previous_tag=$(git describe --tags --abbrev=0 "${VERSION}^" 2>/dev/null || true)
+          # The changes of the release commit, without the internal hashes (empty field)
+          git log -1 --format=%b "${VERSION}" | sed -n 's/^\* \(.*\)$/\x1f\1/p' > changes.txt
+          sh scripts/build_info.sh "${VERSION}" "${SHA}" "${previous_tag}" changes.txt
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "${GITHUB_ENV}"
+          echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
+          echo "PLATFORM_PAIR=$(echo '${{ matrix.platform }}' | tr / -)" >> "${GITHUB_ENV}"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # SOURCE becomes SOURCE_URL in the image: source, changelog and licence links of the app
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          pull: true
+          provenance: false
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+            CREATED=${{ env.CREATED }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Keep the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ env.PLATFORM_PAIR }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Joins both platforms under the version and latest, then publishes the release
+  manifest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download the digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Create the manifest
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          sources=""
+          for digest in digests/*; do
+            sources="${sources} ${image}@sha256:$(basename "${digest}")"
+          done
+          # shellcheck disable=SC2086 # one argument per platform
+          docker buildx imagetools create --tag "${image}:${VERSION}" --tag "${image}:latest" ${sources}
+          docker buildx imagetools inspect "${image}:${VERSION}"
+
+      - name: Create the release
+        env:
+          VERSION: ${{ github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          previous_tag=$(git describe --tags --abbrev=0 "${VERSION}^" 2>/dev/null || true)
+          # Release stage of the project (RELEASE_STAGE in build_info.py, empty once stable)
+          stage=$(sed -n 's/^RELEASE_STAGE = "\(.*\)"$/\1/p' src/tutti/build_info.py)
+          {
+            if [ -n "${stage}" ]; then
+              echo "> **${stage}:** Tutti is not stable yet. Features may be missing, and the interface, API and data format may change between releases. Back up before every update."
+              echo
+            fi
+            echo "## Changes"
+            echo
+            git log -1 --format=%b "${VERSION}" | grep '^\* ' || echo "* No changes listed"
+            echo
+            echo "**Image**: \`${image}:${VERSION}\` (linux/amd64, linux/arm64)"
+            if [ -n "${previous_tag}" ]; then
+              echo
+              echo "**Full changelog**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous_tag}...${VERSION}"
+            fi
+          } > changelog.md
+          cat changelog.md
+          gh release create "${VERSION}" --verify-tag --title "${VERSION}" --notes-file changelog.md
+
+      # The workflow token may not start workflows in another repository, hence a token of its own.
+      # The website has no scheduled rebuild, so a failed notice leaves it on the previous release
+      # until its workflow is started by hand. It still does not fail the release, whose image and
+      # notes are already published at this point.
+      - name: Notify the website
+        continue-on-error: true
+        env:
+          WEBSITE_REPO: ${{ vars.WEBSITE_REPO }}
+          DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if [ -z "${WEBSITE_REPO}" ] || [ -z "${DISPATCH_TOKEN}" ]; then
+            echo "WEBSITE_REPO or WEBSITE_DISPATCH_TOKEN not set, website not notified"
+            exit 0
+          fi
+          payload=$(jq -cn --arg repo "${GITHUB_REPOSITORY}" --arg tag "${VERSION}" \
+            '{event_type: "source-released", client_payload: {repo: $repo, tag: $tag}}')
+          # The token goes to curl through stdin, so it never shows up in the process list
+          printf 'header = "Authorization: Bearer %s"\n' "${DISPATCH_TOKEN}" \
+            | curl --fail --silent --show-error --config - -X POST \
+              -H "Accept: application/vnd.github+json" --data "${payload}" \
+              "${GITHUB_API_URL}/repos/${WEBSITE_REPO}/dispatches"
+          echo "website ${WEBSITE_REPO} notified about ${VERSION}"

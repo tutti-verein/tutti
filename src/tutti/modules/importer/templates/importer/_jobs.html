@@ -1,0 +1,37 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The job list; while a job is queued or running it asks the server for itself every two seconds #}
+<div id="import-jobs"{% if active %} hx-get="{{ base }}/jobs" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if jobs %}
+  <ul class="nw-list">
+    {% for job in jobs %}
+    <li>
+      <div class="nw-row">
+        <span class="nw-grow">
+          <strong>{{ job.filename }}</strong>
+          <small>{{ job.page_count }} {{ "Seite" if job.page_count == 1 else "Seiten" }} · {{ job.message or "" }}{% if positions[job.id] %} · Platz {{ positions[job.id] }} in der Warteschlange{% endif %}{% if deleted_on[job.id] %} · wird ab dem {{ deleted_on[job.id] | date_de }} automatisch gelöscht{% endif %}</small>
+          {% if job.status.value in ("queued", "running") %}
+          <progress class="nw-progress" max="100" value="{{ job.progress }}" aria-label="Fortschritt">{{ job.progress }} %</progress>
+          {% endif %}
+        </span>
+        <span class="nw-badge{% if job.status.value in ('queued', 'running') %} nw-badge-accent{% endif %}">{{ IMPORT_JOB_LABELS[job.status] }}</span>
+        {% if job.status.value == "done" %}
+        <a class="btn btn-primary btn-sm" href="{{ base }}/{{ job.id }}"><i class="bi bi-eye" aria-hidden="true"></i> Prüfen</a>
+        {% endif %}
+        {% if job.status.value != "running" %}
+        <form method="post" action="{{ base }}/{{ job.id }}/delete" data-confirm="Import „{{ job.filename }}“ wirklich löschen?">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-secondary btn-sm" aria-label="Import {{ job.filename }} löschen" title="Löschen"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-cloud-upload" aria-hidden="true"></i>
+    <strong>Noch keine Importe.</strong>
+    <p>Lade oben ein PDF hoch, um zu beginnen.</p>
+  </div>
+  {% endif %}
+</div>

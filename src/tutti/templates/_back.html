@@ -1,0 +1,14 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Back link at the top left of detail and sub pages (#254). The sidebar already marks the
+   section, so these pages need a visible way up one level. The link names the target page and
+   goes to a fixed address, not to the browser history, so it works the same after a reload or
+   when the page was opened from a link. #}
+
+{# Link to the page one level up.
+   :param href: Address of the page above.
+   :param label: Name of that page, e.g. "Notensätze". #}
+{% macro back_link(href, label) -%}
+<nav class="nw-crumbs" aria-label="Zurück">
+  <a href="{{ href }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ label }}</a>
+</nav>
+{%- endmacro %}

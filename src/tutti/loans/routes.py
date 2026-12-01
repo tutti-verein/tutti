@@ -1,0 +1,665 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Pages of the loans: the list "Ausgeliehen" of the group, the forms to lend, extend and take
+back an object of any module, and the printed slip of a handover (#340).
+
+Every route needs membership; which permission it needs comes from the kind of the object (a
+module announces it in ``ModuleSpec.loan_kinds``). Objects and loans are looked up within the
+group of the path, a foreign id answers 404. Objects with companions (the parts of a set, #211)
+go out and come back together when the box ``with_parts`` is ticked.
+"""
+
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Form, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+
+from tutti.access import GroupAccess, GroupContext
+from tutti.clock import today
+from tutti.db import DbSession
+from tutti.filestore import file_store
+from tutti.flash import flash
+from tutti.loans.kinds import LoanKind, LoanObject
+from tutti.loans.service import (
+    PAGE_SIZE,
+    LoanError,
+    companion_loans,
+    companions_of,
+    extend_loan,
+    group_loans,
+    issue_companions,
+    issue_loan,
+    loan_in_group,
+    loan_kind_for,
+    loan_kinds,
+    object_for,
+    return_companions,
+    return_loan,
+)
+from tutti.loans.slip import MAX_LINES, SlipError, build_slip, open_handover, slip_filename
+from tutti.loans.slip_render import render_slip
+from tutti.models import Loan
+from tutti.ratelimit import enforce
+from tutti.templating import templates
+
+router = APIRouter(prefix="/g/{slug}/loans", tags=["loans"])
+
+INVALID_DATE = "Bitte ein gültiges Datum angeben."
+
+ShortText = Annotated[str, Form(max_length=200)]
+LongText = Annotated[str, Form(max_length=2000)]
+DateText = Annotated[str, Form(max_length=20)]
+
+
+def parse_day(value: str) -> date | None:
+    """Reads a date from a form field.
+
+    :param value: ``YYYY-MM-DD`` or empty.
+    :return: The date, ``None`` when empty.
+    :raises LoanError: When it is not a date.
+    """
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError as error:
+        raise LoanError(INVALID_DATE) from error
+
+
+def require_some_kind(ctx: GroupContext) -> list[LoanKind]:
+    """Checks that the user may lend something in this group.
+
+    :param ctx: Group context of the request.
+    :return: The kinds the user may lend.
+    :raises HTTPException: 404 when no module of the group lends anything, 403 when the user
+        may lend none of it.
+    """
+    from tutti.modules import usable_modules
+
+    if not any(module.loan_kinds for module in usable_modules(ctx)):
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    kinds = loan_kinds(ctx)
+    if not kinds:
+        raise HTTPException(status.HTTP_403_FORBIDDEN)
+    return kinds
+
+
+def back_to(ctx: GroupContext, target: LoanObject | None) -> RedirectResponse:
+    """Redirects to the page of the object, or to the list when it is gone.
+
+    :param ctx: Group context of the request.
+    :param target: How the object is shown.
+    :return: Redirect with 303.
+    """
+    path = target.path if target is not None else "/loans"
+    return RedirectResponse(f"/g/{ctx.group.slug}{path}", status.HTTP_303_SEE_OTHER)
+
+
+@router.get("", response_class=HTMLResponse)
+def loan_list(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    module: Annotated[str | None, Query(max_length=64)] = None,
+    q: Annotated[str, Query(max_length=200)] = "",
+    overdue: bool = False,
+    returned: bool = False,
+    page: Annotated[int, Query(ge=1, le=10000)] = 1,
+) -> HTMLResponse:
+    """Lists open (or returned) loans of the group over all modules.
+
+    :param request: Current request.
+    :param ctx: Group context of a member who may lend something.
+    :param db: Database session of the request.
+    :param module: Only this module.
+    :param q: Only recipients whose name contains this text.
+    :param overdue: Only overdue loans.
+    :param returned: Returned loans instead of open ones.
+    :param page: Page from 1.
+    :return: Rendered list.
+    """
+    kinds = require_some_kind(ctx)
+    modules = {kind.module: kind.label for kind in kinds}
+    rows, total = group_loans(
+        db,
+        ctx,
+        module=module if module in modules else None,
+        recipient=q.strip() or None,
+        overdue=overdue and not returned,
+        returned=returned,
+        limit=PAGE_SIZE,
+        offset=(page - 1) * PAGE_SIZE,
+    )
+    return templates.TemplateResponse(
+        request,
+        "loans/index.html",
+        {
+            "ctx": ctx,
+            "rows": rows,
+            "total": total,
+            "page": page,
+            "pages": max(1, -(-total // PAGE_SIZE)),
+            "kinds": kinds,
+            "module": module if module in modules else None,
+            "q": q,
+            "overdue": overdue and not returned,
+            "returned": returned,
+        },
+    )
+
+
+def render_form(
+    request: Request,
+    ctx: GroupContext,
+    *,
+    mode: str,
+    kind: LoanKind,
+    target: LoanObject | None,
+    values: dict[str, str],
+    loan: Loan | None = None,
+    object_id: uuid.UUID | None = None,
+    error: str | None = None,
+    companions: list[LoanObject] | None = None,
+) -> HTMLResponse:
+    """Renders the form to lend, extend or take back.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param mode: ``issue``, ``extend`` or ``return``.
+    :param kind: Kind of the object.
+    :param target: How the object is shown.
+    :param values: Values of the fields.
+    :param loan: The loan, for extend and return.
+    :param object_id: Id of the object, for issue.
+    :param error: Message at the form, 422 when given.
+    :param companions: Objects that go out (issue) or come back (return) with it, if any.
+    :return: Rendered form.
+    """
+    return templates.TemplateResponse(
+        request,
+        "loans/form.html",
+        {
+            "ctx": ctx,
+            "form_mode": mode,
+            "kind": kind,
+            "target": target,
+            "values": values,
+            "loan": loan,
+            "object_id": object_id,
+            "error": error,
+            "companions": companions or [],
+        },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else status.HTTP_200_OK,
+    )
+
+
+@router.get("/new", response_class=HTMLResponse)
+def new_loan_form(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    kind: Annotated[str, Query(max_length=64)],
+    object_id: uuid.UUID,
+) -> HTMLResponse:
+    """Shows the form to lend an object.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param kind: Kind of the object.
+    :param object_id: Id of the object.
+    :return: Rendered form.
+    """
+    loan_kind = loan_kind_for(ctx, kind)
+    target = object_for(db, ctx, loan_kind, object_id)
+    return render_form(
+        request,
+        ctx,
+        mode="issue",
+        kind=loan_kind,
+        target=target,
+        values={"issued_on": today().isoformat(), "with_parts": "1"},
+        object_id=object_id,
+        companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
+    )
+
+
+@router.post("", response_model=None)
+def create_loan(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    kind: Annotated[str, Form(max_length=64)],
+    object_id: Annotated[uuid.UUID, Form()],
+    recipient: ShortText = "",
+    contact: ShortText = "",
+    issued_on: DateText = "",
+    due_on: DateText = "",
+    condition: ShortText = "",
+    note: LongText = "",
+    with_parts: Annotated[bool, Form()] = False,
+) -> Response:
+    """Lends an object, with its companions when asked.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param kind: Kind of the object.
+    :param object_id: Id of the object.
+    :param recipient: Member or free-text name.
+    :param contact: How to reach a recipient without account.
+    :param issued_on: Day of issue.
+    :param due_on: Planned return.
+    :param condition: State at issue.
+    :param note: Free text.
+    :param with_parts: Whether the companions (parts of a set) go out too.
+    :return: Redirect to the object, or the form with an error.
+    """
+    loan_kind = loan_kind_for(ctx, kind)
+    target = object_for(db, ctx, loan_kind, object_id)
+    values = {
+        "recipient": recipient,
+        "contact": contact,
+        "issued_on": issued_on,
+        "due_on": due_on,
+        "condition": condition,
+        "note": note,
+        "with_parts": "1" if with_parts else "",
+    }
+    try:
+        loan = issue_loan(
+            db,
+            ctx,
+            loan_kind,
+            object_id,
+            recipient=recipient,
+            contact=contact,
+            issued_on=parse_day(issued_on),
+            due_on=parse_day(due_on),
+            condition=condition,
+            note=note,
+        )
+    except LoanError as error:
+        db.rollback()
+        return render_form(
+            request,
+            ctx,
+            mode="issue",
+            kind=loan_kind,
+            target=target,
+            values=values,
+            object_id=object_id,
+            error=str(error),
+            companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
+        )
+    parts, skipped = issue_companions(db, ctx, loan_kind, loan) if with_parts else ([], [])
+    db.commit()
+    message = f"{loan_kind.done.capitalize()} an {recipient.strip()}"
+    if parts:
+        message += f", mit {len(parts)} {'Teil' if len(parts) == 1 else 'Teilen'}"
+    message += "."
+    if skipped:
+        message += f" Nicht {loan_kind.done}: {'; '.join(skipped)}"
+    flash(request, message)
+    return back_to(ctx, target)
+
+
+def slip_response(
+    request: Request, ctx: GroupContext, db: DbSession, loan_id: uuid.UUID
+) -> Response:
+    """Draws the slip of the handover a loan belongs to, for the page and the API (#340).
+
+    :param request: Current request, for the rate limit and the storage of the logo.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of an open loan of the group.
+    :return: The PDF, shown in the browser, never cached.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of the kind,
+        409 for a loan taken back already, 429 above the limit.
+    """
+    enforce(request, "slips", str(ctx.user.id))
+    try:
+        settings = request.app.state.settings
+        slip = build_slip(db, ctx, file_store(settings), loan_id, settings.base_url)
+    except SlipError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return Response(
+        render_slip(slip),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{slip_filename(slip)}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
+@router.get("/{loan_id}/slip.pdf", response_class=Response)
+def loan_slip(request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.UUID) -> Response:
+    """Prints the slip of a loan with everything that went to the recipient on the same day.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :return: The PDF.
+    """
+    return slip_response(request, ctx, db, loan_id)
+
+
+def render_handover(
+    request: Request,
+    db: DbSession,
+    ctx: GroupContext,
+    kind: LoanKind,
+    loan: Loan,
+    *,
+    values: dict[str, str],
+    taken: set[uuid.UUID] | None = None,
+    conditions: dict[uuid.UUID, str] | None = None,
+    error: str | None = None,
+) -> HTMLResponse:
+    """Renders the page that takes back what is left of a handover (#340).
+
+    :param request: Current request.
+    :param db: Database session of the request.
+    :param ctx: Group context of the request.
+    :param kind: Kind of the loans.
+    :param loan: The loan the slip was printed for.
+    :param values: ``returned_on`` and ``note``.
+    :param taken: Ticked loans, all open ones when left out.
+    :param conditions: State at return per loan, as entered.
+    :param error: Message at the form, 422 when given.
+    :return: Rendered page.
+    """
+    open_loans = open_handover(db, ctx, loan)
+    shown = kind.describe(db, ctx.group.id, [entry.object_id for entry in open_loans])
+    ticked = {entry.id for entry in open_loans} if taken is None else taken
+    rows = [
+        {
+            "loan": entry,
+            "target": shown.get(entry.object_id),
+            "label": shown[entry.object_id].label
+            if entry.object_id in shown
+            else f"{kind.label} (gelöscht)",
+            "taken": entry.id in ticked,
+            "condition": (conditions or {}).get(entry.id, ""),
+        }
+        for entry in open_loans
+    ]
+    return templates.TemplateResponse(
+        request,
+        "loans/handover.html",
+        {
+            "ctx": ctx,
+            "kind": kind,
+            "loan": loan,
+            "rows": rows,
+            "values": values,
+            "error": error,
+        },
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else status.HTTP_200_OK,
+    )
+
+
+@router.get("/{loan_id}/handover", response_model=None)
+def handover_form(
+    request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.UUID
+) -> Response:
+    """Opens what the QR code of a slip leads to: everything of the handover still out (#340).
+
+    With one object left, the usual return form opens, it knows the parts of a set; with none,
+    the list of loans says that everything is back.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan the slip was printed for, open or taken back.
+    :return: The page, or a redirect.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of the kind.
+    """
+    loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
+    open_loans = open_handover(db, ctx, loan)
+    if not open_loans:
+        flash(request, "Alles von diesem Schein ist schon zurück.")
+        return RedirectResponse(f"/g/{ctx.group.slug}/loans", status.HTTP_303_SEE_OTHER)
+    if len(open_loans) == 1:
+        return RedirectResponse(
+            f"/g/{ctx.group.slug}/loans/{open_loans[0].id}/return", status.HTTP_303_SEE_OTHER
+        )
+    return render_handover(
+        request, db, ctx, kind, loan, values={"returned_on": today().isoformat()}
+    )
+
+
+@router.post("/{loan_id}/handover", response_model=None)
+def take_back_handover(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    loan_id: uuid.UUID,
+    returned_on: DateText = "",
+    note: LongText = "",
+    row: Annotated[list[uuid.UUID], Form(max_length=MAX_LINES)] = [],  # noqa: B006
+    take: Annotated[list[uuid.UUID], Form(max_length=MAX_LINES)] = [],  # noqa: B006
+    condition: Annotated[list[str], Form(max_length=MAX_LINES)] = [],  # noqa: B006
+) -> Response:
+    """Takes back the ticked objects of a handover, each with its own state.
+
+    Every row of the page sends its loan as ``row`` and its state as ``condition`` in the same
+    order, a ticked row also as ``take``. Only loans still open in this handover count, any
+    other id is ignored.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan the slip was printed for.
+    :param returned_on: Day of return, today when empty.
+    :param note: Free text, added to every loan taken back.
+    :param row: Loans of the rows, in page order.
+    :param take: Ticked loans.
+    :param condition: State at return per row, in the order of ``row``.
+    :return: Redirect to the list of loans, or the page with an error.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of the kind.
+    :raises RequestValidationError: 422 when ``row``, ``take`` or ``condition`` has more than
+        ``MAX_LINES`` entries; nothing is taken back then.
+    """
+    loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
+    conditions = dict(zip(row, condition, strict=False))
+    values = {"returned_on": returned_on, "note": note}
+    chosen = [entry for entry in open_handover(db, ctx, loan) if entry.id in set(take)]
+    if not chosen:
+        return render_handover(
+            request,
+            db,
+            ctx,
+            kind,
+            loan,
+            values=values,
+            taken=set(take),
+            conditions=conditions,
+            error="Wähle mindestens eine Zeile.",
+        )
+    try:
+        day = parse_day(returned_on)
+        for entry in chosen:
+            # Locked one by one, like the single return, so a parallel return cannot pass twice
+            locked, _kind = loan_in_group(db, ctx, entry.id)
+            return_loan(
+                db, ctx, locked, returned_on=day, condition=conditions.get(entry.id), note=note
+            )
+    except LoanError as error:
+        db.rollback()
+        return render_handover(
+            request,
+            db,
+            ctx,
+            kind,
+            loan,
+            values=values,
+            taken=set(take),
+            conditions=conditions,
+            error=str(error),
+        )
+    db.commit()
+    count = len(chosen)
+    flash(request, f"{count} {'Objekt' if count == 1 else 'Objekte'} zurückgenommen.")
+    return RedirectResponse(f"/g/{ctx.group.slug}/loans", status.HTTP_303_SEE_OTHER)
+
+
+def _open_loan(
+    db: DbSession, ctx: GroupContext, loan_id: uuid.UUID
+) -> tuple[Loan, LoanKind, LoanObject | None]:
+    """Loads an open loan of the group with its kind and object.
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param loan_id: Id from the path.
+    :return: Loan, kind and how the object is shown.
+    :raises HTTPException: As ``loan_in_group``; 409 when the loan is returned already.
+    """
+    loan, kind = loan_in_group(db, ctx, loan_id)
+    if loan.returned_on is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Die Ausleihe ist schon abgeschlossen.")
+    target = kind.describe(db, ctx.group.id, [loan.object_id]).get(loan.object_id)
+    return loan, kind, target
+
+
+@router.get("/{loan_id}/extend", response_class=HTMLResponse)
+def extend_form(
+    request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.UUID
+) -> HTMLResponse:
+    """Shows the form to change the planned return.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :return: Rendered form.
+    """
+    loan, kind, target = _open_loan(db, ctx, loan_id)
+    due = loan.due_on.isoformat() if loan.due_on else ""
+    return render_form(
+        request, ctx, mode="extend", kind=kind, target=target, values={"due_on": due}, loan=loan
+    )
+
+
+@router.post("/{loan_id}/extend", response_model=None)
+def extend(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    loan_id: uuid.UUID,
+    due_on: DateText = "",
+    note: LongText = "",
+) -> Response:
+    """Changes the planned return of an open loan.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :param due_on: New planned return, empty for open-ended.
+    :param note: Why.
+    :return: Redirect to the object, or the form with an error.
+    """
+    loan, kind, target = _open_loan(db, ctx, loan_id)
+    try:
+        extend_loan(db, ctx, loan, due_on=parse_day(due_on), note=note)
+    except LoanError as error:
+        db.rollback()
+        return render_form(
+            request,
+            ctx,
+            mode="extend",
+            kind=kind,
+            target=target,
+            values={"due_on": due_on, "note": note},
+            loan=loan,
+            error=str(error),
+        )
+    db.commit()
+    flash(request, "Rückgabedatum geändert.")
+    return back_to(ctx, target)
+
+
+@router.get("/{loan_id}/return", response_class=HTMLResponse)
+def return_form(
+    request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.UUID
+) -> HTMLResponse:
+    """Shows the form to take an object back.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :return: Rendered form.
+    """
+    loan, kind, target = _open_loan(db, ctx, loan_id)
+    return render_form(
+        request,
+        ctx,
+        mode="return",
+        kind=kind,
+        target=target,
+        values={"returned_on": today().isoformat(), "with_parts": "1"},
+        loan=loan,
+        companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
+    )
+
+
+@router.post("/{loan_id}/return", response_model=None)
+def take_back(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    loan_id: uuid.UUID,
+    returned_on: DateText = "",
+    condition: ShortText = "",
+    note: LongText = "",
+    with_parts: Annotated[bool, Form()] = False,
+) -> Response:
+    """Takes an object back, with the companions that went to the same recipient when asked.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :param returned_on: Day of return, today when empty.
+    :param condition: State at return.
+    :param note: Free text.
+    :param with_parts: Whether the companions (parts of a set) come back too.
+    :return: Redirect to the object, or the form with an error.
+    """
+    loan, kind, target = _open_loan(db, ctx, loan_id)
+    try:
+        return_loan(
+            db, ctx, loan, returned_on=parse_day(returned_on), condition=condition, note=note
+        )
+    except LoanError as error:
+        db.rollback()
+        return render_form(
+            request,
+            ctx,
+            mode="return",
+            kind=kind,
+            target=target,
+            values={
+                "returned_on": returned_on,
+                "condition": condition,
+                "note": note,
+                "with_parts": "1" if with_parts else "",
+            },
+            loan=loan,
+            error=str(error),
+            companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
+        )
+    parts = return_companions(db, ctx, kind, loan) if with_parts else []
+    db.commit()
+    if parts:
+        word = "Teil" if len(parts) == 1 else "Teilen"
+        flash(request, f"Zurückgenommen, mit {len(parts)} {word}.")
+    else:
+        flash(request, "Zurückgenommen.")
+    return back_to(ctx, target)

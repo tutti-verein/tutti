@@ -1,0 +1,506 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Routes for groups: start page, overview, logo, print design, profile and old admin addresses.
+
+``global_router`` holds the routes outside of a group, ``group_router`` those below
+``/g/{slug}``. The administration lives in ``tutti.admin``; the former addresses of its
+pages stay here as redirects.
+"""
+
+import uuid
+from collections.abc import Sequence
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from tutti.access import AdminUser, GroupAccess, GroupAccessForLeaving, MemberAccess
+from tutti.app_setup import setup_context
+from tutti.auth.session import CurrentUser
+from tutti.avatars import PICTURE_HEADERS, PICTURE_MEDIA_TYPES, picture_source, stored_picture_key
+from tutti.db import DbSession
+from tutti.filestore import file_store
+from tutti.flash import flash
+from tutti.groups.accounts import owned_accounts
+from tutti.groups.design import (
+    HEADING_FONT_HEADERS,
+    HEADING_FONT_MEDIA_TYPE,
+    LOGO_HEADERS,
+    design_css,
+    logo_media_type,
+)
+from tutti.groups.membership import leave_group
+from tutti.groups.role_admin import RoleError
+from tutti.groups.service import visible_groups
+from tutti.models import Group, Instrument, MemberInstrument, Membership, User
+from tutti.modules import personal_group_tiles
+from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
+from tutti.permissions import GROUP_ADMIN
+from tutti.quotas.usage import usage_of
+from tutti.responses import file_with_etag
+from tutti.templating import templates
+
+global_router = APIRouter()
+group_router = APIRouter(prefix="/g/{slug}")
+
+
+def redirect_to(path: str) -> RedirectResponse:
+    """Redirects with 303, so the browser follows a form post with GET.
+
+    :param path: Target path.
+    :return: Redirect response.
+    """
+    return RedirectResponse(path, status.HTTP_303_SEE_OTHER)
+
+
+def not_found() -> HTTPException:
+    """Creates the 404 error used for objects outside of the group.
+
+    :return: Exception to raise.
+    """
+    return HTTPException(status.HTTP_404_NOT_FOUND)
+
+
+def moved_to(path: str) -> RedirectResponse:
+    """Redirects a former address with 307, which keeps the method and is not cached for good.
+
+    :param path: New path.
+    :return: Redirect response.
+    """
+    return RedirectResponse(path, status.HTTP_307_TEMPORARY_REDIRECT)
+
+
+def start_group(user: User, groups: Sequence[Group], owns_accounts: bool) -> Group | None:
+    """Picks the group the start page opens right away (#255).
+
+    The default group of the profile comes first, while the user still sees it. Otherwise the
+    only group opens, unless the user owns an account, whose link is on the start page.
+
+    :param user: Logged-in user.
+    :param groups: Groups the user sees (``visible_groups``).
+    :param owns_accounts: Whether the user owns an account.
+    :return: The group to open, ``None`` for the list.
+    """
+    chosen = next((group for group in groups if group.id == user.default_group_id), None)
+    if chosen is not None:
+        return chosen
+    if len(groups) == 1 and not owns_accounts:
+        return groups[0]
+    return None
+
+
+@global_router.get("/", response_class=HTMLResponse)
+def home(
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    show_all: Annotated[bool, Query(alias="all")] = False,
+) -> Response:
+    """Shows the start page with the groups of the user, or opens the start group.
+
+    :param request: Current request.
+    :param user: Logged-in user.
+    :param db: Database session of the request.
+    :param show_all: ``True`` shows the list even with a start group (``/?all=1``).
+    :return: Rendered start page, or a redirect to the start group.
+    """
+    groups = visible_groups(db, user)
+    accounts = owned_accounts(db, user)
+    group = None if show_all else start_group(user, groups, bool(accounts))
+    if group is not None:
+        return redirect_to(f"/g/{group.slug}")
+    return templates.TemplateResponse(
+        request,
+        "home.html",
+        {"user": user, "groups": groups, "owned_accounts": accounts},
+    )
+
+
+@global_router.get("/groups/new")
+def legacy_new_group(user: AdminUser) -> Response:
+    """Redirects the former address of the form for a new group.
+
+    :param user: Logged-in app admin.
+    :return: Redirect to the form in the app administration.
+    """
+    return moved_to("/admin/groups/new")
+
+
+@group_router.get("", response_class=HTMLResponse)
+def group_overview(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLResponse:
+    """Shows the start page of a group.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: Rendered overview.
+    """
+    warnings = []
+    if ctx.can(GROUP_ADMIN):
+        # Admins hear about a counter at 80 percent, before an upload is refused
+        lines = usage_of(db, request.app.state.settings, ctx.group.account_id)
+        warnings = [line for line in lines if line.level != "ok"]
+    return templates.TemplateResponse(
+        request,
+        "groups/overview.html",
+        {
+            "ctx": ctx,
+            "usage_warnings": warnings,
+            # Tiles about the member's own things, e.g. issued equipment (#210)
+            "personal_tiles": personal_group_tiles(db, ctx),
+        },
+    )
+
+
+def group_asset_key(group: Group, name: str) -> str:
+    """Builds the storage key of a logo or font of a group.
+
+    :param group: The group.
+    :param name: Stored file name.
+    :return: Key ``<group_id>/<name>``.
+    """
+    return f"{group.id}/{name}"
+
+
+def logo_response(request: Request, group: Group) -> Response:
+    """Sends the logo of a group with headers that keep SVG scripts from running.
+
+    :param request: Current request.
+    :param group: Group whose logo is sent.
+    :return: The logo file.
+    :raises HTTPException: 404 when the group has no logo or the file is missing.
+    """
+    if group.logo_path is None:
+        raise not_found()
+    try:
+        return file_store(request.app.state.settings).response(
+            request,
+            group_asset_key(group, group.logo_path),
+            logo_media_type(group.logo_path),
+            LOGO_HEADERS,
+        )
+    except FileNotFoundError as error:
+        raise not_found() from error
+
+
+def heading_font_response(request: Request, group: Group, headers: dict[str, str]) -> Response:
+    """Sends the heading font of a group, with an ETag so the browser can revalidate.
+
+    :param request: Current request.
+    :param group: Group whose heading font is sent.
+    :param headers: Cache headers of the caller, the share link forbids any caching.
+    :return: The font file, or 304 when the browser already has this one.
+    :raises HTTPException: 404 when the group has no heading font or the file is missing.
+    """
+    if group.print_heading_font_path is None:
+        raise not_found()
+    name = group.print_heading_font_path
+    store = file_store(request.app.state.settings)
+    key = group_asset_key(group, name)
+    if store.size(key) is None:
+        raise not_found()
+    # The file name is random and a new upload gets a new one, so it identifies the content
+    try:
+        return file_with_etag(
+            request, store, key, HEADING_FONT_MEDIA_TYPE, name.rsplit(".", 1)[0], headers
+        )
+    except FileNotFoundError as error:
+        raise not_found() from error
+
+
+def avatar_response(request: Request, user: User) -> Response:
+    """Sends the profile picture of a user.
+
+    :param request: Current request.
+    :param user: User whose picture is sent.
+    :return: The picture, or 304 when the browser has it already.
+    :raises HTTPException: 404 when the user has no picture.
+    """
+    settings = request.app.state.settings
+    key = stored_picture_key(settings, user)
+    if key is None or user.picture_sha256 is None or user.picture_type is None:
+        raise not_found()
+    try:
+        return file_with_etag(
+            request,
+            file_store(settings),
+            key,
+            PICTURE_MEDIA_TYPES[user.picture_type],
+            user.picture_sha256,
+            PICTURE_HEADERS,
+        )
+    except FileNotFoundError as error:
+        raise not_found() from error
+
+
+@global_router.get("/me/avatar")
+def own_avatar(request: Request, user: CurrentUser) -> Response:
+    """Sends the own profile picture, for the user menu and the profile page.
+
+    :param request: Current request.
+    :param user: Logged-in user.
+    :return: The picture.
+    :raises HTTPException: 404 when the user has no picture.
+    """
+    return avatar_response(request, user)
+
+
+def get_member_of_group(membership_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> Membership:
+    """Loads a membership of the path, restricted to the group of the path.
+
+    Any member of the group may see it, a user id alone never reaches another group.
+
+    :param membership_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: The membership.
+    :raises HTTPException: 404 when it belongs to another group.
+    """
+    member = db.scalar(
+        select(Membership).where(
+            Membership.id == membership_id, Membership.group_id == ctx.group.id
+        )
+    )
+    if member is None:
+        raise not_found()
+    return member
+
+
+MemberOfGroup = Annotated[Membership, Depends(get_member_of_group)]
+
+
+@group_router.post("/leave")
+def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Response:
+    """Lets the user leave the group; the last owner cannot.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of the user.
+    :param db: Database session of the request.
+    :return: Redirect to the start page, or back to the profile with the reason.
+    """
+    if not ctx.is_member:
+        # The app admin outside the group has nothing to leave
+        raise not_found()
+    try:
+        leave_group(db, ctx.group, ctx.membership)
+    except RoleError as error:
+        flash(request, error.message, "danger")
+        return redirect_to(f"/g/{ctx.group.slug}/profile")
+    db.commit()
+    flash(request, f"Du hast {ctx.group.name} verlassen.")
+    return redirect_to("/")
+
+
+@group_router.get("/members/{membership_id}/avatar")
+def member_avatar(request: Request, ctx: GroupAccess, member: MemberOfGroup) -> Response:
+    """Sends the profile picture of a member of the same group.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param member: Membership from the path.
+    :return: The picture.
+    :raises HTTPException: 404 when the member has no picture.
+    """
+    return avatar_response(request, member.user)
+
+
+@group_router.get("/logo")
+def group_logo(request: Request, ctx: GroupAccess) -> Response:
+    """Sends the logo of the group.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :return: The logo file.
+    :raises HTTPException: 404 when there is no logo.
+    """
+    return logo_response(request, ctx.group)
+
+
+@group_router.get("/heading-font")
+def group_heading_font(request: Request, ctx: GroupAccess) -> Response:
+    """Sends the heading font of the print design to every member, the print view needs it.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :return: The font as WOFF2.
+    :raises HTTPException: 404 when the group has no heading font.
+    """
+    return heading_font_response(request, ctx.group, HEADING_FONT_HEADERS)
+
+
+@group_router.get("/design.css")
+def group_design(ctx: GroupAccess) -> Response:
+    """Serves the print design of the group as CSS, since the CSP forbids inline styles.
+
+    :param ctx: Group context of the request.
+    :return: CSS response.
+    """
+    font_url = f"/g/{ctx.group.slug}/heading-font" if ctx.group.print_heading_font_path else None
+    return Response(
+        design_css(ctx.group, font_url),
+        media_type="text/css",
+        headers=HEADING_FONT_HEADERS,
+    )
+
+
+@group_router.get("/settings")
+def legacy_settings(ctx: GroupAccess) -> Response:
+    """Redirects the former address of the settings.
+
+    :param ctx: Group context of the request.
+    :return: Redirect to the settings of the group administration.
+    """
+    return moved_to(f"/g/{ctx.group.slug}/admin/settings")
+
+
+@group_router.get("/members")
+def legacy_members(ctx: GroupAccess) -> Response:
+    """Redirects the former address of the member management.
+
+    :param ctx: Group context of the request.
+    :return: Redirect to the members of the group administration.
+    """
+    return moved_to(f"/g/{ctx.group.slug}/admin/members")
+
+
+@group_router.get("/instruments")
+def legacy_instruments(ctx: GroupAccess) -> Response:
+    """Redirects the former address of the instrument list.
+
+    :param ctx: Group context of the request.
+    :return: Redirect to the instruments of the group administration.
+    """
+    return moved_to(f"/g/{ctx.group.slug}/admin/instruments")
+
+
+def get_own_instrument(
+    member_instrument_id: uuid.UUID, ctx: MemberAccess, db: DbSession
+) -> MemberInstrument:
+    """Loads an instrument entry of the path, restricted to the own membership.
+
+    :param member_instrument_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: The instrument entry.
+    :raises HTTPException: 404 when it belongs to another member.
+    """
+    own_instrument = db.get(MemberInstrument, member_instrument_id)
+    if own_instrument is None or own_instrument.membership_id != ctx.membership.id:
+        raise not_found()
+    return own_instrument
+
+
+OwnInstrument = Annotated[MemberInstrument, Depends(get_own_instrument)]
+
+
+@group_router.get("/profile", response_class=HTMLResponse)
+def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResponse:
+    """Shows the own profile with the instruments played in the group.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: Rendered profile page.
+    """
+    instruments = db.scalars(select(Instrument).order_by(Instrument.sort_order)).all()
+    return templates.TemplateResponse(
+        request,
+        "groups/profile.html",
+        {
+            "ctx": ctx,
+            "instruments": instruments,
+            "picture_source": picture_source(request.app.state.settings),
+            **setup_context(request.app.state.settings),
+        },
+    )
+
+
+@group_router.post("/profile/start-group")
+def set_start_group(
+    request: Request,
+    ctx: MemberAccess,
+    db: DbSession,
+    start: Annotated[bool, Form()] = False,
+) -> Response:
+    """Makes the group the start group of the user, or takes that back (#255).
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of a member.
+    :param db: Database session of the request.
+    :param start: ``True`` opens this group at the start, ``False`` the list again.
+    :return: Redirect to the profile page.
+    """
+    user = db.get(User, ctx.user.id)
+    assert user is not None
+    if start:
+        user.default_group_id = ctx.group.id
+        message = f"{ctx.group.name} öffnet sich jetzt beim Start."
+    else:
+        if user.default_group_id == ctx.group.id:
+            user.default_group_id = None
+        message = "Beim Start erscheint wieder die Übersicht deiner Gruppen."
+    db.commit()
+    flash(request, message)
+    return redirect_to(f"/g/{ctx.group.slug}/profile")
+
+
+@group_router.post("/profile/instruments")
+def add_own_instrument(
+    request: Request,
+    ctx: MemberAccess,
+    db: DbSession,
+    instrument_id: Annotated[uuid.UUID, Form()],
+    tuning: Annotated[str | None, Form(max_length=MAX_TUNING_LENGTH)] = None,
+    part: Annotated[str | None, Form(max_length=MAX_PART_LENGTH)] = None,
+) -> Response:
+    """Adds an instrument to the own profile, existing entries are kept.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param instrument_id: Instrument from the form.
+    :param tuning: Tuning ("B"), empty for every tuning of the instrument.
+    :param part: Part designation ("2", "Solo"), empty for all parts.
+    :return: Redirect to the profile page.
+    :raises HTTPException: 404 when the instrument does not exist.
+    """
+    instrument = db.get(Instrument, instrument_id)
+    if instrument is None:
+        raise not_found()
+
+    is_part = not instrument.is_score
+    db.add(
+        MemberInstrument(
+            membership_id=ctx.membership.id,
+            instrument_id=instrument_id,
+            tuning=clean_tuning(tuning) if is_part else None,
+            part=clean_part(part) if is_part else None,
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        # The entry already exists, which is the state the user asked for
+        db.rollback()
+    else:
+        flash(request, "Instrument hinzugefügt.")
+    return redirect_to(f"/g/{ctx.group.slug}/profile")
+
+
+@group_router.post("/profile/instruments/{member_instrument_id}/delete")
+def remove_own_instrument(
+    request: Request, ctx: MemberAccess, own: OwnInstrument, db: DbSession
+) -> Response:
+    """Removes an instrument from the own profile.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of the request.
+    :param own: Instrument entry from the path.
+    :param db: Database session of the request.
+    :return: Redirect to the profile page.
+    """
+    db.delete(own)
+    db.commit()
+    flash(request, "Instrument entfernt.")
+    return redirect_to(f"/g/{ctx.group.slug}/profile")

@@ -1,0 +1,443 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Management of the roles of a group: own roles, assignment to members and the audit log.
+
+Web and API call the same functions, so the rules hold for both: standard roles are managed by
+the app and cannot be changed or deleted, a role in use cannot be deleted, role names are unique
+within a group, and a group always keeps at least one owner, a member holding ``gruppe.rollen``.
+Every change is written to the audit log. The functions flush but never commit, the caller does.
+"""
+
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from tutti.models import (
+    Group,
+    GroupRole,
+    Membership,
+    RoleAuditEntry,
+    RolePermission,
+    User,
+    membership_roles,
+)
+from tutti.permissions import ROLES_ADMIN
+
+MAX_NAME_LENGTH = 60
+
+
+class RoleProblem(StrEnum):
+    """Why a change was refused; the interfaces map each to their own answer."""
+
+    NAME_EMPTY = "name_empty"
+    NAME_TAKEN = "name_taken"
+    UNKNOWN_PERMISSION = "unknown_permission"
+    STANDARD_ROLE = "standard_role"
+    ROLE_IN_USE = "role_in_use"
+    LAST_OWNER = "last_owner"
+    NO_ROLE = "no_role"
+    UNKNOWN_ROLE = "unknown_role"
+
+
+MESSAGES = {
+    RoleProblem.NAME_EMPTY: "Der Name der Rolle fehlt oder ist zu lang.",
+    RoleProblem.NAME_TAKEN: "Es gibt schon eine Rolle mit diesem Namen.",
+    RoleProblem.UNKNOWN_PERMISSION: "Unbekannte Berechtigung.",
+    RoleProblem.STANDARD_ROLE: "Standardrollen verwaltet die App, sie lassen sich nicht ändern.",
+    RoleProblem.ROLE_IN_USE: "Die Rolle ist noch Mitgliedern zugewiesen.",
+    RoleProblem.LAST_OWNER: (
+        "Die Gruppe braucht mindestens einen Besitzer (Recht „Rollen und Rechte verwalten“)."
+    ),
+    RoleProblem.NO_ROLE: "Ein Mitglied braucht mindestens eine Rolle.",
+    RoleProblem.UNKNOWN_ROLE: "Unbekannte Rolle.",
+}
+
+
+class RoleError(Exception):
+    """A change to roles that the rules forbid.
+
+    :param problem: Reason, see ``RoleProblem``.
+    """
+
+    def __init__(self, problem: RoleProblem) -> None:
+        """Stores the reason and its German message.
+
+        :param problem: Reason of the refusal.
+        """
+        super().__init__(MESSAGES[problem])
+        self.problem = problem
+        self.message = MESSAGES[problem]
+
+
+@dataclass(frozen=True)
+class Actor:
+    """Who makes a change, for the audit log.
+
+    :param id: User id, ``None`` for the system.
+    :param name: Display name at the time of the change.
+    """
+
+    id: uuid.UUID | None
+    name: str
+
+    @classmethod
+    def of(cls, user: User) -> "Actor":
+        """Builds the actor from a user.
+
+        :param user: User who acts.
+        :return: The actor.
+        """
+        return cls(user.id, user.display_name)
+
+
+def lock_group(db: Session, group: Group) -> None:
+    """Serializes role changes of one group by locking its row until the transaction ends.
+
+    Without it two owners could take each other's rights at the same moment, both pass the owner
+    check and leave the group without an owner.
+
+    :param db: Database session in the transaction of the change.
+    :param group: Group whose roles are about to change.
+    """
+    db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
+
+
+def log_membership_event(
+    db: Session, group: Group, actor: Actor, action: str, subject: str, detail: str | None = None
+) -> None:
+    """Writes a membership event (taking a user in, leaving) to the audit log.
+
+    :param db: Database session, the caller commits.
+    :param group: Group concerned.
+    :param actor: Who acts.
+    :param action: Short key such as ``member.add``.
+    :param subject: Name of the person concerned.
+    :param detail: What happened, in German.
+    """
+    _log(db, group, actor, action, subject, detail)
+
+
+def catalog_keys() -> frozenset[str]:
+    """Lists every permission key a role may hold.
+
+    :return: Keys of the core and all modules.
+    """
+    # Imported here: the module registry imports ``access``, which imports the groups package
+    from tutti.modules import all_permissions
+
+    return frozenset(permission.key for permission in all_permissions())
+
+
+def _log(
+    db: Session, group: Group, actor: Actor, action: str, subject: str, detail: str | None = None
+) -> None:
+    """Writes one entry to the audit log.
+
+    :param db: Database session.
+    :param group: Group the change belongs to.
+    :param actor: Who changed it.
+    :param action: Short key such as ``role.create``.
+    :param subject: Name of the role or member concerned.
+    :param detail: What changed, for people to read.
+    """
+    db.add(
+        RoleAuditEntry(
+            group_id=group.id,
+            actor_id=actor.id,
+            actor_name=actor.name,
+            action=action,
+            subject=subject,
+            detail=detail,
+        )
+    )
+
+
+def _clean_name(db: Session, group: Group, name: str, own_id: uuid.UUID | None = None) -> str:
+    """Checks a role name and returns it trimmed.
+
+    :param db: Database session.
+    :param group: Group of the role.
+    :param name: Name as entered.
+    :param own_id: Role that keeps its name, left out of the duplicate check.
+    :return: The trimmed name.
+    :raises RoleError: when empty, too long or already used in the group (case-insensitive).
+    """
+    name = " ".join(name.split())
+    if not name or len(name) > MAX_NAME_LENGTH:
+        raise RoleError(RoleProblem.NAME_EMPTY)
+    taken = db.scalars(
+        select(GroupRole.id).where(
+            GroupRole.group_id == group.id, func.lower(GroupRole.name) == name.lower()
+        )
+    ).all()
+    if any(role_id != own_id for role_id in taken):
+        raise RoleError(RoleProblem.NAME_TAKEN)
+    return name
+
+
+def _checked_permissions(permissions: Iterable[str]) -> list[str]:
+    """Validates permission keys against the catalog.
+
+    :param permissions: Keys as sent.
+    :return: Sorted unique keys.
+    :raises RoleError: when a key is not in the catalog.
+    """
+    keys = set(permissions)
+    if not keys <= catalog_keys():
+        raise RoleError(RoleProblem.UNKNOWN_PERMISSION)
+    return sorted(keys)
+
+
+def list_roles(db: Session, group: Group) -> Sequence[GroupRole]:
+    """Lists the roles of a group, standard roles first.
+
+    :param db: Database session.
+    :param group: Group whose roles are listed.
+    :return: Roles with their permissions loaded.
+    """
+    roles = db.scalars(select(GroupRole).where(GroupRole.group_id == group.id)).all()
+    return sorted(roles, key=lambda role: (role.key is None, role.name.lower()))
+
+
+def role_in_group(db: Session, group: Group, role_id: uuid.UUID) -> GroupRole | None:
+    """Loads a role of the group.
+
+    :param db: Database session.
+    :param group: Group the role must belong to.
+    :param role_id: Id of the role.
+    :return: The role, ``None`` when it does not exist or belongs to another group.
+    """
+    return db.scalar(
+        select(GroupRole).where(GroupRole.id == role_id, GroupRole.group_id == group.id)
+    )
+
+
+def member_counts(db: Session, group: Group) -> dict[uuid.UUID, int]:
+    """Counts the members holding each role of the group.
+
+    :param db: Database session.
+    :param group: Group whose roles are counted.
+    :return: Role id mapped to the number of holders, roles without holders are missing.
+    """
+    rows = db.execute(
+        select(membership_roles.c.role_id, func.count())
+        .join(GroupRole, GroupRole.id == membership_roles.c.role_id)
+        .where(GroupRole.group_id == group.id)
+        .group_by(membership_roles.c.role_id)
+    )
+    return {role_id: count for role_id, count in rows}
+
+
+def owner_count_after(
+    db: Session,
+    group: Group,
+    *,
+    role_permissions: dict[uuid.UUID, set[str]] | None = None,
+    member_roles: dict[uuid.UUID, set[uuid.UUID]] | None = None,
+    removed_members: set[uuid.UUID] | None = None,
+    deleted_roles: set[uuid.UUID] | None = None,
+) -> int:
+    """Counts the owners the group would have after a change, without making it.
+
+    :param db: Database session.
+    :param group: Group to count in.
+    :param role_permissions: New permission sets by role id.
+    :param member_roles: New role id sets by membership id.
+    :param removed_members: Memberships that would be removed.
+    :param deleted_roles: Roles that would be deleted.
+    :return: Number of members holding ``gruppe.rollen`` afterwards.
+    """
+    role_permissions = role_permissions or {}
+    member_roles = member_roles or {}
+    removed_members = removed_members or set()
+    deleted_roles = deleted_roles or set()
+    permissions = {
+        role.id: set(role_permissions.get(role.id, role.permission_keys))
+        for role in db.scalars(select(GroupRole).where(GroupRole.group_id == group.id))
+    }
+    owners = 0
+    memberships = db.scalars(
+        select(Membership)
+        .where(Membership.group_id == group.id)
+        .options(selectinload(Membership.roles))
+    )
+    for membership in memberships:
+        if membership.id in removed_members:
+            continue
+        held = member_roles.get(membership.id, {role.id for role in membership.roles})
+        if any(ROLES_ADMIN in permissions.get(role_id, set()) for role_id in held - deleted_roles):
+            owners += 1
+    return owners
+
+
+def would_lose_last_owner(db: Session, group: Group, **change: object) -> bool:
+    """Tells whether a change would take away the last owner the group has.
+
+    A group that has no owner at all (the IdP may have removed the last one) is not blocked from
+    unrelated changes, so it can be repaired.
+
+    :param db: Database session.
+    :param group: Group to check.
+    :param change: Keyword arguments of ``owner_count_after`` describing the change.
+    :return: ``True`` when the group has an owner now and would have none afterwards.
+    """
+    return owner_count_after(db, group) > 0 and owner_count_after(db, group, **change) == 0  # type: ignore[arg-type]
+
+
+def create_role(
+    db: Session, group: Group, name: str, permissions: Iterable[str], actor: Actor
+) -> GroupRole:
+    """Creates an own role of the group.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the new role.
+    :param name: Name as entered.
+    :param permissions: Permission keys the role grants.
+    :param actor: Who creates it.
+    :return: The new role.
+    :raises RoleError: for an invalid name or unknown permissions.
+    """
+    lock_group(db, group)
+    clean = _clean_name(db, group, name)
+    keys = _checked_permissions(permissions)
+    role = GroupRole(group_id=group.id, name=clean)
+    role.permissions = [RolePermission(permission=key) for key in keys]
+    db.add(role)
+    _log(db, group, actor, "role.create", clean, ", ".join(keys) or "keine Berechtigungen")
+    db.flush()
+    return role
+
+
+def update_role(
+    db: Session,
+    group: Group,
+    role: GroupRole,
+    name: str,
+    permissions: Iterable[str],
+    actor: Actor,
+) -> None:
+    """Renames an own role and sets its permissions.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the role.
+    :param role: Role to change.
+    :param name: New name.
+    :param permissions: New permission keys.
+    :param actor: Who changes it.
+    :raises RoleError: for a standard role, an invalid name, unknown permissions or when the
+        change would leave the group without an owner.
+    """
+    lock_group(db, group)
+    if role.key is not None:
+        raise RoleError(RoleProblem.STANDARD_ROLE)
+    clean = _clean_name(db, group, name, role.id)
+    keys = _checked_permissions(permissions)
+    if would_lose_last_owner(db, group, role_permissions={role.id: set(keys)}):
+        raise RoleError(RoleProblem.LAST_OWNER)
+    before = role.permission_keys
+    old_name = role.name
+    role.name = clean
+    role.permissions = [RolePermission(permission=key) for key in keys]
+    changes = []
+    if old_name != clean:
+        changes.append(f"umbenannt von „{old_name}“")
+    if added := sorted(set(keys) - before):
+        changes.append("hinzu: " + ", ".join(added))
+    if removed := sorted(before - set(keys)):
+        changes.append("entfernt: " + ", ".join(removed))
+    _log(db, group, actor, "role.update", clean, "; ".join(changes) or "unverändert")
+    db.flush()
+
+
+def delete_role(db: Session, group: Group, role: GroupRole, actor: Actor) -> None:
+    """Deletes an own role that nobody holds.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the role.
+    :param role: Role to delete.
+    :param actor: Who deletes it.
+    :raises RoleError: for a standard role or a role still assigned to members.
+    """
+    lock_group(db, group)
+    if role.key is not None:
+        raise RoleError(RoleProblem.STANDARD_ROLE)
+    if member_counts(db, group).get(role.id):
+        raise RoleError(RoleProblem.ROLE_IN_USE)
+    _log(db, group, actor, "role.delete", role.name)
+    db.delete(role)
+    db.flush()
+
+
+def set_member_roles(
+    db: Session,
+    group: Group,
+    membership: Membership,
+    role_ids: Iterable[uuid.UUID],
+    actor: Actor,
+) -> None:
+    """Sets the roles of a member; their permissions add up.
+
+    :param db: Database session, the caller commits.
+    :param group: Group of the membership.
+    :param membership: Member whose roles change.
+    :param role_ids: Ids of the roles the member holds from now on.
+    :param actor: Who changes it.
+    :raises RoleError: for no role at all, a role of another group, or when the change would
+        leave the group without an owner.
+    """
+    lock_group(db, group)
+    wanted = set(role_ids)
+    if not wanted:
+        raise RoleError(RoleProblem.NO_ROLE)
+    roles = {role.id: role for role in list_roles(db, group)}
+    if not wanted <= roles.keys():
+        raise RoleError(RoleProblem.UNKNOWN_ROLE)
+    if would_lose_last_owner(db, group, member_roles={membership.id: wanted}):
+        raise RoleError(RoleProblem.LAST_OWNER)
+    membership.roles = [roles[role_id] for role_id in wanted]
+    names = ", ".join(sorted(roles[role_id].name for role_id in wanted))
+    _log(db, group, actor, "member.roles", membership.user.display_name, f"Rollen: {names}")
+    db.flush()
+
+
+def check_member_removal(db: Session, group: Group, membership: Membership) -> None:
+    """Refuses removing the last owner.
+
+    :param db: Database session.
+    :param group: Group of the membership.
+    :param membership: Member about to be removed.
+    :raises RoleError: when the group would be left without an owner.
+    """
+    lock_group(db, group)
+    if would_lose_last_owner(db, group, removed_members={membership.id}):
+        raise RoleError(RoleProblem.LAST_OWNER)
+
+
+def log_member_removed(db: Session, group: Group, membership: Membership, actor: Actor) -> None:
+    """Writes the removal of a member to the audit log.
+
+    :param db: Database session.
+    :param group: Group of the membership.
+    :param membership: Member that is removed.
+    :param actor: Who removes them.
+    """
+    _log(db, group, actor, "member.remove", membership.user.display_name)
+
+
+def recent_log(db: Session, group: Group, limit: int = 100) -> Sequence[RoleAuditEntry]:
+    """Lists the latest audit entries of a group.
+
+    :param db: Database session.
+    :param group: Group whose log is read.
+    :param limit: Maximum number of entries.
+    :return: Entries, newest first.
+    """
+    return db.scalars(
+        select(RoleAuditEntry)
+        .where(RoleAuditEntry.group_id == group.id)
+        .order_by(RoleAuditEntry.at.desc(), RoleAuditEntry.id)
+        .limit(limit)
+    ).all()

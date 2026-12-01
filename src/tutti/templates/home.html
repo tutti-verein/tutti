@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Start page after login (U6): the groups of the user, or a hint when there is none. #}
+{% extends "base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Tutti</h1>
+    <p>Hallo {{ user.display_name }}.</p>
+  </div>
+  {% for owned in owned_accounts %}<a href="/accounts/{{ owned.id }}" class="btn btn-outline-secondary"><i class="bi bi-building" aria-hidden="true"></i> Konto {{ owned.name }}</a>{% endfor %}
+  {% if user.is_admin %}
+  <a href="/admin/groups/new" class="btn btn-outline-secondary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neue Gruppe anlegen</a>
+  {% endif %}
+</div>
+{% if groups %}
+{% set tiles = [] %}
+{% for group in groups %}{% set _ = tiles.append((group.name, "/g/" ~ group.slug)) %}{% endfor %}
+{% include "groups/_tiles.html" %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>Du bist noch in keiner Gruppe.</strong>
+  <p>Deine Anmeldung ist angekommen. Sobald dich der Vorstand oder der Admin in eine Gruppe aufnimmt, erscheint sie hier.</p>
+</div>
+{% endif %}
+{% endblock %}

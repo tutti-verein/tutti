@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Rules for which PDF files a member sees and how downloads are named."""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from tutti.models import Instrument, ScoreFile, ScoreFileRole, ScoreSet
+from tutti.parts import OwnPart, clean_part, clean_tuning, covered_parts, same_tuning
+
+UNSAFE_FILENAME_CHARACTERS = re.compile(r"[^\w\- .]+")
+MAX_FILENAME_STEM_LENGTH = 150
+
+
+@dataclass(frozen=True)
+class VisibleFiles:
+    """Files shown on the detail page and how many were hidden by the filter."""
+
+    files: Sequence[ScoreFile]
+    hidden_count: int
+    is_filtered: bool
+
+
+def is_own_file(score_file: ScoreFile, own_instruments: Iterable[OwnPart]) -> bool:
+    """Tells whether a file belongs to one of the member's instruments.
+
+    The instrument must be the same. A missing tuning on either side matches every tuning, a
+    missing part every part; a combined part ("1+2") matches each of its numbers (#282).
+
+    :param score_file: File to check.
+    :param own_instruments: Instruments the member plays.
+    :return: ``True`` when the file is one of the member's parts.
+    """
+    return any(
+        score_file.instrument_id == own.instrument_id
+        and same_tuning(own.tuning, score_file.tuning)
+        and (
+            own.part is None
+            or score_file.part is None
+            or own.part.lower() in covered_parts(score_file.part)
+        )
+        for own in own_instruments
+    )
+
+
+def select_visible_files(
+    files: Iterable[ScoreFile],
+    own_instruments: Sequence[OwnPart],
+    *,
+    only_own: bool,
+) -> VisibleFiles:
+    """Sorts the files like a score and optionally keeps only the member's own parts.
+
+    Members without instruments always see all files.
+
+    :param files: Files of a score set.
+    :param own_instruments: Instruments the member plays.
+    :param only_own: Whether to filter to the member's parts.
+    :return: Visible files and the number of hidden ones.
+    """
+    ordered_files = sorted(files, key=lambda score_file: score_file.sort_key)
+    if not only_own or not own_instruments:
+        return VisibleFiles(ordered_files, 0, False)
+
+    own_files = [
+        score_file for score_file in ordered_files if is_own_file(score_file, own_instruments)
+    ]
+    return VisibleFiles(own_files, len(ordered_files) - len(own_files), True)
+
+
+def role_for_instrument(instrument: Instrument | None) -> ScoreFileRole:
+    """Derives the file role from the chosen instrument.
+
+    :param instrument: Instrument of the upload, ``None`` for other material.
+    :return: Score, part or other.
+    """
+    if instrument is None:
+        return ScoreFileRole.OTHER
+    return ScoreFileRole.SCORE if instrument.is_score else ScoreFileRole.PART
+
+
+def describe_file(
+    score_file: ScoreFile, instrument: Instrument | None, tuning: str | None, part: str | None
+) -> bool:
+    """Gives a stored file another instrument, tuning or part, e.g. after a wrong import (#284).
+
+    The PDF stays as it is, only what it is said to contain changes; the role follows the
+    instrument like at the upload, scores and other material carry no tuning and part. The
+    caller commits and then calls ``refresh_status``, the history and the sync see the change
+    through their listeners.
+
+    :param score_file: File of the editor's score set.
+    :param instrument: New instrument, ``None`` for other material.
+    :param tuning: Tuning as entered, empty for none.
+    :param part: Part designation as entered, empty for none.
+    :return: ``True`` when something changed.
+    :raises PartError: for a tuning or part that is too long.
+    """
+    is_part = instrument is not None and not instrument.is_score
+    wanted = (
+        role_for_instrument(instrument),
+        instrument.id if instrument else None,
+        clean_tuning(tuning) if is_part else None,
+        clean_part(part) if is_part else None,
+    )
+    current = (score_file.role, score_file.instrument_id, score_file.tuning, score_file.part)
+    if wanted == current:
+        return False
+    score_file.role, score_file.instrument_id, score_file.tuning, score_file.part = wanted
+    score_file.instrument = instrument
+    return True
+
+
+def download_filename(score_set: ScoreSet, score_file: ScoreFile) -> str:
+    """Builds a safe download name from archive number, title and part.
+
+    :param score_set: Score set the file belongs to.
+    :param score_file: File being downloaded.
+    :return: File name ending in ``.pdf``.
+    """
+    parts = [score_set.archive_number, score_set.piece.title, score_file.label]
+    stem = "_".join(part for part in parts if part)
+    safe_stem = UNSAFE_FILENAME_CHARACTERS.sub("-", stem).strip(" .-")
+    return f"{safe_stem[:MAX_FILENAME_STEM_LENGTH]}.pdf"

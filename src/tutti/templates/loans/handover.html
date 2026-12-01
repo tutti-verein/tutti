@@ -1,0 +1,75 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Takes back what is left of a handover (#340): the QR code on a printed slip leads here.
+   Rendered by render_handover in loans/routes.py. One card per open loan (stacked on every width, so
+   nothing overflows on a phone): tick box ``take``, hidden ``row`` and one ``condition`` per row, in order. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% set slug = ctx.group.slug %}
+{{ back_link("/g/" ~ slug ~ "/loans", "Ausleihe") }}
+<div class="nw-page-head">
+  <div>
+    <h1>Rücknahme</h1>
+    <p>{{ kind.slip_title }} vom {{ loan.issued_on|date_de }} · {{ loan.recipient_name }}</p>
+  </div>
+</div>
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+<form method="post" class="nw-form" action="/g/{{ slug }}/loans/{{ loan.id }}/handover">
+  {% include "_csrf.html" %}
+
+  {% if rows %}
+  {% for row in rows %}
+  {% set overdue = row.loan.due_on and row.loan.due_on < today_date() %}
+  <div class="nw-card">
+    <input type="hidden" name="row" value="{{ row.loan.id }}">
+    <div class="row g-3 align-items-start">
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="take-{{ loop.index }}" name="take"
+                 value="{{ row.loan.id }}" {% if row.taken %}checked{% endif %}>
+          <label class="form-check-label fw-semibold" for="take-{{ loop.index }}">
+            {{ row.label }}
+          </label>
+          {% if row.target %}<a class="ms-2" href="/g/{{ slug }}{{ row.target.path }}">Ansehen</a>{% endif %}
+        </div>
+        <p class="form-text mb-0">
+          {% if row.loan.condition_out %}Zustand bei Ausgabe: {{ row.loan.condition_out }} · {% endif %}
+          Zurück bis: {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}
+          {% if overdue %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+        </p>
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="condition-{{ loop.index }}">Zustand bei Rückgabe (optional)</label>
+        <input class="form-control" id="condition-{{ loop.index }}" name="condition"
+               value="{{ row.condition }}" maxlength="200">
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="nw-card">
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="returned_on">Zurück am</label>
+        <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ values.get('returned_on', '') }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">Notiz (optional)</label>
+        <textarea class="form-control" id="note" name="note" rows="3" maxlength="2000">{{ values.get('note', '') }}</textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">Ausgewählte zurücknehmen</button>
+    <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">Abbrechen</a>
+  </div>
+  {% else %}
+  <div class="nw-card"><p class="mb-0">Alles von diesem Schein ist schon zurück.</p></div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">Zur Liste</a>
+  </div>
+  {% endif %}
+</form>
+{% endblock %}

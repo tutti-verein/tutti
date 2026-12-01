@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Core endpoints of the API under /api/v1.
+
+Modules bring their own endpoints; the core only has what the app needs before any module data.
+"""
+
+from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import Response
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from tutti.access import ApiGroupAccess, ApiUser, all_permission_keys
+from tutti.api.schemas import GroupInfo, Me, ModuleInfo, ServerInfo
+from tutti.auth.providers import APP_REDIRECT_URI
+from tutti.config import Settings
+from tutti.db import DbSession
+from tutti.groups.routes import avatar_response
+from tutti.groups.service import visible_groups
+from tutti.links.service import link_url
+from tutti.models import AccountState, Membership, Role
+from tutti.modules import enabled_modules
+from tutti.palette import accent_by_key
+from tutti.quotas.entitlements import limits_enforced
+
+router = APIRouter(prefix="/api/v1", tags=["api"])
+
+
+def server_features(settings: Settings) -> list[str]:
+    """Lists the switched-on features of the installation that change what the app may do.
+
+    :param settings: Settings of the installation.
+    :return: Feature keys, sorted.
+    """
+    # The delta sync of the offline folder (GET /api/v1/g/{slug}/changes), that of the inventory
+    # (GET /api/v1/g/{slug}/inventory/changes, where the group has the module) and short links in
+    # QR codes (GET /api/v1/links/{code})
+    features = {"changes", "inventory_changes", "short_links"}
+    # Limits apply with quotas and on a demo installation, 409 quota_exceeded is possible then
+    if limits_enforced(settings):
+        features.add("quotas")
+    # Demo installation: the app offers the demo users (POST /api/v1/demo/token) instead of the IdP
+    if settings.demo_mode:
+        features.add("demo")
+    # "app_membership" (invitation links and join requests) is gone: members are taken in by
+    # the board from the web, clients without the key show no way to join
+    return sorted(features)
+
+
+@router.get("/server")
+def server(request: Request) -> ServerInfo:
+    """Describes the installation for the login of the native app, without any login.
+
+    The app knows no fixed server: the user enters the address, the app reads issuer, client id
+    and audience here and logs in with them. The answer holds nothing secret and nothing about
+    users or groups.
+
+    :param request: Current request, its app holds the settings.
+    :return: The description.
+    :raises HTTPException: 404 when the API is switched off, like every API route.
+    """
+    settings: Settings = request.app.state.settings
+    if not settings.oidc_api_audience:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    issuer = settings.api_issuer.rstrip("/")
+    return ServerInfo(
+        name=settings.instance_name,
+        api_versions=["v1"],
+        issuer=settings.api_issuer,
+        discovery_url=f"{issuer}/.well-known/openid-configuration",
+        client_id=settings.oidc_api_client_id or settings.oidc_api_audience,
+        audience=settings.oidc_api_audience,
+        # OIDC_API_SCOPES, by default the scopes of the web login
+        scopes=settings.oidc_api_scopes,
+        deployment_mode="selfhost",
+        features=server_features(settings),
+        source_url=settings.source_url or None,
+        short_link_url=link_url(settings, "{code}"),
+        app_redirect_uri=APP_REDIRECT_URI,
+    )
+
+
+@router.get("/ping")
+def ping(user: ApiUser) -> dict[str, str]:
+    """Checks that the token is accepted, for the app to test a fresh login.
+
+    :param user: User of the Bearer token.
+    :return: The subject of the user.
+    """
+    return {"status": "ok", "sub": user.oidc_subject}
+
+
+@router.get("/g/{slug}/ping")
+def group_ping(context: ApiGroupAccess) -> dict[str, str]:
+    """Checks that the token's user belongs to the group and reports their role.
+
+    :param context: Group context of the Bearer token's user.
+    :return: The slug of the group and the role of the user in it.
+    """
+    return {"slug": context.group.slug, "role": context.role.value}
+
+
+@router.get("/me")
+def me(request: Request, user: ApiUser, db: DbSession) -> Me:
+    """Describes the signed-in user: profile, groups with roles and the modules of each group.
+
+    The app builds its navigation from this, like the web builds it from the same registry. Only
+    groups of the user appear, a group they do not belong to does not exist for them. The app
+    admin sees every group with every permission.
+
+    :param request: Current request, its app holds the installation default of the accent.
+    :param user: User of the Bearer token.
+    :param db: Database session of the request.
+    :return: The profile.
+    """
+    memberships = {
+        membership.group_id: membership
+        for membership in db.scalars(
+            select(Membership)
+            .where(Membership.user_id == user.id)
+            .options(selectinload(Membership.roles))
+        )
+    }
+    everything = sorted(all_permission_keys())
+    groups = []
+    for group in visible_groups(db, user):
+        membership = memberships.get(group.id)
+        if user.is_admin:
+            held = everything
+        elif membership is not None:
+            held = sorted({key for r in membership.roles for key in r.permission_keys})
+        else:
+            held = []
+        groups.append(
+            GroupInfo(
+                slug=group.slug,
+                name=group.name,
+                # The admin outside a group counts as Notenwart, the level that holds rights
+                role=membership.role if membership is not None else Role.EDITOR,
+                read_only=group.account.state == AccountState.READ_ONLY,
+                permissions=held,
+                modules=[ModuleInfo(key=m.key, label=m.label) for m in enabled_modules(group)],
+            )
+        )
+    default_accent = request.app.state.settings.accent
+    return Me(
+        id=user.id,
+        display_name=user.display_name,
+        email=user.email,
+        is_admin=user.is_admin,
+        accent=accent_by_key(user.accent or default_accent).key,
+        avatar_url=(
+            f"/api/v1/me/avatar?v={user.picture_sha256[:12]}" if user.picture_sha256 else None
+        ),
+        score_columns=user.score_columns,
+        groups=groups,
+    )
+
+
+@router.get("/me/avatar")
+def own_avatar(request: Request, user: ApiUser) -> Response:
+    """Sends the own profile picture through the delivery path of the web.
+
+    :param request: Current request.
+    :param user: User of the Bearer token.
+    :return: The picture, or 304 when the app has it already.
+    :raises HTTPException: 404 when the user has no picture.
+    """
+    return avatar_response(request, user)

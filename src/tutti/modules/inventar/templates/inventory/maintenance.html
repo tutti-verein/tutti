@@ -1,0 +1,95 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Maintenance overview of the inventory (due_list in maintenance_routes.py): due and overdue
+   inspections, items in repair and the costs of the year by month and category. #}
+{% extends "group_base.html" %}
+{% block content %}
+{# Badges of one entry: urgency of the inspection and open repair #}
+{% macro entry_badges(entry) -%}
+{% if entry.urgency == "overdue" %}<span class="nw-badge nw-badge-warn">überfällig</span>
+{% elif entry.urgency == "due" %}<span class="nw-badge nw-badge-accent">fällig</span>{% endif %}
+{% if entry.state.in_repair %}<span class="nw-badge nw-badge-danger">in Reparatur</span>{% endif %}
+{%- endmacro %}
+{# Short text of the open repair of an item #}
+{% macro repair_text(repair) -%}
+{% if repair %}{{ repair.description }} ({{ status_labels[repair.status] }}{% if repair.reported_on %}, gemeldet {{ repair.reported_on|date_de }}{% endif %}{% if repair.provider %}, {{ repair.provider }}{% endif %}){% endif %}
+{%- endmacro %}
+{# Table of costs: label, count, total #}
+{% macro cost_table(rows, heading) -%}
+<h3 class="h6">{{ heading }}</h3>
+<div class="nw-table">
+  <table class="table table-sm mb-0">
+    <thead><tr><th scope="col">{{ heading|replace("nach ", "")|capitalize }}</th><th scope="col" class="text-end">Anzahl</th><th scope="col" class="text-end">Summe</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr><td>{{ row.label }}</td><td class="nw-num text-end">{{ row.count }}</td><td class="nw-num text-end">{{ format_cost(row.total) ~ " €" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}
+
+<div class="nw-page-head">
+  <div>
+    <h1>Wartung</h1>
+    <p>Fällige und überfällige Prüfungen der nächsten {{ due_days }} Tage und Gegenstände in Reparatur.</p>
+  </div>
+</div>
+
+<section class="nw-section" aria-labelledby="due-heading">
+  <div class="nw-section-head"><h2 id="due-heading">Fällig</h2></div>
+  {% if entries %}
+  <div class="nw-table d-none d-md-block">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr><th scope="col">Nummer</th><th scope="col">Gegenstand</th><th scope="col">Nächste Prüfung</th><th scope="col">Stand</th></tr>
+      </thead>
+      <tbody>
+        {% for entry in entries %}
+        {% set item = entry.item %}
+        <tr>
+          <td class="nw-num">{{ item.number }}</td>
+          <td>
+            <a href="{{ paths[item.id] }}">{{ item.name }}</a>
+            {% if open_repairs.get(item.id) %}<small class="d-block nw-muted">{{ repair_text(open_repairs[item.id]) }}</small>{% endif %}
+          </td>
+          <td class="nw-num">{% if entry.state.never_checked %}noch nie geprüft{% elif entry.state.next_check_on %}{{ entry.state.next_check_on|date_de }}{% endif %}</td>
+          <td>{{ entry_badges(entry) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <ul class="nw-list d-md-none">
+    {% for entry in entries %}
+    {% set item = entry.item %}
+    <li>
+      <a href="{{ paths[item.id] }}">
+        <span class="nw-grow">
+          <strong>{{ item.number }} · {{ item.name }}</strong>
+          <small>{% if entry.state.never_checked %}noch nie geprüft{% elif entry.state.next_check_on %}Prüfung {{ entry.state.next_check_on|date_de }}{% endif %}</small>
+          {% if open_repairs.get(item.id) %}<small>{{ repair_text(open_repairs[item.id]) }}</small>{% endif %}
+        </span>
+        <span class="nw-list-badges">{{ entry_badges(entry) }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="nw-empty"><i class="bi bi-check2-circle" aria-hidden="true"></i><p>Nichts fällig.</p></div>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="cost-heading">
+  <div class="nw-section-head"><h2 id="cost-heading">Kosten {{ year }}</h2></div>
+  {% if cost_months or cost_categories %}
+  <div class="row g-3">
+    <div class="col-12 col-md-6">{{ cost_table(cost_months, "nach Monat") }}</div>
+    <div class="col-12 col-md-6">{{ cost_table(cost_categories, "nach Kategorie") }}</div>
+  </div>
+  <p class="mt-3"><strong>Gesamt {{ year }}:</strong> {{ format_cost(cost_total) ~ " €" }}</p>
+  {% else %}
+  <div class="nw-empty"><i class="bi bi-cash-coin" aria-hidden="true"></i><p>Noch keine Kosten in diesem Jahr.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

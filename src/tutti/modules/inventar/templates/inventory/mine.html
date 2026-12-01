@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Meine Ausrüstung" (#210, my_equipment in mine_routes.py): the items the group issued to the
+   member asking, one row each linking to the read-only detail page. ``entries`` are ``MyItem``s. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Meine Ausrüstung</h1>
+    <p>Diese Gegenstände hat dir die Gruppe ausgegeben.</p>
+  </div>
+</div>
+
+{% if entries %}
+<ul class="nw-list">
+  {% for entry in entries %}
+  <li>
+    <a href="/g/{{ ctx.group.slug }}/inventory/mine/{{ entry.item.id }}">
+      <span class="nw-grow">
+        <strong>{{ entry.item.name }}</strong>
+        <small>{{ entry.item.number }} · {{ entry.area_label }}{% if entry.item.category %} · {{ entry.item.category.name }}{% endif %}</small>
+      </span>
+      <span class="nw-list-badges">
+        {% if entry.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> überfällig</span>{% endif %}
+        <small class="nw-muted">{% if entry.loan.due_on %}zurück bis {{ entry.loan.due_on|date_de }}{% else %}ohne Rückgabedatum{% endif %}</small>
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-person-badge" aria-hidden="true"></i>
+  <strong>Dir ist gerade nichts ausgegeben.</strong>
+</div>
+{% endif %}
+{% endblock %}

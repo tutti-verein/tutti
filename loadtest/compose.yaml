@@ -1,0 +1,174 @@
+# Load test (#189): overlay on ../compose.yaml, started only by loadtest/run.sh, never deployed.
+#   docker compose -f compose.yaml -f loadtest/compose.yaml --env-file <run>/.env \
+#     --env-file <run>/secrets.env -p tutti-loadtest ...
+# run.sh writes both env files into the run directory (loadtest/out/<run>/, ignored by Git) with
+# fresh secrets. Like every test environment it leaves out the hardening rules for stacks
+# (no-new-privileges, limits for the helpers): nothing here is reachable from outside, there are
+# no published ports at all.
+# Relative paths resolve against the project directory, the directory of the first file
+# (compose.yaml in the repo root), not against loadtest/: bind mounts name ./loadtest/... (#366).
+
+# Settings every container of the app shares here on top of compose.yaml
+x-loadtest-app: &loadtest-app
+  # Built from the checkout (tutti:loadtest) or the image given with run.sh --image
+  image: ${TUTTI_IMAGE}
+  environment: &loadtest-environment
+    TZ: Europe/Berlin
+    BASE_URL: http://lb:8080
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    SECRET_KEY: ${SECRET_KEY}
+    OIDC_PROVIDER: generic
+    OIDC_ISSUER: http://dex:5556/dex
+    OIDC_CLIENT_ID: tutti
+    OIDC_CLIENT_SECRET: ${LOADTEST_WEB_SECRET}
+    OIDC_ADMIN_GROUPS: tutti-admins
+    # The API accepts the tokens Dex issues to this client (password grant of the Locust users)
+    OIDC_API_AUDIENCE: tutti-app
+    # Dex has no profile pictures, fetching would only add failed requests
+    OIDC_FETCH_PICTURE: "false"
+    MAX_UPLOAD_MB: "20"
+    METRICS_ENABLED: "true"
+    # The schema comes from the migrate service, several instances must not migrate at once
+    MIGRATE_ON_START: "false"
+    # Imports run in the worker service, as in a setup with several instances
+    IMPORT_WORKER: "false"
+    # Thousands of users come from a handful of Locust addresses; the limits would measure
+    # themselves instead of the app
+    RATE_LIMITS_ENABLED: "false"
+    # The nightly reconciliation would start in every instance at once and distort the first
+    # minutes; the seed reconciles itself
+    QUOTA_RECONCILE: "false"
+    VALKEY_URL: valkey://valkey:6379/0
+
+services:
+  db:
+    # The database lives in a volume that "run.sh --clean" removes; it holds only invented data
+    volumes:
+      - type: volume
+        source: db
+        target: /var/lib/postgresql
+    # Defaults of Postgres are made for small machines; a load test needs more connections
+    # (instances x pool) and memory for the indexes of 300 groups
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=512MB"]
+    deploy:
+      resources:
+        limits:
+          # More CPUs for the database (DB_CPUS=4 sh loadtest/run.sh), to see whether it limits
+          cpus: "${DB_CPUS:-2}"
+          memory: 2G
+
+  tutti:
+    <<: *loadtest-app
+    # Every request writes an access log line; keep the logs of a long run with several instances
+    # from filling the disk
+    logging:
+      options:
+        max-size: 20m
+        max-file: "2"
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+
+  migrate:
+    <<: *loadtest-app
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+
+  worker:
+    <<: *loadtest-app
+    environment:
+      <<: *loadtest-environment
+      IMPORT_WORKER: "true"
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+
+  # One-shot jobs of run.sh: Dex configuration and seed (python -m tutti.loadtest.*)
+  seed:
+    <<: *loadtest-app
+    profiles: ["tools"]
+    restart: "no"
+    # Same user as the app (1000, owner of /data in the image), so the parts it writes are readable
+    user: "${PUID}:${PGID}"
+    networks:
+      - tutti
+    environment:
+      <<: *loadtest-environment
+      LOADTEST_WEB_SECRET: ${LOADTEST_WEB_SECRET}
+      LOADTEST_APP_SECRET: ${LOADTEST_APP_SECRET}
+    volumes:
+      - type: volume
+        source: data
+        target: /data
+      - type: bind
+        source: ${LOADTEST_RUN_DIR}
+        target: /loadtest/out
+
+  # Identity provider with the test users of the seed, see tutti.loadtest.dex
+  dex:
+    # Dex publishes only full versions, no minor tags
+    image: ghcr.io/dexidp/dex:${DEX_VERSION:-v2.46.1}
+    command: ["dex", "serve", "/etc/dex/config.json"]
+    volumes:
+      - type: bind
+        source: ${LOADTEST_RUN_DIR}/dex.json
+        target: /etc/dex/config.json
+        read_only: true
+    networks:
+      - tutti
+
+  # Load balancer in front of the instances. "dynamic a" asks Docker's DNS for all containers of
+  # the service tutti every few seconds, so --scale tutti=<n> needs no new configuration.
+  lb:
+    image: caddy:${CADDY_VERSION:-2.11}
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - type: bind
+        source: ./loadtest/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+    networks:
+      - tutti
+
+  # Locust in distributed mode: one master that writes the results, workers that make the load
+  locust-master:
+    # Locust publishes only full versions, no minor tags
+    image: locustio/locust:${LOCUST_VERSION:-2.47.0}
+    profiles: ["locust"]
+    command: >-
+      -f /loadtest/locustfile.py --master --headless
+      --expect-workers ${LOCUST_WORKERS} -u ${LOCUST_USERS} -r ${LOCUST_SPAWN_RATE}
+      -t ${LOCUST_DURATION} --host http://lb:8080
+      --csv /loadtest/out/${LOCUST_LABEL} --html /loadtest/out/${LOCUST_LABEL}.html
+      --only-summary ${LOCUST_CLASSES}
+    environment: &locust-environment
+      LOADTEST_DATA: /loadtest/out/data.json
+      LOADTEST_APP_SECRET: ${LOADTEST_APP_SECRET}
+      LOADTEST_LOGIN_PACING: ${LOADTEST_LOGIN_PACING:-1}
+    volumes: &locust-volumes
+      - type: bind
+        source: ./loadtest/locustfile.py
+        target: /loadtest/locustfile.py
+        read_only: true
+      - type: bind
+        source: ${LOADTEST_RUN_DIR}
+        target: /loadtest/out
+    networks:
+      - tutti
+
+  locust-worker:
+    image: locustio/locust:${LOCUST_VERSION:-2.47.0}
+    profiles: ["locust"]
+    command: ["-f", "/loadtest/locustfile.py", "--worker", "--master-host", "locust-master"]
+    environment: *locust-environment
+    volumes: *locust-volumes
+    networks:
+      - tutti
+
+volumes:
+  db:
+  data:

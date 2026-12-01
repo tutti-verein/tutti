@@ -1,0 +1,43 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The account for its owners: groups, state and exports. #}
+{% extends "base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ account.name }}</h1>
+    <p>Konto · {% if account.state.value == "active" %}aktiv{% elif account.state.value == "read_only" %}nur lesen{% else %}zur Löschung{% endif %}</p>
+  </div>
+</div>
+{% if account.state.value == "read_only" %}
+<div class="alert alert-warning" role="note"><i class="bi bi-lock" aria-hidden="true"></i> Das Konto ist nur lesbar: Du kannst Noten ansehen und exportieren, aber nichts ändern.</div>
+{% endif %}
+<h2>Gruppen</h2>
+<ul class="nw-list">
+  {% for group in groups %}<li class="nw-row"><a class="nw-grow" href="/g/{{ group.slug }}"><strong>{{ group.name }}</strong></a></li>{% else %}<li class="nw-row">Keine Gruppen.</li>{% endfor %}
+</ul>
+<h2 class="nw-section">Verbrauch</h2>
+{% include "_usage.html" %}
+<h2 class="nw-section">Statistik</h2>
+<p><a class="btn btn-outline-secondary" href="/accounts/{{ account.id }}/stats.csv"><i class="bi bi-download" aria-hidden="true"></i> Als CSV</a></p>
+{% if history %}
+<div class="table-responsive">
+<table class="table nw-usage">
+  <caption>Verlauf gegen das Kontingent (letzte Tage)</caption>
+  <thead><tr><th scope="col">Tag</th><th scope="col">Speicher (GB)</th><th scope="col">Mitglieder</th><th scope="col">Gruppen</th><th scope="col">Importseiten</th></tr></thead>
+  <tbody>
+    {% for day, storage in history.get("quota_storage", [])[-14:] %}
+    <tr><td>{{ day.strftime("%d.%m.") }}</td><td>{{ (storage / 1073741824) | round(2) }}</td>
+      <td>{{ (history.get("quota_members", []) | selectattr(0, "equalto", day) | map(attribute=1) | first) or 0 }}</td>
+      <td>{{ (history.get("quota_groups", []) | selectattr(0, "equalto", day) | map(attribute=1) | first) or 0 }}</td>
+      <td>{{ (history.get("quota_import_pages", []) | selectattr(0, "equalto", day) | map(attribute=1) | first) or 0 }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% for group, stats in group_stats %}
+<h3>{{ group.name }}</h3>
+{% include "_stats.html" %}
+{% endfor %}
+{% include "_account_exports.html" %}
+{% endblock %}

@@ -1,0 +1,55 @@
+# Issue form for bug reports on GitHub. "Betrifft" decides which internal repository the issue
+# sync files it under (server, iOS app, Android app or website), so it is required.
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet.
+labels: ["fehler"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für die Meldung. Bitte keine Zugangsdaten, Namen von Mitgliedern oder echten Noten anhängen.
+        Sicherheitslücken bitte nicht hier, sondern über „Report a vulnerability“ melden (siehe SECURITY.md).
+  - type: dropdown
+    id: betrifft
+    attributes:
+      label: Betrifft
+      options:
+        - Server
+        - iOS-App
+        - Android-App
+        - Website
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Steht in der Seitenleiste unter „Was ist neu“ bzw. in der App unter Einstellungen.
+      placeholder: "2026.12.1"
+  - type: textarea
+    id: was
+    attributes:
+      label: Was passiert
+      description: Beobachtetes Verhalten, Fehlermeldung oder Log-Auszug.
+    validations:
+      required: true
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was erwartet war
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Auslösen
+      placeholder: |
+        1. Seite … öffnen
+        2. Auf … tippen
+    validations:
+      required: true
+  - type: textarea
+    id: umgebung
+    attributes:
+      label: Umgebung
+      description: Browser oder Gerät, Anmeldeanbieter (PocketID, Authentik, Entra …), Installation mit Docker oder anders.

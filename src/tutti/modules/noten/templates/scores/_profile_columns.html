@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Section of "Mein Profil": which fields the score list shows next to the title. Included by
+   groups/profile.html; the choice is stored at the user and valid in all groups. #}
+{% set chosen = columns_of(ctx.user) | map(attribute="key") | list %}
+<section class="nw-section" aria-labelledby="columns-heading">
+  <h2 id="columns-heading">Spalten der Notenübersicht</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/profile/columns" class="nw-card nw-form">
+    {% include "_csrf.html" %}
+    <fieldset>
+      <legend class="visually-hidden">Felder der Notenübersicht wählen</legend>
+      <p class="nw-muted">Der Titel steht immer da. Gilt für dich in allen Gruppen. Auf dem Handy erscheinen die Felder als kleine Zeile unter dem Titel.</p>
+      <div class="nw-checks">
+        {% for column in SCORE_COLUMNS %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="columns" id="column-{{ column.key }}" value="{{ column.key }}"{% if column.key in chosen %} checked{% endif %}>
+          <label class="form-check-label" for="column-{{ column.key }}">{{ column.label }}</label>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div class="nw-inline">
+      <button class="btn btn-primary">Speichern</button>
+      <button class="btn btn-outline-secondary" name="reset" value="1">Auf Standard zurücksetzen</button>
+    </div>
+  </form>
+</section>

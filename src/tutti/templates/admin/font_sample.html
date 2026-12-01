@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Sample of the heading font on a few lines, shown in a frame on the settings page. Uses the
+   stylesheets of the print view, so the headings look exactly like in the printout. #}
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Schriftprobe</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/print-preview.css') }}">
+  <link rel="stylesheet" href="/g/{{ ctx.group.slug }}/design.css">
+</head>
+<body>
+  <main class="sheet">
+    <p class="group-name">{{ ctx.group.name }}</p>
+    <h1>Beispiel-Setlist</h1>
+    <h1 class="alphabet">ABCDEFGHIJKLM NOPQRSTUVWXYZ</h1>
+    <h1 class="alphabet">abcdefghijklm nopqrstuvwxyz</h1>
+    <h1 class="alphabet">ÄÖÜ äöü ß 0123456789 &amp; „“</h1>
+  </main>
+</body>
+</html>

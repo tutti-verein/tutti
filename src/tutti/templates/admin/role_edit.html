@@ -1,0 +1,34 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One role: name and permissions as checkboxes; standard roles are read-only and cannot be deleted. #}
+{% extends "admin/group_base.html" %}
+{% from "admin/_permission_boxes.html" import permission_boxes %}
+{% block admin_title %}{{ role.name }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ role.name }}</h1>
+    <p><a href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Rollen</a></p>
+  </div>
+</div>
+
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{% if role.key %}
+<div class="alert alert-info" role="note"><i class="bi bi-lock-fill" aria-hidden="true"></i> Standardrolle: Die App verwaltet ihre Berechtigungen. Lege eine eigene Rolle an, um andere Rechte zu vergeben.</div>
+{% endif %}
+
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}" class="nw-card">
+  {% include "_csrf.html" %}
+  <label class="form-label" for="role-name">Name</label>
+  <input class="form-control" id="role-name" name="name" maxlength="60" value="{{ role.name }}" required {{ "readonly" if role.key }}>
+  {{ permission_boxes(sections, role.permission_keys, locked=role.key is not none) }}
+  {% if not role.key %}<button class="btn btn-primary">Speichern</button>{% endif %}
+</form>
+
+{% if not role.key %}
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/delete" class="nw-section" data-confirm="Rolle „{{ role.name }}“ wirklich löschen?">
+  {% include "_csrf.html" %}
+  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Rolle löschen</button>
+  <small>Geht nur, wenn kein Mitglied sie trägt.</small>
+</form>
+{% endif %}
+{% endblock %}

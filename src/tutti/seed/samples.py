@@ -1,0 +1,151 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Synthetic files for the demo data and the load test: parts, receipts and photos.
+
+Nothing here is real sheet music. A part is a few staves with the instrument name at the top,
+like the header of a printed part, so the import recognises it from the text layer. Receipts are
+plain invoices of invented shops, photos are coloured pictures with a label. A forScore setlist
+export (``forscore_export``) packs such parts with invented fields the way forScore does, a
+backup (``forscore_backup``) holds only fields and setlists, as a real one. All of it is drawn on
+the fly, so the repository holds no binary sample files.
+"""
+
+import io
+import plistlib
+from functools import lru_cache
+
+import pymupdf
+from PIL import Image, ImageDraw
+
+from tutti.forscore.archive import archive, gzip_bytes
+from tutti.forscore.reader import BACKUP_MAGIC
+
+
+# Both demo groups play the same pieces, so many parts repeat; the result is the same each time
+@lru_cache(maxsize=512)
+def part_pdf(header: str, footer: str, pages: int = 2) -> bytes:
+    """Draws a synthetic part with a header line and empty staves.
+
+    :param header: Text at the top of each page, e.g. ``Trompete in B 1``; the import reads the
+        instrument from it.
+    :param footer: Smaller line below, e.g. the title of the piece.
+    :param pages: Number of pages.
+    :return: The PDF.
+    """
+    document = pymupdf.open()
+    for page_number in range(1, pages + 1):
+        page = document.new_page(width=595, height=842)
+        page.insert_text((72, 72), header, fontsize=20)
+        page.insert_text((72, 110), f"{footer}, Seite {page_number}", fontsize=11)
+        # One shape for all staff lines; a drawing call per line is ten times slower
+        shape = page.new_shape()
+        for staff in range(10):
+            top = 160 + staff * 60
+            for line in range(5):
+                y = top + line * 6
+                shape.draw_line((72, y), (523, y))
+        shape.finish(width=0.5)
+        shape.commit()
+    content = document.tobytes(garbage=1, deflate=True)
+    document.close()
+    return content
+
+
+def parts_pdf(headers: list[str], footer: str) -> bytes:
+    """Puts several one-page parts into one PDF, like a scanned stack for the import.
+
+    :param headers: Header line of each part, one page each.
+    :param footer: Smaller line below the header.
+    :return: The PDF with one page per header.
+    """
+    document = pymupdf.open()
+    for header in headers:
+        with pymupdf.open(stream=part_pdf(header, footer, pages=1), filetype="pdf") as part:
+            document.insert_pdf(part)
+    content = document.tobytes(garbage=3, deflate=True)
+    document.close()
+    return content
+
+
+def receipt_pdf(shop: str, number: str, lines: list[tuple[str, str]]) -> bytes:
+    """Draws a simple invoice of an invented shop.
+
+    :param shop: Name of the shop.
+    :param number: Invoice number.
+    :param lines: Position and amount, e.g. ``("Notensatz", "89,00 €")``.
+    :return: The PDF, one page.
+    """
+    document = pymupdf.open()
+    page = document.new_page(width=595, height=842)
+    page.insert_text((72, 80), shop, fontsize=18)
+    page.insert_text((72, 120), f"Rechnung {number}", fontsize=13)
+    for index, (text, amount) in enumerate(lines):
+        y = 180 + index * 24
+        page.insert_text((72, y), text, fontsize=11)
+        page.insert_text((440, y), amount, fontsize=11)
+    page.insert_text((72, 760), "Beispieldaten, keine echte Rechnung", fontsize=9)
+    content = document.tobytes(garbage=3, deflate=True)
+    document.close()
+    return content
+
+
+def photo_jpeg(label: str, colour: tuple[int, int, int]) -> bytes:
+    """Draws a small photo stand-in: a coloured area with a simple shape and a label.
+
+    :param label: Text in the picture, e.g. the name of the item.
+    :param colour: Background colour as RGB.
+    :return: JPEG bytes, 800 x 600 pixels.
+    """
+    picture = Image.new("RGB", (800, 600), colour)
+    draw = ImageDraw.Draw(picture)
+    darker = tuple(max(0, value - 60) for value in colour)
+    draw.ellipse((250, 120, 550, 420), fill=darker)
+    draw.rectangle((0, 500, 800, 600), fill=(255, 255, 255))
+    draw.text((30, 535), label, fill=(30, 30, 30), font_size=36)
+    buffer = io.BytesIO()
+    picture.save(buffer, "JPEG", quality=80)
+    return buffer.getvalue()
+
+
+def forscore_export(lines: list[dict], files: list[tuple[str, dict, bytes]]) -> bytes:
+    """Packs a forScore setlist export (``.4ss``) like forScore writes it (#390).
+
+    :param lines: Setlist lines with ``Title``, ``FilePath`` and ``Identifier``; ``Placeholder``
+        set to ``1`` makes a separator.
+    :param files: Per PDF its name, its forScore fields (``title``, ``composer``, ``labels`` as
+        comma-separated text, ``bpm``, ``signature``, ``key`` as forScore's number …) and the PDF.
+    :return: The gzip-compressed archive.
+    """
+    entries = []
+    for name, fields, pdf in files:
+        entry: dict = {f"{name}|{field}": value for field, value in fields.items()}
+        # forScore puts zero bytes in front of the PDF
+        entry["pdfData"] = b"\0" * 16 + pdf
+        entries.append(entry)
+    return gzip_bytes(archive({"setlist": lines, "files": entries}))
+
+
+def forscore_backup(
+    files: dict[str, dict], setlists: dict[str, tuple[str | None, list[dict]]]
+) -> bytes:
+    """Packs a forScore backup (``.4sb``) with fields and setlists but no PDFs, as forScore does.
+
+    :param files: Per PDF name its forScore fields (``title``, ``composer``, ``libraries`` and
+        ``labels`` as comma-separated text, ``bpm``, ``signature``, ``key`` as forScore's number …).
+    :param setlists: Per setlist name its library (``None`` for none) and its lines with
+        ``Title``, ``FilePath`` and ``Identifier``; ``Placeholder`` set to ``1`` makes a separator.
+    :return: The backup: a marker, then entries of two 16-byte lengths, name and gzip data.
+    """
+    table: dict = {
+        f"{name}|{field}": value
+        for name, fields in files.items()
+        for field, value in fields.items()
+    }
+    for name, (_, lines) in setlists.items():
+        table[f"&SET;{name}"] = lines
+    table["&SYS;setlists"] = [f"&SET;{name}" for name in setlists]
+    table["&SYS;setlistLibraries"] = {
+        name: library or "" for name, (library, _) in setlists.items()
+    }
+    data = gzip_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
+    name = b"library"
+    return BACKUP_MAGIC + f"{len(name):>16}{len(data):>16}".encode() + name + data

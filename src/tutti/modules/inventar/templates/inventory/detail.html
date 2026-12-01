@@ -1,0 +1,380 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One inventory item: head with badges and actions, facts, note, the issue section (#209, open
+   loan with its actions, also visible for groups that only see the item) and purchase data (#201),
+   the history (#225, only in the primary group and with inventar.schreiben). The QR code
+   (#217, only own items: ``short_code``/``short_url``, ``label_url`` with inventar.schreiben;
+   ``just_created`` offers the label right after creating the item) follows the set section for
+   everyone who sees the item. Photos and documents
+   (#203, section ``anhaenge``) follow it; the receipt is linked in the purchase facts. Maintenance (#212): badges "In
+   Reparatur" and "Prüfung fällig/überfällig" in the head for everyone, next check and interval in
+   the facts, section "Wartung und Reparaturen" (``records``) only with ``may_maintain``. Sets
+   (#211): section "Satz" after the issue section, shows the main item (``set_parent``) or the
+   parts (``set_parts``); ``can_manage_set`` adds leave/remove buttons and the add form
+   (``part_number``, ``part_error``). #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_loan.html" import loan_badge, loan_section with context %}
+{% from "_link.html" import link_section with context %}
+{% block content %}
+{% set retired = item.retired_on is not none %}
+{{ back_link(list_path, area.label) }}
+
+<div class="nw-page-head">
+  <div>
+    <h1>{{ item.number }} · {{ item.name }}</h1>
+    <p class="nw-inv-badges">
+      {% if item.category %}<span class="nw-badge">{{ item.category.name }}</span>{% endif %}
+      {% if item.condition %}<span class="nw-badge nw-badge-accent">{{ condition_labels[item.condition] }}</span>{% endif %}
+      {% if retired %}<span class="nw-badge nw-badge-warn">Ausgesondert seit {{ item.retired_on|date_de }}{% if item.retired_reason %}: {{ item.retired_reason }}{% endif %}</span>{% endif %}
+      {% if visible.shared %}<span class="nw-badge nw-badge-accent">Von {{ visible.owner_name }}</span>{% endif %}
+      {% if loan %}{{ loan_badge(loan, show_name=can_lend, word="ausgegeben") }}{% endif %}
+      {% if check.in_repair %}<span class="nw-badge nw-badge-warn">In Reparatur</span>{% endif %}
+      {% set due = check.due() %}
+      {% if due == "overdue" %}<span class="nw-badge nw-badge-warn">Prüfung überfällig</span>{% elif due == "due" %}<span class="nw-badge nw-badge-accent">Prüfung fällig</span>{% endif %}
+    </p>
+    {% if visible.shared %}<p>Dieser Gegenstand gehört zur Gruppe {{ visible.owner_name }} und ist für euch freigegeben.</p>{% endif %}
+  </div>
+  {% if can_write or can_delete %}
+  <div class="nw-actions">
+    {% if can_write %}
+    <a class="btn btn-primary" href="{{ item_path }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten</a>
+    {% if retired %}
+    <form method="post" action="{{ item_path }}/restore">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Wieder aufnehmen</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% if can_delete %}
+    <form method="post" action="{{ item_path }}/delete" data-confirm="„{{ item.name }}“ wirklich löschen? Nur für Fehleingaben, sonst aussondern.">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<dl class="nw-facts">
+  {% set quantity_text = (item.quantity ~ " " ~ item.unit) if (item.quantity > 1 or item.unit != "Stück") else "" %}
+  {% set replacement = (format_cost(item.replacement_value) ~ " €") if item.replacement_value is not none else "" %}
+  {% set facts = [
+    ("Inventarnummer", item.number),
+    ("Kategorie", item.category.name if item.category else ""),
+    ("Hersteller", item.manufacturer),
+    ("Modell", item.model),
+    ("Seriennummer", item.serial_number),
+    ("Instrument", instrument.name if instrument else ""),
+  ] %}
+  {% for label, value in facts %}
+  {% if value %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endif %}
+  {% endfor %}
+  {% for field in area.fields %}
+  {% set value = (item.details or {}).get(field.key) %}
+  {% if value %}<div><dt>{{ item.category.size_label if field.key == "size" and item.category and item.category.size_label else field.label }}</dt><dd>{{ value }}</dd></div>{% endif %}
+  {% endfor %}
+  {% if quantity_text %}<div><dt>Menge</dt><dd>{{ quantity_text }}</dd></div>{% endif %}
+  {% if item.condition %}<div><dt>Zustand</dt><dd>{{ condition_labels[item.condition] }}</dd></div>{% endif %}
+  {% if item.location %}<div><dt>Standort</dt><dd>{{ item.location }}</dd></div>{% endif %}
+  {% if item.last_checked_on %}<div><dt>Letzte Prüfung</dt><dd>{{ item.last_checked_on|date_de }}</dd></div>{% endif %}
+  {% if check.never_checked %}<div><dt>Nächste Prüfung</dt><dd>noch nie geprüft</dd></div>
+  {% elif check.next_check_on %}<div><dt>Nächste Prüfung</dt><dd>{{ check.next_check_on|date_de }}</dd></div>{% endif %}
+  {% if item.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ item.check_interval_months }} Monate</dd></div>
+  {% elif item.category and item.category.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ item.category.check_interval_months }} Monate (Kategorie)</dd></div>{% endif %}
+  {% if replacement %}<div><dt>Wiederbeschaffungswert</dt><dd>{{ replacement }}</dd></div>{% endif %}
+</dl>
+
+{% if just_created and label_url %}
+{# Right after creating: the label goes on the item before it is put away (#217) #}
+<div class="alert alert-success nw-actions" role="status">
+  <span class="nw-grow"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ item.number }} ist angelegt. Jetzt das Etikett mit QR-Code drucken?</span>
+  <a class="btn btn-primary btn-sm" href="{{ label_url }}"><i class="bi bi-printer" aria-hidden="true"></i> Etikett drucken</a>
+</div>
+{% endif %}
+
+{% if item.note %}
+<section class="nw-section" aria-labelledby="note-heading">
+  <h2 id="note-heading">Bemerkung</h2>
+  <div class="nw-card"><p class="nw-inv-note">{{ item.note }}</p></div>
+</section>
+{% endif %}
+
+{{ loan_section(ctx, loan, loan_kind, item.id, can_lend, label="Ausgabe", action="Ausgeben", word="ausgegeben", idle="Nicht ausgegeben.", slip="Ausgabeschein") }}
+{% if loan and lent_elsewhere %}
+<p class="nw-muted">{% if lending_group %}Ausgegeben durch {{ lending_group.name }}. Nur diese Gruppe kann ihn zurücknehmen.{% else %}Von einer anderen Gruppe ausgegeben.{% endif %}</p>
+{% endif %}
+
+{# Set (#211): main item with parts, e.g. instrument with case and mouthpiece #}
+{% set can_be_main = item.parent_id is none and item.quantity == 1 and item.retired_on is none %}
+{% if set_parent or set_parts or (can_manage_set and can_be_main) %}
+<section class="nw-section" id="satz" aria-labelledby="set-heading">
+  <div class="nw-section-head">
+    <h2 id="set-heading">Satz</h2>
+  </div>
+  {% if set_parent %}
+  <div class="nw-card d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <p class="mb-0">
+      Teil von <a href="/g/{{ ctx.group.slug }}{{ set_parent.path }}">{{ set_parent.item.number }} · {{ set_parent.item.name }}</a>
+    </p>
+    {% if can_manage_set %}
+    <form method="post" action="{{ item_path }}/leave-set">
+      {% include "_csrf.html" %}
+      <button class="btn btn-sm btn-outline-secondary">Aus Satz nehmen</button>
+    </form>
+    {% endif %}
+  </div>
+  {% else %}
+  {% if set_parts %}
+  <ul class="nw-list">
+    {% for part in set_parts %}
+    <li class="nw-row flex-wrap">
+      <span class="nw-grow d-flex flex-wrap align-items-center gap-2">
+        <a href="/g/{{ ctx.group.slug }}{{ part.path }}">{{ part.item.number }} · {{ part.item.name }}</a>
+        {% if part.item.retired_on %}<span class="nw-badge nw-badge-warn">ausgesondert</span>{% elif part.loan %}{{ loan_badge(part.loan, show_name=part.show_name, word="ausgegeben") }}{% endif %}
+      </span>
+      {% if can_manage_set %}
+      <form method="post" action="/g/{{ ctx.group.slug }}{{ part.path }}/leave-set">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="back" value="parent">
+        <button class="btn btn-sm btn-outline-secondary">Herausnehmen<span class="visually-hidden">: {{ part.item.number }}</span></button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">Noch keine Teile.</p>
+  {% endif %}
+  {% if can_manage_set and can_be_main %}
+  <form method="post" action="{{ item_path }}/parts" class="mt-3">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="part_number">Teil hinzufügen</label>
+    <div class="d-flex flex-column flex-sm-row gap-2">
+      <input class="form-control{% if part_error %} is-invalid{% endif %}" id="part_number" name="part_number" value="{{ part_number }}" maxlength="32" required aria-describedby="part_number_help{% if part_error %} part_number_error{% endif %}">
+      <button class="btn btn-outline-secondary flex-shrink-0">Hinzufügen</button>
+    </div>
+    {% if part_error %}<div class="invalid-feedback d-block" id="part_number_error">{{ part_error }}</div>{% endif %}
+    <div class="form-text" id="part_number_help">Inventarnummer eines Einzelstücks deiner Gruppe, z. B. Koffer oder Mundstück. Ausgegeben wird der Satz auf Wunsch mit allen Teilen.</div>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{# QR code (#217) for everyone who sees an own item, outside the write-only sections below #}
+{% if short_code %}{{ link_section(ctx, short_code, short_url, label_url) }}{% endif %}
+
+{# Photos and documents (#203): everyone who sees the item sees its photos; documents and upload only with inventar.schreiben (``may_attach``) #}
+{% macro attachment_manage(a) %}
+{# Management of one attachment in a native details element (no JS): edit, cover, receipt, delete #}
+<details class="nw-file-edit">
+  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ a.title or a.filename }} verwalten"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> Verwalten</span></summary>
+  <form method="post" action="{{ item_path }}/attachments/{{ a.id }}" class="nw-file-edit-form">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="att_title_{{ a.id }}">Titel</label>
+    <input class="form-control" id="att_title_{{ a.id }}" name="title" maxlength="200" value="{{ a.title or '' }}" placeholder="{{ a.filename }}">
+    {% if may_maintain and records %}
+    <label class="form-label mt-3" for="att_maint_{{ a.id }}">Wartungseintrag</label>
+    <select class="form-select" id="att_maint_{{ a.id }}" name="maintenance_id">
+      <option value="">Keiner</option>
+      {% for record in records %}
+      <option value="{{ record.id }}"{% if record.id == a.maintenance_id %} selected{% endif %}>{{ record.reported_on|date_de if record.reported_on else "" }} · {{ kind_labels[record.kind] }}{% if record.description %}: {{ record.description|truncate(40) }}{% endif %}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <button class="btn btn-primary mt-3">Speichern</button>
+  </form>
+  <div class="nw-att-actions">
+    {% if a.kind.value == "photo" and not a.is_cover %}
+    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/cover">
+      {% include "_csrf.html" %}
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-star" aria-hidden="true"></i> Als Titelbild</button>
+    </form>
+    {% endif %}
+    {% if a.kind.value == "document" %}
+    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/receipt">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="value" value="{{ 'false' if a.purchase_receipt else 'true' }}">
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-receipt" aria-hidden="true"></i> {{ "Nicht mehr als Rechnung des Kaufs" if a.purchase_receipt else "Als Rechnung des Kaufs" }}</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/delete" data-confirm="„{{ a.title or a.filename }}“ wirklich löschen?">
+      {% include "_csrf.html" %}
+      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
+    </form>
+  </div>
+</details>
+{% endmacro %}
+{% macro attachment_size(a) %}{% if a.size_bytes >= 1048576 %}{{ ("%.1f"|format(a.size_bytes / 1048576))|replace(".", ",") }} MB{% else %}{{ ((a.size_bytes / 1024)|round(0, "ceil"))|int }} KB{% endif %}{% endmacro %}
+
+{% if photos or documents or may_attach %}
+<section class="nw-section" id="anhaenge" aria-labelledby="attachments-heading">
+  <div class="nw-section-head">
+    <h2 id="attachments-heading">Fotos und Dokumente</h2>
+  </div>
+
+  {% if photos %}
+  <ul class="nw-att-grid" aria-label="Fotos">
+    {% for photo in photos %}
+    <li class="nw-att-tile">
+      <a class="nw-att-thumb" href="{{ item_path }}/attachments/{{ photo.id }}/file" target="_blank" rel="noopener">
+        {% if photo.preview_stored_name %}<img src="{{ item_path }}/attachments/{{ photo.id }}/preview" alt="{{ photo.title or photo.filename }}" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden">{{ photo.title or photo.filename }}</span>{% endif %}
+        <span class="visually-hidden">(neuer Tab)</span>
+      </a>
+      <div class="nw-att-caption">
+        <span class="nw-att-name">{{ photo.title or photo.filename }}</span>
+        {% if photo.is_cover %}<span class="nw-badge nw-badge-accent">Titelbild</span>{% endif %}
+      </div>
+      {% if may_attach %}{{ attachment_manage(photo) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if documents %}
+  <ul class="nw-list{% if photos %} mt-3{% endif %}" aria-label="Dokumente">
+    {% for doc in documents %}
+    <li class="nw-row nw-file-row">
+      <span class="nw-att-doc-thumb">
+        {% if doc.preview_stored_name %}<img src="{{ item_path }}/attachments/{{ doc.id }}/preview" alt="" loading="lazy">{% else %}<i class="bi bi-file-earmark-text" aria-hidden="true"></i>{% endif %}
+      </span>
+      <span class="nw-grow">
+        <strong class="nw-att-name">{{ doc.title or doc.filename }}</strong>
+        <small>{{ attachment_size(doc) }}{% if doc.created_at %} · {{ doc.created_at|date_de }}{% endif %}</small>
+        {% if doc.purchase_receipt %}<span class="nw-badge nw-badge-accent">Rechnung des Kaufs</span>{% endif %}
+      </span>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ item_path }}/attachments/{{ doc.id }}/file" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> Öffnen</span><span class="visually-hidden"> {{ doc.title or doc.filename }} (neuer Tab)</span></a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ item_path }}/attachments/{{ doc.id }}/file?download=1"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> Herunterladen</span><span class="visually-hidden"> {{ doc.title or doc.filename }}</span></a>
+      {% if may_attach %}{{ attachment_manage(doc) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if not photos and not documents %}
+  <p class="nw-muted">{% if may_attach %}Noch keine Fotos oder Dokumente.{% else %}Noch keine Fotos.{% endif %}</p>
+  {% endif %}
+
+  {% if may_attach %}
+  {% if attachment_error %}<div class="alert alert-danger mt-3" role="alert" id="attachment_error">{{ attachment_error }}</div>{% endif %}
+  {% if attachment_count >= attachment_limit %}
+  <p class="nw-muted mt-3">Das Limit von {{ attachment_limit }} Dateien ist erreicht. Lösche zuerst eine Datei.</p>
+  {% else %}
+  <div class="row g-3 mt-1">
+    <div class="col-12 col-lg-6">
+      <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="kind" value="photo">
+        <label class="form-label" for="photo_files">Fotos hinzufügen</label>
+        <input class="form-control" type="file" id="photo_files" name="files" multiple required accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="photo_files_help{% if attachment_error %} attachment_error{% endif %}">
+        <div class="form-text" id="photo_files_help">JPEG, PNG, WebP oder HEIC. Auf dem Handy kannst du direkt ein Foto aufnehmen.</div>
+        <label class="form-label mt-3" for="photo_title">Titel (optional, nur bei einer Datei)</label>
+        <input class="form-control" id="photo_title" name="title" maxlength="200">
+        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-camera" aria-hidden="true"></i> Hochladen</button>
+      </form>
+    </div>
+    <div class="col-12 col-lg-6">
+      <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="kind" value="document">
+        <label class="form-label" for="document_files">Dokumente hinzufügen</label>
+        <input class="form-control" type="file" id="document_files" name="files" multiple required accept="application/pdf,image/*" aria-describedby="document_files_help{% if attachment_error %} attachment_error{% endif %}">
+        <div class="form-text" id="document_files_help">PDF oder Bild, zum Beispiel Rechnung oder Garantie.</div>
+        <label class="form-label mt-3" for="document_title">Titel (optional, nur bei einer Datei)</label>
+        <input class="form-control" id="document_title" name="title" maxlength="200">
+        <div class="form-check mt-3">
+          <input class="form-check-input" type="checkbox" id="document_receipt" name="purchase_receipt" value="true">
+          <label class="form-check-label" for="document_receipt">Rechnung des Kaufs</label>
+        </div>
+        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> Hochladen</button>
+      </form>
+    </div>
+  </div>
+  <p class="nw-muted mt-2">{{ attachment_count }} von {{ attachment_limit }} Dateien.</p>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_write %}
+<section class="nw-section" id="kauf" aria-labelledby="purchase-heading">
+  <div class="nw-section-head">
+    <h2 id="purchase-heading">Kauf</h2>
+  </div>
+  {% if has_purchase(item) or receipt %}
+  <dl class="nw-facts">
+    {% if item.purchase_date %}<div><dt>Kaufdatum</dt><dd>{{ item.purchase_date|date_de }}</dd></div>{% endif %}
+    {% if item.purchase_cost is not none %}<div><dt>Kosten</dt><dd>{{ format_cost(item.purchase_cost) }} €</dd></div>{% endif %}
+    {% if item.purchase_shop %}<div><dt>Shop</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
+    {% if item.invoice_number %}<div><dt>Rechnungsnummer</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
+    {% if receipt %}<div><dt>Rechnung</dt><dd><a href="{{ item_path }}/attachments/{{ receipt.id }}/file" target="_blank" rel="noopener"><i class="bi bi-receipt" aria-hidden="true"></i> Öffnen<span class="visually-hidden"> (neuer Tab)</span></a></dd></div>{% endif %}
+  </dl>
+  {% else %}
+  <p class="nw-muted">Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.</p>
+  {% endif %}
+</section>
+
+{% if may_maintain %}
+<section class="nw-section" id="wartung" aria-labelledby="maintenance-heading">
+  <div class="nw-section-head">
+    <h2 id="maintenance-heading">Wartung und Reparaturen</h2>
+    {% if not retired %}<a class="btn btn-outline-secondary" href="{{ item_path }}/maintenance/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> Eintragen</a>{% endif %}
+  </div>
+  {% if records %}
+  <ul class="nw-list">
+    {% for record in records %}
+    <li class="nw-maint-item">
+      <div class="nw-maint-head">
+        <strong>{{ kind_labels[record.kind] }}</strong>
+        <span class="nw-badge {{ 'nw-badge-accent' if record.status.value in ('open', 'in_progress') else ('nw-badge-muted' if record.status.value == 'deferred' else '') }}">{{ status_labels[record.status] }}</span>
+        <a class="nw-maint-edit" href="{{ item_path }}/maintenance/{{ record.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten<span class="visually-hidden">: {{ record.description }}</span></a>
+      </div>
+      {% if record.description %}<p>{{ record.description }}</p>{% endif %}
+      <ul class="nw-maint-meta">
+        {% if record.reported_on %}<li>Gemeldet {{ record.reported_on|date_de }}</li>{% endif %}
+        {% if record.done_on %}<li>Erledigt {{ record.done_on|date_de }}</li>{% endif %}
+        {% if record.provider %}<li>{{ record.provider }}</li>{% endif %}
+        {% if record.cost is not none %}<li>{{ format_cost(record.cost) ~ " €" }}</li>{% endif %}
+        {% if record.invoice_number %}<li>Rechnung {{ record.invoice_number }}</li>{% endif %}
+        {% if record.next_due_on %}<li>Nächste Fälligkeit {{ record.next_due_on|date_de }}</li>{% endif %}
+      </ul>
+      {% if record.result %}<p>Ergebnis: {{ record.result }}</p>{% endif %}
+      {% if record.note %}<p class="nw-muted">{{ record.note }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">Noch keine Einträge. Wartungen, Reparaturen und Prüfungen erscheinen hier.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if show_history %}
+{# History (#225): placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ item_path }}/history" hx-trigger="load" hx-swap="outerHTML"></div>
+{% endif %}
+
+{% if not retired %}
+<section class="nw-section" id="aussondern" aria-labelledby="retire-heading">
+  <details class="nw-card nw-inv-retire">
+    <summary id="retire-heading">Aussondern</summary>
+    <form method="post" action="{{ item_path }}/retire" class="mt-3">
+      {% include "_csrf.html" %}
+      <p class="nw-muted">Ausgesonderte Gegenstände bleiben mit ihrem Verlauf erhalten und lassen sich wieder aufnehmen.</p>
+      <div class="row g-3">
+        <div class="col-sm-4">
+          <label class="form-label" for="retired_on">Ausgesondert am</label>
+          <input class="form-control" type="date" id="retired_on" name="retired_on" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
+        </div>
+        <div class="col-sm-8">
+          <label class="form-label" for="reason">Grund</label>
+          <input class="form-control" id="reason" name="reason" maxlength="200" placeholder="z. B. defekt, verkauft, verloren">
+        </div>
+      </div>
+      <button class="btn btn-outline-danger mt-3">Aussondern</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

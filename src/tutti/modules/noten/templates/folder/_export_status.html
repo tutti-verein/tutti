@@ -1,0 +1,70 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Status block of a background folder export; while the job is queued or running it asks the server for itself every two seconds #}
+{% set status = job.status.value %}
+{% set active = status in ("queued", "running") %}
+{% set slug = ctx.group.slug %}
+{% set part_q = ("&part=" ~ (job.part | urlencode)) if job.part else "" %}
+{# A "new since" export keeps its day in the address #}
+{% set since_q = ("&since=" ~ job.since.isoformat()) if job.since else "" %}
+{# Address of the original download, used to request the file again #}
+{% if job.format.value == "forscore" %}
+  {% set retry_url = "/g/" ~ slug ~ "/folder/" ~ setlist.id ~ "/forscore.4ss?pdfs=true" ~ part_q ~ since_q %}
+{% else %}
+  {% set retry_url = "/g/" ~ slug ~ "/folder/" ~ setlist.id ~ "/download?format=" ~ job.format.value ~ part_q ~ since_q %}
+{% endif %}
+{% set icon = {"pdf": "bi-file-earmark-pdf", "zip": "bi-file-earmark-zip", "forscore": "bi-music-note-list"}[job.format.value] %}
+<div id="folder-export"{% if active %} hx-get="{{ page_url }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="nw-card">
+    {% if status == "queued" %}
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <strong>Wartet auf den Start …</strong>
+      <span class="nw-badge nw-badge-accent">In der Warteschlange</span>
+    </div>
+    <progress class="nw-progress" max="100" aria-label="Fortschritt der Mappe">Wartet</progress>
+
+    {% elif status == "running" %}
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <strong>Datei {{ job.done_files }} von {{ job.total_files }}</strong>
+      <span class="nw-badge nw-badge-accent">Läuft</span>
+    </div>
+    <progress class="nw-progress" max="{{ job.total_files or 1 }}" value="{{ job.done_files }}" aria-label="Fortschritt der Mappe">Datei {{ job.done_files }} von {{ job.total_files }}</progress>
+
+    {% elif status == "done" and ready %}
+    <div class="alert alert-success" role="status">
+      <i class="bi bi-check-circle" aria-hidden="true"></i> Deine Mappe ist fertig.
+    </div>
+    <div class="nw-actions">
+      <a class="btn btn-primary" href="{{ page_url }}/file"><i class="bi {{ icon }}" aria-hidden="true"></i> {{ file_name }} laden</a>
+    </div>
+    <p class="nw-muted nw-hint mt-3 mb-0">Der Link bleibt einige Tage gültig. Ein abgebrochener Download lässt sich fortsetzen.</p>
+
+    {% elif status == "done" %}
+    <div class="alert alert-warning" role="status">
+      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Die Datei wurde aus dem Zwischenspeicher entfernt. Fordere sie noch einmal an.
+    </div>
+    <div class="nw-actions">
+      <a class="btn btn-primary" href="{{ retry_url }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Erneut anfordern</a>
+    </div>
+
+    {% else %}
+    <div class="alert alert-danger" role="alert">
+      <i class="bi bi-x-octagon" aria-hidden="true"></i> {{ job.message or "Die Mappe konnte nicht gebaut werden." }}
+    </div>
+    <div class="nw-actions">
+      <a class="btn btn-primary" href="{{ retry_url }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Erneut anfordern</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {# Spoken status for screen readers: htmx writes it into the live region of the page, which
+     stays in place; a region swapped in with the block would not be announced #}
+  {% if htmx %}
+  <div id="folder-export-live" hx-swap-oob="innerHTML">
+    {%- if status == "queued" %}Wartet auf den Start.
+    {%- elif status == "running" %}Datei {{ job.done_files }} von {{ job.total_files }}.
+    {%- elif status == "done" and ready %}Die Mappe ist fertig.
+    {%- elif status == "done" %}Die Datei wurde entfernt.
+    {%- else %}Der Bau ist fehlgeschlagen.{% endif -%}
+  </div>
+  {% endif %}
+</div>

@@ -1,0 +1,412 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Setlist logic: rows for display and print, saving the edit page, played snapshots, sharing."""
+
+import secrets
+import uuid
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from datetime import date
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from tutti.clock import end_of_day
+from tutti.models import (
+    Account,
+    AccountState,
+    Group,
+    ScoreSet,
+    Setlist,
+    SetlistEntry,
+    SetlistEntryKind,
+    SetlistKind,
+    SetlistSortMode,
+    SetlistStatus,
+)
+from tutti.models.base import utc_now
+from tutti.modules.noten.setlists.ordering import piece_key, sort_entries, sort_in_blocks
+from tutti.musical_keys import musical_summary
+
+
+@dataclass(frozen=True)
+class SetlistRow:
+    """One printed line of a setlist, from live data or from a snapshot."""
+
+    kind: SetlistEntryKind
+    text: str | None = None
+    entry_id: uuid.UUID | None = None
+    number: int | None = None
+    title: str | None = None
+    composer: str | None = None
+    arranger: str | None = None
+    publisher: str | None = None
+    gema_work_number: str | None = None
+    duration_seconds: int | None = None
+    archive_number: str | None = None
+    # Tempo, time signature and key of the piece (#388); snapshots from before lack them
+    tempo_bpm: int | None = None
+    time_signature: str | None = None
+    musical_key: str | None = None
+    # Only known for live rows; the edit mode needs it, the snapshot does not keep it
+    score_set_id: uuid.UUID | None = None
+
+    @property
+    def musical_summary(self) -> str:
+        """Key, time signature and tempo in one line for the print view.
+
+        :return: E.g. ``Es-Dur · 6/8 · 120 BPM``, empty when none is known.
+        """
+        return musical_summary(self.musical_key, self.time_signature, self.tempo_bpm)
+
+
+def live_rows(setlist: Setlist) -> list[SetlistRow]:
+    """Builds the rows from the current entries, numbering only the pieces.
+
+    :param setlist: Setlist with entries, score sets and pieces loaded.
+    :return: Rows in the order of the entries.
+    """
+    rows = []
+    number = 0
+    for entry in setlist.entries:
+        if entry.kind == SetlistEntryKind.HEADING:
+            rows.append(SetlistRow(kind=entry.kind, text=entry.text, entry_id=entry.id))
+            continue
+
+        number += 1
+        piece = entry.score_set.piece
+        rows.append(
+            SetlistRow(
+                kind=entry.kind,
+                text=entry.text,
+                entry_id=entry.id,
+                number=number,
+                title=piece.title,
+                composer=piece.composer,
+                arranger=piece.arranger,
+                publisher=piece.publisher,
+                gema_work_number=piece.gema_work_number,
+                duration_seconds=piece.duration_seconds,
+                archive_number=entry.score_set.archive_number,
+                tempo_bpm=piece.tempo_bpm,
+                time_signature=piece.time_signature,
+                musical_key=piece.musical_key,
+                score_set_id=entry.score_set_id,
+            )
+        )
+    return rows
+
+
+def serialize_row(row: SetlistRow) -> dict[str, Any]:
+    """Converts a row into JSON for the played snapshot.
+
+    :param row: Row to store.
+    :return: JSON-compatible values without the entry id.
+    """
+    values = asdict(row)
+    values["kind"] = row.kind.value
+    del values["entry_id"]
+    del values["score_set_id"]
+    return values
+
+
+def deserialize_row(values: dict[str, Any]) -> SetlistRow:
+    """Restores a row from the played snapshot.
+
+    :param values: Values as written by ``serialize_row``.
+    :return: The row.
+    """
+    return SetlistRow(**{**values, "kind": SetlistEntryKind(values["kind"])})
+
+
+def setlist_rows(setlist: Setlist) -> list[SetlistRow]:
+    """Returns the rows to show: the snapshot of a played setlist, otherwise live data.
+
+    :param setlist: Setlist with entries loaded.
+    :return: Rows for display and print.
+    """
+    if setlist.status == SetlistStatus.PLAYED and setlist.played_snapshot is not None:
+        return [deserialize_row(row) for row in setlist.played_snapshot["rows"]]
+    return live_rows(setlist)
+
+
+def total_duration(rows: Sequence[SetlistRow]) -> int:
+    """Adds up the known durations of the rows.
+
+    :param rows: Rows of a setlist.
+    :return: Total in seconds, pieces without duration count as 0.
+    """
+    return sum(row.duration_seconds or 0 for row in rows)
+
+
+def count_missing_durations(rows: Sequence[SetlistRow]) -> int:
+    """Counts the pieces without duration, so the total can be marked as incomplete.
+
+    :param rows: Rows of a setlist.
+    :return: Number of pieces without duration.
+    """
+    return sum(
+        1 for row in rows if row.kind == SetlistEntryKind.PIECE and row.duration_seconds is None
+    )
+
+
+@dataclass(frozen=True)
+class EntryDraft:
+    """One line of a setlist as sent by the edit form, before it is saved.
+
+    :param kind: Piece or heading.
+    :param score_set_id: Score set of a piece, ``None`` for a heading.
+    :param text: Text of a heading, ``None`` for a piece.
+    """
+
+    kind: SetlistEntryKind
+    score_set_id: uuid.UUID | None = None
+    text: str | None = None
+
+
+class InvalidEntryError(ValueError):
+    """An entry of the edit form is incomplete or points outside the group."""
+
+
+class KindChangeError(ValueError):
+    """A setlist was to become a repertoire folder or the other way round."""
+
+
+@dataclass(frozen=True)
+class SetlistDetails:
+    """Details of a setlist as entered in the form or sent to the API.
+
+    :param name: Name, already stripped.
+    :param kind: Occasion, or ``repertoire`` for a folder.
+    :param event_date: Date of the event; ignored for a folder.
+    :param location: Place of the event; ignored for a folder.
+    :param sort_mode: Order of the pieces; other setlists than folders stay manual.
+    """
+
+    name: str
+    kind: SetlistKind
+    event_date: date | None = None
+    location: str | None = None
+    sort_mode: SetlistSortMode = SetlistSortMode.MANUAL
+
+
+def is_repertoire(setlist: Setlist) -> bool:
+    """Tells whether a setlist is a repertoire folder (#408).
+
+    :param setlist: Setlist to look at.
+    :return: ``True`` for a folder of the current repertoire.
+    """
+    return setlist.kind == SetlistKind.REPERTOIRE
+
+
+def apply_details(setlist: Setlist, details: SetlistDetails) -> None:
+    """Writes the details into a setlist without committing.
+
+    A folder has no date or location; an event setlist is always in manual order, since its
+    order is the running order of the event. Switching to alphabetical order sorts the entries
+    at once, so call this with the entries loaded.
+
+    :param setlist: New setlist, or a planned one; its entries are loaded when not yet there.
+    :param details: Details to write.
+    :raises KindChangeError: When a saved setlist would become a folder or the other way round;
+        a folder lists each piece once and has no running order, so the kind is fixed.
+    """
+    if setlist.kind is not None and (setlist.kind == SetlistKind.REPERTOIRE) != (
+        details.kind == SetlistKind.REPERTOIRE
+    ):
+        raise KindChangeError("Eine Mappe bleibt eine Mappe, eine Setlist bleibt eine Setlist.")
+    setlist.name = details.name
+    setlist.kind = details.kind
+    if details.kind == SetlistKind.REPERTOIRE:
+        setlist.event_date = None
+        setlist.location = None
+        setlist.sort_mode = details.sort_mode
+    else:
+        setlist.event_date = details.event_date
+        setlist.location = details.location
+        setlist.sort_mode = SetlistSortMode.MANUAL
+    if setlist.id is not None:
+        sort_entries(setlist)
+
+
+def parse_entry_drafts(kinds: Sequence[str], values: Sequence[str]) -> list[EntryDraft]:
+    """Turns the paired form fields of the edit page into drafts, in their order.
+
+    :param kinds: ``piece`` or ``heading`` per line.
+    :param values: Score set id of a piece or the text of a heading, per line.
+    :return: Drafts in display order.
+    :raises InvalidEntryError: When the lists differ in length, a kind is unknown, a piece has
+        no valid id or a heading has no text.
+    """
+    if len(kinds) != len(values):
+        raise InvalidEntryError("Die Einträge sind unvollständig.")
+    drafts: list[EntryDraft] = []
+    for kind, value in zip(kinds, values, strict=True):
+        if kind == SetlistEntryKind.HEADING.value:
+            text = value.strip()
+            if not text:
+                raise InvalidEntryError("Eine Überschrift braucht einen Text.")
+            drafts.append(EntryDraft(SetlistEntryKind.HEADING, text=text))
+        elif kind == SetlistEntryKind.PIECE.value:
+            try:
+                drafts.append(EntryDraft(SetlistEntryKind.PIECE, score_set_id=uuid.UUID(value)))
+            except ValueError as error:
+                raise InvalidEntryError("Ein Stück ist nicht mehr vorhanden.") from error
+        else:
+            raise InvalidEntryError("Unbekannte Art von Eintrag.")
+    return drafts
+
+
+def _entry_key(kind: SetlistEntryKind, score_set_id: uuid.UUID | None, text: str | None) -> tuple:
+    """Identifies a line across a save, to keep the date it was added.
+
+    :param kind: Piece or heading.
+    :param score_set_id: Score set of a piece.
+    :param text: Text of a heading.
+    :return: The score set for a piece, the text for a heading.
+    """
+    if kind == SetlistEntryKind.PIECE:
+        return (kind, score_set_id)
+    return (kind, text)
+
+
+def replace_entries(db: Session, setlist: Setlist, drafts: Sequence[EntryDraft]) -> None:
+    """Replaces all entries of a planned setlist with the drafts, in one transaction.
+
+    The edit page sends the whole setlist on "Speichern", so order, added and removed lines are
+    saved together or not at all. A line that was there before keeps the date it was added, so
+    an export can offer the pieces new since a date. A folder lists each score set once, and an
+    alphabetical setlist is sorted before it is stored.
+
+    :param db: Database session, committed at the end.
+    :param setlist: Planned setlist with entries loaded.
+    :param drafts: New entries in display order.
+    :raises InvalidEntryError: When a piece points to a score set of another group or to one
+        that no longer exists, or a folder would list a score set twice; nothing is changed then.
+    """
+    piece_ids = [draft.score_set_id for draft in drafts if draft.score_set_id is not None]
+    if is_repertoire(setlist) and len(piece_ids) != len(set(piece_ids)):
+        raise InvalidEntryError("Jeder Notensatz steht nur einmal in einer Mappe.")
+    score_sets = {
+        score_set.id: score_set
+        for score_set in db.scalars(
+            select(ScoreSet)
+            .where(ScoreSet.id.in_(set(piece_ids)), ScoreSet.group_id == setlist.group_id)
+            .options(selectinload(ScoreSet.piece))
+        )
+    }
+    if set(piece_ids) - score_sets.keys():
+        raise InvalidEntryError("Ein Stück ist nicht mehr vorhanden.")
+
+    if setlist.sort_mode == SetlistSortMode.ALPHABETICAL:
+        drafts = sort_in_blocks(
+            drafts,
+            lambda draft: draft.kind == SetlistEntryKind.HEADING,
+            lambda draft: piece_key(score_sets[draft.score_set_id].piece, draft.score_set_id),
+        )
+
+    added: dict[tuple, Any] = {}
+    for entry in setlist.entries:
+        added.setdefault(_entry_key(entry.kind, entry.score_set_id, entry.text), entry.added_at)
+        db.delete(entry)
+    # Positions are unique per setlist, so the old rows must be gone before the new ones arrive
+    db.flush()
+    now = utc_now()
+    for position, draft in enumerate(drafts):
+        db.add(
+            SetlistEntry(
+                group_id=setlist.group_id,
+                setlist_id=setlist.id,
+                position=position,
+                kind=draft.kind,
+                score_set_id=draft.score_set_id,
+                text=draft.text,
+                added_at=added.get(_entry_key(draft.kind, draft.score_set_id, draft.text), now),
+            )
+        )
+    db.commit()
+    db.expire(setlist, ["entries"])
+
+
+class NotPlayableError(ValueError):
+    """A repertoire folder was to be marked as played."""
+
+
+def mark_played(db: Session, setlist: Setlist) -> None:
+    """Marks a setlist as played and freezes its rows in a snapshot.
+
+    :param db: Database session, committed at the end.
+    :param setlist: Planned setlist with entries loaded.
+    :raises NotPlayableError: For a repertoire folder, which belongs to no single event.
+    """
+    if is_repertoire(setlist):
+        raise NotPlayableError("Eine Mappe wird nicht gespielt, nur eine Setlist.")
+    setlist.played_snapshot = {"rows": [serialize_row(row) for row in live_rows(setlist)]}
+    setlist.status = SetlistStatus.PLAYED
+    setlist.played_at = utc_now()
+    db.commit()
+
+
+def reopen(db: Session, setlist: Setlist) -> None:
+    """Makes a played setlist editable again; the snapshot is replaced when played again.
+
+    :param db: Database session, committed at the end.
+    :param setlist: Played setlist.
+    """
+    setlist.status = SetlistStatus.PLANNED
+    db.commit()
+
+
+def grant_share(db: Session, setlist: Setlist, expires_on: date | None) -> None:
+    """Creates a share link; always a new token, so an old link stops working at once.
+
+    :param db: Database session, committed at the end.
+    :param setlist: Setlist to share.
+    :param expires_on: Last day the link works, ``None`` for no expiry.
+    """
+    setlist.share_token = secrets.token_urlsafe(32)
+    setlist.share_expires_at = end_of_day(expires_on) if expires_on else None
+    db.commit()
+
+
+def revoke_share(db: Session, setlist: Setlist) -> None:
+    """Removes the share link of a setlist.
+
+    :param db: Database session, committed at the end.
+    :param setlist: Shared setlist.
+    """
+    setlist.share_token = None
+    setlist.share_expires_at = None
+    db.commit()
+
+
+def find_shared_setlist(db: Session, token: str) -> Setlist | None:
+    """Looks up the setlist of a share token, as long as it has not expired.
+
+    :param db: Database session.
+    :param token: Token from the share link.
+    :return: Setlist with entries loaded, or ``None`` when the link is not valid.
+    """
+    setlist = db.scalar(
+        select(Setlist)
+        .where(Setlist.share_token == token)
+        .options(
+            selectinload(Setlist.entries)
+            .selectinload(SetlistEntry.score_set)
+            .selectinload(ScoreSet.piece)
+        )
+    )
+    if setlist is None:
+        return None
+    if (
+        db.scalar(
+            select(Account.state)
+            .join(Group, Group.account_id == Account.id)
+            .where(Group.id == setlist.group_id)
+        )
+        == AccountState.DELETION
+    ):
+        return None
+    if setlist.share_expires_at is not None and setlist.share_expires_at <= utc_now():
+        return None
+    return setlist

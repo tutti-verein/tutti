@@ -1,0 +1,123 @@
+{#- SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{# Base layout (sidebar prototype): head with Bootstrap, tokens of the accent and color mode, then
+   the shell. Signed-in people get the sidebar with mark, group switch (block switcher), navigation
+   (block nav) and user menu; phones get a slim top bar that opens it as a drawer. Without a user
+   (logout, errors) there is only the top bar with the mark. -#}
+{%- set mode = color_mode(request) -%}
+{%- set current_accent = accent_key(request) -%}
+{%- set has_sidebar = request.state.user is defined and request.state.user is not none -%}
+<!doctype html>
+<html lang="de" data-bs-theme="{{ 'dark' if mode == 'dark' else 'light' }}" data-nw-color-mode="{{ mode }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  {# The CSP forbids style attributes: no indicator styles, and a swap does not copy "style"
+     (a textarea resized by hand carries one, setAttribute would break the CSP, #271) #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"attributesToSettle":["class","width","height"]}'>
+  <title>{% block title %}Tutti{% endblock %}</title>
+  {# Icons and manifest follow the accent of the user, see ui.py and scripts/build_icons.py #}
+  <link rel="icon" href="{{ url_for('static', path='icons/' ~ current_accent ~ '/favicon.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="{{ url_for('static', path='icons/' ~ current_accent ~ '/favicon-32.png') }}" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="{{ url_for('static', path='icons/' ~ current_accent ~ '/apple-touch-icon.png') }}">
+  <link rel="manifest" href="/manifest/{{ current_accent }}.webmanifest">
+  <meta name="theme-color" content="#f5f5f4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1f1f1d" media="(prefers-color-scheme: dark)">
+  {# Both run before the first paint: "System" never flashes light on a dark device and the
+     sidebar has its final width from the start #}
+  <script src="{{ url_for('static', path='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', path='js/sidebar.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/bootstrap/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/layout.css') }}">
+  <link rel="stylesheet" href="/theme/{{ current_accent }}.css">
+  <script src="{{ url_for('static', path='vendor/bootstrap/bootstrap.bundle.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='vendor/htmx.min.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/confirm.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/toasts.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/suggest.js') }}" defer></script>
+  {% block head %}{% endblock %}
+  {% block scripts %}{% endblock %}
+</head>
+<body class="nw-body{% if not has_sidebar %} nw-no-sidebar{% endif %}{% block body_class %}{% endblock %}"
+      hx-headers='{"X-CSRF-Token": "{{ csrf_token(request) }}"}'>
+  <a class="visually-hidden-focusable nw-skip" href="#inhalt">Zum Inhalt</a>
+  <div class="nw-shell">
+    {% if has_sidebar %}
+    <aside class="nw-sidebar" id="nw-sidebar" aria-label="Navigation">
+      <div class="nw-sidebar-head">
+        <a href="/" class="nw-brand" aria-label="Tutti, zur Startseite">
+          {% set mark_id = "nw-mark-side" %}{% include "layout/_mark.html" %}
+          <span class="nw-brand-name">Tutti</span>
+        </a>
+        {# Desktop and tablet: collapse to the icon rail. Phone: close the drawer. #}
+        <button type="button" class="nw-side-toggle" data-nw-sidebar-toggle aria-label="Seitenleiste ein- oder ausklappen">
+          <i class="bi bi-layout-sidebar-inset" aria-hidden="true"></i>
+        </button>
+        <button type="button" class="nw-side-close" data-nw-drawer-close aria-label="Menü schließen">
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+      {% block switcher %}{% endblock %}
+      <div class="nw-sidebar-body">
+        {% block nav %}
+        {% set my_groups = user_groups(request.state.user) %}
+        {% if my_groups %}
+        <nav aria-label="Deine Gruppen">
+          <p class="nw-side-heading"><span>Gruppen</span></p>
+          <ul class="nw-side-list">
+            {% for group in my_groups %}
+            <li><a href="/g/{{ group.slug }}" title="{{ group.name }}"><i class="bi bi-people" aria-hidden="true"></i><span class="nw-side-label">{{ group.name }}</span></a></li>
+            {% endfor %}
+          </ul>
+        </nav>
+        {% endif %}
+        {% endblock %}
+      </div>
+      {# Pinned above the user menu: administration is not a primary function, so it sits at the
+         bottom and folds away #}
+      {% block side_admin %}
+      {% if request.state.user.is_admin %}
+      <details class="nw-side-admin">
+        <summary class="nw-side-summary" title="Verwaltung"><i class="bi bi-tools" aria-hidden="true"></i><span class="nw-side-label">Verwaltung</span><i class="bi bi-chevron-up nw-side-caret" aria-hidden="true"></i></summary>
+        <ul class="nw-side-list">
+          <li><a href="/admin" title="App-Verwaltung"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">App-Verwaltung</span></a></li>
+        </ul>
+      </details>
+      {% endif %}
+      {% endblock %}
+      <div class="nw-sidebar-foot">
+        {% include "layout/_user_menu.html" %}
+      </div>
+    </aside>
+    <div class="nw-scrim" data-nw-drawer-close></div>
+    {% include "layout/_changelog.html" %}
+    {% endif %}
+    <div class="nw-page">
+      <header class="nw-topbar">
+        {% if has_sidebar %}
+        <button type="button" class="nw-topbar-button" data-nw-drawer-open aria-controls="nw-sidebar" aria-expanded="false" aria-label="Menü öffnen">
+          <i class="bi bi-list" aria-hidden="true"></i>
+        </button>
+        {% endif %}
+        <a href="/" class="nw-brand" aria-label="Tutti, zur Startseite">
+          {% set mark_id = "nw-mark-head" %}{% include "layout/_mark.html" %}
+        </a>
+        <strong class="nw-topbar-title">{% block topbar_title %}Tutti{% endblock %}</strong>
+      </header>
+      {# Demo installation only (#256): says that the data is reset and offers the user switch #}
+      {% if request.app.state.settings.demo_mode %}
+      <div class="nw-demo-band" role="note">
+        <span>Demo – alle Daten werden jede Nacht zurückgesetzt.</span>
+        <a href="/demo">Benutzer wechseln</a>
+      </div>
+      {% endif %}
+      {% include "layout/_toasts.html" %}
+      <main id="inhalt" class="nw-main">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+</body>
+</html>

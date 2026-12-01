@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""JSON routes for issuing inventory items (#209): issue, take back, extend, list.
+
+Thin routes over the loans of the core (``tutti.loans.service``) with the paths of the module, so
+the app works with items instead of loan kinds. The item comes from the path through
+``item_for_group`` (own or shared, foreign ids answer 404 before the body is read); issuing needs
+``inventar.ausgeben`` and, for a shared item, a grant at the level "issue" or "write". A loan
+belongs to the group that issued the item, only that group lists it and takes the item back.
+With ``with_parts`` the parts of a set (#211) go out and come back with their main item, each
+with a loan of its own.
+"""
+
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from tutti.access import ApiGroupAccess, GroupContext
+from tutti.db import DbSession
+from tutti.loans.api import ExtendInput, LoanOut, LoanPage, ReturnInput, loan_out, row_out
+from tutti.loans.kinds import LoanKind
+from tutti.loans.service import (
+    PAGE_SIZE,
+    AlreadyLentError,
+    LoanError,
+    extend_loan,
+    group_loans,
+    issue_companions,
+    issue_loan,
+    loan_kind_for,
+    return_companions,
+    return_loan,
+)
+from tutti.models import Loan
+from tutti.modules.inventar.access import ISSUE
+from tutti.modules.inventar.items_api import ItemByPath
+from tutti.modules.inventar.loans import NO_ISSUE_GRANT, label_of
+from tutti.modules.inventar.service import ITEM_LOAN_KIND
+from tutti.modules.inventar.sharing import allowed_permissions, item_for_group
+
+router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
+
+
+class IssueInput(BaseModel):
+    """Issuing an item."""
+
+    recipient: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Name; matches exactly one member by display name, otherwise free text",
+    )
+    contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
+    issued_on: date | None = Field(None, description="Today when empty")
+    due_on: date | None = Field(None, description="Planned return, empty for open-ended")
+    condition: str | None = Field(None, max_length=200, description="State at issue")
+    note: str | None = Field(None, max_length=2000)
+    with_parts: bool = Field(
+        False,
+        description="Issue the parts of the set too (#211), each with its own loan; parts "
+        "that cannot go out are named in `skipped`",
+    )
+
+
+class ItemReturnInput(ReturnInput):
+    """Taking an issued item back."""
+
+    with_parts: bool = Field(
+        False,
+        description="Take back the parts of the set that are still out with the same recipient "
+        "(#211), on the same day",
+    )
+
+
+class ItemLoanOut(LoanOut):
+    """A loan of an item, with the loans of its parts issued or taken back with it."""
+
+    parts: list[LoanOut] = Field(
+        default_factory=list,
+        description="Loans of the parts issued or taken back in the same request (#211)",
+    )
+    skipped: list[str] = Field(
+        default_factory=list,
+        description="Parts that could not go out, each with the German reason",
+    )
+
+
+def item_kind(ctx: GroupContext) -> LoanKind:
+    """Returns the loan kind of items, checking the permission to issue.
+
+    :param ctx: Group context of the request.
+    :return: The kind.
+    :raises HTTPException: 403 without ``inventar.ausgeben``.
+    """
+    return loan_kind_for(ctx, ITEM_LOAN_KIND)
+
+
+def item_loan(ctx: ApiGroupAccess, db: DbSession, item_loan_id: uuid.UUID) -> Loan:
+    """Loads a loan of an item the group made, before the body is read.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param item_loan_id: Id of the loan from the path (its own name, so the route sweep
+        tests it with a loan of an item).
+    :return: The loan.
+    :raises HTTPException: 404 for loans of other groups or of other kinds, 403 without
+        ``inventar.ausgeben``.
+    """
+    # The kind first: a loan of another kind answers 404, whatever the permissions for it; locked
+    # like in the core, so two returns at once cannot both pass
+    loan = db.scalar(
+        select(Loan)
+        .where(
+            Loan.id == item_loan_id,
+            Loan.group_id == ctx.group.id,
+            Loan.kind == ITEM_LOAN_KIND,
+        )
+        .with_for_update()
+    )
+    if loan is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    item_kind(ctx)
+    return loan
+
+
+ItemLoan = Annotated[Loan, Depends(item_loan)]
+
+
+def _failed(error: LoanError) -> HTTPException:
+    """Turns a failed step into the answer of the API.
+
+    :param error: The error.
+    :return: 409 for an item issued already, 422 otherwise.
+    """
+    code = (
+        status.HTTP_409_CONFLICT
+        if isinstance(error, AlreadyLentError)
+        else status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+    return HTTPException(code, str(error))
+
+
+def _label(db: DbSession, ctx: GroupContext, loan: Loan) -> str | None:
+    """Names the item of a loan.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param loan: The loan.
+    :return: Number and name, ``None`` when the group no longer sees the item.
+    """
+    try:
+        return label_of(item_for_group(db, ctx.group, loan.object_id).item)
+    except LookupError:
+        return None
+
+
+@router.get("/loans")
+def list_item_loans(
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    recipient: Annotated[str | None, Query(max_length=200)] = None,
+    overdue: bool = False,
+    returned: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> LoanPage:
+    """Lists the items the group has issued (or got back), by return date.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param recipient: Only recipients whose name contains this text.
+    :param overdue: Only overdue loans.
+    :param returned: Returned loans instead of open ones, newest first.
+    :param limit: Rows per page.
+    :param offset: Rows to skip.
+    :return: The page and the number of all matching loans.
+    :raises HTTPException: 403 without ``inventar.ausgeben``.
+    """
+    item_kind(ctx)
+    rows, total = group_loans(
+        db,
+        ctx,
+        module="inventar",
+        recipient=recipient,
+        overdue=overdue and not returned,
+        returned=returned,
+        limit=limit,
+        offset=offset,
+    )
+    return LoanPage(items=[row_out(row) for row in rows], total=total)
+
+
+def loans_out(db: DbSession, ctx: GroupContext, loans: list[Loan]) -> list[LoanOut]:
+    """Turns the loans of parts into their JSON form.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param loans: Loans of parts.
+    :return: Response models.
+    """
+    return [loan_out(loan, _label(db, ctx, loan)) for loan in loans]
+
+
+@router.post("/items/{item_id}/loans", status_code=status.HTTP_201_CREATED)
+def post_item_loan(
+    data: IssueInput, ctx: ApiGroupAccess, db: DbSession, visible: ItemByPath
+) -> ItemLoanOut:
+    """Issues a single item to a member or a person without account, with its parts if asked.
+
+    :param data: Recipient, dates, state and note.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param visible: Item from the path, own or shared.
+    :return: The new loan, with the loans of the parts and those skipped.
+    :raises HTTPException: 403 without ``inventar.ausgeben`` or without a grant to issue, 409
+        when the item is issued already, 422 for a retired item, an entry with a quantity or
+        wrong dates.
+    """
+    kind = item_kind(ctx)
+    if ISSUE not in allowed_permissions(visible, ctx.permissions):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ISSUE_GRANT)
+    try:
+        loan = issue_loan(
+            db,
+            ctx,
+            kind,
+            visible.item.id,
+            recipient=data.recipient,
+            contact=data.contact,
+            issued_on=data.issued_on,
+            due_on=data.due_on,
+            condition=data.condition,
+            note=data.note,
+        )
+    except LoanError as error:
+        db.rollback()
+        raise _failed(error) from error
+    parts, skipped = issue_companions(db, ctx, kind, loan) if data.with_parts else ([], [])
+    db.commit()
+    return ItemLoanOut(
+        **loan_out(loan, label_of(visible.item)).model_dump(),
+        parts=loans_out(db, ctx, parts),
+        skipped=skipped,
+    )
+
+
+@router.post("/loans/{item_loan_id}/return")
+def post_item_return(
+    data: ItemReturnInput, ctx: ApiGroupAccess, db: DbSession, loan: ItemLoan
+) -> ItemLoanOut:
+    """Takes an issued item back, with the parts still out with the same recipient if asked.
+
+    :param data: Day and state of the return.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, made by this group.
+    :return: The closed loan, with the loans of the parts taken back.
+    :raises HTTPException: 422 when it is returned already or the day lies before the issue.
+    """
+    try:
+        return_loan(
+            db, ctx, loan, returned_on=data.returned_on, condition=data.condition, note=data.note
+        )
+    except LoanError as error:
+        db.rollback()
+        raise _failed(error) from error
+    parts = return_companions(db, ctx, item_kind(ctx), loan) if data.with_parts else []
+    db.commit()
+    return ItemLoanOut(
+        **loan_out(loan, _label(db, ctx, loan)).model_dump(), parts=loans_out(db, ctx, parts)
+    )
+
+
+@router.post("/loans/{item_loan_id}/extend")
+def post_item_extend(
+    data: ExtendInput, ctx: ApiGroupAccess, db: DbSession, loan: ItemLoan
+) -> LoanOut:
+    """Changes the planned return of an issued item.
+
+    :param data: New return date, empty for open-ended.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, made by this group.
+    :return: The loan.
+    :raises HTTPException: 422 when it is returned already or the date lies before the issue.
+    """
+    try:
+        extend_loan(db, ctx, loan, due_on=data.due_on, note=data.note)
+    except LoanError as error:
+        db.rollback()
+        raise _failed(error) from error
+    db.commit()
+    return loan_out(loan, _label(db, ctx, loan))

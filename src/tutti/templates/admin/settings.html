@@ -1,0 +1,134 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Settings of the group (U4): name, short name (read only) and print design with logo and a
+   preview of the print head, plus the switch for modules. The print design applies to print view
+   and share link only. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Einstellungen{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Einstellungen</h1>
+    <p>Name und Druckdesign von {{ ctx.group.name }}</p>
+  </div>
+</div>
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/settings" class="nw-card nw-form">
+  {% include "_csrf.html" %}
+  <fieldset>
+    <legend>Gruppe</legend>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <label class="form-label" for="name">Name der Gruppe</label>
+        <input class="form-control" id="name" name="name" value="{{ ctx.group.name }}" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label" for="slug">Kurzname</label>
+        <input class="form-control" id="slug" value="{{ ctx.group.slug }}" readonly aria-describedby="slug-hint">
+        <div class="form-text" id="slug-hint">Er steht in der Adresse und in den OIDC-Gruppen und lässt sich deshalb nicht ändern.</div>
+      </div>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Druckdesign</legend>
+    <p class="nw-muted">Gilt für Druckansicht und Share-Link der Setlists, nicht für die Oberfläche.</p>
+    <div class="row g-3">
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="print_primary_color">Textfarbe im Druck</label>
+        <input class="form-control form-control-color w-100" id="print_primary_color" name="print_primary_color" type="color" value="{{ ctx.group.print_primary_color }}">
+      </div>
+      <div class="col-sm-6 col-md-4">
+        <label class="form-label" for="print_accent_color">Akzentfarbe im Druck</label>
+        <input class="form-control form-control-color w-100" id="print_accent_color" name="print_accent_color" type="color" value="{{ ctx.group.print_accent_color }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="print_font">Schrift im Druck</label>
+        <select class="form-select" id="print_font" name="print_font">
+          {% for key, font in PRINT_FONTS.items() %}
+          <option value="{{ key }}" {{ "selected" if key == ctx.group.print_font }}>{{ font.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </fieldset>
+  <div><button class="btn btn-primary">Speichern</button></div>
+</form>
+
+<section class="nw-section" aria-labelledby="modules-heading">
+  <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules" class="nw-card nw-form">
+    {% include "_csrf.html" %}
+    <h2 id="modules-heading" class="h5 fw-semibold mb-0">Module</h2>
+    <p class="nw-muted mb-0">Ein ausgeschaltetes Modul verschwindet für alle Mitglieder aus der Navigation, seine Seiten und öffentlichen Links sind nicht mehr erreichbar. Die Daten bleiben erhalten und sind wieder da, sobald das Modul eingeschaltet ist.</p>
+    <fieldset>
+      <legend class="visually-hidden">Module der Gruppe</legend>
+      <div class="nw-checks nw-checks-list">
+        {% for module in MODULES %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="modules" id="module-{{ module.key }}" value="{{ module.key }}"{% if module.key in ctx.group.enabled_modules %} checked{% endif %} aria-describedby="module-{{ module.key }}-hint">
+          <div class="nw-check-text">
+            <label class="form-check-label" for="module-{{ module.key }}">{{ module.label }}</label>
+            <div class="form-text" id="module-{{ module.key }}-hint">{{ module.description }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div><button class="btn btn-primary">Module speichern</button></div>
+  </form>
+</section>
+
+<section class="nw-section" aria-labelledby="logo-heading">
+  <div class="nw-card nw-form">
+    <h2 id="logo-heading" class="h5 fw-semibold mb-0">Logo</h2>
+    {% if ctx.group.logo_path %}
+    <img class="nw-logo-preview" src="/g/{{ ctx.group.slug }}/logo" alt="Logo {{ ctx.group.name }}">
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo/delete" data-confirm="Logo wirklich entfernen?">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Logo entfernen</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo" enctype="multipart/form-data" class="nw-inline">
+      {% include "_csrf.html" %}
+      <div class="nw-grow">
+        <label class="form-label" for="logo">Bilddatei (SVG, PNG, JPEG oder WebP, max. 2 MB)</label>
+        <input class="form-control" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" required>
+      </div>
+      <button class="btn btn-outline-secondary align-self-end">Hochladen</button>
+    </form>
+  </div>
+</section>
+
+<section class="nw-section" aria-labelledby="font-heading">
+  <div class="nw-card nw-form">
+    <h2 id="font-heading" class="h5 fw-semibold mb-0">Schmuckschrift für Überschriften</h2>
+    <p class="nw-muted mb-0">Gruppenname, Titel und Tabellenkopf im Druck. Der Fließtext bleibt in der gewählten Schrift, die Oberfläche von Tutti ändert sich nicht.</p>
+    {% if ctx.group.print_heading_font_path %}
+    {% set font_name = ctx.group.print_heading_font_name or "Name nicht gespeichert" %}
+    <p class="mb-0">
+      <span class="nw-badge nw-badge-ok"><i class="bi bi-check-lg" aria-hidden="true"></i> In Benutzung</span>
+      <strong class="nw-font-name">{{ font_name }}</strong>
+    </p>
+    <iframe class="nw-font-sample" src="/g/{{ ctx.group.slug }}/admin/settings/font-sample" title="Schriftprobe von {{ font_name }}"></iframe>
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/heading-font/delete" data-confirm="Schmuckschrift wirklich entfernen? Die Überschriften nutzen danach wieder die Schrift im Druck.">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Schmuckschrift entfernen</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/heading-font" enctype="multipart/form-data" class="nw-inline">
+      {% include "_csrf.html" %}
+      <div class="nw-grow">
+        <label class="form-label" for="heading_font">Schriftdatei (WOFF2, WOFF, TTF oder OTF, max. 2 MB)</label>
+        <input class="form-control" id="heading_font" name="heading_font" type="file" accept=".woff2,.woff,.ttf,.otf" required aria-describedby="font-license">
+        <div class="form-text" id="font-license">Lade nur Schriften hoch, die du in Dokumenten einbetten darfst. Schriften, deren Hersteller das Einbetten sperrt, lehnt Tutti ab. Gespeichert wird immer als WOFF2, die Originaldatei bleibt nicht erhalten.</div>
+      </div>
+      <button class="btn btn-outline-secondary align-self-end">Hochladen</button>
+    </form>
+  </div>
+</section>
+
+<section class="nw-section" aria-labelledby="preview-heading">
+  <h2 id="preview-heading">Vorschau des Druckkopfs</h2>
+  <p class="nw-muted">Zeigt das gespeicherte Design. Der Druck bleibt auch im dunklen Farbmodus hell.</p>
+  <iframe class="nw-print-preview" src="/g/{{ ctx.group.slug }}/admin/settings/preview" title="Vorschau des Druckkopfs von {{ ctx.group.name }}"></iframe>
+</section>
+{% endblock %}

@@ -1,0 +1,72 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Macros for purchase data (tutti.purchase), shared by score sets and inventory items so both
+   look and check the same.
+   purchase_fields: fieldset for a form; values carries purchase_date, purchase_shop,
+     invoice_number and purchase_cost as text, shop_field is the key of the suggest field,
+     receipt_hint=false leaves out the hint on uploading the receipt.
+   purchase_section: block on the page of an object with the data and the receipt.
+   Import with context ({% from "_purchase.html" import ... with context %}), the forms need the
+   request for their CSRF field. #}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+
+{% macro purchase_fields(ctx, values, shop_field, receipt_hint=true) -%}
+<fieldset class="nw-card">
+  <legend>Kauf</legend>
+  <div class="row g-3">
+    <div class="col-sm-6">
+      <label class="form-label" for="purchase_date">Kaufdatum</label>
+      <input class="form-control" type="date" id="purchase_date" name="purchase_date" value="{{ values.purchase_date }}">
+    </div>
+    <div class="col-sm-6">
+      <label class="form-label" for="purchase_cost">Kosten (Euro)</label>
+      <input class="form-control" id="purchase_cost" name="purchase_cost" inputmode="decimal" maxlength="20" placeholder="z. B. 49,90" value="{{ values.purchase_cost }}">
+    </div>
+    <div class="col-sm-6">
+      <label class="form-label" for="purchase_shop">Shop oder Händler</label>
+      <input class="form-control" id="purchase_shop" name="purchase_shop" maxlength="200" value="{{ values.purchase_shop }}" {{ suggest_attrs(ctx, shop_field, "purchase_shop") }}>
+      {{ suggest_list("purchase_shop") }}
+    </div>
+    <div class="col-sm-6">
+      <label class="form-label" for="invoice_number">Rechnungsnummer</label>
+      <input class="form-control" id="invoice_number" name="invoice_number" maxlength="200" value="{{ values.invoice_number }}">
+    </div>
+  </div>
+  {% if receipt_hint %}<p class="form-text">Den Beleg lädst du auf der Seite des Eintrags hoch.</p>{% endif %}
+</fieldset>
+{%- endmacro %}
+
+{% macro purchase_section(ctx, item, receipt_url) -%}
+<section class="nw-section" id="kauf" aria-labelledby="purchase-heading">
+  <div class="nw-section-head">
+    <h2 id="purchase-heading">Kauf</h2>
+  </div>
+  {% if has_purchase(item) %}
+  <dl class="nw-facts">
+    {% if item.purchase_date %}<div><dt>Kaufdatum</dt><dd>{{ item.purchase_date|date_de }}</dd></div>{% endif %}
+    {% if item.purchase_cost is not none %}<div><dt>Kosten</dt><dd>{{ format_cost(item.purchase_cost) }} €</dd></div>{% endif %}
+    {% if item.purchase_shop %}<div><dt>Shop</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
+    {% if item.invoice_number %}<div><dt>Rechnungsnummer</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
+  </dl>
+  {% else %}
+  <p class="nw-muted">Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.</p>
+  {% endif %}
+  <div class="nw-card mt-3">
+    {% if item.receipt_stored_name %}
+    <div class="nw-note-head">
+      <a href="{{ receipt_url }}"><i class="bi bi-receipt" aria-hidden="true"></i> {{ item.receipt_filename }}</a>
+      <form method="post" action="{{ receipt_url }}/delete" data-confirm="Beleg wirklich löschen?">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-link nw-danger-link">Löschen</button>
+      </form>
+    </div>
+    {% endif %}
+    <form method="post" action="{{ receipt_url }}" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <label class="form-label" for="receipt">{% if item.receipt_stored_name %}Beleg ersetzen{% else %}Beleg hochladen{% endif %}</label>
+      <input class="form-control" type="file" id="receipt" name="file" accept="application/pdf,image/jpeg,image/png" required>
+      <p class="form-text">PDF, JPEG oder PNG, höchstens 10 MB.</p>
+      <button class="btn btn-outline-secondary btn-sm">Speichern</button>
+    </form>
+  </div>
+</section>
+{%- endmacro %}

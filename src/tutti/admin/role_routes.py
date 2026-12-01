@@ -1,0 +1,274 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Role administration below ``/g/{slug}/admin/roles`` for the owners of a group.
+
+Owners create roles with freely chosen permissions, assign them to members and read the log of
+all changes. Every route depends on ``RolesAdminAccess``; roles and memberships named in the path
+are loaded restricted to the group, so a foreign id fails with 404. The rules live in
+``tutti.groups.role_admin`` and are shared with the API.
+"""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, Request
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from tutti.access import GroupContext, RolesAdminAccess
+from tutti.db import DbSession
+from tutti.flash import flash
+from tutti.groups.role_admin import (
+    Actor,
+    RoleError,
+    create_role,
+    delete_role,
+    list_roles,
+    member_counts,
+    recent_log,
+    role_in_group,
+    set_member_roles,
+    update_role,
+)
+from tutti.groups.routes import not_found, redirect_to
+from tutti.models import GroupRole, Membership
+from tutti.modules import permission_sections
+from tutti.templating import templates
+
+router = APIRouter(prefix="/g/{slug}/admin")
+
+
+def roles_path(ctx: GroupContext, suffix: str = "") -> str:
+    """Builds a path in the role administration.
+
+    :param ctx: Group context of the request.
+    :param suffix: Part after ``/roles``, starting with a slash, or empty.
+    :return: Path below ``/g/{slug}/admin/roles``.
+    """
+    return f"/g/{ctx.group.slug}/admin/roles{suffix}"
+
+
+def get_role(role_id: uuid.UUID, ctx: RolesAdminAccess, db: DbSession) -> GroupRole:
+    """Loads the role of the path, restricted to the group.
+
+    :param role_id: Id from the path.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :return: The role.
+    :raises HTTPException: 404 when it belongs to another group.
+    """
+    role = role_in_group(db, ctx.group, role_id)
+    if role is None:
+        raise not_found()
+    return role
+
+
+RoleByPath = Annotated[GroupRole, Depends(get_role)]
+
+
+def get_member(membership_id: uuid.UUID, ctx: RolesAdminAccess, db: DbSession) -> Membership:
+    """Loads the membership of the path, restricted to the group.
+
+    :param membership_id: Id from the path.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :return: The membership.
+    :raises HTTPException: 404 when it belongs to another group.
+    """
+    member = db.scalar(
+        select(Membership)
+        .where(Membership.id == membership_id, Membership.group_id == ctx.group.id)
+        .options(selectinload(Membership.roles), selectinload(Membership.user))
+    )
+    if member is None:
+        raise not_found()
+    return member
+
+
+MemberByPath = Annotated[Membership, Depends(get_member)]
+
+
+def render_list(
+    request: Request, ctx: GroupContext, db: DbSession, error: str | None = None
+) -> HTMLResponse:
+    """Renders the role list with the form for a new role.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :param error: Message shown above the form, the status is then 400.
+    :return: Rendered page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/roles.html",
+        {
+            "ctx": ctx,
+            "roles": list_roles(db, ctx.group),
+            "counts": member_counts(db, ctx.group),
+            "sections": permission_sections(ctx.group),
+            "error": error,
+        },
+        status_code=400 if error else 200,
+    )
+
+
+def render_edit(
+    request: Request, ctx: GroupContext, role: GroupRole, error: str | None = None
+) -> HTMLResponse:
+    """Renders the page of one role.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param role: Role to show.
+    :param error: Message shown above the form, the status is then 400.
+    :return: Rendered page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/role_edit.html",
+        {"ctx": ctx, "role": role, "sections": permission_sections(ctx.group), "error": error},
+        status_code=400 if error else 200,
+    )
+
+
+@router.get("/roles", response_class=HTMLResponse)
+def roles_page(request: Request, ctx: RolesAdminAccess, db: DbSession) -> HTMLResponse:
+    """Lists the roles with what they allow and how many members hold them.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :return: Rendered role list.
+    """
+    return render_list(request, ctx, db)
+
+
+@router.post("/roles")
+def add_role(
+    request: Request,
+    ctx: RolesAdminAccess,
+    db: DbSession,
+    name: Annotated[str, Form()],
+    permission: Annotated[list[str] | None, Form()] = None,
+) -> Response:
+    """Creates a role.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :param name: Name of the role.
+    :param permission: Keys of the checked permissions.
+    :return: Redirect to the new role, or the list with an error.
+    """
+    try:
+        role = create_role(db, ctx.group, name, permission or [], Actor.of(ctx.user))
+    except RoleError as error:
+        return render_list(request, ctx, db, error.message)
+    db.commit()
+    flash(request, "Rolle angelegt.")
+    return redirect_to(roles_path(ctx, f"/{role.id}"))
+
+
+@router.get("/roles/log", response_class=HTMLResponse)
+def roles_log(request: Request, ctx: RolesAdminAccess, db: DbSession) -> HTMLResponse:
+    """Shows who changed which role or assignment when.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :return: Rendered log.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/role_log.html",
+        {"ctx": ctx, "entries": recent_log(db, ctx.group)},
+    )
+
+
+@router.get("/roles/{role_id}", response_class=HTMLResponse)
+def role_page(request: Request, ctx: RolesAdminAccess, role: RoleByPath) -> HTMLResponse:
+    """Shows one role with its permissions as checkboxes.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param role: Role from the path.
+    :return: Rendered page, read-only for standard roles.
+    """
+    return render_edit(request, ctx, role)
+
+
+@router.post("/roles/{role_id}")
+def save_role(
+    request: Request,
+    ctx: RolesAdminAccess,
+    role: RoleByPath,
+    db: DbSession,
+    name: Annotated[str, Form()],
+    permission: Annotated[list[str] | None, Form()] = None,
+) -> Response:
+    """Renames a role and sets its permissions.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an owner.
+    :param role: Role from the path.
+    :param db: Database session of the request.
+    :param name: New name.
+    :param permission: Keys of the checked permissions.
+    :return: Redirect back to the role, or the page with an error.
+    """
+    try:
+        update_role(db, ctx.group, role, name, permission or [], Actor.of(ctx.user))
+    except RoleError as error:
+        return render_edit(request, ctx, role, error.message)
+    db.commit()
+    flash(request, "Rolle gespeichert.")
+    return redirect_to(roles_path(ctx, f"/{role.id}"))
+
+
+@router.post("/roles/{role_id}/delete")
+def remove_role(
+    request: Request, ctx: RolesAdminAccess, role: RoleByPath, db: DbSession
+) -> Response:
+    """Deletes a role nobody holds.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an owner.
+    :param role: Role from the path.
+    :param db: Database session of the request.
+    :return: Redirect to the list, or the role page with an error.
+    """
+    try:
+        delete_role(db, ctx.group, role, Actor.of(ctx.user))
+    except RoleError as error:
+        return render_edit(request, ctx, role, error.message)
+    db.commit()
+    flash(request, "Rolle gelöscht.")
+    return redirect_to(roles_path(ctx))
+
+
+@router.post("/members/{membership_id}/roles")
+def assign_roles(
+    request: Request,
+    ctx: RolesAdminAccess,
+    member: MemberByPath,
+    db: DbSession,
+    role: Annotated[list[uuid.UUID] | None, Form()] = None,
+) -> Response:
+    """Sets the roles of a member from the member list.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an owner.
+    :param member: Membership from the path.
+    :param db: Database session of the request.
+    :param role: Ids of the checked roles.
+    :return: Redirect to the member list; a refused change shows its reason as a message.
+    """
+    try:
+        set_member_roles(db, ctx.group, member, role or [], Actor.of(ctx.user))
+    except RoleError as error:
+        flash(request, error.message, "danger")
+        return redirect_to(f"/g/{ctx.group.slug}/admin/members")
+    db.commit()
+    flash(request, "Rollen gespeichert.")
+    return redirect_to(f"/g/{ctx.group.slug}/admin/members")

@@ -1,0 +1,6 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Suggestions for the tuning field (C, Des, D, ... B, H). Include with ``{% set datalist_id = "…" %}`` first;
+   the id must be unique per page, the input points to it with ``list="…"``. The field stays free text. #}
+<datalist id="{{ datalist_id }}">
+  {% for tuning in tunings %}<option value="{{ tuning }}"></option>{% endfor %}
+</datalist>

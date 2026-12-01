@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Phones only (U3): group switch, color mode and logout live here, because the header has no user
+   menu on a phone. Shown below md; the user menu of the header takes over from tablet width. #}
+{% set groups = user_groups(ctx.user) %}
+<div class="d-md-none">
+  {% if groups | length > 1 %}
+  <section class="nw-section" aria-labelledby="phone-groups">
+    <h2 id="phone-groups">Gruppe wechseln</h2>
+    <ul class="nw-list">
+      {% for group in groups %}
+      <li class="nw-row">
+        <a class="nw-grow" href="/g/{{ group.slug }}"{% if group.id == ctx.group.id %} aria-current="true"{% endif %}>{{ group.name }}</a>
+        {% if group.id == ctx.group.id %}<i class="bi bi-check2 nw-check" aria-label="aktiv"></i>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="nw-section" aria-labelledby="phone-mode">
+    <h2 id="phone-mode">Farbmodus</h2>
+    <form method="post" action="/color-mode" class="nw-modes nw-card" role="group" aria-labelledby="phone-mode">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="next" value="{{ request.url.path }}">
+      {% for value, label in [("light", "Hell"), ("dark", "Dunkel"), ("system", "System")] %}
+      <button type="submit" name="mode" value="{{ value }}" aria-pressed="{{ 'true' if color_mode(request) == value else 'false' }}">{{ label }}</button>
+      {% endfor %}
+    </form>
+  </section>
+
+  <form method="post" action="/auth/logout" class="mt-4">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-secondary w-100"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Abmelden</button>
+  </form>
+</div>

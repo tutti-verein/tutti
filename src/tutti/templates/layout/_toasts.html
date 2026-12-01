@@ -1,0 +1,18 @@
+{#- SPDX-License-Identifier: AGPL-3.0-or-later -#}
+{# Messages after an action (see tutti.flash). The region exists on every page so screen
+   readers announce what is added to it. The toasts carry "show", so they are visible without
+   JavaScript too; toasts.js then lets them fade out. Errors and warnings stay until closed. -#}
+{%- set flashes = take_flashes(request) -%}
+<div class="toast-container nw-toasts" role="region" aria-label="Meldungen">
+  {% for item in flashes %}
+  {% set sticky = item.level in ("warning", "danger") %}
+  <div class="toast show nw-toast nw-toast-{{ item.level }}" role="{{ 'alert' if sticky else 'status' }}" aria-atomic="true"
+       data-bs-delay="6000"{% if sticky %} data-bs-autohide="false"{% endif %}>
+    <div class="nw-toast-body">
+      <i class="bi bi-{{ {'success': 'check-circle', 'info': 'info-circle', 'warning': 'exclamation-triangle', 'danger': 'x-octagon'}[item.level] }}" aria-hidden="true"></i>
+      <span>{{ item.message }}</span>
+      <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="Meldung schließen"></button>
+    </div>
+  </div>
+  {% endfor %}
+</div>

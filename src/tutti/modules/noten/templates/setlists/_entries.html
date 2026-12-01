@@ -1,0 +1,45 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Entries of a setlist in display mode: numbered pieces and headings, with the total duration.
+   Rows with a score_set_id (not played snapshots) carry the loan badge and the late hint. #}
+{% from "_loan.html" import loan_badge with context %}
+<div id="setlist-entries">
+  {% if rows %}
+  <ul class="nw-list nw-entries">
+    {% for row in rows %}
+    <li class="nw-entry{% if row.kind.value == 'heading' %} nw-entry-heading{% endif %}">
+      <div class="nw-row">
+        {% if row.kind.value == "heading" %}
+        <span class="nw-grow"><strong>{{ row.text }}</strong></span>
+        {% else %}
+        <span class="nw-grow">
+          <strong>{{ row.number }}. {{ row.title }}</strong>
+          <small>{{ row.composer or "" }}{% if row.arranger %} · Arr. {{ row.arranger }}{% endif %}{% if row.duration_seconds %} · {{ row.duration_seconds|duration }}{% endif %}{% if row.musical_summary %} · {{ row.musical_summary }}{% endif %}</small>
+          {% if row.score_set_id and row.score_set_id in loans %}
+          <span class="d-block mt-1">{{ loan_badge(loans.get(row.score_set_id)) }}{% if row.score_set_id in late_loans %} <span class="nw-badge nw-badge-warn">nicht zurück bis zum Termin</span>{% endif %}</span>
+          {% endif %}
+        </span>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-list-ol" aria-hidden="true"></i>
+    <strong>Noch keine Einträge.</strong>
+    {% if ctx.can("noten.schreiben") and setlist.status.value == "planned" %}
+    <p>Füge über „Bearbeiten“ Stücke und {{ "Kategorien" if setlist.kind.value == "repertoire" else "Zwischenüberschriften" }} hinzu.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if setlist.kind.value == "repertoire" %}
+  {% set piece_count = rows | rejectattr("kind.value", "equalto", "heading") | list | length %}
+  <p class="nw-count">
+    <i class="bi bi-music-note-list" aria-hidden="true"></i> {{ piece_count }} {{ "Stück" if piece_count == 1 else "Stücke" }}{% if total_duration %} · Gesamtdauer {{ total_duration|duration }}{% endif %}
+  </p>
+  {% else %}
+  <p class="nw-count">
+    <i class="bi bi-clock" aria-hidden="true"></i> Gesamtdauer: {{ total_duration|duration }}{% if missing_durations %} ({{ missing_durations }} {{ "Stück" if missing_durations == 1 else "Stücke" }} ohne Angabe nicht mitgezählt){% endif %}
+  </p>
+  {% endif %}
+</div>

@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Invented members of the demo groups, each with an instrument.
+
+They fill the member list, give "Meine Mappe" and the lineup something to compare against and
+receive the loans of the demo. They cannot log in: their subject starts with ``seed:``, which no
+identity provider sends. The demo users that visitors log in as come from ``tutti.demo.users``.
+"""
+
+import random
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tutti.clock import today
+from tutti.groups.roles import set_standard_role
+from tutti.models import Group, Instrument, MemberInstrument, Membership, Role, User
+
+SUBJECT_PREFIX = "seed:"
+# Key in ``Session.info`` for the instruments by name
+INSTRUMENT_CACHE = "tutti.seed.instruments"
+
+
+@dataclass(frozen=True)
+class SeedMember:
+    """An invented member.
+
+    :param name: Display name.
+    :param instrument: Name of the instrument, as in the instrument list.
+    :param tuning: Its tuning, ``None`` for none.
+    :param part: The part played, ``None`` for all.
+    :param level: Mitglied or Notenwart.
+    """
+
+    name: str
+    instrument: str
+    tuning: str | None = None
+    part: str | None = None
+    level: Role = Role.MEMBER
+
+
+# The first member is the Notenwart, the import of the demo runs in their name
+MEMBERS = {
+    "beispielstadt": [
+        SeedMember("Clara Probe", "Klarinette", "B", "1", Role.EDITOR),
+        SeedMember("Lena Beispiel", "Flöte", None, "1"),
+        SeedMember("Tom Muster", "Klarinette", "B", "2"),
+        SeedMember("Ben Bühne", "Altsaxophon", "Es", "1"),
+        SeedMember("Jana Takt", "Trompete", "B", "1"),
+        SeedMember("Paul Klang", "Tenorhorn", "B", "2"),
+        SeedMember("Rita Zug", "Posaune", None, "2"),
+        SeedMember("Ole Ton", "Tuba"),
+        SeedMember("Sara Schlag", "Schlagwerk"),
+    ],
+    "musterhausen": [
+        SeedMember("Emil Takt", "Kornett", "B", "1", Role.EDITOR),
+        SeedMember("Fritz Ton", "Kornett", "B", "2"),
+        SeedMember("Greta Hall", "Flügelhorn", "B"),
+        SeedMember("Hanna Horn", "Althorn", "Es", "1"),
+        SeedMember("Ida Bogen", "Bariton", "B"),
+        SeedMember("Kai Zug", "Posaune", None, "1"),
+        SeedMember("Lutz Tief", "Tuba"),
+        SeedMember("Mia Schlag", "Schlagwerk"),
+    ],
+}
+
+
+def instrument_named(db: Session, name: str) -> Instrument:
+    """Finds an instrument of the standard list by its name.
+
+    :param db: Database session.
+    :param name: Name as in the instrument list, e.g. ``Klarinette``.
+    :return: The instrument.
+    :raises LookupError: when the migrations put in no instrument of that name.
+    """
+    # Loaded once per session: a query per part would flush the pending files every time
+    known = db.info.get(INSTRUMENT_CACHE)
+    if known is None:
+        known = {instrument.name: instrument for instrument in db.scalars(select(Instrument))}
+        db.info[INSTRUMENT_CACHE] = known
+    instrument = known.get(name)
+    if instrument is None:
+        raise LookupError(f"Instrument {name!r} fehlt in der Instrumentenliste")
+    return instrument
+
+
+def seed_members(db: Session, group: Group, rng: random.Random) -> list[tuple[Membership, User]]:
+    """Adds the invented members of a group with their instruments.
+
+    Each was last seen on another of the past weeks, so the figures "aktiv in 7 und 30 Tagen"
+    differ.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group.
+    :param rng: Random numbers of this group.
+    :return: Memberships with their users, in the order of ``MEMBERS``.
+    """
+    members = []
+    for index, person in enumerate(MEMBERS.get(group.slug, [])):
+        subject = f"{SUBJECT_PREFIX}{group.slug}:{index}"
+        user = db.scalar(select(User).where(User.oidc_subject == subject))
+        if user is None:
+            user = User(oidc_subject=subject, display_name=person.name)
+            db.add(user)
+            db.flush()
+        membership = Membership(
+            user_id=user.id,
+            group_id=group.id,
+            last_seen_on=today() - timedelta(days=rng.randint(0, 40)),
+        )
+        set_standard_role(db, membership, person.level)
+        db.add(membership)
+        db.flush()
+        db.add(
+            MemberInstrument(
+                membership_id=membership.id,
+                instrument_id=instrument_named(db, person.instrument).id,
+                tuning=person.tuning,
+                part=person.part,
+            )
+        )
+        members.append((membership, user))
+    db.flush()
+    return members

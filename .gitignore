@@ -1,0 +1,38 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Local secrets and environment, never committed
+.env
+.env.*
+!.env.example
+!.env.mcp.example
+
+# Local data and tools
+.data/
+# Results, secrets and Dex configuration of load-test runs (loadtest/run.sh)
+loadtest/out/
+data/
+*.log
+
+# Real sheet music is copyrighted and must never enter this public repository
+testdata/private/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Local tooling; the subagents of the repo are shared, local Claude settings are not
+.claude/*
+!.claude/agents/
+
+# Version and changelog of the build, written by the build workflow
+src/tutti/build_info.json

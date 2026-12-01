@@ -1,0 +1,94 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Score archive of a group: search with filters on top, results below (scores/_results.html),
+   reloaded by htmx while typing or changing a filter. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Noten</h1>
+    <p>Archiv von {{ ctx.group.name }}</p>
+  </div>
+  {% if ctx.can("noten.schreiben") %}
+  <a href="/g/{{ ctx.group.slug }}/scores/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Notensatz anlegen</a>
+  {% endif %}
+</div>
+
+<form method="get" action="/g/{{ ctx.group.slug }}/scores" class="nw-filters" role="search" id="score-filters"
+      hx-get="/g/{{ ctx.group.slug }}/scores" hx-target="#score-results" hx-push-url="true"
+      hx-trigger="input changed delay:300ms from:input[name=q], change from:select">
+  {# Default button for Enter in a field: keeps it from triggering the label button below #}
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Filtern</button>
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="q">Suche nach Titel, Komponist oder Arrangeur</label>
+    <input class="form-control" id="q" name="q" type="search" value="{{ filters.query }}"
+           placeholder="Titel, Komponist oder Arrangeur">
+  </div>
+  <div class="row g-2">
+    <div class="col-12 col-md-6 col-lg-3">
+      <label class="form-label" for="composer">Komponist</label>
+      <select class="form-select" id="composer" name="composer">
+        <option value="">Alle</option>
+        {% for composer in composers %}
+        <option {{ "selected" if composer == filters.composer }}>{{ composer }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="genre">Genre</label>
+      <select class="form-select" id="genre" name="genre">
+        <option value="">Alle</option>
+        {% for genre in genres %}
+        <option {{ "selected" if genre == filters.genre }}>{{ genre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="status">Status</label>
+      <select class="form-select" id="status" name="status">
+        <option value="">Alle</option>
+        {% for status, label in SCORE_STATUS_LABELS.items() %}
+        <option value="{{ status.value }}" {{ "selected" if status == filters.status }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="loan">Ausleihe</label>
+      <select class="form-select" id="loan" name="loan">
+        <option value="">Alle</option>
+        <option value="lent" {{ "selected" if filters.loan == "lent" }}>Ausgeliehen</option>
+        <option value="overdue" {{ "selected" if filters.loan == "overdue" }}>Überfällig</option>
+      </select>
+    </div>
+    {% if ctx.can("noten.schreiben") %}
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="sort">Sortierung</label>
+      <select class="form-select" id="sort" name="sort">
+        <option value="title" {{ "selected" if filters.sort != "purchase_date" }}>Titel</option>
+        <option value="purchase_date" {{ "selected" if filters.sort == "purchase_date" }}>Kaufdatum, neueste zuerst</option>
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-12 col-md-6 col-lg-3">
+      <label class="form-label" for="per_page">Einträge pro Seite</label>
+      <select class="form-select" id="per_page" name="per_page">
+        {% for size in page_sizes %}
+        <option value="{{ size }}" {{ "selected" if size == filters.per_page }}>{{ size }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="nw-actions mt-2">
+    {# Only needed without JavaScript, htmx filters while typing #}
+    <noscript><button class="btn btn-outline-secondary">Filtern</button></noscript>
+    {% if ctx.can("noten.schreiben") %}
+    {# Submits the current field values (also after htmx reloads) to the label page, no script needed #}
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> Etiketten drucken</button>
+    {% endif %}
+  </div>
+</form>
+
+<div id="score-results" aria-live="polite">
+  {% include "scores/_results.html" %}
+</div>
+{% endblock %}

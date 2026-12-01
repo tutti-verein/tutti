@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Input help for text fields: ``suggest_attrs`` goes into the <input>, ``suggest_list`` right after it.
+   static/js/suggest.js fetches the existing values of the field while typing. #}
+{% macro suggest_attrs(ctx, field, id) -%}
+list="{{ id }}-suggestions" data-suggest-url="/g/{{ ctx.group.slug }}/suggest/{{ field }}" autocomplete="off"
+{%- endmacro %}
+{% macro suggest_list(id) -%}
+<datalist id="{{ id }}-suggestions"></datalist>
+{%- endmacro %}

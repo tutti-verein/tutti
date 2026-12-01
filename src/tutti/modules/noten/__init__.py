@@ -1,0 +1,199 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Module "Noten": catalog, score sets and setlists, the first module of Tutti.
+
+Only the description lives here; the routes are imported when the app asks for them, so the
+registry can be read without loading the whole module. The mapper events of the offline sync are
+the exception: they must be in place before the first write, from wherever it comes. The same
+holds for the history of score sets, the loan listener and the alphabetical order of setlists.
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI
+from sqlalchemy.orm import Session
+
+from tutti.config import Settings
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
+
+# Numbers every change of score sets and setlists for the offline sync, whatever writes them
+from tutti.modules.noten import sync  # noqa: F401
+from tutti.modules.noten.history import HISTORY_KIND
+from tutti.modules.noten.links import LINK_KIND
+from tutti.modules.noten.loans import LEND, LOAN_KIND
+
+# Keeps alphabetical setlists sorted when a piece is renamed, whatever renames it
+from tutti.modules.noten.setlists import ordering  # noqa: F401
+from tutti.modules.noten.stats import (
+    STAT_FIGURES,
+    overview_charts,
+    overview_figures,
+    stat_snapshot,
+)
+from tutti.modules.noten.suggest import FIELDS as SUGGEST_FIELDS
+from tutti.permissions import Permission
+
+
+def _load_routers() -> list[APIRouter]:
+    """Imports and returns the routers of the module.
+
+    :return: routers for the start page, catalog, history, score files, receipts, setlists and
+        repertoire folders below the group path
+    """
+    from tutti.modules.noten.catalog.history_routes import router as history_router
+    from tutti.modules.noten.catalog.label_routes import router as label_router
+    from tutti.modules.noten.catalog.routes import router as catalog_router
+    from tutti.modules.noten.folder.routes import router as folder_router
+    from tutti.modules.noten.forscore_sync.routes import router as forscore_sync_router
+    from tutti.modules.noten.overview_routes import router as overview_router
+    from tutti.modules.noten.scores.receipt_routes import router as receipt_router
+    from tutti.modules.noten.scores.routes import router as scores_router
+    from tutti.modules.noten.setlists.routes import repertoire_router
+    from tutti.modules.noten.setlists.routes import router as setlists_router
+    from tutti.modules.noten.stock_import.routes import router as stock_import_router
+
+    return [
+        # Before the catalog, which would take /scores/labels for a score set id
+        label_router,
+        catalog_router,
+        history_router,
+        scores_router,
+        receipt_router,
+        setlists_router,
+        repertoire_router,
+        folder_router,
+        stock_import_router,
+        forscore_sync_router,
+        overview_router,
+    ]
+
+
+def _load_api_routers() -> list[APIRouter]:
+    """Imports and returns the JSON routers of the module.
+
+    :return: the API router below ``/api/v1/g/{slug}``
+    """
+    from tutti.modules.noten.api import router as api_router
+    from tutti.modules.noten.folder.api import router as folder_api_router
+    from tutti.modules.noten.forscore_sync.api import router as forscore_sync_api_router
+    from tutti.modules.noten.label_api import router as label_api_router
+    from tutti.modules.noten.records_api import router as records_api_router
+    from tutti.modules.noten.stock_import.api import router as stock_import_api_router
+    from tutti.modules.noten.sync.api import router as sync_api_router
+
+    return [
+        # Before the score routes, which would take /scores/labels for a score set id
+        label_api_router,
+        api_router,
+        records_api_router,
+        folder_api_router,
+        stock_import_api_router,
+        forscore_sync_api_router,
+        sync_api_router,
+    ]
+
+
+def _load_public_routers() -> list[APIRouter]:
+    """Imports and returns the routers outside of a group path.
+
+    :return: the router of the public share link, which checks the group of the setlist itself
+    """
+    from tutti.modules.noten.setlists.routes import share_router
+
+    return [share_router]
+
+
+def _start_workers(app: FastAPI) -> Callable[[], None] | None:
+    """Starts the thread that builds large folder downloads inside the web process (#408).
+
+    It follows ``IMPORT_WORKER`` like the import: with several instances it runs in the worker
+    process (``python -m tutti.worker``) instead.
+
+    :param app: The app, its state holds the settings and the session factory.
+    :return: Function that stops the thread, ``None`` when ``IMPORT_WORKER`` is off.
+    """
+    from tutti.modules.noten.folder.jobs import ExportWorker
+
+    settings = app.state.settings
+    if not settings.import_worker:
+        return None
+    worker = ExportWorker(app.state.session_factory, settings)
+    worker.start()
+    return worker.stop
+
+
+def _housekeeping(db: Session, settings: Settings) -> int:
+    """Deletes finished folder downloads whose file has left the cache (#408).
+
+    :param db: Database session.
+    :param settings: Settings of the app, with S3 the copies in the bucket go as well.
+    :return: Number of jobs deleted.
+    """
+    from tutti.modules.noten.folder.jobs import purge_old_exports
+
+    return purge_old_exports(db, settings)
+
+
+MODULE = ModuleSpec(
+    key="noten",
+    label="Noten",
+    description="Notenarchiv mit PDF-Stimmen sowie Setlists zum Drucken und Teilen.",
+    load_routers=_load_routers,
+    load_public_routers=_load_public_routers,
+    load_api_routers=_load_api_routers,
+    start_workers=_start_workers,
+    housekeeping=_housekeeping,
+    default_enabled=True,
+    # Ready-made role with every right of the score archive; the import adds its right to it
+    role=ModuleRole("editor", "Notenwart"),
+    permissions=(
+        Permission("noten.lesen", "Noten, Setlists und Mappe ansehen", for_members=True),
+        Permission("noten.schreiben", "Noten und Setlists anlegen, ändern und löschen"),
+        Permission(LEND, "Notensätze ausleihen und zurücknehmen"),
+    ),
+    read_permission="noten.lesen",
+    nav=(
+        # Start page; its tiles lead to the pages below, which have entries of their own
+        NavEntry("music", "Übersicht", "grid", "/music", exact=True),
+        NavEntry("scores", "Notensätze", "music-note-list", "/scores"),
+        NavEntry("setlists", "Setlists", "list-ol", "/setlists"),
+        # Folders of the current repertoire (#408), not "Mappen" so they are not mistaken for
+        # "Meine Mappe"; their pages share the setlist routes
+        NavEntry("repertoire", "Repertoire", "journal-bookmark", "/repertoire"),
+        NavEntry("folder", "Meine Mappe", "folder2-open", "/folder"),
+    ),
+    nav_icon="file-music",
+    tiles=(
+        # Like the inventory: the tile of the module leads to its start page
+        OverviewTile("Noten", "/music"),
+        OverviewTile("Setlists", "/setlists"),
+        OverviewTile("Repertoire", "/repertoire"),
+        OverviewTile("Meine Mappe", "/folder"),
+        OverviewTile("Unvollständige Notensätze", "/scores?status=incomplete"),
+    ),
+    admin_nav=(
+        NavEntry(
+            "stock-import",
+            "Bestandsimport",
+            "file-earmark-spreadsheet",
+            "/stock-import",
+            "noten.schreiben",
+        ),
+        NavEntry(
+            "forscore",
+            "forScore-Abgleich",
+            "arrow-left-right",
+            "/forscore",
+            "noten.schreiben",
+        ),
+    ),
+    template_dir=Path(__file__).parent / "templates",
+    suggest_fields=SUGGEST_FIELDS,
+    history_kinds=(HISTORY_KIND,),
+    loan_kinds=(LOAN_KIND,),
+    link_kinds=(LINK_KIND,),
+    stat_figures=STAT_FIGURES,
+    stat_snapshot=stat_snapshot,
+    overview_figures=overview_figures,
+    overview_charts=overview_charts,
+)

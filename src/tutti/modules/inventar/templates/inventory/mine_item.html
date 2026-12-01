@@ -1,0 +1,49 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One item issued to the member (#210, my_equipment_item in mine_routes.py), read-only. Shows only
+   what a member may see: facts of the item and the loan. No purchase data, replacement value,
+   note, location, photos or actions. ``entry`` is a ``MyItem``. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% set item = entry.item %}
+{% set loan = entry.loan %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/inventory/mine", "Meine Ausrüstung") }}
+
+<div class="nw-page-head">
+  <div>
+    <h1>{{ item.name }}</h1>
+    <p>Inventarnummer {{ item.number }}</p>
+  </div>
+</div>
+
+<dl class="nw-facts">
+  {% set facts = [
+    ("Bereich", entry.area_label),
+    ("Kategorie", item.category.name if item.category else ""),
+    ("Hersteller", item.manufacturer),
+    ("Modell", item.model),
+    ("Seriennummer", item.serial_number),
+  ] %}
+  {% for label, value in facts %}
+  {% if value %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endif %}
+  {% endfor %}
+  {% for label, value in entry.details %}
+  <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+  {% endfor %}
+</dl>
+
+<section class="nw-section" aria-labelledby="loan-heading">
+  <div class="nw-section-head">
+    <h2 id="loan-heading">Ausgabe</h2>
+  </div>
+  <div class="nw-card">
+    {% if entry.overdue %}<p class="mb-2"><span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> überfällig</span></p>{% endif %}
+    <dl class="nw-facts">
+      <div><dt>Ausgegeben am</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
+      <div><dt>Zurück bis</dt><dd>{% if loan.due_on %}{{ loan.due_on|date_de }}{% else %}kein Rückgabedatum vereinbart{% endif %}</dd></div>
+      {% if loan.condition_out %}<div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.condition_out }}</dd></div>{% endif %}
+    </dl>
+  </div>
+  <p class="nw-muted mt-2">Zurückgeben oder verlängern kann nur, wer das Inventar betreut.</p>
+</section>
+{% endblock %}

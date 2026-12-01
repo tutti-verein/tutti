@@ -1,0 +1,20 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Row of figure tiles for the start page of a module. Each figure is a link when it has a path. #}
+{# Usage: {% from "_overview_figures.html" import overview_figures %}{{ overview_figures(figures, ctx.group.slug) }} #}
+{% macro overview_figures(figures, slug) %}
+{% if figures %}
+<ul class="nw-figures" aria-label="Kennzahlen">
+  {% for f in figures %}
+  {# Thousands with a dot as in German; the unit (e.g. €) follows after a space #}
+  {% set shown = "{:,}".format(f.value).replace(",", ".") ~ ((" " ~ f.unit) if f.unit else "") %}
+  <li>
+    {% if f.path %}
+    <a class="nw-figure" href="/g/{{ slug }}{{ f.path }}"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span></a>
+    {% else %}
+    <div class="nw-figure"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span></div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,30 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Overview of a group (U6): name, own role and the tiles the modules register, followed by the
+   personal tiles of the member (`personal_tiles`, e.g. issued equipment, #210). #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ ctx.group.name }}</h1>
+    <p>{% if ctx.is_member %}Deine Rolle: {{ ROLE_LABELS[ctx.role] }}{% else %}Du bist kein Mitglied, als App-Admin hast du alle Rechte.{% endif %}</p>
+  </div>
+</div>
+{% if usage_warnings %}
+<div class="alert alert-warning" role="alert">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  Das Kontingent des Kontos wird knapp.
+  {% for line in usage_warnings %}{{ {"storage": "Speicher", "members": "Mitglieder", "groups": "Gruppen", "import_pages": "Importseiten", "vision_pages": "Bildanalyse"}[line.metric.value] }} {{ line.percent }} %{{ ", " if not loop.last }}{% endfor %}.
+  <a href="/g/{{ ctx.group.slug }}/admin/usage">Verbrauch ansehen</a>
+</div>
+{% endif %}
+{% set tiles = group_tiles(ctx) + personal_tiles %}
+{% if tiles %}
+{% include "groups/_tiles.html" %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-grid" aria-hidden="true"></i>
+  <strong>Hier gibt es noch nichts zu tun.</strong>
+  <p>Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier.</p>
+</div>
+{% endif %}
+{% endblock %}

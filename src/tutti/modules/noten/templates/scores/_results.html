@@ -1,0 +1,79 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Search results of the archive in alphabetical order (best matches first while searching):
+   table from tablet width on, a list on phones. Rendered on its
+   own for htmx requests and inside scores/list.html for full page loads. #}
+{% from "_loan.html" import loan_badge with context %}
+{% set query = "q=" ~ (filters.query|urlencode) ~ "&composer=" ~ (filters.composer|urlencode) ~ "&genre=" ~ (filters.genre|urlencode) ~ "&status=" ~ (filters.status.value if filters.status else "") ~ "&loan=" ~ (filters.loan or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
+{% set has_status_column = (columns | selectattr("key", "equalto", "status") | list) | length > 0 %}
+<p class="nw-count">{{ total }} {{ "Notensatz" if total == 1 else "Notensätze" }}</p>
+{% if score_sets %}
+<div class="nw-table d-none d-md-block">
+  <table class="table mb-0">
+    <thead>
+      <tr>
+        <th scope="col">Titel</th>
+        {% for column in columns %}<th scope="col">{{ column.label }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for score_set in score_sets %}
+      <tr>
+        <td><a href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}">{{ score_set.piece.title }}</a>{% if not has_status_column %} {{ loan_badge(loans.get(score_set.id), show_name=can_lend) }}{% endif %}</td>
+        {% for column in columns %}
+        <td{% if column.nowrap %} class="text-nowrap"{% endif %}>{% if column.key == "status" %}{% include "scores/_status.html" %} {{ loan_badge(loans.get(score_set.id), show_name=can_lend) }}{% else %}{{ cell_text(column, score_set, columns) }}{% endif %}</td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<ul class="nw-list d-md-none">
+  {% for score_set in score_sets %}
+  <li>
+    <a href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}">
+      <span class="nw-grow">
+        <strong>{{ score_set.piece.title }}</strong>
+        {% set details = [] %}
+        {% for column in columns if column.key != "status" %}{% set text = cell_text(column, score_set, columns) %}{% if text %}{% set _ = details.append(text if column.key == "composer" else column.label ~ ": " ~ text) %}{% endif %}{% endfor %}
+        {% if details %}<small>{{ details | join(" · ") }}</small>{% endif %}
+      </span>
+      {% set loan = loans.get(score_set.id) %}
+      {% if has_status_column or loan %}
+      {# On phones the badges stack on the right; the name of the recipient is on the detail page #}
+      <span class="nw-list-badges">
+        {% if has_status_column %}{% include "scores/_status.html" %}{% endif %}
+        {{ loan_badge(loan) }}
+      </span>
+      {% endif %}
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-music-note-list" aria-hidden="true"></i>
+  <strong>Keine Notensätze gefunden.</strong>
+  {% if filters.query or filters.composer or filters.genre or filters.status or filters.loan %}
+  <p>Probiere einen anderen Suchbegriff oder setze die Filter zurück.</p>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores">Filter zurücksetzen</a>
+  {% elif ctx.can("noten.schreiben") %}
+  <p>Lege den ersten Notensatz eurer Gruppe an.</p>
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/new">Notensatz anlegen</a>
+  {% else %}
+  <p>Sobald euer Notenwart Notensätze anlegt, erscheinen sie hier.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% if filters.page > 1 or has_next_page %}
+<nav class="nw-pager" aria-label="Seiten">
+  {% if filters.page > 1 %}
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page=1" aria-label="Erste Seite"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ filters.page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Zurück</a>
+  {% endif %}
+  <span class="nw-pager-info">Seite {{ filters.page }} von {{ page_count }}</span>
+  {% if has_next_page %}
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ filters.page + 1 }}">Weiter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ page_count }}" aria-label="Letzte Seite"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+  {% endif %}
+</nav>
+{% endif %}

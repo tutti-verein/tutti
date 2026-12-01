@@ -1,0 +1,88 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Print labels with QR codes for score sets: choose format and start position, preview of the first
+   sheet, PDF download. Works without JavaScript, the preview is a plain image of the same query. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/scores" %}
+{{ back_link(base, "Notensätze") }}
+{# Query string shared by preview and PDF, built from the values of the route #}
+{% set parts = [] %}
+{% for score_id in values.id %}{% set _ = parts.append("id=" ~ (score_id | urlencode)) %}{% endfor %}
+{% for key in ["q", "composer", "genre", "status", "loan", "archive_from", "archive_to"] %}
+  {% if values[key] and not (values.id and key in ["archive_from", "archive_to"]) %}
+  {% set _ = parts.append(key ~ "=" ~ (values[key] | urlencode)) %}
+  {% endif %}
+{% endfor %}
+{% set _ = parts.append("layout=" ~ (values.layout | urlencode)) %}
+{% set _ = parts.append("start=" ~ values.start) %}
+{% set query = parts | join("&") %}
+<div class="nw-page-head">
+  <div>
+    <h1>Etiketten drucken</h1>
+    <p>QR-Etiketten für {{ ctx.group.name }}</p>
+  </div>
+  <a href="{{ base }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zu den Noten</a>
+</div>
+
+<div class="nw-labels">
+  <form method="get" action="{{ base }}/labels" class="nw-card nw-labels-form">
+    {% for score_id in values.id %}<input type="hidden" name="id" value="{{ score_id }}">{% endfor %}
+    {% for key in ["q", "composer", "genre", "status", "loan"] %}
+    {% if values[key] %}<input type="hidden" name="{{ key }}" value="{{ values[key] }}">{% endif %}
+    {% endfor %}
+    <div class="mb-3">
+      <label class="form-label" for="layout">Format</label>
+      <select class="form-select" id="layout" name="layout">
+        {% for item in layouts %}
+        <option value="{{ item.key }}" {{ "selected" if item.key == layout.key }}>{{ item.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% if layout.is_sheet %}
+    <div class="mb-3">
+      <label class="form-label" for="start">Startposition (1 bis {{ layout.per_page }})</label>
+      <input class="form-control" id="start" name="start" type="number" inputmode="numeric"
+             min="1" max="{{ layout.per_page }}" value="{{ values.start }}" aria-describedby="start-hint">
+      <div class="form-text" id="start-hint">Für angebrochene Bögen: Die ersten Plätze bleiben leer.</div>
+    </div>
+    {% endif %}
+    {% if not values.id %}
+    <fieldset class="mb-3">
+      <legend class="form-label">Archivnummer</legend>
+      <div class="row g-2">
+        <div class="col-6">
+          <label class="form-label" for="archive_from">Von</label>
+          <input class="form-control" id="archive_from" name="archive_from" value="{{ values.archive_from }}">
+        </div>
+        <div class="col-6">
+          <label class="form-label" for="archive_to">Bis</label>
+          <input class="form-control" id="archive_to" name="archive_to" value="{{ values.archive_to }}">
+        </div>
+      </div>
+    </fieldset>
+    {% endif %}
+    <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Vorschau aktualisieren</button>
+  </form>
+
+  <div class="nw-labels-result">
+    {% if error %}
+    <p class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
+    {% else %}
+    <p><strong>{{ count }} {{ "Etikett" if count == 1 else "Etiketten" }}</strong></p>
+    <img class="nw-labels-preview" src="{{ base }}/labels/preview.png?{{ query }}"
+         alt="Vorschau der ersten Seite mit {{ layout.label }}">
+    <div class="nw-actions mt-3">
+      <a class="btn btn-primary" href="{{ base }}/labels.pdf?{{ query }}"><i class="bi bi-download" aria-hidden="true"></i> PDF herunterladen</a>
+    </div>
+    <h2 class="nw-labels-list-title">Auswahl</h2>
+    <ul class="nw-labels-list">
+      {% for score_set in score_sets[:10] %}
+      <li>{% if score_set.archive_number %}<span class="nw-muted">{{ score_set.archive_number }}</span> {% endif %}{{ score_set.piece.title }}</li>
+      {% endfor %}
+      {% if count > 10 %}<li class="nw-muted">und {{ count - 10 }} weitere</li>{% endif %}
+    </ul>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,10 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Avatar of a person: the profile picture from the identity provider, without one the initials in
+   the colors of the color scheme. The name always stands next to it, so the image is decorative. #}
+{% macro avatar(user, src=none, css="") -%}
+{%- if src -%}
+<img class="nw-avatar {{ css }}" src="{{ src }}" alt="" width="34" height="34" loading="lazy">
+{%- else -%}
+<span class="nw-avatar {{ css }}" aria-hidden="true">{{ initials(user.display_name) }}</span>
+{%- endif -%}
+{%- endmacro %}

@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Purchase data of an object: date, shop, invoice number, cost and receipt.
+
+Shared by the score sets (#228) and later the inventory items (#201), so both modules read, check
+and store the same way. A module keeps the fields as columns of its own table (``purchase_date``,
+``purchase_shop``, ``invoice_number``, ``purchase_cost``, ``receipt_*``) and stores the receipt
+in the file store below a key of the object; the partial template ``_purchase.html`` shows the
+fields in forms and on detail pages.
+"""
+
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
+from typing import BinaryIO, Protocol
+
+from tutti.clock import today
+from tutti.config import Settings
+from tutti.filestore import file_store, staging_path
+
+CHUNK_BYTES = 1024 * 1024
+
+# Largest receipt; a scanned invoice is far smaller
+MAX_RECEIPT_BYTES = 10 * 1024 * 1024
+
+# Highest cost the column holds, Numeric(10, 2)
+MAX_COST = Decimal("99999999.99")
+
+# Longest shop name and invoice number
+MAX_TEXT_LENGTH = 200
+
+# Accepted receipts by their first bytes: media type and file suffix
+RECEIPT_TYPES: tuple[tuple[bytes, str, str], ...] = (
+    (b"%PDF-", "application/pdf", ".pdf"),
+    (b"\xff\xd8\xff", "image/jpeg", ".jpg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png", ".png"),
+)
+
+UNSAFE_FILENAME_CHARACTERS = re.compile(r"[^\w\- .]+")
+
+
+class PurchaseError(ValueError):
+    """Purchase data or a receipt that cannot be taken, with a German message."""
+
+
+class HasPurchase(Protocol):
+    """An object with the purchase columns."""
+
+    purchase_date: date | None
+    purchase_shop: str | None
+    invoice_number: str | None
+    purchase_cost: Decimal | None
+    receipt_stored_name: str | None
+    receipt_filename: str | None
+    receipt_content_type: str | None
+    receipt_size_bytes: int | None
+
+
+@dataclass(frozen=True)
+class PurchaseValues:
+    """Checked purchase data.
+
+    :param purchase_date: Day of purchase.
+    :param purchase_shop: Shop or dealer.
+    :param invoice_number: Number of the invoice.
+    :param purchase_cost: Cost in euros with cents.
+    """
+
+    purchase_date: date | None = None
+    purchase_shop: str | None = None
+    invoice_number: str | None = None
+    purchase_cost: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class StoredReceipt:
+    """A receipt that was checked and stored.
+
+    :param stored_name: Generated name in the file store.
+    :param filename: Name of the upload, cleaned, for the download.
+    :param content_type: Media type found in the content.
+    :param size_bytes: Size of the file.
+    """
+
+    stored_name: str
+    filename: str
+    content_type: str
+    size_bytes: int
+
+
+def parse_cost(text: str) -> Decimal | None:
+    """Reads an amount in euros as typed in German or English notation.
+
+    :param text: ``12,50``, ``1.234,50``, ``12.50 €`` or empty.
+    :return: The amount with two decimals, ``None`` when empty.
+    :raises PurchaseError: When it is no amount, negative or too large.
+    """
+    value = text.replace("€", "").replace(" ", "").replace(" ", "").strip()
+    if not value:
+        return None
+    if "," in value:
+        value = value.replace(".", "").replace(",", ".")
+    try:
+        amount = Decimal(value).quantize(Decimal("0.01"))
+    except InvalidOperation as error:
+        raise PurchaseError("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.") from error
+    if not amount.is_finite() or amount < 0:
+        raise PurchaseError("Die Kosten können nicht negativ sein.")
+    if amount > MAX_COST:
+        raise PurchaseError("Die Kosten sind zu hoch.")
+    return amount
+
+
+def format_cost(amount: Decimal | None) -> str:
+    """Writes an amount the German way, for forms and pages.
+
+    :param amount: The amount.
+    :return: ``1234,50`` without thousands separator, empty for ``None``.
+    """
+    if amount is None:
+        return ""
+    return f"{amount:.2f}".replace(".", ",")
+
+
+def _text(value: str | None, label: str) -> str | None:
+    """Trims a text field and checks its length.
+
+    :param value: Raw text.
+    :param label: German name of the field for the message.
+    :return: The trimmed text, ``None`` when empty.
+    :raises PurchaseError: When it is too long.
+    """
+    text = (value or "").strip()
+    if len(text) > MAX_TEXT_LENGTH:
+        raise PurchaseError(f"{label} ist zu lang (höchstens {MAX_TEXT_LENGTH} Zeichen).")
+    return text or None
+
+
+GERMAN_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})$")
+
+
+def parse_day(text: str | None) -> date | None:
+    """Reads a purchase date as ``YYYY-MM-DD`` (forms, API) or ``DD.MM.YYYY`` (tables).
+
+    :param text: The date as text, may be empty.
+    :return: The date, ``None`` when empty.
+    :raises PurchaseError: When it is no date.
+    """
+    value = (text or "").strip()
+    if not value:
+        return None
+    try:
+        match = GERMAN_DATE.match(value)
+        if match:
+            day, month, year = (int(part) for part in match.groups())
+            return date(year, month, day)
+        return date.fromisoformat(value)
+    except ValueError as error:
+        raise PurchaseError("Bitte ein gültiges Kaufdatum angeben.") from error
+
+
+def parse_purchase(
+    purchase_date: str | date | None,
+    purchase_shop: str | None,
+    invoice_number: str | None,
+    purchase_cost: str | Decimal | None,
+) -> PurchaseValues:
+    """Checks purchase data from a form or the API.
+
+    :param purchase_date: ``YYYY-MM-DD``, ``DD.MM.YYYY``, a date or empty.
+    :param purchase_shop: Shop or dealer.
+    :param invoice_number: Number of the invoice.
+    :param purchase_cost: Amount as text or decimal.
+    :return: The checked values.
+    :raises PurchaseError: For a wrong date or amount, a date in the future or too long texts.
+    """
+    day = purchase_date if isinstance(purchase_date, date) else parse_day(purchase_date)
+    if day is not None and day > today():
+        raise PurchaseError("Das Kaufdatum liegt in der Zukunft.")
+    if isinstance(purchase_cost, Decimal):
+        cost = parse_cost(str(purchase_cost))
+    else:
+        cost = parse_cost(purchase_cost or "")
+    return PurchaseValues(
+        purchase_date=day,
+        purchase_shop=_text(purchase_shop, "Der Shop"),
+        invoice_number=_text(invoice_number, "Die Rechnungsnummer"),
+        purchase_cost=cost,
+    )
+
+
+def apply_purchase(target: HasPurchase, values: PurchaseValues) -> None:
+    """Copies checked purchase data onto an object.
+
+    :param target: Object with the purchase columns.
+    :param values: Checked values.
+    """
+    target.purchase_date = values.purchase_date
+    target.purchase_shop = values.purchase_shop
+    target.invoice_number = values.invoice_number
+    target.purchase_cost = values.purchase_cost
+
+
+def has_purchase(target: HasPurchase) -> bool:
+    """Tells whether any purchase data or a receipt is filled in.
+
+    :param target: Object with the purchase columns.
+    :return: ``True`` when at least one field or the receipt is there.
+    """
+    return any(
+        value is not None
+        for value in (
+            target.purchase_date,
+            target.purchase_shop,
+            target.invoice_number,
+            target.purchase_cost,
+            target.receipt_stored_name,
+        )
+    )
+
+
+def receipt_type(head: bytes) -> tuple[str, str]:
+    """Recognises a receipt by its first bytes.
+
+    :param head: The first bytes of the file.
+    :return: Media type and file suffix.
+    :raises PurchaseError: When it is no PDF, JPEG or PNG.
+    """
+    for magic, content_type, suffix in RECEIPT_TYPES:
+        if head.startswith(magic):
+            return content_type, suffix
+    raise PurchaseError("Als Beleg gehen nur PDF, JPEG und PNG.")
+
+
+def clean_filename(name: str | None, suffix: str) -> str:
+    """Builds a safe download name for a receipt.
+
+    :param name: Name of the upload, may be empty.
+    :param suffix: Suffix that fits the content.
+    :return: Name ending in ``suffix``.
+    """
+    stem = (name or "beleg").rsplit(".", 1)[0]
+    safe = UNSAFE_FILENAME_CHARACTERS.sub("-", stem).strip(" .-")[:100] or "beleg"
+    return f"{safe}{suffix}"
+
+
+def store_receipt(
+    upload: BinaryIO, filename: str | None, settings: Settings, prefix: str
+) -> StoredReceipt:
+    """Streams a receipt to the staging directory and stores it only when the content fits.
+
+    :param upload: Readable binary stream of the upload.
+    :param filename: Name of the upload.
+    :param settings: Settings naming the file store.
+    :param prefix: Key prefix the receipt goes below.
+    :return: What was stored; its key is ``<prefix>/<stored_name>``.
+    :raises PurchaseError: When it is empty, too large or of a wrong type.
+    """
+    partial_path = staging_path(settings, ".receipt.partial")
+    size_bytes = 0
+    head = b""
+    try:
+        with partial_path.open("wb") as partial_file:
+            while chunk := upload.read(CHUNK_BYTES):
+                if len(head) < 16:
+                    head += chunk[: 16 - len(head)]
+                size_bytes += len(chunk)
+                if size_bytes > MAX_RECEIPT_BYTES:
+                    raise PurchaseError("Der Beleg ist zu groß (höchstens 10 MB).")
+                partial_file.write(chunk)
+        if size_bytes == 0:
+            raise PurchaseError("Der Beleg ist leer.")
+        content_type, suffix = receipt_type(head)
+        stored_name = f"{uuid.uuid4()}{suffix}"
+        file_store(settings).save(f"{prefix}/{stored_name}", partial_path)
+    finally:
+        partial_path.unlink(missing_ok=True)
+    return StoredReceipt(stored_name, clean_filename(filename, suffix), content_type, size_bytes)
+
+
+def set_receipt(target: HasPurchase, receipt: StoredReceipt | None) -> None:
+    """Puts a stored receipt on an object, or removes it from it.
+
+    :param target: Object with the purchase columns.
+    :param receipt: The receipt, ``None`` to remove it.
+    """
+    target.receipt_stored_name = receipt.stored_name if receipt else None
+    target.receipt_filename = receipt.filename if receipt else None
+    target.receipt_content_type = receipt.content_type if receipt else None
+    target.receipt_size_bytes = receipt.size_bytes if receipt else None

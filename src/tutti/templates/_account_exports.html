@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Exports of an account with the button for a new one; ``export_base`` is /accounts/<id>. #}
+<h2 class="nw-section">Export</h2>
+<p>Ein ZIP mit allen PDFs unter lesbaren Namen und den Daten als CSV und JSON. Er liegt 7 Tage zum Download bereit.</p>
+<form method="post" action="{{ export_base }}/exports">
+  {% include "_csrf.html" %}
+  <button class="btn btn-outline-secondary"><i class="bi bi-box-arrow-down" aria-hidden="true"></i> Export starten</button>
+</form>
+{% if exports %}
+<ul class="nw-list nw-section">
+  {% for export in exports %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <strong>{{ export.created_at | datetime_de }}</strong>
+      <small>
+        {% if export.state.value == "done" %}fertig{% if export.size_bytes %}, {{ (export.size_bytes / 1048576) | round(1) }} MB{% endif %}
+        {% elif export.state.value == "failed" %}fehlgeschlagen: {{ export.error }}
+        {% else %}läuft{% endif %}
+      </small>
+    </span>
+    {% if export.state.value == "done" and export.expires_at and export.expires_at > now() %}
+    <a class="btn btn-outline-secondary" href="{{ export_base }}/exports/{{ export.id }}/download"><i class="bi bi-download" aria-hidden="true"></i> Herunterladen</a>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

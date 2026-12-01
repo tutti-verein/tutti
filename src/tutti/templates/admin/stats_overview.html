@@ -1,0 +1,46 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Overview of all accounts for the app admin: figures only, no titles and no names of people. #}
+{% extends "admin/app_base.html" %}
+{% block admin_title %}Statistik{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Statistik</h1>
+    <p>Alle Konten auf einen Blick. Die Übersicht zeigt nur Zahlen, keine Titel und keine Namen.</p>
+  </div>
+</div>
+<div class="table-responsive">
+<table class="table nw-usage">
+  <thead>
+    <tr><th scope="col">Konto</th><th scope="col">Gruppen</th><th scope="col">Notensätze</th><th scope="col">Speicher</th><th scope="col">Mitglieder</th><th scope="col">Aktiv (30 Tage)</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <th scope="row">{{ row.name }}</th>
+      <td>{{ row.groups }}</td>
+      <td>{{ row.figures.get("sets_complete", 0) + row.figures.get("sets_incomplete", 0) + row.figures.get("sets_missing", 0) }}</td>
+      <td>{{ ((row.quota.get("quota_storage", row.figures.get("storage_bytes", 0))) / 1073741824) | round(2) }} GB</td>
+      <td>{{ row.figures.get("members", 0) }}</td>
+      <td>{{ row.figures.get("active_30", 0) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{# Snapshot figures of the modules, summed over the groups of each account #}
+{% for row in rows if row.modules %}
+{% if loop.first %}<h2>Module</h2>{% endif %}
+<h3>{{ row.name }}</h3>
+{% for section in row.modules %}
+<div class="table-responsive">
+<table class="table nw-usage">
+  <caption>{{ section.label }}</caption>
+  <tbody>
+    {% for figure in section.figures %}<tr><th scope="row">{{ figure.label }}</th><td>{{ figure.value }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endfor %}
+{% endfor %}
+{% endblock %}

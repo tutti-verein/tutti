@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Column chart of an OverviewChart (#373): title with total, legend for several series, the SVG and the same values as a table (text alternative). #}
+{# Usage: {% from "_chart.html" import chart, charts %}{{ charts(charts, ctx.group.slug) }} or {{ chart(c, slug) }} #}
+{% macro chart(c, slug) %}
+{% set v = chart_view(c) %}
+{# Full class names, so the stylesheet check finds them #}
+{% set swatch = ["nw-chart-s1", "nw-chart-s2", "nw-chart-s3"] %}
+<figure class="nw-chart">
+  <figcaption class="nw-chart-head">
+    <span class="nw-chart-title">{% if c.path %}<a href="/g/{{ slug }}{{ c.path }}">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</span>
+    <span class="nw-chart-total">{{ v.total }} gesamt</span>
+  </figcaption>
+  {# One series needs no legend, the title says what it is #}
+  {% if c.series | length > 1 %}
+  <ul class="nw-chart-legend" aria-label="Legende">
+    {% for s in c.series %}
+    <li><span class="nw-chart-swatch {{ swatch[loop.index0] }}" aria-hidden="true"></span>{{ s.label }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if v.empty %}
+  <p class="nw-chart-empty">Keine Werte in diesem Zeitraum.</p>
+  {% else %}
+  {{ v.svg }}
+  {% endif %}
+  {% if c.note %}<p class="nw-chart-note">{{ c.note }}</p>{% endif %}
+  <details class="nw-chart-table">
+    <summary>Als Tabelle</summary>
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <caption class="visually-hidden">{{ c.title }}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Zeitraum</th>
+            {% for s in c.series %}<th scope="col">{{ s.label }}</th>{% endfor %}
+            {% if c.series | length > 1 %}<th scope="col">Summe</th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in v.rows %}
+          <tr>
+            <th scope="row">{{ row.label }}</th>
+            {% for value in row.values %}<td>{{ value }}</td>{% endfor %}
+            {% if c.series | length > 1 %}<td>{{ row.total }}</td>{% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</figure>
+{% endmacro %}
+
+{# Grid of charts, nothing for an empty list #}
+{% macro charts(list, slug) %}
+{% if list %}
+<div class="nw-charts">
+  {% for c in list %}{{ chart(c, slug) }}{% endfor %}
+</div>
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,93 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# List of stocktakings (#241, render_list in count_routes.py): form to start one, open counts with
+   progress, finished counts with their result. #}
+{% extends "group_base.html" %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+
+{# One count as a list row linking to its page #}
+{% macro count_row(count) -%}
+{% set sum = summaries[count.id] %}
+<li>
+  <a href="{{ paths[count.id] }}">
+    <span class="nw-grow">
+      <strong>{{ scopes[count.id] }}</strong>
+      <small>begonnen am {{ count.started_at|datetime_de }}{% if names.get(count.started_by_id) %} von {{ names[count.started_by_id] }}{% endif %}</small>
+      {% if count.finished_at is none %}
+      <small>{{ sum.checked }} von {{ sum.total }} geprüft</small>
+      {% elif finished_on[count.id] %}
+      <small>abgeschlossen am {{ finished_on[count.id]|date_de }}</small>
+      {% endif %}
+      {% if count.note %}<small>{{ count.note }}</small>{% endif %}
+    </span>
+    {% if count.finished_at is not none %}
+    <span class="nw-list-badges">
+      {% if sum.missing %}<span class="nw-badge nw-badge-danger">{{ sum.missing }} fehlen</span>{% endif %}
+      {% if sum.deviations %}<span class="nw-badge nw-badge-warn">{{ sum.deviations }} {{ "Abweichung" if sum.deviations == 1 else "Abweichungen" }}</span>{% endif %}
+      {% if sum.added %}<span class="nw-badge nw-badge-accent">{{ sum.added }} zusätzlich</span>{% endif %}
+    </span>
+    {% endif %}
+  </a>
+</li>
+{%- endmacro %}
+
+{% block content %}
+{% set open_counts = counts|selectattr("finished_at", "none")|list %}
+{% set done_counts = counts|rejectattr("finished_at", "none")|list %}
+<div class="nw-page-head">
+  <div>
+    <h1>Inventur</h1>
+    <p>Eine Inventur prüft den Bestand eines Bereichs oder Standorts. Beim Beginn wird der Soll-Bestand übernommen, danach hakst du ab oder scannst die Inventarnummern.</p>
+  </div>
+</div>
+
+<section class="nw-section" aria-labelledby="new-count-heading">
+  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/counts" class="nw-card">
+    {% include "_csrf.html" %}
+    <h2 id="new-count-heading" class="h5">Neue Inventur</h2>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="count-area">Bereich</label>
+        <select class="form-select {{ 'is-invalid' if errors.get('area') }}" id="count-area" name="area">
+          <option value="">Alle Bereiche</option>
+          {% for area in areas %}
+          <option value="{{ area.key }}" {{ "selected" if values.area == area.key }}>{{ area.label }}</option>
+          {% endfor %}
+        </select>
+        {% if errors.get("area") %}<div class="invalid-feedback">{{ errors["area"] }}</div>{% endif %}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="count-location">Standort <span class="nw-muted">(optional)</span></label>
+        <input class="form-control {{ 'is-invalid' if errors.get('location') }}" id="count-location" name="location" maxlength="200" value="{{ values.location or '' }}" {{ suggest_attrs(ctx, "inventar.location", "count-location") }}>
+        {{ suggest_list("count-location") }}
+        {% if errors.get("location") %}<div class="invalid-feedback">{{ errors["location"] }}</div>{% endif %}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="count-note">Bemerkung <span class="nw-muted">(optional)</span></label>
+        <textarea class="form-control {{ 'is-invalid' if errors.get('note') }}" id="count-note" name="note" rows="2" maxlength="5000">{{ values.note or "" }}</textarea>
+        {% if errors.get("note") %}<div class="invalid-feedback">{{ errors["note"] }}</div>{% endif %}
+      </div>
+    </div>
+    <div class="mt-3">
+      <button class="btn btn-primary"><i class="bi bi-clipboard-check" aria-hidden="true"></i> Inventur beginnen</button>
+    </div>
+  </form>
+</section>
+
+<section class="nw-section" aria-labelledby="open-counts-heading">
+  <div class="nw-section-head"><h2 id="open-counts-heading">Offen</h2></div>
+  {% if open_counts %}
+  <ul class="nw-list">{% for count in open_counts %}{{ count_row(count) }}{% endfor %}</ul>
+  {% else %}
+  <div class="nw-empty"><i class="bi bi-clipboard" aria-hidden="true"></i><p>Keine offene Inventur.</p></div>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="done-counts-heading">
+  <div class="nw-section-head"><h2 id="done-counts-heading">Abgeschlossen</h2></div>
+  {% if done_counts %}
+  <ul class="nw-list">{% for count in done_counts %}{{ count_row(count) }}{% endfor %}</ul>
+  {% else %}
+  <div class="nw-empty"><i class="bi bi-clipboard-check" aria-hidden="true"></i><p>Noch keine abgeschlossene Inventur.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,538 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Demo data of the music module: pieces, score sets with parts and lineup, setlists, loans.
+
+Every score set gets a lineup that fits its group (a concert band in Beispielstadt, a brass band
+in Musterhausen) and one synthetic PDF per part (``samples.part_pdf``), so the detail page,
+downloads, "Meine Mappe" and the offline sync show real files. The status follows from the
+lineup as in the app: the waltz lacks "Tenorhorn 2" (incomplete, with a comment saying so), the
+evening song has no part yet (missing). Two score sets carry purchase data, one of them with a
+receipt; one is lent to another band and overdue, one came back from a member.
+"""
+
+import hashlib
+import io
+import random
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from tutti.clock import today
+from tutti.config import Settings
+from tutti.filestore import FileStore
+from tutti.groups.accounts import default_account
+from tutti.loans.service import record_loan
+from tutti.models import (
+    FolderExport,
+    FolderExportFormat,
+    FolderExportStatus,
+    Group,
+    Membership,
+    Piece,
+    ScoreFile,
+    ScoreFileRole,
+    ScoreSet,
+    ScoreSetComment,
+    ScoreSetLineupEntry,
+    ScoreSetStatus,
+    Setlist,
+    SetlistEntry,
+    SetlistEntryKind,
+    SetlistKind,
+    SetlistSortMode,
+    SetlistStatus,
+    User,
+)
+from tutti.models.base import utc_now
+from tutti.modules.noten.catalog.service import SCORE_SET_KIND
+from tutti.modules.noten.scores.lineup import lineup_status
+from tutti.modules.noten.setlists.ordering import sort_entries
+from tutti.modules.noten.setlists.service import live_rows, serialize_row
+from tutti.purchase import (
+    PurchaseValues,
+    apply_purchase,
+    format_cost,
+    set_receipt,
+    store_receipt,
+)
+from tutti.seed.members import instrument_named
+from tutti.seed.samples import part_pdf, receipt_pdf
+from tutti.storage import receipt_prefix, score_file_key
+
+# title, composer, arranger, genre, duration in seconds, wanted status
+PIECES = [
+    ("Marsch der Probenmuffel", "Anna Beispiel", None, "Marsch", 195, ScoreSetStatus.COMPLETE),
+    ("Polka vom Notenständer", "Bert Muster", "Clara Probe", "Polka", 210, ScoreSetStatus.COMPLETE),
+    ("Walzer für Blech und Holz", "Dora Klang", None, "Walzer", 280, ScoreSetStatus.INCOMPLETE),
+    (
+        "Ouvertüre zur Hauptprobe",
+        "Emil Takt",
+        "Clara Probe",
+        "Konzert",
+        420,
+        ScoreSetStatus.COMPLETE,
+    ),
+    ("Abendlied am Dirigentenpult", "Anna Beispiel", None, "Choral", 160, ScoreSetStatus.MISSING),
+]
+
+# Key, time signature and tempo of the demo pieces (#388); the choral stays empty, so the pages
+# also show a piece without them
+MUSICAL_FIELDS: dict[str, tuple[str, str, int]] = {
+    "Marsch der Probenmuffel": ("Eb", "2/4", 116),
+    "Polka vom Notenständer": ("Bb", "2/4", 126),
+    "Walzer für Blech und Holz": ("Ab", "3/4", 168),
+    "Ouvertüre zur Hauptprobe": ("Gm", "4/4", 92),
+}
+
+# The part an incomplete score set lacks, named in its comment
+MISSING_PART = ("Tenorhorn", "2")
+
+
+@dataclass(frozen=True)
+class LineupLine:
+    """One line of a demo lineup.
+
+    :param instrument: Name of the instrument.
+    :param tuning: Its tuning, ``None`` for none.
+    :param parts: Part designations, empty for one part.
+    """
+
+    instrument: str
+    tuning: str | None = None
+    parts: tuple[str, ...] = ()
+
+
+# Lineups per group: the instruments of the members of a group are in its lineup, those of the
+# demo users (tutti.demo.users) in both
+SCORE_LINE = LineupLine("Partitur/Direktion")
+LINEUPS = {
+    "beispielstadt": [
+        SCORE_LINE,
+        LineupLine("Flöte", None, ("1", "2")),
+        LineupLine("Klarinette", "B", ("1", "2", "3")),
+        LineupLine("Altsaxophon", "Es", ("1", "2")),
+        LineupLine("Trompete", "B", ("1", "2")),
+        LineupLine("Tenorhorn", "B", ("1", "2")),
+        LineupLine("Posaune", None, ("1", "2")),
+        LineupLine("Tuba"),
+        LineupLine("Schlagwerk"),
+    ],
+    "musterhausen": [
+        SCORE_LINE,
+        LineupLine("Kornett", "B", ("1", "2")),
+        LineupLine("Flügelhorn", "B"),
+        LineupLine("Althorn", "Es", ("1", "2")),
+        LineupLine("Tenorhorn", "B", ("1", "2")),
+        LineupLine("Bariton", "B"),
+        LineupLine("Posaune", None, ("1", "2")),
+        LineupLine("Tuba"),
+        LineupLine("Schlagwerk"),
+    ],
+}
+
+
+def ensure_pieces(db: Session) -> list[Piece]:
+    """Creates the demo pieces in the default account, or finds them from an earlier run.
+
+    :param db: Database session, the caller commits.
+    :return: The pieces in the order of ``PIECES``.
+    """
+    account_id = default_account(db).id
+    pieces = []
+    for title, composer, arranger, genre, duration_seconds, _ in PIECES:
+        piece = db.scalar(select(Piece).where(Piece.title == title))
+        if piece is None:
+            piece = Piece(
+                account_id=account_id,
+                title=title,
+                composer=composer,
+                arranger=arranger,
+                genre=genre,
+                duration_seconds=duration_seconds,
+            )
+            if title in MUSICAL_FIELDS:
+                piece.musical_key, piece.time_signature, piece.tempo_bpm = MUSICAL_FIELDS[title]
+            db.add(piece)
+        pieces.append(piece)
+    db.flush()
+    return pieces
+
+
+def header_of(line: LineupLine, part: str | None) -> str:
+    """Writes the header of a part as a printed part would, e.g. ``Klarinette in B 2``.
+
+    :param line: The lineup line.
+    :param part: The part, ``None`` for a line without parts.
+    :return: The header text.
+    """
+    words = [line.instrument]
+    if line.tuning:
+        words.append(f"in {line.tuning}")
+    if part:
+        words.append(part)
+    return " ".join(words)
+
+
+def add_files(
+    db: Session,
+    store: FileStore,
+    score_set: ScoreSet,
+    lineup: list[LineupLine],
+    skip: tuple[str, str] | None,
+) -> None:
+    """Gives a score set its lineup and one synthetic PDF per part.
+
+    :param db: Database session, the caller commits.
+    :param store: File store for the parts.
+    :param score_set: Score set with an id.
+    :param lineup: Lines of its lineup.
+    :param skip: Instrument and part left out, for an incomplete score set.
+    """
+    title = score_set.piece.title
+    for line in lineup:
+        instrument = instrument_named(db, line.instrument)
+        score_set.lineup.append(
+            ScoreSetLineupEntry(
+                instrument_id=instrument.id, tuning=line.tuning, parts=list(line.parts)
+            )
+        )
+        for part in line.parts or (None,):
+            if skip is not None and (line.instrument, part) == skip:
+                continue
+            content = part_pdf(header_of(line, part), title)
+            stored_name = f"{uuid.uuid4().hex}.pdf"
+            store.write_bytes(
+                score_file_key(score_set.group_id, score_set.id, stored_name), content
+            )
+            score_set.files.append(
+                ScoreFile(
+                    role=ScoreFileRole.SCORE if instrument.is_score else ScoreFileRole.PART,
+                    instrument_id=instrument.id,
+                    tuning=line.tuning,
+                    part=part,
+                    stored_name=stored_name,
+                    sha256=hashlib.sha256(content).hexdigest(),
+                    size_bytes=len(content),
+                    page_count=2,
+                )
+            )
+
+
+def add_receipt(settings: Settings, score_set: ScoreSet, shop: str, number: str) -> None:
+    """Stores an invented invoice as receipt of a score set.
+
+    :param settings: Settings naming the file store.
+    :param score_set: Score set with an id.
+    :param shop: Name of the shop.
+    :param number: Invoice number.
+    """
+    content = receipt_pdf(
+        shop,
+        number,
+        [(f"Notensatz „{score_set.piece.title}“", f"{format_cost(score_set.purchase_cost)} €")],
+    )
+    stored = store_receipt(
+        io.BytesIO(content),
+        f"Rechnung {number}.pdf",
+        settings,
+        receipt_prefix(score_set.group_id, score_set.id),
+    )
+    set_receipt(score_set, stored)
+
+
+def seed_scores(
+    db: Session, settings: Settings, store: FileStore, group: Group, pieces: list[Piece]
+) -> list[ScoreSet]:
+    """Creates the score sets of a group with lineup, parts, comment and purchase data.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store.
+    :param store: File store for the parts.
+    :param group: The new demo group.
+    :param pieces: Pieces in the order of ``PIECES``.
+    :return: The score sets in the order of ``PIECES``.
+    """
+    lineup = LINEUPS.get(group.slug, [SCORE_LINE])
+    score_sets = []
+    for number, (piece, values) in enumerate(zip(pieces, PIECES, strict=True), start=1):
+        score_set = ScoreSet(
+            group_id=group.id,
+            piece=piece,
+            archive_number=f"A-{number:03d}",
+            storage_location=f"Schrank 1, Fach {number}",
+            status=values[-1],
+        )
+        db.add(score_set)
+        score_sets.append(score_set)
+    db.flush()
+
+    for score_set, values in zip(score_sets, PIECES, strict=True):
+        wanted = values[-1]
+        if wanted == ScoreSetStatus.MISSING:
+            # The lineup is known, no part has arrived yet
+            for line in lineup:
+                score_set.lineup.append(
+                    ScoreSetLineupEntry(
+                        instrument_id=instrument_named(db, line.instrument).id,
+                        tuning=line.tuning,
+                        parts=list(line.parts),
+                    )
+                )
+            continue
+        skip = MISSING_PART if wanted == ScoreSetStatus.INCOMPLETE else None
+        add_files(db, store, score_set, lineup, skip)
+        if skip is not None:
+            db.add(ScoreSetComment(score_set_id=score_set.id, body=f"{skip[0]} {skip[1]} fehlt"))
+    db.flush()
+    for score_set in score_sets:
+        score_set.status = lineup_status(score_set) or score_set.status
+
+    marsch, _, third, ouverture, fifth = score_sets
+    apply_purchase(
+        marsch,
+        PurchaseValues(
+            purchase_date=date(2024, 3, 12),
+            purchase_shop="Musikverlag Beispiel",
+            purchase_cost=Decimal("64.00"),
+        ),
+    )
+    apply_purchase(
+        ouverture,
+        PurchaseValues(
+            purchase_date=today() - timedelta(days=60),
+            purchase_shop="Notenversand Muster",
+            invoice_number="RE-2026-0815",
+            purchase_cost=Decimal("129.50"),
+        ),
+    )
+    add_receipt(settings, ouverture, "Notenversand Muster", "RE-2026-0815")
+    # Two more purchases within the year, so the chart of spending shows a course (#373)
+    apply_purchase(
+        third,
+        PurchaseValues(
+            purchase_date=today() - timedelta(days=200),
+            purchase_shop="Musikverlag Beispiel",
+            purchase_cost=Decimal("89.90"),
+        ),
+    )
+    apply_purchase(
+        fifth,
+        PurchaseValues(
+            purchase_date=today() - timedelta(days=15),
+            purchase_shop="Notenversand Muster",
+            purchase_cost=Decimal("42.00"),
+        ),
+    )
+    return score_sets
+
+
+def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None:
+    """Creates an upcoming concert, one that was played a month ago and a repertoire folder.
+
+    The played one is frozen like ``mark_played`` does, without its commit, so the seed stays one
+    transaction. Both dates follow the day of the seed, the demo always has one of each.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group.
+    :param score_sets: Score sets in the order of ``PIECES``.
+    """
+    spring = Setlist(
+        group_id=group.id,
+        name="Jahreskonzert",
+        event_date=today() + timedelta(days=60),
+        location="Bürgerhaus",
+        kind=SetlistKind.CONCERT,
+    )
+    autumn = Setlist(
+        group_id=group.id,
+        name="Kirchenkonzert",
+        event_date=today() - timedelta(days=30),
+        location="Stadthalle",
+        kind=SetlistKind.CONCERT,
+    )
+    db.add_all([spring, autumn])
+    db.flush()
+    plans = {
+        spring: [
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[3].id),
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[0].id),
+            SetlistEntry(kind=SetlistEntryKind.HEADING, text="Pause"),
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[1].id),
+            SetlistEntry(
+                kind=SetlistEntryKind.PIECE, score_set_id=score_sets[2].id, text="mit Wiederholung"
+            ),
+        ],
+        autumn: [
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[0].id),
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[1].id),
+            SetlistEntry(kind=SetlistEntryKind.HEADING, text="Ehrungen"),
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[3].id),
+        ],
+    }
+    for setlist, entries in plans.items():
+        for position, entry in enumerate(entries):
+            entry.group_id = group.id
+            entry.setlist_id = setlist.id
+            entry.position = position
+        db.add_all(entries)
+    db.flush()
+    db.refresh(autumn, ["entries"])
+    autumn.played_snapshot = {"rows": [serialize_row(row) for row in live_rows(autumn)]}
+    autumn.status = SetlistStatus.PLAYED
+    # Played on the evening of the concert, not on the day of the seed
+    autumn.played_at = datetime.combine(autumn.event_date, time(22, 0)).astimezone()
+    seed_repertoire(db, group, score_sets)
+
+
+def seed_folder_exports(db: Session, group: Group, user: User) -> None:
+    """Gives a member two finished large downloads of the repertoire folder (#408).
+
+    One whose file has left the cache (the page offers to ask again) and one that failed. Queued
+    or running jobs are left out: the worker of the demo would build them at once. The page is
+    ``/g/<slug>/folder/<setlist>/exports/<job>``, only for this member.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group, with its repertoire folder flushed.
+    :param user: Member who asked for the downloads.
+    """
+    folder = db.scalar(
+        select(Setlist).where(Setlist.group_id == group.id, Setlist.kind == SetlistKind.REPERTOIRE)
+    )
+    if folder is None:
+        return
+    finished = utc_now() - timedelta(hours=2)
+    common = {"group_id": group.id, "user_id": user.id, "setlist_id": folder.id}
+    db.add_all(
+        [
+            FolderExport(
+                **common,
+                format=FolderExportFormat.PDF,
+                # Names no cache file, so the download counts as expired
+                cache_key="0" * 64,
+                status=FolderExportStatus.DONE,
+                done_files=len(folder.entries),
+                total_files=len(folder.entries),
+                attempts=1,
+                started_at=finished - timedelta(minutes=1),
+                finished_at=finished,
+            ),
+            FolderExport(
+                **common,
+                format=FolderExportFormat.FORSCORE,
+                cache_key="1" * 64,
+                status=FolderExportStatus.FAILED,
+                message="Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart.",
+                done_files=3,
+                total_files=len(folder.entries),
+                attempts=1,
+                started_at=finished,
+                finished_at=finished,
+            ),
+        ]
+    )
+
+
+# Repertoire folders of the demo groups (#408): name, sort mode and lines, a line being a
+# category heading (text) or the index of a piece in ``PIECES``. Beispielstadt sorts by title
+# within its categories, Musterhausen keeps the running order of a typical evening.
+REPERTOIRE: dict[str, tuple[str, SetlistSortMode, list[str | int]]] = {
+    "beispielstadt": (
+        "Unterhaltungsmappe",
+        SetlistSortMode.ALPHABETICAL,
+        ["Unterhaltung", 2, 1, 0, "Konzert", 3, "Kirchennoten", 4],
+    ),
+    "musterhausen": (
+        "Saison",
+        SetlistSortMode.MANUAL,
+        ["Start", 0, "Block", 2, 1, 3, "Schluss", 4],
+    ),
+}
+# Pieces that came into a folder recently, so the demo shows what is new since a date
+RECENTLY_ADDED = {3}
+
+
+def seed_repertoire(db: Session, group: Group, score_sets: list[ScoreSet]) -> None:
+    """Creates the repertoire folder of a demo group.
+
+    Entries are listed in a deliberately unsorted order; an alphabetical folder is sorted as
+    saving would do it. Most pieces were added half a year ago, the overture a week ago.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group.
+    :param score_sets: Score sets in the order of ``PIECES``.
+    """
+    plan = REPERTOIRE.get(group.slug)
+    if plan is None:
+        return
+    name, sort_mode, lines = plan
+    folder = Setlist(
+        group_id=group.id,
+        name=f"{name} {today().year}",
+        kind=SetlistKind.REPERTOIRE,
+        sort_mode=sort_mode,
+    )
+    db.add(folder)
+    db.flush()
+    now = utc_now()
+    for position, line in enumerate(lines):
+        if isinstance(line, str):
+            entry = SetlistEntry(kind=SetlistEntryKind.HEADING, text=line)
+        else:
+            entry = SetlistEntry(
+                kind=SetlistEntryKind.PIECE,
+                score_set_id=score_sets[line].id,
+                added_at=now - timedelta(days=7 if line in RECENTLY_ADDED else 180),
+            )
+        entry.group_id = group.id
+        entry.setlist_id = folder.id
+        entry.position = position
+        db.add(entry)
+    db.flush()
+    db.refresh(folder, ["entries"])
+    sort_entries(folder)
+
+
+def seed_score_loans(
+    db: Session,
+    group: Group,
+    score_sets: list[ScoreSet],
+    members: list[tuple[Membership, User]],
+    rng: random.Random,
+) -> None:
+    """Lends the polka to a friendly band (overdue) and records a march a member brought back.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group.
+    :param score_sets: Score sets in the order of ``PIECES``.
+    :param members: Members of the group, a returned loan goes to one of them.
+    :param rng: Random numbers of this group.
+    """
+    now = today()
+    record_loan(
+        db,
+        group_id=group.id,
+        kind=SCORE_SET_KIND,
+        object_id=score_sets[1].id,
+        recipient="Jugendkapelle Musterdorf",
+        membership_id=None,
+        issued_on=now - timedelta(days=24),
+        due_on=now - timedelta(days=3),
+        note="Für das Sommerfest ausgeliehen",
+    )
+    if members:
+        membership, user = rng.choice(members)
+        record_loan(
+            db,
+            group_id=group.id,
+            kind=SCORE_SET_KIND,
+            object_id=score_sets[0].id,
+            recipient=user.display_name,
+            membership_id=membership.id,
+            issued_on=now - timedelta(days=45),
+            due_on=now - timedelta(days=15),
+            returned_on=now - timedelta(days=17),
+            condition_in="Vollständig zurück",
+        )

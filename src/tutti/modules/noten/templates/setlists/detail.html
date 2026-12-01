@@ -1,0 +1,105 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One setlist in display mode. Changes only happen in the edit mode (setlists/edit.html);
+   rarely used actions sit in the menu "Weitere Aktionen". Played setlists show their snapshot. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% set planned = setlist.status.value == "planned" %}
+{% set base_url = "/g/" ~ ctx.group.slug ~ "/setlists/" ~ setlist.id %}
+{% set editor = ctx.can("noten.schreiben") %}
+{# A folder ("Mappe", kind repertoire) has no date, place or played state #}
+{% set is_repertoire = setlist.kind.value == "repertoire" %}
+{% if is_repertoire %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/repertoire", "Repertoire") }}
+{% else %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/setlists", "Setlists") }}
+{% endif %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ setlist.name }}</h1>
+    <p>
+      {% if is_repertoire %}
+      <span class="nw-badge nw-badge-accent">{{ SETLIST_KIND_LABELS[setlist.kind] }}</span> · {{ SETLIST_SORT_LABELS[setlist.sort_mode] }}
+      {% else %}
+      {{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}
+      · <span class="nw-badge{% if planned %} nw-badge-accent{% endif %}">{{ SETLIST_STATUS_LABELS[setlist.status] }}</span>
+      {% endif %}
+    </p>
+  </div>
+  <div class="nw-actions">
+    {% if editor and planned %}
+    <a class="btn btn-primary" href="{{ base_url }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten</a>
+    {% elif editor %}
+    <form method="post" action="{{ base_url }}/reopen">
+      {% include "_csrf.html" %}
+      <button class="btn btn-primary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Wieder öffnen</button>
+    </form>
+    {% endif %}
+    <a class="btn btn-outline-secondary" href="{{ base_url }}/print" target="_blank" rel="noopener" aria-label="Druckansicht (neuer Tab)" title="Druckansicht"><i class="bi bi-printer" aria-hidden="true"></i></a>
+    {# Table of contents as A4 PDF (#408), for the front of the paper folder; only repertoire folders have one #}
+    {% if is_repertoire %}
+    <a class="btn btn-outline-secondary" href="{{ base_url }}/toc.pdf" aria-label="Inhaltsverzeichnis als PDF" title="Inhaltsverzeichnis als PDF"><i class="bi bi-list-columns" aria-hidden="true"></i></a>
+    {% endif %}
+    {% if editor %}
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Weitere Aktionen" title="Weitere Aktionen">
+        <i class="bi bi-three-dots" aria-hidden="true"></i>
+      </button>
+      <div class="dropdown-menu dropdown-menu-end nw-menu">
+        {% if planned and not is_repertoire %}
+        <form method="post" action="{{ base_url }}/played">
+          {% include "_csrf.html" %}
+          <button class="dropdown-item"><i class="bi bi-check2-circle" aria-hidden="true"></i>Als gespielt markieren</button>
+        </form>
+        {% endif %}
+        {% if not is_repertoire %}
+        <a class="dropdown-item" href="{{ base_url }}/gema.csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i>GEMA-Musikfolge als CSV</a>
+        {% endif %}
+        <a class="dropdown-item" href="#teilen"><i class="bi bi-link-45deg" aria-hidden="true"></i>Öffentlicher Link</a>
+        <div class="dropdown-divider"></div>
+        <form method="post" action="{{ base_url }}/delete" data-confirm="{{ 'Mappe' if is_repertoire else 'Setlist' }} „{{ setlist.name }}“ wirklich löschen? Das lässt sich nicht rückgängig machen.">
+          {% include "_csrf.html" %}
+          <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>Löschen</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if not planned %}
+<p class="alert alert-warning"><i class="bi bi-lock" aria-hidden="true"></i> Gespielt am {{ setlist.played_at|date_de }}. Diese Ansicht zeigt den damaligen Stand.</p>
+{% endif %}
+
+{% if planned and late_loans %}
+<p class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ late_loans|length }} {{ "Notensatz ist" if late_loans|length == 1 else "Notensätze sind" }} bis zum Termin voraussichtlich nicht zurück.</p>
+{% endif %}
+
+{% include "setlists/_entries.html" %}
+
+{% if editor %}
+<section class="nw-section" id="teilen" aria-labelledby="share-heading">
+  <h2 id="share-heading">Öffentlicher Link</h2>
+  <div class="nw-card">
+    <p class="nw-muted">Zeigt nur {{ "diese Mappe" if is_repertoire else "diese Setlist" }}, ohne Noten, Archivnummern und Kommentare. Eine Anmeldung ist nicht nötig.</p>
+    {% if setlist.share_token %}
+    <p class="nw-share"><code>{{ request.app.state.settings.base_url.rstrip("/") }}/s/{{ setlist.share_token }}</code></p>
+    {% if setlist.share_expires_at %}<p class="nw-muted">Gültig bis {{ setlist.share_expires_at|date_de }}</p>{% endif %}
+    <form method="post" action="{{ base_url }}/share/revoke">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger">Link widerrufen</button>
+    </form>
+    {% else %}
+    <form method="post" action="{{ base_url }}/share">
+      {% include "_csrf.html" %}
+      <label class="form-label" for="expires_on">Gültig bis (optional)</label>
+      <div class="nw-inline">
+        <input class="form-control" id="expires_on" name="expires_on" type="date">
+        <button class="btn btn-outline-secondary"><i class="bi bi-link-45deg" aria-hidden="true"></i> Link erzeugen</button>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

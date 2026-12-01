@@ -1,0 +1,323 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""JSON routes of the loans for the app: list, lend, extend, take back, print the slip.
+
+The same rules as the pages: membership via the Bearer token, the permission comes from the kind
+of the object, foreign ids answer 404. Errors of a step answer 422 with a German ``detail``, an
+object that is lent already 409.
+"""
+
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from tutti.access import ApiGroupAccess, GroupContext
+from tutti.db import DbSession
+from tutti.loans.routes import require_some_kind, slip_response
+from tutti.loans.service import (
+    PAGE_SIZE,
+    AlreadyLentError,
+    LoanError,
+    LoanRow,
+    extend_loan,
+    group_loans,
+    is_overdue,
+    issue_loan,
+    loan_in_group,
+    loan_kind_for,
+    object_for,
+    return_loan,
+)
+from tutti.models import Loan, RecipientKind
+
+router = APIRouter(prefix="/api/v1/g/{slug}/loans", tags=["loans"])
+
+
+def group_loan(ctx: ApiGroupAccess, db: DbSession, loan_id: uuid.UUID) -> Loan:
+    """Loads the loan from the path before the body is read, so foreign ids answer 404 first.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan from the path.
+    :return: The loan of the group.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of its kind.
+    """
+    loan, _kind = loan_in_group(db, ctx, loan_id)
+    return loan
+
+
+GroupLoan = Annotated[Loan, Depends(group_loan)]
+
+
+class LoanOut(BaseModel):
+    """A loan of an object."""
+
+    id: uuid.UUID
+    kind: str = Field(description="Kind of the object, <module>.<object>, e.g. noten.score_set")
+    object_id: uuid.UUID
+    object_label: str | None = Field(description="Name of the object; empty once it is deleted")
+    recipient_name: str
+    recipient_kind: RecipientKind = Field(description="member or text (person without account)")
+    recipient_membership_id: uuid.UUID | None
+    member_left: bool = Field(description="Went to a member who is no longer in the group")
+    recipient_contact: str | None
+    issued_on: date
+    due_on: date | None
+    returned_on: date | None
+    overdue: bool
+    condition_out: str | None
+    condition_in: str | None
+    note: str | None
+
+
+class LoanPage(BaseModel):
+    """One page of loans."""
+
+    items: list[LoanOut]
+    total: int
+
+
+class LoanInput(BaseModel):
+    """Lending an object."""
+
+    kind: str = Field(max_length=64, description="Kind of the object, e.g. noten.score_set")
+    object_id: uuid.UUID
+    recipient: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Name; matches exactly one member by display name, otherwise free text",
+    )
+    contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
+    issued_on: date | None = Field(None, description="Today when empty")
+    due_on: date | None = None
+    condition: str | None = Field(None, max_length=200)
+    note: str | None = Field(None, max_length=2000)
+
+
+class ExtendInput(BaseModel):
+    """New planned return of an open loan."""
+
+    due_on: date | None = Field(description="Empty for open-ended")
+    note: str | None = Field(None, max_length=2000)
+
+
+class ReturnInput(BaseModel):
+    """Taking an object back."""
+
+    returned_on: date | None = Field(None, description="Today when empty")
+    condition: str | None = Field(None, max_length=200)
+    note: str | None = Field(None, max_length=2000)
+
+
+def loan_out(loan: Loan, label: str | None) -> LoanOut:
+    """Describes a loan for the API.
+
+    :param loan: The loan.
+    :param label: Name of its object.
+    :return: The model.
+    """
+    return LoanOut(
+        id=loan.id,
+        kind=loan.kind,
+        object_id=loan.object_id,
+        object_label=label,
+        recipient_name=loan.recipient_name,
+        recipient_kind=loan.recipient_kind,
+        recipient_membership_id=loan.recipient_membership_id,
+        member_left=(
+            loan.recipient_kind == RecipientKind.MEMBER and loan.recipient_membership_id is None
+        ),
+        recipient_contact=loan.recipient_contact,
+        issued_on=loan.issued_on,
+        due_on=loan.due_on,
+        returned_on=loan.returned_on,
+        overdue=is_overdue(loan),
+        condition_out=loan.condition_out,
+        condition_in=loan.condition_in,
+        note=loan.note,
+    )
+
+
+def row_out(row: LoanRow) -> LoanOut:
+    """Describes a row of the list.
+
+    :param row: The row.
+    :return: The model.
+    """
+    return loan_out(row.loan, row.target.label if row.target else None)
+
+
+def _label(db: DbSession, ctx: GroupContext, loan: Loan) -> str | None:
+    """Names the object of a loan.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param loan: The loan.
+    :return: The label, ``None`` when the object is gone.
+    """
+    kind = loan_kind_for(ctx, loan.kind)
+    target = kind.describe(db, ctx.group.id, [loan.object_id]).get(loan.object_id)
+    return target.label if target else None
+
+
+def _unprocessable(error: LoanError) -> HTTPException:
+    """Turns a failed step into the answer of the API.
+
+    :param error: The error.
+    :return: 409 for an object lent already, 422 otherwise.
+    """
+    code = (
+        status.HTTP_409_CONFLICT
+        if isinstance(error, AlreadyLentError)
+        else status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
+    return HTTPException(code, str(error))
+
+
+@router.get("")
+def list_loans(
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    module: Annotated[str | None, Query(max_length=64, description="Only this module")] = None,
+    recipient: Annotated[str | None, Query(max_length=200)] = None,
+    overdue: bool = False,
+    returned: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = PAGE_SIZE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> LoanPage:
+    """Lists open loans of the group (or returned ones) over all modules the user may lend from.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param module: Only this module.
+    :param recipient: Only recipients whose name contains this text.
+    :param overdue: Only overdue loans.
+    :param returned: Returned loans instead of open ones, newest first.
+    :param limit: Rows per page.
+    :param offset: Rows to skip.
+    :return: The page and the number of all matching loans.
+    """
+    require_some_kind(ctx)
+    rows, total = group_loans(
+        db,
+        ctx,
+        module=module,
+        recipient=recipient,
+        overdue=overdue,
+        returned=returned,
+        limit=limit,
+        offset=offset,
+    )
+    return LoanPage(items=[row_out(row) for row in rows], total=total)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_loan(ctx: ApiGroupAccess, db: DbSession, data: LoanInput) -> LoanOut:
+    """Lends an object.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param data: The loan.
+    :return: The new loan.
+    :raises HTTPException: 404 for objects of other groups, 403 without the permission of the
+        kind, 409 when it is lent already, 422 for wrong values.
+    """
+    kind = loan_kind_for(ctx, data.kind)
+    target = object_for(db, ctx, kind, data.object_id)
+    try:
+        loan = issue_loan(
+            db,
+            ctx,
+            kind,
+            data.object_id,
+            recipient=data.recipient,
+            contact=data.contact,
+            issued_on=data.issued_on,
+            due_on=data.due_on,
+            condition=data.condition,
+            note=data.note,
+        )
+    except LoanError as error:
+        db.rollback()
+        raise _unprocessable(error) from error
+    db.commit()
+    return loan_out(loan, target.label)
+
+
+@router.get("/{loan_id}")
+def get_loan(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan) -> LoanOut:
+    """Returns one loan of the group.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, already checked against the group.
+    :return: The loan.
+    """
+    return loan_out(loan, _label(db, ctx, loan))
+
+
+@router.post("/{loan_id}/extend")
+def extend(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: ExtendInput) -> LoanOut:
+    """Changes the planned return of an open loan.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, already checked against the group.
+    :param data: New return date.
+    :return: The loan.
+    :raises HTTPException: 422 when it is returned already or the date is wrong.
+    """
+    try:
+        extend_loan(db, ctx, loan, due_on=data.due_on, note=data.note)
+    except LoanError as error:
+        db.rollback()
+        raise _unprocessable(error) from error
+    db.commit()
+    return loan_out(loan, _label(db, ctx, loan))
+
+
+@router.post("/{loan_id}/return")
+def take_back(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: ReturnInput) -> LoanOut:
+    """Takes an object back.
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, already checked against the group.
+    :param data: Day and state of the return.
+    :return: The loan.
+    :raises HTTPException: 422 when it is returned already or the day is wrong.
+    """
+    try:
+        return_loan(
+            db, ctx, loan, returned_on=data.returned_on, condition=data.condition, note=data.note
+        )
+    except LoanError as error:
+        db.rollback()
+        raise _unprocessable(error) from error
+    db.commit()
+    return loan_out(loan, _label(db, ctx, loan))
+
+
+@router.get(
+    "/{loan_id}/slip",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "The slip as PDF"}},
+)
+def get_slip(request: Request, ctx: ApiGroupAccess, db: DbSession, loan_id: uuid.UUID) -> Response:
+    """Draws the slip of the handover a loan belongs to (#340), printed for the recipient.
+
+    The slip lists every open loan of the same kind that went to the same recipient on the same
+    day from the same person, so the parts of a set and items issued by scan stand on one sheet.
+
+    :param request: Current request.
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan; checked without locking it, the slip only reads.
+    :return: The PDF.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of the
+        kind, 409 for a loan taken back already, 429 above the limit.
+    """
+    return slip_response(request, ctx, db, loan_id)

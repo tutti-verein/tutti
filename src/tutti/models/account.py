@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Models for accounts: the customer above the groups, and its exports."""
+
+import uuid
+from datetime import date, datetime
+from enum import StrEnum
+
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Table,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from tutti.models.base import Base, string_enum, utc_now
+from tutti.models.user import User
+
+
+class AccountState(StrEnum):
+    """Lifecycle state of an account, set by the app admin.
+
+    ``read_only`` blocks writing in every group of the account, reading and export keep working.
+    ``deletion`` hides the groups of the account; the data is deleted only by a separate step.
+    """
+
+    ACTIVE = "active"
+    READ_ONLY = "read_only"
+    DELETION = "deletion"
+
+
+class ExportState(StrEnum):
+    """Progress of an account export job."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+# People who run an account; the app admin stays the emergency exit and needs no entry
+account_owners = Table(
+    "account_owners",
+    Base.metadata,
+    Column("account_id", ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Account(Base):
+    """A customer, usually a club, that owns one or more groups."""
+
+    __tablename__ = "accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str]
+    state: Mapped[AccountState] = mapped_column(
+        string_enum(AccountState), default=AccountState.ACTIVE
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    # Quota profile and single limits that replace the ones of the profile (metric key to value)
+    quota_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("quota_profiles.id", ondelete="SET NULL")
+    )
+    quota_overrides: Mapped[dict[str, int] | None] = mapped_column(JSONB)
+
+    owners: Mapped[list[User]] = relationship(secondary=account_owners)
+
+
+class AccountExport(Base):
+    """Export of everything an account holds, built in the background as a ZIP file.
+
+    The file lies below ``DATA_DIR/accounts/<account_id>/exports`` and is removed after a few
+    days; the row stays as a record.
+    """
+
+    __tablename__ = "account_exports"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    state: Mapped[ExportState] = mapped_column(string_enum(ExportState), default=ExportState.QUEUED)
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    file_name: Mapped[str | None]
+    size_bytes: Mapped[int | None]
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class QuotaMetric(StrEnum):
+    """What is counted per account."""
+
+    STORAGE = "storage"
+    MEMBERS = "members"
+    GROUPS = "groups"
+    IMPORT_PAGES = "import_pages"
+    VISION_PAGES = "vision_pages"
+
+
+class QuotaProfile(Base):
+    """Named limits an account can get; a limit left empty means unlimited.
+
+    ``modules`` lists the module keys the profile includes, empty means all modules.
+    """
+
+    __tablename__ = "quota_profiles"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(unique=True)
+    max_storage_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    max_members: Mapped[int | None]
+    max_groups: Mapped[int | None]
+    max_import_pages_month: Mapped[int | None]
+    max_vision_pages_month: Mapped[int | None]
+    modules: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+
+
+class AccountUsage(Base):
+    """Current value of one counter of an account.
+
+    Monthly counters have one row per month (``period`` is the first day of the month), the
+    others a single row with the first day of the year 1970 as period.
+    """
+
+    __tablename__ = "account_usage"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    metric: Mapped[str] = mapped_column(String(24), primary_key=True)
+    period: Mapped[date] = mapped_column(Date, primary_key=True)
+    value: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class UsageEvent(Base):
+    """One booking on a counter, the basis for reconciliation and statistics."""
+
+    __tablename__ = "usage_events"
+    __table_args__ = (Index("ix_usage_events_account_id_at", "account_id", "at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    group_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("groups.id", ondelete="SET NULL"))
+    metric: Mapped[str] = mapped_column(String(24))
+    delta: Mapped[int] = mapped_column(BigInteger)
+    ref: Mapped[str | None]
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class UsageDaily(Base):
+    """One figure of the statistics, per account, group and day.
+
+    Account-level figures (the quota history) use ``ACCOUNT_ROW`` as group. Snapshot figures
+    (stock, members, activity) hold the value of that night, counting figures (downloads, import
+    work) the sum of that day. Old days are folded into one row per month. There is deliberately
+    no row per person or per file: the statistics count, they do not record who did what.
+    ``group_id`` has no foreign key because of ``ACCOUNT_ROW``: the rows of a group go with its
+    account, so code that deletes a single group must delete its rows here too.
+    """
+
+    __tablename__ = "usage_daily"
+    # The pages read by group (and metric, day), the primary key starts with the account
+    __table_args__ = (Index("ix_usage_daily_group_id_metric_day", "group_id", "metric", "day"),)
+
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    metric: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class DownloadDaily(Base):
+    """How often a score set was downloaded on a day, for the most downloaded list.
+
+    Only a counter per score set and day; who downloaded is not stored.
+    """
+
+    __tablename__ = "download_daily"
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    score_set_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("score_sets.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    count: Mapped[int] = mapped_column(default=0)

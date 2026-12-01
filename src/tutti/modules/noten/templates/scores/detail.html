@@ -1,0 +1,109 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One score set of the group: facts of the piece, parts as PDF (scores/_files.html) and notes.
+   Like the setlists: a back link to the list (#254), one main action, the rest in "Weitere Aktionen". #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_loan.html" import loan_badge, loan_section with context %}
+{% from "_link.html" import link_section with context %}
+{% from "_purchase.html" import purchase_section with context %}
+{% block content %}
+{% set piece = score_set.piece %}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/scores", "Notensätze") }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ piece.title }}</h1>
+    <p>{{ piece.composer or "" }}{% if piece.arranger %} · Arr. {{ piece.arranger }}{% endif %}</p>
+    {% if loan %}<p>{{ loan_badge(loan, show_name=can_lend) }}</p>{% endif %}
+  </div>
+  {% if ctx.can("noten.schreiben") %}
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten</a>
+    <div class="dropdown">
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Weitere Aktionen" title="Weitere Aktionen">
+        <i class="bi bi-three-dots" aria-hidden="true"></i>
+      </button>
+      <div class="dropdown-menu dropdown-menu-end nw-menu">
+        {% if module_enabled(ctx.group, "import") %}
+        <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/admin/imports?target={{ score_set.id }}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>Stimmen importieren</a>
+        {% endif %}
+        {% if can_lend and not loan %}
+        <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ loan_kind }}&amp;object_id={{ score_set.id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Ausleihen</a>
+        {% endif %}
+        <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/delete" data-confirm="Notensatz „{{ piece.title }}“ mit allen Stimmen wirklich löschen? Das lässt sich nicht rückgängig machen.">
+          {% include "_csrf.html" %}
+          <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>Löschen</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<dl class="nw-facts">
+  <div><dt>Status</dt><dd>{% include "scores/_status.html" %}</dd></div>
+  {% for label, value in [
+    ("Archivnummer", score_set.archive_number),
+    ("Lagerort", score_set.storage_location),
+    ("Verlag", piece.publisher),
+    ("Genre", piece.genre),
+    ("GEMA-Werknummer", piece.gema_work_number),
+    ("Dauer", piece.duration_seconds|duration),
+    ("Schwierigkeit", piece.difficulty),
+    ("Tonart", piece.musical_key_name),
+    ("Taktart", piece.time_signature),
+    ("Tempo", "%d BPM" % piece.tempo_bpm if piece.tempo_bpm else None),
+    ("Schlagwörter", piece.tags|join(", ")),
+  ] %}
+  {% if value %}
+  <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+  {% endif %}
+  {% endfor %}
+</dl>
+
+{{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, "Ausleihe") }}
+
+{% include "scores/_files.html" %}
+
+{% include "scores/_lineup.html" %}
+
+<section class="nw-section" aria-labelledby="notes-heading">
+  <h2 id="notes-heading">Notizen</h2>
+  {% if score_set.comments %}
+  <ul class="nw-list">
+    {% for comment in score_set.comments %}
+    <li class="nw-note">
+      <div class="nw-note-head">
+        <small>{{ comment.author.display_name if comment.author else "Ehemaliges Mitglied" }} · {{ comment.created_at|datetime_de }}</small>
+        {% if comment.author_id == ctx.user.id or ctx.can("noten.schreiben") %}
+        <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments/{{ comment.id }}/delete">
+          {% include "_csrf.html" %}
+          <button class="btn btn-sm btn-link nw-danger-link">Löschen</button>
+        </form>
+        {% endif %}
+      </div>
+      <p>{{ comment.body }}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">Noch keine Notizen.</p>
+  {% endif %}
+  <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments" class="nw-card mt-3">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="body">Neue Notiz</label>
+    <textarea class="form-control" id="body" name="body" rows="2" maxlength="2000" placeholder="z. B. Tenorhorn 2 fehlt" required></textarea>
+    <button class="btn btn-primary mt-3">Notiz speichern</button>
+  </form>
+</section>
+
+{% if short_code %}{{ link_section(ctx, short_code, short_url, ("/g/" ~ ctx.group.slug ~ "/scores/labels?id=" ~ score_set.id) if ctx.can("noten.schreiben") else None) }}{% endif %}
+
+{% if ctx.can("noten.schreiben") %}
+{{ purchase_section(ctx, score_set, "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id ~ "/receipt") }}
+
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/history" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">Verlauf wird geladen …</p>
+</div>
+{% endif %}
+{% endblock %}

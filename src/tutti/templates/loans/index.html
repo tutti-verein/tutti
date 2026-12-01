@@ -1,0 +1,148 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Ausgeliehen": open (or returned) loans of the group over all modules, with filters on top.
+   Table from desktop width on (six columns with buttons are too wide for a tablet), a list below. Plain GET form, no JavaScript needed. #}
+{% extends "group_base.html" %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/loans" %}
+{% set filter_query = "q=" ~ (q|urlencode) ~ "&module=" ~ ((module or "")|urlencode) %}
+{% set query = filter_query ~ ("&overdue=1" if overdue else "") ~ ("&returned=1" if returned else "") %}
+
+{% macro object_cell(row) -%}
+{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">(gelöscht)</span>{% endif %}
+{%- endmacro %}
+
+{% macro recipient_cell(row) -%}
+{{ row.loan.recipient_name }}{% if row.member_left %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}
+{%- endmacro %}
+
+{% macro actions(row) -%}
+<div class="nw-actions">
+  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
+  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> Verlängern</a>
+  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/slip.pdf" target="_blank" rel="noopener" aria-label="Schein drucken" title="Schein drucken"><i class="bi bi-printer" aria-hidden="true"></i></a>
+</div>
+{%- endmacro %}
+
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Ausgeliehen</h1>
+    <p>Was gerade verliehen ist, über alle Module.</p>
+  </div>
+</div>
+
+<form method="get" action="{{ base }}" class="nw-filters" role="search">
+  {% if returned %}<input type="hidden" name="returned" value="1">{% endif %}
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="q">Suche nach Empfänger</label>
+    <input class="form-control" id="q" name="q" type="search" value="{{ q }}" placeholder="Empfänger suchen">
+  </div>
+  <div class="row g-2 align-items-end">
+    {% if kinds|length > 1 %}
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="module">Modul</label>
+      <select class="form-select" id="module" name="module">
+        <option value="">Alle</option>
+        {% for kind in kinds %}
+        <option value="{{ kind.module }}" {{ "selected" if kind.module == module }}>{{ kind.label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% if not returned %}
+    <div class="col-12 col-md-auto nw-checks">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="overdue" name="overdue" value="1" {{ "checked" if overdue }}>
+        <label class="form-check-label" for="overdue">nur überfällige</label>
+      </div>
+    </div>
+    {% endif %}
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">Filtern</button>
+    </div>
+  </div>
+  <div class="btn-group" role="group" aria-label="Status der Ausleihen">
+    <a class="btn {{ 'btn-primary' if not returned else 'btn-outline-secondary' }}" href="{{ base }}?{{ filter_query }}" {{ 'aria-current=page' if not returned }}>Offen</a>
+    <a class="btn {{ 'btn-primary' if returned else 'btn-outline-secondary' }}" href="{{ base }}?{{ filter_query }}&amp;returned=1" {{ 'aria-current=page' if returned }}>Zurückgegeben</a>
+  </div>
+</form>
+
+<p class="nw-count">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}</p>
+{% if rows %}
+<div class="nw-table d-none d-lg-block">
+  <table class="table mb-0">
+    <thead>
+      <tr>
+        <th scope="col">Objekt</th>
+        <th scope="col">Art</th>
+        <th scope="col">Bei</th>
+        <th scope="col">Seit</th>
+        {% if returned %}
+        <th scope="col">Zurück am</th>
+        {% else %}
+        <th scope="col">Zurück bis</th>
+        <th scope="col"><span class="visually-hidden">Aktionen</span></th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ object_cell(row) }}</td>
+        <td>{{ row.kind.label }}</td>
+        <td>{{ recipient_cell(row) }}</td>
+        <td>{{ row.loan.issued_on|date_de }}</td>
+        {% if returned %}
+        <td>{{ row.loan.returned_on|date_de if row.loan.returned_on else "" }}</td>
+        {% else %}
+        <td>{{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% if row.overdue %} <span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}</td>
+        <td>{{ actions(row) }}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<ul class="nw-list d-lg-none">
+  {% for row in rows %}
+  <li>
+    <div class="nw-row">
+      <span class="nw-grow">
+        <strong>{{ object_cell(row) }}</strong>
+        <small>{{ row.kind.label }} · bei {{ recipient_cell(row) }}</small>
+        <small>Seit {{ row.loan.issued_on|date_de }}{% if returned %}{% if row.loan.returned_on %} · zurück am {{ row.loan.returned_on|date_de }}{% endif %}{% else %} · zurück bis {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% endif %}</small>
+        {% if row.overdue and not returned %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+        {% if not returned %}<div class="mt-2">{{ actions(row) }}</div>{% endif %}
+      </span>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+  <strong>{{ "Keine zurückgegebenen Ausleihen." if returned else "Nichts ausgeliehen." }}</strong>
+  {% if q or module or overdue %}
+  <p>Probiere einen anderen Suchbegriff oder setze die Filter zurück.</p>
+  <a class="btn btn-outline-secondary" href="{{ base }}{{ '?returned=1' if returned }}">Filter zurücksetzen</a>
+  {% elif returned %}
+  <p>Sobald etwas zurückgegeben wird, erscheint es hier.</p>
+  {% else %}
+  <p>Gerade ist nichts verliehen. Verliehenes erscheint hier mit Empfänger und Rückgabedatum.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% if pages > 1 %}
+<nav class="nw-pager" aria-label="Seiten">
+  {% if page > 1 %}
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page=1" aria-label="Erste Seite"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Zurück</a>
+  {% endif %}
+  <span class="nw-pager-info">Seite {{ page }} von {{ pages }}</span>
+  {% if page < pages %}
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page + 1 }}">Weiter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ pages }}" aria-label="Letzte Seite"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endblock %}

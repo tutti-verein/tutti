@@ -1,0 +1,19 @@
+Tutti: Vereinsverwaltung
+Copyright (C) 2026 Mathias Kessler
+
+Der Quellcode steht unter der GNU Affero General Public License, Version 3 oder später
+(AGPL-3.0-or-later), siehe LICENSE.
+
+Ausnahmen:
+
+- docs/api/ (Beschreibung der API mit openapi-v1.json) steht zusätzlich unter CC0-1.0, siehe
+  docs/api/LICENSE. Clients der API dürfen daraus ohne Bedingungen erzeugt werden.
+- Fremde Bibliotheken, Icons und Schriften unter src/tutti/static/vendor/ stehen unter ihren
+  eigenen Lizenzen, die jeweils daneben liegen.
+
+Name und Logo:
+
+Der Name „Tutti“ als Name dieser Software und ihrer Apps sowie das Logo (assets/icon/ und die
+daraus erzeugten Icons) sind nicht Teil der AGPL-Lizenz. Forks dürfen den Code nutzen, aber nicht
+unter diesem Namen oder mit diesem Logo veröffentlicht werden, insbesondere nicht als App in einem
+App-Store. Für eine eigene Installation des unveränderten Images gilt diese Einschränkung nicht.

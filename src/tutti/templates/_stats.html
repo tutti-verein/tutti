@@ -1,0 +1,49 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Statistics of one group from ``stats`` (a StatsData); only counted figures, no names of people.
+   Rows use nw-stat-row so long values wrap below their label on a phone (#331). #}
+{% from "_chart.html" import chart %}
+{% if stats.snapshot_day is none %}
+<div class="nw-empty"><i class="bi bi-bar-chart" aria-hidden="true"></i><strong>Noch keine Zahlen.</strong><p>Die Statistik wird täglich erneuert, die ersten Werte erscheinen morgen.</p></div>
+{% else %}
+{% set c = stats.current %}
+<p class="text-muted">Stand {{ stats.snapshot_day.strftime("%d.%m.%Y") }}</p>
+<h3>Bestand</h3>
+<ul class="nw-list">
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Notensätze</span><span>{{ c.get("sets_complete", 0) }} vollständig · {{ c.get("sets_incomplete", 0) }} unvollständig · {{ c.get("sets_missing", 0) }} ohne Stimmen</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Stimmen</span><span>{{ c.get("parts", 0) }}</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Speicher</span><span>{{ ((c.get("storage_bytes", 0)) / 1048576) | round(1) }} MB</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Setlists</span><span>{{ c.get("setlists", 0) }}</span></li>
+</ul>
+{% if stats.sets_chart %}
+<div class="nw-charts">{{ chart(stats.sets_chart, "") }}</div>
+{% endif %}
+<h3>Nutzung</h3>
+<ul class="nw-list">
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Mitglieder</span><span>{{ c.get("members", 0) }}</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Aktiv in 7 Tagen</span><span>{{ c.get("active_7", 0) }}</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Aktiv in 30 Tagen</span><span>{{ c.get("active_30", 0) }}</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Downloads (30 Tage)</span><span>{{ stats.last_30_days.get("downloads", 0) }}</span></li>
+</ul>
+{% if stats.downloads_chart %}
+<div class="nw-charts">{{ chart(stats.downloads_chart, "") }}</div>
+{% endif %}
+{% if stats.top_score_sets %}
+<h3>Meistgeladene Notensätze (30 Tage)</h3>
+<ol>{% for title, count in stats.top_score_sets %}<li>{{ title }} ({{ count }})</li>{% endfor %}</ol>
+{% endif %}
+<h3>Importe (30 Tage)</h3>
+<ul class="nw-list">
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Aufträge, Seiten</span><span>{{ stats.last_30_days.get("import_jobs", 0) }} Aufträge, {{ stats.last_30_days.get("import_pages", 0) }} Seiten</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Mittlere Wartezeit, Dauer</span><span>{{ stats.import_average_wait_seconds if stats.import_average_wait_seconds is not none else "–" }} s, {{ stats.import_average_run_seconds if stats.import_average_run_seconds is not none else "–" }} s</span></li>
+  <li class="nw-row nw-stat-row"><span class="nw-grow">Unverändert bestätigte Stimmen</span><span>{{ (stats.import_unchanged_percent ~ " %") if stats.import_unchanged_percent is not none else "–" }}</span></li>
+</ul>
+{# Figures the modules announce (ModuleSpec.stat_figures), one section per switched-on module #}
+{% for section in stats.modules %}
+<h3>{{ section.label }}</h3>
+<ul class="nw-list">
+  {% for figure in section.figures %}
+  <li class="nw-row nw-stat-row"><span class="nw-grow">{{ figure.label }}{% if figure.additive %} (30 Tage){% endif %}</span><span>{{ figure.value }}</span></li>
+  {% endfor %}
+</ul>
+{% endfor %}
+{% endif %}

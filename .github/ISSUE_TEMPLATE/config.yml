@@ -1,0 +1,7 @@
+# No blank issues: every issue goes through a form, so the sync knows where it belongs.
+blank_issues_enabled: false
+contact_links:
+  # Security reports go through GitHub's private vulnerability reporting, never a public issue
+  - name: Sicherheitslücke melden
+    url: https://github.com/tutti-verein/tutti/security/advisories/new
+    about: Bitte vertraulich melden, nicht als öffentliches Issue.

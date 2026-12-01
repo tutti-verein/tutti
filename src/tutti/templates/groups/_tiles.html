@@ -1,0 +1,8 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Grid of tiles shared by the start page (groups) and the overview of a group (module tiles).
+   Expects `tiles`, a list of (label, url) pairs. #}
+<ul class="nw-tiles">
+  {% for label, url in tiles %}
+  <li><a class="nw-tile" href="{{ url }}"><span>{{ label }}</span><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
+  {% endfor %}
+</ul>

@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Changelog modal of the running build, opened by the version line in the sidebar (_user_menu.html).
+   Only Bootstrap data attributes, no inline script. The source and license line stays reachable
+   for every signed-in user (AGPL section 13). Date and list come from _changelog_macros.html. #}
+{% from "layout/_changelog_macros.html" import change_list, german_date %}
+{% set info = build_info() %}
+{% set source_url = request.app.state.settings.source_url %}
+{% set full_url = changelog_url(source_url, info) %}
+{% set src_license_url = license_url(source_url) %}
+<div class="modal fade nw-changelog" id="nw-changelog" tabindex="-1" aria-labelledby="nw-changelog-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="nw-changelog-title">Was ist neu</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-changelog-meta">
+          Version <strong>{{ info.label }}</strong>{% if release_stage %} <span class="nw-stage-badge">{{ release_stage }}</span>{% endif %}
+          {%- if info.previous_tag %}, seit {{ info.previous_tag }}{% endif %}
+          {%- if info.created %}, gebaut am {{ german_date(info.created) }}{% endif %}
+        </p>
+        {{ change_list(info, source_url) }}
+      </div>
+      <div class="modal-footer">
+        {% if full_url %}<a href="{{ full_url }}" target="_blank" rel="noopener">Vollständiger Changelog</a>{% else %}<span></span>{% endif %}
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Schließen</button>
+        <p class="nw-changelog-license">
+          {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener">Quellcode</a> · {% endif %}
+          {% if src_license_url %}<a href="{{ src_license_url }}" target="_blank" rel="noopener">Lizenz AGPL-3.0-or-later</a>{% else %}Lizenz AGPL-3.0-or-later{% endif %}
+        </p>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,508 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Sweeps every route of the app, so that a new route is covered without touching this file.
+
+A new path parameter fails these tests until tests/isolation_samples.py knows it.
+"""
+
+import re
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from tests.factories import add_member, make_group, make_user
+from tests.helpers import iter_routes, log_in
+from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects
+from tutti.access import RequirePermission, require_admin
+from tutti.config import Settings
+from tutti.main import ALL_ROUTERS
+from tutti.models import Group, Role, User
+from tutti.modules import MODULES
+
+GROUP_PREFIX = "/g/{slug}"
+# The API has its own sweep with Bearer tokens in tests/test_api_isolation.py
+API_PREFIX = "/api/v1"
+APP_ADMIN_PREFIX = "/admin"
+ROUTES_OUTSIDE_GROUPS = {
+    "/",
+    # Demo only (#256): 404 without DEMO_MODE, the demo users hold no data of a group
+    "/demo",
+    "/demo/login",
+    "/auth/callback",
+    "/auth/logged-out",
+    "/auth/login",
+    "/auth/logout",
+    "/color-mode",
+    "/admin",
+    "/admin/general",
+    "/admin/accounts",
+    "/admin/accounts/import",
+    "/admin/accounts/{account_id}",
+    "/admin/accounts/{account_id}/delete",
+    "/admin/accounts/{account_id}/groups",
+    "/admin/accounts/{account_id}/owners",
+    "/admin/accounts/{account_id}/owners/{user_id}/remove",
+    "/admin/accounts/{account_id}/rename",
+    "/admin/accounts/{account_id}/state",
+    "/accounts/{account_id}",
+    "/accounts/{account_id}/stats.csv",
+    "/admin/stats",
+    "/accounts/{account_id}/exports",
+    "/accounts/{account_id}/exports/{export_id}/download",
+    "/admin/catalog",
+    "/admin/catalog/{piece_id}",
+    "/admin/catalog/{piece_id}/delete",
+    "/admin/accounts/{account_id}/quota",
+    "/admin/quotas",
+    "/admin/quotas/{profile_id}",
+    "/admin/quotas/{profile_id}/delete",
+    "/admin/groups",
+    "/admin/groups/new",
+    "/admin/instruments",
+    "/admin/instruments/{instrument_id}/delete",
+    "/admin/instruments/{instrument_id}/rename",
+    "/admin/instruments/{instrument_id}/synonyms",
+    "/admin/instruments/{instrument_id}/synonyms/{synonym_id}/delete",
+    "/groups/new",
+    "/health",
+    "/health/live",
+    "/health/ready",
+    "/metrics",
+    # Short links lie outside the group on purpose: printed codes must not depend on the slug.
+    # The route checks the membership of the group of the code itself (links.service.resolve_code)
+    "/l/{code}",
+    "/l/{code}/qr.svg",
+    "/l/{code}/qr.png",
+    # Public on purpose: the setup code of the native app only holds BASE_URL (app_setup.py)
+    "/app",
+    "/app/qr.svg",
+    "/me/accent",
+    "/manifest/{key}.webmanifest",
+    "/me/avatar",
+    "/s/{token}",
+    "/s/{token}/design.css",
+    "/s/{token}/heading-font",
+    "/s/{token}/logo",
+    "/theme/swatches.css",
+    "/theme/{key}.css",
+}
+
+
+def all_routes() -> list[APIRoute]:
+    """Collects the routes of all routers registered in ``ALL_ROUTERS``.
+
+    :return: Every API route of the app.
+    """
+    return [route for router in ALL_ROUTERS for route in iter_routes(router)]
+
+
+@dataclass(frozen=True)
+class RouteCase:
+    """One method and path below ``/g/{slug}`` with the rights it requires."""
+
+    method: str
+    path: str
+    permission: str | None
+
+    @property
+    def is_restricted(self) -> bool:
+        """Tells whether a plain member is turned away.
+
+        :return: ``True`` for routes that need a permission members lack.
+        """
+        return self.permission is not None
+
+    def __str__(self) -> str:
+        """Names the case in the pytest id.
+
+        :return: Method and path, for example ``POST /g/{slug}/setlists``.
+        """
+        return f"{self.method} {self.path}"
+
+    @property
+    def object_parameters(self) -> set[str]:
+        """Lists the path parameters that name an object.
+
+        :return: Parameter names without ``slug``; a converter like ``:path`` is not part of it.
+        """
+        return set(re.findall(r"{(\w+)(?::\w+)?}", self.path)) - {"slug"}
+
+    def url(self, slug: str, objects: dict[str, str]) -> str:
+        """Fills the path with a group slug and object ids.
+
+        :param slug: Slug of the group to address.
+        :param objects: Object id per path parameter.
+        :return: Concrete URL.
+        """
+        parameters = {"slug": slug} | {name: objects[name] for name in self.object_parameters}
+        return re.sub(r"{(\w+)(?::\w+)?}", lambda match: parameters[match.group(1)], self.path)
+
+
+def nested_calls(route: APIRoute) -> Iterator[object]:
+    """Walks the dependency tree of a route.
+
+    :param route: Route to inspect.
+    :return: Iterator over the callables of all nested dependencies.
+    """
+    pending = list(route.dependant.dependencies)
+    while pending:
+        dependency = pending.pop()
+        yield dependency.call
+        pending.extend(dependency.dependencies)
+
+
+def group_route_cases() -> list[RouteCase]:
+    """Builds one case per method of every route below ``/g/{slug}``.
+
+    The required permission comes from the ``RequirePermission`` dependency.
+
+    :return: Cases for the parametrized tests.
+    """
+    cases = []
+    for route in all_routes():
+        if not route.path.startswith(GROUP_PREFIX):
+            continue
+        calls = list(nested_calls(route))
+        permissions = [call.permission for call in calls if isinstance(call, RequirePermission)]
+        for method in sorted(route.methods):
+            cases.append(
+                RouteCase(
+                    method=method,
+                    path=route.path,
+                    permission=permissions[0] if permissions else None,
+                )
+            )
+    return cases
+
+
+CASES = group_route_cases()
+
+
+def personal_routes() -> list[APIRoute]:
+    """Collects the routes of the personal routers of all modules (#210).
+
+    :return: Routes that skip the module's read permission and only check its switch.
+    """
+    return [
+        route
+        for module in MODULES
+        for router in (*module.load_personal_routers(), *module.load_personal_api_routers())
+        for route in iter_routes(router)
+    ]
+
+
+@pytest.mark.parametrize("route", personal_routes(), ids=lambda route: route.path)
+def test_personal_routes_require_their_own_permission(route: APIRoute) -> None:
+    """Every personal route checks a permission of its own, since the registry checks none.
+
+    Without it a personal route would be open to every member of a group with the module on.
+
+    :param route: Route of a personal router.
+    """
+    assert any(isinstance(call, RequirePermission) for call in nested_calls(route))
+
+
+@dataclass
+class World:
+    """Two groups, users with every level of rights in the home group and objects of the other.
+
+    ``editor_of_home`` holds every role of the home group, so every route of it lets them
+    through. ``admin_of_home`` is an app admin and editor, ``app_admin_member_of_home`` an app
+    admin with a plain membership. App admins hold every right in every group, also without a
+    membership (one instance per club, see ``access.load_group_context``).
+    """
+
+    home: Group
+    foreign: Group
+    admin_of_home: User
+    app_admin_member_of_home: User
+    editor_of_home: User
+    member_of_home: User
+    objects_of_foreign_group: dict[str, str]
+
+
+@pytest.fixture
+def world(db_session: Session) -> World:
+    """Creates the home group with admins, editor and member, and a foreign group with objects.
+
+    :param db_session: Database session of the test.
+    :return: The created world.
+    """
+    home = make_group(db_session, "heimat")
+    foreign = make_group(db_session, "fremd")
+    # The sweep must reach the routes of every module, so the groups switch all of them on
+    for group in (home, foreign):
+        group.enabled_modules = [module.key for module in MODULES]
+    db_session.commit()
+    admin_of_home = make_user(db_session, "Admin", is_admin=True)
+    app_admin_member_of_home = make_user(db_session, "Ada", is_admin=True)
+    editor_of_home = make_user(db_session, "Editor")
+    member_of_home = make_user(db_session, "Mitglied")
+    add_member(db_session, home, admin_of_home, Role.EDITOR)
+    add_member(db_session, home, app_admin_member_of_home, Role.MEMBER)
+    add_member(db_session, home, editor_of_home, Role.EDITOR)
+    add_member(db_session, home, member_of_home, Role.MEMBER)
+    return World(
+        home=home,
+        foreign=foreign,
+        admin_of_home=admin_of_home,
+        app_admin_member_of_home=app_admin_member_of_home,
+        editor_of_home=editor_of_home,
+        member_of_home=member_of_home,
+        objects_of_foreign_group=build_foreign_objects(db_session, foreign),
+    )
+
+
+@pytest.fixture
+def act_as(client: TestClient, settings: Settings) -> Callable[[User], TestClient]:
+    """Provides a function that logs the test client in as a given user.
+
+    :param client: Test client of the app.
+    :param settings: Settings of the app under test.
+    :return: Function taking a user and returning the logged-in client.
+    """
+
+    def login(user: User) -> TestClient:
+        """Logs the client in as the user.
+
+        :param user: User to act as.
+        :return: The logged-in client.
+        """
+        log_in(client, user, settings)
+        return client
+
+    return login
+
+
+def test_routes_were_found() -> None:
+    """Guards against a sweep that silently covers no routes at all."""
+    assert len(CASES) > 10
+
+
+def test_every_route_outside_groups_is_a_deliberate_choice() -> None:
+    """A route outside ``/g/{slug}`` must be listed on purpose, it bypasses the group check."""
+    outside = {
+        route.path
+        for route in all_routes()
+        if not route.path.startswith((GROUP_PREFIX, API_PREFIX))
+    }
+
+    assert outside == ROUTES_OUTSIDE_GROUPS
+
+
+@pytest.mark.parametrize("case", CASES, ids=str)
+def test_outsider_cannot_tell_that_a_group_exists(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """A user with every right of their own group gets 404, never 403, for another group.
+
+    :param case: Route under test.
+    """
+    client = act_as(world.editor_of_home)
+
+    url = case.url(world.foreign.slug, world.objects_of_foreign_group)
+    response = client.request(case.method, url, follow_redirects=False)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "case",
+    [case for case in CASES if case.object_parameters - GLOBAL_PARAMETERS],
+    ids=str,
+)
+def test_object_of_foreign_group_is_not_reachable_from_own_group(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """An id of another group's object in the own group's path answers 404.
+
+    Holds for the app admin as well: their rights reach every group, but an object is still only
+    found in the group it belongs to.
+
+    :param case: Route under test with at least one group-bound object parameter.
+    """
+    for user in (world.editor_of_home, world.admin_of_home):
+        client = act_as(user)
+
+        url = case.url(world.home.slug, world.objects_of_foreign_group)
+        response = client.request(case.method, url, follow_redirects=False)
+
+        assert response.status_code == 404, user.display_name
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case.method == "GET"], ids=str)
+def test_anonymous_visitor_is_sent_to_login(
+    case: RouteCase, world: World, client: TestClient
+) -> None:
+    """Every page of a group requires a login.
+
+    :param case: GET route under test.
+    """
+    url = case.url(world.home.slug, world.objects_of_foreign_group)
+
+    response = client.get(url, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/auth/login")
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case.is_restricted], ids=str)
+def test_member_cannot_use_routes_above_member_level(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """Routes with a role requirement reject plain members with 403.
+
+    :param case: Route that requires the editor role or an app admin.
+    """
+    client = act_as(world.member_of_home)
+
+    url = case.url(world.home.slug, world.objects_of_foreign_group)
+    response = client.request(case.method, url, follow_redirects=False)
+
+    assert response.status_code == 403
+
+
+# Routes that act on the caller's own membership (profile, own instruments, leaving, an item issued
+# to oneself, #210); an app admin who is no member has none
+MEMBERSHIP_ROUTES = ("/g/{slug}/profile", "/g/{slug}/leave", "/g/{slug}/inventory/mine/{item_id}")
+
+# Routes that answer 404 for the objects of the sweep because these lack the stored data (no
+# uploaded file, logo, font, picture or receipt; the synonym is one of the whole installation)
+ROUTES_WITHOUT_DATA = {
+    "/g/{slug}/logo",
+    "/g/{slug}/heading-font",
+    "/g/{slug}/members/{membership_id}/avatar",
+    "/g/{slug}/scores/{score_set_id}/files/{file_id}",
+    "/g/{slug}/scores/{score_set_id}/receipt",
+    "/g/{slug}/scores/{score_set_id}/receipt/delete",
+    "/g/{slug}/admin/imports/{job_id}/pages/{page}/preview.png",
+    # The sample attachment has no file in the store (#203)
+    "/g/{slug}/inventory/{type_path}/{item_id}/attachments/{attachment_id}/file",
+    "/g/{slug}/inventory/{type_path}/{item_id}/attachments/{attachment_id}/preview",
+    "/g/{slug}/admin/instruments/{instrument_id}/synonyms/{synonym_id}/delete",
+    # The sample setlist is a concert setlist, only repertoire folders have a table (#408)
+    "/g/{slug}/setlists/{setlist_id}/toc.pdf",
+    # A folder download job belongs to the member who asked, not even an app admin sees it (#408)
+    "/g/{slug}/folder/{setlist_id}/exports/{export_id}",
+    "/g/{slug}/folder/{setlist_id}/exports/{export_id}/file",
+}
+
+
+@pytest.mark.parametrize("case", CASES, ids=str)
+def test_app_admin_reaches_every_route_of_a_group_without_membership(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """The app admin holds every right in a group they are no member of.
+
+    Only the routes about the own membership answer 404, there is none to show or end.
+
+    :param case: Route under test.
+    """
+    client = act_as(world.admin_of_home)
+
+    url = case.url(world.foreign.slug, world.objects_of_foreign_group)
+    response = client.request(case.method, url, follow_redirects=False)
+
+    if case.path.startswith(MEMBERSHIP_ROUTES):
+        assert response.status_code == 404
+    elif case.path in ROUTES_WITHOUT_DATA:
+        assert response.status_code != 403
+    else:
+        assert response.status_code not in (403, 404)
+        assert response.status_code < 500
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case.permission is not None], ids=str)
+def test_app_admin_with_plain_membership_holds_every_right(
+    case: RouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """A plain membership does not narrow the rights of an app admin.
+
+    :param case: Route that requires a permission above members.
+    """
+    client = act_as(world.app_admin_member_of_home)
+
+    url = case.url(world.home.slug, world.objects_of_foreign_group)
+    response = client.request(case.method, url, follow_redirects=False)
+
+    assert response.status_code != 403
+
+
+@dataclass(frozen=True)
+class AppRouteCase:
+    """One method and path below ``/admin``, the area of the app admins outside of every group."""
+
+    method: str
+    path: str
+    protected_by_admin_check: bool
+
+    def __str__(self) -> str:
+        """Names the case in the pytest id.
+
+        :return: Method and path, for example ``POST /admin/groups``.
+        """
+        return f"{self.method} {self.path}"
+
+
+def app_admin_route_cases() -> list[AppRouteCase]:
+    """Builds one case per method of every route below ``/admin``.
+
+    :return: Cases for the parametrized tests, with the check whether ``require_admin`` guards them.
+    """
+    return [
+        AppRouteCase(method, route.path, require_admin in nested_calls(route))
+        for route in all_routes()
+        if route.path == APP_ADMIN_PREFIX or route.path.startswith(APP_ADMIN_PREFIX + "/")
+        for method in sorted(route.methods)
+    ]
+
+
+APP_CASES = app_admin_route_cases()
+
+
+def test_app_admin_routes_were_found() -> None:
+    """Guards against a sweep that silently covers no app admin routes."""
+    assert len(APP_CASES) > 5
+
+
+@pytest.mark.parametrize("case", APP_CASES, ids=str)
+def test_every_app_admin_route_checks_for_an_app_admin(case: AppRouteCase) -> None:
+    """A new route below ``/admin`` must carry the admin check, or this test fails.
+
+    :param case: Route under test.
+    """
+    assert case.protected_by_admin_check
+
+
+@pytest.mark.parametrize("case", APP_CASES, ids=str)
+def test_only_app_admins_use_the_app_administration(
+    case: AppRouteCase, world: World, act_as: Callable[[User], TestClient]
+) -> None:
+    """Editors and members get 403, the editor role of a group gives no app-wide right.
+
+    :param case: Route under test.
+    """
+    objects = world.objects_of_foreign_group
+    url = case.path.format(**{name: objects[name] for name in re.findall(r"{(\w+)}", case.path)})
+
+    for user in (world.editor_of_home, world.member_of_home):
+        response = act_as(user).request(case.method, url, follow_redirects=False)
+
+        assert response.status_code == 403
+
+
+@pytest.mark.parametrize("case", [case for case in APP_CASES if case.method == "GET"], ids=str)
+def test_anonymous_visitor_is_sent_to_login_from_the_app_administration(
+    case: AppRouteCase, client: TestClient
+) -> None:
+    """The app administration requires a login like every other page.
+
+    :param case: GET route under test.
+    """
+    response = client.get(case.path, follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/auth/login")

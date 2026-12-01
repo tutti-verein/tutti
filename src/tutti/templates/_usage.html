@@ -1,0 +1,24 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Usage of an account per counter with its limit; ``lines`` are UsageLine objects. At 80 percent
+   a hint appears, at 100 percent the counter is full and new uploads and imports are refused. #}
+{% set labels = {"storage": "Speicher", "members": "Mitglieder", "groups": "Gruppen", "import_pages": "Importseiten (Monat)", "vision_pages": "Bildanalyse-Seiten (Monat)"} %}
+{% macro amount(line, value) %}{% if line.metric.value == "storage" %}{{ (value / 1073741824) | round(2) }} GB{% else %}{{ value }}{% endif %}{% endmacro %}
+<div class="table-responsive">
+<table class="table nw-usage">
+  <thead><tr><th scope="col">Zähler</th><th scope="col">Verbrauch</th><th scope="col">Grenze</th><th scope="col"></th></tr></thead>
+  <tbody>
+    {% for line in lines %}
+    <tr>
+      <th scope="row">{{ labels[line.metric.value] }}</th>
+      <td>{{ amount(line, line.used) }}</td>
+      <td>{% if line.limit is none %}unbegrenzt{% else %}{{ amount(line, line.limit) }}{% endif %}</td>
+      <td>
+        {% if line.level == "full" %}<span class="nw-badge nw-badge-accent"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> voll, nichts Neues möglich</span>
+        {% elif line.level == "warning" %}<span class="nw-badge"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ line.percent }} % verbraucht</span>
+        {% elif line.percent is not none %}{{ line.percent }} %{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
