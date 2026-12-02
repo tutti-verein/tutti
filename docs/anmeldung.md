@@ -97,7 +97,7 @@ OIDC_ADMIN_GROUPS=tutti-admins
 
 ## MCP-Server
 
-Der optionale [MCP-Server](mcp.md) für KI-Assistenten braucht beim Anbieter einen eigenen Client mit eigener Audience (`MCP_OIDC_AUDIENCE`), eingerichtet wie der Client der nativen App in [API anmelden](api-anmelden.md). Mitglieder melden sich darüber an und handeln mit ihren eigenen Rechten. Ein Login mit einem Subject früherer Dienstbenutzer (`mcp:<name>`) wird abgelehnt.
+Der optionale [MCP-Server](mcp.md) für KI-Assistenten braucht beim Anbieter einen eigenen öffentlichen Client mit eigener Audience (`MCP_OIDC_AUDIENCE`), bei PocketID dazu eine API mit der Adresse des Servers, bei Entra eine eigene App-Registrierung. Die Schritte je Anbieter stehen in [MCP-Server](mcp.md#anbieter). Mitglieder melden sich darüber an und handeln mit ihren eigenen Rechten. Ein Login mit einem Subject früherer Dienstbenutzer (`mcp:<name>`) wird abgelehnt.
 
 ## Wer sich anmelden darf
 

@@ -15,7 +15,7 @@ Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/s
    MCP_OIDC_AUDIENCE=<aud der Tokens für den MCP-Server>
    # nur wenn nötig:
    # MCP_OIDC_ISSUER=<Aussteller, falls nicht OIDC_ISSUER (Authentik)>
-   # MCP_OIDC_SCOPES=openid profile email groups
+   # MCP_OIDC_SCOPES=<je Anbieter, siehe Anbieter>
    # MCP_PUBLIC_URL=https://mcp.example.org/mcp
    ```
 
@@ -25,7 +25,7 @@ Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/s
    docker compose --profile mcp up -d
    ```
 
-4. Einen Reverse-Proxy mit TLS davorsetzen. Der Container hört auf Port `8000` und veröffentlicht keinen Port. Ohne `MCP_PUBLIC_URL` gilt `<BASE_URL>/mcp`, der Proxy gibt dann auf dem Host der App diese Pfade an den Container `mcp` weiter:
+4. Einen Reverse-Proxy mit TLS davorsetzen (Ausnahme: ein Gateway im internen Netz, siehe [Gateway](#gateway-beispiel-mit-litellm)). Der Container hört auf Port `8000` und veröffentlicht keinen Port. Ohne `MCP_PUBLIC_URL` gilt `<BASE_URL>/mcp`, der Proxy gibt dann auf dem Host der App diese Pfade an den Container `mcp` weiter:
 
    | Pfad | Zweck |
    |---|---|
@@ -33,7 +33,7 @@ Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/s
    | `/.well-known/oauth-protected-resource/mcp` | Metadaten nach RFC 9728 ohne Token: Adresse des Servers, Anbieter, Scopes. Daraus finden Clients den Weg zur Anmeldung |
    | `/health` | Gesundheitsprüfung ohne Token, prüft die Datenbank (`200`, sonst `503`) |
 
-   Läuft der Server auf einem eigenen Host oder Pfad, steht seine öffentliche Adresse in `MCP_PUBLIC_URL`. Der Pfad der Metadaten folgt ihr (`https://mcp.example.org/mcp` → `https://mcp.example.org/.well-known/oauth-protected-resource/mcp`).
+   Läuft der Server auf einem eigenen Host oder Pfad oder erreichen ihn die Clients nur über ein Gateway, steht die Adresse, unter der sie ihn aufrufen, in `MCP_PUBLIC_URL`. Der Pfad der Metadaten folgt ihr (`https://mcp.example.org/mcp` → `https://mcp.example.org/.well-known/oauth-protected-resource/mcp`).
 
    Der Proxy darf Antworten mit `401` nicht durch eine eigene Fehlerseite ersetzen: Der Header `WWW-Authenticate` der Antwort zeigt dem Client die Metadaten, ohne ihn findet er die Anmeldung nicht.
 
@@ -43,23 +43,84 @@ Eine Anfrage ohne Token bekommt `401` mit `WWW-Authenticate: Bearer resource_met
 
 | Variable | Bedeutung |
 |---|---|
-| `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server (bei PocketID in der Regel die Client-ID des MCP-Clients). Pflicht für den Dienst `mcp`, ein anderer Wert als `OIDC_API_AUDIENCE` |
+| `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server, je nach Anbieter und Weg die Adresse des Servers, eine Client- oder Anwendungs-ID (siehe [Anbieter](#anbieter)). Pflicht für den Dienst `mcp`, ein anderer Wert als `OIDC_API_AUDIENCE` und `OIDC_CLIENT_ID` |
 | `MCP_OIDC_ISSUER` | Aussteller dieser Tokens, falls nicht `OIDC_ISSUER`. Nur bei Authentik (eigene Anwendung auf demselben Host, wie `OIDC_API_ISSUER`) |
-| `MCP_OIDC_SCOPES` | Scopes, die die Metadaten den Clients nennen, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit einem Scope der eigenen API (`api://…/…`) |
-| `MCP_PUBLIC_URL` | Öffentliche Adresse von `/mcp`, falls nicht `<BASE_URL>/mcp` |
+| `MCP_OIDC_SCOPES` | Scopes, die die Metadaten den Clients nennen, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit dem Scope der eigenen API (`https://<host>/mcp/access`; `api://…/…` nur für Clients, die kein `resource` senden, etwa ein Gateway ohne Resource Indicator), bei PocketID mit direkten Clients zusätzlich die Berechtigung der API (`access`) |
+| `MCP_PUBLIC_URL` | Adresse, unter der die Clients `/mcp` erreichen, falls nicht `<BASE_URL>/mcp` (hinter einem Gateway im internen Netz dessen interne Adresse) |
 
 Auch in der [Konfiguration](konfiguration.md#mcp-server) aufgeführt. Alle anderen Regeln der Anmeldung gelten wie bei der API: `OIDC_REQUIRED_GROUPS` lässt nur Mitglieder bestimmter Gruppen hinein, `OIDC_ADMIN_GROUPS` macht zum App-Admin, die Kennung kommt aus `sub` (Entra `oid`).
 
 ## Anbieter
 
-Die Schritte entsprechen denen der nativen App in [API anmelden](api-anmelden.md), nur mit einem eigenen Client und den Redirect-URIs der MCP-Clients statt `tutti://oauth`. Welche Redirect-URI ein Client braucht, steht in seiner Dokumentation (Claude Code: `http://localhost:<port>/callback` mit festem Port, siehe [Claude Code](#claude-code); ein Gateway nennt seine eigene).
+Der MCP-Server bekommt beim Anbieter immer einen eigenen, öffentlichen Client (PKCE, kein Secret), getrennt von der App und der nativen App. Die Assistenten sind öffentliche Clients: Jedes Mitglied trägt die Client-ID in seinem Assistenten ein, sie ist kein Geheimnis. Dynamic Client Registration unterstützen PocketID und Entra nicht.
 
-- **PocketID:** einen OIDC-Client `Tutti MCP` anlegen (öffentlich, PKCE), die Redirect-URIs der Clients eintragen und dieselben Gruppen erlauben wie für die App. `MCP_OIDC_AUDIENCE` ist seine Client-ID.
-- **Entra ID:** eine eigene App-Registrierung `Tutti MCP`, unter *Eine API verfügbar machen* den Anwendungs-ID-URI `api://<client-id>` und einen Scope (zum Beispiel `mcp`) anlegen. Die Clients bekommen diesen Scope unter *API-Berechtigungen*, die Redirect-URIs stehen an der Plattform *Mobil- und Desktopanwendungen*. `MCP_OIDC_AUDIENCE` ist die Client-ID (GUID) dieser Registrierung, `MCP_OIDC_SCOPES` enthält `api://<client-id>/mcp`, sonst stellt Entra Tokens für Microsoft Graph aus und der Start bricht ab.
+**Der Parameter `resource`:** MCP-Clients wie Claude senden bei der Anmeldung die Adresse des Servers als `resource` (RFC 8707), also `MCP_PUBLIC_URL` bzw. `<BASE_URL>/mcp`. Wie der Anbieter damit umgeht, bestimmt den Wert von `MCP_OIDC_AUDIENCE`. Ein Gateway wie LiteLLM sendet `resource` nur, wenn dort ein Resource Indicator eingetragen ist. Eine Installation hat genau eine Audience: Direkte Clients und ein Gateway ohne Resource Indicator brauchen bei PocketID verschiedene Werte und lassen sich nicht zugleich an denselben Server anbinden.
+
+Welche Redirect-URI ein Client braucht:
+
+| Client | Redirect-URI |
+|---|---|
+| Claude im Browser und als Desktop-App | `https://claude.ai/api/mcp/auth_callback` |
+| Claude Code | `http://localhost:<port>/callback` mit festem Port (`--callback-port`, siehe [Claude Code](#claude-code)) |
+| LiteLLM | `<PROXY_BASE_URL>/callback` |
+| andere | steht in der Dokumentation des Clients |
+
+### PocketID
+
+Mit direkten Clients (Claude) und mit PocketID 2.19 geprüft. PocketID nimmt `resource` nur für eine registrierte API an, die dem Client freigegeben ist. Fehlt sie, bricht die Anmeldung mit `invalid_request` („The 'resource' or 'scope' parameter is invalid“) ab.
+
+1. *Administration → OIDC Clients → Add OIDC Client* `Tutti MCP`: *Public Client* und *PKCE* an, die Redirect-URIs der Clients als Callback-URLs, unter *Allowed User Groups* dieselben Gruppen wie bei der App (auch die Admin-Gruppe).
+2. *Administration → APIs → Add API*: Name `Tutti MCP`, Resource genau die Adresse des Servers (`https://noten.example.org/mcp`, später nicht änderbar), eine Berechtigung (Permission) `access`.
+3. Im Client `Tutti MCP` unter *Access → API access → Add API* die API `Tutti MCP` mit *User-delegated access* und der Berechtigung `access` freigeben.
+4. In der `.env`:
+
+   ```
+   MCP_OIDC_AUDIENCE=https://noten.example.org/mcp
+   MCP_OIDC_SCOPES=openid profile email groups access
+   ```
+
+Das Token trägt dann die Resource als `aud`. Der Userinfo-Endpunkt von PocketID nimmt es an, Tutti bekommt darüber Gruppen und E-Mail wie bei der API: Admin-Gruppen und `OIDC_REQUIRED_GROUPS` gelten auch über den Assistenten. `offline_access` braucht es nicht, PocketID gibt Refresh-Tokens immer aus.
+
+**Hinter einem Gateway ohne Resource Indicator** (geprüft mit LiteLLM, siehe [Gateway](#gateway-beispiel-mit-litellm)) fallen Schritt 2 und 3 weg: Das Token trägt die Client-ID als `aud`, `MCP_OIDC_AUDIENCE` ist die Client-ID von `Tutti MCP`, die Berechtigung `access` gehört nicht in die Scopes.
+
+### Microsoft Entra ID
+
+Mit Claude im Browser geprüft. Eine eigene App-Registrierung `Tutti MCP` im Tenant der Installation, dafür braucht es die Rolle *Anwendungsadministrator* (für die Zustimmung *Globaler Administrator*):
+
+1. *App-Registrierungen → Neue Registrierung* `Tutti MCP`, Kontotyp *Nur Konten in diesem Organisationsverzeichnis*. Redirect-URIs an der Plattform *Öffentlicher Client/nativ (mobil und Desktop)*: `https://claude.ai/api/mcp/auth_callback` und für Claude Code `http://localhost/callback` (Entra vergleicht bei `localhost` den Port nicht, der Pfad muss stimmen). Kein Client-Secret.
+2. *Eine API verfügbar machen*: Anwendungs-ID-URI genau die Adresse des Servers, `https://noten.example.org/mcp`. Entra lehnt die Anmeldung ab, wenn `resource` nicht zur Anwendungs-ID-URI des angefragten Scopes passt (`AADSTS9010010`). Eine `https`-URI setzt voraus, dass die Domain unter *Benutzerdefinierte Domänennamen* des Tenants bestätigt ist. Dann einen Scope `access` anlegen, Zustimmung durch *Administratoren und Benutzer*.
+3. *API-Berechtigungen*: *Meine APIs → Tutti MCP → Delegierte Berechtigungen* `access`, dazu bei Microsoft Graph `openid`, `profile`, `email` und `offline_access`. Danach *Administratorzustimmung erteilen*, sonst fragt Entra jedes Mitglied einzeln.
+4. *Manifest*: `requestedAccessTokenVersion` (im neuen Manifest unter `api`) auf `2`. Sonst stellt Entra Tokens v1 aus, deren Aussteller nicht zu `OIDC_ISSUER` passt.
+5. *App-Rollen*: die Admin-Rolle wie bei der App (`tutti-admins`). Unter *Unternehmensanwendungen → Tutti MCP* *Zuweisung erforderlich* auf *Ja* und dieselben Personen oder Gruppen zuweisen wie bei `Tutti`, App-Admins mit der Rolle. Wer hier fehlt, kann keinen Assistenten verbinden.
+6. In der `.env`:
+
+   ```
+   MCP_OIDC_AUDIENCE=<Anwendungs-ID von Tutti MCP>
+   MCP_OIDC_SCOPES=openid profile email offline_access https://noten.example.org/mcp/access
+   ```
+
+Mit Tokens v2 trägt `aud` die Anwendungs-ID (GUID), nicht die URI. Ohne den Scope der eigenen API stellt Entra Tokens für Microsoft Graph aus, der Start bricht dann ab. Entra gibt Refresh-Tokens nur mit `offline_access` aus, ohne fragt der Assistent nach etwa einer Stunde neu nach der Anmeldung. Gruppen und Rollen stehen bei Entra im Token, den Userinfo-Endpunkt fragt Tutti nicht.
+
+### Authentik und Authelia
+
+Mit MCP-Clients nicht geprüft.
+
 - **Authentik:** ein eigener Provider (öffentlich, PKCE, derselbe Signierschlüssel) mit eigener Anwendung, `MCP_OIDC_ISSUER` ist ihr Aussteller `https://<host>/application/o/<slug>/`, `MCP_OIDC_AUDIENCE` ihre Client-ID.
-- **Authelia:** ein eigener Client in `identity_providers.oidc.clients` (`public: true`, `require_pkce: true`), `MCP_OIDC_AUDIENCE` ist seine `client_id`. Nicht abschließend geprüft.
+- **Authelia:** ein eigener Client in `identity_providers.oidc.clients` (`public: true`, `require_pkce: true`), `MCP_OIDC_AUDIENCE` ist seine `client_id`.
 
-Ob ein Client sich selbst beim Anbieter registrieren kann (Dynamic Client Registration), hängt vom Anbieter ab. Ohne diese Möglichkeit bekommt der Client die Client-ID des vorab angelegten Clients.
+Ob sie `resource` annehmen und welchen Wert `aud` dann trägt, zeigt die erste Anmeldung (siehe [Fehlersuche](#fehlersuche)).
+
+## Geprüfte Einrichtungen
+
+Stand Dezember 2026, jeweils angemeldet und `list_groups` mit dem eigenen Konto aufgerufen:
+
+| Client | Anbieter | `MCP_OIDC_AUDIENCE` | `MCP_OIDC_SCOPES` |
+|---|---|---|---|
+| Claude im Browser und als Desktop-App | Microsoft Entra ID | Anwendungs-ID von `Tutti MCP` | `openid profile email offline_access https://<host>/mcp/access` |
+| Claude im Browser und als Desktop-App | PocketID 2.19 mit API | Adresse des Servers (`https://<host>/mcp`) | `openid profile email groups access` |
+| LiteLLM als Gateway, ohne Resource Indicator | PocketID | Client-ID von `Tutti MCP` | leer (`OIDC_SCOPES`) |
+
+Claude Code, Open WebUI und die Erneuerung über Refresh-Tokens hinter LiteLLM sind noch nicht geprüft.
 
 ## Rechte
 
@@ -112,6 +173,10 @@ Neue Routen der API erreicht `call_api` ohne weitere Änderung. Dateien werden n
 
 ## Beispiele
 
+### Claude im Browser und als Desktop-App
+
+Jedes Mitglied verbindet seinen Assistenten selbst: *Einstellungen → Connectors → Eigenen Connector hinzufügen*, als URL die Adresse des Servers (`https://noten.example.org/mcp`), unter den erweiterten Einstellungen die Client-ID von `Tutti MCP`, das Client-Secret bleibt leer. Claude öffnet die Anmeldung des Anbieters und meldet danach die Tools. Die Client-ID geben die App-Admins weiter, sie ist kein Geheimnis. Trennen: den Connector in Claude entfernen.
+
 ### Claude Code
 
 ```bash
@@ -122,17 +187,59 @@ Danach in Claude Code `/mcp` aufrufen und bei `tutti` die Anmeldung starten, der
 
 ### Gateway (Beispiel mit LiteLLM)
 
-Ein MCP-Gateway bündelt mehrere MCP-Server für viele Benutzer. Mit Tutti muss es OAuth je Benutzer durchreichen: Jeder meldet sich einmal über das Gateway beim Anbieter der Installation an, das Gateway speichert sein Token und sendet es bei jedem Aufruf mit. Ein festes Token im Gateway gibt es nicht. Sinngemäß braucht das Gateway:
+Ein MCP-Gateway bündelt mehrere MCP-Server für viele Benutzer. Mit Tutti muss es OAuth je Benutzer durchreichen: Jeder meldet sich einmal über das Gateway beim Anbieter der Installation an, das Gateway speichert sein Token und sendet es bei jedem Aufruf mit. Ein festes Token im Gateway gibt es nicht. Ein Gateway, das nur feste Tokens kennt, kann Tutti nicht anbinden.
 
-- die Adresse des MCP-Servers, zum Beispiel `https://noten.example.org/mcp` (Transport Streamable HTTP)
-- Anmeldung per OAuth 2 mit Authorization Code je Benutzer (bei LiteLLM `auth_type: oauth2` mit dem Ablauf `authorization_code`)
-- die Client-ID des MCP-Clients beim Anbieter und die Scopes aus `MCP_OIDC_SCOPES`; die Redirect-URI des Gateways steht beim Anbieter am MCP-Client
+Mit LiteLLM und PocketID geprüft (Dezember 2026, Oberfläche *MCP Servers*). Die Werte in der Tabelle sind die für PocketID, bei anderen Anbietern gelten die Hinweise in [Anbieter](#anbieter):
 
-Wie das Gateway die Angaben nennt und wo sie eingetragen werden, steht in seiner Dokumentation. Das ist nur eine Skizze, nichts davon ist für eine bestimmte Version geprüft. Ein Gateway, das nur feste Tokens kennt, kann Tutti nicht anbinden.
+1. Beim Anbieter einen öffentlichen Client für den MCP-Server anlegen (PKCE, kein Secret). Die Rückleitung nennt das Gateway, bei LiteLLM `<PROXY_BASE_URL>/callback`. Die Client-ID kommt in `MCP_OIDC_AUDIENCE`.
+2. Im Gateway den Server eintragen:
+
+   | Feld in LiteLLM | Wert |
+   |---|---|
+   | Transport | Streamable HTTP |
+   | MCP Server URL | Adresse des Servers, zum Beispiel `http://mcp:8000/mcp`, wenn das Gateway im selben internen Netz läuft (dann steht dieselbe Adresse in `MCP_PUBLIC_URL`), sonst `https://noten.example.org/mcp` |
+   | Authentication | `OAuth` |
+   | OAuth Flow Type | `Interactive (PKCE)` |
+   | Client ID | die Client-ID aus Schritt 1 |
+   | Client Secret | leer |
+   | Scopes | die aus `MCP_OIDC_SCOPES` (leer: `OIDC_SCOPES`), bei PocketID `openid`, `profile`, `email`, `groups` (`groups`, wenn Admin-Gruppen oder `OIDC_REQUIRED_GROUPS` gelten). `offline_access` nur bei Anbietern, die Refresh-Tokens erst damit ausgeben (etwa Entra, dort zusammen mit dem Scope der eigenen API); PocketID gibt sie immer aus |
+   | Resource Indicator | leer, dann trägt das Token bei PocketID die Client-ID als Audience. Mit einem Wert hier gilt dasselbe wie für direkte Clients (API beim Anbieter, siehe [PocketID](#pocketid)), das ist mit LiteLLM nicht geprüft |
+   | Token Header | `Authorization` |
+   | Issuer, Authorization URL, Token URL | aus der Discovery des Anbieters (`/.well-known/openid-configuration`: `issuer`, `authorization_endpoint`, `token_endpoint`), bei Authentik die der Anwendung aus `MCP_OIDC_ISSUER` |
+
+3. Im Gateway beim Server anmelden und `list_groups` aufrufen (bei LiteLLM unter *MCP Servers* → *Tools* ohne Parameter, oder im Chat eines angebundenen Clients mit dem Servernamen davor, etwa `Tutti-list_groups`). `member` nennt das eigene Konto.
+
+Der Health-Check von LiteLLM ruft den Server ohne Benutzertoken auf und bekommt 401. Das ist bei OAuth je Benutzer so und kein Fehler.
+
+## Fehlersuche
+
+Ohne Konto prüfen, ob der Server von außen richtig antwortet:
+
+```bash
+# Metadaten: nennen Adresse des Servers, Anbieter und Scopes
+curl -s https://noten.example.org/.well-known/oauth-protected-resource/mcp
+# Ohne Token: 401 mit WWW-Authenticate: Bearer resource_metadata="…"
+curl -si -X POST https://noten.example.org/mcp
+```
+
+Bei PocketID lässt sich auch die Anmeldung vorab prüfen. Eine richtig eingerichtete API antwortet mit `302` auf `/interaction`, eine fehlende mit `error=invalid_request`:
+
+```bash
+curl -sD - -o /dev/null "https://id.example.org/authorize?response_type=code&client_id=<client-id>&redirect_uri=https%3A%2F%2Fclaude.ai%2Fapi%2Fmcp%2Fauth_callback&code_challenge=x&code_challenge_method=S256&state=t&scope=openid+access&resource=https%3A%2F%2Fnoten.example.org%2Fmcp"
+```
+
+| Fehlerbild | Ursache |
+|---|---|
+| PocketID: „The 'resource' or 'scope' parameter is invalid“ | Die API mit der Adresse des Servers fehlt oder ist dem Client nicht freigegeben ([PocketID](#pocketid), Schritt 2 und 3) |
+| Entra: `AADSTS9010010` | Die Anwendungs-ID-URI ist nicht genau die Adresse des Servers ([Entra ID](#microsoft-entra-id), Schritt 2) |
+| Anmeldung klappt, danach `401` mit `error="invalid_token"` | `aud` des Tokens passt nicht zu `MCP_OIDC_AUDIENCE` (etwa die Client-ID statt der Resource oder umgekehrt), der Aussteller passt nicht (bei Entra Tokens v1, Schritt 4 fehlt) oder das Mitglied ist in keiner Gruppe aus `OIDC_REQUIRED_GROUPS` |
+| Der Assistent findet die Anmeldung nicht | Der Proxy ersetzt die Antwort `401` durch eine eigene Fehlerseite, `WWW-Authenticate` fehlt |
+| Der Container startet nicht, Exit-Code `78` | Eine Variable fehlt oder passt nicht zum Anbieter, das Log nennt sie |
+| Angemeldet, aber kein App-Admin | Die Gruppe oder App-Rolle aus `OIDC_ADMIN_GROUPS` fehlt im Token bzw. bei Userinfo; bei Entra die Rolle an `Tutti MCP` zuweisen |
 
 ## Sicherheit und Grenzen
 
 - Der Server nimmt nur Access-Tokens des Anbieters mit der eigenen Audience an, auch mit `DEMO_MODE` keine Demo-Tokens. Es gibt kein Token, das der Betreiber verteilt oder rotiert, und keine Rechte aus der Umgebung.
-- Den Server nur hinter TLS betreiben, sonst ist das Token im Netz lesbar.
+- Den Server nur hinter TLS betreiben, sonst ist das Token im Netz lesbar. Ausnahme ist ein Gateway, das ihn über ein internes Netz erreicht, in dem nur eigene Dienste hängen.
 - Schreibende Tools ändern Daten sofort. Alles erscheint im Protokoll unter dem Namen des Mitglieds, das angemeldet ist.
 - Nicht möglich: Dateien hoch- oder herunterladen, Konten und Routen außerhalb einer Gruppe.

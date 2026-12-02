@@ -1,7 +1,8 @@
 # Dokumentation
 
-Hier steht, wie Tutti eingerichtet, betrieben und weiterentwickelt wird. Das [README](../README.md) beschreibt das Projekt, diese Seiten gehen in die Einzelheiten. Wer Tutti selbst betreibt, beginnt mit dem Betrieb, der Konfiguration und der Anmeldung.
+Hier steht, wie Tutti eingerichtet, betrieben und weiterentwickelt wird. Das [README](../README.md) beschreibt das Projekt, diese Seiten gehen in die Einzelheiten. Wer Tutti selbst betreibt, beginnt mit dem Schnellstart.
 
+- [Schnellstart](schnellstart.md): Tutti mit App und PostgreSQL per Docker Compose starten, wenn Reverse-Proxy und Anmeldeanbieter schon laufen
 - [Funktionen](funktionen.md): was Tutti kann, nach Noten und Setlists, Inventar, Import sowie Gruppen, Konten und Betrieb
 - [Rollen und Rechte](rollen-und-rechte.md): wer was darf, wie Mitglieder aufgenommen werden und was bei einem Update zu tun ist
 - [Betrieb mit Docker](betrieb.md): Compose, Secrets rotieren, mehrere Instanzen, Demo-Installation, Image und Releases

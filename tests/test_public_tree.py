@@ -39,6 +39,7 @@ MAY_NAME_EXCLUDED = {".gitignore", ".dockerignore", "tests/test_public_tree.py"}
 # Public services the code, the docs or the dependencies talk about
 PUBLIC_HOSTS = frozenset(
     {
+        "claude.ai",
         "docs.astral.sh",
         "editorconfig.org",
         "files.pythonhosted.org",

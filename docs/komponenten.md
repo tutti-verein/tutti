@@ -49,7 +49,7 @@ Mehr: [Konfiguration](konfiguration.md), [Mehrere Instanzen](betrieb.md#mehrere-
 
 ```bash
 # Beim Anbieter einen eigenen Client für den MCP-Server anlegen (öffentlich, PKCE), dann in der .env:
-#   MCP_OIDC_AUDIENCE=<aud seiner Tokens, z. B. seine Client-ID>
+#   MCP_OIDC_AUDIENCE=<aud seiner Tokens, z. B. die Adresse des Servers bei PocketID mit API>
 docker compose --profile mcp up -d
 ```
 

@@ -68,7 +68,7 @@ Der optionale [MCP-Server](mcp.md) prüft die Access-Tokens der Mitglieder wie d
 
 | Variable | Bedeutung |
 |---|---|
-| `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server (eigener Client beim Anbieter, nicht `OIDC_API_AUDIENCE`). Pflicht für den Dienst `mcp` |
+| `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server (eigener Client beim Anbieter, weder `OIDC_API_AUDIENCE` noch `OIDC_CLIENT_ID`): bei PocketID mit direkten Clients die Adresse des Servers, hinter einem Gateway ohne Resource Indicator die Client-ID, bei Entra die Anwendungs-ID, siehe [MCP-Server](mcp.md#anbieter). Pflicht für den Dienst `mcp` |
 | `MCP_OIDC_ISSUER` | Aussteller dieser Tokens, falls nicht `OIDC_ISSUER` (nur Authentik) |
-| `MCP_OIDC_SCOPES` | Scopes für die Clients, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit `api://<client-id>/<scope>` |
-| `MCP_PUBLIC_URL` | Öffentliche Adresse von `/mcp`, falls nicht `<BASE_URL>/mcp` |
+| `MCP_OIDC_SCOPES` | Scopes für die Clients, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit dem Scope der eigenen API (`https://<host>/mcp/access`, `api://<client-id>/<scope>` nur für Clients ohne `resource`), bei PocketID mit direkten Clients zusätzlich `access` |
+| `MCP_PUBLIC_URL` | Adresse, unter der die Clients `/mcp` erreichen, falls nicht `<BASE_URL>/mcp` (hinter einem Gateway im internen Netz dessen interne Adresse) |
