@@ -1,6 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Score archive of a group: search with filters on top, results below (scores/_results.html),
-   reloaded by htmx while typing or changing a filter. #}
+   reloaded by htmx while typing or changing a filter. The row checkboxes of _results.html belong to
+   this form (#435): hx-params keeps them out of the reload, "Ausleihen" (``can_lend``) and the
+   labels read them on submit. #}
 {% extends "group_base.html" %}
 {% block content %}
 <div class="nw-page-head">
@@ -14,7 +16,7 @@
 </div>
 
 <form method="get" action="/g/{{ ctx.group.slug }}/scores" class="nw-filters" role="search" id="score-filters"
-      hx-get="/g/{{ ctx.group.slug }}/scores" hx-target="#score-results" hx-push-url="true"
+      hx-get="/g/{{ ctx.group.slug }}/scores" hx-params="not id" hx-target="#score-results" hx-push-url="true"
       hx-trigger="input changed delay:300ms from:input[name=q], change from:select">
   {# Default button for Enter in a field: keeps it from triggering the label button below #}
   <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Filtern</button>
@@ -85,7 +87,12 @@
     {# Submits the current field values (also after htmx reloads) to the label page, no script needed #}
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> Etiketten drucken</button>
     {% endif %}
+    {% if can_lend %}
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="noten.score_set"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ausleihen</button>
+    {% endif %}
   </div>
+  {% if can_lend and ctx.can("noten.schreiben") %}<div class="form-text">Mit Auswahl nehmen Etiketten und Ausleihen nur die gewählten Zeilen. Ohne Auswahl nehmen die Etiketten die Filter.</div>
+  {% elif can_lend %}<div class="form-text">Ausleihen nimmt die gewählten Zeilen.</div>{% endif %}
 </form>
 
 <div id="score-results" aria-live="polite">

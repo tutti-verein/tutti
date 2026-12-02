@@ -28,11 +28,10 @@ Das Original jedes Secrets liegt im Passwortmanager, neue Werte entstehen dort z
 | `METRICS_TOKEN` | `openssl rand -hex 32` | In der App und in Prometheus gleichzeitig ändern | Prometheus meldet das Ziel als `up` |
 | `IMPORT_VISION_API_KEY` | Beim Anbieter des Endpunkts | Neuen Schlüssel eintragen, App neu starten, alten beim Anbieter widerrufen | Ein Import mit unsicherer Seite bekommt wieder Vorschläge |
 | `S3_SECRET_ACCESS_KEY` | Beim Anbieter des Speichers einen zweiten Schlüssel für denselben Benutzer anlegen | Neues Paar `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` eintragen, alle Instanzen und Worker neu starten, dann den alten Schlüssel beim Anbieter löschen | Eine Stimme hochladen und herunterladen. Rückweg: Solange der alte Schlüssel nicht gelöscht ist, das alte Paar wieder eintragen |
-| `MCP_<NAME>_TOKEN` | `openssl rand -hex 32`, ein Token pro Client | Neuen Wert in `.env.mcp.local` eintragen, den Container `mcp` neu starten, Gateway und Clients umstellen. Das alte Token gilt ab dem Neustart nicht mehr | Eine Anfrage mit dem neuen Token klappt, mit dem alten kommt `401`. Rückweg: den alten Wert zurücktragen und neu starten, außer er ist bekannt geworden. Mehrere Tokens gleichzeitig gibt es nur als getrennte Clients, siehe [MCP-Server](mcp.md#token-rotieren) |
 
 ## MCP-Server
 
-Für KI-Assistenten gibt es einen optionalen eigenen Container im selben Image (`docker compose --profile mcp up -d`, Rolle `sh scripts/start.sh mcp`). Er hört auf Port `8000` (`/mcp` und `/health`), gehört hinter einen Reverse-Proxy mit TLS und führt weder Migrationen noch den Import-Worker aus. Die Clients stehen in `.env.mcp`, ihre Tokens in `.env.mcp.local`. Einrichtung, Rechte und Grenzen beschreibt [MCP-Server](mcp.md). `/health` prüft die Datenbank und eignet sich für die Überwachung.
+Für KI-Assistenten gibt es einen optionalen eigenen Container im selben Image (`docker compose --profile mcp up -d`, Rolle `sh scripts/start.sh mcp`). Er hört auf Port `8000` (`/mcp`, `/.well-known/oauth-protected-resource/mcp` und `/health`), gehört hinter einen Reverse-Proxy mit TLS und führt weder Migrationen noch den Import-Worker aus. Mitglieder melden sich beim Anbieter an, der Server prüft ihre Access-Tokens (`MCP_OIDC_AUDIENCE`). Er hat kein eigenes Secret. Einrichtung, Rechte und Grenzen beschreibt [MCP-Server](mcp.md). `/health` prüft die Datenbank und eignet sich für die Überwachung.
 
 ## Mehrere Instanzen
 

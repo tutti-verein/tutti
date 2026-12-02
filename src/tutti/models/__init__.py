@@ -62,10 +62,12 @@ from tutti.models.inventory import (
     ItemCondition,
     MaintenanceKind,
     MaintenanceStatus,
+    ReportKind,
     ShareLevel,
 )
 from tutti.models.link import ObjectLink
 from tutti.models.loan import Loan, RecipientKind
+from tutti.models.loan_terms import LoanTerms
 from tutti.models.setlist import (
     Setlist,
     SetlistEntry,
@@ -114,8 +116,10 @@ __all__ = [
     "ItemCondition",
     "MaintenanceKind",
     "MaintenanceStatus",
+    "ReportKind",
     "ShareLevel",
     "Loan",
+    "LoanTerms",
     "MemberInstrument",
     "Membership",
     "ObjectEvent",

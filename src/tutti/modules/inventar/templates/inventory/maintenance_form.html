@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Form for one maintenance record of an item (new_record_form / edit_record_form and the
-   create / update / delete routes in maintenance_routes.py). #}
+   create / update / delete routes in maintenance_routes.py). A record a member reported (#425)
+   names the reporter (``reporter``) and the member's own text (``report_text``) above the form. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
@@ -19,6 +20,10 @@
   <div>
     <h1>{% if editing %}Eintrag bearbeiten{% else %}Wartung eintragen{% endif %}</h1>
     <p>{{ item.number }} · {{ item.name }}</p>
+    {% if reporter %}<p><span class="nw-badge nw-badge-danger">{{ report_labels[record.report_kind] }} gemeldet</span> von {{ reporter.text }} unter „Meine Ausrüstung“</p>
+    <p class="mb-1"><strong>Text der Meldung</strong></p>
+    <div class="nw-terms-text text-body-secondary mb-2" id="report_text">{{ record.report_text }}</div>
+    <p class="nw-hint nw-muted">Das Mitglied sieht nur seinen Text und den Stand, nie „Arbeit“, Kosten, Firma oder Bemerkung.</p>{% endif %}
   </div>
 </div>
 {% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}

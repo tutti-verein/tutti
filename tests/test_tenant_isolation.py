@@ -366,8 +366,16 @@ def test_member_cannot_use_routes_above_member_level(
 
 
 # Routes that act on the caller's own membership (profile, own instruments, leaving, an item issued
-# to oneself, #210); an app admin who is no member has none
-MEMBERSHIP_ROUTES = ("/g/{slug}/profile", "/g/{slug}/leave", "/g/{slug}/inventory/mine/{item_id}")
+# to oneself, #210, confirming its receipt, #421, and reporting damage or loss of it, #425, which
+# the prefix of the item covers, and the combined slip of everything one has, #434); an app admin
+# who is no member has none
+MEMBERSHIP_ROUTES = (
+    "/g/{slug}/profile",
+    "/g/{slug}/leave",
+    "/g/{slug}/inventory/mine/{item_id}",
+    "/g/{slug}/inventory/mine/confirm",
+    "/g/{slug}/inventory/mine/statement.pdf",
+)
 
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file, logo, font, picture or receipt; the synonym is one of the whole installation)

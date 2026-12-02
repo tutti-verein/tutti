@@ -4,8 +4,11 @@
    Open loans (#209) come in as ``loans`` (item id -> loan); the recipient name is only shown to
    the group that issued the item, for items in ``may_name`` (permission and grant allow issuing).
    ``repairs`` (#212) holds the ids of items with an open repair, shown as "In Reparatur" badge.
-   With ``can_write`` the table starts with a checkbox column (own items only) bound to the filter
-   form, so "Etiketten drucken" prints just the checked items (#217). #}
+   With ``can_write`` or ``can_issue`` the table starts with a checkbox column bound to the filter
+   form, so "Etiketten drucken" (#217) and "Ausgeben" (#435) take just the checked items. Labels
+   only exist for own items; a row of another group gets a box only if the user may issue it
+   (``may_name``). The cards on phones carry the same checkbox beside their link; only one of the
+   two is visible, so an id is sent once (and the label and batch pages read every id once). #}
 {% from "_loan.html" import loan_badge with context %}
 {# Cover thumbnail (#203, ``covers``: item id -> attachment); a fixed box keeps the column stable without a cover #}
 {% macro thumb(item) %}
@@ -20,7 +23,7 @@
   <table class="table mb-0">
     <thead>
       <tr>
-        {% if can_write %}<th scope="col"><span class="visually-hidden">Auswahl</span></th>{% endif %}
+        {% if can_write or can_issue %}<th scope="col"><span class="visually-hidden">Auswahl</span></th>{% endif %}
         <th scope="col" class="nw-thumb-col"><span class="visually-hidden">Foto</span></th>
         <th scope="col">Inventarnummer</th>
         <th scope="col">Bezeichnung</th>
@@ -35,8 +38,8 @@
       {% for v in items %}
       {% set item = v.item %}
       <tr>
-        {% if can_write %}
-        <td>{% if not v.shared %}<input class="form-check-input" type="checkbox" name="id" value="{{ item.id }}" form="inventory-filters" aria-label="{{ item.number }} auswählen">{% endif %}</td>
+        {% if can_write or can_issue %}
+        <td>{% if (can_write and not v.shared) or item.id in may_name %}<input class="form-check-input" type="checkbox" name="id" value="{{ item.id }}" form="inventory-filters" aria-label="{{ item.number }} auswählen">{% endif %}</td>
         {% endif %}
         <td class="nw-thumb-col">{{ thumb(item) }}</td>
         <td><a href="{{ list_path }}/{{ item.id }}">{{ item.number }}</a></td>
@@ -62,7 +65,11 @@
 <ul class="nw-list d-md-none">
   {% for v in items %}
   {% set item = v.item %}
-  <li>
+  {# Same checkbox as in the table, beside the link and never inside it (#435) #}
+  <li{% if can_write or can_issue %} class="nw-list-pick"{% endif %}>
+    {% if can_write or can_issue %}
+    {% if (can_write and not v.shared) or item.id in may_name %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="id" value="{{ item.id }}" form="inventory-filters" aria-label="{{ item.number }} auswählen"></label>{% else %}<span class="nw-list-pick-box"></span>{% endif %}
+    {% endif %}
     <a href="{{ list_path }}/{{ item.id }}">
       {{ thumb(item) }}
       <span class="nw-grow">

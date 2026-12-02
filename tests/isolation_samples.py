@@ -45,8 +45,9 @@ from tutti.models import (
 
 # These objects are shared by all groups, so there is no foreign copy to reach for
 # "field" names a field with suggestions, the values come from the group of the path; "type_path"
-# names a fixed object type of the inventory
-GLOBAL_PARAMETERS = {"instrument_id", "synonym_id", "page", "field", "type_path"}
+# names a fixed object type of the inventory; "scope" a scope of loan terms that every group with
+# the module has (#419)
+GLOBAL_PARAMETERS = {"instrument_id", "synonym_id", "page", "field", "type_path", "scope"}
 
 
 def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
@@ -194,6 +195,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "page": "1",
         "field": "noten.composer",
         "type_path": "instruments",
+        "scope": "noten",
         "member_instrument_id": str(own_instrument.id),
         "membership_id": str(membership.id),
         "role_id": str(role.id),

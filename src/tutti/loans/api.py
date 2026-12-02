@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""JSON routes of the loans for the app: list, lend, extend, take back, print the slip.
+"""JSON routes of the loans for the app: list, lend, extend, take back, print slip and receipt.
 
 The same rules as the pages: membership via the Bearer token, the permission comes from the kind
 of the object, foreign ids answer 404. Errors of a step answer 422 with a German ``detail``, an
@@ -7,7 +7,7 @@ object that is lent already 409.
 """
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
-from tutti.loans.routes import require_some_kind, slip_response
+from tutti.loans.routes import receipt_response, require_some_kind, slip_response
 from tutti.loans.service import (
     PAGE_SIZE,
     AlreadyLentError,
@@ -71,6 +71,13 @@ class LoanOut(BaseModel):
     condition_out: str | None
     condition_in: str | None
     note: str | None
+    confirmed_at: datetime | None = Field(
+        description="When the recipient member confirmed receipt and loan terms in the app (#421), "
+        "empty before and for kinds members do not confirm"
+    )
+    confirmed_terms: str | None = Field(
+        description="Text of the loan terms the member confirmed, as it read then; empty without"
+    )
 
 
 class LoanPage(BaseModel):
@@ -138,6 +145,8 @@ def loan_out(loan: Loan, label: str | None) -> LoanOut:
         condition_out=loan.condition_out,
         condition_in=loan.condition_in,
         note=loan.note,
+        confirmed_at=loan.confirmed_at,
+        confirmed_terms=loan.confirmed_terms,
     )
 
 
@@ -321,3 +330,28 @@ def get_slip(request: Request, ctx: ApiGroupAccess, db: DbSession, loan_id: uuid
         kind, 409 for a loan taken back already, 429 above the limit.
     """
     return slip_response(request, ctx, db, loan_id)
+
+
+@router.get(
+    "/{loan_id}/receipt",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "The receipt as PDF"}},
+)
+def get_receipt(
+    request: Request, ctx: ApiGroupAccess, db: DbSession, loan_id: uuid.UUID
+) -> Response:
+    """Draws the receipt of the return a loan belongs to (#423).
+
+    The receipt lists every loan of the same handover that was taken back on the same day by the
+    same person, with the state at issue and at return, and the objects of the handover that are
+    still out.
+
+    :param request: Current request.
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the returned loan; checked without locking it, the receipt only reads.
+    :return: The PDF.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of the
+        kind, 409 for a loan that is still open, 429 above the limit.
+    """
+    return receipt_response(request, ctx, db, loan_id)

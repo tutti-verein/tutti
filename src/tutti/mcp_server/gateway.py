@@ -1,48 +1,35 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The API ``/api/v1`` inside the MCP server, called as the client of a token (#378).
+"""The API ``/api/v1`` inside the MCP server, called as the signed-in member (#378, #457).
 
 The MCP server builds the normal app (``create_app``) without starting it: no lifespan, so no
 import worker and no nightly jobs, and no port. Its tools send requests to this app through
-``httpx2.ASGITransport``. Two dependency overrides replace the login by the identity provider:
-
-- ``get_api_group_context`` builds the group context from the client of the current tool call
-  (``CURRENT_CLIENT``): only its groups, its permissions from the environment, the service user
-  as actor in the history, and the same rules for accounts as ``load_group_context`` (deletion
-  404, read-only 403 for writing).
-- ``get_api_user`` answers 404, so routes outside a group (``/me``, accounts, links) stay closed.
-
-Everything else, the checks of rights and tenants inside each route included, is the code of the
-app. The overrides exist only in this process; the app the users reach never accepts them.
+``httpx2.ASGITransport``. The auth middleware of the server has already checked the access token
+of the member with ``get_api_user``; one dependency override hands that member to the API
+(``CURRENT_USER``), so the token is checked once per request and not again for every call of a
+tool. Everything else is the code of the app: the group context with membership, roles and
+account state (``get_api_group_context``), the checks inside each route and the actor in the
+history. The override exists only in this process; the app the users reach never accepts it.
 """
 
 import re
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
 import anyio
 import httpx2
-from fastapi import FastAPI, HTTPException, Request, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from fastapi import FastAPI, HTTPException, status
 
-from tutti.access import (
-    READ_ONLY_MESSAGE,
-    SAFE_METHODS,
-    GroupContext,
-    get_api_group_context,
-    get_api_user,
-)
+from tutti.access import get_api_user
 from tutti.db import DbSession
-from tutti.history.actor import set_actor
-from tutti.mcp_server.clients import McpClient
-from tutti.models import AccountState, Group, Membership, User
+from tutti.models import User
 
-# Client of the tool call being served; set by the tool around each request to the API
-CURRENT_CLIENT: ContextVar[McpClient | None] = ContextVar("tutti_mcp_client", default=None)
+# Member of the tool call being served; set by the gateway around each request to the API
+CURRENT_USER: ContextVar[uuid.UUID | None] = ContextVar("tutti_mcp_user", default=None)
 API_PREFIX = "/api/v1/g/"
+ME_PATH = "/api/v1/me"
 # A path the tools may call: below a group, plain segments only. No "%": the transport decodes
 # the path before the app sees it, so "%2e%2e" or "%2f" would change the route behind the check
 GROUP_PATH = re.compile(r"^/api/v1/g/(?P<slug>[A-Za-z0-9_-]+)(?:/[A-Za-z0-9_.~:-]+)*/?$")
@@ -56,7 +43,19 @@ API_TIMEOUT_SECONDS = 120
 
 
 class GatewayError(Exception):
-    """A request the gateway refuses before it reaches the API (bad path, method, group)."""
+    """A request the gateway refuses before it reaches the API (bad path or method)."""
+
+
+@dataclass(frozen=True)
+class McpUser:
+    """The member behind the access token of a request to the MCP server.
+
+    :param id: Id of the user in Tutti.
+    :param display_name: Name of the user, as the history shows it.
+    """
+
+    id: uuid.UUID
+    display_name: str
 
 
 @dataclass(frozen=True)
@@ -83,93 +82,42 @@ class ApiAnswer:
         return self.status < 400
 
 
-def ensure_service_users(db: Session, clients: Sequence[McpClient]) -> dict[str, uuid.UUID]:
-    """Creates or renames the service user of each client.
-
-    :param db: Database session; committed here.
-    :param clients: The configured clients.
-    :return: Id of the service user by client name.
-    """
-    ids: dict[str, uuid.UUID] = {}
-    for client in clients:
-        user = db.scalar(select(User).where(User.oidc_subject == client.subject))
-        if user is None:
-            user = User(oidc_subject=client.subject, display_name=client.display_name)
-            db.add(user)
-        user.display_name = client.display_name
-        user.email = None
-        user.is_admin = False
-        db.flush()
-        ids[client.name] = user.id
-    db.commit()
-    return ids
-
-
-def install_overrides(app: FastAPI, service_users: Mapping[str, uuid.UUID]) -> None:
-    """Lets the API of ``app`` take the client of the current tool call instead of a token.
+def install_overrides(app: FastAPI) -> None:
+    """Lets the API of ``app`` take the member of the current tool call instead of a token.
 
     :param app: App built by ``create_app``; it must never serve users afterwards.
-    :param service_users: Id of the service user by client name, from ``ensure_service_users``.
     """
 
-    def client_group_context(request: Request, slug: str, db: DbSession) -> GroupContext:
-        """Group context of the current client, like ``load_group_context`` for a member.
+    def current_user(db: DbSession) -> User:
+        """Loads the member whose token the MCP server checked for this request.
 
-        :param request: Request to the API.
-        :param slug: Slug of the group from the path.
         :param db: Database session of the request.
-        :return: Context with the service user, a stand-in membership and the client's rights.
-        :raises HTTPException: 401 outside a tool call, 404 for a group the client may not reach,
-            an unknown group or one of an account marked for deletion, 403 for writing in a
-            read-only account.
+        :return: The user.
+        :raises HTTPException: 401 outside a tool call or for a user that is gone.
         """
-        client = CURRENT_CLIENT.get()
-        if client is None:
+        user_id = CURRENT_USER.get()
+        user = db.get(User, user_id) if user_id is not None else None
+        if user is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
-        if not client.reaches(slug):
-            # Same answer as for an unknown slug: the client must not learn of other groups
-            raise HTTPException(status.HTTP_404_NOT_FOUND)
-        group = db.scalar(select(Group).where(Group.slug == slug))
-        if group is None or group.account.state == AccountState.DELETION:
-            raise HTTPException(status.HTTP_404_NOT_FOUND)
-        if group.account.state == AccountState.READ_ONLY and request.method not in SAFE_METHODS:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, READ_ONLY_MESSAGE)
-        user = db.get(User, service_users[client.name])
-        if user is None:  # pragma: no cover - created at the start, never deleted
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED)
-        set_actor(db, user)
-        # Not stored, like the stand-in of an app admin: the client is no member of the group
-        stand_in = Membership(user_id=user.id, group_id=group.id)
-        return GroupContext(group, user, stand_in, client.permissions, is_member=False)
+        return user
 
-    def no_user() -> User:
-        """Closes the routes outside a group, which would need a user of the identity provider.
-
-        :return: Never returns.
-        :raises HTTPException: 404 always.
-        """
-        raise HTTPException(status.HTTP_404_NOT_FOUND)
-
-    app.dependency_overrides[get_api_group_context] = client_group_context
-    app.dependency_overrides[get_api_user] = no_user
+    app.dependency_overrides[get_api_user] = current_user
 
 
-def check_path(client: McpClient, path: str) -> str:
+def check_path(path: str) -> str:
     """Checks a path for the API before it is sent.
 
-    :param client: Client of the tool call.
+    Whether the member may reach the group decides the API (404 for a group without membership).
+
     :param path: Path such as ``/api/v1/g/beispielstadt/scores``.
     :return: The slug of the group in the path.
     :raises GatewayError: When the path is not below a group, holds a query, an encoded character
-        or a dot segment, or names a group the client may not reach (worded like an unknown group).
+        or a dot segment.
     """
     match = GROUP_PATH.match(path)
     if match is None or DOT_SEGMENTS & set(path.split("/")):
         raise GatewayError(f"Nur Pfade unter {API_PREFIX}<gruppe>/ ohne Query sind erlaubt.")
-    slug = match.group("slug")
-    if not client.reaches(slug):
-        raise GatewayError(f"Gruppe {slug!r} nicht gefunden.")
-    return slug
+    return match.group("slug")
 
 
 class ApiGateway:
@@ -190,15 +138,15 @@ class ApiGateway:
 
     async def call(
         self,
-        client: McpClient,
+        user: McpUser,
         method: str,
         path: str,
         params: Mapping[str, Any] | None = None,
         body: Any = None,
     ) -> ApiAnswer:
-        """Sends one request as the client.
+        """Sends one request as the member.
 
-        :param client: Client of the tool call; its rights apply to the request.
+        :param user: Member of the tool call; their memberships and rights apply to the request.
         :param method: HTTP method, one of ``METHODS``.
         :param path: Path below ``/api/v1/g/<gruppe>/``.
         :param params: Query parameters; ``None`` values are left out.
@@ -210,9 +158,38 @@ class ApiGateway:
         verb = method.upper()
         if verb not in METHODS:
             raise GatewayError(f"Methode {method!r} ist nicht erlaubt.")
-        check_path(client, path)
+        check_path(path)
+        return await self._send(user, verb, path, params, body)
+
+    async def me(self, user: McpUser) -> ApiAnswer:
+        """Reads ``/api/v1/me``: the groups of the member with role, permissions and modules.
+
+        :param user: Member of the tool call.
+        :return: Status and body of the answer.
+        :raises GatewayError: When the app does not answer within ``API_TIMEOUT_SECONDS``.
+        """
+        return await self._send(user, "GET", ME_PATH, None, None)
+
+    async def _send(
+        self,
+        user: McpUser,
+        verb: str,
+        path: str,
+        params: Mapping[str, Any] | None,
+        body: Any,
+    ) -> ApiAnswer:
+        """Hands one checked request to the app as the member.
+
+        :param user: Member of the tool call.
+        :param verb: HTTP method in capitals.
+        :param path: Path of the API.
+        :param params: Query parameters; ``None`` values are left out.
+        :param body: JSON body, ``None`` for none.
+        :return: Status and body of the answer.
+        :raises GatewayError: When the app does not answer within ``API_TIMEOUT_SECONDS``.
+        """
         query = {key: value for key, value in (params or {}).items() if value is not None}
-        token = CURRENT_CLIENT.set(client)
+        token = CURRENT_USER.set(user.id)
         try:
             # A synchronous route keeps running in its thread, but the tool answers
             with anyio.fail_after(API_TIMEOUT_SECONDS):
@@ -222,7 +199,7 @@ class ApiGateway:
                 f"Tutti hat nicht innerhalb von {API_TIMEOUT_SECONDS} Sekunden geantwortet."
             ) from error
         finally:
-            CURRENT_CLIENT.reset(token)
+            CURRENT_USER.reset(token)
         content_type = response.headers.get("content-type", "").split(";")[0].strip()
         data = response.json() if content_type == "application/json" and response.content else None
         return ApiAnswer(response.status_code, data, content_type, len(response.content))

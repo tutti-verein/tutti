@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Maintenance overview of the inventory (due_list in maintenance_routes.py): due and overdue
-   inspections, items in repair and the costs of the year by month and category. #}
+{# Maintenance overview of the inventory (due_list in maintenance_routes.py): open reports of damage
+   and loss by members (#425, ``reports`` are ``damage.OpenReport``s), due and overdue inspections,
+   items in repair and the costs of the year by month and category. #}
 {% extends "group_base.html" %}
 {% block content %}
 {# Badges of one entry: urgency of the inspection and open repair #}
@@ -31,9 +32,33 @@
 <div class="nw-page-head">
   <div>
     <h1>Wartung</h1>
-    <p>Fällige und überfällige Prüfungen der nächsten {{ due_days }} Tage und Gegenstände in Reparatur.</p>
+    <p>Meldungen von Mitgliedern, fällige und überfällige Prüfungen der nächsten {{ due_days }} Tage und Gegenstände in Reparatur.</p>
   </div>
 </div>
+
+{% if reports %}
+<section class="nw-section" aria-labelledby="reports-heading">
+  <div class="nw-section-head"><h2 id="reports-heading">Meldungen von Mitgliedern</h2></div>
+  <ul class="nw-list">
+    {% for sent in reports %}
+    {% set item = sent.item %}
+    <li>
+      <a href="{{ paths[item.id] }}/maintenance/{{ sent.record.id }}">
+        <span class="nw-grow">
+          <strong>{{ item.number }} · {{ item.name }}</strong>
+          <small>{{ sent.record.report_text }}</small>
+          <small>Gemeldet {{ sent.record.reported_on|date_de }} von {{ sent.reporter.text }}</small>
+        </span>
+        <span class="nw-list-badges">
+          <span class="nw-badge nw-badge-danger">{{ report_labels[sent.record.report_kind] }}</span>
+          <span class="nw-badge nw-badge-accent">{{ status_labels[sent.record.status] }}</span>
+        </span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <section class="nw-section" aria-labelledby="due-heading">
   <div class="nw-section-head"><h2 id="due-heading">Fällig</h2></div>

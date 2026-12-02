@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Members of the group (U4): profile picture or initials, instruments, roles; below the users
-   who logged in but are no member yet, to take them in with their roles. #}
+   who logged in but are no member yet, to take them in with their roles. ``open_loans`` counts the
+   open loans per membership (#424): such members are removed through the confirmation page. #}
 {% extends "admin/group_base.html" %}
 {% from "layout/_avatar.html" import avatar %}
 {% block admin_title %}Mitglieder{% endblock %}
@@ -24,6 +25,7 @@
     {{ avatar(member.user, avatar_url(member.user, ctx.group.slug, member)) }}
     <span class="nw-grow">
       <strong>{{ member.user.display_name }}</strong>
+      {% if open_loans.get(member.id) %}<span class="nw-badge nw-badge-warn" title="Ausgeliehen oder ausgegeben und noch nicht zurück"><i class="bi bi-box-seam" aria-hidden="true"></i> {{ open_loans[member.id] }} noch nicht zurückgegeben</span>{% endif %}
       <small>{{ member.user.email or "" }}</small>
       <small>{% if member.instruments %}{% for own in member.instruments %}{{ own.label }}{{ ", " if not loop.last }}{% endfor %}{% else %}Keine Stimme eingetragen{% endif %}</small>
     </span>
@@ -45,10 +47,16 @@
       {% else %}
       <span class="nw-badge">{% for role in member.roles %}{{ role.name }}{{ ", " if not loop.last }}{% endfor %}</span>
       {% endif %}
+      {% set open_count = open_loans.get(member.id, 0) %}
+      {% if open_count %}
+      {# Members who still have objects of the group get the page that lists them (#424) #}
+      <a class="btn btn-outline-danger" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove"><i class="bi bi-person-dash" aria-hidden="true"></i> Entfernen</a>
+      {% else %}
       <form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove" data-confirm="{{ member.user.display_name }} wirklich aus der Gruppe entfernen?">
         {% include "_csrf.html" %}
         <button class="btn btn-outline-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> Entfernen</button>
       </form>
+      {% endif %}
     </div>
   </li>
   {% endfor %}

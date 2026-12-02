@@ -1,7 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Search results of the archive in alphabetical order (best matches first while searching):
    table from tablet width on, a list on phones. Rendered on its
-   own for htmx requests and inside scores/list.html for full page loads. #}
+   own for htmx requests and inside scores/list.html for full page loads.
+   With ``can_lend`` the table starts with a checkbox column bound to the filter form
+   (#435): the checked rows go to "Ausleihen" and to the labels. The cards on phones carry the
+   same checkbox beside their link; only one of the two is visible, so an id is sent once. #}
 {% from "_loan.html" import loan_badge with context %}
 {% set query = "q=" ~ (filters.query|urlencode) ~ "&composer=" ~ (filters.composer|urlencode) ~ "&genre=" ~ (filters.genre|urlencode) ~ "&status=" ~ (filters.status.value if filters.status else "") ~ "&loan=" ~ (filters.loan or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
 {% set has_status_column = (columns | selectattr("key", "equalto", "status") | list) | length > 0 %}
@@ -11,6 +14,7 @@
   <table class="table mb-0">
     <thead>
       <tr>
+        {% if can_lend %}<th scope="col"><span class="visually-hidden">Auswahl</span></th>{% endif %}
         <th scope="col">Titel</th>
         {% for column in columns %}<th scope="col">{{ column.label }}</th>{% endfor %}
       </tr>
@@ -18,6 +22,7 @@
     <tbody>
       {% for score_set in score_sets %}
       <tr>
+        {% if can_lend %}<td><input class="form-check-input" type="checkbox" name="id" value="{{ score_set.id }}" form="score-filters" aria-label="{{ score_set.piece.title }} auswählen"></td>{% endif %}
         <td><a href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}">{{ score_set.piece.title }}</a>{% if not has_status_column %} {{ loan_badge(loans.get(score_set.id), show_name=can_lend) }}{% endif %}</td>
         {% for column in columns %}
         <td{% if column.nowrap %} class="text-nowrap"{% endif %}>{% if column.key == "status" %}{% include "scores/_status.html" %} {{ loan_badge(loans.get(score_set.id), show_name=can_lend) }}{% else %}{{ cell_text(column, score_set, columns) }}{% endif %}</td>
@@ -29,7 +34,9 @@
 </div>
 <ul class="nw-list d-md-none">
   {% for score_set in score_sets %}
-  <li>
+  {# Same checkbox as in the table, beside the link and never inside it #}
+  <li{% if can_lend %} class="nw-list-pick"{% endif %}>
+    {% if can_lend %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="id" value="{{ score_set.id }}" form="score-filters" aria-label="{{ score_set.piece.title }} auswählen"></label>{% endif %}
     <a href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}">
       <span class="nw-grow">
         <strong>{{ score_set.piece.title }}</strong>

@@ -2,65 +2,85 @@
 
 Der MCP-Server lässt KI-Assistenten mit Tutti arbeiten: Noten und Setlists suchen, Ausleihen verbuchen, das Inventar abfragen, Wartungen eintragen. Er spricht das [Model Context Protocol](https://modelcontextprotocol.io) und ist **optional**. Ohne ihn ändert sich nichts an der Installation.
 
-Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/start.sh mcp`, gestartet wird `python -m tutti.mcp_server`). Er braucht dieselbe Umgebung wie die App (Datenbank, Speicher, `SECRET_KEY` und so weiter), führt aber keine Migrationen aus und startet keinen Import-Worker. Nur `OIDC_CLIENT_SECRET` braucht er nicht: Er meldet niemanden beim Anbieter an, die Variable darf fehlen, und ein gesetzter Wert wird verworfen. Der Dienst `mcp` der `compose.yaml` setzt sie deshalb leer, damit das Secret gar nicht erst in seinem Container steht. `OIDC_ISSUER` und `OIDC_CLIENT_ID` bleiben Pflicht, sie sind kein Geheimnis.
+Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/start.sh mcp`, gestartet wird `python -m tutti.mcp_server`). Er braucht dieselbe Umgebung wie die App (Datenbank, Speicher, `SECRET_KEY` und so weiter), führt aber keine Migrationen aus und startet keinen Import-Worker. Nur `OIDC_CLIENT_SECRET` braucht er nicht: Er prüft nur Access-Tokens und meldet niemanden selbst an, die Variable darf fehlen, und ein gesetzter Wert wird verworfen. Der Dienst `mcp` der `compose.yaml` setzt sie deshalb leer, damit das Secret gar nicht erst in seinem Container steht.
 
-Der Server meldet **nicht** über den Anmeldeanbieter an. Der Betreiber legt in der Umgebung fest, wer ihn mit welchen Rechten nutzt (siehe [Rechte](#rechte)). Ein Gateway wie LiteLLM kann ein Token an viele Benutzer verteilen. Lesen und Schreiben sind möglich.
+**Jeder handelt als er selbst.** Wer einen Assistenten mit Tutti verbindet, meldet sich beim Anmeldeanbieter der Installation an (OAuth 2 mit PKCE, wie in der App). Der Server prüft das Access-Token wie die [API](api-anmelden.md) und arbeitet mit den Gruppen und Rechten dieses Mitglieds. Im Protokoll steht immer das Mitglied, das etwas geändert hat. Ein gemeinsames Token für viele Benutzer gibt es nicht (#457).
 
 ## Einrichten
 
-1. `.env.mcp.example` nach `.env.mcp` kopieren und die Clients eintragen (Namen, Gruppen, Rechte). Hier steht kein Geheimnis.
-2. Pro Client ein Token erzeugen (`openssl rand -hex 32`) und in `.env.mcp.local` als `MCP_<NAME>_TOKEN=…` eintragen. Die Datei landet nicht in Git.
+1. Beim Anbieter einen eigenen Client für den MCP-Server anlegen, siehe [Anbieter](#anbieter). Sein Access-Token trägt in `aud` einen eigenen Wert, nicht den der App (`OIDC_API_AUDIENCE`): So öffnet ein Token der App den MCP-Server nicht und umgekehrt.
+2. In der `.env` eintragen (kein Geheimnis):
+
+   ```
+   MCP_OIDC_AUDIENCE=<aud der Tokens für den MCP-Server>
+   # nur wenn nötig:
+   # MCP_OIDC_ISSUER=<Aussteller, falls nicht OIDC_ISSUER (Authentik)>
+   # MCP_OIDC_SCOPES=openid profile email groups
+   # MCP_PUBLIC_URL=https://mcp.example.org/mcp
+   ```
+
 3. Den Dienst über das Profil `mcp` starten:
 
    ```bash
    docker compose --profile mcp up -d
    ```
 
-4. Einen Reverse-Proxy mit TLS davorsetzen, zum Beispiel unter `https://mcp.example.org`. Der Container hört auf Port `8000` und veröffentlicht keinen Port. Der Proxy muss nur zwei Pfade weitergeben:
+4. Einen Reverse-Proxy mit TLS davorsetzen. Der Container hört auf Port `8000` und veröffentlicht keinen Port. Ohne `MCP_PUBLIC_URL` gilt `<BASE_URL>/mcp`, der Proxy gibt dann auf dem Host der App diese Pfade an den Container `mcp` weiter:
 
    | Pfad | Zweck |
    |---|---|
-   | `/mcp` | MCP über Streamable HTTP (zustandslos, Antworten als JSON), verlangt `Authorization: Bearer <token>` |
+   | `/mcp` | MCP über Streamable HTTP (zustandslos, Antworten als JSON), verlangt `Authorization: Bearer <access-token>` |
+   | `/.well-known/oauth-protected-resource/mcp` | Metadaten nach RFC 9728 ohne Token: Adresse des Servers, Anbieter, Scopes. Daraus finden Clients den Weg zur Anmeldung |
    | `/health` | Gesundheitsprüfung ohne Token, prüft die Datenbank (`200`, sonst `503`) |
 
-Jede andere Anfrage ohne gültiges Token bekommt `401`. Ist die Konfiguration falsch, beendet sich der Container mit Exit-Code `78` und nennt in der Meldung die Variable, nie das Token.
+   Läuft der Server auf einem eigenen Host oder Pfad, steht seine öffentliche Adresse in `MCP_PUBLIC_URL`. Der Pfad der Metadaten folgt ihr (`https://mcp.example.org/mcp` → `https://mcp.example.org/.well-known/oauth-protected-resource/mcp`).
+
+   Der Proxy darf Antworten mit `401` nicht durch eine eigene Fehlerseite ersetzen: Der Header `WWW-Authenticate` der Antwort zeigt dem Client die Metadaten, ohne ihn findet er die Anmeldung nicht.
+
+Eine Anfrage ohne Token bekommt `401` mit `WWW-Authenticate: Bearer resource_metadata="…"`, ein ungültiges, abgelaufenes oder für eine andere Audience ausgestelltes Token zusätzlich `error="invalid_token"`. Ist der Anbieter nicht erreichbar, antwortet der Server mit `503` und `Retry-After` wie die API. Kann die Datenbank den Benutzer gerade nicht nachschlagen, kommt ebenfalls `503`. Fehlt `MCP_OIDC_AUDIENCE`, ist sie dieselbe wie `OIDC_API_AUDIENCE` oder `OIDC_CLIENT_ID` oder passt die Konfiguration nicht zum Anbieter, beendet sich der Container mit Exit-Code `78` und nennt die Variable, nie ihren Wert. `MCP_CLIENTS` und die Tokens `MCP_<NAME>_TOKEN` früherer Versionen werden nicht mehr gelesen, der Start schreibt dazu eine Warnung.
 
 ## Variablen
 
-`MCP_CLIENTS` nennt die Clients, jeder hat vier Variablen. `<NAME>` ist der Name in Großbuchstaben, `-` wird `_` (Client `kasse-assistent` hat `MCP_KASSE_ASSISTENT_TOKEN`).
-
 | Variable | Bedeutung |
 |---|---|
-| `MCP_CLIENTS` | Namen der Clients, kommagetrennt. Erlaubt sind `a-z`, `0-9` und `-`, höchstens 32 Zeichen. Pflicht |
-| `MCP_<NAME>_TOKEN` | Bearer-Token des Clients. **Secret**, nur in `.env.mcp.local`. Mindestens 32 Zeichen, pro Client ein eigenes, erzeugen mit `openssl rand -hex 32` |
-| `MCP_<NAME>_GROUPS` | Gruppen, die der Client erreicht: Slugs kommagetrennt oder `*` für alle Gruppen |
-| `MCP_<NAME>_RIGHTS` | Rechte des Clients: Standardrollen (`member`, `editor`, `inventar`, `board`) und einzelne Berechtigungen wie `noten.lesen`, kommagetrennt. Sie addieren sich wie die Rollen eines Mitglieds |
-| `MCP_<NAME>_DISPLAY_NAME` | Optional: Name im Protokoll der Objekte, die der Client ändert. Standard `KI-Assistent <name>` |
+| `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server (bei PocketID in der Regel die Client-ID des MCP-Clients). Pflicht für den Dienst `mcp`, ein anderer Wert als `OIDC_API_AUDIENCE` |
+| `MCP_OIDC_ISSUER` | Aussteller dieser Tokens, falls nicht `OIDC_ISSUER`. Nur bei Authentik (eigene Anwendung auf demselben Host, wie `OIDC_API_ISSUER`) |
+| `MCP_OIDC_SCOPES` | Scopes, die die Metadaten den Clients nennen, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit einem Scope der eigenen API (`api://…/…`) |
+| `MCP_PUBLIC_URL` | Öffentliche Adresse von `/mcp`, falls nicht `<BASE_URL>/mcp` |
 
-`.env.mcp.example` ist die Vorlage für `.env.mcp`. Auch in der [Konfiguration](konfiguration.md#mcp-server) aufgeführt.
+Auch in der [Konfiguration](konfiguration.md#mcp-server) aufgeführt. Alle anderen Regeln der Anmeldung gelten wie bei der API: `OIDC_REQUIRED_GROUPS` lässt nur Mitglieder bestimmter Gruppen hinein, `OIDC_ADMIN_GROUPS` macht zum App-Admin, die Kennung kommt aus `sub` (Entra `oid`).
+
+## Anbieter
+
+Die Schritte entsprechen denen der nativen App in [API anmelden](api-anmelden.md), nur mit einem eigenen Client und den Redirect-URIs der MCP-Clients statt `tutti://oauth`. Welche Redirect-URI ein Client braucht, steht in seiner Dokumentation (Claude Code: `http://localhost:<port>/callback` mit festem Port, siehe [Claude Code](#claude-code); ein Gateway nennt seine eigene).
+
+- **PocketID:** einen OIDC-Client `Tutti MCP` anlegen (öffentlich, PKCE), die Redirect-URIs der Clients eintragen und dieselben Gruppen erlauben wie für die App. `MCP_OIDC_AUDIENCE` ist seine Client-ID.
+- **Entra ID:** eine eigene App-Registrierung `Tutti MCP`, unter *Eine API verfügbar machen* den Anwendungs-ID-URI `api://<client-id>` und einen Scope (zum Beispiel `mcp`) anlegen. Die Clients bekommen diesen Scope unter *API-Berechtigungen*, die Redirect-URIs stehen an der Plattform *Mobil- und Desktopanwendungen*. `MCP_OIDC_AUDIENCE` ist die Client-ID (GUID) dieser Registrierung, `MCP_OIDC_SCOPES` enthält `api://<client-id>/mcp`, sonst stellt Entra Tokens für Microsoft Graph aus und der Start bricht ab.
+- **Authentik:** ein eigener Provider (öffentlich, PKCE, derselbe Signierschlüssel) mit eigener Anwendung, `MCP_OIDC_ISSUER` ist ihr Aussteller `https://<host>/application/o/<slug>/`, `MCP_OIDC_AUDIENCE` ihre Client-ID.
+- **Authelia:** ein eigener Client in `identity_providers.oidc.clients` (`public: true`, `require_pkce: true`), `MCP_OIDC_AUDIENCE` ist seine `client_id`. Nicht abschließend geprüft.
+
+Ob ein Client sich selbst beim Anbieter registrieren kann (Dynamic Client Registration), hängt vom Anbieter ab. Ohne diese Möglichkeit bekommt der Client die Client-ID des vorab angelegten Clients.
 
 ## Rechte
 
-Die Tools rufen die [API](api/README.md) (`/api/v1/g/<slug>/…`) im eigenen Prozess mit den Gruppen und Berechtigungen des Clients auf. Alle Prüfungen der API gelten unverändert:
+Die Tools rufen die [API](api/README.md) (`/api/v1/g/<slug>/…`) im eigenen Prozess als das angemeldete Mitglied auf. Alle Prüfungen der API gelten unverändert:
 
-- Eine Gruppe, die der Client nicht erreicht, antwortet wie eine unbekannte Gruppe mit `404`.
+- Eine Gruppe, in der das Mitglied nicht ist, antwortet wie eine unbekannte Gruppe mit `404`. Der App-Admin erreicht wie in der App jede Gruppe.
 - Ohne die nötige Berechtigung antwortet die API mit `403`.
 - Ein Konto im Zustand „nur lesen“ lehnt Schreiben ab, ein Konto „zur Löschung“ antwortet mit `404`.
-- Routen außerhalb einer Gruppe (`/me`, Konten, Kurzlinks) sind geschlossen.
+- Routen außerhalb einer Gruppe (Konten, Kurzlinks) sind geschlossen, `list_groups` liest nur die eigenen Gruppen.
 
-Jeder Client hat einen Dienstbenutzer (`oidc_subject` `mcp:<name>`), der im Protokoll als Akteur steht. Er ist kein Mitglied, wird nie bei „Mitglied aufnehmen“ angeboten, und ein Login des Anbieters mit so einem Subject wird abgelehnt.
+Rechte kommen aus der Datenbank der App. Ein in der App entzogenes Recht wirkt beim nächsten Aufruf, eine im Anbieter entzogene Zulassung (`OIDC_REQUIRED_GROUPS`) spätestens mit dem Ablauf des Access-Tokens. Wer sich zum ersten Mal über einen Assistenten anmeldet, wird wie beim ersten Login angelegt, ohne Gruppe.
 
-Empfehlung: so wenig Rechte wie nötig. Die Standardrolle `board` enthält `gruppe.rollen` und `gruppe.verwalten`, der Client könnte über `call_api` Mitglieder aufnehmen und Rollen vergeben. Für Fragen und Ausleihen reichen meist `member` oder einzelne Berechtigungen wie `noten.lesen`. Besonders `board` zusammen mit `GROUPS=*` gibt dem Token die Verwaltung aller Gruppen der Instanz. Mehr zu den Rollen unter [Rollen und Rechte](rollen-und-rechte.md).
-
-`GROUPS` legt fest, in welchen Gruppen der Client handelt. Was eine dieser Gruppen über Partnergruppen desselben Kontos weiß, sieht er wie ein Mitglied mit denselben Rechten: den Namen der Gruppe, die einen Gegenstand freigegeben hat, die Freigaben und mit `board` die Personen, die zur Aufnahme bereitstehen.
+Dienstbenutzer früherer Versionen (`oidc_subject` `mcp:<name>`) bleiben in der Datenbank, damit ältere Einträge im Protokoll ihren Namen behalten. Neue entstehen nicht mehr, und ein Login mit so einem Subject wird weiter abgelehnt.
 
 ## Tools
 
-Wo ein Tool ein `group` erwartet, darf es fehlen, wenn der Client genau eine Gruppe erreicht.
+Wo ein Tool ein `group` erwartet, darf es fehlen, wenn das Mitglied genau eine Gruppe hat.
 
 | Tool | Zweck |
 |---|---|
-| `list_groups` | Gruppen des Clients mit eingeschalteten Modulen und seinen Berechtigungen, der Einstieg |
+| `list_groups` | Name des Mitglieds und seine Gruppen mit Rolle, eingeschalteten Modulen und Berechtigungen, der Einstieg |
 | `search_score_sets` | Notensätze suchen (tippfehlertolerant) |
 | `get_score_set` | Ein Notensatz mit Stimmen, Kommentaren, Besetzung und Ausleihe |
 | `update_score_set` | Angaben eines Notensatzes eintragen oder korrigieren: Titel, Komponist, Arrangeur, Verlag, Genre, GEMA-Werknummer, Dauer, Tempo, Taktart, Tonart, Schwierigkeit, Tags, Archivnummer, Lagerort. Nur übergebene Felder ändern sich, leerer Text löscht. Die Werkangaben gelten für alle Notensätze desselben Stücks im Konto, Kaufdaten bleiben unverändert (braucht `noten.schreiben`) |
@@ -86,43 +106,33 @@ Tutti selbst geht nicht ins Internet. Die Recherche macht der Assistent mit sein
 - Der Prompt `research_score_set` (Argumente `score_set`: UUID oder Titel, optional `group`) gibt dem Assistenten die Schritte vor: Notensatz lesen, mit Titel, Komponist und Arrangeur suchen (Verlagsseite der Ausgabe für Dauer, Schwierigkeit und Genre, GEMA-Repertoiresuche für die Werknummer, Aufnahmen nur als letzter Hinweis auf die Dauer), Funde mit Quellen als Tabelle zeigen, nach Rückfrage mit `update_score_set` eintragen. In Claude Code heißt er `/mcp__<server>__research_score_set`.
 - Clients ohne Prompts (etwa hinter einem Gateway) finden dieselbe Anleitung in der Beschreibung von `update_score_set`, es reicht dann eine Bitte wie „Recherchiere Dauer und GEMA-Nummer von …“.
 
-Der Assistent soll nicht raten: Passen die Quellen nicht eindeutig zur Ausgabe, lässt er das Feld leer. Eine Bearbeitung kann trotzdem falsch sein, im Protokoll des Notensatzes steht jede Änderung unter dem Namen des Clients.
+Der Assistent soll nicht raten: Passen die Quellen nicht eindeutig zur Ausgabe, lässt er das Feld leer. Eine Bearbeitung kann trotzdem falsch sein, im Protokoll des Notensatzes steht jede Änderung unter dem Namen des Mitglieds.
 
 Neue Routen der API erreicht `call_api` ohne weitere Änderung. Dateien werden nicht übertragen: Uploads sind nicht möglich, Downloads liefern keine Datei.
 
 ## Beispiele
 
-### Gateway (Beispiel mit LiteLLM)
-
-Ein MCP-Gateway nimmt die Anfragen vieler Benutzer entgegen und reicht sie mit einem festen Token an Tutti weiter. Die Rechte des Tokens gelten dann für alle, die über das Gateway kommen. Sinngemäß braucht das Gateway zwei Angaben:
-
-- die Adresse des MCP-Servers: `https://mcp.example.org/mcp` (Transport Streamable HTTP)
-- den Header `Authorization: Bearer <token>` mit dem Token des Clients
-
-Wie das Gateway sie nennt und wo sie eingetragen werden, steht in seiner Dokumentation. Das ist nur eine Skizze, nichts davon ist für eine bestimmte Version geprüft.
-
 ### Claude Code
 
 ```bash
-claude mcp add --transport http tutti https://mcp.example.org/mcp \
-  --header "Authorization: Bearer <token>"
+claude mcp add --transport http tutti https://noten.example.org/mcp
 ```
 
-Danach kann der Assistent zum Beispiel fragen, welche Notensätze der Gruppe `beispielstadt` ausgeliehen sind. Er beginnt mit `list_groups`.
+Danach in Claude Code `/mcp` aufrufen und bei `tutti` die Anmeldung starten, der Browser öffnet die Anmeldung des Anbieters. Kann der Anbieter Clients nicht selbst registrieren, bekommt Claude Code die Client-ID des MCP-Clients und einen festen Port für die Rückleitung, die als `http://localhost:<port>/callback` beim Anbieter eingetragen ist (je nach Version `--client-id <client-id> --callback-port <port>` beim `claude mcp add`). Der Assistent beginnt mit `list_groups`.
 
-## Token rotieren
+### Gateway (Beispiel mit LiteLLM)
 
-1. Neues Token erzeugen (`openssl rand -hex 32`) und in `.env.mcp.local` unter `MCP_<NAME>_TOKEN` eintragen.
-2. Den Container `mcp` neu starten (`docker compose --profile mcp up -d`).
-3. Gateway oder Clients mit dem neuen Token versorgen.
-4. Prüfen: Eine Anfrage mit dem neuen Token klappt, mit dem alten kommt `401`.
+Ein MCP-Gateway bündelt mehrere MCP-Server für viele Benutzer. Mit Tutti muss es OAuth je Benutzer durchreichen: Jeder meldet sich einmal über das Gateway beim Anbieter der Installation an, das Gateway speichert sein Token und sendet es bei jedem Aufruf mit. Ein festes Token im Gateway gibt es nicht. Sinngemäß braucht das Gateway:
 
-Das alte Token gilt ab dem Neustart nicht mehr. Mehrere Tokens gleichzeitig gibt es nur als getrennte Clients: Für einen Wechsel ohne Unterbrechung einen neuen Client anlegen, umstellen und den alten entfernen.
+- die Adresse des MCP-Servers, zum Beispiel `https://noten.example.org/mcp` (Transport Streamable HTTP)
+- Anmeldung per OAuth 2 mit Authorization Code je Benutzer (bei LiteLLM `auth_type: oauth2` mit dem Ablauf `authorization_code`)
+- die Client-ID des MCP-Clients beim Anbieter und die Scopes aus `MCP_OIDC_SCOPES`; die Redirect-URI des Gateways steht beim Anbieter am MCP-Client
+
+Wie das Gateway die Angaben nennt und wo sie eingetragen werden, steht in seiner Dokumentation. Das ist nur eine Skizze, nichts davon ist für eine bestimmte Version geprüft. Ein Gateway, das nur feste Tokens kennt, kann Tutti nicht anbinden.
 
 ## Sicherheit und Grenzen
 
-- Ein Token gibt alle Rechte seines Clients. Es gehört in `.env.mcp.local` oder ein Secret-System, nie in Git, einen Chat oder ein Log. Pro Client ein eigenes Token, damit sich eins einzeln widerrufen lässt.
+- Der Server nimmt nur Access-Tokens des Anbieters mit der eigenen Audience an, auch mit `DEMO_MODE` keine Demo-Tokens. Es gibt kein Token, das der Betreiber verteilt oder rotiert, und keine Rechte aus der Umgebung.
 - Den Server nur hinter TLS betreiben, sonst ist das Token im Netz lesbar.
-- Der MCP-Server umgeht die Anmeldung über den Anbieter bewusst. Ein im Anbieter entzogenes Recht wirkt hier nicht, nur eine Änderung der Umgebung mit Neustart.
-- Schreibende Tools ändern Daten sofort. Alles erscheint im Protokoll unter dem Namen des Clients.
+- Schreibende Tools ändern Daten sofort. Alles erscheint im Protokoll unter dem Namen des Mitglieds, das angemeldet ist.
 - Nicht möglich: Dateien hoch- oder herunterladen, Konten und Routen außerhalb einer Gruppe.

@@ -12,6 +12,11 @@ progress, and its next inspection is the day of its last one plus the interval o
 its category. A finished record that names its next inspection ("nächste Wartung") wins over the
 interval as long as nobody entered a later inspection by hand. A finished service or inspection
 moves ``last_checked_on`` of the item forward, never back.
+
+A member reports damage or loss of an item issued to them through ``damage.py`` (#425); the
+record is an open repair like any other, ``create_record`` stores who reported it (``Report``)
+and writes the event ``damage_reported`` instead of ``maintenance_added``. ``reporter_of`` tells
+those who look after the item who reported it, without the name of a member of a partner group.
 """
 
 import calendar
@@ -24,7 +29,8 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.strategy_options import Load
 
 from tutti.clock import today
 from tutti.history.service import jsonable, record_event
@@ -35,6 +41,8 @@ from tutti.models import (
     InventoryMaintenance,
     MaintenanceKind,
     MaintenanceStatus,
+    Membership,
+    ReportKind,
 )
 from tutti.modules.inventar.events import mark_item_changed
 from tutti.modules.inventar.service import ITEM_LOAN_KIND, MAX_NOTE_LENGTH, InventoryError
@@ -52,6 +60,8 @@ STATUS_LABELS = {
     MaintenanceStatus.DONE: "Erledigt",
     MaintenanceStatus.DEFERRED: "Zurückgestellt",
 }
+# What a member reported (#425), in German
+REPORT_LABELS = {ReportKind.DAMAGE: "Schaden", ReportKind.LOSS: "Verlust"}
 # A repair in one of these puts its item "in Reparatur"; deferred ones do not
 OPEN_STATUSES = frozenset({MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS})
 # Finished records of these kinds count as the last inspection of the item
@@ -104,6 +114,70 @@ class MaintenanceValues:
     cost: Decimal | None = None
     next_due_on: date | None = None
     note: str | None = None
+
+
+@dataclass(frozen=True)
+class Report:
+    """Who reported a record under "Meine Ausrüstung" and what (#425).
+
+    :param kind: Damage or loss.
+    :param membership: Membership of the member, in the group that issued the item.
+    """
+
+    kind: ReportKind
+    membership: Membership
+
+
+@dataclass(frozen=True)
+class Reporter:
+    """Who reported a record, as those who look after the item may see it (#425).
+
+    :param name: Display name of the member; ``None`` for a member of another group, whose name
+        stays with that group like the recipient of its loans, and once the member is gone.
+    :param group_name: Name of the partner group the member belongs to, ``None`` for the own.
+    """
+
+    name: str | None
+    group_name: str | None
+
+    @property
+    def text(self) -> str:
+        """Says who reported it, for pages.
+
+        :return: e.g. ``Erika Muster``, ``ein Mitglied von Jugendkapelle`` or ``ein Mitglied``.
+        """
+        if self.name is not None:
+            return self.name
+        if self.group_name is not None:
+            return f"ein Mitglied von {self.group_name}"
+        return "ein Mitglied"
+
+
+def with_reporter() -> Load:
+    """Loads the reporting membership with user and group, for ``reporter_of`` on many records.
+
+    :return: Loader option for a query of records; one query each instead of one per record.
+    """
+    return selectinload(InventoryMaintenance.reported_by).options(
+        selectinload(Membership.user), selectinload(Membership.group)
+    )
+
+
+def reporter_of(record: InventoryMaintenance) -> Reporter | None:
+    """Tells who reported a record, without the name of a member of another group.
+
+    :param record: The record; its membership and their user load when needed, for many records
+        load them with ``with_reporter``.
+    :return: The reporter, ``None`` for a record entered by those who look after the item.
+    """
+    if record.report_kind is None:
+        return None
+    membership = record.reported_by
+    if membership is None:
+        return Reporter(None, None)
+    if membership.group_id != record.group_id:
+        return Reporter(None, membership.group.name)
+    return Reporter(membership.user.display_name, None)
 
 
 @dataclass(frozen=True)
@@ -274,7 +348,8 @@ def _record_history(
     :param db: Database session.
     :param item: The item.
     :param record: The record.
-    :param event_name: ``maintenance_added``, ``maintenance_changed`` or ``maintenance_deleted``.
+    :param event_name: ``maintenance_added``, ``maintenance_changed``, ``maintenance_deleted`` or
+        ``damage_reported``.
     :param extra: More details, e.g. the changed fields.
     """
     record_event(
@@ -304,10 +379,11 @@ def records_of(db: Session, item: InventoryItem) -> list[InventoryMaintenance]:
 
     :param db: Database session.
     :param item: The item, already checked against the group.
-    :return: The records.
+    :return: The records, with their reporting members loaded for ``reporter_of``.
     """
     rows = db.scalars(
         select(InventoryMaintenance)
+        .options(with_reporter())
         .where(InventoryMaintenance.item_id == item.id)
         .order_by(InventoryMaintenance.reported_on.desc(), InventoryMaintenance.created_at.desc())
     ).all()
@@ -334,13 +410,16 @@ def record_in_group(db: Session, group: Group, record_id: uuid.UUID) -> Inventor
 
 
 def create_record(
-    db: Session, item: InventoryItem, values: MaintenanceValues
+    db: Session, item: InventoryItem, values: MaintenanceValues, *, report: Report | None = None
 ) -> InventoryMaintenance:
     """Adds a record to an item of the group.
 
     :param db: Database session, the caller commits.
-    :param item: An own item of the group, not a shared one.
+    :param item: An own item of the group, not a shared one; for a report the item issued to the
+        member, which may be shared with the group that issued it.
     :param values: Entered values.
+    :param report: Who reported it under "Meine Ausrüstung" (#425), ``None`` for a record of
+        those who look after the item.
     :return: The new record.
     :raises InventoryError: for any value a record cannot take, or a retired item.
     """
@@ -348,11 +427,38 @@ def create_record(
         raise InventoryError("Ausgesonderte Gegenstände bekommen keine Einträge mehr.")
     record = InventoryMaintenance(id=uuid.uuid4(), group_id=item.group_id, item_id=item.id)
     _apply(record, values)
+    if report is not None:
+        record.report_kind = report.kind
+        record.reported_by_membership_id = report.membership.id
+        record.reported_by = report.membership
+        # The member's words stay as sent, whatever is added to the work later
+        record.report_text = record.description
     db.add(record)
     _update_last_check(item, record)
-    _record_history(db, item, record, "maintenance_added")
+    if report is None:
+        _record_history(db, item, record, "maintenance_added")
+    else:
+        _record_history(db, item, record, "damage_reported", **_report_data(record, report))
     db.flush()
     return record
+
+
+def _report_data(record: InventoryMaintenance, report: Report) -> dict[str, Any]:
+    """Collects what the history keeps about a report of a member (#425).
+
+    Like a loan of a partner group, the history of the owner names the partner group, not the
+    member.
+
+    :param record: The new record.
+    :param report: Who reported it.
+    :return: Kind of the report and either the member's name or the partner group.
+    """
+    data: dict[str, Any] = {"report": REPORT_LABELS[report.kind]}
+    if report.membership.group_id == record.group_id:
+        data["reported_by"] = report.membership.user.display_name
+    else:
+        data["lending_group"] = report.membership.group.name
+    return data
 
 
 def update_record(

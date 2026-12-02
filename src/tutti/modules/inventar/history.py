@@ -90,6 +90,8 @@ HISTORY_KIND = HistoryKind(
         "maintenance_added": "Wartung eingetragen",
         "maintenance_changed": "Wartung geändert",
         "maintenance_deleted": "Wartung gelöscht",
+        # Damage or loss a member reported under "Meine Ausrüstung" (#425), a new repair
+        "damage_reported": "Schaden gemeldet",
         # Result of a stocktaking, written when it is finished (#241, counts.py)
         "counted": "Inventur",
         # Sets (#211, sets.py): on the part and on its main item, ``item`` names the other one

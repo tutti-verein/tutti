@@ -52,7 +52,14 @@ from tutti.labels.api import router as api_labels_router
 from tutti.links.api import router as api_links_router
 from tutti.links.routes import router as links_router
 from tutti.loans.api import router as api_loans_router
+from tutti.loans.batch_api import router as api_loan_batch_router
+from tutti.loans.batch_routes import router as loan_batch_router
+from tutti.loans.people_api import router as api_loan_people_router
+from tutti.loans.people_routes import router as loan_people_router
 from tutti.loans.routes import router as loans_router
+from tutti.loans.slip_settings_api import router as api_slip_settings_router
+from tutti.loans.terms_api import router as api_loan_terms_router
+from tutti.loans.terms_routes import router as loan_terms_router
 from tutti.modules import MODULES, module_routers
 from tutti.observability import RequestMetricsMiddleware, configure_logging, render_metrics
 from tutti.observability import configure as configure_metrics
@@ -183,8 +190,17 @@ ALL_ROUTERS = [
     api_accounts_router,
     suggest_router,
     api_suggest_router,
+    # Before the loan routers, whose {loan_id} would read "people" or "batch" as an id (#433,
+    # #435)
+    loan_people_router,
+    api_loan_people_router,
+    loan_batch_router,
+    api_loan_batch_router,
     loans_router,
     api_loans_router,
+    loan_terms_router,
+    api_loan_terms_router,
+    api_slip_settings_router,
     links_router,
     api_links_router,
     app_setup_router,

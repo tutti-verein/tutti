@@ -16,8 +16,8 @@ case "$role" in
     exec python -m tutti.worker
     ;;
   mcp)
-    # MCP server for AI assistants (#378) on port 8000, clients and tokens from MCP_* variables;
-    # it neither migrates nor runs the import worker
+    # MCP server for AI assistants (#378, #457) on port 8000, checks the members' access tokens
+    # (MCP_OIDC_* variables); it neither migrates nor runs the import worker
     exec python -m tutti.mcp_server
     ;;
   web)

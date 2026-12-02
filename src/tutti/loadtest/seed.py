@@ -8,7 +8,15 @@ instrument each, so "Meine Mappe" and the own parts filter real files. The inven
 of every area, some of them issued to members, so lists, sizes and the offline sync of the
 inventory carry load as well. Part of the score sets and items have purchase data within the
 last year, issued items a due day and some items a paid repair, so the charts of the start pages
-and the statistics (#373) count real rows.
+and the statistics (#373) count real rows. Half of the groups keep loan terms (#419) for scores,
+instruments and uniforms, so the slips and the page of the terms carry text, and some groups print
+lines to sign on their slips (#420), part of them with the guardian line. The Inventarwart has a
+few items of their own issued, and part of all issues to members are confirmed in the app (#421),
+so "Meine Ausrüstung" shows both states and Locust has something to confirm. Members reported
+damage or loss of part of the issued items (#425), open, so the page "Wartung" lists reports and
+"Meine Ausrüstung" shows their status; Locust adds more through the API. A few handovers of two
+items each are back already, one item of each with a state at return, so Locust can print the
+receipt of a return (#423).
 
 Score files are inserted with one Core statement per group instead of one ORM object per file:
 for 300 groups with 100 score sets of 8 parts that saves 240,000 flushes. That bypasses the mapper
@@ -47,17 +55,22 @@ from tutti.forscore import encode_key
 from tutti.groups.accounts import create_account
 from tutti.groups.roles import create_standard_roles, set_standard_role, standard_role
 from tutti.loadtest.identities import Identity, group_slug, identities, identity
-from tutti.loans.service import record_loan
+from tutti.loans.service import record_confirmation, record_loan
+from tutti.loans.slip_settings import store_slip_settings
+from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
     Group,
     Instrument,
     InventoryItem,
     ItemCondition,
+    Loan,
     MaintenanceKind,
     MaintenanceStatus,
     MemberInstrument,
     Membership,
     Piece,
+    RecipientKind,
+    ReportKind,
     Role,
     ScoreFile,
     ScoreFileRole,
@@ -71,7 +84,8 @@ from tutti.models import (
     User,
 )
 from tutti.modules import MODULES
-from tutti.modules.inventar.maintenance import MaintenanceValues, create_record
+from tutti.modules.inventar.loans import LOAN_KIND
+from tutti.modules.inventar.maintenance import MaintenanceValues, Report, create_record
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
     ItemValues,
@@ -83,6 +97,7 @@ from tutti.modules.inventar.service import (
 from tutti.modules.noten.setlists.ordering import piece_key
 from tutti.musical_keys import KEY_CHOICES, MusicalKey
 from tutti.quotas.reconcile import reconcile_all
+from tutti.seed.loans import INSTRUMENT_TERMS, UNIFORM_TERMS
 from tutti.seed.samples import forscore_backup, forscore_export, part_pdf
 from tutti.storage import score_file_key
 
@@ -140,6 +155,43 @@ PURCHASE_SHARE = 0.4
 REPAIR_SHARE = 0.05
 # Days an issue lasts until its due day
 ISSUE_DAYS = 120
+# Share of the groups with loan terms (#419), and their texts by scope
+TERMS_SHARE = 0.5
+LOAN_TERMS = {
+    "noten": "# Leihe\nNotensätze bitte vollständig und ohne Eintragungen mit Kuli zurückgeben.",
+    "inventar.instrument": INSTRUMENT_TERMS,
+    "inventar.uniform": UNIFORM_TERMS,
+}
+# Share of the groups whose slips have lines to sign (#420), and of those the share with the
+# guardian line
+SIGNATURES_SHARE = 0.4
+GUARDIAN_SHARE = 0.5
+# Items issued to the Inventarwart (member 1), so the Locust user has own equipment (#421)
+KEEPER_ITEMS = 3
+# Share of the issues to members that are confirmed in the app; the rest waits for Locust (#421)
+CONFIRMED_SHARE = 0.6
+# Every how many issues to members one has an open report of damage or loss by the member (#425),
+# the first one always, and the share of losses; without photos, a photo would only load the file
+# store
+REPORT_EVERY = 10
+LOSS_SHARE = 0.2
+REPORT_TEXTS = [
+    "Delle im Schallbecher nach dem Umzug",
+    "Ventil geht schwer",
+    "Naht an der Schulter aufgegangen",
+    "Knopf abgerissen",
+    "Nach dem Auftritt im Bus liegen geblieben",
+]
+# Items per returned handover (#423) and the days it lasted
+RETURNED_ITEMS = 2
+RETURNED_DAYS = 30
+# Recipients without an account and their items, so the overview "Nach Person" holds people who
+# are only known by name and contact; their page goes through the anchor loan (#433)
+OUTSIDE_RECIPIENTS = [
+    ("Jugendkapelle Musterdorf", "Anna Beispiel, jugend@musterdorf.example"),
+    ("Trachtenverein Beispielstadt", None),
+]
+OUTSIDE_ITEMS = 2
 
 
 @dataclass(frozen=True)
@@ -154,6 +206,10 @@ class SeedSize:
     :ivar entries: Pieces per setlist.
     :ivar items: Inventory items per group.
     :ivar repertoire: Pieces of the repertoire folder of each group (#408), 0 for none.
+    :ivar returns: Returned handovers of two single items per group (#423), 0 for none; fewer
+        when the group has not that many single items that are not issued.
+    :ivar reserved: Uniform parts per group, on top of ``items``, that only Locust issues, several
+        at once, and takes back again (#435); 0 for none.
     """
 
     groups: int = 300
@@ -164,6 +220,8 @@ class SeedSize:
     entries: int = 12
     items: int = 150
     repertoire: int = 60
+    returns: int = 5
+    reserved: int = 3
 
 
 class SeedError(Exception):
@@ -417,7 +475,219 @@ def seed_group(
         seed_repertoire(db, group, score_sets, size.repertoire, rng)
     if size.items:
         seed_inventory(db, group, size.items, members, rng)
+    # Drawn last, so the other data of a group stays the same as before the terms came (#419)
+    if rng.random() < TERMS_SHARE:
+        for scope, text in LOAN_TERMS.items():
+            store_terms(db, group, scope, clean_text(text), None, "Lasttest")
+    # Drawn after the terms, for the same reason (#420)
+    if rng.random() < SIGNATURES_SHARE:
+        store_slip_settings(group, signatures=True, guardian_line=rng.random() < GUARDIAN_SHARE)
+    # Drawn after the lines to sign, for the same reason (#421)
+    if size.items:
+        seed_confirmations(db, group, members, rng)
+    # Drawn after the confirmations, for the same reason (#425)
+    if size.items:
+        seed_damage_reports(db, group, rng)
+    # Drawn last, for the same reason (#423)
+    if size.items and size.returns:
+        seed_returns(db, group, size.returns, members, rng)
+    # Last and without random numbers, so the other data stays as before (#433)
+    if size.items:
+        seed_outside_loans(db, group, members)
+    # After everything else and without random numbers, so no other data changes (#435)
+    if size.items and size.reserved:
+        seed_reserved(db, group, size.reserved)
     db.commit()
+
+
+def seed_damage_reports(db: Session, group: Group, rng: random.Random) -> None:
+    """Lets members report damage or loss of part of the items issued to them, still open (#425).
+
+    :param db: Database session, the caller commits.
+    :param group: The new group, after its issues.
+    :param rng: Random numbers of this group.
+    """
+    db.flush()
+    rows = db.execute(
+        select(Loan, InventoryItem, Membership)
+        .join(InventoryItem, InventoryItem.id == Loan.object_id)
+        .join(Membership, Membership.id == Loan.recipient_membership_id)
+        .where(
+            Loan.group_id == group.id,
+            Loan.kind == ITEM_LOAN_KIND,
+            Loan.returned_on.is_(None),
+            Loan.recipient_kind == RecipientKind.MEMBER,
+        )
+        .order_by(Loan.issued_on, Loan.object_id)
+    ).all()
+    for index, (loan, item, membership) in enumerate(rows):
+        if index % REPORT_EVERY:
+            continue
+        kind = ReportKind.LOSS if rng.random() < LOSS_SHARE else ReportKind.DAMAGE
+        reported_on = loan.issued_on + timedelta(days=rng.randint(0, 30))
+        create_record(
+            db,
+            item,
+            MaintenanceValues(
+                kind=MaintenanceKind.REPAIR,
+                status=MaintenanceStatus.OPEN,
+                description=rng.choice(REPORT_TEXTS),
+                reported_on=min(reported_on, today()),
+            ),
+            report=Report(kind, membership),
+        )
+
+
+def seed_confirmations(
+    db: Session, group: Group, members: list[tuple[Membership, User]], rng: random.Random
+) -> None:
+    """Issues a few items to the Inventarwart and confirms part of all issues to members (#421).
+
+    :param db: Database session, the caller commits.
+    :param group: The new group, after its inventory and terms.
+    :param members: Members with their users; member 1 is the Inventarwart.
+    :param rng: Random numbers of this group.
+    """
+    db.flush()
+    if len(members) > 1:
+        lent = select(Loan.object_id).where(
+            Loan.group_id == group.id, Loan.kind == ITEM_LOAN_KIND, Loan.returned_on.is_(None)
+        )
+        free = db.scalars(
+            select(InventoryItem.id)
+            .where(
+                InventoryItem.group_id == group.id,
+                InventoryItem.area.in_(("instrument", "uniform")),
+                InventoryItem.id.not_in(lent),
+            )
+            .order_by(InventoryItem.number)
+            .limit(KEEPER_ITEMS)
+        ).all()
+        membership, user = members[1]
+        for item_id in free:
+            issued_on = today() - timedelta(days=rng.randint(1, 30))
+            record_loan(
+                db,
+                group_id=group.id,
+                kind=ITEM_LOAN_KIND,
+                object_id=item_id,
+                recipient=user.display_name,
+                membership_id=membership.id,
+                issued_on=issued_on,
+                # Agreed return like every other issue, the charts count what falls due
+                due_on=issued_on + timedelta(days=ISSUE_DAYS),
+            )
+        db.flush()
+    loans = db.scalars(
+        select(Loan)
+        .where(
+            Loan.group_id == group.id,
+            Loan.kind == ITEM_LOAN_KIND,
+            Loan.returned_on.is_(None),
+            Loan.recipient_kind == RecipientKind.MEMBER,
+        )
+        .order_by(Loan.issued_on, Loan.object_id)
+    ).all()
+    terms = terms_by_object(db, group, LOAN_KIND, [loan.object_id for loan in loans])
+    for loan in loans:
+        if rng.random() < CONFIRMED_SHARE:
+            record_confirmation(db, loan, terms.get(loan.object_id))
+
+
+def seed_returns(
+    db: Session,
+    group: Group,
+    count: int,
+    members: list[tuple[Membership, User]],
+    rng: random.Random,
+) -> None:
+    """Records handovers of two single items that are back already, for the receipt (#423).
+
+    Each goes from the Inventarwart (member 1) to a member and comes back to him on one day, the
+    first item with a state at return. Only items that are not issued are taken.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its inventory.
+    :param count: Number of handovers.
+    :param members: Members with their users, member 1 is the Inventarwart.
+    :param rng: Random numbers of this group.
+    """
+    db.flush()
+    issued = select(Loan.object_id).where(Loan.group_id == group.id, Loan.returned_on.is_(None))
+    free = list(
+        db.scalars(
+            select(InventoryItem.id)
+            .where(
+                InventoryItem.group_id == group.id,
+                InventoryItem.area.in_(("instrument", "uniform")),
+                InventoryItem.id.not_in(issued),
+            )
+            .order_by(InventoryItem.number)
+        )
+    )
+    keeper = members[1 % len(members)][1]
+    for number in range(min(count, len(free) // RETURNED_ITEMS)):
+        membership, user = rng.choice(members)
+        issued_on = today() - timedelta(days=rng.randint(RETURNED_DAYS + 1, 300))
+        returned_on = issued_on + timedelta(days=RETURNED_DAYS)
+        start = number * RETURNED_ITEMS
+        for position, item_id in enumerate(free[start : start + RETURNED_ITEMS]):
+            loan = record_loan(
+                db,
+                group_id=group.id,
+                kind=ITEM_LOAN_KIND,
+                object_id=item_id,
+                recipient=user.display_name,
+                membership_id=membership.id,
+                issued_on=issued_on,
+                due_on=returned_on,
+                returned_on=returned_on,
+                condition_in="Kratzer am Gehäuse" if position == 0 else None,
+                user_id=keeper.id,
+            )
+            loan.condition_out = "gut"
+
+
+def seed_outside_loans(db: Session, group: Group, members: list[tuple[Membership, User]]) -> None:
+    """Issues a few items to recipients without an account, by name and contact (#433).
+
+    Only items that were never lent are taken, from the end of the list.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its inventory and returns.
+    :param members: Members with their users, member 1 is the Inventarwart who issues.
+    """
+    db.flush()
+    # Items lent before, also returned ones, keep their history as the other steps left it
+    lent = select(Loan.object_id).where(Loan.group_id == group.id)
+    free = list(
+        db.scalars(
+            select(InventoryItem.id)
+            .where(
+                InventoryItem.group_id == group.id,
+                InventoryItem.area.in_(("instrument", "uniform")),
+                InventoryItem.id.not_in(lent),
+            )
+            .order_by(InventoryItem.number.desc())
+            .limit(OUTSIDE_ITEMS * len(OUTSIDE_RECIPIENTS))
+        )
+    )
+    keeper = members[1 % len(members)][1]
+    issued_on = today() - timedelta(days=10)
+    for number, (name, contact) in enumerate(OUTSIDE_RECIPIENTS):
+        for item_id in free[number * OUTSIDE_ITEMS : (number + 1) * OUTSIDE_ITEMS]:
+            record_loan(
+                db,
+                group_id=group.id,
+                kind=ITEM_LOAN_KIND,
+                object_id=item_id,
+                recipient=name,
+                membership_id=None,
+                issued_on=issued_on,
+                due_on=issued_on + timedelta(days=RETURNED_DAYS),
+                user_id=keeper.id,
+                contact=contact,
+            )
 
 
 # Categories of the repertoire folder; a typical folder has a few of them
@@ -461,13 +731,63 @@ def seed_repertoire(
     db.add(folder)
 
 
+# Name of the uniform parts only Locust issues, several at once (#435)
+RESERVED_NAME = "Reserveweste"
+
+
+def seed_reserved(db: Session, group: Group, count: int) -> None:
+    """Creates the uniform parts that only Locust issues and takes back (#435).
+
+    Items of their own, so the issue of several at once changes none of the loans the other
+    users read, and the rest of the seed stays as it was.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after everything else.
+    :param count: How many, ``SeedSize.reserved``.
+    """
+    for _ in range(count):
+        create_item(
+            db,
+            group,
+            "uniform",
+            counted=False,
+            values=ItemValues(name=RESERVED_NAME, unit="Stück", details={"size": SIZES[0]}),
+        )
+
+
+def reserved_items(db: Session, group: Group, count: int) -> list[uuid.UUID]:
+    """Lists the uniform parts only Locust issues, several at once, and takes back (#435).
+
+    :param db: Database session.
+    :param group: The group, after the whole seed.
+    :param count: How many, ``SeedSize.reserved``.
+    :return: Ids of the items, fewer when the group has not that many.
+    """
+    if count < 1:
+        return []
+    lent = select(Loan.object_id).where(Loan.kind == ITEM_LOAN_KIND)
+    return list(
+        db.scalars(
+            select(InventoryItem.id)
+            .where(
+                InventoryItem.group_id == group.id,
+                InventoryItem.name == RESERVED_NAME,
+                InventoryItem.retired_on.is_(None),
+                InventoryItem.id.not_in(lent),
+            )
+            .order_by(InventoryItem.number)
+            .limit(count)
+        )
+    )
+
+
 def describe_data(db: Session, size: SeedSize) -> dict:
     """Collects what Locust needs to pick realistic requests.
 
     :param db: Database session.
     :param size: Amounts the run was seeded with.
-    :return: Groups with score sets, files, setlists and inventory items, and the users with
-        their group and roles.
+    :return: Groups with score sets, files, setlists, inventory items and returned item loans,
+        and the users with their group and roles.
     """
     groups = {}
     for group in db.scalars(
@@ -504,6 +824,23 @@ def describe_data(db: Session, size: SeedSize) -> dict:
                     select(InventoryItem.id, InventoryItem.area)
                     .where(InventoryItem.group_id == group.id)
                     .order_by(InventoryItem.number)
+                )
+            ],
+            # Never lent by the seed, Locust issues them at once and takes them back (#435)
+            "reserved_items": [
+                str(item_id) for item_id in reserved_items(db, group, size.reserved)
+            ],
+            # Returned item loans, each opens the receipt of its return (#423)
+            "returned_loans": [
+                str(loan_id)
+                for loan_id in db.scalars(
+                    select(Loan.id)
+                    .where(
+                        Loan.group_id == group.id,
+                        Loan.kind == ITEM_LOAN_KIND,
+                        Loan.returned_on.is_not(None),
+                    )
+                    .order_by(Loan.id)
                 )
             ],
         }
@@ -616,11 +953,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--entries", type=int, default=defaults.entries)
     parser.add_argument("--items", type=int, default=defaults.items)
     parser.add_argument("--repertoire", type=int, default=defaults.repertoire)
+    parser.add_argument("--returns", type=int, default=defaults.returns)
+    parser.add_argument("--reserved", type=int, default=defaults.reserved)
     args = parser.parse_args(argv)
     if min(args.groups, args.parts) < 1 or args.members < 2:
         # Member 0 runs the scores, member 1 the inventory; both have a Locust user of their own
         parser.error("--groups and --parts must be at least 1, --members at least 2")
-    if min(args.score_sets, args.setlists, args.entries, args.items, args.repertoire) < 0:
+    amounts = (args.score_sets, args.setlists, args.entries, args.items, args.repertoire)
+    if min(*amounts, args.returns, args.reserved) < 0:
         parser.error("amounts must not be negative")
     size = SeedSize(
         args.groups,
@@ -631,6 +971,8 @@ def main(argv: list[str] | None = None) -> int:
         args.entries,
         args.items,
         args.repertoire,
+        args.returns,
+        args.reserved,
     )
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     # The reconciliation reports every account as off, which is expected after the bulk insert

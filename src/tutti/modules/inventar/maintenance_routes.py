@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Web pages of maintenance, repairs and inspections (#212): the list "Fällig" and the records.
 
-``/g/{slug}/inventory/maintenance`` lists the own items whose inspection is overdue or due soon and
-those in repair, with the costs of the year by month and category. The records of one item live
-below its page, ``/g/{slug}/inventory/{type_path}/{item_id}/maintenance``. Everything needs
-``inventar.schreiben`` and stays with the primary group of the item, like the history: an item
+``/g/{slug}/inventory/maintenance`` lists the reports of damage and loss members sent under "Meine
+Ausrüstung" that are not dealt with yet (#425), the own items whose inspection is overdue or due
+soon and those in repair, with the costs of the year by month and category. The records of one
+item live below its page, ``/g/{slug}/inventory/{type_path}/{item_id}/maintenance``. Everything
+needs ``inventar.schreiben`` and stays with the primary group of the item, like the history: an item
 another group shares answers 404, a record of another item or group too. The router comes before
 the item routes, whose ``/{type_path}`` would catch ``/maintenance`` otherwise.
 """
@@ -24,12 +25,14 @@ from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.models import InventoryMaintenance, MaintenanceKind, MaintenanceStatus
 from tutti.modules.inventar.access import WRITE, InventoryWriteAccess
+from tutti.modules.inventar.damage import open_reports
 from tutti.modules.inventar.forms import form_day, form_field
 from tutti.modules.inventar.item_routes import AreaByPath, ItemByPath, item_path
 from tutti.modules.inventar.maintenance import (
     DUE_SOON_DAYS,
     KIND_LABELS,
     OPEN_STATUSES,
+    REPORT_LABELS,
     STATUS_LABELS,
     MaintenanceValues,
     costs_of_year,
@@ -37,6 +40,7 @@ from tutti.modules.inventar.maintenance import (
     delete_record,
     due_entries,
     record_in_group,
+    reporter_of,
     update_record,
 )
 from tutti.modules.inventar.service import InventoryError
@@ -194,6 +198,9 @@ def render_form(
             "area": area,
             "item": visible.item,
             "record": record,
+            # Who reported it under "Meine Ausrüstung" (#425), shown above the form
+            "reporter": reporter_of(record) if record is not None else None,
+            "report_labels": REPORT_LABELS,
             "values": values,
             "kind_labels": KIND_LABELS,
             "status_labels": STATUS_LABELS,
@@ -208,7 +215,7 @@ def render_form(
 
 @router.get("/maintenance", response_class=HTMLResponse)
 def due_list(request: Request, ctx: InventoryWriteAccess, db: DbSession) -> HTMLResponse:
-    """Shows the own items whose inspection is due or overdue, those in repair and the costs.
+    """Shows open reports of members, own items due or overdue, those in repair and the costs.
 
     :param request: Current request.
     :param ctx: Group context with ``inventar.schreiben``.
@@ -230,6 +237,7 @@ def due_list(request: Request, ctx: InventoryWriteAccess, db: DbSession) -> HTML
             .order_by(InventoryMaintenance.reported_on)
         ):
             open_repairs.setdefault(record.item_id, record)
+    reports = open_reports(db, ctx.group)
     year = today().year
     months, by_category, total = costs_of_year(db, ctx.group, year)
     return templates.TemplateResponse(
@@ -239,9 +247,11 @@ def due_list(request: Request, ctx: InventoryWriteAccess, db: DbSession) -> HTML
             "ctx": ctx,
             "entries": entries,
             "open_repairs": open_repairs,
+            "reports": reports,
+            "report_labels": REPORT_LABELS,
             "paths": {
-                entry.item.id: item_path(ctx, TYPES_BY_KEY[entry.item.area], entry.item.id)
-                for entry in entries
+                item.id: item_path(ctx, TYPES_BY_KEY[item.area], item.id)
+                for item in [entry.item for entry in entries] + [sent.item for sent in reports]
             },
             "status_labels": STATUS_LABELS,
             "due_days": DUE_SOON_DAYS,

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the inventory in the account export and import (#293, export version 3).
 
-Covers the round trip of items, categories, sets, maintenance, counts, grants, loans, history
-and short links through ``tutti.groups.account_export`` and ``tutti.groups.account_import``,
-loans of a partner group on a shared item, hostile entries in the archive, and the import of a
-version 2 archive that has no inventory.
+Covers the round trip of items, categories, sets, maintenance (with members' damage reports,
+#425), counts, grants, loans, history and short links through ``tutti.groups.account_export``
+and ``tutti.groups.account_import``, loans of a partner group on a shared item, hostile entries in
+the archive, and the import of a version 2 archive that has no inventory.
 """
 
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from tests.factories import make_group, make_inventory_item, make_user
+from tests.factories import add_member, make_group, make_inventory_item, make_user
 from tests.test_accounts import exported_archive, second_account
 from tutti.config import Settings
 from tutti.groups.account_import import import_archive
@@ -37,10 +37,11 @@ from tutti.models import (
     MaintenanceStatus,
     ObjectEvent,
     ObjectLink,
+    ReportKind,
     ShareLevel,
 )
-from tutti.modules.inventar import counts, sets, sharing, sizes
-from tutti.modules.inventar.maintenance import MaintenanceValues, create_record
+from tutti.modules.inventar import counts, damage, sets, sharing, sizes
+from tutti.modules.inventar.maintenance import MaintenanceValues, create_record, reporter_of
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
     ItemValues,
@@ -889,3 +890,63 @@ def test_group_with_an_empty_slug_gets_no_share_grants(
         (groups["Stadtkapelle Beispielstadt"].id, groups["Jugendkapelle Musterhausen"].id)
     ]
     assert sum("Freigabe" in note for note in notes) == 1
+
+
+def test_damage_report_keeps_kind_and_text_but_not_the_member(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """A member's report arrives as a report of "ein Mitglied", with the member's own text (#425).
+
+    The work the Inventarwart wrote stays the work; an unknown kind in a hand-made archive turns
+    the entry into a plain record, a known kind without text takes the work as its text.
+    """
+    world = build_world(db_session)
+    amp = world.items["VS-0001"]
+    member = add_member(db_session, world.a, make_user(db_session, "Erika Beispiel"))
+    sent = damage.report(db_session, settings, amp, member, ReportKind.LOSS, "Kabel weg")
+    sent.record.description = "Kabel nachbestellt"
+    db_session.commit()
+    archive = exported_archive(db_session, settings, world.account)
+
+    new_account, _notes = import_archive(db_session, settings, archive, [make_user(db_session)])
+    db_session.commit()
+
+    new_a = new_groups(db_session, new_account)["Stadtkapelle Beispielstadt"]
+    record = db_session.scalars(
+        select(InventoryMaintenance).where(
+            InventoryMaintenance.group_id == new_a.id,
+            InventoryMaintenance.report_kind.is_not(None),
+        )
+    ).one()
+    assert record.report_kind == ReportKind.LOSS
+    assert record.report_text == "Kabel weg"
+    assert record.description == "Kabel nachbestellt"
+    assert record.reported_by_membership_id is None
+    reporter = reporter_of(record)
+    assert reporter is not None
+    assert reporter.text == "ein Mitglied"
+
+    inventory = {
+        "items": [item_entry("OK-1", "Gut", id="i1")],
+        "maintenance": [
+            maintenance_entry("i1", description="Unbekannt", report="theft"),
+            maintenance_entry("i1", description="Ohne Text", report="damage"),
+        ],
+    }
+    hand_made, _notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+    records = {
+        r.description: r
+        for r in db_session.scalars(
+            select(InventoryMaintenance).where(
+                InventoryMaintenance.group_id == only_group(db_session, hand_made).id
+            )
+        )
+    }
+    assert (records["Unbekannt"].report_kind, records["Unbekannt"].report_text) == (None, None)
+    assert records["Ohne Text"].report_kind == ReportKind.DAMAGE
+    assert records["Ohne Text"].report_text == "Ohne Text"

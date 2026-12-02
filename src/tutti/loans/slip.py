@@ -7,12 +7,24 @@ the same day in the same group, issued by the same person. That puts the parts o
 storing a batch. The slip is drawn anew on every request (``slip_render.render_slip``) and
 never stored.
 
-The recipient keeps the slip, nobody signs it and no scan is stored. Its QR code opens the page
-that takes the whole handover back (``RETURN_PATH``), so whoever takes the objects back lands on
-the right page; that page checks the rights like every other, the code itself grants nothing.
+The recipient keeps the slip and no scan of it is ever stored. A group may switch on lines to
+sign (#420, ``Group.slip_signatures``, decision of 01.12.2026): a sentence confirming receipt
+(``confirmation``) with lines for place and date, recipient and issuer, and optionally one for a
+parent or guardian (``Group.slip_guardian_line``); the signed paper stays with the club. Its QR
+code opens the page that takes the whole handover back (``RETURN_PATH``), so whoever takes the
+objects back lands on the right page; that page checks the rights like every other, the code
+itself grants nothing.
 
 The recipient's name is on the slip, so only those who may lend the kind get it, the same rule
 as for the names in the list "Ausgeliehen".
+
+Below the list the slip prints the loan terms of the lending group (#419, ``loans.terms``): the
+text of each scope its objects belong to, each once; a slip without terms looks as before.
+
+The receipt of a return (#423, ``loans.receipt``) builds on the same handover (``same_handover``)
+and lists its objects with the same helpers (``listed_loans``, ``object_lines``, ``notes_of``). The
+combined slip of a person (#434, ``loans.statement``) uses them too, with the logo (``logo_png``)
+and the sentence to sign (``confirmation_sentence``).
 """
 
 import io
@@ -28,7 +40,10 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.filestore import FileStore
+from tutti.loans.kinds import LoanKind
 from tutti.loans.service import loan_in_group
+from tutti.loans.slip_settings import slip_settings
+from tutti.loans.terms import slip_terms
 from tutti.models import Group, Loan, User
 
 logger = logging.getLogger(__name__)
@@ -45,6 +60,9 @@ LOGO_FORMATS = ("png", "jpg", "webp")
 LOGO_PARSERS = ("PNG", "JPEG", "WEBP")
 # Most pixels of a logo before it is left out, an upload of 2 MB can still unpack to far more
 LOGO_MAX_PIXELS = 25_000_000
+# Plural of the objects for the sentence above the signature lines when a kind has no
+# ``LoanKind.plural``
+DEFAULT_PLURAL = "Sachen"
 
 
 class SlipError(ValueError):
@@ -58,11 +76,27 @@ class SlipLine:
     :param label: How the kind shows it (``A-12 Böhmischer Traum``), a placeholder once deleted.
     :param condition: State at issue as entered, empty without one.
     :param due_on: Planned return of this object.
+    :param details: Short line below the label from ``LoanKind.slip_details`` (maker, model and
+        serial number, size), empty for none.
     """
 
     label: str
     condition: str
     due_on: date | None
+    details: str = ""
+
+
+@dataclass(frozen=True)
+class SlipTerms:
+    """The loan terms of one scope on the slip.
+
+    :param label: Label of the scope (``Instrumente``), part of the heading when the slip has
+        terms of several scopes.
+    :param text: The plain text as the group stored it.
+    """
+
+    label: str
+    text: str
 
 
 @dataclass(frozen=True)
@@ -81,6 +115,15 @@ class Slip:
     :param created_on: Day the slip is drawn.
     :param return_url: Address of the page that takes the handover back, for the QR code.
     :param more: Loans of the handover beyond ``MAX_LINES``, named in one line at the end.
+    :param terms: Loan terms of the scopes of all objects of the handover (those beyond
+        ``MAX_LINES`` too), each once, in the order of the scopes; empty when the group has none
+        for them.
+    :param signatures: Whether the slip ends with the confirmation of receipt and lines to sign
+        (#420, ``Group.slip_signatures``).
+    :param guardian_line: Whether a line for a parent or guardian follows; only drawn together
+        with ``signatures``.
+    :param objects: Plural of the objects of the kind (``Gegenstände``, ``Notensätze``), for the
+        confirmation.
     """
 
     title: str
@@ -95,6 +138,19 @@ class Slip:
     created_on: date
     return_url: str
     more: int = 0
+    terms: tuple[SlipTerms, ...] = ()
+    signatures: bool = False
+    guardian_line: bool = False
+    objects: str = DEFAULT_PLURAL
+
+    @property
+    def confirmation(self) -> str:
+        """Words the sentence the recipient signs.
+
+        :return: Receipt of the listed objects, and that the loan terms were taken note of only
+            when the slip prints any.
+        """
+        return confirmation_sentence(self.objects, with_terms=bool(self.terms))
 
     @property
     def due_on(self) -> date | None:
@@ -114,8 +170,25 @@ class Slip:
         return len({line.due_on for line in self.lines}) > 1
 
 
-def _handover_query(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
-    """Selects the open loans of the handover a loan belongs to, the loan itself included.
+def confirmation_sentence(objects: str, *, with_terms: bool) -> str:
+    """Words the sentence a recipient signs on a slip or on the combined slip (#434).
+
+    :param objects: Plural of the listed objects (``Gegenstände``, ``Gegenstände und Notensätze``).
+    :param with_terms: Whether the sheet prints loan terms the recipient takes note of.
+    :return: The sentence.
+    """
+    if with_terms:
+        return (
+            f"Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} "
+            "erhalten und die Leihbedingungen zur Kenntnis genommen zu haben."
+        )
+    return (
+        f"Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} erhalten zu haben."
+    )
+
+
+def same_handover(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
+    """Selects every loan of the handover a loan belongs to, open or taken back, itself included.
 
     One handover is one kind, one recipient (same name and contact, for a member the same
     membership), one day and one person who issued it.
@@ -127,7 +200,6 @@ def _handover_query(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
     return select(Loan).where(
         Loan.group_id == ctx.group.id,
         Loan.kind == loan.kind,
-        Loan.returned_on.is_(None),
         Loan.issued_on == loan.issued_on,
         Loan.recipient_kind == loan.recipient_kind,
         Loan.recipient_name == loan.recipient_name,
@@ -135,6 +207,40 @@ def _handover_query(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
         Loan.recipient_membership_id.is_not_distinct_from(loan.recipient_membership_id),
         Loan.issued_by_id.is_not_distinct_from(loan.issued_by_id),
     )
+
+
+def open_in_handover(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
+    """Selects the open loans of the handover a loan belongs to, the loan itself included.
+
+    :param ctx: Group context of the lending group; loans of other groups are never found.
+    :param loan: A loan of the group, open or taken back.
+    :return: The query, without order.
+    """
+    return same_handover(ctx, loan).where(Loan.returned_on.is_(None))
+
+
+def listed_loans(
+    db: Session, query: Select[tuple[Loan]], first: Loan | None = None
+) -> tuple[list[Loan], int]:
+    """Lists the loans of a query for a printed sheet, at most ``MAX_LINES``.
+
+    :param db: Database session.
+    :param query: Loans to list; an order of its own comes before the order they were made.
+    :param first: A loan the query finds that comes first (the one the sheet was asked for),
+        ``None`` to keep the order of the query.
+    :return: The loans, ``first`` first, then the others in the order of the query and the
+        order they were made; and how many more there are beyond ``MAX_LINES``.
+    """
+    room = MAX_LINES
+    if first is not None:
+        query = query.where(Loan.id != first.id)
+        room -= 1
+    found = list(db.scalars(query.order_by(Loan.created_at, Loan.id).limit(room)))
+    more = 0
+    if len(found) == room:
+        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        more = total - len(found)
+    return ([first] if first is not None else []) + found, more
 
 
 def handover_loans(db: Session, ctx: GroupContext, loan: Loan) -> tuple[list[Loan], int]:
@@ -146,13 +252,54 @@ def handover_loans(db: Session, ctx: GroupContext, loan: Loan) -> tuple[list[Loa
     :return: The loan first, then the others in the order they were made, at most
         ``MAX_LINES``; and how many more there are beyond that.
     """
-    query = _handover_query(ctx, loan).where(Loan.id != loan.id)
-    others = list(db.scalars(query.order_by(Loan.created_at, Loan.id).limit(MAX_LINES - 1)))
-    more = 0
-    if len(others) == MAX_LINES - 1:
-        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-        more = total - len(others)
-    return [loan, *others], more
+    return listed_loans(db, open_in_handover(ctx, loan), loan)
+
+
+def object_lines(
+    db: Session, ctx: GroupContext, kind: LoanKind, loans: list[Loan]
+) -> list[tuple[str, str]]:
+    """Says how each lent object is printed: its label and the small line below it.
+
+    :param db: Database session.
+    :param ctx: Group context of the lending group.
+    :param kind: Kind of the loans.
+    :param loans: The loans, all of that kind.
+    :return: Label (a placeholder once the object is deleted) and details (``LoanKind.
+        slip_details``, empty for none) per loan, in the order of ``loans``.
+    """
+    object_ids = [entry.object_id for entry in loans]
+    shown = kind.describe(db, ctx.group.id, object_ids)
+    details = kind.slip_details(db, ctx.group.id, object_ids) if kind.slip_details else {}
+    return [
+        (
+            shown[entry.object_id].label
+            if entry.object_id in shown
+            else f"{kind.label} (gelöscht)",
+            details.get(entry.object_id, "").strip(),
+        )
+        for entry in loans
+    ]
+
+
+def notes_of(loans: list[Loan]) -> tuple[str, ...]:
+    """Collects the notes of loans for a printed sheet.
+
+    :param loans: The loans.
+    :return: Each non-empty note once, in the order of the loans.
+    """
+    notes = dict.fromkeys(entry.note.strip() for entry in loans if entry.note)
+    return tuple(note for note in notes if note)
+
+
+def user_name(db: Session, user_id: uuid.UUID | None) -> str:
+    """Names who issued or took back a loan.
+
+    :param db: Database session.
+    :param user_id: Id of the user, ``None`` when unknown.
+    :return: The display name, empty when unknown (an import, a deleted user).
+    """
+    user = db.get(User, user_id) if user_id is not None else None
+    return user.display_name if user is not None else ""
 
 
 def open_handover(db: Session, ctx: GroupContext, loan: Loan) -> list[Loan]:
@@ -163,7 +310,7 @@ def open_handover(db: Session, ctx: GroupContext, loan: Loan) -> list[Loan]:
     :param loan: The loan the slip was printed for; it may be taken back already.
     :return: The open loans in the order they were made, at most ``MAX_LINES``.
     """
-    query = _handover_query(ctx, loan).order_by(Loan.created_at, Loan.id).limit(MAX_LINES)
+    query = open_in_handover(ctx, loan).order_by(Loan.created_at, Loan.id).limit(MAX_LINES)
     return list(db.scalars(query))
 
 
@@ -232,9 +379,12 @@ def build_slip(
     if loan.returned_on is not None:
         raise SlipError("Die Ausleihe ist schon abgeschlossen.")
     loans, more = handover_loans(db, ctx, loan)
-    shown = kind.describe(db, ctx.group.id, [entry.object_id for entry in loans])
-    issuer = db.get(User, loan.issued_by_id) if loan.issued_by_id is not None else None
-    notes = dict.fromkeys(entry.note.strip() for entry in loans if entry.note)
+    # The terms cover the whole handover, also the loans beyond MAX_LINES the slip only counts
+    scope_ids = [entry.object_id for entry in loans]
+    if more:
+        query = open_in_handover(ctx, loan).with_only_columns(Loan.object_id).distinct()
+        scope_ids = list(db.scalars(query))
+    signing = slip_settings(ctx.group)
     return Slip(
         title=kind.slip_title,
         group_name=ctx.group.name,
@@ -242,21 +392,24 @@ def build_slip(
         recipient=loan.recipient_name,
         contact=loan.recipient_contact or "",
         issued_on=loan.issued_on,
-        issued_by=issuer.display_name if issuer is not None else "",
+        issued_by=user_name(db, loan.issued_by_id),
         lines=tuple(
             SlipLine(
-                label=shown[entry.object_id].label
-                if entry.object_id in shown
-                else f"{kind.label} (gelöscht)",
-                condition=entry.condition_out or "",
-                due_on=entry.due_on,
+                label=label, condition=entry.condition_out or "", due_on=entry.due_on, details=extra
             )
-            for entry in loans
+            for entry, (label, extra) in zip(loans, object_lines(db, ctx, kind, loans), strict=True)
         ),
-        notes=tuple(note for note in notes if note),
+        notes=notes_of(loans),
         created_on=today(),
         return_url=return_url(base_url, ctx, loan),
         more=more,
+        terms=tuple(
+            SlipTerms(label, text) for label, text in slip_terms(db, ctx.group, kind, scope_ids)
+        ),
+        signatures=signing.signatures,
+        # The guardian line only adds to the lines to sign, never stands alone
+        guardian_line=signing.effective_guardian_line,
+        objects=kind.plural or DEFAULT_PLURAL,
     )
 
 

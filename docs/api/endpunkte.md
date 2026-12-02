@@ -27,10 +27,21 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /accounts/{account_id}/stats` | Konto-Besitzer | Kern |
 | `GET /g/{slug}/loans` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans` | Mitglied mit Ausleihrecht | Kern |
+| `POST /g/{slug}/loans/batch` | Mitglied mit Ausleihrecht der Art | Kern |
+| `GET /g/{slug}/loans/people` | Mitglied mit Ausleihrecht | Kern |
+| `GET /g/{slug}/loans/people/members/{membership_id}` | Mitglied mit Ausleihrecht | Kern |
+| `GET /g/{slug}/loans/people/members/{membership_id}/statement` | Mitglied mit Ausleihrecht | Kern |
+| `GET /g/{slug}/loans/people/loans/{loan_id}` | Mitglied mit Ausleihrecht der Art | Kern |
+| `GET /g/{slug}/loans/people/loans/{loan_id}/statement` | Mitglied mit Ausleihrecht der Art | Kern |
 | `GET /g/{slug}/loans/{loan_id}` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/{loan_id}/extend` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/{loan_id}/return` | Mitglied mit Ausleihrecht | Kern |
 | `GET /g/{slug}/loans/{loan_id}/slip` | Mitglied mit Ausleihrecht der Art | Kern |
+| `GET /g/{slug}/loans/{loan_id}/receipt` | Mitglied mit Ausleihrecht der Art | Kern |
+| `GET /g/{slug}/loan-terms` | Mitglied | Kern |
+| `PUT /g/{slug}/loan-terms/{scope}` | Mitglied mit Schreibrecht des Bereichs | Kern |
+| `GET /g/{slug}/slip-settings` | Mitglied | Kern |
+| `PUT /g/{slug}/slip-settings` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/permissions` | Besitzer | Kern |
 | `GET /g/{slug}/roles` | Besitzer | Kern |
 | `POST /g/{slug}/roles` | Besitzer | Kern |
@@ -109,6 +120,9 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/inventory/loans/{item_loan_id}/return` | Mitglied mit `inventar.ausgeben` | inventar |
 | `POST /g/{slug}/inventory/loans/{item_loan_id}/extend` | Mitglied mit `inventar.ausgeben` | inventar |
 | `GET /g/{slug}/inventory/mine` | Mitglied mit `inventar.eigene` (ohne `inventar.lesen`) | inventar |
+| `GET /g/{slug}/inventory/mine/statement` | Mitglied mit `inventar.eigene` (ohne `inventar.lesen`) | inventar |
+| `POST /g/{slug}/inventory/mine/confirm` | Mitglied mit `inventar.eigene` (ohne `inventar.lesen`) | inventar |
+| `POST /g/{slug}/inventory/mine/{item_id}/reports` | Mitglied mit `inventar.eigene` (ohne `inventar.lesen`) | inventar |
 | `GET /g/{slug}/inventory/changes` | Mitglied mit `inventar.lesen` | inventar |
 | `GET /g/{slug}/inventory/categories` | Mitglied mit `inventar.lesen` | inventar |
 | `POST /g/{slug}/inventory/categories` | Mitglied mit `inventar.schreiben` | inventar |
@@ -294,6 +308,68 @@ Gibt ein Objekt aus.
 - **Antwort `201`:** [`LoanOut`](modelle.md#loanout)
 - **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Objekt schon ausgeliehen ist (`detail` ist ein deutscher Text), `422` bei falschen Werten (kein Empfänger, Rückgabetermin vor der Ausgabe) oder Schema-Verstößen
 
+### POST /api/v1/g/{slug}/loans/batch
+
+Gibt mehrere Objekte einer Art an denselben Empfänger aus, zum Beispiel Gegenstände oder Notensätze. Jedes Objekt bekommt eine eigene Ausleihe mit eigenem Zustand (`condition`), alle zusammen bilden eine Übergabe und damit einen Schein. Objekte, die nicht ausgegeben werden können, werden übersprungen und in `skipped` genannt, die übrigen gehen trotzdem. Anders als `POST /g/{slug}/inventory/loans/batch` (alles oder nichts, nur Inventar) gilt das für jede ausleihbare Art.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art (`inventar.ausgeben` für `inventar.item`, `noten.ausleihen` für Notensätze). **Modul:** Kern, das Modul der Art muss eingeschaltet sein.
+- **Body:** [`LoanManyInput`](modelle.md#loanmanyinput). `items` hat 1 bis 200 Einträge. Empfänger ist `recipient` (Name) oder `membership_id`, eines von beiden ist Pflicht; mit `membership_id` wird `recipient` ignoriert.
+- **`with_parts: true`:** Die Teile von Sätzen gehen mit ihrem Hauptobjekt aus (`parts` in der Antwort). Steht ein Teil auch selbst in `items`, geht es nur einmal aus, mit seinem eigenen Zustand. Nicht ausgebbare Teile stehen mit Grund in `skipped`.
+- **Übersprungen:** schon ausgegeben, ausgesondert und Ähnliches, jeweils mit deutschem Grund. Eine unbekannte ID und die ID eines Objekts einer fremden Gruppe antworten gleich: `reason` „Nicht gefunden.“, `label` „Unbekanntes Objekt“.
+- **Antwort `201`:** [`LoanManyOut`](modelle.md#loanmanyout). Mindestens ein Objekt ist ausgegeben, `skipped` kann trotzdem Einträge haben.
+- **Fehler:** `404` für ein Nicht-Mitglied und wenn kein eingeschaltetes Modul der Gruppe die Art verleiht, `403` ohne Ausleihrecht der Art. `422` mit deutschem Text in `detail` bei falschen gemeinsamen Daten (Empfänger fehlt oder ist leer, Rückgabetermin vor der Ausgabe, `membership_id` unbekannt oder einer fremden Gruppe). `422` mit `detail` = `{"message": "…", "skipped": [{"object_id", "label", "reason"}]}`, wenn kein Objekt ausgegeben werden konnte. In beiden Fällen wird nichts gespeichert. `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei keinem oder mehr als 200 Einträgen und wenn weder `recipient` noch `membership_id` gesendet wird.
+
+### GET /api/v1/g/{slug}/loans/people
+
+Listet alle Personen mit offenen Ausleihen der Gruppe, nach Name, mit Zählern. Es zählen nur Arten, die der Benutzer ausleihen darf (Noten nur mit `noten.ausleihen`, Inventar nur mit `inventar.ausgeben`). Partnergruppen sehen nur ihre eigenen Ausleihen.
+
+- **Rolle:** Mitglied mit der Berechtigung mindestens einer Art. **Modul:** Kern.
+- **Query:**
+
+| Parameter | Typ | Bedeutung |
+|---|---|---|
+| `q` | Text | nur Personen, deren Name diesen Text enthält (höchstens 200 Zeichen) |
+| `overdue` | Wahrheitswert | nur Personen mit einer überfälligen Ausleihe, Standard `false` |
+| `limit` | Zahl | Einträge je Seite, 1 bis 200, Standard 50 |
+| `offset` | Zahl | zu überspringende Einträge, ab 0, Standard 0 |
+
+- **Antwort `200`:** [`PersonPage`](modelle.md#personpage)
+- **Fehler:** `404`, wenn kein Modul der Gruppe etwas verleiht oder der Benutzer kein Mitglied ist, `403` ohne Ausleihrecht, `422` bei Werten außerhalb des Bereichs
+
+Ein Mitglied wird über die Mitgliedschaft zusammengefasst (`name` ist der aktuelle Anzeigename). Freitext-Empfänger und ausgetretene Mitglieder gelten als eine Person je Art, Name und Kontakt. Eine Person ohne Mitgliedschaft wird über `anchor_loan_id` und `GET …/loans/people/loans/{loan_id}` angesprochen.
+
+### GET /api/v1/g/{slug}/loans/people/members/{membership_id}
+
+Die offenen Ausleihen eines Mitglieds der Gruppe, in den Arten, die der Benutzer ausleihen darf. Hat das Mitglied keine, ist `loans` leer und `total` 0.
+
+- **Rolle:** Mitglied mit der Berechtigung mindestens einer Art. **Modul:** Kern.
+- **Antwort `200`:** [`PersonLoansOut`](modelle.md#personloansout)
+- **Fehler:** `404` (kein Modul verleiht, Benutzer kein Mitglied, Mitgliedschaft unbekannt oder einer fremden Gruppe), `403` ohne Ausleihrecht
+
+### GET /api/v1/g/{slug}/loans/people/loans/{loan_id}
+
+Die offenen Ausleihen der Person, an die eine Ausleihe ging (der Anker, offen oder schon zurückgegeben). So lässt sich eine Person ohne Mitgliedschaft ansprechen. Bei einem Mitglied antwortet die Route direkt wie die Mitglieds-Route, ohne Umleitung.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art des Ankers. **Modul:** Kern.
+- **Antwort `200`:** [`PersonLoansOut`](modelle.md#personloansout)
+- **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, kein Modul verleiht), `403` ohne Recht für die Art des Ankers (wie `GET /loans/{loan_id}`) oder ohne jedes Ausleihrecht
+
+### GET /api/v1/g/{slug}/loans/people/members/{membership_id}/statement
+
+Zeichnet den Gesamtschein eines Mitglieds: alle offenen Ausleihen der Person in den Arten, die der Benutzer ausleihen darf (Noten nur mit `noten.ausleihen`, Inventar nur mit `inventar.ausgeben`), ein Abschnitt je Art. Bei Gegenständen des Inventars steht klein darunter Hersteller und Modell, Seriennummer bzw. Größe, soweit eingetragen, nie Kaufdaten. Die Leihbedingungen jedes Bereichs stehen einmal (siehe [Leihbedingungen](#leihbedingungen)), die Unterschriftszeilen richten sich nach den Schaltern der Gruppe (`slip_signatures`, `slip_guardian_line`, siehe [Unterschriften auf dem Schein](#unterschriften-auf-dem-schein)). Der Schein wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
+
+- **Rolle:** Mitglied mit der Berechtigung mindestens einer Art. **Modul:** Kern.
+- **Antwort `200`:** das PDF (`application/pdf`), `Content-Disposition: inline` mit dem Dateinamen `Gesamtschein-<Datum>.pdf` (ohne Namen der Person), `Cache-Control: private, no-store`
+- **Fehler:** `404` (kein Modul verleiht, Aufrufer kein Mitglied, Mitgliedschaft unbekannt oder einer fremden Gruppe), `403` ohne jedes Ausleihrecht, `409` ohne offene Ausleihe in den erlaubten Arten (`detail` ist ein deutscher Text), `429` über der Grenze `slips` (mit Ausgabeschein und Rücknahmebeleg geteilt, 30 je 60 Sekunden und Benutzer)
+
+### GET /api/v1/g/{slug}/loans/people/loans/{loan_id}/statement
+
+Zeichnet den Gesamtschein der Person, an die eine Ausleihe ging (der Anker, offen oder schon zurückgegeben), für Personen ohne Mitgliedschaft. Inhalt und Aufbau wie bei `GET …/loans/people/members/{membership_id}/statement`. Ist der Anker die Ausleihe eines aktuellen Mitglieds, liefert die Route den Schein dieses Mitglieds. Der Schein wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art des Ankers. **Modul:** Kern.
+- **Antwort `200`:** das PDF (`application/pdf`), Dateiname `Gesamtschein-<Datum>.pdf`, sonst wie oben
+- **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, kein Modul verleiht, Aufrufer kein Mitglied), `403` ohne Recht für die Art des Ankers oder ohne jedes Ausleihrecht, `409` ohne offene Ausleihe, `429` über der Grenze `slips`
+
 ### GET /api/v1/g/{slug}/loans/{loan_id}
 
 Eine Ausleihe der Gruppe, offen oder zurückgegeben.
@@ -322,11 +398,61 @@ Nimmt das Objekt zurück.
 
 ### GET /api/v1/g/{slug}/loans/{loan_id}/slip
 
-Zeichnet den Leihschein bzw. Ausgabeschein für den Empfänger (ohne Unterschrift). Er listet alle offenen Ausleihen derselben Art, die am selben Tag von derselben Person an denselben Empfänger gingen (Teile eines Satzes, Ausgabe per Scan), mit Gruppe (Logo nur PNG, JPEG oder WebP), Empfänger, Kontakt, Ausgabedatum, Ausgebendem, der Liste (Bezeichnung, Zustand bei Ausgabe, Rückgabe), Notizen und einem QR-Code mit der Adresse der Rücknahme im Web (`<BASE_URL>/g/<slug>/loans/<loan_id>/handover`). Der Schein wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
+Zeichnet den Leihschein bzw. Ausgabeschein für den Empfänger. Er listet alle offenen Ausleihen derselben Art, die am selben Tag von derselben Person an denselben Empfänger gingen (Teile eines Satzes, Ausgabe per Scan), mit Gruppe (Logo nur PNG, JPEG oder WebP), Empfänger, Kontakt, Ausgabedatum, Ausgebendem, der Liste (Bezeichnung, Zustand bei Ausgabe, Rückgabe; bei Gegenständen des Inventars darunter klein Hersteller und Modell, Seriennummer bzw. Größe, soweit eingetragen, nie Kaufdaten), Notizen, den Leihbedingungen der beteiligten Bereiche (siehe [Leihbedingungen](#leihbedingungen), klein gesetzt, bei Bedarf auf weiteren Seiten, nie gekürzt), bei eingeschalteten Unterschriftszeilen einer Empfangsbestätigung mit Zeilen zum Unterschreiben (siehe [Unterschriften auf dem Schein](#unterschriften-auf-dem-schein)) und einem QR-Code mit der Adresse der Rücknahme im Web (`<BASE_URL>/g/<slug>/loans/<loan_id>/handover`). Der Schein wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
 
 - **Rolle:** Mitglied mit der Berechtigung der Art (für Noten `noten.ausleihen`, für Gegenstände `inventar.ausgeben`). **Modul:** Kern.
 - **Antwort `200`:** das PDF (`application/pdf`), `Content-Disposition: inline`, `Cache-Control: private, no-store`
 - **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, Aufrufer kein Mitglied), `403` ohne Recht der Art, `409` bei einer bereits zurückgenommenen Ausleihe (`detail` ist ein deutscher Text), `429` über der Grenze `slips` (30 je 60 Sekunden und Benutzer)
+
+### GET /api/v1/g/{slug}/loans/{loan_id}/receipt
+
+Zeichnet den Rücknahmebeleg einer zurückgenommenen Ausleihe. Er listet alle Ausleihen derselben Übergabe (wie beim Schein: dieselbe Art, derselbe Tag, derselbe Empfänger, dieselbe ausgebende Person), die am selben Tag von derselben Person zurückgenommen wurden, die angefragte zuerst. Darauf stehen Gruppe (Logo nur PNG, JPEG oder WebP), Empfänger, Kontakt, Ausgabe- und Rückgabedatum, wer zurückgenommen hat, ob alles zurück ist, die Liste mit Zustand bei Ausgabe und bei Rückgabe (bei Gegenständen des Inventars darunter klein Hersteller und Modell, Seriennummer bzw. Größe, nie Kaufdaten), unter „Noch nicht zurück“ die Gegenstände derselben Übergabe, die noch offen sind (mit geplanter Rückgabe, Stand beim Abruf), und die Notizen. Sind die Unterschriftszeilen der Gruppe eingeschaltet (siehe [Unterschriften auf dem Schein](#unterschriften-auf-dem-schein)), folgt eine Rückgabebestätigung mit Zeilen für „Ort, Datum“, „Unterschrift Rückgebender“ und „Unterschrift Zurücknehmender“, ohne Zeile für Erziehungsberechtigte. Leihbedingungen und QR-Code stehen nicht darauf. Der Beleg wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art (für Noten `noten.ausleihen`, für Gegenstände `inventar.ausgeben`). **Modul:** Kern.
+- **Antwort `200`:** das PDF (`application/pdf`), `Content-Disposition: inline` mit dem Dateinamen `Rücknahmebeleg-<Rückgabedatum>.pdf` (als `filename*`), `Cache-Control: private, no-store`
+- **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, auch einer Partnergruppe, Aufrufer kein Mitglied), `403` ohne Recht der Art, `409` bei einer noch offenen Ausleihe (`detail` ist ein deutscher Text), `429` über der Grenze `slips` (mit den Scheinen geteilt, 30 je 60 Sekunden und Benutzer)
+
+### Leihbedingungen
+
+Jede Gruppe kann je Bereich einen eigenen Text mit Leihbedingungen hinterlegen, den der Leih- bzw. Ausgabeschein unter der Liste druckt. Die Bereiche kommen aus den eingeschalteten Modulen: `noten` (Notensätze, Recht `noten.schreiben`) und je Bereich des Inventars `inventar.<bereich>` (`inventar.instrument`, `inventar.uniform`, `inventar.sheet_music`, `inventar.technology`, `inventar.event`, `inventar.other`, Recht `inventar.schreiben`). Der Vorstand hat alle Rechte. Der Text ist schlichter Text ohne HTML: Leerzeilen trennen Absätze, einfache Zeilenumbrüche bleiben, eine Zeile, die mit `# ` beginnt, ist eine Überschrift. Ein leerer Text heißt: keine Bedingungen. Tutti liefert keinen Mustertext, den Inhalt verantwortet der Verein. Auf einem Schein stehen die Texte aller Bereiche seiner Objekte, jeder einmal; die Texte der ausleihenden Gruppe gelten, auch für freigegebene Gegenstände.
+
+### GET /api/v1/g/{slug}/loan-terms
+
+Listet alle Bereiche der eingeschalteten Module mit ihrem Text, auch die ohne Text. Mitglieder lesen sie, weil die Bedingungen sie betreffen.
+
+- **Rolle:** Mitglied. **Modul:** Kern (Bereiche nur aus eingeschalteten Modulen; ohne solche ist die Liste leer).
+- **Antwort `200`:** Liste von [`LoanTermsOut`](modelle.md#loantermsout), Noten vor den Bereichen des Inventars, diese in der Reihenfolge der Bereiche
+
+### PUT /api/v1/g/{slug}/loan-terms/{scope}
+
+Ersetzt den Text eines Bereichs. Leerraum am Anfang, am Ende und am Zeilenende fällt weg, Zeilenumbrüche werden zu `\n`, mehr als eine Leerzeile wird zu einer. Ein leerer Text löscht die Bedingungen, der Schein sieht dann aus wie ohne. Ein schreibgeschütztes Konto lehnt mit `403` ab.
+
+- **Rolle:** Mitglied mit dem Recht des Bereichs (`noten.schreiben` für `noten`, `inventar.schreiben` für `inventar.<bereich>`). **Modul:** Kern, der Bereich muss zu einem eingeschalteten Modul gehören.
+- **Pfad:** `scope` Schlüssel des Bereichs, zum Beispiel `inventar.uniform`
+- **Body:** [`LoanTermsIn`](modelle.md#loantermsin)
+- **Antwort `200`:** [`LoanTermsOut`](modelle.md#loantermsout) mit dem gespeicherten Text (leer und `updated_at` `null` nach dem Löschen)
+- **Fehler:** `404` für einen unbekannten Bereich oder einen Bereich eines ausgeschalteten Moduls, `403` ohne das Recht des Bereichs (auch bei zu langem Text, das Recht wird zuerst geprüft), `422`, wenn der Text nach dem Kürzen länger als 20.000 Zeichen oder schon gesendet länger als 80.000 Zeichen ist (`detail` ist ein deutscher Text)
+
+### Unterschriften auf dem Schein
+
+Eine Gruppe kann ihren Leih- und Ausgabeschein mit Zeilen zum Unterschreiben drucken lassen (#420), Standard ist aus. Dann steht nach den Leihbedingungen eine Empfangsbestätigung: „Mit meiner Unterschrift bestätige ich, die oben aufgeführten Gegenstände (bzw. Notensätze) erhalten zu haben.“, mit Leihbedingungen auf dem Schein „… erhalten und die Leihbedingungen zur Kenntnis genommen zu haben.“ Darunter Zeilen für „Ort, Datum“, „Unterschrift Empfänger“ und „Unterschrift Ausgebender“, mit `guardian_line` zusätzlich „Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)“. Tutti speichert kein Geburtsdatum, diese Zeile steht deshalb auf jedem Schein, solange sie eingeschaltet ist, und nur zusammen mit den anderen Zeilen. Der Block steht immer ganz auf einer Seite. Der unterschriebene Schein wird nicht in Tutti gespeichert.
+
+### GET /api/v1/g/{slug}/slip-settings
+
+Liest, ob der Schein der Gruppe Unterschriftszeilen druckt.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Antwort `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout)
+- **Fehler:** `404`, wenn der Aufrufer kein Mitglied ist
+
+### PUT /api/v1/g/{slug}/slip-settings
+
+Setzt beide Schalter. `guardian_line` wird gespeichert wie gesendet, auch wenn `signatures` aus ist; gedruckt wird die Zeile erst, wenn auch `signatures` an ist (`guardian_line_printed`). Ein schreibgeschütztes Konto lehnt mit `403` ab.
+
+- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`, Vorstand). **Modul:** Kern.
+- **Body:** [`SlipSettingsIn`](modelle.md#slipsettingsin)
+- **Antwort `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout) mit den gespeicherten Werten
+- **Fehler:** `404`, wenn der Aufrufer kein Mitglied ist, `403` ohne die Berechtigung oder im schreibgeschützten Konto, `422`, wenn ein Feld fehlt oder kein Wahrheitswert ist
 
 ### Kontingent
 
@@ -464,6 +590,8 @@ Listet die Mitglieder der Gruppe mit ihren Rollen, nach Name (deutsche Sortierun
 
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Antwort `200`:** Liste von [`MemberOut`](modelle.md#memberout)
+
+Mitglieder entfernen und aus einer Gruppe austreten geht nur in der Weboberfläche, die API hat dafür keine Route. Die Weboberfläche fragt dabei nach, wenn das Mitglied noch Notensätze oder Gegenstände der Gruppe hat. Diese offenen Ausleihen liefert [`GET /api/v1/g/{slug}/loans`](#get-apiv1gslugloans), zu erkennen an `recipient_membership_id` (nur die Arten, die der Aufrufer ausleihen darf).
 
 ### PUT /api/v1/g/{slug}/members/{membership_id}/roles
 
@@ -1207,19 +1335,19 @@ Lädt ein Foto oder Dokument zu einem Gegenstand hoch.
 - **Body:** JSON, alle Felder optional ([`AttachmentPatch`](modelle.md#attachmentpatch)): `title` (leer oder `null` entfernt ihn), `position`, `is_cover`, `purchase_receipt`, `maintenance_id`.
   - `is_cover: true` macht das Foto zum Titelbild, das bisherige verliert es. `false` ändert nichts, ein Titelbild wechselt nur, indem ein anderes Foto es bekommt.
   - `purchase_receipt: true` markiert das Dokument als Rechnung des Kaufs und löst die Markierung eines anderen Dokuments, `false` hebt sie auf.
-  - `maintenance_id` ordnet den Anhang einem Wartungseintrag desselben Gegenstands zu, `null` löst die Verknüpfung.
+  - `maintenance_id` ordnet den Anhang einem Wartungseintrag desselben Gegenstands zu, `null` löst die Verknüpfung. Wird das Titelbild der Meldung eines Mitglieds zugeordnet (`MaintenanceOut.report` gesetzt), verliert es das Titelbild und das nächste Foto übernimmt.
 - **Antwort `200`:** [`AttachmentOut`](modelle.md#attachmentout)
 - **Fehler:**
   - `403` ohne Stufe `write` und bei `maintenance_id` an einem freigegebenen Gegenstand („Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört.“). Die Verknüpfung ändert nur die primäre Gruppe.
   - `404` für einen Anhang, den es an diesem Gegenstand nicht gibt (auch einen eines anderen Gegenstands), für ein Dokument ohne Schreibrecht und für eine `maintenance_id`, die zu einem anderen Gegenstand gehört.
-  - `422` bei `is_cover` für ein Dokument, `purchase_receipt: true` für ein Foto, einem zu langen Titel und `position` außerhalb von 0 bis 10000.
+  - `422` bei `is_cover` für ein Dokument oder ein Foto aus der Meldung eines Mitglieds, `purchase_receipt: true` für ein Foto, einem zu langen Titel und `position` außerhalb von 0 bis 10000.
 
 ### DELETE /api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}
 
 Löscht einen Anhang mit Datei und Vorschau. Der Speicher des Kontos wird frei.
 
 - **Rolle:** Mitglied mit `inventar.schreiben`, bei einem freigegebenen Gegenstand zusätzlich Stufe `write`. **Modul:** `inventar`.
-- **Antwort `204`** ohne Inhalt. War der Anhang das Titelbild, übernimmt das nächste Foto. War er der Kaufbeleg, sind die `receipt_*`-Felder von `purchase` wieder leer.
+- **Antwort `204`** ohne Inhalt. War der Anhang das Titelbild, übernimmt das nächste Foto, das nicht aus der Meldung eines Mitglieds stammt. War er der Kaufbeleg, sind die `receipt_*`-Felder von `purchase` wieder leer.
 - **Fehler:** `403` ohne Stufe `write`, `404` für einen Anhang, den es an diesem Gegenstand nicht gibt, und für ein Dokument ohne Schreibrecht.
 
 ### GET /api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/file
@@ -1384,8 +1512,40 @@ Listet die Gegenstände, die die Gruppe an das anfragende Mitglied ausgegeben un
 - **Auswahl:** Offene Ausgaben dieser Gruppe an die eigene Mitgliedschaft des Anfragenden (Empfänger `member`). Ausgaben an Freitext-Empfänger, an andere Mitglieder, zurückgenommene Ausgaben und Ausgaben anderer Gruppen erscheinen nie, auch nicht für einen Gegenstand, den eine andere Gruppe freigegeben hat.
 - **Sortierung:** nächste Rückgabe (`due_on`) zuerst, Ausgaben ohne Rückgabedatum zuletzt, bei gleichem Datum nach `name` (ohne Groß/Klein).
 - **Nicht enthalten:** Kaufdaten, Notizen, Standort und Ersatzwert. Dafür gibt es keine Felder.
+- **Meldungen:** `reports` listet die Meldungen von Schaden oder Verlust, die das Mitglied zu diesem Gegenstand gemacht hat, mit Stand, nie mit Kosten, Firma oder Notizen (`POST …/inventory/mine/{item_id}/reports`).
+- **Bestätigung:** Jeder Eintrag trägt den Stand der Empfangsbestätigung (`confirmed_at`, `confirmed_terms`) und die Leihbedingungen, die jetzt für den Bereich gelten (`terms`, mit `terms_digest`). Die App zeigt sie und bestätigt mit `POST …/inventory/mine/confirm`. Die Felder sind neu, bestehende Clients können sie übergehen.
 - **Antwort `200`:** Liste von [`MyItemOut`](modelle.md#myitemout), leer ohne Ausgaben. Ein App-Admin ohne Mitgliedschaft in der Gruppe bekommt eine leere Liste, weil ihm nichts ausgegeben sein kann.
 - **Fehler:** `403` ohne `inventar.eigene`, `404` für ein Nicht-Mitglied (kein App-Admin) und bei ausgeschaltetem Modul
+
+### GET /api/v1/g/{slug}/inventory/mine/statement
+
+Zeichnet den eigenen Gesamtschein des Mitglieds: alle offenen Ausleihen an die eigene Mitgliedschaft, ein Abschnitt je Art. Es zählen die Arten nach den eigenen Rechten: Inventar mit `inventar.eigene`, Noten nur mit `noten.lesen`. Hersteller, Seriennummer und Größe stehen klein unter den Gegenständen, Leihbedingungen je Bereich einmal, Unterschriftszeilen nach den Schaltern der Gruppe. Der Schein wird bei jedem Aufruf neu gezeichnet und nie gespeichert.
+
+- **Rolle:** Mitglied mit `inventar.eigene` (ohne `inventar.lesen`). **Modul:** `inventar`.
+- **Antwort `200`:** das PDF (`application/pdf`), Dateiname `Gesamtschein-<Datum>.pdf`, `Cache-Control: private, no-store`
+- **Fehler:** `403` ohne `inventar.eigene`, `404` für ein Nicht-Mitglied, bei ausgeschaltetem Modul und für einen App-Admin ohne Mitgliedschaft, `409` ohne offene Ausleihe, `429` über der Grenze `slips` (mit den Scheinen geteilt)
+
+### POST /api/v1/g/{slug}/inventory/mine/confirm
+
+Das Mitglied bestätigt in der App den Empfang der an es ausgegebenen Gegenstände und die Leihbedingungen. Gespeichert werden der Zeitpunkt und eine Kopie des Textes der Bedingungen des Bereichs, der in diesem Moment galt (Gruppe, die ausgegeben hat). Gibt es keine Bedingungen, bestätigt das Mitglied nur den Empfang. Die Bestätigung ist keine elektronische Signatur im rechtlichen Sinn.
+
+- **Rolle:** Mitglied mit `inventar.eigene` (ohne `inventar.lesen`). **Modul:** `inventar`.
+- **Body:** [`ConfirmInput`](modelle.md#confirminput). `items` hat 1 bis 200 Einträge ([`ConfirmLineInput`](modelle.md#confirmlineinput)): `item_id` und `terms_digest`, der `terms_digest` aus `MyItemOut`, wie zuletzt gelesen (64 Hex-Zeichen, ohne Bedingungen SHA-256 des leeren Textes).
+- **Alles oder nichts:** Geht ein Gegenstand nicht, wird nichts gespeichert.
+- **Schon bestätigt:** Ein Gegenstand, den das Mitglied schon bestätigt hat, bleibt unverändert (erste Bestätigung mit Zeitpunkt und Text bleibt, kein neues Ereignis).
+- **Protokoll:** Am Gegenstand entsteht das Ereignis `confirmed` („Empfang bestätigt“), `data` wie bei anderen Ausleih-Ereignissen plus `terms` (Bezeichnung des Bereichs der Bedingungen oder `null`). Ohne Ausleihrecht sind von Ausleih-Ereignissen nur die Daten und `terms` sichtbar.
+- **Antwort `200`:** Liste von [`MyItemOut`](modelle.md#myitemout) in der Reihenfolge der Anfrage.
+- **Fehler:** `403` ohne `inventar.eigene` und bei schreibgeschütztem Konto (`read_only`). `404` für ein Nicht-Mitglied, bei ausgeschaltetem Modul und für jeden Gegenstand, der nicht offen an die eigene Mitgliedschaft dieser Gruppe ausgegeben ist (fremde Ausgabe, zurückgenommen, Freitext-Empfänger, andere Gruppe; auch für einen App-Admin ohne Mitgliedschaft). `409` mit `detail` = `{"code": "terms_changed", "message": "…"}`, wenn sich die Leihbedingungen seit dem Lesen geändert haben: Die App liest `GET …/inventory/mine` neu, zeigt den Text und sendet erneut. `422` bei ungültigem Body (leere oder zu lange Liste, `terms_digest` keine 64 Hex-Zeichen).
+
+### POST /api/v1/g/{slug}/inventory/mine/{item_id}/reports
+
+Das Mitglied meldet Schaden oder Verlust eines Gegenstands, der an es ausgegeben ist. Die Meldung wird ein offener Wartungseintrag der Art `repair` in der Gruppe, der der Gegenstand gehört, auch wenn eine Partnergruppe ihn ausgegeben hat. Wer das Inventar betreut, sieht sie auf der Seite „Wartung“, am Gegenstand und in `MaintenanceOut` (`report`, `reported_by`, `report_text`). Der Text des Mitglieds bleibt unverändert in `report_text`, die Arbeit (`description`) kann der Inventarwart ergänzen, das Mitglied sieht nur seinen Text. Wie jede offene Reparatur setzt sie den Gegenstand auf `in_repair`.
+
+- **Rolle:** Mitglied mit `inventar.eigene` (ohne `inventar.lesen`). **Modul:** `inventar`. Melden darf nur das Mitglied, an das der Gegenstand gerade offen ausgegeben ist.
+- **Body:** `multipart/form-data` mit `kind` ([`ReportKind`](modelle.md#reportkind), Pflicht), `description` (1 bis 500 Zeichen, Pflicht) und optional `photo` (ein Foto, gleiche Formate und Grenzen wie bei Anhängen, `MAX_UPLOAD_MB`). Das Foto wird ein Foto des Gegenstands ohne EXIF-Daten, mit dem Eintrag verknüpft und nie Titelbild, auch nicht, wenn das Titelbild gelöscht wird (`PATCH …/attachments/{attachment_id}` mit `is_cover` antwortet dafür `422`). Es zählt zum Speicher des Kontos.
+- **Protokoll:** Am Gegenstand entsteht das Ereignis `damage_reported` („Schaden gemeldet“), `data` mit `report` („Schaden“ oder „Verlust“), `description`, `status` und `reported_by` (Name des Mitglieds). Hat eine Partnergruppe ausgegeben, steht statt des Namens `lending_group` (Name dieser Gruppe).
+- **Antwort `201`:** [`MyReportOut`](modelle.md#myreportout). Die Meldung steht danach auch in `MyItemOut.reports`.
+- **Fehler:** `403` ohne `inventar.eigene` und bei schreibgeschütztem Konto (`read_only`). `404` für ein Nicht-Mitglied, bei ausgeschaltetem Modul und für jeden Gegenstand, der nicht offen an die eigene Mitgliedschaft dieser Gruppe ausgegeben ist (fremde Ausgabe, zurückgenommen, andere Gruppe; auch für einen App-Admin ohne Mitgliedschaft). `409` mit Fehlercode `quota_exceeded` (Speicher des Kontos voll, nur mit Foto). `409` mit Fehlercode `too_many_reports` (`detail` = `{"code": "too_many_reports", "message": "…"}`), wenn das Mitglied zu diesem Gegenstand schon 3 offene Meldungen hat oder der Gegenstand schon 10 Fotos aus Meldungen trägt (dann ohne Foto erneut melden). `422` bei unbekanntem `kind`, leerem oder zu langem `description` und bei einem Foto, das kein Bild ist, kaputt ist oder eines zu viel für den Gegenstand. `429` bei zu vielen Meldungen (Grenze `reports`, 10 je Tag und Nutzer).
 
 ## Inventar: Inventur
 

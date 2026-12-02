@@ -48,7 +48,7 @@ nicht mit `lastgruppe-` beginnt.
 
 | Szenario | Benutzer in Locust | Was sie tun |
 |---|---|---|
-| `mixed` | `Musician` (10), `AppClient` (3), `Editor` (1), `InventoryKeeper` (1) | Anmeldung über das Formular von Dex, Notenliste, Suche, Detailseite, Stimmen mit `Range` laden, Setlists, „Meine Mappe“ als PDF; die App mit Token, `/api/v1/me`, Abgleich mit Cursor und Downloads; Notenwarte laden PDFs in den Import und öffnen als Vorstand ab und zu die Statistik mit den Diagrammen; Inventarwarte öffnen Startseite, Listen mit Suche, Gegenstände, Größen und Wartung und gleichen das Inventar für den Scanner ab |
+| `mixed` | `Musician` (10), `AppClient` (3), `Editor` (1), `InventoryKeeper` (1) | Anmeldung über das Formular von Dex, Notenliste, Suche, Detailseite, Stimmen mit `Range` laden, Setlists, „Meine Mappe“ als PDF; die App mit Token, `/api/v1/me`, Abgleich mit Cursor und Downloads; Notenwarte laden PDFs in den Import und öffnen als Vorstand ab und zu die Statistik mit den Diagrammen; Inventarwarte öffnen Startseite, Listen mit Suche, Gegenstände, Größen und Wartung, „Nach Person“ mit der Seite eines Mitglieds oder eines Empfängers ohne Konto, dessen Gesamtschein und den eigenen Gesamtschein (Web und API) und gleichen das Inventar für den Scanner ab |
 | `login` | `LoginStorm` | meldet sich immer wieder an, etwa 60 Anmeldungen pro Minute und Benutzer (Login unter Last) |
 
 Die Zahlen in Klammern sind die Gewichte, also das Verhältnis der Benutzerarten. Für 300

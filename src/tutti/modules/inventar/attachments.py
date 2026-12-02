@@ -8,7 +8,8 @@ Every write goes through these functions, the web pages (``attachment_routes.py`
   invoices, inspection reports) only by those who may change the item, like purchase data
   (``may_see_documents``). Uploading, changing and removing need write access to the item.
 - At most one photo is the cover (the first photo becomes it by itself, the next one takes over
-  when it is removed), at most one document is the invoice of the purchase. A link to a
+  when it is removed), at most one document is the invoice of the purchase. A photo linked to a
+  member's damage report (#425) is never the cover: it shows the damage, not the item. A link to a
   maintenance record is set by the primary group only, its record must belong to the item.
 - Files lie under the primary group (``storage.attachment_key``). New files are written before
   the commit and removed again on a rollback, the files of removed rows go only after the commit
@@ -22,7 +23,7 @@ import uuid
 from collections.abc import Collection
 from typing import BinaryIO
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
@@ -241,10 +242,13 @@ def add_attachment(
     user: User | None = None,
     purchase_receipt: bool = False,
     check_quota: bool = True,
+    cover: bool = True,
+    maintenance: InventoryMaintenance | None = None,
 ) -> InventoryAttachment:
     """Checks and stores a new photo or document of an item.
 
-    The caller has checked write access to the item. The first photo becomes the cover.
+    The caller has checked write access to the item, or, for the photo of a damage report
+    (#425), that the item is issued to the member. The first photo becomes the cover.
 
     :param db: Database session, the caller commits.
     :param settings: Settings naming the file store and the quota.
@@ -257,6 +261,9 @@ def add_attachment(
     :param purchase_receipt: Mark a document as the invoice of the purchase, replacing another.
     :param check_quota: Refuse when the storage of the account is full; the account import
         leaves this out, like all its writes.
+    :param cover: ``False`` keeps the photo from becoming the cover, for a photo of damage.
+    :param maintenance: Record of the same item the attachment belongs to, e.g. the report it
+        came with.
     :return: The new attachment, flushed.
     :raises AttachmentError: For too many attachments, a bad file or title, or a receipt that is
         no document.
@@ -294,7 +301,8 @@ def add_attachment(
         preview_size_bytes=len(prepared.preview or b""),
         sha256=prepared.sha256,
         position=(last or 0) + 1,
-        is_cover=kind is AttachmentKind.PHOTO and not has_cover,
+        is_cover=cover and kind is AttachmentKind.PHOTO and not has_cover,
+        maintenance_id=maintenance.id if maintenance is not None else None,
         created_by_id=user.id if user else None,
     )
     keys = [file_key(attachment), preview_key(attachment)]
@@ -309,18 +317,71 @@ def add_attachment(
     return attachment
 
 
+def _not_from_report() -> ColumnElement[bool]:
+    """Matches attachments that are not linked to a member's damage report (#425).
+
+    :return: Condition for a query of ``InventoryAttachment``; an attachment without record
+        matches too.
+    """
+    reports = select(InventoryMaintenance.id).where(InventoryMaintenance.report_kind.is_not(None))
+    return or_(
+        InventoryAttachment.maintenance_id.is_(None),
+        InventoryAttachment.maintenance_id.not_in(reports),
+    )
+
+
+def _is_report_photo(db: Session, attachment: InventoryAttachment) -> bool:
+    """Tells whether an attachment belongs to a member's damage report (#425).
+
+    :param db: Database session.
+    :param attachment: The attachment.
+    :return: ``True`` when it is linked to a record a member reported.
+    """
+    if attachment.maintenance_id is None:
+        return False
+    kind = db.scalar(
+        select(InventoryMaintenance.report_kind).where(
+            InventoryMaintenance.id == attachment.maintenance_id
+        )
+    )
+    return kind is not None
+
+
+def _pick_cover(db: Session, item_id: uuid.UUID) -> None:
+    """Makes the first photo of an item the cover, skipping photos of damage reports.
+
+    :param db: Database session, the item is locked and has no cover now.
+    :param item_id: The item.
+    """
+    successor = db.scalar(
+        select(InventoryAttachment)
+        .where(
+            InventoryAttachment.item_id == item_id,
+            InventoryAttachment.kind == AttachmentKind.PHOTO,
+            _not_from_report(),
+        )
+        .order_by(InventoryAttachment.position, InventoryAttachment.created_at)
+        .limit(1)
+    )
+    if successor is not None:
+        successor.is_cover = True
+        db.flush()
+
+
 def set_cover(db: Session, attachment: InventoryAttachment) -> None:
     """Makes a photo the cover of its item, the former cover becomes a normal photo.
 
     :param db: Database session, the caller commits.
     :param attachment: The photo.
-    :raises AttachmentError: For a document.
+    :raises AttachmentError: For a document or a photo of a member's damage report.
     :raises LookupError: When the item or the photo was deleted in the meantime.
     """
     if attachment.kind is not AttachmentKind.PHOTO:
         raise AttachmentError("Nur ein Foto kann das Titelbild sein.")
     lock_item(db, attachment.item_id)
     _reload(db, attachment)
+    if _is_report_photo(db, attachment):
+        raise AttachmentError("Ein Foto aus einer Schadensmeldung wird nicht Titelbild.")
     if attachment.is_cover:
         return
     _clear(db, attachment.item_id, InventoryAttachment.is_cover, "is_cover")
@@ -375,7 +436,8 @@ def set_maintenance(
 
     :param db: Database session, the caller commits.
     :param attachment: The attachment.
-    :param maintenance_id: Record of the same item, ``None`` removes the link.
+    :param maintenance_id: Record of the same item, ``None`` removes the link. A cover linked to a
+        member's damage report stops being the cover, the next photo takes over.
     :raises LookupError: For a record of another item.
     """
     if maintenance_id is not None:
@@ -389,6 +451,11 @@ def set_maintenance(
             raise LookupError(maintenance_id)
     attachment.maintenance_id = maintenance_id
     db.flush()
+    if attachment.is_cover and _is_report_photo(db, attachment):
+        lock_item(db, attachment.item_id)
+        attachment.is_cover = False
+        db.flush()
+        _pick_cover(db, attachment.item_id)
 
 
 def update_attachment(
@@ -416,6 +483,8 @@ def update_attachment(
 def delete_attachment(db: Session, settings: Settings, attachment: InventoryAttachment) -> None:
     """Removes an attachment; its files go after the commit. A new cover is picked if needed.
 
+    The new cover is the first photo that is not linked to a member's damage report.
+
     :param db: Database session, the caller commits.
     :param settings: Settings naming the file store.
     :param attachment: The attachment.
@@ -429,15 +498,4 @@ def delete_attachment(db: Session, settings: Settings, attachment: InventoryAtta
     db.delete(attachment)
     db.flush()
     if was_cover:
-        successor = db.scalar(
-            select(InventoryAttachment)
-            .where(
-                InventoryAttachment.item_id == item_id,
-                InventoryAttachment.kind == AttachmentKind.PHOTO,
-            )
-            .order_by(InventoryAttachment.position, InventoryAttachment.created_at)
-            .limit(1)
-        )
-        if successor is not None:
-            successor.is_cover = True
-            db.flush()
+        _pick_cover(db, item_id)

@@ -1,6 +1,6 @@
 # Aufbau und optionale Komponenten
 
-Diese Seite zeigt auf einen Blick, was Tutti zum Laufen braucht und was sich bei Bedarf dazuschalten lässt. Sie ist eine Übersicht mit Beispielen, die Einzelheiten stehen auf den verlinkten Seiten. Secrets gehören in allen Beispielen in `.env.local` (bzw. `.env.mcp.local`), nie in die `.env`.
+Diese Seite zeigt auf einen Blick, was Tutti zum Laufen braucht und was sich bei Bedarf dazuschalten lässt. Sie ist eine Übersicht mit Beispielen, die Einzelheiten stehen auf den verlinkten Seiten. Secrets gehören in allen Beispielen in `.env.local`, nie in die `.env`.
 
 ## Pflicht
 
@@ -43,22 +43,17 @@ Mehr: [Konfiguration](konfiguration.md), [Mehrere Instanzen](betrieb.md#mehrere-
 
 **Wann:** wenn ein KI-Assistent Noten und Setlists suchen, Ausleihen verbuchen oder Angaben eines Notensatzes recherchieren und eintragen soll (Tool `update_score_set`, Prompt `research_score_set`).
 
-**Ohne:** Nichts ändert sich. Der Server meldet niemanden über den Anmeldeanbieter an und braucht kein `OIDC_CLIENT_SECRET`, die Clients mit ihren Rechten legt der Betreiber fest.
+**Ohne:** Nichts ändert sich. Der Server braucht kein `OIDC_CLIENT_SECRET`, er prüft nur die Access-Tokens der Mitglieder. Jeder meldet sich beim Anbieter an und handelt mit seinen eigenen Rechten, im Protokoll steht das Mitglied.
 
 **Einschalten:**
 
 ```bash
-cp .env.mcp.example .env.mcp
-# .env.mcp: Clients, Gruppen und Rechte, kein Geheimnis
-#   MCP_CLIENTS=assistent
-#   MCP_ASSISTENT_GROUPS=beispielstadt
-#   MCP_ASSISTENT_RIGHTS=member
-# .env.mcp.local: pro Client ein Token
-#   MCP_ASSISTENT_TOKEN=<64 Hex-Zeichen, openssl rand -hex 32>
+# Beim Anbieter einen eigenen Client für den MCP-Server anlegen (öffentlich, PKCE), dann in der .env:
+#   MCP_OIDC_AUDIENCE=<aud seiner Tokens, z. B. seine Client-ID>
 docker compose --profile mcp up -d
 ```
 
-Dahinter gehört ein Reverse-Proxy mit TLS, zum Beispiel unter `https://mcp.example.org`. Mehr: [MCP-Server](mcp.md).
+Dahinter gehört ein Reverse-Proxy mit TLS, der `/mcp` und `/.well-known/oauth-protected-resource/mcp` an den Container gibt. Mehr: [MCP-Server](mcp.md).
 
 ## Mehrere Instanzen
 

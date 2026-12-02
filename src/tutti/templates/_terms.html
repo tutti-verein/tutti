@@ -1,0 +1,20 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Loan terms (#419) as the pages show them to read: the same headings and paragraphs as the slip (#437). #}
+{# Usage: {% from "_terms.html" import terms_text %}{{ terms_text(text, "mb-3") }} #}
+{# The blocks come from loans.terms.terms_blocks (template global), so slip and page follow one rule. #}
+{# A heading is a bold paragraph, not <h4>: the text sits under headings of different levels and is #}
+{# written by the club, it should not add entries to the outline of the page. Every line is escaped, #}
+{# line breaks are <br> between them, the text itself is never marked safe. A block after a blank #}
+{# line gets nw-terms-gap for the space the slip leaves there. #}
+{% macro terms_text(text, class="") -%}
+<div class="nw-terms-text nw-terms-blocks text-body-secondary{% if class %} {{ class }}{% endif %}">
+{%- for block in terms_blocks(text) -%}
+{%- set gap = " nw-terms-gap" if block.gap_before else "" -%}
+{%- if block.kind == "heading" -%}
+<p class="nw-terms-heading{{ gap }}">{{ block.text }}</p>
+{%- else -%}
+<p{% if gap %} class="{{ gap|trim }}"{% endif %}>{% for line in block.lines %}{% if not loop.first %}<br>{% endif %}{{ line }}{% endfor %}</p>
+{%- endif -%}
+{%- endfor -%}
+</div>
+{%- endmacro %}

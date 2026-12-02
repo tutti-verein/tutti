@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from tutti.access import AdminUser, GroupAccess, GroupAccessForLeaving, MemberAccess
+from tutti.access import AdminUser, GroupAccess, GroupAccessForLeaving, GroupContext, MemberAccess
 from tutti.app_setup import setup_context
 from tutti.auth.session import CurrentUser
 from tutti.avatars import PICTURE_HEADERS, PICTURE_MEDIA_TYPES, picture_source, stored_picture_key
@@ -33,6 +33,7 @@ from tutti.groups.design import (
 from tutti.groups.membership import leave_group
 from tutti.groups.role_admin import RoleError
 from tutti.groups.service import visible_groups
+from tutti.loans.service import OpenLoansSummary, open_loans_of_member, summarise_open_loans
 from tutti.models import Group, Instrument, MemberInstrument, Membership, User
 from tutti.modules import personal_group_tiles
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
@@ -270,9 +271,30 @@ def get_member_of_group(membership_id: uuid.UUID, ctx: GroupAccess, db: DbSessio
 MemberOfGroup = Annotated[Membership, Depends(get_member_of_group)]
 
 
+def own_open_loans(db: DbSession, ctx: GroupContext) -> OpenLoansSummary:
+    """Lists what the member asking still has of the group, before they leave (#424).
+
+    The names of their own objects of a kind need its ``LoanKind.own_permission`` (scores
+    ``noten.lesen``, inventory ``inventar.eigene``, so the group decides as for "Meine
+    Ausrüstung"); without it the member sees only the number. Leaving stays possible either way.
+
+    :param db: Database session of the request.
+    :param ctx: Group context of a member.
+    :return: Open loans by kind, empty for an app admin without membership.
+    """
+    if not ctx.is_member:
+        return OpenLoansSummary(kinds=())
+    return summarise_open_loans(
+        open_loans_of_member(db, ctx.group, ctx.membership),
+        lambda kind: kind.own_permission is None or ctx.can(kind.own_permission),
+    )
+
+
 @group_router.post("/leave")
 def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Response:
     """Lets the user leave the group; the last owner cannot.
+
+    Open loans do not stop it (#424): the message after leaving names what is still to give back.
 
     :param request: Current request, the message is queued in its session.
     :param ctx: Group context of the user.
@@ -282,13 +304,22 @@ def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Respon
     if not ctx.is_member:
         # The app admin outside the group has nothing to leave
         raise not_found()
+    # Leaving stays possible with open loans (#424); the profile listed them before the button
+    still_open = own_open_loans(db, ctx)
     try:
         leave_group(db, ctx.group, ctx.membership)
     except RoleError as error:
         flash(request, error.message, "danger")
         return redirect_to(f"/g/{ctx.group.slug}/profile")
     db.commit()
-    flash(request, f"Du hast {ctx.group.name} verlassen.")
+    if still_open.total:
+        flash(
+            request,
+            f"Du hast {ctx.group.name} verlassen. Gib bitte noch {still_open.phrase} zurück.",
+            "warning",
+        )
+    else:
+        flash(request, f"Du hast {ctx.group.name} verlassen.")
     return redirect_to("/")
 
 
@@ -410,6 +441,7 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
         {
             "ctx": ctx,
             "instruments": instruments,
+            "open_loans": own_open_loans(db, ctx),
             "picture_source": picture_source(request.app.state.settings),
             **setup_context(request.app.state.settings),
         },

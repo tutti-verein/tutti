@@ -5,14 +5,22 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from tests.factories import make_group
+from tests.factories import make_group, make_user
+from tests.helpers import log_in
+from tutti.access import load_group_context
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.demo.users import ensure_demo_users
 from tutti.filestore import file_store
+from tutti.groups.roles import sync_standard_roles
+from tutti.loans.people import person_loans, recipients
+from tutti.loans.receipt import build_receipt
+from tutti.loans.slip import open_handover
+from tutti.loans.terms import slip_terms, terms_for
 from tutti.models import (
     AttachmentKind,
     FolderExport,
@@ -29,10 +37,14 @@ from tutti.models import (
     InventoryMaintenance,
     InventoryShare,
     Loan,
+    MaintenanceKind,
+    MaintenanceStatus,
     MemberInstrument,
     Membership,
+    ObjectEvent,
     Piece,
     QuotaMetric,
+    ReportKind,
     Role,
     ScoreSet,
     ScoreSetStatus,
@@ -47,6 +59,9 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.importer.forscore import NO_PDF_PREFIX, PENDING_PREFIX
+from tutti.modules.inventar.attachment_storage import file_key
+from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOAN_KIND
+from tutti.modules.inventar.loans import slip_details
 from tutti.modules.noten.folder import jobs
 from tutti.modules.noten.forscore_sync.service import MISSING_PREFIX
 from tutti.modules.noten.setlists.service import setlist_rows
@@ -56,6 +71,7 @@ from tutti.seed import seed
 from tutti.seed.forscore import NOT_IN_STOCK
 from tutti.seed.forscore import SETLIST as SYNC_SETLIST
 from tutti.seed.importer import FORSCORE_SETLIST
+from tutti.seed.loans import EQUIPMENT_ROLE, UNIFORM_TERMS
 from tutti.seed.members import MEMBERS
 from tutti.storage import receipt_key, score_file_key
 
@@ -196,16 +212,17 @@ def test_seeded_members_have_one_instrument_and_the_first_is_notenwart(
 def test_seed_records_overdue_returned_and_issued_loans(
     db_session: Session, settings: Settings
 ) -> None:
-    """Each group has an overdue and a returned score set loan and open item loans."""
+    """Each group has two overdue and a returned score set loan and open item loans."""
     seed(db_session, settings)
 
     for group in db_session.scalars(select(Group)):
         loans = db_session.scalars(select(Loan).where(Loan.group_id == group.id)).all()
         sets = [loan for loan in loans if loan.kind == "noten.score_set"]
         overdue = [loan for loan in sets if loan.returned_on is None]
-        assert len(overdue) == 1
-        assert overdue[0].recipient_name == "Jugendkapelle Musterdorf"
-        assert overdue[0].due_on < today()
+        assert len(overdue) == 2
+        assert all(loan.due_on < today() for loan in overdue)
+        band = [loan for loan in overdue if loan.recipient_name == "Jugendkapelle Musterdorf"]
+        assert band[0].recipient_contact
         assert len([loan for loan in sets if loan.returned_on is not None]) == 1
 
         open_items = {
@@ -218,6 +235,242 @@ def test_seed_records_overdue_returned_and_issued_loans(
             for name in ("Uniformjacke", "Uniformhose", "Klarinette")
         }
         assert wanted <= open_items
+
+
+def test_seeded_issued_items_show_their_facts_on_the_slip(
+    db_session: Session, settings: Settings
+) -> None:
+    """The issued clarinet has maker, model and serial number, the uniform set its sizes (#422)."""
+    seed(db_session, settings)
+
+    for group in db_session.scalars(select(Group)):
+        names = ("Klarinette", "Uniformjacke", "Uniformhose")
+        ids = [items_named(db_session, group, name)[0].id for name in names]
+
+        found = slip_details(db_session, group.id, ids)
+
+        assert [found[item_id] for item_id in ids] == [
+            "Holzklang Muster KL-20 · Seriennr. HM-20417",
+            "Trachten Beispiel · Konfektionsgröße 52",
+            "Trachten Beispiel · Konfektionsgröße 50",
+        ]
+
+
+def test_seed_has_a_half_returned_handover_for_the_receipt(
+    db_session: Session, settings: Settings
+) -> None:
+    """The tuba is back with both states, the jacket of its handover is still out (#423)."""
+    seed(db_session, settings)
+    admin = make_user(db_session, "Ada Admin")
+    admin.is_admin = True
+    db_session.commit()
+
+    for group in db_session.scalars(select(Group)):
+        tuba = items_named(db_session, group, "Tuba")[0]
+        loan = db_session.scalars(select(Loan).where(Loan.object_id == tuba.id)).one()
+        ctx = load_group_context(group.slug, admin, db_session)
+
+        receipt = build_receipt(db_session, ctx, file_store(settings), loan.id)
+
+        assert receipt.returned_by
+        assert [line.label.endswith("Tuba") for line in receipt.lines] == [True]
+        assert receipt.lines[0].condition_out
+        assert receipt.lines[0].condition_in
+        assert [line.label.endswith("Uniformjacke") for line in receipt.open_lines] == [True]
+        assert not receipt.complete
+
+
+def test_seed_has_a_uniform_handed_over_in_one_go(db_session: Session, settings: Settings) -> None:
+    """Jacket, trousers and cap went to one member on one day, each with its state (#435)."""
+    seed(db_session, settings)
+    admin = make_user(db_session, "Ada Admin")
+    admin.is_admin = True
+    db_session.commit()
+
+    for group in db_session.scalars(select(Group)):
+        cap = items_named(db_session, group, "Uniformmütze")[0]
+        loan = db_session.scalars(select(Loan).where(Loan.object_id == cap.id)).one()
+        ctx = load_group_context(group.slug, admin, db_session)
+
+        handover = open_handover(db_session, ctx, loan)
+
+        names = {
+            item.name: item.id
+            for item in db_session.scalars(
+                select(InventoryItem).where(InventoryItem.id.in_([h.object_id for h in handover]))
+            )
+        }
+        assert set(names) == {"Uniformjacke", "Uniformhose", "Uniformmütze"}
+        assert len({entry.condition_out for entry in handover}) == 3
+        assert {entry.recipient_membership_id for entry in handover} == {
+            loan.recipient_membership_id
+        }
+
+
+def test_seed_fills_the_overview_by_person(
+    client: TestClient, db_session: Session, settings: Settings
+) -> None:
+    """A member has scores and items with one overdue, the band has a contact (#433)."""
+    seed(db_session, settings)
+    admin = make_user(db_session, "Ada Admin")
+    admin.is_admin = True
+    db_session.commit()
+
+    for group in db_session.scalars(select(Group)):
+        ctx = load_group_context(group.slug, admin, db_session)
+        rows, _total = recipients(db_session, ctx)
+
+        both = [row for row in rows if row.recipient.membership_id and row.open >= 2]
+        assert any(row.overdue for row in both)
+        member = next(row for row in both if row.overdue)
+        sections, _count = person_loans(db_session, ctx, member.recipient)
+        assert {section.kind.key for section in sections} == {
+            "noten.score_set",
+            ITEM_LOAN_KIND.key,
+        }
+        assert any(
+            row.recipient.membership_id is None and row.recipient.contact and row.overdue
+            for row in rows
+        )
+
+    log_in(client, admin, settings)
+    assert client.get("/g/beispielstadt/loans/people").status_code == 200
+
+
+def test_seed_gives_beispielstadt_loan_terms_for_instruments_and_uniforms(
+    db_session: Session, settings: Settings
+) -> None:
+    """Beispielstadt has invented terms with headings, the issued items' slips print them (#419)."""
+    seed(db_session, settings)
+
+    groups = {group.slug: group for group in db_session.scalars(select(Group))}
+    terms = terms_for(db_session, groups["beispielstadt"])
+    assert sorted(terms) == ["inventar.instrument", "inventar.uniform"]
+    for text in terms.values():
+        assert text.startswith("# ")
+        assert "\n\n# " in text
+    assert terms_for(db_session, groups["musterhausen"]) == {}
+    group = groups["beispielstadt"]
+    ids = [items_named(db_session, group, name)[0].id for name in ("Klarinette", "Uniformjacke")]
+    assert [label for label, _text in slip_terms(db_session, group, ITEM_LOAN_KIND, ids)] == [
+        "Instrumente",
+        "Uniformen",
+    ]
+
+
+def test_seed_confirms_the_uniform_set_and_leaves_the_clarinet_open(
+    db_session: Session, settings: Settings
+) -> None:
+    """The uniform set is confirmed in the app, with the terms where the group has any (#421)."""
+    seed(db_session, settings)
+
+    groups = {group.slug: group for group in db_session.scalars(select(Group))}
+    for slug, terms in (("beispielstadt", UNIFORM_TERMS.strip()), ("musterhausen", None)):
+        group = groups[slug]
+        loans = {
+            loan.object_id: loan
+            for loan in db_session.scalars(
+                select(Loan).where(Loan.group_id == group.id, Loan.returned_on.is_(None))
+            )
+        }
+        for name in ("Uniformjacke", "Uniformhose"):
+            loan = loans[items_named(db_session, group, name)[0].id]
+            assert loan.confirmed_at is not None
+            assert loan.confirmed_terms == terms
+            assert db_session.scalar(
+                select(ObjectEvent).where(
+                    ObjectEvent.object_id == loan.object_id, ObjectEvent.event == "confirmed"
+                )
+            )
+        clarinet = loans[items_named(db_session, group, "Klarinette")[0].id]
+        assert clarinet.confirmed_at is None
+
+
+def test_seed_has_an_open_damage_report_with_photo_in_beispielstadt(
+    db_session: Session, settings: Settings
+) -> None:
+    """The member with the clarinet reported damage with a photo in Beispielstadt only (#425)."""
+    seed(db_session, settings)
+
+    groups = {group.slug: group for group in db_session.scalars(select(Group))}
+    group = groups["beispielstadt"]
+    clarinet = items_named(db_session, group, "Klarinette")[0]
+    loan = db_session.scalars(
+        select(Loan).where(Loan.object_id == clarinet.id, Loan.returned_on.is_(None))
+    ).one()
+    record = db_session.scalars(
+        select(InventoryMaintenance).where(InventoryMaintenance.report_kind.is_not(None))
+    ).one()
+    assert record.item_id == clarinet.id
+    assert record.group_id == group.id
+    assert record.report_kind == ReportKind.DAMAGE
+    assert record.status == MaintenanceStatus.OPEN
+    assert record.kind == MaintenanceKind.REPAIR
+    assert record.reported_by_membership_id == loan.recipient_membership_id
+    photo = db_session.scalars(
+        select(InventoryAttachment).where(InventoryAttachment.maintenance_id == record.id)
+    ).one()
+    assert photo.kind == AttachmentKind.PHOTO
+    assert not photo.is_cover
+    assert file_store(settings).size(file_key(photo)) == photo.size_bytes
+    assert db_session.scalar(
+        select(ObjectEvent).where(
+            ObjectEvent.object_id == clarinet.id, ObjectEvent.event == "damage_reported"
+        )
+    )
+
+
+def test_seed_lets_members_with_issued_items_open_their_equipment(
+    client: TestClient, db_session: Session, settings: Settings
+) -> None:
+    """Members with issued items hold "Ausrüstung", which survives the next start (#421)."""
+    seed(db_session, settings)
+    sync_standard_roles(db_session)
+    db_session.commit()
+
+    group = group_named(db_session, "beispielstadt")
+    recipients = set(
+        db_session.scalars(
+            select(Loan.recipient_membership_id).where(
+                Loan.group_id == group.id,
+                Loan.kind == ITEM_LOAN_KIND.key,
+                Loan.returned_on.is_(None),
+                Loan.recipient_membership_id.is_not(None),
+            )
+        )
+    )
+    members = db_session.scalars(select(Membership).where(Membership.group_id == group.id)).all()
+    holders = {
+        member.id
+        for member in members
+        for role in member.roles
+        if role.name == EQUIPMENT_ROLE and role.permission_keys == {"inventar.eigene"}
+    }
+    jacket = items_named(db_session, group, "Uniformjacke")[0]
+    wearer = db_session.scalars(
+        select(Membership)
+        .join(Loan, Loan.recipient_membership_id == Membership.id)
+        .where(Loan.object_id == jacket.id, Loan.returned_on.is_(None))
+    ).one()
+    log_in(client, wearer.user, settings)
+
+    page = client.get("/g/beispielstadt/inventory/mine")
+
+    assert recipients and holders == recipients
+    assert page.status_code == 200
+    assert "Uniformjacke" in page.text
+
+
+def test_seed_prints_lines_to_sign_in_beispielstadt_only(
+    db_session: Session, settings: Settings
+) -> None:
+    """Beispielstadt signs its slips with the guardian line, Musterhausen does not (#420)."""
+    seed(db_session, settings)
+
+    groups = {group.slug: group for group in db_session.scalars(select(Group))}
+    beispielstadt, musterhausen = groups["beispielstadt"], groups["musterhausen"]
+    assert (beispielstadt.slip_signatures, beispielstadt.slip_guardian_line) == (True, True)
+    assert (musterhausen.slip_signatures, musterhausen.slip_guardian_line) == (False, False)
 
 
 def test_seed_stores_the_purchase_receipts(db_session: Session, settings: Settings) -> None:

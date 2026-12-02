@@ -1,8 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Item list of one inventory area: filters on top, results below (inventory/_results.html),
    reloaded by htmx while typing or changing a filter. With write access the form also leads to the
-   label page (#217): the row checkboxes of _results.html belong to this form, hx-params keeps them
-   and the area out of the list reload. The same form downloads the list as CSV or Excel file (#205),
+   label page (#217) and, with the right to issue, to the page "Mehrere ausgeben" (#435): the row
+   checkboxes of _results.html belong to this form, hx-params keeps them and the area out of the
+   list reload (button values are only sent on submit, so ``kind`` never reaches the reload). The same form downloads the list as CSV or Excel file (#205),
    the export buttons send ``format``. #}
 {% extends "group_base.html" %}
 {% block content %}
@@ -119,13 +120,16 @@
     {% if can_write %}
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> Etiketten drucken</button>
     {% endif %}
+    {% if can_issue %}
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="inventar.item"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ausgeben</button>
+    {% endif %}
     {# One group, so the two formats wrap together on a phone #}
     <span class="btn-group" role="group" aria-label="Liste exportieren">
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/export" name="format" value="xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</button>
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/export" name="format" value="csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</button>
     </span>
   </div>
-  <div class="form-text">{% if can_write %}Ohne Auswahl gelten die Filter. {% endif %}Der Export nimmt alle Seiten der Liste.</div>
+  <div class="form-text">{% if can_write and can_issue %}Mit Auswahl nehmen Etiketten und Ausgeben nur die gewählten Zeilen. {% elif can_issue %}Ausgeben nimmt die gewählten Zeilen. {% elif can_write %}Mit Auswahl nehmen die Etiketten nur die gewählten Zeilen. {% endif %}{% if can_write %}Ohne Auswahl nehmen die Etiketten die Filter. {% endif %}Der Export nimmt alle Seiten der Liste.</div>
 </form>
 
 <div id="inventory-results" aria-live="polite">

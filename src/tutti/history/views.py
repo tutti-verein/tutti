@@ -25,9 +25,10 @@ from tutti.models import ObjectEvent
 from tutti.templating import templates
 
 # Events written by tutti.loans; their details name the recipient
-LOAN_EVENTS = frozenset({"loaned", "extended", "returned"})
-# What of a loan event stays visible without the permission to lend
-LOAN_DATES = ("issued_on", "due_on", "returned_on")
+LOAN_EVENTS = frozenset({"loaned", "extended", "returned", "confirmed"})
+# What of a loan event stays visible without the permission to lend: the dates and which terms
+# a confirmation covered (#421), never who
+LOAN_DATES = ("issued_on", "due_on", "returned_on", "terms")
 
 
 @dataclass(frozen=True)

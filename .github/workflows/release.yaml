@@ -4,7 +4,7 @@
 # private repository: one commit per release, its message lists the changes as lines starting
 # with "* ". From that the workflow builds the image for linux/amd64 and
 # linux/arm64, each on a native runner, joins both into one manifest and pushes it as
-#   ghcr.io/<owner>/<repo>:<version> and :latest
+#   ghcr.io/<owner>/<repo>:<version> and, for the newest release, :latest
 # Then it creates the GitHub release with the same changes, headed by a note on the release stage
 # while RELEASE_STAGE in src/tutti/build_info.py is set, and, if configured, tells the project
 # website to rebuild, so its reference pages show the new release at once.
@@ -15,6 +15,13 @@
 # fine-grained token with "Contents: write" on that repository only) for the rebuild; without
 # them the release runs as before.
 #
+# A release whose tag push started no run (the first push into an empty repository did that) is
+# caught up by hand: Actions → release → Run workflow → "Use workflow from" → Tags → the tag. The
+# run rebuilds the image of that tag, moves :latest only if it is the newest release tag, and
+# keeps a GitHub release that already exists. Started from a branch, it stops at once. GitHub
+# offers the button once this trigger is on the default branch and runs the file of the chosen
+# tag, so only tags that contain this trigger can be caught up this way.
+#
 # The actions are pinned to the commit of the version named in the comment behind them.
 
 name: release
@@ -24,6 +31,8 @@ on:
     tags:
       # Release scheme YYYY.MM.N of the Forgejo build
       - "[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9]*"
+  # Catch up a release by hand, started from its tag (see the header)
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -48,6 +57,21 @@ jobs:
       contents: read
       packages: write
     steps:
+      # A manual run from a branch would publish a branch name as version; only release tags pass
+      - name: Check the release tag
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if [ "${GITHUB_REF_TYPE}" != tag ]; then
+            echo "::error::Start the workflow from a release tag, not from ${GITHUB_REF_TYPE} ${VERSION}"
+            exit 1
+          fi
+          case "${VERSION}" in
+            [0-9][0-9][0-9][0-9].[0-9][0-9].[0-9]*) ;;
+            *) echo "::error::${VERSION} is no release tag (YYYY.MM.N)"; exit 1 ;;
+          esac
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,7 +135,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Joins both platforms under the version and latest, then publishes the release
+  # Joins both platforms under the version (and latest for the newest release), then publishes the release
   manifest:
     needs: build
     runs-on: ubuntu-24.04
@@ -153,8 +177,16 @@ jobs:
           for digest in digests/*; do
             sources="${sources} ${image}@sha256:$(basename "${digest}")"
           done
-          # shellcheck disable=SC2086 # one argument per platform
-          docker buildx imagetools create --tag "${image}:${VERSION}" --tag "${image}:latest" ${sources}
+          tags="--tag ${image}:${VERSION}"
+          # A caught-up older release must not take :latest from a newer one
+          newest=$(git tag --list '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9]*' --sort=-v:refname | head -n 1)
+          if [ "${newest}" = "${VERSION}" ]; then
+            tags="${tags} --tag ${image}:latest"
+          else
+            echo "${VERSION} is not the newest release (${newest}), :latest stays"
+          fi
+          # shellcheck disable=SC2086 # one argument per tag and platform
+          docker buildx imagetools create ${tags} ${sources}
           docker buildx imagetools inspect "${image}:${VERSION}"
 
       - name: Create the release
@@ -183,12 +215,18 @@ jobs:
             fi
           } > changelog.md
           cat changelog.md
-          gh release create "${VERSION}" --verify-tag --title "${VERSION}" --notes-file changelog.md
+          # A repeated run keeps the release and its notes, which may have been edited by hand
+          if gh release view "${VERSION}" > /dev/null 2>&1; then
+            echo "release ${VERSION} exists, kept"
+          else
+            gh release create "${VERSION}" --verify-tag --title "${VERSION}" --notes-file changelog.md
+          fi
 
       # The workflow token may not start workflows in another repository, hence a token of its own.
       # The website has no scheduled rebuild, so a failed notice leaves it on the previous release
       # until its workflow is started by hand. It still does not fail the release, whose image and
-      # notes are already published at this point.
+      # notes are already published at this point. The website only rebuilds from the published
+      # releases and does not read the tag, so a caught-up older release does not turn it back.
       - name: Notify the website
         continue-on-error: true
         env:

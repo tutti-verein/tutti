@@ -5,7 +5,9 @@ The same services as the pages (``maintenance.py``): the list of due items, the 
 item, adding, changing and deleting a record. Everything needs ``inventar.schreiben`` and stays
 with the primary group of the item: an item another group shares, and a record of another group,
 answer 404 before the body is read. Whether a shared item is in repair and when its next
-inspection is due, every group that sees it reads from ``ItemOut``.
+inspection is due, every group that sees it reads from ``ItemOut``. Records a member reported under
+"Meine Ausrüstung" (#425) say so in ``report`` and who it was in ``reported_by``; a member of the
+partner group that issued the item stays unnamed, only ``reported_by_group`` names that group.
 """
 
 import uuid
@@ -18,7 +20,13 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
-from tutti.models import InventoryItem, InventoryMaintenance, MaintenanceKind, MaintenanceStatus
+from tutti.models import (
+    InventoryItem,
+    InventoryMaintenance,
+    MaintenanceKind,
+    MaintenanceStatus,
+    ReportKind,
+)
 from tutti.modules.inventar.access import WRITE, ApiInventoryWriteAccess
 from tutti.modules.inventar.items_api import (
     ItemOut,
@@ -35,6 +43,7 @@ from tutti.modules.inventar.maintenance import (
     due_entries,
     record_in_group,
     records_of,
+    reporter_of,
     update_record,
 )
 from tutti.modules.inventar.service import InventoryError, item_in_group
@@ -62,6 +71,21 @@ class MaintenanceOut(BaseModel):
         description="Next inspection as agreed; wins over the interval while it is the latest"
     )
     note: str | None
+    report: ReportKind | None = Field(
+        description='`damage` or `loss` when a member reported it under "Meine Ausrüstung", '
+        "empty for records entered by those who look after the inventory"
+    )
+    reported_by: str | None = Field(
+        description="Name of the member who reported it; empty for other records, for a member "
+        "of the partner group that issued the item and once the member left"
+    )
+    reported_by_group: str | None = Field(
+        description="Name of the partner group whose member reported it, empty for the own group"
+    )
+    report_text: str | None = Field(
+        description="Text of the report as the member sent it, never changed; empty for other "
+        "records. The member reads only this, never `description`"
+    )
     created_at: datetime
     updated_at: datetime
 
@@ -120,8 +144,9 @@ def record_out(record: InventoryMaintenance) -> MaintenanceOut:
     """Turns a record into its JSON form.
 
     :param record: The record.
-    :return: Response model.
+    :return: Response model, with who reported it when a member did (#425).
     """
+    reporter = reporter_of(record)
     return MaintenanceOut(
         id=record.id,
         item_id=record.item_id,
@@ -136,6 +161,10 @@ def record_out(record: InventoryMaintenance) -> MaintenanceOut:
         cost=record.cost,
         next_due_on=record.next_due_on,
         note=record.note,
+        report=record.report_kind,
+        reported_by=reporter.name if reporter is not None else None,
+        reported_by_group=reporter.group_name if reporter is not None else None,
+        report_text=record.report_text,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )

@@ -9,11 +9,15 @@ and location stay with those who look after the inventory, and so does every oth
 The items come through the loans, not through ``sharing.visible_items``: what decides here is
 the loan of this group to this member, also for an item another group shared at the level
 "issue". Such an item stays listed after its owner withdraws the grant, on purpose: it is still
-with the member until the group takes it back. Members change nothing here, issuing and taking
-back stay with ``tutti.loans``.
+with the member until the group takes it back. Issuing and taking back stay with
+``tutti.loans``; what a member does here is to confirm receipt and loan terms of new items (#421,
+``confirm_items``) and to report damage or loss (#425, ``damage.py``). Each item carries the
+terms of its area that apply now, so the page and the app show them before the click, and the
+member's own reports of it with their status.
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -23,15 +27,21 @@ from sqlalchemy.orm import Session, selectinload
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.loans.service import confirm_loan
+from tutti.loans.terms import terms_by_object, terms_digest
 from tutti.models import InventoryItem, Loan
 from tutti.models.loan import RecipientKind
 from tutti.modules import OverviewTile
 from tutti.modules.inventar.access import OWN
+from tutti.modules.inventar.damage import MyReport, reports_by_item
+from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 from tutti.modules.inventar.types import TYPES_BY_KEY
 
 # Path of the page below ``/g/{slug}``
 MINE_PATH = "/inventory/mine"
+# Most items confirmed in one step; more than a member ever has
+MAX_CONFIRM = 200
 
 
 @dataclass(frozen=True)
@@ -40,10 +50,38 @@ class MyItem:
 
     :param item: The item.
     :param loan: The open loan to the member.
+    :param terms: Label and text of the loan terms of its area that apply now, ``None`` without.
+    :param reports: Damage and loss the member reported about it (#425), the newest first.
     """
 
     item: InventoryItem
     loan: Loan
+    terms: tuple[str, str] | None = None
+    reports: tuple[MyReport, ...] = ()
+
+    @property
+    def open_report(self) -> MyReport | None:
+        """Finds the newest report that is not dealt with yet.
+
+        :return: The report while it is open or in progress, otherwise ``None``.
+        """
+        return next((entry for entry in self.reports if entry.is_open), None)
+
+    @property
+    def confirmed(self) -> bool:
+        """Tells whether the member confirmed receipt and loan terms (#421).
+
+        :return: ``True`` once confirmed.
+        """
+        return self.loan.confirmed_at is not None
+
+    @property
+    def terms_digest(self) -> str:
+        """Fingerprints the terms that apply now, sent back with the confirmation.
+
+        :return: ``terms_digest`` of the current text, the one of an empty text without terms.
+        """
+        return terms_digest(self.terms[1] if self.terms else None)
 
     @property
     def area_label(self) -> str:
@@ -112,8 +150,58 @@ def my_items(db: Session, ctx: GroupContext) -> list[MyItem]:
         .join(InventoryItem, InventoryItem.id == Loan.object_id)
         .where(*_open_loans_to_member(ctx))
         .options(selectinload(InventoryItem.category))
+    ).all()
+    ids = [item.id for _loan, item in rows]
+    terms = terms_by_object(db, ctx.group, LOAN_KIND, ids)
+    reports = reports_by_item(db, ctx.membership.id, ids)
+    return sorted(
+        (
+            MyItem(item, loan, terms.get(item.id), tuple(reports.get(item.id, ())))
+            for loan, item in rows
+        ),
+        key=_sort_key,
     )
-    return sorted((MyItem(item, loan) for loan, item in rows), key=_sort_key)
+
+
+def unconfirmed_terms(entries: Sequence[MyItem]) -> list[tuple[str, str]]:
+    """Collects the loan terms the unconfirmed items carry, each scope once, for the page.
+
+    :param entries: Items issued to the member.
+    :return: Label and text per scope, in the order of first appearance.
+    """
+    found: dict[str, str] = {}
+    for entry in entries:
+        if not entry.confirmed and entry.terms is not None:
+            found.setdefault(*entry.terms)
+    return list(found.items())
+
+
+def confirm_items(
+    db: Session, ctx: GroupContext, choices: Sequence[tuple[uuid.UUID, str]]
+) -> list[MyItem]:
+    """Confirms receipt and loan terms of items issued to the member asking (#421).
+
+    Either every item is confirmed or none: on an error the caller rolls back. Items confirmed
+    before stay as they are.
+
+    :param db: Database session, the caller commits.
+    :param ctx: Group context of the member.
+    :param choices: Item id and the ``terms_digest`` of the terms shown for it.
+    :return: The items as they are now, in the order given.
+    :raises LookupError: For an item not issued to the member by this group (also for an app
+        admin without membership), so it answers like an unknown one.
+    :raises TermsChangedError: When the terms of an item changed after they were shown.
+    """
+    entries = {entry.item.id: entry for entry in my_items(db, ctx)}
+    confirmed = []
+    for item_id, digest in choices:
+        entry = entries.get(item_id)
+        if entry is None:
+            raise LookupError(item_id)
+        # The terms come from my_items, loaded once for all items of the request
+        confirm_loan(db, ctx, LOAN_KIND, entry.loan, digest=digest, terms=entry.terms)
+        confirmed.append(entry)
+    return confirmed
 
 
 def my_item(db: Session, ctx: GroupContext, item_id: uuid.UUID) -> MyItem:

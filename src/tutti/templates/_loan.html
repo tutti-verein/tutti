@@ -5,7 +5,12 @@
    ``word``, ``action`` and ``idle`` let a module use its own words (the inventory "gibt aus").
    ``slip`` is the title of the printable slip (#340, "Leihschein", inventory "Ausgabeschein"), shown as a button
    with the open loan for people who may lend.
+   ``confirmable`` marks kinds whose recipient members confirm receipt and loan terms in the app (#421,
+   ``LoanKind.confirmable``): people who may lend see whether and when, and the text confirmed.
+   ``last_return`` is the loan the group took back last (#423), passed by the route only while nothing is out and
+   only to people who may lend; it adds the day of the return and a button for the receipt of that return.
    Import with context, like _purchase.html. #}
+{% from "_terms.html" import terms_text %}
 
 {% macro loan_badge(loan, show_name=False, word="ausgeliehen") -%}
 {% if loan %}
@@ -17,8 +22,8 @@
 {% endif %}
 {%- endmacro %}
 
-{% macro loan_section(ctx, loan, kind, object_id, can_lend, label="Ausleihe", action="Ausleihen", word="ausgeliehen", idle="Im Archiv, nicht ausgeliehen.", slip="Leihschein") -%}
-{% if loan or can_lend %}
+{% macro loan_section(ctx, loan, kind, object_id, can_lend, label="Ausleihe", action="Ausleihen", word="ausgeliehen", idle="Im Archiv, nicht ausgeliehen.", slip="Leihschein", confirmable=False, last_return=None) -%}
+{% if loan or can_lend or last_return %}
 <section class="nw-section" id="ausleihe" aria-labelledby="loan-heading">
   <div class="nw-section-head">
     <h2 id="loan-heading">{{ label }}</h2>
@@ -39,7 +44,16 @@
       <div><dt>Zurück bis</dt><dd>{{ loan.due_on|date_de if loan.due_on else "offen" }}</dd></div>
       {% if can_lend and loan.condition_out %}<div><dt>Zustand</dt><dd>{{ loan.condition_out }}</dd></div>{% endif %}
       {% if can_lend and loan.note %}<div><dt>Notiz</dt><dd>{{ loan.note }}</dd></div>{% endif %}
+      {% if can_lend and (loan.confirmed_at or (confirmable and loan.recipient_kind.value == "member")) %}
+      <div><dt>Bestätigt</dt><dd>{% if loan.confirmed_at %}am {{ loan.confirmed_at|datetime_de }}, {{ "mit Leihbedingungen" if loan.confirmed_terms else "ohne Leihbedingungen" }}{% else %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> noch nicht bestätigt</span>{% endif %}</dd></div>
+      {% endif %}
     </dl>
+    {% if can_lend and loan.confirmed_terms %}
+    <details class="nw-terms-confirmed">
+      <summary>Bestätigte Leihbedingungen</summary>
+      {{ terms_text(loan.confirmed_terms) }}
+    </details>
+    {% endif %}
     {% if can_lend %}
     <div class="nw-actions mt-3">
       <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
@@ -50,6 +64,14 @@
   </div>
   {% else %}
   <p class="nw-muted">{{ idle }}</p>
+  {% if last_return %}
+  <div class="nw-card">
+    <p class="mb-2">Zuletzt bei {{ last_return.recipient_name }}, zurück am {{ last_return.returned_on|date_de }}.</p>
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ last_return.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Rücknahmebeleg drucken</a>
+    </div>
+  </div>
+  {% endif %}
   {% endif %}
 </section>
 {% endif %}

@@ -36,8 +36,8 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `VALKEY_URL` | Valkey als Cache, in der Beispiel-Compose ohne Angabe ihr Dienst `valkey` (`valkey://valkey:6379/0`). Teilt Rate-Limits und Caches (Schlüssel des IdP, Userinfo der API, Berechtigungen). Ohne Valkey (außerhalb der Compose leer, oder solange Valkey nicht antwortet) bleibt alles im Speicher des Prozesses. Abschalten in der Compose: Dienst `valkey` und die Zeile `VALKEY_URL` herausnehmen |
 | `VALKEY_PASSWORD` | Passwort von Valkey, **nur** in `.env.local` oder als Secret. Leer für ein Valkey ohne Passwort im internen Netz |
 | `VALKEY_PREFIX` | Präfix aller Schlüssel, Standard `tutti:`. Trennt mehrere Installationen auf einem Valkey |
-| `RATE_LIMITS_ENABLED` | `true` (Standard): Anmeldung (100 je 5 Minuten und Adresse, großzügig, weil eine ganze Kapelle hinter einem Router eine Adresse teilt), Uploads (300 je Stunde und Nutzer), die Eingabehilfe (600 je Minute und Nutzer), das Auflösen von Kurzlinks (120 je Minute und Nutzer), das Zeichnen von Etiketten, der Export des Inventars und Leih- und Ausgabescheine (je 30 je Minute und Nutzer, auch im Browser), forScore-Setlists mit PDFs (10 je Minute und Nutzer, auch im Browser) und die API (1200 je Minute und Nutzer) werden begrenzt, darüber antwortet die App mit `429`. Sonstige Downloads im Browser sind nie begrenzt, Downloads über die API zählen zur Grenze `api`. Grenzen je Adresse brauchen die echte Adresse des Clients, siehe `FORWARDED_ALLOW_IPS` |
-| `RATE_LIMITS` | Ändert einzelne Grenzen, z. B. `login=10/60,api=600/60` (Anfragen je Sekunden). Namen: `login`, `upload`, `suggest`, `links`, `labels`, `export`, `slips`, `toc`, `forscore`, `api` |
+| `RATE_LIMITS_ENABLED` | `true` (Standard): Anmeldung (100 je 5 Minuten und Adresse, großzügig, weil eine ganze Kapelle hinter einem Router eine Adresse teilt), Uploads (300 je Stunde und Nutzer), die Eingabehilfe (600 je Minute und Nutzer), das Auflösen von Kurzlinks (120 je Minute und Nutzer), das Zeichnen von Etiketten, der Export des Inventars und Leih- und Ausgabescheine (je 30 je Minute und Nutzer, auch im Browser), forScore-Setlists mit PDFs (10 je Minute und Nutzer, auch im Browser), Meldungen von Schäden und Verlusten unter „Meine Ausrüstung“ (10 je Tag und Nutzer, auch im Browser; dazu höchstens 3 offene Meldungen je Gegenstand und Mitglied und 10 Fotos aus Meldungen je Gegenstand, unabhängig von diesem Schalter) und die API (1200 je Minute und Nutzer) werden begrenzt, darüber antwortet die App mit `429`. Sonstige Downloads im Browser sind nie begrenzt, Downloads über die API zählen zur Grenze `api`. Grenzen je Adresse brauchen die echte Adresse des Clients, siehe `FORWARDED_ALLOW_IPS` |
+| `RATE_LIMITS` | Ändert einzelne Grenzen, z. B. `login=10/60,api=600/60` (Anfragen je Sekunden). Namen: `login`, `upload`, `suggest`, `links`, `labels`, `export`, `slips`, `toc`, `forscore`, `reports`, `api` |
 | `MIGRATE_ON_START` | `true` (Standard) bringt beim Start des Containers die Datenbank auf den Stand. Mit mehreren Instanzen `false` und einmal der Dienst `migrate` |
 | `IMPORT_POLL_SECONDS` | Wartezeit des Workers (Import und Mappen-Export) bei leerer Warteschlange in Sekunden, Standard `2` |
 | `IMPORT_STOP_TIMEOUT_SECONDS` | So viele Sekunden lässt ein Worker, der beendet wird (Neustart, Update, Herunterskalieren), laufende Importe und Mappen-Exporte noch fertig werden. Neue Aufträge nimmt er dann nicht mehr an. Standard `25`, unter der Frist des Containers (Compose `stop_grace_period` in der Beispiel-Compose 30 s, Kubernetes `terminationGracePeriodSeconds` Standard 30 s). Wer lange Importe erwartet, hebt beide gemeinsam an. Im App-Prozess (`IMPORT_WORKER=true`) beginnt die Frist erst, wenn offene Anfragen beantwortet sind. Ein Import, der nicht rechtzeitig fertig wird, startet nach 5 Minuten ohne Fortschritt neu und zählt dabei als Versuch (höchstens 3) |
@@ -64,12 +64,11 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 
 ## MCP-Server
 
-Der optionale [MCP-Server](mcp.md) liest seine Clients aus `.env.mcp` (Vorlage `.env.mcp.example`, nicht `.env.example`), die Tokens aus `.env.mcp.local`. Er nutzt zusätzlich alle Variablen der App außer `OIDC_CLIENT_SECRET`, die darf in seinem Container fehlen.
+Der optionale [MCP-Server](mcp.md) prüft die Access-Tokens der Mitglieder wie die API, mit einer eigenen Audience. Er nutzt alle Variablen der App außer `OIDC_CLIENT_SECRET`, die darf in seinem Container fehlen. Nur sein Container liest diese Werte, keiner davon ist ein Geheimnis.
 
 | Variable | Bedeutung |
 |---|---|
-| `MCP_CLIENTS` | Namen der Clients, kommagetrennt (`a-z`, `0-9`, `-`, höchstens 32 Zeichen). Pflicht für den Dienst `mcp` |
-| `MCP_<NAME>_TOKEN` | Bearer-Token des Clients, Secret, mindestens 32 Zeichen, pro Client ein eigenes. `<NAME>` in Großbuchstaben, `-` wird `_` |
-| `MCP_<NAME>_GROUPS` | Slugs der Gruppen, kommagetrennt, oder `*` für alle |
-| `MCP_<NAME>_RIGHTS` | Standardrollen (`member`, `editor`, `inventar`, `board`) und einzelne Berechtigungen, kommagetrennt, sie addieren sich |
-| `MCP_<NAME>_DISPLAY_NAME` | Optional: Name im Protokoll, Standard `KI-Assistent <name>` |
+| `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server (eigener Client beim Anbieter, nicht `OIDC_API_AUDIENCE`). Pflicht für den Dienst `mcp` |
+| `MCP_OIDC_ISSUER` | Aussteller dieser Tokens, falls nicht `OIDC_ISSUER` (nur Authentik) |
+| `MCP_OIDC_SCOPES` | Scopes für die Clients, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit `api://<client-id>/<scope>` |
+| `MCP_PUBLIC_URL` | Öffentliche Adresse von `/mcp`, falls nicht `<BASE_URL>/mcp` |

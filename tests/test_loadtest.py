@@ -19,6 +19,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tutti.access import load_group_context
 from tutti.auth.oidc import apply_claims
 from tutti.clock import today
 from tutti.config import Settings
@@ -36,6 +37,9 @@ from tutti.loadtest.seed import (
     FORSCORE_BACKUP_LIBRARY,
     FORSCORE_BACKUP_UNKNOWN,
     FORSCORE_PARTS,
+    LOAN_TERMS,
+    OUTSIDE_ITEMS,
+    OUTSIDE_RECIPIENTS,
     SeedError,
     SeedSize,
     forscore_backup_sample,
@@ -43,15 +47,22 @@ from tutti.loadtest.seed import (
     seed,
 )
 from tutti.loadtest.seed import main as seed_main
+from tutti.loans.people import Recipient, person_loans, recipients
+from tutti.loans.service import loan_kinds, own_loan_kinds
+from tutti.loans.statement import build_statement
+from tutti.loans.terms import editable_scopes, terms_for
 from tutti.models import (
     Group,
     InventoryItem,
     InventoryMaintenance,
     Loan,
+    MaintenanceKind,
+    MaintenanceStatus,
     MemberInstrument,
     Membership,
     Piece,
     QuotaMetric,
+    ReportKind,
     Role,
     ScoreFile,
     ScoreSet,
@@ -256,6 +267,46 @@ def test_login_of_a_test_user_finds_the_seeded_member(
     assert membership.group.slug == "lastgruppe-001"
 
 
+def test_seed_gives_part_of_the_groups_loan_terms_the_inventory_keeper_may_change(
+    db_session: Session, settings: Settings
+) -> None:
+    """Some groups have terms for scores, instruments and uniforms, others none (#419)."""
+    size = SeedSize(groups=6, members=2, score_sets=0, parts=1, items=0, repertoire=0)
+    seed(db_session, settings, size)
+
+    found = [
+        terms_for(db_session, group)
+        for group in db_session.scalars(select(Group).order_by(Group.slug))
+    ]
+
+    assert {} in found
+    assert any(terms == {k: v.strip() for k, v in LOAN_TERMS.items()} for terms in found)
+    keeper = db_session.scalars(select(User).where(User.email == identity(1, 2).email)).one()
+    ctx = load_group_context(group_slug(0), keeper, db_session)
+    assert {scope.key for scope in editable_scopes(ctx)} >= {
+        "inventar.instrument",
+        "inventar.uniform",
+    }
+    assert "noten" not in {scope.key for scope in editable_scopes(ctx)}
+
+
+def test_seed_gives_part_of_the_groups_lines_to_sign_on_the_slip(
+    db_session: Session, settings: Settings
+) -> None:
+    """Some groups sign their slips, others do not; the guardian line only with signatures."""
+    size = SeedSize(groups=12, members=2, score_sets=0, parts=1, items=0, repertoire=0)
+    seed(db_session, settings, size)
+
+    found = {
+        (group.slip_signatures, group.slip_guardian_line)
+        for group in db_session.scalars(select(Group))
+    }
+
+    assert (False, False) in found
+    assert {(True, False), (True, True)} & found
+    assert (False, True) not in found
+
+
 def test_locustfile_compiles() -> None:
     """The scenarios are no part of the package, at least their syntax is checked."""
     py_compile.compile(str(ROOT / "loadtest" / "locustfile.py"), doraise=True)
@@ -416,7 +467,7 @@ def test_report_leaves_out_idp_calls_without_metrics(tmp_path: Path) -> None:
 
 
 def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> None:
-    """Every area has items, some are issued to members, member 1 runs the inventory."""
+    """Every area has items, most issues go to members, member 1 runs the inventory."""
     seed(db_session, settings, SMALL)
     group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
     assert group is not None
@@ -437,9 +488,11 @@ def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> No
     loans = db_session.scalars(
         select(Loan).where(Loan.group_id == group.id, Loan.kind == ITEM_LOAN_KIND)
     ).all()
-    assert loans
+    assert any(loan.returned_on is None for loan in loans)
+    outside = {name for name, _contact in OUTSIDE_RECIPIENTS}
+    # Besides the members only the recipients without an account of #433
     assert all(
-        loan.returned_on is None and loan.recipient_membership_id is not None for loan in loans
+        loan.recipient_membership_id is not None or loan.recipient_name in outside for loan in loans
     )
     keeper = db_session.scalar(
         select(Membership)
@@ -450,11 +503,165 @@ def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> No
     assert "inventar" in {role.key for role in keeper.roles}
 
 
+def test_seed_gives_the_keeper_people_with_open_loans(
+    db_session: Session, settings: Settings
+) -> None:
+    """The overview "Nach Person" of the Inventarwart lists members and outside recipients (#433).
+
+    Locust opens the overview and the page of a member or, through the anchor loan, of a
+    recipient without an account, web and API alike.
+    """
+    # Enough items that some were never lent, as in a real run
+    size = SeedSize(groups=1, members=3, score_sets=0, parts=1, items=120, repertoire=0)
+    seed(db_session, settings, size)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+    keeper = db_session.scalar(
+        select(User)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.group_id == group.id, User.email == identity(1, size.members).email)
+    )
+    ctx = load_group_context(group.slug, keeper, db_session)
+
+    rows, total = recipients(db_session, ctx)
+    members = [row for row in rows if row.recipient.membership_id is not None]
+    outside = {
+        (row.recipient.name, row.recipient.contact): row
+        for row in rows
+        if row.recipient.membership_id is None
+    }
+
+    assert total == len(rows) > len(OUTSIDE_RECIPIENTS)
+    assert members
+    assert set(outside) == set(OUTSIDE_RECIPIENTS)
+    for row in [members[0], *outside.values()]:
+        sections, count = person_loans(db_session, ctx, row.recipient)
+        assert count == row.open == sum(len(section.rows) for section in sections)
+    assert all(row.open == OUTSIDE_ITEMS for row in outside.values())
+    assert all("/loans/people/loans/" in row.path for row in outside.values())
+
+
+def test_seed_gives_combined_slips_to_the_keeper_and_of_the_keeper(
+    db_session: Session, settings: Settings
+) -> None:
+    """Locust prints the combined slip of a person and of the Inventarwart's own loans (#434)."""
+    size = SeedSize(groups=1, members=3, score_sets=0, parts=1, items=120, repertoire=0)
+    seed(db_session, settings, size)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+    keeper = db_session.scalar(
+        select(User)
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.group_id == group.id, User.email == identity(1, size.members).email)
+    )
+    ctx = load_group_context(group.slug, keeper, db_session)
+    store = file_store(settings)
+    rows, _total = recipients(db_session, ctx)
+
+    for row in rows:
+        statement = build_statement(db_session, ctx, store, row.recipient, loan_kinds(ctx))
+        assert statement.count == row.open
+    own = build_statement(
+        db_session, ctx, store, Recipient.of_membership(ctx.membership), own_loan_kinds(ctx)
+    )
+    assert own.count > 0
+
+
+def test_seed_issues_items_to_the_keeper_and_confirms_part_of_the_issues(
+    db_session: Session, settings: Settings
+) -> None:
+    """The Inventarwart has own equipment, part of the issues is confirmed, part is not (#421)."""
+    size = SeedSize(groups=1, members=3, score_sets=0, parts=1, items=120, repertoire=0)
+    seed(db_session, settings, size)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+    keeper = db_session.scalar(
+        select(Membership)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.group_id == group.id, User.email == identity(1, size.members).email)
+    )
+
+    loans = db_session.scalars(
+        select(Loan).where(Loan.group_id == group.id, Loan.kind == ITEM_LOAN_KIND)
+    ).all()
+
+    assert len([loan for loan in loans if loan.recipient_membership_id == keeper.id]) >= 3
+    states = {loan.confirmed_at is not None for loan in loans}
+    assert states == {True, False}
+    terms = terms_for(db_session, group)
+    for loan in loans:
+        if loan.confirmed_at is not None and terms:
+            assert loan.confirmed_terms in terms.values()
+        elif loan.confirmed_at is not None:
+            assert loan.confirmed_terms is None
+
+
+def test_seed_lets_members_report_damage_or_loss_of_part_of_their_items(
+    db_session: Session, settings: Settings
+) -> None:
+    """Part of the items issued to members carry an open report of their member (#425)."""
+    size = SeedSize(groups=1, members=3, score_sets=0, parts=1, items=150, repertoire=0)
+    seed(db_session, settings, size)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+
+    reports = db_session.scalars(
+        select(InventoryMaintenance).where(
+            InventoryMaintenance.group_id == group.id,
+            InventoryMaintenance.report_kind.is_not(None),
+        )
+    ).all()
+    holders = {
+        loan.object_id: loan.recipient_membership_id
+        for loan in db_session.scalars(
+            select(Loan).where(Loan.group_id == group.id, Loan.returned_on.is_(None))
+        )
+    }
+
+    assert reports
+    for record in reports:
+        assert record.kind == MaintenanceKind.REPAIR
+        assert record.status == MaintenanceStatus.OPEN
+        assert record.reported_by_membership_id == holders[record.item_id]
+        assert record.reported_on <= today()
+    assert {record.report_kind for record in reports} <= {ReportKind.DAMAGE, ReportKind.LOSS}
+
+
+def test_seed_gives_returned_handovers_for_the_receipt(
+    db_session: Session, settings: Settings
+) -> None:
+    """Each handover of two free items is back on one day, data.json lists their loans (#423)."""
+    data = seed(db_session, settings, SMALL)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+    assert group is not None
+
+    returned = db_session.scalars(
+        select(Loan).where(Loan.group_id == group.id, Loan.returned_on.is_not(None))
+    ).all()
+    keeper = db_session.scalar(select(User).where(User.email == identity(1, SMALL.members).email))
+    assert keeper is not None
+
+    # Two items per handover, fewer handovers only when free single items run out
+    assert returned
+    assert len(returned) % 2 == 0
+    assert len(returned) <= SMALL.returns * 2
+    assert all(loan.kind == ITEM_LOAN_KIND for loan in returned)
+    assert all(loan.returned_by_id == keeper.id for loan in returned)
+    assert all(loan.returned_on is not None and loan.returned_on < today() for loan in returned)
+    assert len([loan for loan in returned if loan.condition_in]) == len(returned) // 2
+    # Never a second loan of an item that is still issued
+    open_items = db_session.scalars(
+        select(Loan.object_id).where(Loan.group_id == group.id, Loan.returned_on.is_(None))
+    ).all()
+    assert not {loan.object_id for loan in returned} & set(open_items)
+    assert sorted(data["groups"]["lastgruppe-000"]["returned_loans"]) == sorted(
+        str(loan.id) for loan in returned
+    )
+
+
 def test_seed_creates_exactly_the_wanted_items(db_session: Session, settings: Settings) -> None:
     """Rounding the shares of the areas loses no item."""
-    seed(db_session, settings, SeedSize(groups=1, members=2, score_sets=0, parts=1, items=150))
+    size = SeedSize(groups=1, members=2, score_sets=0, parts=1, items=150)
+    seed(db_session, settings, size)
 
-    assert db_session.scalar(select(func.count()).select_from(InventoryItem)) == 150
+    # The reserved parts of Locust come on top (#435)
+    assert db_session.scalar(select(func.count()).select_from(InventoryItem)) == 150 + size.reserved
 
 
 def test_seed_command_refuses_too_few_members(tmp_path: Path) -> None:
@@ -568,3 +775,34 @@ def test_forscore_backup_sample_matches_seeded_pieces(
     assert report.count("matched") >= len(set(titles)) // 2
     assert report.changed_fields > 0
     assert report.setlists[0].lines[0].kind == SetlistEntryKind.HEADING
+
+
+def test_seed_reserves_uniform_parts_for_the_issue_of_several_items(
+    db_session: Session, settings: Settings
+) -> None:
+    """data.json names uniform parts the seed never lent, for Locust to issue and return (#435)."""
+    data = seed(db_session, settings, SMALL)
+
+    for slug, group_data in data["groups"].items():
+        group = db_session.scalar(select(Group).where(Group.slug == slug))
+        assert group is not None
+        reserved = list(group_data["reserved_items"])
+        assert len(reserved) == SMALL.reserved
+        items = db_session.scalars(
+            select(InventoryItem).where(InventoryItem.id.in_(reserved))
+        ).all()
+        assert {(item.group_id, item.area, item.quantity) for item in items} == {
+            (group.id, "uniform", 1)
+        }
+        assert not db_session.scalars(select(Loan).where(Loan.object_id.in_(reserved))).all()
+
+
+def test_seed_without_reserved_items_lists_none(db_session: Session, settings: Settings) -> None:
+    """``reserved=0`` turns the step of Locust off."""
+    data = seed(
+        db_session,
+        settings,
+        SeedSize(groups=1, members=2, score_sets=0, parts=1, items=20, repertoire=0, reserved=0),
+    )
+
+    assert data["groups"]["lastgruppe-000"]["reserved_items"] == []

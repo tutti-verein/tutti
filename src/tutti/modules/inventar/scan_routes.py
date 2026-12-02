@@ -28,7 +28,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
 from tutti.loans.kinds import LoanKind
-from tutti.loans.routes import parse_day
+from tutti.loans.routes import aligned, parse_day
 from tutti.loans.service import LoanError, loan_kind_for
 from tutti.models import ItemCondition, Loan
 from tutti.modules.inventar.access import InventoryIssueAccess
@@ -153,16 +153,6 @@ def _ids(values: list[str]) -> list[uuid.UUID]:
     return ids
 
 
-def _aligned(values: list[str], index: int) -> str:
-    """Takes the value that belongs to the row at an index.
-
-    :param values: Sent values, one per row.
-    :param index: Row.
-    :return: The value, empty when missing.
-    """
-    return values[index].strip() if index < len(values) else ""
-
-
 def _line_values(form: ScanForm) -> dict[str, tuple[str, str]]:
     """Pairs every sent item with its state and note for the return.
 
@@ -170,7 +160,7 @@ def _line_values(form: ScanForm) -> dict[str, tuple[str, str]]:
     :return: State and note per item id as text.
     """
     return {
-        value: (_aligned(form.condition, index), _aligned(form.line_note, index))
+        value: (aligned(form.condition, index), aligned(form.line_note, index))
         for index, value in enumerate(form.item)
     }
 

@@ -9,7 +9,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
-!.env.mcp.example
 
 # Local data and tools
 .data/

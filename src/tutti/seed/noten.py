@@ -6,7 +6,9 @@ in Musterhausen) and one synthetic PDF per part (``samples.part_pdf``), so the d
 downloads, "Meine Mappe" and the offline sync show real files. The status follows from the
 lineup as in the app: the waltz lacks "Tenorhorn 2" (incomplete, with a comment saying so), the
 evening song has no part yet (missing). Two score sets carry purchase data, one of them with a
-receipt; one is lent to another band and overdue, one came back from a member.
+receipt; one is lent to another band (with a contact) and overdue, one came back from a member,
+one is overdue with the member who also has the clarinet of the inventory, so "Nach Person"
+(#433) shows a member with scores and items and a recipient without account.
 """
 
 import hashlib
@@ -61,6 +63,9 @@ from tutti.purchase import (
 from tutti.seed.members import instrument_named
 from tutti.seed.samples import part_pdf, receipt_pdf
 from tutti.storage import receipt_prefix, score_file_key
+
+# Contact of the friendly band the polka is lent to, invented like the band (#433)
+BAND_CONTACT = "Anna Beispiel, jugend@musterdorf.example"
 
 # title, composer, arranger, genre, duration in seconds, wanted status
 PIECES = [
@@ -504,6 +509,9 @@ def seed_score_loans(
 ) -> None:
     """Lends the polka to a friendly band (overdue) and records a march a member brought back.
 
+    The waltz is overdue with the third member, who also gets the clarinet in the inventory seed
+    (``seed_inventory_extras``), so their page in "Nach Person" (#433) holds both kinds.
+
     :param db: Database session, the caller commits.
     :param group: The new demo group.
     :param score_sets: Score sets in the order of ``PIECES``.
@@ -521,7 +529,23 @@ def seed_score_loans(
         issued_on=now - timedelta(days=24),
         due_on=now - timedelta(days=3),
         note="Für das Sommerfest ausgeliehen",
+        # A recipient without account with a way to reach them, shown on their page (#433)
+        contact=BAND_CONTACT,
     )
+    if len(members) > 2 and len(score_sets) > 2:
+        # The same member as the clarinet; drawn without rng, the other loans stay as they were
+        membership, user = members[2]
+        record_loan(
+            db,
+            group_id=group.id,
+            kind=SCORE_SET_KIND,
+            object_id=score_sets[2].id,
+            recipient=user.display_name,
+            membership_id=membership.id,
+            issued_on=now - timedelta(days=30),
+            due_on=now - timedelta(days=2),
+            note="Zum Üben zu Hause",
+        )
     if members:
         membership, user = rng.choice(members)
         record_loan(

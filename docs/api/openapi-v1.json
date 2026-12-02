@@ -435,6 +435,37 @@
         "title": "Body_read_file_api_v1_g__slug__forscore_sync_read_post",
         "type": "object"
       },
+      "Body_report_my_item_api_v1_g__slug__inventory_mine__item_id__reports_post": {
+        "properties": {
+          "description": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportKind"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo"
+          }
+        },
+        "required": [
+          "kind",
+          "description"
+        ],
+        "title": "Body_report_my_item_api_v1_g__slug__inventory_mine__item_id__reports_post",
+        "type": "object"
+      },
       "Body_run_import_api_v1_g__slug__stock_import_post": {
         "properties": {
           "dry_run": {
@@ -1133,6 +1164,49 @@
           "parts"
         ],
         "title": "ConfirmBody",
+        "type": "object"
+      },
+      "ConfirmInput": {
+        "description": "Items whose receipt and loan terms the member confirms.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmLineInput"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConfirmInput",
+        "type": "object"
+      },
+      "ConfirmLineInput": {
+        "description": "One item to confirm, with the terms the member was shown.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "terms_digest": {
+            "description": "`terms_digest` of the item as last read",
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Terms Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "terms_digest"
+        ],
+        "title": "ConfirmLineInput",
         "type": "object"
       },
       "Confirmed": {
@@ -3935,6 +4009,31 @@
             ],
             "title": "Condition Out"
           },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the recipient member confirmed receipt and loan terms in the app (#421), empty before and for kinds members do not confirm",
+            "title": "Confirmed At"
+          },
+          "confirmed_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text of the loan terms the member confirmed, as it read then; empty without",
+            "title": "Confirmed Terms"
+          },
           "due_on": {
             "anyOf": [
               {
@@ -4075,7 +4174,9 @@
           "overdue",
           "condition_out",
           "condition_in",
-          "note"
+          "note",
+          "confirmed_at",
+          "confirmed_terms"
         ],
         "title": "ItemLoanOut",
         "type": "object"
@@ -5716,6 +5817,180 @@
         "title": "LoanInput",
         "type": "object"
       },
+      "LoanManyInput": {
+        "description": "Issuing several objects of one kind to one recipient.",
+        "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for free-text recipients",
+            "title": "Contact"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Planned return, empty for open-ended",
+            "title": "Due On"
+          },
+          "issued_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Today when empty",
+            "title": "Issued On"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LoanManyLineInput"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "description": "Kind of the objects, e.g. inventar.item",
+            "maxLength": 64,
+            "title": "Kind",
+            "type": "string"
+          },
+          "membership_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A member of the group who gets everything, also when two members share a name; the loans keep the current display name",
+            "title": "Membership Id"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For every loan",
+            "title": "Note"
+          },
+          "recipient": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name; matches exactly one member by display name, otherwise free text. Required without membership_id, ignored with it",
+            "title": "Recipient"
+          },
+          "with_parts": {
+            "default": false,
+            "description": "Issue the parts of sets with their main objects (#211); a part in the list as well goes with it once, with its own condition",
+            "title": "With Parts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "items"
+        ],
+        "title": "LoanManyInput",
+        "type": "object"
+      },
+      "LoanManyLineInput": {
+        "description": "One object of an issue of several objects.",
+        "properties": {
+          "condition": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "State at issue",
+            "title": "Condition"
+          },
+          "object_id": {
+            "format": "uuid",
+            "title": "Object Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id"
+        ],
+        "title": "LoanManyLineInput",
+        "type": "object"
+      },
+      "LoanManyOut": {
+        "description": "What an issue of several objects wrote.",
+        "properties": {
+          "loans": {
+            "description": "Loans of the objects sent, in their order; a part sent as well stands right after its main object",
+            "items": {
+              "$ref": "#/components/schemas/LoanOut"
+            },
+            "title": "Loans",
+            "type": "array"
+          },
+          "parts": {
+            "description": "Loans of parts that were not sent and went along with their main object",
+            "items": {
+              "$ref": "#/components/schemas/LoanOut"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "skipped": {
+            "description": "Objects that did not go out, sent ones and parts, each with the reason",
+            "items": {
+              "$ref": "#/components/schemas/LoanSkippedOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loans",
+          "parts",
+          "skipped"
+        ],
+        "title": "LoanManyOut",
+        "type": "object"
+      },
       "LoanOut": {
         "description": "A loan of an object.",
         "properties": {
@@ -5740,6 +6015,31 @@
               }
             ],
             "title": "Condition Out"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the recipient member confirmed receipt and loan terms in the app (#421), empty before and for kinds members do not confirm",
+            "title": "Confirmed At"
+          },
+          "confirmed_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text of the loan terms the member confirmed, as it read then; empty without",
+            "title": "Confirmed Terms"
           },
           "due_on": {
             "anyOf": [
@@ -5865,7 +6165,9 @@
           "overdue",
           "condition_out",
           "condition_in",
-          "note"
+          "note",
+          "confirmed_at",
+          "confirmed_terms"
         ],
         "title": "LoanOut",
         "type": "object"
@@ -5979,6 +6281,101 @@
           "messages"
         ],
         "title": "LoanRowOut",
+        "type": "object"
+      },
+      "LoanSkippedOut": {
+        "description": "An object that did not go out.",
+        "properties": {
+          "label": {
+            "description": "Name of the object; 'Unbekanntes Objekt' for one the group does not see",
+            "title": "Label",
+            "type": "string"
+          },
+          "object_id": {
+            "format": "uuid",
+            "title": "Object Id",
+            "type": "string"
+          },
+          "reason": {
+            "description": "German reason, e.g. lent already, retired, not found",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "object_id",
+          "label",
+          "reason"
+        ],
+        "title": "LoanSkippedOut",
+        "type": "object"
+      },
+      "LoanTermsIn": {
+        "description": "New text of one scope.",
+        "properties": {
+          "text": {
+            "description": "Plain text, at most 20000 characters after trimming; empty deletes",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "LoanTermsIn",
+        "type": "object"
+      },
+      "LoanTermsOut": {
+        "description": "The loan terms of one scope.",
+        "properties": {
+          "editable": {
+            "description": "Whether the caller may change the text",
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Key of the scope, e.g. noten or inventar.instrument",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "German name of the scope, e.g. Instrumente",
+            "title": "Label",
+            "type": "string"
+          },
+          "module": {
+            "description": "Key of the module the scope belongs to, e.g. inventar",
+            "title": "Module",
+            "type": "string"
+          },
+          "text": {
+            "description": "Plain text, empty without terms",
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last change, null without terms",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "module",
+          "text",
+          "updated_at",
+          "editable"
+        ],
+        "title": "LoanTermsOut",
         "type": "object"
       },
       "MaintenanceInput": {
@@ -6216,6 +6613,53 @@
             "description": "Company or person who did the work",
             "title": "Provider"
           },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`damage` or `loss` when a member reported it under \"Meine Ausrüstung\", empty for records entered by those who look after the inventory"
+          },
+          "report_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text of the report as the member sent it, never changed; empty for other records. The member reads only this, never `description`",
+            "title": "Report Text"
+          },
+          "reported_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the member who reported it; empty for other records, for a member of the partner group that issued the item and once the member left",
+            "title": "Reported By"
+          },
+          "reported_by_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the partner group whose member reported it, empty for the own group",
+            "title": "Reported By Group"
+          },
           "reported_on": {
             "format": "date",
             "title": "Reported On",
@@ -6256,6 +6700,10 @@
           "cost",
           "next_due_on",
           "note",
+          "report",
+          "reported_by",
+          "reported_by_group",
+          "report_text",
           "created_at",
           "updated_at"
         ],
@@ -6862,6 +7310,31 @@
             "description": "Condition when it was issued, as entered",
             "title": "Condition Out"
           },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the member confirmed receipt and loan terms in the app, empty before",
+            "title": "Confirmed At"
+          },
+          "confirmed_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text of the loan terms the member confirmed, as it read then; empty before the confirmation and when there were no terms",
+            "title": "Confirmed Terms"
+          },
           "details": {
             "description": "Filled extra fields of the area, in the order of the area",
             "items": {
@@ -6929,6 +7402,14 @@
             "title": "Overdue",
             "type": "boolean"
           },
+          "reports": {
+            "description": "Damage and loss the member reported about the item, the newest first",
+            "items": {
+              "$ref": "#/components/schemas/MyReportOut"
+            },
+            "title": "Reports",
+            "type": "array"
+          },
           "serial_number": {
             "anyOf": [
               {
@@ -6939,6 +7420,22 @@
               }
             ],
             "title": "Serial Number"
+          },
+          "terms": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyItemTermsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Loan terms of the item's area that apply now, empty when the group keeps none"
+          },
+          "terms_digest": {
+            "description": "SHA-256 of `terms.text` (of an empty text without terms) as 64 hex digits; send it back to confirm",
+            "title": "Terms Digest",
+            "type": "string"
           }
         },
         "required": [
@@ -6955,9 +7452,99 @@
           "issued_on",
           "due_on",
           "overdue",
-          "condition_out"
+          "condition_out",
+          "confirmed_at",
+          "confirmed_terms",
+          "terms",
+          "terms_digest",
+          "reports"
         ],
         "title": "MyItemOut",
+        "type": "object"
+      },
+      "MyItemTermsOut": {
+        "description": "Loan terms of the item's area as they apply now (#419).",
+        "properties": {
+          "label": {
+            "description": "German name of the scope, e.g. `Instrumente`",
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "description": "Plain text; a line starting with `# ` is a heading",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "MyItemTermsOut",
+        "type": "object"
+      },
+      "MyReportOut": {
+        "description": "Damage or loss the member reported about the item (#425), as the member may see it.",
+        "properties": {
+          "description": {
+            "description": "Text of the report as the member sent it",
+            "title": "Description",
+            "type": "string"
+          },
+          "done_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Day it was dealt with, empty before",
+            "title": "Done On"
+          },
+          "id": {
+            "description": "Id of the maintenance record the report became",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ReportKind",
+            "description": "`damage` or `loss`"
+          },
+          "kind_label": {
+            "description": "German name of the kind, `Schaden` or `Verlust`",
+            "title": "Kind Label",
+            "type": "string"
+          },
+          "reported_on": {
+            "format": "date",
+            "title": "Reported On",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MaintenanceStatus",
+            "description": "`open`, `in_progress`, `done` or `deferred`"
+          },
+          "status_label": {
+            "description": "German name of the status, e.g. `Offen`",
+            "title": "Status Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "kind_label",
+          "description",
+          "reported_on",
+          "status",
+          "status_label",
+          "done_on"
+        ],
+        "title": "MyReportOut",
         "type": "object"
       },
       "NewCategoryOut": {
@@ -7100,6 +7687,148 @@
           "module"
         ],
         "title": "PermissionOut",
+        "type": "object"
+      },
+      "PersonLoansOut": {
+        "description": "The open loans of one person, in the kinds the user may lend.",
+        "properties": {
+          "loans": {
+            "description": "Open loans by kind, then return date; at most 500",
+            "items": {
+              "$ref": "#/components/schemas/LoanOut"
+            },
+            "title": "Loans",
+            "type": "array"
+          },
+          "person": {
+            "$ref": "#/components/schemas/RecipientOut"
+          },
+          "total": {
+            "description": "Number of all open loans of the person",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person",
+          "loans",
+          "total"
+        ],
+        "title": "PersonLoansOut",
+        "type": "object"
+      },
+      "PersonOut": {
+        "description": "A person with the number of their open loans, in the kinds the user may lend.",
+        "properties": {
+          "anchor_loan_id": {
+            "description": "Newest open loan; addresses a person without membership in GET /loans/people/loans/{loan_id}",
+            "format": "uuid",
+            "title": "Anchor Loan Id",
+            "type": "string"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stored contact of a free-text recipient",
+            "title": "Contact"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earliest return date of the open loans",
+            "title": "Due On"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecipientKind",
+            "description": "member (also a member who left the group) or text (person without account)"
+          },
+          "member_left": {
+            "description": "Went to a member who is no longer in the group",
+            "title": "Member Left",
+            "type": "boolean"
+          },
+          "membership_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Membership of a current member; empty for free text and members who left",
+            "title": "Membership Id"
+          },
+          "name": {
+            "description": "Current display name of a member, else the name as stored",
+            "title": "Name",
+            "type": "string"
+          },
+          "open": {
+            "description": "Open loans",
+            "title": "Open",
+            "type": "integer"
+          },
+          "overdue": {
+            "description": "Of those, the ones whose return date has passed",
+            "title": "Overdue",
+            "type": "integer"
+          },
+          "unconfirmed": {
+            "description": "Of those, the ones the member has not confirmed in the app yet (#421), only for kinds members confirm",
+            "title": "Unconfirmed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "membership_id",
+          "name",
+          "contact",
+          "member_left",
+          "open",
+          "overdue",
+          "unconfirmed",
+          "due_on",
+          "anchor_loan_id"
+        ],
+        "title": "PersonOut",
+        "type": "object"
+      },
+      "PersonPage": {
+        "description": "One page of people with open loans, by name.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PersonPage",
         "type": "object"
       },
       "PieceOut": {
@@ -7486,6 +8215,68 @@
           "text"
         ],
         "title": "RecipientKind",
+        "type": "string"
+      },
+      "RecipientOut": {
+        "description": "A person loans of the group went to.",
+        "properties": {
+          "contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stored contact of a free-text recipient",
+            "title": "Contact"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecipientKind",
+            "description": "member (also a member who left the group) or text (person without account)"
+          },
+          "member_left": {
+            "description": "Went to a member who is no longer in the group",
+            "title": "Member Left",
+            "type": "boolean"
+          },
+          "membership_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Membership of a current member; empty for free text and members who left",
+            "title": "Membership Id"
+          },
+          "name": {
+            "description": "Current display name of a member, else the name as stored",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "membership_id",
+          "name",
+          "contact",
+          "member_left"
+        ],
+        "title": "RecipientOut",
+        "type": "object"
+      },
+      "ReportKind": {
+        "description": "What a member reported about an item issued to them (#425).",
+        "enum": [
+          "damage",
+          "loss"
+        ],
+        "title": "ReportKind",
         "type": "string"
       },
       "RetireInput": {
@@ -9445,6 +10236,60 @@
           "groups"
         ],
         "title": "SizesOut",
+        "type": "object"
+      },
+      "SlipSettingsIn": {
+        "description": "New switches of the lines to sign; both are sent.",
+        "properties": {
+          "guardian_line": {
+            "description": "Add a line for a parent or guardian; printed only with signatures",
+            "title": "Guardian Line",
+            "type": "boolean"
+          },
+          "signatures": {
+            "description": "Print a confirmation of receipt with lines for place and date, recipient and issuer",
+            "title": "Signatures",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signatures",
+          "guardian_line"
+        ],
+        "title": "SlipSettingsIn",
+        "type": "object"
+      },
+      "SlipSettingsOut": {
+        "description": "The lines to sign on the slip of a group.",
+        "properties": {
+          "editable": {
+            "description": "Whether the caller may change the settings",
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "guardian_line": {
+            "description": "Whether the line for a parent or guardian is switched on",
+            "title": "Guardian Line",
+            "type": "boolean"
+          },
+          "guardian_line_printed": {
+            "description": "Whether the slip prints that line, only together with signatures",
+            "title": "Guardian Line Printed",
+            "type": "boolean"
+          },
+          "signatures": {
+            "description": "Whether the slip ends with a confirmation of receipt and lines to sign",
+            "title": "Signatures",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signatures",
+          "guardian_line",
+          "guardian_line_printed",
+          "editable"
+        ],
+        "title": "SlipSettingsOut",
         "type": "object"
       },
       "SourceRead": {
@@ -14306,6 +15151,165 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/inventory/mine/confirm": {
+      "post": {
+        "description": "Confirms receipt and loan terms of items issued to the member, all or none (#421).\n\n:param body: The items with the digest of the terms shown for each.\n:param ctx: Group context with ``inventar.eigene``.\n:param db: Database session of the request.\n:return: The items as they are now, in the order given; confirmed before stays as it was.\n:raises HTTPException: 404 for an item not issued to the member (also for an app admin without\n    membership), 409 with code ``terms_changed`` when the terms of an item changed.",
+        "operationId": "confirm_my_equipment_api_v1_g__slug__inventory_mine_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyItemOut"
+                  },
+                  "title": "Response Confirm My Equipment Api V1 G  Slug  Inventory Mine Confirm Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm My Equipment",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/mine/statement": {
+      "get": {
+        "description": "Draws everything the group lent to the member on one sheet (#434), never stored.\n\nOne section per kind whose objects the member may see by name: the items, and the score sets\nwith ``noten.lesen``; with the loan terms of every scope involved and the lines to sign when\nthe group prints them on its slips. Declared before the routes with an item id.\n\n:param request: Current request.\n:param ctx: Group context with ``inventar.eigene``.\n:param db: Database session of the request.\n:return: The PDF.\n:raises HTTPException: 404 for an app admin without membership, 409 when nothing is open,\n    429 above the limit ``slips``.",
+        "operationId": "get_my_statement_api_v1_g__slug__inventory_mine_statement_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The combined slip as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get My Statement",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/mine/{item_id}/reports": {
+      "post": {
+        "description": "Reports damage or loss of an item issued to the member, as an open repair (#425).\n\nThe repair belongs to the primary group of the item, also when a partner group issued it. A\nphoto is stored without its metadata (EXIF, GPS) like every photo of an item.\n\n:param request: Current request.\n:param ctx: Group context with ``inventar.eigene``.\n:param db: Database session of the request.\n:param entry: Item from the path, issued to the member.\n:param kind: ``damage`` or ``loss``.\n:param description: What happened.\n:param photo: Optional photo, at most ``MAX_UPLOAD_MB``.\n:return: The report as the member sees it.\n:raises HTTPException: 404 for an item not issued to the member (also for an app admin without\n    membership), 422 for an empty text or a photo that is no picture, 409 (code\n    ``quota_exceeded``) when the storage of the account is full, 409 (code\n    ``too_many_reports``) for a fourth open report of the member about the item or an\n    eleventh photo of reports of the item, 429 above the limit ``reports``.",
+        "operationId": "report_my_item_api_v1_g__slug__inventory_mine__item_id__reports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_report_my_item_api_v1_g__slug__inventory_mine__item_id__reports_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report My Item",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/inventory/shares": {
       "get": {
         "description": "Lists the grants the group gave and those it received.\n\n:param ctx: Group context of a member who may share.\n:param db: Database session of the request.\n:return: Grants in both directions.",
@@ -14500,6 +15504,116 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/loan-terms": {
+      "get": {
+        "description": "Lists the loan terms of every scope of the modules the group has on.\n\n:param ctx: Group context of the API request; every member may read.\n:param db: Database session of the request.\n:return: One entry per scope, with an empty text where the group has no terms.",
+        "operationId": "list_terms_api_v1_g__slug__loan_terms_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LoanTermsOut"
+                  },
+                  "title": "Response List Terms Api V1 G  Slug  Loan Terms Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Terms",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loan-terms/{scope}": {
+      "put": {
+        "description": "Replaces the loan terms of one scope; an empty text deletes them.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param scope: Key of the scope.\n:param body: The new text.\n:return: The scope with its stored text.\n:raises HTTPException: 404 for an unknown scope, 403 without its permission, 422 for a text\n    over the limit.",
+        "operationId": "put_terms_api_v1_g__slug__loan_terms__scope__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanTermsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanTermsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Terms",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/loans": {
       "get": {
         "description": "Lists open loans of the group (or returned ones) over all modules the user may lend from.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param module: Only this module.\n:param recipient: Only recipients whose name contains this text.\n:param overdue: Only overdue loans.\n:param returned: Returned loans instead of open ones, newest first.\n:param limit: Rows per page.\n:param offset: Rows to skip.\n:return: The page and the number of all matching loans.",
@@ -14673,6 +15787,360 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/loans/batch": {
+      "post": {
+        "description": "Issues several objects of one kind to one recipient, one loan each, as far as possible.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param data: Kind, objects with their state and the shared data of the loans.\n:return: The loans written and the objects skipped.\n:raises HTTPException: 404 for a kind no module of the group lends, 403 without its\n    permission, 422 for wrong shared data (``detail`` a German text) or when no object could\n    go out (``detail`` with ``message`` and ``skipped``).",
+        "operationId": "post_loans_many_api_v1_g__slug__loans_batch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanManyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanManyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Loans Many",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/people": {
+      "get": {
+        "description": "Lists everyone who has open loans of the group, with counts.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param q: Only people whose name contains this text.\n:param overdue: Only people with an overdue loan.\n:param limit: Rows per page.\n:param offset: Rows to skip.\n:return: The page and the number of all matching people.",
+        "operationId": "list_people_api_v1_g__slug__loans_people_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the name",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Part of the name",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Only people with an overdue loan",
+            "in": "query",
+            "name": "overdue",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only people with an overdue loan",
+              "title": "Overdue",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List People",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/people/loans/{loan_id}": {
+      "get": {
+        "description": "Returns the open loans of the person a loan went to, open or taken back.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan: Anchor loan from the path, already checked against the group and its kind.\n:return: The person and their loans; for a current member the same as the member route.",
+        "operationId": "get_anchor_loans_api_v1_g__slug__loans_people_loans__loan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLoansOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Anchor Loans",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/people/loans/{loan_id}/statement": {
+      "get": {
+        "description": "Draws everything the person of a loan has right now on one sheet (#434), never stored.\n\n:param request: Current request.\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan: Anchor loan from the path, open or taken back, checked against the group and\n    its kind.\n:return: The PDF; for a current member the same as the member route.\n:raises HTTPException: 404 for loans of other groups, 403 without the permission of its kind,\n    409 without open loans, 429 above the limit ``slips``.",
+        "operationId": "get_anchor_statement_api_v1_g__slug__loans_people_loans__loan_id__statement_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The combined slip as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Anchor Statement",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/people/members/{membership_id}": {
+      "get": {
+        "description": "Returns the open loans of a member of the group; empty when they have none.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param membership: Member from the path, already checked against the group.\n:return: The member and their loans.",
+        "operationId": "get_member_loans_api_v1_g__slug__loans_people_members__membership_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Membership Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonLoansOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Member Loans",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/people/members/{membership_id}/statement": {
+      "get": {
+        "description": "Draws everything a member has right now on one sheet (#434), never stored.\n\nOne section per kind the user may lend, with the loan terms of every scope involved and the\nlines to sign when the group prints them on its slips.\n\n:param request: Current request.\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param membership: Member from the path, already checked against the group.\n:return: The PDF.\n:raises HTTPException: 404 for memberships of other groups, 403 without any kind to lend,\n    409 without open loans, 429 above the limit ``slips``.",
+        "operationId": "get_member_statement_api_v1_g__slug__loans_people_members__membership_id__statement_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Membership Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The combined slip as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Member Statement",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/loans/{loan_id}": {
       "get": {
         "description": "Returns one loan of the group.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan: Loan from the path, already checked against the group.\n:return: The loan.",
@@ -14784,6 +16252,55 @@
           }
         },
         "summary": "Extend",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/{loan_id}/receipt": {
+      "get": {
+        "description": "Draws the receipt of the return a loan belongs to (#423).\n\nThe receipt lists every loan of the same handover that was taken back on the same day by the\nsame person, with the state at issue and at return, and the objects of the handover that are\nstill out.\n\n:param request: Current request.\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan_id: Id of the returned loan; checked without locking it, the receipt only reads.\n:return: The PDF.\n:raises HTTPException: 404 for loans of other groups, 403 without the permission of the\n    kind, 409 for a loan that is still open, 429 above the limit.",
+        "operationId": "get_receipt_api_v1_g__slug__loans__loan_id__receipt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The receipt as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Receipt",
         "tags": [
           "loans"
         ]
@@ -17086,6 +18603,100 @@
         "summary": "Get Setlist Toc",
         "tags": [
           "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/slip-settings": {
+      "get": {
+        "description": "Reads whether the slip of the group has lines to sign.\n\n:param ctx: Group context of the API request; every member may read.\n:return: The switches and whether the caller may change them.",
+        "operationId": "read_slip_settings_api_v1_g__slug__slip_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Slip Settings",
+        "tags": [
+          "loans"
+        ]
+      },
+      "put": {
+        "description": "Sets both switches of the lines to sign.\n\n:param ctx: Group context of the API request; the caller runs the group.\n:param db: Database session of the request.\n:param body: The new switches.\n:return: The stored switches.",
+        "operationId": "put_slip_settings_api_v1_g__slug__slip_settings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlipSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Slip Settings",
+        "tags": [
+          "loans"
         ]
       }
     },

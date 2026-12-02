@@ -160,6 +160,7 @@ def test_group_administration_lists_core_sections_for_the_board_only() -> None:
         ("Verbrauch", "/g/beispiel/admin/usage"),
         ("Statistik", "/g/beispiel/admin/stats"),
         ("Rollen", "/g/beispiel/admin/roles"),
+        ("Leihbedingungen", "/g/beispiel/admin/loan-terms"),
         ("Bestandsimport", "/g/beispiel/admin/stock-import"),
         ("forScore-Abgleich", "/g/beispiel/admin/forscore"),
     ]
@@ -172,15 +173,20 @@ def test_group_administration_lists_core_sections_for_the_board_only() -> None:
         False,
         False,
         False,
+        False,
     ]
     assert group_admin_nav(context(Role.MEMBER), "/g/beispiel/admin/members") == []
 
 
 def test_tutti_sees_only_the_sections_of_the_score_archive() -> None:
-    """The Notenwart runs the score archive, the administration of the group is the board's."""
+    """The Notenwart runs the score archive and its loan terms, the rest is the board's."""
     links = group_admin_nav(context(Role.EDITOR), "/g/beispiel/admin")
 
-    assert [link.label for link in links] == ["Bestandsimport", "forScore-Abgleich"]
+    assert [link.label for link in links] == [
+        "Leihbedingungen",
+        "Bestandsimport",
+        "forScore-Abgleich",
+    ]
 
 
 def test_modules_add_sections_to_the_group_administration(monkeypatch) -> None:

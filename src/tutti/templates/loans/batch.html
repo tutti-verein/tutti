@@ -1,0 +1,196 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Issue several objects of one loan kind to one recipient (#435, render_batch in loans/batch_routes.py).
+   Everything lives in one form: shared data (recipient, dates, note), the search and one row per chosen
+   object (hidden ``object_id`` followed by its ``condition``, in order). The server keeps no state.
+   htmx swaps only #batch-pick (results and rows) so the search field keeps its focus while typing;
+   without JavaScript every button posts the whole page. The first submit button is a hidden "search"
+   default, so Enter in any field searches instead of saving; no field is HTML-required for the same
+   reason. The confirm button is a plain post: the server redirects or answers 422 with the full page;
+   a mistake in the shared data stands at its field (``field_errors``). The buttons sit inside
+   #batch-pick, so saving unlocks once a swap brings the first row; ``pick_error`` (an object that
+   could not be added) stands there too, ``error`` above the form only comes with a full page. #}
+{% extends "group_base.html" %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_back.html" import back_link %}
+
+{# htmx attributes shared by the search field and the add/remove buttons #}
+{% macro pick_attrs(slug) -%}
+hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pick" hx-swap="outerHTML"
+{%- endmacro %}
+
+{# Attributes of a field of the shared data: its hint (``help``, an id) and, when it failed, the error #}
+{% macro described(field, help="") -%}
+{%- set ids = ([help] if help else []) + ([field ~ "-error"] if field in field_errors else []) -%}
+{% if ids %}aria-describedby="{{ ids|join(' ') }}"{% endif %}{% if field in field_errors %} aria-invalid="true"{% endif %}
+{%- endmacro %}
+{# The error under a field of the shared data #}
+{% macro feedback(field) -%}
+{% if field in field_errors %}<div class="invalid-feedback" id="{{ field }}-error">{{ field_errors[field] }}</div>{% endif %}
+{%- endmacro %}
+
+{% block content %}
+{% set slug = ctx.group.slug %}
+{% set row_ids = rows|map(attribute="id")|list %}
+{{ back_link("/g/" ~ slug ~ "/loans", "Ausgeliehen") }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ kind.plural or kind.label }} {{ kind.verb }}</h1>
+    <p>Mehrere auf einmal: Empfänger und Daten einmal, Zustand je Objekt. Jedes Objekt bekommt eine eigene Ausgabe, zusammen ein Schein.</p>
+  </div>
+</div>
+
+{% if slip_loan %}
+<div class="alert alert-success" role="status">
+  <p class="mb-2"><i class="bi bi-check-circle" aria-hidden="true"></i> Ausgabe gespeichert.</p>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ kind.slip_title }} drucken</a>
+    {% if person_path %}<a class="btn btn-outline-secondary" href="/g/{{ slug }}{{ person_path }}"><i class="bi bi-person" aria-hidden="true"></i> Zur Person</a>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+<form id="batch-form" method="post" action="/g/{{ slug }}/loans/batch" class="nw-form">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="kind" value="{{ kind.key }}">
+  {# Default button for Enter in a field: searches, never saves #}
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true" name="step" value="search">Suchen</button>
+
+  <div class="nw-card">
+    <div class="row g-3">
+      {% if member %}
+      <div class="col-12">
+        <span class="form-label d-block">Empfänger</span>
+        <div class="nw-actions">
+          <strong>{{ member.user.display_name }}</strong>
+          <span class="nw-badge nw-badge-accent">Mitglied</span>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" name="other_recipient" value="1" formnovalidate>Anderen Empfänger wählen</button>
+        </div>
+        <input type="hidden" name="membership_id" value="{{ member.id }}">
+        <input type="hidden" name="recipient" value="{{ member.user.display_name }}">
+        {% if "recipient" in field_errors %}<div class="invalid-feedback d-block" id="recipient-error">{{ field_errors.recipient }}</div>{% endif %}
+      </div>
+      {% else %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="recipient">Empfänger</label>
+        <input class="form-control{{ ' is-invalid' if 'recipient' in field_errors }}" id="recipient" name="recipient" value="{{ form.recipient }}"
+               maxlength="200" {{ described("recipient", "recipient-help") }}
+               {{ suggest_attrs(ctx, kind.module ~ ".loan_recipient", "recipient") }}>
+        {{ suggest_list("recipient") }}
+        {{ feedback("recipient") }}
+        <div class="form-text" id="recipient-help">Mitglied der Gruppe oder Name einer Person ohne Konto.</div>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="contact">Kontakt (optional)</label>
+        <input class="form-control{{ ' is-invalid' if 'contact' in field_errors }}" id="contact" name="contact" value="{{ form.contact }}"
+               maxlength="200" {{ described("contact", "contact-help") }}>
+        {{ feedback("contact") }}
+        <div class="form-text" id="contact-help">Nur für Personen ohne Konto, z. B. Telefon.</div>
+      </div>
+      {% endif %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="issued_on">Ausgegeben am</label>
+        <input class="form-control{{ ' is-invalid' if 'issued_on' in field_errors }}" type="date" id="issued_on" name="issued_on" value="{{ form.issued_on }}" {{ described("issued_on") }}>
+        {{ feedback("issued_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="due_on">Zurück bis (optional)</label>
+        <input class="form-control{{ ' is-invalid' if 'due_on' in field_errors }}" type="date" id="due_on" name="due_on" value="{{ form.due_on }}" {{ described("due_on") }}>
+        {{ feedback("due_on") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">Notiz (optional)</label>
+        <textarea class="form-control" id="note" name="note" rows="2" maxlength="2000"
+                  {% if kind.note_placeholder %}placeholder="{{ kind.note_placeholder }}"{% endif %}
+                  {% if kind.status_note %}aria-describedby="note-help"{% endif %}>{{ form.note }}</textarea>
+        {% if kind.status_note %}<div class="form-text" id="note-help">{{ kind.status_note }}</div>{% endif %}
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="with_parts" name="with_parts" value="1"
+                 aria-describedby="with-parts-help" {% if form.with_parts %}checked{% endif %}>
+          <label class="form-check-label" for="with_parts">Teile von Sätzen mit {{ kind.verb }}</label>
+        </div>
+        <div class="form-text" id="with-parts-help">Jedes Teil bekommt eine eigene Ausgabe. Ein Teil, das auch in der Liste steht, geht nur einmal raus.</div>
+      </div>
+    </div>
+  </div>
+
+  {% if searchable %}
+  <div class="nw-card">
+    <label class="form-label" for="batch-q">Hinzufügen</label>
+    <div class="nw-count-scan">
+      <input class="form-control" id="batch-q" name="q" type="search" value="{{ form.q }}" maxlength="200" autocomplete="off"
+             placeholder="{{ 'Nummer, Name, Hersteller …' if kind.module == 'inventar' else 'Archivnummer oder Titel …' }}"
+             {{ pick_attrs(slug) }} hx-trigger="input changed delay:300ms, search">
+      <button type="submit" class="btn btn-outline-secondary" name="step" value="search"><i class="bi bi-search" aria-hidden="true"></i> Suchen</button>
+    </div>
+  </div>
+  {% endif %}
+
+  <div id="batch-pick" aria-live="polite">
+    {% if message %}<div class="alert alert-success py-2" role="status"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ message }}</div>{% endif %}
+    {% if pick_error %}<div class="alert alert-warning py-2" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ pick_error }}</div>{% endif %}
+
+    {% if searchable and form.q %}
+    <section class="nw-section mt-0" aria-labelledby="batch-results-heading">
+      <div class="nw-section-head"><h2 id="batch-results-heading">Treffer</h2></div>
+      {% if results %}
+      <ul class="nw-list">
+        {% for result_id, found in results %}
+        <li class="nw-row">
+          <span class="nw-grow">
+            {{ found.label }}
+            {% if result_id not in row_ids and result_id in blocked %}<small><span class="nw-badge nw-badge-warn">{{ blocked[result_id] }}</span></small>{% endif %}
+          </span>
+          {% if result_id in row_ids %}
+          <span class="nw-muted">in der Liste</span>
+          {% elif result_id not in blocked %}
+          <button type="submit" class="btn btn-sm btn-outline-secondary" name="add" value="{{ result_id }}" {{ pick_attrs(slug) }}><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="nw-muted">Keine Treffer.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="nw-section" aria-labelledby="batch-rows-heading">
+      <div class="nw-section-head"><h2 id="batch-rows-heading">Ausgewählt ({{ rows|length }} von höchstens {{ max_many }})</h2></div>
+      {% if rows %}
+      <ul class="nw-list">
+        {% for row in rows %}
+        <li class="nw-row nw-file-row">
+          <input type="hidden" name="object_id" value="{{ row.id }}">
+          <span class="nw-grow">
+            <a href="/g/{{ slug }}{{ row.target.path }}">{{ row.target.label }}</a>
+            {% if row.id in skipped %}<small><span class="nw-badge nw-badge-danger">Nicht {{ kind.done }}: {{ skipped[row.id] }}</span></small>
+            {% elif row.id in blocked %}<small><span class="nw-badge nw-badge-warn">Wird übersprungen: {{ blocked[row.id] }}</span></small>{% endif %}
+          </span>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" name="drop" value="{{ row.id }}" aria-label="{{ row.target.label }} entfernen" {{ pick_attrs(slug) }}><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          <div class="w-100">
+            <label class="visually-hidden" for="condition-{{ loop.index }}">Zustand bei Ausgabe von {{ row.target.label }}</label>
+            <input class="form-control" id="condition-{{ loop.index }}" name="condition" maxlength="200" value="{{ row.condition }}" placeholder="Zustand bei Ausgabe (optional)">
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="nw-empty">
+        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+        <p>Noch nichts ausgewählt. Wähle in der Liste mehrere Zeilen oder suche oben.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    {# Inside #batch-pick, so a swap that brings the first row also unlocks saving #}
+    <div class="nw-actions mt-3">
+      <button type="submit" class="btn btn-primary" name="step" value="confirm" {% if not rows %}disabled{% endif %}>{{ kind.verb|capitalize }}</button>
+      <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">Abbrechen</a>
+    </div>
+  </div>
+</form>
+{% endblock %}

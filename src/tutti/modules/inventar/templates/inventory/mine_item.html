@@ -1,9 +1,14 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One item issued to the member (#210, my_equipment_item in mine_routes.py), read-only. Shows only
    what a member may see: facts of the item and the loan. No purchase data, replacement value,
-   note, location, photos or actions. ``entry`` is a ``MyItem``. #}
+   note, location or photos. ``entry`` is a ``MyItem``. The member confirms receipt and loan terms
+   (#421): while unconfirmed, the terms that apply now with the button; once confirmed, when, and
+   the text as it read then (folded). Below, the member reports damage or loss (#425,
+   report_my_item): their reports of the item with status, never costs or company, and the form
+   with kind, text and an optional photo; ``report_error`` is the message of a refused report. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_terms.html" import terms_text %}
 {% block content %}
 {% set item = entry.item %}
 {% set loan = entry.loan %}
@@ -42,8 +47,97 @@
       <div><dt>Ausgegeben am</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
       <div><dt>Zurück bis</dt><dd>{% if loan.due_on %}{{ loan.due_on|date_de }}{% else %}kein Rückgabedatum vereinbart{% endif %}</dd></div>
       {% if loan.condition_out %}<div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.condition_out }}</dd></div>{% endif %}
+      <div><dt>Bestätigt</dt><dd>{% if entry.confirmed %}am {{ loan.confirmed_at|datetime_de }}{% else %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> noch nicht</span>{% endif %}</dd></div>
     </dl>
   </div>
   <p class="nw-muted mt-2">Zurückgeben oder verlängern kann nur, wer das Inventar betreut.</p>
+</section>
+
+<section class="nw-section" id="bestaetigung" aria-labelledby="confirm-heading">
+  <div class="nw-section-head">
+    <h2 id="confirm-heading">{% if entry.confirmed %}Bestätigung{% else %}Empfang bestätigen{% endif %}</h2>
+  </div>
+  <div class="nw-card">
+    {% if entry.confirmed %}
+    <p class="mb-2">Du hast den Empfang am {{ loan.confirmed_at|datetime_de }} bestätigt{% if loan.confirmed_terms %}, zusammen mit den Leihbedingungen{% endif %}.</p>
+    {% if loan.confirmed_terms %}
+    <details class="nw-terms-confirmed">
+      <summary>Leihbedingungen, wie du sie bestätigt hast</summary>
+      {{ terms_text(loan.confirmed_terms) }}
+    </details>
+    {% endif %}
+    {% else %}
+    {% if entry.terms %}
+    <p>Bitte bestätige, dass du den Gegenstand bekommen hast und die Leihbedingungen kennst.</p>
+    <h3 class="fs-6 fw-semibold mb-2">Leihbedingungen {{ entry.terms[0] }}</h3>
+    {{ terms_text(entry.terms[1], "mb-3") }}
+    {% else %}
+    <p>Bitte bestätige, dass du den Gegenstand bekommen hast.</p>
+    {% endif %}
+    <form method="post" action="/g/{{ ctx.group.slug }}/inventory/mine/confirm">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="back" value="item">
+      <input type="hidden" name="item" value="{{ item.id }}">
+      <input type="hidden" name="terms" value="{{ entry.terms_digest }}">
+      <div class="nw-actions">
+        <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if entry.terms %}Empfang und Leihbedingungen bestätigen{% else %}Empfang bestätigen{% endif %}</button>
+      </div>
+    </form>
+    {% endif %}
+    <p class="nw-hint nw-muted mt-2 mb-0">Die Bestätigung in der App ist keine elektronische Signatur im rechtlichen Sinn.</p>
+  </div>
+</section>
+
+<section class="nw-section" id="meldungen" aria-labelledby="report-heading">
+  <div class="nw-section-head">
+    <h2 id="report-heading">Schaden oder Verlust melden</h2>
+  </div>
+  {% if entry.reports %}
+  <ul class="nw-list mb-3">
+    {% for sent in entry.reports %}
+    <li class="nw-maint-item">
+      <div class="nw-maint-head">
+        <strong>{{ sent.kind_label }}</strong>
+        <span class="nw-badge {{ 'nw-badge-accent' if sent.is_open else ('nw-badge-muted' if sent.status.value == 'deferred' else 'nw-badge-ok') }}">{{ sent.status_label }}</span>
+      </div>
+      <p>{{ sent.text }}</p>
+      <ul class="nw-maint-meta">
+        <li>Gemeldet {{ sent.reported_on|date_de }}</li>
+        {% if sent.done_on %}<li>Erledigt {{ sent.done_on|date_de }}</li>{% endif %}
+      </ul>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/mine/{{ item.id }}/report" enctype="multipart/form-data" class="nw-card">
+    {% include "_csrf.html" %}
+    {# A message without field stands above the form, the others at their field #}
+    {% set field_error = report_error if report_error and report_error_field in ("report_kind", "description", "photo") else None %}
+    {% if report_error and not field_error %}<div class="alert alert-danger" role="alert" id="report_error">{{ report_error }}</div>{% endif %}
+    <fieldset class="mb-3">
+      <legend class="form-label fs-6">Was ist passiert?</legend>
+      {% for value, label in report_labels.items() %}
+      <div class="form-check form-check-inline">
+        <input class="form-check-input" type="radio" name="report_kind" id="report_kind_{{ value.value }}" value="{{ value.value }}"{% if report_kind == value.value %} checked{% endif %}>
+        <label class="form-check-label" for="report_kind_{{ value.value }}">{{ label }}</label>
+      </div>
+      {% endfor %}
+      {% if field_error and report_error_field == "report_kind" %}<div class="invalid-feedback d-block" id="report_kind_error">{{ report_error }}</div>{% endif %}
+    </fieldset>
+    <label class="form-label" for="report_description">Beschreibung</label>
+    {% set description_error = field_error and report_error_field == "description" %}
+    <textarea class="form-control{% if description_error %} is-invalid{% endif %}" id="report_description" name="description" rows="3" maxlength="{{ max_report_length }}" required placeholder="z. B. Delle im Schallbecher nach der Probe am Freitag" aria-describedby="report_description_help{% if description_error %} report_description_error{% elif report_error and not field_error %} report_error{% endif %}"{% if description_error %} aria-invalid="true"{% endif %}>{{ description }}</textarea>
+    {% if description_error %}<div class="invalid-feedback" id="report_description_error">{{ report_error }}</div>{% endif %}
+    <div class="form-text" id="report_description_help">Höchstens {{ max_report_length }} Zeichen. Wer das Inventar betreut, sieht deine Meldung.</div>
+    <label class="form-label mt-3" for="report_photo">Foto (optional)</label>
+    {% set photo_error = field_error and report_error_field == "photo" %}
+    <input class="form-control{% if photo_error %} is-invalid{% endif %}" type="file" id="report_photo" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="report_photo_help{% if photo_error %} report_photo_error{% endif %}"{% if photo_error %} aria-invalid="true"{% endif %}>
+    {% if photo_error %}<div class="invalid-feedback" id="report_photo_error">{{ report_error }}</div>{% endif %}
+    <div class="form-text" id="report_photo_help">JPEG, PNG, WebP oder HEIC. Ortsangaben und andere Metadaten werden entfernt.</div>
+    <div class="nw-actions mt-3">
+      <button class="btn btn-primary"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Melden</button>
+    </div>
+  </form>
+  <p class="nw-hint nw-muted mt-2 mb-0">Bitte melde Schäden und Verluste gleich. Was die Reparatur kostet und wer sie macht, regelt das Inventar.</p>
 </section>
 {% endblock %}

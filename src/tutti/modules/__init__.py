@@ -24,7 +24,7 @@ from tutti.config import Settings
 from tutti.groups.transfer_kinds import AccountTransfer
 from tutti.history.kinds import HistoryKind
 from tutti.links.kinds import LinkKind
-from tutti.loans.kinds import LoanKind
+from tutti.loans.kinds import LoanKind, TermsScope
 from tutti.models import Group
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
 from tutti.stats.charts import OverviewChart
@@ -33,6 +33,8 @@ from tutti.suggest.fields import SuggestField
 
 # Path of the list of loans below ``/g/{slug}``, a part of the core
 LOANS_PATH = "/loans"
+# Path of the open loans per person below ``/g/{slug}`` (#433), shown below "Ausgeliehen"
+LOAN_PEOPLE_PATH = "/loans/people"
 
 
 @dataclass(frozen=True)
@@ -129,7 +131,7 @@ class ModuleSpec:
     :param history_kinds: kinds of objects whose history the module records (see
         ``tutti.history``); the module writes the events itself
     :param loan_kinds: kinds of objects the module lends (see ``tutti.loans``); a module with
-        loan kinds also gets the entry "Ausgeliehen" in the navigation
+        loan kinds also gets the entries "Ausgeliehen" and "Nach Person" in the navigation
     :param link_kinds: kinds of objects with a short link and QR code (see ``tutti.links``)
     :param overview_figures: counts the current figures for the start page of the module (see
         ``OverviewFigure``), called when that page is opened; the core shows only those whose
@@ -510,7 +512,8 @@ def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
 
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
-    :return: "Ausgeliehen" when the user may see loans of any module, else nothing.
+    :return: "Ausgeliehen" and below it "Nach Person" (#433) when the user may see loans of any
+        module, else nothing.
     """
     if not any(
         ctx.can(kind.permission) for module in usable_modules(ctx) for kind in module.loan_kinds
@@ -518,8 +521,14 @@ def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
         return []
     # Loans of all modules in one list, a part of the core
     url = f"/g/{ctx.group.slug}{LOANS_PATH}"
-    active = current_path == url or current_path.startswith(url + "/")
-    return [NavLink("loans", "Ausgeliehen", "box-arrow-up-right", url, active)]
+    people = f"/g/{ctx.group.slug}{LOAN_PEOPLE_PATH}"
+    on_people = current_path == people or current_path.startswith(people + "/")
+    # The pages per person lie below /loans, but have their own entry
+    active = not on_people and (current_path == url or current_path.startswith(url + "/"))
+    return [
+        NavLink("loans", "Ausgeliehen", "box-arrow-up-right", url, active),
+        NavLink("loan_people", "Nach Person", "people", people, on_people),
+    ]
 
 
 def group_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
@@ -567,6 +576,34 @@ def personal_group_tiles(db: Session, ctx: GroupContext) -> list[tuple[str, str]
     ]
 
 
+def terms_scope_sections(group: Group) -> list[tuple[str, str, tuple[TermsScope, ...]]]:
+    """Collects the scopes of loan terms of the modules a group has on (#419).
+
+    :param group: The group.
+    :return: Key and label of each module with its scopes, in registry order; modules without
+        scopes are left out.
+    """
+    sections = []
+    for module in enabled_modules(group):
+        scopes = tuple(scope for kind in module.loan_kinds for scope in kind.terms_scopes)
+        if scopes:
+            sections.append((module.key, module.label, scopes))
+    return sections
+
+
+def all_terms_scopes() -> dict[str, TermsScope]:
+    """Lists the scopes of loan terms of every module, switched on or not, for the import.
+
+    :return: Scope by key, in registry order.
+    """
+    return {
+        scope.key: scope
+        for module in MODULES
+        for kind in module.loan_kinds
+        for scope in kind.terms_scopes
+    }
+
+
 # Sections of the group administration that belong to the core, paths below /g/{slug}/admin
 CORE_ADMIN_ENTRIES = (
     NavEntry("settings", "Einstellungen", "gear", "/settings", GROUP_ADMIN),
@@ -576,6 +613,10 @@ CORE_ADMIN_ENTRIES = (
     NavEntry("stats", "Statistik", "bar-chart", "/stats", GROUP_ADMIN),
     NavEntry("roles", "Rollen", "shield-check", "/roles", ROLES_ADMIN),
 )
+# Loan terms per scope (#419) and the lines to sign on the slip (#420): shown to whoever may change
+# the text of at least one scope or runs the group, so it has no single permission and is added by
+# ``group_admin_nav`` itself
+LOAN_TERMS_ENTRY = NavEntry("loan-terms", "Leihbedingungen", "file-earmark-text", "/loan-terms")
 
 # Sections of the app administration, paths below /admin; only app admins reach it
 APP_ADMIN_ENTRIES = (
@@ -617,10 +658,18 @@ def group_admin_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
 
     :param ctx: Group, user and role of the request.
     :param current_path: Path of the current request, marks the active section.
-    :return: Core sections first, then the sections of the modules, as far as the role allows.
+    :return: Core sections first (the loan terms when the group has scopes of them and the page
+        opens for the user, ``slip_settings.may_open_terms_page``), then the sections of the
+        modules, as far as the role allows.
     """
+    # Imported here: loans.terms reads the scopes from this registry
+    from tutti.loans.slip_settings import may_open_terms_page
+
+    has_scopes = any(scopes for _key, _label, scopes in terms_scope_sections(ctx.group))
+    may_change_terms = has_scopes and may_open_terms_page(ctx)
     entries = [
         *CORE_ADMIN_ENTRIES,
+        *((LOAN_TERMS_ENTRY,) if may_change_terms else ()),
         *(e for module in enabled_modules(ctx.group) for e in module.admin_nav),
     ]
     return _links(entries, f"/g/{ctx.group.slug}/admin", current_path, ctx)

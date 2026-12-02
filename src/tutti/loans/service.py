@@ -6,26 +6,40 @@ transaction, in the group that owns the object (``history_group``): for most kin
 group, for shared inventory the primary group of the item, then without the recipient. The loan
 itself belongs to the lending group, its lists show it and only it takes the object back. An
 object has at most one open loan, the database enforces it with a partial unique index. The
-recipient is a member of the group when the typed name matches exactly one member, otherwise free
-text; the name is kept as it was, so a loan still reads right after the member left. Names of
-free-text recipients are removed once the object is deleted or retired (``forget_object``).
+recipient is a member of the group when the typed name matches exactly one member or the member
+was chosen by membership (#435), otherwise free text; the name is kept as it was, so a loan
+still reads right after the member left. Names of free-text recipients are removed once the
+object is deleted or retired (``forget_object``).
+Before a member is removed or leaves, ``open_loans_of_member`` lists what they still have (#424);
+removing stays possible and leaves the loans open.
+
+A member who got an object confirms its receipt and the loan terms in the app (#421,
+``confirm_loan``) for kinds that allow it (``LoanKind.confirmable``). The loan keeps the time and
+a copy of the terms text, so a later change of the terms does not alter what was confirmed; the
+copy goes with the loan when the object is deleted. The confirmation is no electronic signature
+in the legal sense, the signed slip on paper (#420) stays the proof the club keeps.
 """
 
 import uuid
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from types import EllipsisType
 
 from fastapi import HTTPException, status
-from sqlalchemy import Connection, Select, delete, func, select, update
+from sqlalchemy import ColumnElement, Connection, Select, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.history.actor import anonymous_actor
 from tutti.history.service import ANONYMOUS, anonymise_recipients, record_event
 from tutti.loans.kinds import LoanKind, LoanObject
+from tutti.loans.terms import object_terms, terms_digest
 from tutti.models import Group, Loan, Membership, RecipientKind, User
+from tutti.models.base import utc_now
 from tutti.stats.daily import bump
 from tutti.stats.figures import StatFigure
 from tutti.suggest.fields import Suggestion
@@ -45,6 +59,15 @@ class LoanError(ValueError):
 
 class AlreadyLentError(LoanError):
     """The object has an open loan already (API 409)."""
+
+
+class TermsChangedError(LoanError):
+    """The loan terms changed after the member read them, the confirmation waits (API 409)."""
+
+
+TERMS_CHANGED = (
+    "Die Leihbedingungen wurden inzwischen geändert. Bitte lies sie noch einmal und bestätige dann."
+)
 
 
 @dataclass(frozen=True)
@@ -78,6 +101,27 @@ def loan_kinds(ctx: GroupContext) -> list[LoanKind]:
         for module in usable_modules(ctx)
         for kind in module.loan_kinds
         if ctx.can(kind.permission)
+    ]
+
+
+def own_loan_kinds(ctx: GroupContext) -> list[LoanKind]:
+    """Lists the kinds whose objects a recipient may see by name among their own loans.
+
+    The rule of the profile before leaving (#424): a kind counts when the group has its module on
+    and the user holds ``LoanKind.own_permission`` (scores ``noten.lesen``, inventory
+    ``inventar.eigene``); ``None`` shows the names to every recipient. The module's read
+    permission is not needed, "Meine Ausrüstung" works with ``inventar.eigene`` alone.
+
+    :param ctx: Group context of the member asking about their own loans.
+    :return: Kinds in registry order.
+    """
+    from tutti.modules import enabled_modules
+
+    return [
+        kind
+        for module in enabled_modules(ctx.group)
+        for kind in module.loan_kinds
+        if kind.own_permission is None or ctx.can(kind.own_permission)
     ]
 
 
@@ -150,9 +194,11 @@ def history_group(db: Session, ctx: GroupContext, kind: str, object_id: uuid.UUI
     :param object_id: Its id.
     :return: The owner the kind names (``LoanKind.owner_of``), otherwise the lending group.
     """
-    from tutti.modules import usable_modules
+    # Every module the group has on, not only those the user may read: a member with just
+    # inventar.eigene confirms a shared item (#421), and its events still belong to the owner.
+    from tutti.modules import enabled_modules
 
-    for module in usable_modules(ctx):
+    for module in enabled_modules(ctx.group):
         for loan_kind in module.loan_kinds:
             if loan_kind.key == kind and loan_kind.owner_of is not None:
                 return loan_kind.owner_of(db, object_id) or ctx.group.id
@@ -176,6 +222,28 @@ def open_loan(db: Session, group_id: uuid.UUID, kind: str, object_id: uuid.UUID)
             Loan.returned_on.is_(None),
         )
     )
+
+
+def last_return(db: Session, group_id: uuid.UUID, kind: str, object_id: uuid.UUID) -> Loan | None:
+    """Returns the loan of an object a group took back last, for the receipt on its page (#423).
+
+    :param db: Database session.
+    :param group_id: The group; loans of other groups are never found.
+    :param kind: Kind of the object.
+    :param object_id: Its id.
+    :return: The loan with the latest return, ``None`` when the group never took it back.
+    """
+    return db.scalars(
+        select(Loan)
+        .where(
+            Loan.group_id == group_id,
+            Loan.kind == kind,
+            Loan.object_id == object_id,
+            Loan.returned_on.is_not(None),
+        )
+        .order_by(Loan.returned_on.desc(), Loan.created_at.desc())
+        .limit(1)
+    ).first()
 
 
 def open_loans_for(
@@ -270,36 +338,44 @@ def _record_loan_event(
     event: str,
     data: dict[str, object],
     note: str | None,
+    *,
+    hide_actor: bool = False,
 ) -> None:
     """Writes an event of a loan into the history of the group that owns the object.
 
     When another group owns it (a shared item), its history learns that and when the object went
     out, and which group issued it, but not to whom: recipients stay with the lending group.
+    With ``hide_actor`` it does not learn who acted either; the confirmation (#421) uses that,
+    because there the actor is the recipient. Issue, extension and return by a partner group keep
+    their actor, as since #277: the owner sees who of the partner group handled its item.
 
     :param db: Database session.
     :param ctx: Group context of the lending group.
     :param loan: The loan.
-    :param event: ``loaned``, ``extended`` or ``returned``.
+    :param event: ``loaned``, ``extended``, ``returned`` or ``confirmed``.
     :param data: Details of the event, recipient data included.
     :param note: Note of the event.
+    :param hide_actor: Leave the actor empty when the event goes into another group's history.
     """
     owner = history_group(db, ctx, loan.kind, loan.object_id)
-    if owner != ctx.group.id:
+    foreign = owner != ctx.group.id
+    if foreign:
         data = {
             key: value
             for key, value in data.items()
             if key not in {"recipient_name", "recipient_kind", "recipient_contact"}
         } | {"lending_group": ctx.group.name}
         note = None
-    record_event(
-        db,
-        group_id=owner,
-        kind=loan.kind,
-        object_id=loan.object_id,
-        event=event,
-        data=data,
-        note=note,
-    )
+    with anonymous_actor(db) if foreign and hide_actor else nullcontext():
+        record_event(
+            db,
+            group_id=owner,
+            kind=loan.kind,
+            object_id=loan.object_id,
+            event=event,
+            data=data,
+            note=note,
+        )
 
 
 def _check_dates(issued_on: date, due_on: date | None) -> None:
@@ -313,6 +389,40 @@ def _check_dates(issued_on: date, due_on: date | None) -> None:
         raise LoanError("Die Rückgabe kann nicht vor der Ausgabe liegen.")
 
 
+UNKNOWN_MEMBER = "Dieses Mitglied gibt es in der Gruppe nicht."
+
+
+def chosen_recipient(
+    db: Session, group: Group, recipient: str | None, membership_id: uuid.UUID | None
+) -> tuple[str, RecipientKind, uuid.UUID | None]:
+    """Decides who gets an object: a member chosen by membership, or a typed name (#435).
+
+    :param db: Database session.
+    :param group: The lending group.
+    :param recipient: Name as typed; ignored when a membership is given.
+    :param membership_id: A member chosen on the page of a person, so two members of the same
+        name stay apart; it must belong to ``group``.
+    :return: Name to store, kind of recipient and membership; a chosen member keeps the current
+        display name, a typed name becomes a member when exactly one member has it.
+    :raises LoanError: Without a name, for a name too long, or for a membership of another group
+        or none at all (one neutral message for both).
+    """
+    if membership_id is not None:
+        member = db.scalar(
+            select(Membership).where(
+                Membership.id == membership_id, Membership.group_id == group.id
+            )
+        )
+        if member is None:
+            raise LoanError(UNKNOWN_MEMBER)
+        return member.user.display_name[:MAX_NAME_LENGTH], RecipientKind.MEMBER, member.id
+    name = _clean(recipient, "Der Name")
+    if name is None:
+        raise LoanError("Bitte angeben, wer es bekommt.")
+    recipient_kind, found = resolve_recipient(db, group, name)
+    return name, recipient_kind, found
+
+
 def issue_loan(
     db: Session,
     ctx: GroupContext,
@@ -320,6 +430,7 @@ def issue_loan(
     object_id: uuid.UUID,
     *,
     recipient: str,
+    membership_id: uuid.UUID | None = None,
     contact: str | None = None,
     issued_on: date | None = None,
     due_on: date | None = None,
@@ -332,20 +443,20 @@ def issue_loan(
     :param ctx: Group context; the kind was checked with ``loan_kind_for``.
     :param kind: Kind of the object.
     :param object_id: Its id; the caller checked it with ``object_for``.
-    :param recipient: Name of the recipient, a member or free text.
+    :param recipient: Name of the recipient, a member or free text; ignored with a membership.
+    :param membership_id: The member who gets it, chosen directly (#435, ``chosen_recipient``);
+        ``None`` reads the member from the name.
     :param contact: How to reach a recipient without account.
     :param issued_on: Day of issue, today by default.
     :param due_on: Planned return, optional.
     :param condition: State at issue.
     :param note: Free text, e.g. which parts are missing.
     :return: The new loan.
-    :raises LoanError: Without recipient, with wrong dates or when the kind refuses the object
-        (``LoanKind.check``).
+    :raises LoanError: Without recipient, for a membership of another group, with wrong dates or
+        when the kind refuses the object (``LoanKind.check``).
     :raises AlreadyLentError: When the object is lent already.
     """
-    name = _clean(recipient, "Der Name")
-    if name is None:
-        raise LoanError("Bitte angeben, wer es bekommt.")
+    name, recipient_kind, member_id = chosen_recipient(db, ctx.group, recipient, membership_id)
     refused = kind.check(db, ctx.group.id, object_id) if kind.check is not None else None
     if refused:
         raise LoanError(refused)
@@ -353,14 +464,13 @@ def issue_loan(
     _check_dates(issued, due_on)
     if open_loan(db, ctx.group.id, kind.key, object_id) is not None:
         raise AlreadyLentError(ALREADY_LENT.format(done=kind.done))
-    recipient_kind, membership_id = resolve_recipient(db, ctx.group, name)
     loan = Loan(
         id=uuid.uuid4(),
         group_id=ctx.group.id,
         kind=kind.key,
         object_id=object_id,
         recipient_kind=recipient_kind,
-        recipient_membership_id=membership_id,
+        recipient_membership_id=member_id,
         recipient_name=name,
         recipient_contact=_clean(contact, "Der Kontakt")
         if recipient_kind == RecipientKind.TEXT
@@ -407,6 +517,7 @@ def record_loan(
     condition_in: str | None = None,
     note: str | None = None,
     user_id: uuid.UUID | None = None,
+    contact: str | None = None,
 ) -> Loan:
     """Writes a loan that happened already, with its own dates, for imports of old lists.
 
@@ -426,6 +537,7 @@ def record_loan(
     :param condition_in: State at return.
     :param note: Free text.
     :param user_id: The user who records it, stored as the one who issued and took back.
+    :param contact: How to reach a free-text recipient.
     :return: The new loan; a second open loan of the object fails at the unique index.
     """
     loan = Loan(
@@ -436,6 +548,7 @@ def record_loan(
         recipient_kind=RecipientKind.MEMBER if membership_id else RecipientKind.TEXT,
         recipient_membership_id=membership_id,
         recipient_name=recipient,
+        recipient_contact=contact,
         issued_on=issued_on,
         issued_by_id=user_id,
         due_on=due_on,
@@ -537,6 +650,129 @@ def return_loan(
     module = loan.kind.split(".", 1)[0]
     bump(db, ctx.group.account_id, ctx.group.id, f"{module}.loans_returned")
     return loan
+
+
+def may_confirm(ctx: GroupContext, loan: Loan) -> bool:
+    """Tells whether the user asking may confirm the receipt of a loan (#421).
+
+    :param ctx: Group context of the request.
+    :param loan: The loan.
+    :return: ``True`` for an open loan of this group to the user's own membership; never for an
+        app admin without membership, free-text recipients or returned loans.
+    """
+    return (
+        ctx.is_member
+        and loan.group_id == ctx.group.id
+        and loan.returned_on is None
+        and loan.recipient_kind == RecipientKind.MEMBER
+        and loan.recipient_membership_id == ctx.membership.id
+    )
+
+
+def _confirmed_data(loan: Loan, terms: tuple[str, str] | None) -> dict[str, object]:
+    """Collects what the history keeps about a confirmation.
+
+    :param loan: The confirmed loan.
+    :param terms: Label and text of the confirmed terms, ``None`` without terms.
+    :return: Recipient as for every loan event and the label of the terms, empty without terms;
+        the text itself stays on the loan.
+    """
+    return {**_loan_data(loan), "terms": terms[0] if terms else None}
+
+
+def _store_confirmation(
+    loan: Loan, terms: tuple[str, str] | None, confirmed_at: datetime | None
+) -> None:
+    """Writes time and terms text of a confirmation onto the loan.
+
+    :param loan: The loan.
+    :param terms: Label and text of the terms that applied, ``None`` without terms.
+    :param confirmed_at: When, now by default.
+    """
+    loan.confirmed_at = confirmed_at or utc_now()
+    loan.confirmed_terms = terms[1] if terms else None
+
+
+def confirm_loan(
+    db: Session,
+    ctx: GroupContext,
+    kind: LoanKind,
+    loan: Loan,
+    *,
+    digest: str,
+    terms: tuple[str, str] | None | EllipsisType = ...,
+) -> bool:
+    """Confirms receipt and loan terms of an open loan as its recipient member (#421).
+
+    The terms are those of the lending group for the scope of the object, read in this request;
+    their text is copied onto the loan. ``digest`` is the ``terms_digest`` of the text the member
+    was shown, so terms changed in between are not confirmed unread. A loan confirmed already
+    stays as it is, with its first time and text.
+
+    :param db: Database session, the caller commits.
+    :param ctx: Group context of the recipient member.
+    :param kind: Kind of the loan.
+    :param loan: The loan, loaded for the member (it is locked and read again here).
+    :param digest: ``terms_digest`` of the terms text shown to the member.
+    :param terms: Current label and text of the terms for the object, ``None`` without terms,
+        when the caller read them in this request already (one query for many loans instead of
+        one each); left out, they are read here.
+    :return: ``True`` when it was confirmed now, ``False`` when it was confirmed before.
+    :raises LookupError: When it is no open loan of this group to the member asking, so the
+        caller answers like for an unknown object.
+    :raises LoanError: For a kind that members do not confirm.
+    :raises TermsChangedError: When the terms differ from those shown.
+    """
+    if not kind.confirmable or loan.kind != kind.key:
+        raise LoanError("Diese Ausleihe wird nicht in der App bestätigt.")
+    # Locked and read again, so two clicks at once write one confirmation and one event
+    locked = db.scalar(
+        select(Loan)
+        .where(Loan.id == loan.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None or not may_confirm(ctx, locked):
+        raise LookupError(loan.id)
+    if locked.confirmed_at is not None:
+        return False
+    current = object_terms(db, ctx.group, kind, locked.object_id) if terms is ... else terms
+    # Compared only now, under the lock, so a loan confirmed meanwhile never reports changed terms
+    if digest != terms_digest(current[1] if current else None):
+        raise TermsChangedError(TERMS_CHANGED)
+    _store_confirmation(locked, current, None)
+    # The member's name stays with their own group, the owner of a shared item sees no actor
+    _record_loan_event(
+        db, ctx, locked, "confirmed", _confirmed_data(locked, current), None, hide_actor=True
+    )
+    return True
+
+
+def record_confirmation(
+    db: Session,
+    loan: Loan,
+    terms: tuple[str, str] | None,
+    *,
+    confirmed_at: datetime | None = None,
+) -> None:
+    """Writes a confirmation without checks, for the seeds of demo and load test.
+
+    The event goes into the history of the loan's group, like ``record_loan`` does.
+
+    :param db: Database session, the caller commits.
+    :param loan: An open loan to a member.
+    :param terms: Label and text of the confirmed terms, ``None`` without terms.
+    :param confirmed_at: When, now by default.
+    """
+    _store_confirmation(loan, terms, confirmed_at)
+    record_event(
+        db,
+        group_id=loan.group_id,
+        kind=loan.kind,
+        object_id=loan.object_id,
+        event="confirmed",
+        data=_confirmed_data(loan, terms),
+    )
 
 
 def companions_of(
@@ -651,6 +887,7 @@ def _group_loans_query(
     recipient: str | None,
     overdue: bool,
     returned: bool,
+    person: ColumnElement[bool] | None = None,
 ) -> Select[tuple[Loan]]:
     """Builds the query for the list of the group.
 
@@ -660,6 +897,7 @@ def _group_loans_query(
     :param recipient: Only recipients whose name contains this text.
     :param overdue: Only overdue loans.
     :param returned: Returned loans instead of open ones.
+    :param person: Only the loans of one person (#433, ``people.Recipient.where``).
     :return: The query, open loans by return date, returned ones newest first.
     """
     keys = [kind.key for kind in kinds if module is None or kind.module == module]
@@ -674,6 +912,8 @@ def _group_loans_query(
         query = query.where(Loan.recipient_name.icontains(recipient, autoescape=True))
     if overdue:
         query = query.where(Loan.due_on < today())
+    if person is not None:
+        query = query.where(person)
     return query
 
 
@@ -685,6 +925,7 @@ def group_loans(
     recipient: str | None = None,
     overdue: bool = False,
     returned: bool = False,
+    person: ColumnElement[bool] | None = None,
     limit: int = PAGE_SIZE,
     offset: int = 0,
 ) -> tuple[list[LoanRow], int]:
@@ -696,6 +937,7 @@ def group_loans(
     :param recipient: Only recipients whose name contains this text.
     :param overdue: Only overdue loans.
     :param returned: Returned loans instead of open ones.
+    :param person: Only the loans of one person, the condition of ``people.Recipient.where``.
     :param limit: Rows per page.
     :param offset: Rows to skip.
     :return: Rows of the page and the number of all matching loans.
@@ -708,6 +950,7 @@ def group_loans(
         recipient=recipient,
         overdue=overdue,
         returned=returned,
+        person=person,
     )
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
     loans = db.scalars(query.limit(limit).offset(offset)).all()
@@ -729,6 +972,188 @@ def group_loans(
         for loan in loans
     ]
     return rows, total
+
+
+@dataclass(frozen=True)
+class MemberLoan:
+    """One open loan of a group to one of its members (#424).
+
+    :param loan: The loan.
+    :param kind: Its kind.
+    :param target: How the object is shown, ``None`` when ``describe`` no longer finds it (the
+        services remove loans with their object, so this only guards against stray rows).
+    """
+
+    loan: Loan
+    kind: LoanKind
+    target: LoanObject | None
+
+    @property
+    def label(self) -> str:
+        """Names the object, also when it can no longer be looked up.
+
+        :return: Its label, otherwise the name of the kind.
+        """
+        return self.target.label if self.target is not None else self.kind.label
+
+    @property
+    def overdue(self) -> bool:
+        """Tells whether the planned return day has passed.
+
+        :return: ``True`` when a return day is set and lies before today.
+        """
+        return is_overdue(self.loan)
+
+
+@dataclass(frozen=True)
+class OpenLoansOfKind:
+    """The open loans of one kind to a member, as far as the viewer may see them.
+
+    :param kind: The kind.
+    :param count: Number of open loans of this kind.
+    :param loans: The loans with their objects; empty when the viewer may only see the number.
+    """
+
+    kind: LoanKind
+    count: int
+    loans: tuple[MemberLoan, ...]
+
+    @property
+    def counted(self) -> str:
+        """Writes the number in German.
+
+        :return: For example ``2 Notensätze``.
+        """
+        return self.kind.counted(self.count)
+
+
+@dataclass(frozen=True)
+class OpenLoansSummary:
+    """What a member still has of the group, grouped by kind (#424).
+
+    :param kinds: One entry per kind with open loans, in registry order.
+    """
+
+    kinds: tuple[OpenLoansOfKind, ...]
+
+    @property
+    def total(self) -> int:
+        """Counts all open loans.
+
+        :return: The number over every kind.
+        """
+        return sum(entry.count for entry in self.kinds)
+
+    @property
+    def phrase(self) -> str:
+        """Writes the numbers of every kind as one German phrase.
+
+        :return: For example ``2 Notensätze und 1 Gegenstand``, empty without open loans.
+        """
+        parts = [entry.counted for entry in self.kinds]
+        if len(parts) < 2:
+            return "".join(parts)
+        return f"{', '.join(parts[:-1])} und {parts[-1]}"
+
+
+def member_loan_kinds(group: Group) -> dict[str, LoanKind]:
+    """Lists the kinds of the modules the group has on, whatever the viewer may do.
+
+    :param group: The group.
+    :return: Kinds by key, in registry order.
+    """
+    from tutti.modules import enabled_modules
+
+    return {kind.key: kind for module in enabled_modules(group) for kind in module.loan_kinds}
+
+
+def open_loans_of_member(db: Session, group: Group, membership: Membership) -> list[MemberLoan]:
+    """Lists what the group lent or issued to a member and has not taken back (#424).
+
+    Only loans of this group to this membership count, and only kinds of modules the group has
+    on; loans of other groups never appear, even to the same user. The caller decides what the
+    viewer may see of them (``summarise_open_loans``).
+
+    :param db: Database session.
+    :param group: The lending group.
+    :param membership: The member, a membership of ``group``.
+    :return: Open loans, the next return first, open-ended ones last.
+    """
+    kinds = member_loan_kinds(group)
+    if not kinds:
+        return []
+    loans = db.scalars(
+        select(Loan)
+        .where(
+            Loan.group_id == group.id,
+            Loan.recipient_membership_id == membership.id,
+            Loan.returned_on.is_(None),
+            Loan.kind.in_(list(kinds)),
+        )
+        .order_by(Loan.due_on.asc().nulls_last(), Loan.issued_on, Loan.id)
+    ).all()
+    targets: dict[str, Mapping[uuid.UUID, LoanObject]] = {}
+    for key, kind in kinds.items():
+        ids = [loan.object_id for loan in loans if loan.kind == key]
+        if ids:
+            targets[key] = kind.describe(db, group.id, ids)
+    return [
+        MemberLoan(
+            loan=loan, kind=kinds[loan.kind], target=targets.get(loan.kind, {}).get(loan.object_id)
+        )
+        for loan in loans
+    ]
+
+
+def summarise_open_loans(
+    loans: Iterable[MemberLoan], may_see: Callable[[LoanKind], bool]
+) -> OpenLoansSummary:
+    """Groups open loans by kind and hides the objects of kinds the viewer may not see.
+
+    :param loans: Open loans from ``open_loans_of_member``.
+    :param may_see: Tells whether the viewer may see the objects of a kind; for the others only
+        the number is kept.
+    :return: The summary, kinds in registry order, loans in the order given.
+    """
+    from tutti.modules import MODULES
+
+    order = {kind.key: index for index, kind in enumerate(k for m in MODULES for k in m.loan_kinds)}
+    grouped: dict[str, list[MemberLoan]] = {}
+    for entry in loans:
+        grouped.setdefault(entry.kind.key, []).append(entry)
+    return OpenLoansSummary(
+        kinds=tuple(
+            OpenLoansOfKind(
+                kind=entries[0].kind,
+                count=len(entries),
+                loans=tuple(entries) if may_see(entries[0].kind) else (),
+            )
+            for key, entries in sorted(grouped.items(), key=lambda pair: order.get(pair[0], 0))
+        )
+    )
+
+
+def open_loan_counts(db: Session, group: Group) -> dict[uuid.UUID, int]:
+    """Counts the open loans of the group per member, for the member list (#424).
+
+    :param db: Database session.
+    :param group: The lending group.
+    :return: Number of open loans by membership id; members without one are missing.
+    """
+    kinds = member_loan_kinds(group)
+    if not kinds:
+        return {}
+    rows = db.execute(
+        select(Loan.recipient_membership_id, func.count())
+        .where(
+            Loan.group_id == group.id,
+            Loan.recipient_membership_id.is_not(None),
+            Loan.returned_on.is_(None),
+            Loan.kind.in_(list(kinds)),
+        )
+        .group_by(Loan.recipient_membership_id)
+    )
+    return {membership_id: count for membership_id, count in rows}
 
 
 def recipient_suggestions(db: Session, group: Group, text: str, limit: int) -> list[Suggestion]:

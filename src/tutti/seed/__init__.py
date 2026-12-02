@@ -10,7 +10,13 @@ Musterhausen, each with every module switched on and a little of everything the 
 - ``forscore``: in Beispielstadt, a forScore backup compared with the stock (fields filled, a
   draft setlist with a hint line for a piece that is not in the stock),
 - ``inventar``: items of every area with maintenance, a stocktaking, photos, an invoice, a
-  uniform set, issued items and, from Beispielstadt to Musterhausen, a shared category,
+  uniform set, issued items, a handover of which only the tuba is back (the receipt of a return,
+  #423) and, from Beispielstadt to Musterhausen, a shared category; in Beispielstadt the member
+  with the clarinet has reported damage with a photo (#425), still open,
+- ``loans``: in Beispielstadt, invented loan terms for instruments and uniforms (#419) and
+  lines to sign on the slip with the guardian line (#420); Musterhausen prints none; in both
+  groups the issued uniform set is confirmed in the app (#421), the clarinet is not yet; the
+  members with issued items hold the own role "Ausrüstung" (``inventar.eigene``),
 - ``importer``: an import job in Beispielstadt waiting for review, the last and optional step,
 - ``figures``: eight weeks of statistics.
 
@@ -42,7 +48,19 @@ from tutti.quotas.reconcile import refresh_storage
 from tutti.seed.figures import seed_downloads, seed_history
 from tutti.seed.forscore import seed_forscore_sync
 from tutti.seed.importer import seed_import
-from tutti.seed.inventar import seed_inventory, seed_inventory_extras, seed_share
+from tutti.seed.inventar import (
+    seed_damage_report,
+    seed_inventory,
+    seed_inventory_extras,
+    seed_returned_handover,
+    seed_share,
+)
+from tutti.seed.loans import (
+    seed_confirmations,
+    seed_equipment_role,
+    seed_loan_terms,
+    seed_slip_signatures,
+)
 from tutti.seed.members import seed_members
 from tutti.seed.noten import (
     PIECES,
@@ -59,7 +77,8 @@ GROUPS = [
     ("beispielstadt", "Stadtkapelle Beispielstadt e.V."),
     ("musterhausen", "Brassband Musterhausen"),
 ]
-# Group with the import job, and the group that shares its sound equipment with the other one
+# Group with the import job, the loan terms and the lines to sign, and the group that shares its
+# sound equipment with the other one
 IMPORT_GROUP = "beispielstadt"
 SHARE = ("beispielstadt", "musterhausen")
 # Items a group does not own: the brass band borrows the sound equipment of the concert band
@@ -93,12 +112,20 @@ def seed_group(
     seed_score_loans(db, group, score_sets, members, rng)
     seed_inventory(db, group, BORROWED.get(slug, frozenset()))
     seed_inventory_extras(db, settings, group, members, rng)
+    seed_returned_handover(db, group, members)
     seed_setlists(db, group, score_sets)
     if members:
         # The first member is the one the demo logs in as
         seed_folder_exports(db, group, members[0][1])
     if slug == IMPORT_GROUP:
         seed_forscore_sync(db, group)
+        seed_loan_terms(db, group)
+        seed_slip_signatures(group)
+        seed_damage_report(db, settings, group)
+    # After the terms, so the confirmation copies them (#421)
+    seed_confirmations(db, group)
+    # So the members with issued items reach "Meine Ausrüstung" and confirm there
+    seed_equipment_role(db, group)
     seed_downloads(db, group, rng)
     db.flush()
     return group

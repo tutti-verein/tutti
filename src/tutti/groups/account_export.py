@@ -5,8 +5,12 @@ The archive holds, per group, the score sets with their files (``files/<group>/<
 and receipts (``beleg-<name>``), ``export.json`` with everything the import needs, history,
 loans, short links and the data of the modules included (``tutti-account-export``, version 3:
 ``modules`` of every group, #293; version 2: tuning and part of every part, #282) and CSV tables
-for people (``metadata/*.csv``). A module adds its part through ``ModuleSpec.account_transfer``
-(``groups/transfer_kinds.py``), the inventory for instance in ``tutti.modules.inventar.transfer``.
+for people (``metadata/*.csv``). The loan terms of a group (#419) travel under the optional key
+``loan_terms`` without a new version: an older import ignores it, a newer one reads exports
+without it as a group without terms. The lines to sign on the slip (#420) travel the same way
+under ``slip`` (``signatures``, ``guardian_line``). A module adds its part through
+``ModuleSpec.account_transfer`` (``groups/transfer_kinds.py``), the inventory for instance in
+``tutti.modules.inventar.transfer``.
 Members appear by display name and roles only, never with IdP data such as subject or email. The
 job runs in the background; the file lies below ``DATA_DIR/accounts/<account_id>/exports`` and is
 removed after ``EXPORT_RETENTION_DAYS`` days.
@@ -31,12 +35,14 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, staging_path
 from tutti.history.service import jsonable
+from tutti.loans.slip_settings import slip_settings
 from tutti.models import (
     Account,
     AccountExport,
     ExportState,
     Group,
     Loan,
+    LoanTerms,
     Membership,
     ObjectEvent,
     ObjectLink,
@@ -352,6 +358,7 @@ def _group_data(
             "accent_color": group.print_accent_color,
             "font": group.print_font,
         },
+        "slip": _slip_data(group),
         "score_sets": sets,
         "setlists": [
             {
@@ -386,8 +393,19 @@ def _group_data(
         "history": _history_data(db, group),
         "loans": _loan_data(db, group),
         "links": _link_data(db, group),
+        "loan_terms": _terms_data(db, group),
         "modules": _module_data(db, group, archive, store, group_dir),
     }
+
+
+def _slip_data(group: Group) -> dict[str, bool]:
+    """Writes the lines to sign on the slip of a group (#420) for the export.
+
+    :param group: The group.
+    :return: ``signatures`` and ``guardian_line`` as stored.
+    """
+    settings = slip_settings(group)
+    return {"signatures": settings.signatures, "guardian_line": settings.guardian_line}
 
 
 class _ModuleFiles:
@@ -485,7 +503,7 @@ def _history_data(db: Session, group: Group) -> list[dict[str, Any]]:
 
 
 def _loan_data(db: Session, group: Group) -> list[dict[str, Any]]:
-    """Describes the loans of a group; recipients appear by name only.
+    """Describes the loans of a group; recipients by name only, confirmations with their text.
 
     :param db: Database session.
     :param group: The group.
@@ -506,6 +524,9 @@ def _loan_data(db: Session, group: Group) -> list[dict[str, Any]]:
             "condition_out": loan.condition_out,
             "condition_in": loan.condition_in,
             "note": loan.note,
+            # Confirmation by the recipient member in the app (#421), with the text confirmed
+            "confirmed_at": jsonable(loan.confirmed_at),
+            "confirmed_terms": loan.confirmed_terms,
         }
         for loan in loans
     ]
@@ -522,6 +543,27 @@ def _link_data(db: Session, group: Group) -> list[dict[str, Any]]:
         select(ObjectLink).where(ObjectLink.group_id == group.id).order_by(ObjectLink.created_at)
     )
     return [{"kind": link.kind, "object": str(link.object_id), "code": link.code} for link in links]
+
+
+def _terms_data(db: Session, group: Group) -> list[dict[str, Any]]:
+    """Describes the loan terms of a group (#419), switched-off modules included.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: JSON-compatible terms by scope, with the time and name of the last change.
+    """
+    rows = db.scalars(
+        select(LoanTerms).where(LoanTerms.group_id == group.id).order_by(LoanTerms.scope)
+    )
+    return [
+        {
+            "scope": row.scope,
+            "text": row.text,
+            "updated_at": row.updated_at.isoformat(),
+            "updated_by_name": row.updated_by_name,
+        }
+        for row in rows
+    ]
 
 
 def build_archive(db: Session, settings: Settings, account: Account, target: Path) -> None:

@@ -1,6 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# "Ausgeliehen": open (or returned) loans of the group over all modules, with filters on top.
-   Table from desktop width on (six columns with buttons are too wide for a tablet), a list below. Plain GET form, no JavaScript needed. #}
+   Table from desktop width on (six columns with buttons are too wide for a tablet), a list below. Plain GET form, no JavaScript needed.
+   Next to a member recipient of a kind members confirm (#421, ``LoanKind.confirmable``) a badge tells whether they did.
+   Returned loans carry a button for the receipt of their return (#423).
+   Each recipient's name leads to the page of the person (#433), the head to the overview "Nach Person". #}
 {% extends "group_base.html" %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/loans" %}
 {% set filter_query = "q=" ~ (q|urlencode) ~ "&module=" ~ ((module or "")|urlencode) %}
@@ -10,8 +13,16 @@
 {% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">(gelöscht)</span>{% endif %}
 {%- endmacro %}
 
+{# Name of the recipient as a link to their page (#433): a member by membership, anyone else
+   (free text, a member who left) through this very loan as the anchor #}
+{% macro person_link(row) -%}
+<a href="/g/{{ ctx.group.slug }}/loans/people/{% if row.loan.recipient_membership_id %}members/{{ row.loan.recipient_membership_id }}{% else %}loans/{{ row.loan.id }}{% endif %}">{{ row.loan.recipient_name }}</a>
+{%- endmacro %}
+
 {% macro recipient_cell(row) -%}
-{{ row.loan.recipient_name }}{% if row.member_left %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}
+{{ person_link(row) }}{% if row.member_left %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}
+{%- if row.loan.confirmed_at %} <span class="nw-badge nw-badge-ok" title="Bestätigt am {{ row.loan.confirmed_at|datetime_de }}"><i class="bi bi-check2-circle" aria-hidden="true"></i> bestätigt</span>
+{%- elif row.kind.confirmable and row.loan.recipient_kind.value == "member" and not row.loan.returned_on and not row.member_left %} <span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> nicht bestätigt</span>{% endif %}
 {%- endmacro %}
 
 {% macro actions(row) -%}
@@ -22,12 +33,17 @@
 </div>
 {%- endmacro %}
 
+{% macro receipt_button(row) -%}
+<a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Rücknahmebeleg</a>
+{%- endmacro %}
+
 {% block content %}
 <div class="nw-page-head">
   <div>
     <h1>Ausgeliehen</h1>
     <p>Was gerade verliehen ist, über alle Module.</p>
   </div>
+  <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> Nach Person</a>
 </div>
 
 <form method="get" action="{{ base }}" class="nw-filters" role="search">
@@ -79,6 +95,7 @@
         <th scope="col">Seit</th>
         {% if returned %}
         <th scope="col">Zurück am</th>
+        <th scope="col"><span class="visually-hidden">Aktionen</span></th>
         {% else %}
         <th scope="col">Zurück bis</th>
         <th scope="col"><span class="visually-hidden">Aktionen</span></th>
@@ -94,6 +111,7 @@
         <td>{{ row.loan.issued_on|date_de }}</td>
         {% if returned %}
         <td>{{ row.loan.returned_on|date_de if row.loan.returned_on else "" }}</td>
+        <td><div class="nw-actions">{{ receipt_button(row) }}</div></td>
         {% else %}
         <td>{{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% if row.overdue %} <span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}</td>
         <td>{{ actions(row) }}</td>
@@ -112,7 +130,7 @@
         <small>{{ row.kind.label }} · bei {{ recipient_cell(row) }}</small>
         <small>Seit {{ row.loan.issued_on|date_de }}{% if returned %}{% if row.loan.returned_on %} · zurück am {{ row.loan.returned_on|date_de }}{% endif %}{% else %} · zurück bis {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% endif %}</small>
         {% if row.overdue and not returned %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
-        {% if not returned %}<div class="mt-2">{{ actions(row) }}</div>{% endif %}
+        {% if returned %}<div class="mt-2 nw-actions">{{ receipt_button(row) }}</div>{% else %}<div class="mt-2">{{ actions(row) }}</div>{% endif %}
       </span>
     </div>
   </li>

@@ -10,8 +10,9 @@ items are generic and travel with the core, keyed by the item ids that ``import_
 The archive is untrusted: every item goes through ``create_item`` like a form, everything else is
 checked the same way the service checks input, and what does not fit is left out with a note for
 the person importing. Members are not part of the export, so who started or checked a count is
-not taken over. Photos and documents of items (#203) travel as files through ``export_files``
-and ``import_files``; the import checks and rewrites them like an upload.
+not taken over, nor who reported damage or loss of an item (#425): the record keeps the kind and
+the member's text of the report. Photos and documents of items (#203) travel as files through
+``export_files`` and ``import_files``; the import checks and rewrites them like an upload.
 """
 
 import uuid
@@ -48,6 +49,7 @@ from tutti.models import (
     ItemCondition,
     MaintenanceKind,
     MaintenanceStatus,
+    ReportKind,
     ShareLevel,
 )
 from tutti.models.base import utc_now
@@ -181,6 +183,8 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
                 "cost": jsonable(record.cost),
                 "next_due_on": jsonable(record.next_due_on),
                 "note": record.note,
+                "report": record.report_kind.value if record.report_kind else None,
+                "report_text": record.report_text,
             }
             for record in records
         ],
@@ -339,6 +343,10 @@ def _ref[T](found: dict[str, T], old: object) -> T | None:
 
 # What a broken value of the archive raises while it is read or checked
 BROKEN = (LookupError, ValueError, ArithmeticError, TypeError, AttributeError)
+# Longest text of a member's report, like the work of a record (#425)
+MAX_REPORT_TEXT = maintenance.MAX_LENGTHS["description"]
+# Kinds of member reports a maintenance record may carry in the export (#425)
+REPORT_VALUES = frozenset(kind.value for kind in ReportKind)
 # Kind of maintenance records in ``objects``, so attachments find theirs again (#203)
 MAINTENANCE_KIND = "inventar.maintenance"
 
@@ -589,6 +597,14 @@ def _import_maintenance(
         except BROKEN:
             skipped += 1
             continue
+        # A member's report keeps kind and text; the member is not part of the export (#425).
+        # Without its own text the work stands in, both have the same length
+        report = entry.get("report")
+        if report in REPORT_VALUES:
+            record.report_kind = ReportKind(report)
+            record.report_text = (
+                _text(entry.get("report_text"), MAX_REPORT_TEXT) or record.description
+            )
         db.add(record)
         db.flush()
         if entry.get("id"):

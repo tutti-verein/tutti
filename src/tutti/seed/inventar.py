@@ -4,8 +4,11 @@
 ``seed_inventory`` lays the base (categories, invented items, a repair, an inspection, a
 stocktaking under way), ``seed_inventory_extras`` adds what needs members and the file store:
 photos and an invoice as attachments, purchase data, a uniform set of jacket and trousers and
-items issued to members. ``seed_share`` lets the second group see the sound equipment of the
-first one.
+items issued to members, among them jacket, trousers and cap in one handover (#435).
+``seed_returned_handover`` adds a handover of an instrument and a uniform jacket of which only the
+instrument is back, for the receipt of a return (#423). ``seed_share`` lets the second group see the
+sound equipment of the first one. ``seed_damage_report`` lets the member with the clarinet report
+damage with a photo under "Meine Ausrüstung" (#425), still open, so the page "Wartung" lists it.
 """
 
 import random
@@ -25,14 +28,17 @@ from tutti.models import (
     InventoryItem,
     InventoryShare,
     ItemCondition,
+    Loan,
     MaintenanceKind,
     MaintenanceStatus,
     Membership,
+    ReportKind,
     ShareLevel,
     User,
 )
 from tutti.modules.inventar.attachments import add_attachment
 from tutti.modules.inventar.counts import EntryValues, check_entry, start_count
+from tutti.modules.inventar.damage import report
 from tutti.modules.inventar.maintenance import MaintenanceValues, create_record
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
@@ -142,7 +148,24 @@ INVENTORY = [
     ),
     ("event", "Bestuhlung", "Festzeltgarnitur", None, "used", "Garage", {}, 20),
     ("other", "Zubehör", "Notenständer", None, "good", "Probenraum", {}, 40),
+    # Last, so the numbers of the items above stay; the third part of the uniform handover (#435)
+    (
+        "uniform",
+        "Uniform",
+        "Uniformmütze",
+        "Trachten Beispiel",
+        "new",
+        "Uniformlager",
+        {"colour": "Dunkelblau"},
+        1,
+    ),
 ]
+
+# Invented model and serial number of some instruments, printed below them on the slip (#422)
+IDENTIFIERS = {
+    "Tenorhorn": ("TH-300", "BW-48213"),
+    "Klarinette": ("KL-20", "HM-20417"),
+}
 
 
 def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozenset()) -> None:
@@ -152,7 +175,9 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     list "Fällig" has something to show; the clarinet had a paid service this year, so the costs
     of the year are not empty. A stocktaking of the instruments is under way (#241): the
     first one is missing, the last one is still to be checked. The category "Uniform" lists its
-    sizes, so the page "Größen" (#211) has jackets in two sizes and one of them twice.
+    sizes, so the page "Größen" (#211) has jackets in two sizes and one of them twice. Tenor
+    horn and clarinet carry model and serial number (``IDENTIFIERS``), so the slip of the issued
+    clarinet shows them, the issued uniform set its sizes (#422).
 
     :param db: Open database session, the caller commits.
     :param group: The new demo group.
@@ -166,6 +191,7 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     for area, category, name, maker, condition, location, details, quantity in INVENTORY:
         if name in without:
             continue
+        model, serial_number = IDENTIFIERS.get(name, (None, None))
         created[name] = create_item(
             db,
             group,
@@ -175,6 +201,8 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
                 name=name,
                 category_id=by_name.get((area, category)),
                 manufacturer=maker,
+                model=model,
+                serial_number=serial_number,
                 condition=ItemCondition(condition),
                 location=location,
                 details=details,
@@ -258,6 +286,10 @@ def item_named(db: Session, group: Group, name: str) -> InventoryItem | None:
     ).first()
 
 
+# State of each uniform part at its issue (#435)
+UNIFORM_STATES = {"Uniformjacke": "gut", "Uniformhose": "neu", "Uniformmütze": "neu, mit Kordel"}
+
+
 def seed_inventory_extras(
     db: Session,
     settings: Settings,
@@ -335,8 +367,13 @@ def seed_inventory_extras(
     # Back in a few days, so the chart of what falls due has a column this week (#373)
     due_on = today() + timedelta(days=5)
     membership, user = members[1]
-    for item in (jacket, trousers):
-        record_loan(
+    # Three uniform parts in one handover, each with its own state, as the page "Mehrere ausgeben"
+    # writes them (#435): one slip, one row each on the page of the person
+    cap = item_named(db, group, "Uniformmütze")
+    for item in (jacket, trousers, cap):
+        if item is None:
+            continue
+        loan = record_loan(
             db,
             group_id=group.id,
             kind=ITEM_LOAN_KIND,
@@ -346,6 +383,7 @@ def seed_inventory_extras(
             issued_on=issued_on,
             due_on=due_on,
         )
+        loan.condition_out = UNIFORM_STATES.get(item.name)
     membership, user = members[2 % len(members)]
     record_loan(
         db,
@@ -358,6 +396,75 @@ def seed_inventory_extras(
         due_on=today() + timedelta(days=40),
         note="Leihinstrument für die Ausbildung",
     )
+
+
+# The handover of a new member, half back: the tuba came back with a sticking valve two days before
+# the repair "Ventil klemmt" was reported, the second uniform jacket is still out
+RETURNED_HANDOVER = (("Tuba", 0), ("Uniformjacke", 1))
+# Days since the tuba came back, before the repair was reported (10 days ago)
+RETURNED_DAYS_AGO = 12
+RETURNED_STATES = {
+    "Tuba": ("gut, mit Koffer und Mundstück", "Ventil klemmt, zur Reparatur"),
+    "Uniformjacke": ("sehr gut", None),
+}
+
+
+def item_at(db: Session, group: Group, name: str, position: int) -> InventoryItem | None:
+    """Finds a demo item of a name by its place in the order of the inventory numbers.
+
+    :param db: Database session.
+    :param group: The demo group.
+    :param name: Name of the item.
+    :param position: Place among the items of that name, from 0.
+    :return: The item, ``None`` when the group has fewer of that name.
+    """
+    return db.scalars(
+        select(InventoryItem)
+        .where(InventoryItem.group_id == group.id, InventoryItem.name == name)
+        .order_by(InventoryItem.number)
+        .offset(position)
+        .limit(1)
+    ).first()
+
+
+def seed_returned_handover(
+    db: Session, group: Group, members: list[tuple[Membership, User]]
+) -> None:
+    """Records a handover of a tuba and a uniform jacket of which only the tuba is back (#423).
+
+    Both went to one member on the same day from the first member (the Notenwart the demo logs in
+    as), who also took the tuba back, so the receipt of that return lists the tuba with both states
+    and names the jacket as still out.
+
+    :param db: Database session, the caller commits.
+    :param group: The demo group, after ``seed_inventory_extras``.
+    :param members: Members of the group; with fewer than two nothing is recorded.
+    """
+    if len(members) < 2:
+        return
+    keeper = members[0][1]
+    membership, user = members[3 % len(members)]
+    issued_on = today() - timedelta(days=60)
+    for name, position in RETURNED_HANDOVER:
+        item = item_at(db, group, name, position)
+        if item is None:
+            continue
+        condition_out, condition_in = RETURNED_STATES[name]
+        loan = record_loan(
+            db,
+            group_id=group.id,
+            kind=ITEM_LOAN_KIND,
+            object_id=item.id,
+            recipient=user.display_name,
+            membership_id=membership.id,
+            issued_on=issued_on,
+            due_on=today() + timedelta(days=60),
+            returned_on=today() - timedelta(days=RETURNED_DAYS_AGO) if condition_in else None,
+            condition_in=condition_in,
+            note="Ausstattung für den Einstieg" if name == "Tuba" else None,
+            user_id=keeper.id,
+        )
+        loan.condition_out = condition_out
 
 
 def seed_share(db: Session, owner: Group, recipient: Group) -> None:
@@ -381,3 +488,43 @@ def seed_share(db: Session, owner: Group, recipient: Group) -> None:
     )
     if exists is None:
         set_grant(db, owner, recipient.id, ShareLevel.ISSUE, category.id)
+
+
+# Report of the member who has the clarinet (#425), invented
+DAMAGE_REPORT = "Die Es-Klappe klemmt seit der Probe am Freitag und schließt nicht mehr ganz."
+
+
+def seed_damage_report(db: Session, settings: Settings, group: Group) -> None:
+    """Lets the member with the issued clarinet report damage with a photo, still open (#425).
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store.
+    :param group: The demo group, after ``seed_inventory_extras``.
+    """
+    clarinet = item_named(db, group, "Klarinette")
+    if clarinet is None:
+        return
+    db.flush()
+    loan = db.scalar(
+        select(Loan).where(
+            Loan.group_id == group.id,
+            Loan.kind == ITEM_LOAN_KIND,
+            Loan.object_id == clarinet.id,
+            Loan.returned_on.is_(None),
+        )
+    )
+    if loan is None or loan.recipient_membership_id is None:
+        return
+    membership = db.get(Membership, loan.recipient_membership_id)
+    report(
+        db,
+        settings,
+        clarinet,
+        membership,
+        ReportKind.DAMAGE,
+        DAMAGE_REPORT,
+        user=membership.user,
+        photo=photo_jpeg("Klarinette, Es-Klappe", (90, 70, 60)),
+        filename="klarinette-klappe.jpg",
+        check_quota=False,
+    )

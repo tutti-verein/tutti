@@ -1,0 +1,117 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Loan terms of the group (#419): per module a section, per scope a form with one text that the
+   slip prints below the list. Scopes the user may not change stay visible as plain text. ``failed``
+   brings back the scope, text and message of a form that was not saved. At the end the switches
+   for the lines to sign on the slip (#420, ``slip``), a form only for who runs the group
+   (``may_change_slip``), plain text for the others. #}
+{% extends "admin/group_base.html" %}
+{% from "_terms.html" import terms_text %}
+{% block admin_title %}Leihbedingungen{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Leihbedingungen</h1>
+    <p>Texte und Unterschriftszeilen, die auf dem Leih- und Ausgabeschein unter der Liste stehen</p>
+  </div>
+</div>
+
+<div class="alert alert-info" role="note">
+  <i class="bi bi-info-circle" aria-hidden="true"></i>
+  Den Text verantwortet der Verein. Tutti liefert keinen Mustertext und prüft den Inhalt nicht.
+</div>
+
+<div class="nw-card">
+  <h2 class="nw-card-title">So wird der Text gedruckt</h2>
+  <ul class="nw-hint mb-0">
+    <li>Schlichter Text ohne HTML und ohne weitere Auszeichnung.</li>
+    <li>Eine Leerzeile beginnt einen neuen Absatz, einfache Zeilenumbrüche bleiben erhalten.</li>
+    <li>Eine Zeile, die mit <code>{{ heading_prefix }}</code> beginnt (Raute und Leerzeichen), wird eine Überschrift.</li>
+    <li>Der Schein druckt den Text klein und vollständig, ein langer Text läuft auf der nächsten Seite weiter.</li>
+    <li>Gehören die Sachen eines Scheins zu mehreren Bereichen, stehen die Texte aller beteiligten Bereiche untereinander, jeder einmal.</li>
+    <li>Ein leerer Text entfernt die Bedingungen, der Schein sieht dann aus wie bisher.</li>
+  </ul>
+</div>
+
+{% for module_label, entries in sections %}
+<section class="nw-section" aria-labelledby="terms-module-{{ loop.index }}">
+  <h2 id="terms-module-{{ loop.index }}">{{ module_label }}</h2>
+  {% for entry in entries %}
+  {% set key = entry.scope.key %}
+  {% set anchor = "terms-" ~ key | replace(".", "-") %}
+  {% set field_id = anchor ~ "-text" %}
+  {% set error = failed[2] if failed and failed[0] == key else none %}
+  {% set value = failed[1] if error else entry.text %}
+  {% set changed %}{% if entry.updated_at %}Zuletzt geändert{% if entry.updated_by %} von {{ entry.updated_by }}{% endif %} am {{ entry.updated_at | datetime_de }}.{% endif %}{% endset %}
+  {% if entry.editable %}
+  <form method="post" action="{{ action }}" class="nw-card nw-form mb-3" id="{{ anchor }}">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="scope" value="{{ key }}">
+    <div>
+      <label class="form-label fw-semibold" for="{{ field_id }}">{{ entry.scope.label }}</label>
+      <textarea class="form-control{% if error %} is-invalid{% endif %}" id="{{ field_id }}" name="text" rows="{{ 10 if value else 4 }}" maxlength="{{ max_length }}"
+                aria-describedby="{{ field_id }}-hint{% if error %} {{ field_id }}-error{% endif %}">{{ value }}</textarea>
+      {% if error %}<div class="invalid-feedback" id="{{ field_id }}-error">{{ error }}</div>{% endif %}
+      <div class="form-text" id="{{ field_id }}-hint">
+        {% if changed %}{{ changed }}{% else %}Noch kein Text, der Schein zeigt für diesen Bereich keine Bedingungen.{% endif %}
+      </div>
+    </div>
+    <div class="nw-actions"><button class="btn btn-primary">Speichern</button></div>
+  </form>
+  {% else %}
+  {# Read only: headings and paragraphs as on the slip (#437), so it does not look like a field to type in #}
+  <div class="nw-card mb-3" id="{{ anchor }}">
+    <h3 class="fs-6 fw-semibold mb-2">{{ entry.scope.label }}</h3>
+    {% if entry.text %}
+    {{ terms_text(entry.text) }}
+    {% else %}
+    <p class="text-body-secondary mb-0">Keine Bedingungen hinterlegt.</p>
+    {% endif %}
+    <div class="form-text">
+      {{ changed }}
+      Nur lesbar: Ändern darf, wer im Modul {{ entry.module }} schreiben darf.
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endfor %}
+
+<section class="nw-section" aria-labelledby="{{ signatures_anchor }}-heading" id="{{ signatures_anchor }}">
+  <h2 id="{{ signatures_anchor }}-heading">Unterschriften auf dem Schein</h2>
+  {% if may_change_slip %}
+  <form method="post" action="{{ signatures_action }}" class="nw-card nw-form">
+    {% include "_csrf.html" %}
+    <p class="nw-muted mb-0">Unter Liste und Leihbedingungen steht dann eine Empfangsbestätigung mit Zeilen für Ort und Datum, den Empfänger und den Ausgebenden. Den unterschriebenen Schein behält der Verein, Tutti speichert ihn nicht.</p>
+    <fieldset>
+      <legend class="visually-hidden">Unterschriftszeilen</legend>
+      <div class="nw-checks nw-checks-list">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="signatures" id="slip-signatures" value="1"{% if slip.signatures %} checked{% endif %} aria-describedby="slip-signatures-hint">
+          <div class="nw-check-text">
+            <label class="form-check-label" for="slip-signatures">Unterschriftszeilen drucken</label>
+            <div class="form-text" id="slip-signatures-hint">Empfangsbestätigung mit „Ort, Datum“, „Unterschrift Empfänger“ und „Unterschrift Ausgebender“.</div>
+          </div>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="guardian_line" id="slip-guardian-line" value="1"{% if slip.guardian_line %} checked{% endif %} aria-describedby="slip-guardian-line-hint">
+          <div class="nw-check-text">
+            <label class="form-check-label" for="slip-guardian-line">Zeile für Erziehungsberechtigte</label>
+            <div class="form-text" id="slip-guardian-line-hint">Gilt nur zusammen mit den Unterschriftszeilen. Tutti kennt kein Geburtsdatum, die Zeile „Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)“ steht deshalb auf jedem Schein.</div>
+          </div>
+        </div>
+      </div>
+    </fieldset>
+    <div class="nw-actions"><button class="btn btn-primary">Speichern</button></div>
+  </form>
+  {% else %}
+  <div class="nw-card">
+    <p class="mb-2">
+      {% if not slip.signatures %}Der Schein druckt keine Unterschriftszeilen.
+      {% elif slip.effective_guardian_line %}Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen, auch für Erziehungsberechtigte.
+      {% else %}Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen.{% endif %}
+    </p>
+    <div class="form-text">Nur lesbar: Ändern darf, wer die Gruppe verwaltet.</div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

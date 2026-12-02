@@ -17,7 +17,7 @@ from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.links.service import link_for, link_url, may_create_links
-from tutti.loans.service import open_loan, open_loans_for
+from tutti.loans.service import last_return, open_loan, open_loans_for
 from tutti.models import (
     Instrument,
     Piece,
@@ -418,6 +418,7 @@ def score_set_detail(
         db, ctx.group.id, SCORE_SET_KIND, score_set.id, create=may_create_links(ctx.group)
     )
     db.commit()
+    loan = open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id)
     return templates.TemplateResponse(
         request,
         "scores/detail.html",
@@ -428,7 +429,11 @@ def score_set_detail(
             "visible": select_visible_files(score_set.files, own_instruments, only_own=only_own),
             "instruments": db.scalars(select(Instrument).order_by(Instrument.sort_order)).all(),
             "gaps": lineup_gaps(score_set),
-            "loan": open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id),
+            "loan": loan,
+            # The receipt of the last return (#423), for who may lend while nothing is out
+            "last_return": last_return(db, ctx.group.id, SCORE_SET_KIND, score_set.id)
+            if loan is None and ctx.can(LEND)
+            else None,
             "can_lend": ctx.can(LEND),
             "loan_kind": SCORE_SET_KIND,
             "today": today(),

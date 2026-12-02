@@ -40,6 +40,13 @@ ROUTES_WITHOUT_DATA = {
     "/api/v1/g/{slug}/folder/{setlist_id}/exports/{export_id}",
     "/api/v1/g/{slug}/folder/{setlist_id}/exports/{export_id}/file",
 }
+# Routes of the own membership: they load what is issued to the member, so an app admin without
+# membership gets 404 like an outsider, before the body is read (#425); so does the combined slip of
+# everything one has (#434)
+MEMBERSHIP_ROUTES = (
+    "/api/v1/g/{slug}/inventory/mine/{item_id}",
+    "/api/v1/g/{slug}/inventory/mine/statement",
+)
 API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/ping",
     # Public on purpose: the native app reads it before the login, it holds no user data
@@ -190,7 +197,9 @@ def test_app_admin_reaches_every_route_of_a_group_without_membership(
 
     response = client.request(case.method, url, headers=headers_of(idp, world.admin_of_home))
 
-    if case.path in ROUTES_WITHOUT_DATA:
+    if case.path.startswith(MEMBERSHIP_ROUTES):
+        assert response.status_code == 404
+    elif case.path in ROUTES_WITHOUT_DATA:
         assert response.status_code != 403
     else:
         assert response.status_code not in (403, 404)

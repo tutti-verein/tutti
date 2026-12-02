@@ -54,6 +54,7 @@ from tutti.models import (
     InventoryCategory,
     InventoryItem,
     Loan,
+    LoanTerms,
     Membership,
     ObjectEvent,
     ObjectLink,
@@ -156,6 +157,10 @@ def fill_account(db: Session, settings: Settings, account: Account, tag: str) ->
             note="Hinweis",
         )
         add_import_job(db, group, ImportJobStatus.DONE)
+        # Loan terms (#419) go with the group through ON DELETE CASCADE
+        db.add(
+            LoanTerms(group_id=group.id, scope="noten", text="Bedingungen", updated_by_id=member.id)
+        )
         db.add(UsageEvent(account_id=account.id, group_id=group.id, metric="storage", delta=5))
         db.add(
             UsageDaily(account_id=account.id, group_id=group.id, day=date(2026, 1, 1), metric="x")
@@ -214,6 +219,7 @@ def rows_of(db: Session, account_id: uuid.UUID, group_ids: list[uuid.UUID]) -> d
         "import_jobs": count(ImportJob, ImportJob.group_id.in_(group_ids)),
         "inventory": count(InventoryItem, InventoryItem.group_id.in_(group_ids)),
         "events": count(ObjectEvent, ObjectEvent.group_id.in_(group_ids)),
+        "loan_terms": count(LoanTerms, LoanTerms.group_id.in_(group_ids)),
     }
 
 

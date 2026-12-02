@@ -10,8 +10,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from tutti.models.base import Base, utc_now
 
-# Subject of the service users of the MCP server (#378), one per client: ``mcp:<client>``. They
-# stand in the history as the actor of a client, never log in and are never offered as members
+# Subject of the former service users of the MCP server (#378): ``mcp:<client>``. Since #457 the
+# MCP server acts as the signed-in member and creates none; existing ones stay as actors of older
+# history entries, never log in and are never offered as members
 SERVICE_SUBJECT_PREFIX = "mcp:"
 
 

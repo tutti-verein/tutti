@@ -321,6 +321,12 @@ textarea.form-control { min-height: auto; }
   text-decoration: none;
 }
 .nw-list > li > a:hover { background: var(--nw-bg-2); }
+/* Cards with a checkbox (#435): the box sits in its own 44 px tap area beside the link, never
+   inside it; a row without a box keeps the same space so the cards stay aligned */
+.nw-list > li.nw-list-pick { display: flex; align-items: stretch; }
+.nw-list > li.nw-list-pick > a { flex: 1; min-width: 0; padding-left: 4px; }
+.nw-list-pick-box { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; margin: 0; cursor: pointer; }
+.nw-list-pick-box .form-check-input { margin: 0; width: 1.25rem; height: 1.25rem; }
 .nw-row form { margin: 0; }
 .nw-grow { flex: 1; min-width: 0; }
 /* Figures of the statistics (#331): the label keeps room for a word, a value that does not fit
@@ -1120,6 +1126,23 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-inv-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .nw-inv-note { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .nw-inv-retire > summary { cursor: pointer; font-weight: 600; min-height: var(--nw-touch); display: flex; align-items: center; }
+
+/* Text to read behind a line at the left; on its own (a damage report, #425) it keeps its line breaks */
+.nw-terms-text { margin: 0; padding: 10px 12px; border-left: 3px solid var(--nw-border); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Loan terms (#419) from the macro terms_text (_terms.html, #437): headings and paragraphs like the slip,
+   the breaks inside a paragraph are <br>, so white space is normal again */
+.nw-terms-blocks { white-space: normal; }
+.nw-terms-blocks > p { margin: 0; }
+/* Spacing like the slip: a block right below another line follows closely, a blank line in the text
+   (.nw-terms-gap) leaves a gap, a heading gets a little more room above */
+.nw-terms-blocks > p + p { margin-top: 0.15em; }
+.nw-terms-blocks > p + .nw-terms-heading { margin-top: 0.45em; }
+.nw-terms-blocks > .nw-terms-gap { margin-top: 0.75em; }
+.nw-terms-blocks > .nw-terms-heading.nw-terms-gap { margin-top: 1.05em; }
+.nw-terms-heading { font-weight: 600; color: var(--nw-text); }
+/* The terms a member confirmed (#421), folded below the time of the confirmation; the summary keeps a touch-sized row */
+.nw-terms-confirmed > summary { cursor: pointer; padding: 10px 0; color: var(--nw-text); }
+.nw-terms-confirmed[open] > summary { margin-bottom: 4px; }
 
 /* Inventory photos and documents (#203) */
 .nw-att-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }

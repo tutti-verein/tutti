@@ -99,7 +99,7 @@
 </section>
 {% endif %}
 
-{{ loan_section(ctx, loan, loan_kind, item.id, can_lend, label="Ausgabe", action="Ausgeben", word="ausgegeben", idle="Nicht ausgegeben.", slip="Ausgabeschein") }}
+{{ loan_section(ctx, loan, loan_kind, item.id, can_lend, label="Ausgabe", action="Ausgeben", word="ausgegeben", idle="Nicht ausgegeben.", slip="Ausgabeschein", confirmable=True, last_return=last_return) }}
 {% if loan and lent_elsewhere %}
 <p class="nw-muted">{% if lending_group %}Ausgegeben durch {{ lending_group.name }}. Nur diese Gruppe kann ihn zurücknehmen.{% else %}Von einer anderen Gruppe ausgegeben.{% endif %}</p>
 {% endif %}
@@ -185,7 +185,7 @@
     <button class="btn btn-primary mt-3">Speichern</button>
   </form>
   <div class="nw-att-actions">
-    {% if a.kind.value == "photo" and not a.is_cover %}
+    {% if a.kind.value == "photo" and not a.is_cover and a.maintenance_id not in report_records %}
     <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/cover">
       {% include "_csrf.html" %}
       <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-star" aria-hidden="true"></i> Als Titelbild</button>
@@ -326,12 +326,13 @@
     <li class="nw-maint-item">
       <div class="nw-maint-head">
         <strong>{{ kind_labels[record.kind] }}</strong>
+        {% if record.report_kind %}<span class="nw-badge nw-badge-danger">{{ report_labels[record.report_kind] }} gemeldet</span>{% endif %}
         <span class="nw-badge {{ 'nw-badge-accent' if record.status.value in ('open', 'in_progress') else ('nw-badge-muted' if record.status.value == 'deferred' else '') }}">{{ status_labels[record.status] }}</span>
         <a class="nw-maint-edit" href="{{ item_path }}/maintenance/{{ record.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten<span class="visually-hidden">: {{ record.description }}</span></a>
       </div>
       {% if record.description %}<p>{{ record.description }}</p>{% endif %}
       <ul class="nw-maint-meta">
-        {% if record.reported_on %}<li>Gemeldet {{ record.reported_on|date_de }}</li>{% endif %}
+        {% if record.reported_on %}<li>Gemeldet {{ record.reported_on|date_de }}{% if reporters.get(record.id) %} von {{ reporters[record.id].text }}{% endif %}</li>{% endif %}
         {% if record.done_on %}<li>Erledigt {{ record.done_on|date_de }}</li>{% endif %}
         {% if record.provider %}<li>{{ record.provider }}</li>{% endif %}
         {% if record.cost is not none %}<li>{{ format_cost(record.cost) ~ " €" }}</li>{% endif %}

@@ -3,7 +3,8 @@
 
 Sections: settings with print design, logo and the switch for modules, members, and the instrument
 list as far as editors may change it. Every route depends on ``GroupAdminAccess``; objects named in
-the path are loaded through dependencies that filter by the group.
+the path are loaded through dependencies that filter by the group. Removing a member who still has
+objects of the group asks first and lists them (#424).
 """
 
 import uuid
@@ -33,6 +34,12 @@ from tutti.groups.role_admin import (
 )
 from tutti.groups.roles import standard_role
 from tutti.groups.routes import not_found, redirect_to
+from tutti.loans.service import (
+    OpenLoansSummary,
+    open_loan_counts,
+    open_loans_of_member,
+    summarise_open_loans,
+)
 from tutti.models import MemberInstrument, Membership, QuotaMetric, Role, User
 from tutti.modules import MODULES
 from tutti.permissions import ROLES_ADMIN
@@ -422,6 +429,8 @@ def members_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTML
             "members": members,
             "roles": list_roles(db, ctx.group),
             "newcomers": users_without_membership(db, ctx.group),
+            # Only numbers: the list is for every group admin, the objects need the loan right
+            "open_loans": open_loan_counts(db, ctx.group),
         },
     )
 
@@ -468,17 +477,12 @@ def take_in_member(
     return redirect_to(admin_path(ctx, "/members"))
 
 
-@router.post("/members/{membership_id}/remove")
-def remove_member(
-    request: Request, ctx: GroupAdminAccess, member: GroupMember, db: DbSession
-) -> Response:
-    """Removes a member from the group.
+def check_removable(db: DbSession, ctx: GroupContext, member: Membership) -> None:
+    """Checks that the admin asking may take this member out of the group.
 
-    :param request: Current request, the message is queued in its session.
-    :param ctx: Group context, editor role.
-    :param member: Membership from the path.
     :param db: Database session of the request.
-    :return: Redirect to the member page.
+    :param ctx: Group context, group admin.
+    :param member: Membership from the path.
     :raises HTTPException: 403 when a group admin without the roles right removes an owner,
         400 for the last owner.
     """
@@ -490,10 +494,99 @@ def remove_member(
         check_member_removal(db, ctx.group, member)
     except RoleError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, error.message) from error
+
+
+def removal_summary(db: DbSession, ctx: GroupContext, member: Membership) -> OpenLoansSummary:
+    """Collects what the member still has of the group, as far as the admin may see it (#424).
+
+    Removing needs only ``gruppe.verwalten``; the objects of a kind are shown only to those who
+    may see who has them (``LoanKind.permission``), the others learn only the number.
+
+    :param db: Database session of the request.
+    :param ctx: Group context, group admin.
+    :param member: Membership from the path.
+    :return: Open loans by kind.
+    """
+    return summarise_open_loans(
+        open_loans_of_member(db, ctx.group, member), lambda kind: ctx.can(kind.permission)
+    )
+
+
+def removal_page(
+    request: Request, ctx: GroupContext, member: Membership, summary: OpenLoansSummary
+) -> HTMLResponse:
+    """Renders the question before removing a member, with what they still have.
+
+    :param request: Current request.
+    :param ctx: Group context, group admin.
+    :param member: Membership to remove.
+    :param summary: Its open loans.
+    :return: Rendered confirmation page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/member_remove.html",
+        {"ctx": ctx, "member": member, "summary": summary},
+    )
+
+
+@router.get("/members/{membership_id}/remove", response_class=HTMLResponse)
+def confirm_removal(
+    request: Request, ctx: GroupAdminAccess, member: GroupMember, db: DbSession
+) -> HTMLResponse:
+    """Asks before removing a member who still has objects of the group (#424).
+
+    :param request: Current request.
+    :param ctx: Group context, group admin.
+    :param member: Membership from the path.
+    :param db: Database session of the request.
+    :return: Rendered confirmation page.
+    :raises HTTPException: 403 when a group admin without the roles right removes an owner,
+        400 for the last owner.
+    """
+    check_removable(db, ctx, member)
+    return removal_page(request, ctx, member, removal_summary(db, ctx, member))
+
+
+@router.post("/members/{membership_id}/remove")
+def remove_member(
+    request: Request,
+    ctx: GroupAdminAccess,
+    member: GroupMember,
+    db: DbSession,
+    confirm: Annotated[bool, Form()] = False,
+) -> Response:
+    """Removes a member from the group.
+
+    A member who still has objects of the group is removed only with ``confirm``; without it the
+    page asks first and lists them (#424). Their loans stay open with the name of the member.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param member: Membership from the path.
+    :param db: Database session of the request.
+    :param confirm: Whether the admin confirmed the removal despite open loans.
+    :return: Redirect to the member page, or the confirmation page.
+    :raises HTTPException: 403 when a group admin without the roles right removes an owner,
+        400 for the last owner.
+    """
+    check_removable(db, ctx, member)
+    summary = removal_summary(db, ctx, member)
+    if summary.total and not confirm:
+        return removal_page(request, ctx, member, summary)
+    name = member.user.display_name
     log_member_removed(db, ctx.group, member, Actor.of(ctx.user))
     db.delete(member)
     db.commit()
-    flash(request, "Mitglied entfernt.")
+    if summary.total:
+        flash(
+            request,
+            f"{name} entfernt. Noch offen: {summary.phrase}. Die Ausleihen bleiben mit dem Namen"
+            " stehen, bis sie zurückgenommen werden.",
+            "warning",
+        )
+    else:
+        flash(request, "Mitglied entfernt.")
     return redirect_to(admin_path(ctx, "/members"))
 
 

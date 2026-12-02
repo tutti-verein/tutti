@@ -20,6 +20,7 @@ from tutti.build_info import RELEASE_STAGE, build_info, changelog_url, commit_ur
 from tutti.clock import to_local, today
 from tutti.flash import take_flashes
 from tutti.groups.service import visible_groups
+from tutti.loans.terms import terms_blocks
 from tutti.models import (
     ASSIGNABLE_ROLES,
     Group,
@@ -188,6 +189,8 @@ templates.env.globals["format_cost"] = format_cost
 templates.env.globals["has_purchase"] = has_purchase
 # Charts of start pages and statistics (_chart.html, #373)
 templates.env.globals["chart_view"] = chart_view
+# Headings and paragraphs of loan terms, by the rules of the slip (_terms.html, #437)
+templates.env.globals["terms_blocks"] = terms_blocks
 templates.env.globals["avatar_url"] = avatar_url
 templates.env.globals["ACCENTS"] = ACCENTS
 templates.env.globals["SCORE_COLUMNS"] = SCORE_COLUMNS

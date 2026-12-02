@@ -4,13 +4,16 @@
 The core owns the table, modules announce what can be lent (``ModuleSpec.loan_kinds``). An object
 has at most one open loan. The recipient is a membership of the group or a free text for people
 without an account; the name is kept as it was, so a loan still reads right after the member left.
+A member confirms the receipt and the loan terms in the app (#421); the loan keeps when and a copy
+of the terms text that applied then, so a later change of the terms does not alter what was
+confirmed. Who confirmed needs no column: only the recipient member can.
 """
 
 import uuid
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tutti.models.base import Base, string_enum, utc_now
@@ -62,4 +65,8 @@ class Loan(Base):
     condition_out: Mapped[str | None]
     condition_in: Mapped[str | None]
     note: Mapped[str | None]
+    # When the recipient member confirmed receipt and loan terms in the app (#421), empty before
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Copy of the loan terms text the member confirmed, empty when there were none to confirm
+    confirmed_terms: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

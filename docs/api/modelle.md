@@ -564,12 +564,12 @@ Ein Eintrag im Protokoll eines Notensatzes (Art `noten.score_set`) oder im Verla
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `id` | UUID | Id des Eintrags |
-| `event` | Text | Notensatz: `created`, `updated`, `deleted`, `files_added`, `files_removed`, `files_changed`, `lineup_changed`, `loaned`, `extended`, `returned`, `correction`. Gegenstand: `created`, `updated`, `retired`, `restored`, `moved`, `loaned`, `extended`, `returned`, `counted` (Inventur), `deleted`, `correction` |
-| `label` | Text | deutscher Name des Ereignisses, bei Gegenständen `retired` = „Ausgesondert“, `restored` = „Wieder aufgenommen“, `moved` = „Umgebucht“, `loaned` = „Ausgegeben“ |
+| `event` | Text | Notensatz: `created`, `updated`, `deleted`, `files_added`, `files_removed`, `files_changed`, `lineup_changed`, `loaned`, `extended`, `returned`, `correction`. Gegenstand: `created`, `updated`, `retired`, `restored`, `moved`, `loaned`, `extended`, `returned`, `counted` (Inventur), `confirmed` (Empfang bestätigt), `deleted`, `correction` |
+| `label` | Text | deutscher Name des Ereignisses, bei Gegenständen `retired` = „Ausgesondert“, `restored` = „Wieder aufgenommen“, `moved` = „Umgebucht“, `loaned` = „Ausgegeben“, `confirmed` = „Empfang bestätigt“ |
 | `occurred_at` | Zeitpunkt | wann |
-| `actor_id` | UUID? | wer, `null`, wenn der Benutzer nicht mehr existiert |
-| `actor_name` | Text? | Name zur Zeit des Eintrags, bleibt bestehen |
-| `data` | Objekt | Einzelheiten: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen) |
+| `actor_id` | UUID? | wer, `null`, wenn der Benutzer nicht mehr existiert oder einer anderen Gruppe angehört (`confirmed` durch ein Mitglied der ausgebenden Partnergruppe) |
+| `actor_name` | Text? | Name zur Zeit des Eintrags, bleibt bestehen; `null` in denselben Fällen wie `actor_id` außer einem gelöschten Benutzer |
+| `data` | Objekt | Einzelheiten: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). `confirmed` hat die Daten der Ausleihe plus `terms` (Bezeichnung des Bereichs der Leihbedingungen oder `null`), ohne Ausleihrecht nur Daten und `terms`. Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen) |
 | `note` | Text? | Notiz, bei `correction` der Text |
 
 ### EventPageOut
@@ -626,6 +626,8 @@ Eine Ausleihe.
 | `condition_out` | Text? | Zustand bei der Ausgabe |
 | `condition_in` | Text? | Zustand bei der Rückgabe |
 | `note` | Text? | Notiz |
+| `confirmed_at` | Zeitpunkt? | Bestätigung des Empfangs durch das Mitglied in der App, `null` vorher und bei Arten, die Mitglieder nicht bestätigen (zum Beispiel Noten). Neues optionales Feld |
+| `confirmed_terms` | Text? | Text der Leihbedingungen, wie das Mitglied sie bestätigt hat. Neues optionales Feld |
 
 ### LoanPage
 
@@ -633,6 +635,86 @@ Eine Ausleihe.
 |---|---|---|
 | `items` | Liste von [LoanOut](#loanout) | Ausleihen dieser Seite |
 | `total` | Zahl | Zahl aller Treffer |
+
+### RecipientOut
+
+Eine Person, an die Ausleihen der Gruppe gingen. Neu in `/api/v1`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | [RecipientKind](#recipientkind) | `member` (auch ein ausgetretenes Mitglied) oder `text` |
+| `membership_id` | UUID? | Mitgliedschaft eines aktuellen Mitglieds, `null` bei Freitext und ausgetretenen Mitgliedern |
+| `name` | Text | bei einem Mitglied der aktuelle Anzeigename, sonst der gespeicherte Name |
+| `contact` | Text? | gespeicherter Kontakt eines Freitext-Empfängers |
+| `member_left` | Wahrheitswert | ging an ein Mitglied, das nicht mehr in der Gruppe ist |
+
+### PersonOut
+
+Eine Person mit ihren offenen Ausleihen. Enthält alle Felder von [RecipientOut](#recipientout) und zusätzlich:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `open` | Zahl | offene Ausleihen, nur Arten, die der Benutzer ausleihen darf |
+| `overdue` | Zahl | davon überfällige |
+| `unconfirmed` | Zahl | davon vom Mitglied noch nicht in der App bestätigte; zählt nur Arten mit Bestätigung in der App (Inventar), Noten nie |
+| `due_on` | Datum? | frühester Rückgabetermin der offenen Ausleihen |
+| `anchor_loan_id` | UUID | neueste offene Ausleihe, adressiert eine Person ohne Mitgliedschaft in `GET /loans/people/loans/{loan_id}` |
+
+### PersonPage
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `items` | Liste von [PersonOut](#personout) | Personen dieser Seite, nach Name |
+| `total` | Zahl | Zahl aller Treffer |
+
+### PersonLoansOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `person` | [RecipientOut](#recipientout) | die Person |
+| `loans` | Liste von [LoanOut](#loanout) | offene Ausleihen nach Art, dann Rückgabetermin, höchstens 500 |
+| `total` | Zahl | Zahl aller offenen Ausleihen der Person (kann größer sein als die Länge von `loans`) |
+
+### LoanTermsOut
+
+Die Leihbedingungen eines Bereichs, Antwort von `GET /g/{slug}/loan-terms` und `PUT /g/{slug}/loan-terms/{scope}`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | Schlüssel des Bereichs, `noten` oder `inventar.<bereich>` (zum Beispiel `inventar.instrument`) |
+| `label` | Text | deutscher Name des Bereichs, zum Beispiel `Instrumente` |
+| `module` | Text | Schlüssel des Moduls, zu dem der Bereich gehört (`noten`, `inventar`) |
+| `text` | Text | schlichter Text, leer ohne Bedingungen. Leerzeilen trennen Absätze, eine Zeile mit `# ` am Anfang ist eine Überschrift |
+| `updated_at` | Zeitpunkt? | letzte Änderung, `null` ohne Bedingungen |
+| `editable` | Wahrheitswert | ob der Aufrufer den Text ändern darf (Recht des Bereichs) |
+
+### LoanTermsIn
+
+Anfrage von `PUT /g/{slug}/loan-terms/{scope}`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `text` | Text | ja | schlichter Text, nach dem Kürzen höchstens 20.000 Zeichen (gesendet höchstens 80.000, sonst `422` nach der Prüfung des Rechts). Leer löscht die Bedingungen |
+
+### SlipSettingsOut
+
+Die Unterschriftszeilen auf dem Schein einer Gruppe, Antwort von `GET /g/{slug}/slip-settings` und `PUT /g/{slug}/slip-settings`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `signatures` | Wahrheitswert | ob der Schein eine Empfangsbestätigung mit Zeilen für Ort und Datum, Empfänger und Ausgebenden druckt |
+| `guardian_line` | Wahrheitswert | ob die Zeile für Erziehungsberechtigte eingeschaltet ist |
+| `guardian_line_printed` | Wahrheitswert | ob der Schein diese Zeile wirklich druckt, nur zusammen mit `signatures` |
+| `editable` | Wahrheitswert | ob der Aufrufer die Schalter ändern darf (`gruppe.verwalten`) |
+
+### SlipSettingsIn
+
+Anfrage von `PUT /g/{slug}/slip-settings`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `signatures` | Wahrheitswert | ja | Empfangsbestätigung und Unterschriftszeilen drucken |
+| `guardian_line` | Wahrheitswert | ja | zusätzlich die Zeile „Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)“, gedruckt nur mit `signatures` |
 
 ### LoanInput
 
@@ -648,6 +730,55 @@ Anfrage von `POST /g/{slug}/loans`.
 | `due_on` | Datum? | nein | geplante Rückgabe, nicht vor der Ausgabe |
 | `condition` | Text? | nein | Zustand, höchstens 200 Zeichen |
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
+
+### LoanManyInput
+
+Anfrage von `POST /g/{slug}/loans/batch`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `kind` | Text | ja | Art der Objekte, höchstens 64 Zeichen, `noten.score_set` oder `inventar.item` |
+| `items` | Liste von [LoanManyLineInput](#loanmanylineinput) | ja | 1 bis 200 Objekte der eigenen Gruppe |
+| `recipient` | Text? | ohne `membership_id` | Name, höchstens 200 Zeichen. Passt er genau auf ein Mitglied, wird es `member`, sonst `text`. Mit `membership_id` ignoriert |
+| `membership_id` | UUID? | ohne `recipient` | Mitglied der Gruppe, das alles bekommt, auch wenn zwei Mitglieder denselben Namen tragen. Die Ausleihen behalten den aktuellen Anzeigenamen |
+| `contact` | Text? | nein | Kontakt, höchstens 200 Zeichen, nur für Freitext-Empfänger |
+| `issued_on` | Datum? | nein | Standard heute |
+| `due_on` | Datum? | nein | geplante Rückgabe, nicht vor der Ausgabe, leer für ohne Termin |
+| `note` | Text? | nein | Notiz für jede Ausleihe, höchstens 2000 Zeichen |
+| `with_parts` | Wahrheitswert | nein | Standard `false`. `true` gibt die Teile von Sätzen mit ihrem Hauptobjekt aus. Ein Teil, das auch in `items` steht, geht einmal aus, mit eigenem Zustand |
+
+Fehlen `recipient` und `membership_id`, antwortet der Server mit `422`.
+
+### LoanManyLineInput
+
+Ein Objekt in `LoanManyInput.items`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `object_id` | UUID | ja | das Objekt |
+| `condition` | Text? | nein | Zustand bei der Ausgabe für dieses Objekt, höchstens 200 Zeichen |
+
+### LoanManyOut
+
+Antwort von `POST /g/{slug}/loans/batch`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `loans` | Liste von [LoanOut](#loanout) | Ausleihen der gesendeten Objekte, die ausgegeben wurden, in der Reihenfolge von `items`. Ein mitgesendetes Teil steht gleich nach seinem Hauptobjekt |
+| `parts` | Liste von [LoanOut](#loanout) | Ausleihen von Teilen, die nicht gesendet wurden und mit ihrem Hauptobjekt ausgegeben wurden; leer ohne `with_parts` |
+| `skipped` | Liste von [LoanSkippedOut](#loanskippedout) | Objekte, die nicht ausgegeben wurden (gesendete und Teile), je mit Grund |
+
+Bei `422`, weil kein Objekt ausgegeben werden konnte, ist `detail` kein Text, sondern `{"message": Text, "skipped": [LoanSkippedOut]}`.
+
+### LoanSkippedOut
+
+Ein Objekt, das nicht ausgegeben wurde.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `object_id` | UUID | das Objekt |
+| `label` | Text | Name des Objekts, „Unbekanntes Objekt“ bei einer ID, die die Gruppe nicht sieht (unbekannt oder fremd) |
+| `reason` | Text | deutscher Grund, zum Beispiel schon ausgegeben, ausgesondert oder „Nicht gefunden.“ |
 
 ### IssueInput
 
@@ -1742,8 +1873,21 @@ Ein Wartungs-, Reparatur- oder Prüfeintrag eines Gegenstands.
 | `cost` | Zahl? | Kosten in Euro mit zwei Nachkommastellen |
 | `next_due_on` | Datum? | vereinbarter Termin der nächsten Prüfung, geht dem Intervall vor, solange der Eintrag der jüngste abgeschlossene ist |
 | `note` | Text? | Bemerkung |
+| `report` | [ReportKind](#reportkind)? | gesetzt, wenn ein Mitglied den Eintrag unter „Meine Ausrüstung“ gemeldet hat, sonst `null` |
+| `reported_by` | Text? | Name des meldenden Mitglieds, `null` ohne Meldung, wenn das Mitglied die Gruppe verlassen hat oder einer anderen Gruppe angehört |
+| `reported_by_group` | Text? | Name der Gruppe, die den Gegenstand ausgegeben hat, wenn das meldende Mitglied zu einer Partnergruppe gehört (Name dann nicht sichtbar), sonst `null` |
+| `report_text` | Text? | Text der Meldung, wie das Mitglied ihn geschickt hat, unveränderlich; `null` ohne Meldung. Das Mitglied sieht nur diesen Text, nie `description` |
 | `created_at` | Zeitpunkt | Angelegt |
 | `updated_at` | Zeitpunkt | Zuletzt geändert |
+
+### ReportKind
+
+Was ein Mitglied zu einem an es ausgegebenen Gegenstand meldet.
+
+| Wert | Bedeutung |
+|---|---|
+| `damage` | Schaden |
+| `loss` | Verlust |
 
 ### MaintenanceInput
 
@@ -1912,7 +2056,7 @@ Ein Wartungseintrag, den der Import für einen Gegenstand anlegt.
 
 ### MyItemOut
 
-Ein Gegenstand, der an das anfragende Mitglied ausgegeben ist. Element der Antwort von `GET /g/{slug}/inventory/mine`. Enthält nur, was ein Mitglied sehen darf, nie Kaufdaten, Notizen oder Standort.
+Ein Gegenstand, der an das anfragende Mitglied ausgegeben ist. Element der Antwort von `GET /g/{slug}/inventory/mine` und `POST /g/{slug}/inventory/mine/confirm`. Enthält nur, was ein Mitglied sehen darf, nie Kaufdaten, Notizen oder Standort.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
@@ -1930,6 +2074,52 @@ Ein Gegenstand, der an das anfragende Mitglied ausgegeben ist. Element der Antwo
 | `due_on` | Datum oder `null` | vereinbarte Rückgabe, `null` ohne Vereinbarung |
 | `overdue` | Wahrheitswert | `true`, wenn `due_on` vor heute liegt (Ortszeit der Instanz) |
 | `condition_out` | Text oder `null` | Zustand bei der Ausgabe, wie eingetragen |
+| `confirmed_at` | Zeitpunkt oder `null` | wann das Mitglied Empfang und Leihbedingungen bestätigt hat, `null` vorher |
+| `confirmed_terms` | Text oder `null` | bestätigter Text der Leihbedingungen, wie damals; leer vor der Bestätigung und ohne Bedingungen |
+| `terms` | [MyItemTermsOut](#myitemtermsout) oder `null` | Leihbedingungen des Bereichs, die jetzt gelten, `null`, wenn die Gruppe keine führt |
+| `terms_digest` | Text | SHA-256 von `terms.text` (ohne Bedingungen des leeren Textes) als 64 Hex-Zeichen, kommt unverändert in `ConfirmLineInput` zurück |
+| `reports` | Liste von [MyReportOut](#myreportout) | eigene Meldungen von Schaden oder Verlust zu diesem Gegenstand, die neueste zuerst, leer ohne Meldung |
+
+### MyReportOut
+
+Eine Meldung von Schaden oder Verlust, wie das Mitglied sie sieht, das sie gemacht hat. Antwort von `POST /g/{slug}/inventory/mine/{item_id}/reports` und Element von `MyItemOut.reports`. Enthält nie Kosten, Firma, Rechnung, Ergebnis oder Bemerkung.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Wartungseintrags |
+| `kind` | [ReportKind](#reportkind) | Schaden oder Verlust |
+| `kind_label` | Text | `Schaden` oder `Verlust` |
+| `description` | Text | Text der Meldung, wie das Mitglied ihn geschickt hat (nie die Arbeit, die der Inventarwart einträgt) |
+| `reported_on` | Datum | Tag der Meldung |
+| `status` | [MaintenanceStatus](#maintenancestatus) | Stand |
+| `status_label` | Text | deutscher Name des Stands, z. B. `Offen` |
+| `done_on` | Datum oder `null` | Tag der Erledigung, `null` vorher |
+
+### MyItemTermsOut
+
+Leihbedingungen in `MyItemOut.terms`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `label` | Text | Bezeichnung des Bereichs, für den die Bedingungen gelten |
+| `text` | Text | schlichter Text der Bedingungen, nie leer |
+
+### ConfirmInput
+
+Body von `POST /g/{slug}/inventory/mine/confirm`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `items` | Liste von [ConfirmLineInput](#confirmlineinput) | ja | 1 bis 200 Gegenstände |
+
+### ConfirmLineInput
+
+Ein Gegenstand, den das Mitglied bestätigt.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `item_id` | UUID | ja | Id des Gegenstands, offen an das Mitglied ausgegeben |
+| `terms_digest` | Text | ja | `terms_digest` aus `MyItemOut`, wie zuletzt gelesen, 64 Hex-Zeichen |
 
 ### MyItemDetailOut
 

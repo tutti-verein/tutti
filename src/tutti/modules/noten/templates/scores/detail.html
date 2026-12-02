@@ -60,7 +60,7 @@
   {% endfor %}
 </dl>
 
-{{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, "Ausleihe") }}
+{{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, "Ausleihe", last_return=last_return) }}
 
 {% include "scores/_files.html" %}
 

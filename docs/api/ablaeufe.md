@@ -191,6 +191,24 @@ Ein Satz ist ein Hauptgegenstand mit Teilen (zum Beispiel ein Schlagzeug mit Bec
 3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` mit `with_parts: true` am Hauptgegenstand. Die Antwort `ItemLoanOut` enthält in `parts` die Ausleihen der mit ausgegebenen Teile. Was nicht ausgegeben werden konnte, steht mit Grund in `skipped`, die App zeigt es an, die übrigen Teile sind trotzdem draußen.
 4. **Zurücknehmen:** `POST …/inventory/loans/{item_loan_id}/return` mit `with_parts: true` am Hauptstück nimmt auch die offenen Teile zurück, die an denselben Empfänger gingen. Ein Teil lässt sich auch einzeln über seine eigene Ausleihe zurücknehmen.
 
+## Empfang bestätigen
+
+Das Mitglied bestätigt Empfang und Leihbedingungen der an es ausgegebenen Gegenstände. Nur mit `inventar.eigene`, Modul `inventar`. Die Bestätigung ist keine elektronische Signatur im rechtlichen Sinn.
+
+1. **Lesen:** `GET /g/{slug}/inventory/mine` liefert die Gegenstände. Offen ist, was `confirmed_at` = `null` hat.
+2. **Bedingungen zeigen:** Die App zeigt `terms.text` (Bezeichnung `terms.label`) und lässt bestätigen. Ohne `terms` bestätigt das Mitglied nur den Empfang.
+3. **Bestätigen:** `POST /g/{slug}/inventory/mine/confirm` mit `items` (`item_id` und `terms_digest` wie gelesen). Alles oder nichts, `200` liefert die aktualisierten Einträge mit `confirmed_at` und `confirmed_terms`.
+4. **Bei `409` `terms_changed`:** Die Bedingungen haben sich geändert. Die App liest `GET …/inventory/mine` neu, zeigt den neuen Text und sendet erneut. Bei `404` ist ein Gegenstand nicht mehr offen an das Mitglied ausgegeben (zum Beispiel zurückgenommen), die App lädt die Liste neu.
+
+## Schaden oder Verlust melden
+
+Das Mitglied meldet Schaden oder Verlust eines an es ausgegebenen Gegenstands. Nur mit `inventar.eigene`, Modul `inventar`.
+
+1. **Lesen:** `GET /g/{slug}/inventory/mine` liefert die Gegenstände, `reports` die eigenen Meldungen mit Stand.
+2. **Melden:** `POST /g/{slug}/inventory/mine/{item_id}/reports` als `multipart/form-data` mit `kind` (`damage` oder `loss`), `description` und optional einem Foto in `photo`. `201` liefert die Meldung (`MyReportOut`).
+3. **Stand verfolgen:** Wer das Inventar betreut, bearbeitet den Eintrag wie jede Reparatur. Die App sieht den Stand (`status`, `done_on`) beim nächsten `GET …/inventory/mine`, nie Kosten oder Firma.
+4. **Fehler:** Bei `404` ist der Gegenstand nicht mehr offen an das Mitglied ausgegeben, die App lädt die Liste neu. Bei `409` `quota_exceeded` meldet sie ohne Foto erneut, bei `409` `too_many_reports` zeigt sie `message` (zu viele offene Meldungen zu diesem Gegenstand, oder ohne Foto erneut melden), bei `429` später.
+
 ## Ausgabe per Scan
 
 Der Inventarwart gibt am Ausgabetermin viele Gegenstände an einen Empfänger aus oder nimmt sie zurück: Die App scannt Etikett für Etikett und sendet die Liste einmal. Nur mit `inventar.ausgeben`, Modul `inventar`.
@@ -201,6 +219,15 @@ Der Inventarwart gibt am Ausgabetermin viele Gegenstände an einen Empfänger au
 4. **Liste führen:** Die App zeigt jeden Treffer mit `ItemOut` (Nummer, Name, `issued`, `quantity`, `retired_on`) und weist Unmögliches schon beim Scannen ab (schon ausgegeben beim Ausgeben, nicht ausgegeben beim Zurücknehmen). Ein zweimal gescannter Gegenstand steht nur einmal in der Liste.
 5. **Absenden:** `POST /g/{slug}/inventory/loans/batch` mit `action` `issue` (und `recipient`, optional `due_on`) oder `return` (je Gegenstand `condition` und `note`). Mit `with_parts: true` gehen die Teile von Sätzen mit (siehe [Satz ausgeben und zurücknehmen](#satz-ausgeben-und-zurücknehmen)).
 6. **Ergebnis:** `201` heißt, alles ist gespeichert: `loans` hat die Ausleihen in der Reihenfolge der Liste (ein mit seinem Hauptgegenstand ausgegebenes Teil steht in `parts`), `skipped` nennt nicht ausgegebene Teile. Bei `422` ist nichts gespeichert: `detail.problems` nennt je Gegenstand (`item_id`, `label`, `error`) den Grund, die App markiert diese Zeilen, der Nutzer entfernt sie oder behebt die Ursache und sendet erneut. Ein `422` ohne `problems` ist ein Fehler der Eingabe (zum Beispiel fehlender Empfänger). Die Liste liegt bis zum Erfolg nur in der App, einen Entwurf auf dem Server gibt es nicht.
+
+## Mehrere Objekte auf einmal ausgeben
+
+Der Verleiher gibt mehrere Gegenstände oder Notensätze einer Art an einen Empfänger aus, mit einem Schein. Nur mit dem Ausleihrecht der Art (`inventar.ausgeben` bzw. `noten.ausleihen`), Modul der Art eingeschaltet.
+
+1. **Auswählen:** Die App sammelt die Objekte einer Art (`kind`) und je Objekt optional den Zustand (`condition`). Empfänger ist ein Mitglied (`membership_id`, eindeutig auch bei gleichen Namen) oder ein Name (`recipient`).
+2. **Absenden:** `POST /g/{slug}/loans/batch`, höchstens 200 Objekte, optional `due_on`, `note` und `with_parts: true` für die Teile von Sätzen.
+3. **Ergebnis:** `201` heißt, mindestens ein Objekt ist ausgegeben. `loans` und `parts` sind die neuen Ausleihen, `skipped` nennt je übersprungenem Objekt `object_id`, `label` und `reason`. Die App zeigt sie an. Ist der Grund behoben, sendet sie die übersprungenen Objekte erneut.
+4. **Fehler:** `422` mit Text in `detail` sind falsche gemeinsame Daten (Empfänger, Termin, Mitgliedschaft), `422` mit `detail.skipped`, wenn nichts ausgegeben werden konnte, die App markiert dann die Zeilen. In beiden Fällen ist nichts gespeichert. Anders als bei [Ausgabe per Scan](#ausgabe-per-scan) (`inventory/loans/batch`, alles oder nichts) wird ein einzelnes unmögliches Objekt nicht zum Fehler.
 
 ## Export eines Kontos
 

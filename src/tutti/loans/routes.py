@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Pages of the loans: the list "Ausgeliehen" of the group, the forms to lend, extend and take
-back an object of any module, and the printed slip of a handover (#340).
+back an object of any module, the printed slip of a handover (#340) and the receipt of a return
+(#423).
 
 Every route needs membership; which permission it needs comes from the kind of the object (a
 module announces it in ``ModuleSpec.loan_kinds``). Objects and loans are looked up within the
@@ -18,9 +19,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
-from tutti.filestore import file_store
+from tutti.filestore import content_disposition, file_store
 from tutti.flash import flash
 from tutti.loans.kinds import LoanKind, LoanObject
+from tutti.loans.receipt import ReceiptError, build_receipt, receipt_filename
+from tutti.loans.receipt_render import render_receipt
 from tutti.loans.service import (
     PAGE_SIZE,
     LoanError,
@@ -46,6 +49,8 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/loans", tags=["loans"])
 
 INVALID_DATE = "Bitte ein gültiges Datum angeben."
+# Added to the message after a return, the toast carries no links
+RECEIPT_HINT = "Den Rücknahmebeleg gibt es unter „Zurückgegeben“."
 
 ShortText = Annotated[str, Form(max_length=200)]
 LongText = Annotated[str, Form(max_length=2000)]
@@ -66,6 +71,19 @@ def parse_day(value: str) -> date | None:
         return date.fromisoformat(text)
     except ValueError as error:
         raise LoanError(INVALID_DATE) from error
+
+
+def aligned(values: list[str], index: int) -> str:
+    """Takes the value that belongs to the row at an index, for forms with one field per row.
+
+    Lists of rows travel as repeated form fields in the order of the rows (the scan page, #219,
+    and the issue of several objects, #435), so a field of row ``index`` is entry ``index``.
+
+    :param values: Sent values, one per row.
+    :param index: Row.
+    :return: The value without surrounding spaces, empty when missing.
+    """
+    return values[index].strip() if index < len(values) else ""
 
 
 def require_some_kind(ctx: GroupContext) -> list[LoanKind]:
@@ -325,11 +343,42 @@ def slip_response(
         slip = build_slip(db, ctx, file_store(settings), loan_id, settings.base_url)
     except SlipError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return pdf_response(render_slip(slip), slip_filename(slip))
+
+
+def receipt_response(
+    request: Request, ctx: GroupContext, db: DbSession, loan_id: uuid.UUID
+) -> Response:
+    """Draws the receipt of the return a loan belongs to, for the page and the API (#423).
+
+    :param request: Current request, for the rate limit and the storage of the logo.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of a returned loan of the group.
+    :return: The PDF, shown in the browser, never cached.
+    :raises HTTPException: 404 for loans of other groups, 403 without the permission of the kind,
+        409 for a loan that is still open, 429 above the limit (shared with the slips).
+    """
+    enforce(request, "slips", str(ctx.user.id))
+    try:
+        receipt = build_receipt(db, ctx, file_store(request.app.state.settings), loan_id)
+    except ReceiptError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    return pdf_response(render_receipt(receipt), receipt_filename(receipt))
+
+
+def pdf_response(content: bytes, filename: str) -> Response:
+    """Answers with a printed sheet of the loans.
+
+    :param content: The PDF.
+    :param filename: Name of the file, may contain umlauts.
+    :return: The PDF shown in the browser, never cached: it carries the recipient's name.
+    """
     return Response(
-        render_slip(slip),
+        content,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'inline; filename="{slip_filename(slip)}"',
+            "Content-Disposition": content_disposition("inline", filename),
             "Cache-Control": "private, no-store",
         },
     )
@@ -346,6 +395,19 @@ def loan_slip(request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.U
     :return: The PDF.
     """
     return slip_response(request, ctx, db, loan_id)
+
+
+@router.get("/{loan_id}/receipt.pdf", response_class=Response)
+def loan_receipt(request: Request, ctx: GroupAccess, db: DbSession, loan_id: uuid.UUID) -> Response:
+    """Prints the receipt of a return with what came back together and what is still out.
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the returned loan.
+    :return: The PDF.
+    """
+    return receipt_response(request, ctx, db, loan_id)
 
 
 def render_handover(
@@ -504,7 +566,9 @@ def take_back_handover(
         )
     db.commit()
     count = len(chosen)
-    flash(request, f"{count} {'Objekt' if count == 1 else 'Objekte'} zurückgenommen.")
+    flash(
+        request, f"{count} {'Objekt' if count == 1 else 'Objekte'} zurückgenommen. {RECEIPT_HINT}"
+    )
     return RedirectResponse(f"/g/{ctx.group.slug}/loans", status.HTTP_303_SEE_OTHER)
 
 

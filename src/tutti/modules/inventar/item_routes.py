@@ -26,12 +26,14 @@ from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.links.service import link_for, link_url, may_create_links
+from tutti.loans.service import last_return
 from tutti.models import (
     AccountState,
     AttachmentKind,
     Group,
     Instrument,
     InventoryItem,
+    InventoryMaintenance,
     ItemCondition,
 )
 from tutti.modules.inventar.access import ISSUE, WRITE, InventoryWriteAccess
@@ -46,10 +48,12 @@ from tutti.modules.inventar.links import ITEM_LINK_KIND
 from tutti.modules.inventar.loans import may_issue, open_item_loans, path_of
 from tutti.modules.inventar.maintenance import (
     KIND_LABELS,
+    REPORT_LABELS,
     STATUS_LABELS,
     check_states,
     records_of,
     repair_items,
+    reporter_of,
 )
 from tutti.modules.inventar.service import (
     CONDITION_LABELS,
@@ -270,6 +274,8 @@ def item_list(
         "page_sizes": PAGE_SIZES,
         "condition_labels": CONDITION_LABELS,
         "can_write": ctx.can(WRITE),
+        # Rows with a checkbox go to the issue of several items at once (#435)
+        "can_issue": ctx.can(ISSUE),
         "list_path": area_path(ctx, area),
     }
     if request.headers.get("hx-target") == "inventory-results":
@@ -473,6 +479,7 @@ def render_detail(
     lent_here = loan is None or loan.group_id == ctx.group.id
     # Maintenance records stay with the primary group, like the history (#212)
     may_maintain = ctx.can(WRITE) and not visible.shared
+    records = records_of(db, item) if may_maintain else []
     return templates.TemplateResponse(
         request,
         "inventory/detail.html",
@@ -491,13 +498,20 @@ def render_detail(
             # Next inspection and repair for everyone, the records for the primary group (#212)
             "check": check_states(db, [item])[item.id],
             "may_maintain": may_maintain,
-            "records": records_of(db, item) if may_maintain else [],
+            "records": records,
+            # Who reported damage or loss under "Meine Ausrüstung" (#425)
+            "reporters": {record.id: reporter_of(record) for record in records},
+            "report_labels": REPORT_LABELS,
             "kind_labels": KIND_LABELS,
             "status_labels": STATUS_LABELS,
             "today": today(),
             "list_path": area_path(ctx, area),
             "item_path": item_path(ctx, area, item.id),
             "loan": loan,
+            # The receipt of the last return of this group (#423), for who may issue
+            "last_return": last_return(db, ctx.group.id, ITEM_LOAN_KIND, item.id)
+            if loan is None and ISSUE in allowed
+            else None,
             "loan_kind": ITEM_LOAN_KIND,
             # Issue or take back here: permission, level of the grant, single item not retired
             "can_lend": ISSUE in allowed
@@ -534,11 +548,23 @@ def attachment_context(db: DbSession, ctx: GroupContext, visible: VisibleItem) -
     :param db: Database session of the request.
     :param ctx: Group context of the request.
     :param visible: The item as the group sees it.
-    :return: Photos, documents, receipt and whether the member may add or change them.
+    :return: Photos, documents, receipt, whether the member may add or change them, and the
+        records of damage reports, whose photos never become the cover (#425).
     """
     documents = may_see_documents(visible, ctx.permissions)
     found = attachments_of(db, [visible.item.id], documents=documents).get(visible.item.id, [])
+    linked = {a.maintenance_id for a in found if a.maintenance_id is not None}
     return {
+        "report_records": set(
+            db.scalars(
+                select(InventoryMaintenance.id).where(
+                    InventoryMaintenance.id.in_(linked),
+                    InventoryMaintenance.report_kind.is_not(None),
+                )
+            )
+        )
+        if linked
+        else set(),
         "photos": [a for a in found if a.kind is AttachmentKind.PHOTO],
         "documents": [a for a in found if a.kind is AttachmentKind.DOCUMENT],
         "receipt": next((a for a in found if a.purchase_receipt), None),

@@ -1,0 +1,33 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Open loans of one member (#424), for the page before removing a member and the leave section of
+   the profile. ``summary`` is an ``OpenLoansSummary``: per kind the objects with issue and return
+   day, or only the number when the viewer may not see who has objects of that kind (``own`` for
+   the member's own profile, where ``LoanKind.own_permission`` decides). No links:
+   the member leaving may not open every object, the admin finds them in the list of loans. #}
+{% macro member_loans(summary, own=False) %}
+{% for entry in summary.kinds %}
+<h3>{{ entry.counted }}</h3>
+{% if entry.loans %}
+<ul class="nw-list">
+  {% for item in entry.loans %}
+  <li class="nw-row">
+    <span class="nw-grow">
+      <strong>{{ item.label }}</strong>
+      <small>{{ item.kind.done | capitalize }} am {{ item.loan.issued_on | date_de }}</small>
+    </span>
+    <span class="nw-list-badges">
+      {% if item.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> überfällig</span>{% endif %}
+      <small class="nw-muted">{% if item.loan.due_on %}zurück bis {{ item.loan.due_on | date_de }}{% else %}ohne Rückgabedatum{% endif %}</small>
+    </span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% if own %}
+<p class="nw-muted">Welche es sind, steht auf deinem {{ entry.kind.slip_title }}.</p>
+{% else %}
+<p class="nw-muted">Welche es sind, sieht nur, wer {{ entry.kind.plural or entry.kind.label }} {{ entry.kind.verb }} darf.</p>
+{% endif %}
+{% endif %}
+{% endfor %}
+{% endmacro %}

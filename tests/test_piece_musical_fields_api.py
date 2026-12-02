@@ -27,13 +27,7 @@ from tests.factories import (
     make_user,
 )
 from tests.test_accounts import build_world, exported_archive
-from tests.test_mcp_server import (
-    SCORE_WRITER_PERMISSIONS,
-    call_tool,
-    client_config,
-    mcp_client,
-    payload,
-)
+from tests.test_mcp_server import call_tool, mcp_client, member, payload, token
 from tutti.config import Settings
 from tutti.groups.account_import import import_archive, musical_fields
 from tutti.models import Group, Role, ScoreSet, User
@@ -376,10 +370,11 @@ def test_mcp_sets_and_reads_the_musical_fields(
     app: FastAPI, settings: Settings, db_session: Session
 ) -> None:
     """update_score_set stores the three fields, get_score_set shows them with the key name."""
+    idp = FakeIdp()
     group = make_group(db_session, "beispielstadt")
     score_set = make_score_set(db_session, group, "Marsch der Probe")
     db_session.commit()
-    client = client_config(permissions=SCORE_WRITER_PERMISSIONS)
+    member(db_session, group, Role.EDITOR, extra_roles=())
     arguments = {
         "score_set_id": str(score_set.id),
         "group": group.slug,
@@ -388,12 +383,13 @@ def test_mcp_sets_and_reads_the_musical_fields(
         "musical_key": "Eb",
     }
 
-    with mcp_client(app, settings, db_session, [client]) as test_client:
-        result = call_tool(test_client, "update_score_set", arguments)
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        result = call_tool(test_client, token(idp), "update_score_set", arguments)
         assert not result["isError"], result
         read = payload(
             call_tool(
                 test_client,
+                token(idp),
                 "get_score_set",
                 {"score_set_id": str(score_set.id), "group": group.slug},
             )
@@ -408,14 +404,15 @@ def test_mcp_sets_and_reads_the_musical_fields(
 
 def test_mcp_refuses_an_invalid_key(app: FastAPI, settings: Settings, db_session: Session) -> None:
     """An unknown key code is an error and changes nothing."""
+    idp = FakeIdp()
     group = make_group(db_session, "beispielstadt")
     score_set = make_score_set(db_session, group, "Marsch der Probe")
     db_session.commit()
-    client = client_config(permissions=SCORE_WRITER_PERMISSIONS)
+    member(db_session, group, Role.EDITOR, extra_roles=())
     arguments = {"score_set_id": str(score_set.id), "group": group.slug, "musical_key": "Es-Dur"}
 
-    with mcp_client(app, settings, db_session, [client]) as test_client:
-        result = call_tool(test_client, "update_score_set", arguments)
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        result = call_tool(test_client, token(idp), "update_score_set", arguments)
 
     db_session.refresh(score_set)
     assert result["isError"]

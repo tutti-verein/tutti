@@ -12,6 +12,6 @@ Hier steht, wie Tutti eingerichtet, betrieben und weiterentwickelt wird. Das [RE
 - [Profilbilder und Bild-Fallback](profilbilder.md): Gravatar und der Datenschutz beim Bild-Fallback des Import-Assistenten
 - [Metriken und Logs](metriken-und-logs.md): Prometheus-Metriken, Request-Id und Logformat
 - [Entwicklung](entwicklung.md): lokal starten, Befehle, Trefferquote der Stimmenerkennung messen
-- [MCP-Server](mcp.md): KI-Assistenten über das Model Context Protocol anbinden, Clients, Rechte und Tokens
+- [MCP-Server](mcp.md): KI-Assistenten über das Model Context Protocol anbinden, Anmeldung per OAuth, Rechte und Tools
 - [API](api/README.md): die JSON-API unter `/api/v1` für die nativen Apps
 - [API anmelden](api-anmelden.md): die native App am Anbieter einrichten (liegt außerhalb von `api/`, weil dort alles zusätzlich unter CC0 steht)

@@ -6,14 +6,22 @@ Four kinds of users, chosen on the command line by class name:
 - ``Musician`` logs in through the Dex form like a browser and reads: score list, search, detail,
   downloads of single parts (with ``Range``, as PDF viewers ask), setlists and "Meine Mappe".
 - ``AppClient`` is the native app: a token from the password grant at Dex, then ``/api/v1/me``,
-  the offline sync with its cursor, the score list and downloads.
+  the offline sync with its cursor, the score list, downloads, the loan terms (#419) and the
+  lines to sign on the slip (#420).
 - ``Editor`` is a Notenwart who uploads PDFs to the import (web form with the CSRF header), now
   and then a forScore setlist export (#390), compares a forScore backup with the stock (#391) in
   the browser (upload, check again) and through the API with a token (read, dry run), and as the
   board opens the statistics page with its charts (#373).
 - ``InventoryKeeper`` is an Inventarwart: inventory start page, area lists with search, item
-  details, sizes and maintenance in the browser, and the offline sync of the inventory with a
-  token, as the scanner of the app does.
+  details, sizes, maintenance, the loan terms (#419), the receipt of a return (#423) and the own
+  equipment in the browser, and with a token the offline sync of the inventory, as the scanner of
+  the app does, the receipt through the API and, like the app, the confirmation of receipt and
+  loan terms of items issued to themself (#421) and now and then a report of damage to one of
+  them (#425). It also opens the open loans per person (#433), the overview and the page of a
+  member or of a recipient without an account (anchor loan), in the browser and through the API,
+  and prints the combined slip (#434) of such a person and of its own loans, both ways too.
+  It opens the page to issue several items at once with a few reserved uniform parts chosen
+  and issues them through the API, then takes them back one by one (#435).
 - ``LoginStorm`` only logs in, again and again, for the login peak of #143 (around 300 logins a
   minute with five users and the default pacing of one second).
 
@@ -65,6 +73,10 @@ FORM_ACTION = re.compile(r'<form[^>]*action="([^"]+)"', re.IGNORECASE)
 CSRF_HEADER = re.compile(r'"X-CSRF-Token":\s*"([^"]+)"')
 # Hidden field of the forScore comparison that carries the packed backup to the next step
 SOURCE_FIELD = re.compile(r'name="source" value="([^"]+)"')
+# Link to the page of a person in the overview "Nach Person" (#433)
+PERSON_LINK = re.compile(r'href="(/g/[^/"]+/loans/people/(?:members|loans)/[0-9a-f-]+)"')
+# Loan kind of inventory items, for the issue of several at once (#435)
+ITEM_KIND = "inventar.item"
 # Upload size of the import; real parts are larger, the point is the path, not the bandwidth
 UPLOAD_PAGES = 2
 
@@ -526,6 +538,16 @@ class AppClient(HttpUser):
         """Lists the score sets."""
         self.api(f"/api/v1/g/{self.slug}/scores", "/api/v1/g/[slug]/scores")
 
+    @task(1)
+    def loan_terms(self) -> None:
+        """Reads the loan terms, which the app shows before a handover is confirmed (#419)."""
+        self.api(f"/api/v1/g/{self.slug}/loan-terms", "/api/v1/g/[slug]/loan-terms")
+
+    @task(1)
+    def slip_settings(self) -> None:
+        """Reads whether the slip of the group has lines to sign (#420)."""
+        self.api(f"/api/v1/g/{self.slug}/slip-settings", "/api/v1/g/[slug]/slip-settings")
+
     @task(3)
     def download(self) -> None:
         """Downloads one part completely, as the app does for offline use."""
@@ -558,7 +580,7 @@ class LoginStorm(WebUser):
 
 
 class InventoryKeeper(WebUser):
-    """An Inventarwart: lists, details, sizes and maintenance, and the scanner's offline sync."""
+    """An Inventarwart: lists, details, sizes, maintenance, offline sync and own equipment."""
 
     weight = 1
     wait_time = between(5, 15)
@@ -616,6 +638,210 @@ class InventoryKeeper(WebUser):
     def maintenance(self) -> None:
         """Opens the maintenance overview."""
         self.page(f"/g/{self.slug}/inventory/maintenance", name="/g/[slug]/inventory/maintenance")
+
+    @task(1)
+    def loan_terms(self) -> None:
+        """Opens the loan terms of the group, the Inventarwart keeps instruments and uniforms."""
+        self.page(f"/g/{self.slug}/admin/loan-terms", name="/g/[slug]/admin/loan-terms")
+
+    @task(1)
+    def my_equipment(self) -> None:
+        """Opens "Meine Ausrüstung" with the items issued to the Inventarwart (#210, #421)."""
+        self.page(f"/g/{self.slug}/inventory/mine", name="/g/[slug]/inventory/mine")
+
+    @task(1)
+    def my_statement(self) -> None:
+        """Prints the combined slip of the own loans, in the browser or like the app (#434)."""
+        if random.random() < 0.5:
+            self.page(
+                f"/g/{self.slug}/inventory/mine/statement.pdf",
+                name="/g/[slug]/inventory/mine/statement.pdf",
+            )
+            return
+        self.client.get(
+            f"/api/v1/g/{self.slug}/inventory/mine/statement",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/inventory/mine/statement",
+        )
+
+    @task(1)
+    def confirm_receipt(self) -> None:
+        """Reads the own equipment through the API and confirms what is not yet confirmed (#421)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        response = self.client.get(
+            f"/api/v1/g/{self.slug}/inventory/mine",
+            headers=headers,
+            name="/api/v1/g/[slug]/inventory/mine",
+        )
+        if response.status_code != 200:
+            return
+        open_items = [
+            {"item_id": entry["item_id"], "terms_digest": entry["terms_digest"]}
+            for entry in response.json()
+            if entry["confirmed_at"] is None
+        ]
+        if open_items:
+            self.client.post(
+                f"/api/v1/g/{self.slug}/inventory/mine/confirm",
+                json={"items": open_items},
+                headers=headers,
+                name="/api/v1/g/[slug]/inventory/mine/confirm",
+            )
+
+    @task(1)
+    def report_damage(self) -> None:
+        """Opens one item of the own equipment and reports damage through the API (#425).
+
+        Rare like in a club: one report every few minutes per Inventarwart, without a photo. After
+        three open reports about an item the server answers 409 ``too_many_reports``; that is the
+        limit working, not a failure.
+        """
+        if random.random() > 0.2:
+            return
+        headers = {"Authorization": f"Bearer {self.token}"}
+        response = self.client.get(
+            f"/api/v1/g/{self.slug}/inventory/mine",
+            headers=headers,
+            name="/api/v1/g/[slug]/inventory/mine",
+        )
+        if response.status_code != 200 or not response.json():
+            return
+        item_id = random.choice(response.json())["item_id"]
+        self.page(
+            f"/g/{self.slug}/inventory/mine/{item_id}", name="/g/[slug]/inventory/mine/[item_id]"
+        )
+        with self.client.post(
+            f"/api/v1/g/{self.slug}/inventory/mine/{item_id}/reports",
+            # Multipart like the app, which may add a photo
+            files={"kind": (None, "damage"), "description": (None, "Lasttest: Delle am Becher")},
+            headers=headers,
+            name="/api/v1/g/[slug]/inventory/mine/[item_id]/reports",
+            catch_response=True,
+        ) as answer:
+            if answer.status_code in (201, 409):
+                answer.success()
+            else:
+                answer.failure(f"HTTP {answer.status_code}")
+
+    @task(1)
+    def receipt(self) -> None:
+        """Prints the receipt of a return in the browser (#423)."""
+        returned = self.group_data.get("returned_loans")
+        if returned:
+            self.page(
+                f"/g/{self.slug}/loans/{random.choice(returned)}/receipt.pdf",
+                name="/g/[slug]/loans/[id]/receipt.pdf",
+            )
+
+    @task(1)
+    def receipt_api(self) -> None:
+        """Fetches the receipt of a return through the API, as the app would print it (#423)."""
+        returned = self.group_data.get("returned_loans")
+        if returned:
+            self.client.get(
+                f"/api/v1/g/{self.slug}/loans/{random.choice(returned)}/receipt",
+                headers={"Authorization": f"Bearer {self.token}"},
+                name="/api/v1/g/[slug]/loans/[id]/receipt",
+            )
+
+    @task(1)
+    def loans_by_person(self) -> None:
+        """Opens the overview "Nach Person" and the page of one person on it (#433).
+
+        Every other time it also prints the combined slip of that person (#434).
+        """
+        response = self.page(f"/g/{self.slug}/loans/people", name="/g/[slug]/loans/people")
+        links = PERSON_LINK.findall(response.text or "") if response.status_code == 200 else []
+        by_kind: dict[str, list[str]] = {}
+        for link in links:
+            by_kind.setdefault("members" if "/members/" in link else "loans", []).append(link)
+        if by_kind:
+            # Members and recipients without an account alike, so both routes get load
+            kind = random.choice(sorted(by_kind))
+            person = random.choice(by_kind[kind])
+            self.page(person, name=f"/g/[slug]/loans/people/{kind}/[id]")
+            if random.random() < 0.5:
+                self.page(
+                    f"{person}/statement.pdf",
+                    name=f"/g/[slug]/loans/people/{kind}/[id]/statement.pdf",
+                )
+
+    @task(1)
+    def loans_by_person_api(self) -> None:
+        """Reads the people with open loans through the API and the loans of one of them (#433).
+
+        Every other time it also fetches the combined slip of that person as PDF (#434).
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        response = self.client.get(
+            f"/api/v1/g/{self.slug}/loans/people",
+            headers=headers,
+            name="/api/v1/g/[slug]/loans/people",
+        )
+        if response.status_code != 200 or not response.json()["items"]:
+            return
+        by_kind: dict[str, list[str]] = {}
+        for item in response.json()["items"]:
+            if item["membership_id"]:
+                by_kind.setdefault("members", []).append(f"members/{item['membership_id']}")
+            else:
+                by_kind.setdefault("loans", []).append(f"loans/{item['anchor_loan_id']}")
+        # Members and recipients without an account alike, so both routes get load
+        kind = random.choice(sorted(by_kind))
+        path = random.choice(by_kind[kind])
+        self.client.get(
+            f"/api/v1/g/{self.slug}/loans/people/{path}",
+            headers=headers,
+            name=f"/api/v1/g/[slug]/loans/people/{kind}/[id]",
+        )
+        if random.random() < 0.5:
+            self.client.get(
+                f"/api/v1/g/{self.slug}/loans/people/{path}/statement",
+                headers=headers,
+                name=f"/api/v1/g/[slug]/loans/people/{kind}/[id]/statement",
+            )
+
+    @task(1)
+    def issue_many(self) -> None:
+        """Issues the reserved uniform parts at once and takes them back one by one (#435).
+
+        First the page with the parts chosen, as the button of the list opens it, then the API
+        like the app. Only the items ``data.json`` reserves, so no other loan of the run changes.
+        A 422 means another Inventarwart of the group has them out right now; that is the rule
+        working, not a failure.
+        """
+        reserved = self.group_data.get("reserved_items")
+        if not reserved:
+            return
+        self.page(
+            f"/g/{self.slug}/loans/batch",
+            params=[("kind", ITEM_KIND), *(("id", item_id) for item_id in reserved)],
+            name="/g/[slug]/loans/batch",
+        )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        with self.client.post(
+            f"/api/v1/g/{self.slug}/loans/batch",
+            json={
+                "kind": ITEM_KIND,
+                "recipient": "Lasttest Ausgabe",
+                "items": [{"object_id": item_id, "condition": "gut"} for item_id in reserved],
+            },
+            headers=headers,
+            name="/api/v1/g/[slug]/loans/batch",
+            catch_response=True,
+        ) as answer:
+            if answer.status_code not in (201, 422):
+                answer.failure(f"HTTP {answer.status_code}")
+                return
+            answer.success()
+            loans = answer.json()["loans"] if answer.status_code == 201 else []
+        for loan in loans:
+            self.client.post(
+                f"/api/v1/g/{self.slug}/loans/{loan['id']}/return",
+                json={},
+                headers=headers,
+                name="/api/v1/g/[slug]/loans/[id]/return",
+            )
 
     @task(2)
     def sync(self) -> None:

@@ -3,15 +3,16 @@
 
 ``loans/slip.py`` collects the open loans of one handover (same kind, recipient and day), ``loans/
 slip_render.py`` draws them as PDF. The tests cover the content for scores and inventory, the
-grouping, the rights (404 / 403 / 409), the logo, long lists and texts, the link on the scan page
-and the page behind the QR code that takes a handover back. Groups and people are invented
-(Beispielstadt, Musterhausen).
+grouping, the rights (404 / 403 / 409), the logo, long lists and texts, the link on the scan page,
+the page behind the QR code that takes a handover back and the facts below each item (#422).
+Groups and people are invented (Beispielstadt, Musterhausen).
 """
 
 import io
 import re
 import uuid
 from datetime import date, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -50,7 +51,16 @@ from tutti.loans.slip import (
     logo_png,
     open_handover,
 )
-from tutti.loans.slip_render import MARGIN, PAGE_WIDTH, QR_EDGE, RETURN_HEADING, render_slip
+from tutti.loans.slip_render import (
+    FOOTER_SPACE,
+    MARGIN,
+    PAGE_HEIGHT,
+    PAGE_WIDTH,
+    QR_EDGE,
+    RETURN_HEADING,
+    SIZES,
+    render_slip,
+)
 from tutti.models import (
     AccountState,
     Group,
@@ -58,10 +68,15 @@ from tutti.models import (
     ObjectEvent,
     RecipientKind,
     Role,
+    ShareLevel,
     UsageDaily,
     User,
 )
+from tutti.modules.inventar.loans import slip_details as inventory_slip_details
+from tutti.modules.inventar.service import create_category
 from tutti.modules.inventar.sets import add_part
+from tutti.modules.inventar.sharing import set_grant
+from tutti.modules.noten.loans import LOAN_KIND as SCORE_LOAN_KIND
 
 SCORE_KIND = "noten.score_set"
 ITEM_KIND = "inventar.item"
@@ -512,8 +527,8 @@ def test_row_counts_of_the_return_block_test_cover_the_page_edge() -> None:
     assert {rows_slip(rows).page_count for rows in range(15, 26)} == {1, 2}
 
 
-def test_pdf_offers_the_return_and_has_no_signature_any_more() -> None:
-    """The PDF says "Rückgabe" with the code and no longer asks for a signature."""
+def test_pdf_offers_the_return_and_asks_for_no_signature_by_default() -> None:
+    """The PDF says "Rückgabe" with the code; without the setting of #420 nobody signs it."""
     text = flat(pdf_text(render_slip(make_slip((SlipLine("Stück 1", "", None),)))))
 
     assert RETURN_HEADING in text
@@ -1172,3 +1187,169 @@ def test_more_than_max_lines_entries_in_take_answer_422_and_return_nothing(
     for entry in loans:
         db_session.refresh(entry)
         assert entry.returned_on is None
+
+
+def small_spans(content: bytes) -> list[str]:
+    """Collects the texts in the small size of the slip above the footer: the lines of facts.
+
+    :param content: The PDF.
+    :return: Texts of the spans, pages in order.
+    """
+    found = []
+    for page in pymupdf.open("pdf", content):
+        for block in page.get_text("dict")["blocks"]:
+            for row in block.get("lines", []):
+                for span in row["spans"]:
+                    above_footer = span["bbox"][3] < PAGE_HEIGHT - MARGIN - SIZES["small"]
+                    if round(span["size"]) == SIZES["small"] and above_footer:
+                        found.append(span["text"])
+    return found
+
+
+def test_inventory_slip_shows_maker_serial_number_and_size_below_the_label(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Instrument, part of its set and uniform parts each get their facts, purchase data never."""
+    horn = make_inventory_item(db_session, group, "Tenorhorn")
+    horn.manufacturer, horn.model, horn.serial_number = "Musterklang", "TH-300", "MK-48213"
+    horn.purchase_shop = "Musikhaus Beispielstadt"
+    case = add_part(db_session, horn, make_inventory_item(db_session, group, "Tenorhorn Koffer"))
+    case.manufacturer = "Koffermacher Muster"
+    jackets = create_category(db_session, group, "uniform", "Jacken")
+    jackets.size_label = "Konfektionsgröße"
+    jacket = make_inventory_item(
+        db_session, group, "Uniformjacke", area="uniform", details={"size": "50"}
+    )
+    jacket.category_id = jackets.id
+    tie = make_inventory_item(db_session, group, "Krawatte", area="uniform", details={"size": "M"})
+    db_session.commit()
+    for item, extra in ((horn, {"with_parts": "true"}), (jacket, {}), (tie, {})):
+        client.post(
+            f"{WEB}/loans",
+            data={
+                "kind": ITEM_KIND,
+                "object_id": str(item.id),
+                "recipient": "Frieda Muster",
+                **extra,
+            },
+        )
+    loan = db_session.scalars(select(Loan).where(Loan.object_id == horn.id)).one()
+
+    response = client.get(f"{WEB}/loans/{loan.id}/slip.pdf")
+
+    assert response.status_code == 200
+    assert small_spans(response.content) == [
+        "Musterklang TH-300 · Seriennr. MK-48213",
+        "Koffermacher Muster",
+        "Konfektionsgröße 50",
+        "Größe M",
+    ]
+    assert "Musikhaus Beispielstadt" not in pdf_text(response.content)
+
+
+def test_item_without_facts_gets_no_second_line(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """An instrument without maker, model and serial number shows its label alone."""
+    bare = make_inventory_item(db_session, group, "Notenständer", area="other")
+    plain_horn = make_inventory_item(db_session, group, "Flügelhorn")
+    plain_horn.manufacturer, plain_horn.serial_number = "  ", ""
+    db_session.commit()
+    for item in (bare, plain_horn):
+        client.post(
+            f"{WEB}/loans",
+            data={"kind": ITEM_KIND, "object_id": str(item.id), "recipient": "Frieda Muster"},
+        )
+    loan = db_session.scalars(select(Loan).where(Loan.object_id == bare.id)).one()
+
+    response = client.get(f"{WEB}/loans/{loan.id}/slip.pdf")
+
+    assert response.status_code == 200
+    assert "Flügelhorn" in pdf_text(response.content)
+    assert small_spans(response.content) == []
+    assert inventory_slip_details(db_session, group.id, [bare.id, plain_horn.id]) == {}
+
+
+def test_slip_details_leave_out_items_of_other_groups(db_session: Session, group: Group) -> None:
+    """An item another group does not share gives no facts, an id the group sees does."""
+    other = make_group(db_session, "musterhausen", "Brassband Musterhausen")
+    foreign = make_inventory_item(db_session, other, "Fremde Tuba")
+    foreign.serial_number = "FR-1"
+    own = make_inventory_item(db_session, group, "Eigene Tuba")
+    own.serial_number = "EI-2"
+    db_session.commit()
+
+    found = inventory_slip_details(db_session, group.id, [foreign.id, own.id])
+
+    assert found == {own.id: "Seriennr. EI-2"}
+
+
+def test_scores_have_no_facts_below_the_label() -> None:
+    """The kind of the scores announces no facts, its slip stays as it was."""
+    assert SCORE_LOAN_KIND.slip_details is None
+
+
+def test_long_facts_are_wrapped_shortened_and_stay_on_a4_over_several_pages() -> None:
+    """Facts of hundreds of characters take two small lines at most, inside the page edges."""
+    long_facts = "Musterklang " + "Überlänge" * 60 + " · Seriennr. " + "9" * 90
+    lines = tuple(
+        SlipLine(f"IN-{number:04} Tenorhorn", "", None, details=long_facts) for number in range(60)
+    )
+
+    content = render_slip(make_slip(lines))
+    document = pymupdf.open("pdf", content)
+
+    assert document.page_count > 1
+    assert len(small_spans(content)) == 2 * len(lines)
+    assert all(text.endswith("…") for text in small_spans(content)[1::2])
+    # Lowest baseline of the list, a descender may reach a few points below it
+    content_bottom = PAGE_HEIGHT - MARGIN - FOOTER_SPACE
+    for page in document:
+        for x0, y0, x1, y1, *_rest in page.get_text("blocks"):
+            assert x0 >= MARGIN - 1
+            assert x1 <= PAGE_WIDTH - MARGIN + 1
+            if y0 < content_bottom:
+                assert y1 <= content_bottom + 3
+
+
+def test_partner_group_slip_shows_the_facts_of_shared_items_but_no_purchase_data(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """A partner group issuing shared items gets maker, serial number and the owner's size label."""
+    youth = make_group(db_session, "jugend", "Jugendkapelle Beispielstadt", account=group.account)
+    youth.enabled_modules = [*youth.enabled_modules, "inventar"]
+    horn = make_inventory_item(db_session, group, "Tenorhorn")
+    horn.manufacturer, horn.model, horn.serial_number = "Musterklang", "TH-300", "MK-48213"
+    horn.purchase_shop, horn.invoice_number = "Musikhaus Beispielstadt", "MB-2026-17"
+    horn.purchase_cost = Decimal("2450.00")
+    hats = create_category(db_session, group, "uniform", "Hüte")
+    hats.size_label = "Kopfumfang"
+    hat = make_inventory_item(
+        db_session, group, "Uniformhut", area="uniform", details={"size": "58"}
+    )
+    hat.category_id = hats.id
+    set_grant(db_session, group, youth.id, ShareLevel.ISSUE)
+    partner = make_user(db_session, "Jonas Muster")
+    add_member(db_session, youth, partner, Role.EDITOR)
+    db_session.commit()
+    log_in(client, partner, settings)
+    for item in (horn, hat):
+        issued = client.post(
+            "/g/jugend/loans",
+            data={"kind": ITEM_KIND, "object_id": str(item.id), "recipient": "Frieda Muster"},
+            follow_redirects=False,
+        )
+        assert issued.status_code == 303
+    loan = db_session.scalars(select(Loan).where(Loan.object_id == horn.id)).one()
+    assert loan.group_id == youth.id
+
+    response = client.get(f"/g/jugend/loans/{loan.id}/slip.pdf")
+
+    assert response.status_code == 200
+    assert small_spans(response.content) == [
+        "Musterklang TH-300 · Seriennr. MK-48213",
+        "Kopfumfang 58",
+    ]
+    text = flat(pdf_text(response.content))
+    for purchase in ("Musikhaus Beispielstadt", "MB-2026-17", "2450", "2.450"):
+        assert purchase not in text

@@ -80,6 +80,19 @@ class Settings(BaseSettings):
     # Scopes the native app asks for, published by GET /api/v1/server; empty takes OIDC_SCOPES.
     # Entra needs the scope of the exposed API here, e.g. api://<client-id>/access_as_user.
     oidc_api_scopes: Annotated[list[str], NoDecode] = []
+    # MCP server (#457): audience (``aud``) of the access tokens it accepts. Different from
+    # OIDC_API_AUDIENCE, so a token of the native app does not work there and the other way
+    # round. Only the MCP container needs it; without it the MCP server does not start.
+    mcp_oidc_audience: str = ""
+    # Issuer of these tokens when it differs from OIDC_ISSUER (Authentik: an application of its
+    # own), with the same checks as OIDC_API_ISSUER. Empty takes OIDC_ISSUER.
+    mcp_oidc_issuer: str = ""
+    # Scopes an assistant asks for, published as scopes_supported of the MCP server; empty takes
+    # OIDC_SCOPES. Entra needs the scope of the exposed API, e.g. api://<client-id>/mcp
+    mcp_oidc_scopes: Annotated[list[str], NoDecode] = []
+    # Public address of the MCP endpoint, named as resource in its metadata; empty takes
+    # BASE_URL with /mcp. Behind a gateway that hands the metadata on, the gateway's address
+    mcp_public_url: str = ""
     # Name of the installation the native app shows in its server list
     instance_name: str = "Tutti"
     # Fetch the profile picture (claim "picture") of the IdP at login and serve it itself. Off keeps
@@ -193,7 +206,7 @@ class Settings(BaseSettings):
             return value
         return [group.strip() for group in value.split(",") if group.strip()]
 
-    @field_validator("oidc_scopes", "oidc_api_scopes", mode="before")
+    @field_validator("oidc_scopes", "oidc_api_scopes", "mcp_oidc_scopes", mode="before")
     @classmethod
     def split_scopes(cls, value: str | list[str]) -> list[str]:
         """Reads a list of scopes separated by spaces or commas, as OAuth writes them.

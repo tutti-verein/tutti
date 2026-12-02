@@ -27,6 +27,23 @@ class LoanObject:
 
 
 @dataclass(frozen=True)
+class TermsScope:
+    """One area with its own loan terms, printed on the slip (#419).
+
+    The group keeps one text per scope (``loans.terms``); a module names its scopes on its loan
+    kinds, so the core never knows the areas of a module.
+
+    :param key: Stable key, stored with the text (``noten``, ``inventar.instrument``).
+    :param label: German name on the page and on the slip (``Noten``, ``Instrumente``).
+    :param permission: Permission needed to change the text of the scope.
+    """
+
+    key: str
+    label: str
+    permission: str
+
+
+@dataclass(frozen=True)
 class LoanKind:
     """One kind of object that can be lent.
 
@@ -52,6 +69,30 @@ class LoanKind:
         forms offer to lend and take them back together (``issue_companions``,
         ``return_companions``); each keeps its own loan. Without it an object goes out alone.
     :param slip_title: Heading of the printed slip (#340), ``Leihschein`` or ``Ausgabeschein``.
+    :param slip_details: Returns a short line per object for the slip (#422), printed small below
+        its label: what identifies the very piece handed over, such as maker, model and serial
+        number of an instrument or the size of a uniform part. Called with the lending group and
+        the ids of the objects on the slip, companions included; only data the lending group may
+        see anyway, never purchase data. An id missing from the result or an empty text gives no
+        line. Without it the slip shows the labels only (scores).
+    :param terms_scopes: Areas of the kind with loan terms of their own (#419), in the order the
+        page and the slip show them. Empty for a kind without terms.
+    :param terms_scope_of: Returns the scope key of each object, for kinds with several scopes
+        (the areas of the inventory). Called with the lending group and the ids of the objects
+        on the slip; an id missing from the result has no terms. Without it the first scope of
+        ``terms_scopes`` holds for every object.
+    :param confirmable: Whether a member who got an object confirms its receipt and the loan
+        terms in the app (#421, ``service.confirm_loan``); lists and the page of the object show
+        the state to those who lend. Off for kinds without such a page for members (scores).
+    :param own_permission: Permission with which a recipient sees the names of their own objects
+        of this kind (#424, the profile before leaving); without it they see only the number.
+        ``None`` shows the names to every recipient.
+    :param plural: German plural of ``label`` (``Notensätze``), for counts in warnings such as
+        the one before removing a member (#424); empty means the label is used for every count.
+    :param search: Finds objects of a group by a typed text, for adding them to the issue of
+        several objects at once (#435): called with the lending group, the text and the most
+        results, returns how each found object is shown, best first. Only objects ``describe``
+        finds as well. Without it the page takes only objects chosen in a list.
     """
 
     key: str
@@ -68,6 +109,25 @@ class LoanKind:
         None
     )
     slip_title: str = "Leihschein"
+    slip_details: (
+        Callable[[Session, uuid.UUID, Collection[uuid.UUID]], Mapping[uuid.UUID, str]] | None
+    ) = None
+    terms_scopes: tuple[TermsScope, ...] = ()
+    terms_scope_of: (
+        Callable[[Session, uuid.UUID, Collection[uuid.UUID]], Mapping[uuid.UUID, str]] | None
+    ) = None
+    confirmable: bool = False
+    own_permission: str | None = None
+    plural: str = ""
+    search: Callable[[Session, uuid.UUID, str, int], Mapping[uuid.UUID, LoanObject]] | None = None
+
+    def counted(self, count: int) -> str:
+        """Writes a number of objects of this kind in German.
+
+        :param count: How many objects.
+        :return: ``1 Notensatz``, ``2 Notensätze``.
+        """
+        return f"{count} {self.label if count == 1 or not self.plural else self.plural}"
 
     @property
     def module(self) -> str:

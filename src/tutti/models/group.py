@@ -73,6 +73,12 @@ class Group(Base):
     # Raised by database triggers whenever a role, its permissions or the roles of a membership
     # change (migration 0033). Cached permissions are keyed by it, so they cannot go stale.
     rights_version: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    # Lines to sign on the loan slip (#420): a confirmation of receipt with lines for place and
+    # date, recipient and issuer; off by default, the slip is then only for the recipient
+    slip_signatures: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # One more line for a parent or guardian; Tutti keeps no birth dates, so the line is printed
+    # for every recipient once switched on, and only together with ``slip_signatures``
+    slip_guardian_line: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
     account: Mapped[Account] = relationship()
 

@@ -50,7 +50,8 @@ DEFAULT_LIMITS = {
     "links": Limit(120, 60),
     # Drawing label PDFs and previews (web and API), per user; each can hold up to 1000 QR codes
     "labels": Limit(30, 60),
-    # Drawing loan slips (web and API, #340), per user; like labels, each is a PDF
+    # Drawing loan slips and receipts of returns (web and API, #340, #423), per user; like
+    # labels, each is a PDF
     "slips": Limit(30, 60),
     # Drawing tables of contents of setlists (web and API, #408), per user; each is a PDF
     "toc": Limit(30, 60),
@@ -60,6 +61,10 @@ DEFAULT_LIMITS = {
     # Downloading forScore setlists with the PDFs of the parts (web and API, #392), per user; a
     # build holds the parts of a whole setlist in memory, a member needs one or two per gig
     "forscore": Limit(10, 60),
+    # Damage and loss reports of members under "Meine Ausrüstung" (web and API, #425), per user
+    # and day; each is a repair for the Inventarwart and may carry a photo, a member makes one or
+    # two in a season. ``damage.py`` limits them per item on top
+    "reports": Limit(10, 86400),
 }
 
 

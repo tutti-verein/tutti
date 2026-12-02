@@ -1,14 +1,52 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# "Meine Ausrüstung" (#210, my_equipment in mine_routes.py): the items the group issued to the
-   member asking, one row each linking to the read-only detail page. ``entries`` are ``MyItem``s. #}
+   member asking, one row each linking to the read-only detail page. ``entries`` are ``MyItem``s.
+   Above the list the member confirms receipt and loan terms of new items with one click (#421):
+   ``unconfirmed`` are the items not yet confirmed, ``terms`` the texts of their areas (label and
+   text, each once). The form sends every unconfirmed item with the digest of its terms, so terms
+   changed meanwhile are not confirmed unread. A badge marks items with an open report of damage
+   or loss (#425). ``statement`` is true when the member has open loans of any kind (also only
+   sheet music); the head then offers the combined slip as PDF (#434). #}
 {% extends "group_base.html" %}
+{% from "_terms.html" import terms_text %}
 {% block content %}
 <div class="nw-page-head">
   <div>
     <h1>Meine Ausrüstung</h1>
     <p>Diese Gegenstände hat dir die Gruppe ausgegeben.</p>
   </div>
+  {% if statement %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/inventory/mine/statement.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Gesamtschein drucken</a>
+  </div>
+  {% endif %}
 </div>
+
+{% if unconfirmed %}
+<section class="nw-card mb-3" aria-labelledby="confirm-heading">
+  <h2 class="nw-card-title" id="confirm-heading">
+    {% if unconfirmed|length == 1 %}Ein Gegenstand ist noch nicht bestätigt{% else %}{{ unconfirmed|length }} Gegenstände sind noch nicht bestätigt{% endif %}
+  </h2>
+  <p>
+    {% if terms %}Bitte bestätige, dass du {{ "ihn" if unconfirmed|length == 1 else "sie" }} bekommen hast und die Leihbedingungen kennst.{% else %}Bitte bestätige, dass du {{ "ihn" if unconfirmed|length == 1 else "sie" }} bekommen hast.{% endif %}
+  </p>
+  {% for label, text in terms %}
+  <h3 class="fs-6 fw-semibold mt-3 mb-2">Leihbedingungen {{ label }}</h3>
+  {{ terms_text(text, "mb-3") }}
+  {% endfor %}
+  <form method="post" action="/g/{{ ctx.group.slug }}/inventory/mine/confirm">
+    {% include "_csrf.html" %}
+    {% for entry in unconfirmed %}
+    <input type="hidden" name="item" value="{{ entry.item.id }}">
+    <input type="hidden" name="terms" value="{{ entry.terms_digest }}">
+    {% endfor %}
+    <div class="nw-actions">
+      <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if terms %}Empfang und Leihbedingungen bestätigen{% else %}Empfang bestätigen{% endif %}</button>
+    </div>
+  </form>
+  <p class="nw-hint nw-muted mt-2 mb-0">Gilt für alle Gegenstände, die unten als „nicht bestätigt“ markiert sind. Einzeln bestätigst du auf der Seite eines Gegenstands. Die Bestätigung ist keine elektronische Signatur im rechtlichen Sinn.</p>
+</section>
+{% endif %}
 
 {% if entries %}
 <ul class="nw-list">
@@ -20,7 +58,9 @@
         <small>{{ entry.item.number }} · {{ entry.area_label }}{% if entry.item.category %} · {{ entry.item.category.name }}{% endif %}</small>
       </span>
       <span class="nw-list-badges">
+        {% if not entry.confirmed %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> nicht bestätigt</span>{% endif %}
         {% if entry.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> überfällig</span>{% endif %}
+        {% if entry.open_report %}<span class="nw-badge nw-badge-accent"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ entry.open_report.kind_label }} gemeldet</span>{% endif %}
         <small class="nw-muted">{% if entry.loan.due_on %}zurück bis {{ entry.loan.due_on|date_de }}{% else %}ohne Rückgabedatum{% endif %}</small>
       </span>
     </a>

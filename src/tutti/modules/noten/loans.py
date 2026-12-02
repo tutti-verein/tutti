@@ -3,7 +3,10 @@
 
 Only whole score sets are lent, the paper copies; which parts are missing goes into the note. A
 loan changes what the app shows offline about a score set, so every new or changed loan of a score
-set gives it the next change number (``sync.events.mark_changed``).
+set gives it the next change number (``sync.events.mark_changed``). The group keeps one text of
+loan terms for all score sets (#419, scope ``noten``), changed by those who write in the module.
+The issue of several score sets at once (#435) finds them by archive number or title
+(``find_score_sets``).
 """
 
 import uuid
@@ -12,13 +15,16 @@ from collections.abc import Collection
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, selectinload
 
-from tutti.loans.kinds import LoanKind, LoanObject
+from tutti.loans.kinds import LoanKind, LoanObject, TermsScope
 from tutti.models import Loan, ScoreSet
-from tutti.modules.noten.catalog.service import SCORE_SET_KIND
+from tutti.modules.noten.access import WRITE
+from tutti.modules.noten.catalog.service import SCORE_SET_KIND, ScoreFilters, search_score_sets
 from tutti.modules.noten.sync.events import mark_changed
 
 # Permission to lend score sets and to see who has them
 LEND = "noten.ausleihen"
+# The one scope of loan terms for score sets (#419); those who write in the module keep its text
+TERMS_SCOPE = TermsScope("noten", "Noten", WRITE)
 
 
 def describe_score_sets(
@@ -47,13 +53,44 @@ def describe_score_sets(
     }
 
 
+def find_score_sets(
+    db: Session, group_id: uuid.UUID, text: str, limit: int
+) -> dict[uuid.UUID, LoanObject]:
+    """Finds score sets of a group by archive number or title, to add them to an issue (#435).
+
+    :param db: Database session.
+    :param group_id: The lending group; score sets of other groups are never found.
+    :param text: Typed text: the start of an archive number or words of the title.
+    :param limit: Most results.
+    :return: Label and path by id, archive numbers first, then the best title matches.
+    """
+    by_number = db.scalars(
+        select(ScoreSet.id)
+        .where(
+            ScoreSet.group_id == group_id,
+            ScoreSet.archive_number.istartswith(text, autoescape=True),
+        )
+        .order_by(ScoreSet.archive_number)
+        .limit(limit)
+    ).all()
+    by_title, _total = search_score_sets(db, group_id, ScoreFilters(query=text, per_page=limit))
+    ids = list(dict.fromkeys([*by_number, *(score_set.id for score_set in by_title)]))[:limit]
+    shown = describe_score_sets(db, group_id, ids)
+    return {object_id: shown[object_id] for object_id in ids if object_id in shown}
+
+
 LOAN_KIND = LoanKind(
     key=SCORE_SET_KIND,
     label="Notensatz",
+    plural="Notensätze",
+    # Members see the names of their own score sets with the right to read the scores (#424)
+    own_permission="noten.lesen",
     permission=LEND,
     describe=describe_score_sets,
     status_note="Ein ausgeliehener Notensatz bleibt im Archiv und ist in Listen markiert.",
     note_placeholder="z. B. Tenorhorn 2 fehlt",
+    terms_scopes=(TERMS_SCOPE,),
+    search=find_score_sets,
 )
 
 

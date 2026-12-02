@@ -52,6 +52,12 @@ x-tutti: &tutti
     OIDC_API_ISSUER: ${OIDC_API_ISSUER:-}
     # Scopes of the native app (empty takes OIDC_SCOPES); Entra needs api://<client-id>/<scope>
     OIDC_API_SCOPES: ${OIDC_API_SCOPES:-}
+    # Only read by the MCP server (#457): aud of the members' tokens for it (required there), its
+    # issuer if not OIDC_ISSUER, the scopes it asks for and its public address (see docs/mcp.md)
+    MCP_OIDC_AUDIENCE: ${MCP_OIDC_AUDIENCE:-}
+    MCP_OIDC_ISSUER: ${MCP_OIDC_ISSUER:-}
+    MCP_OIDC_SCOPES: ${MCP_OIDC_SCOPES:-}
+    MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
     INSTANCE_NAME: ${INSTANCE_NAME:-Tutti}
     # Fetch the profile picture of the IdP at login (claim "picture")
     OIDC_FETCH_PICTURE: ${OIDC_FETCH_PICTURE:-true}
@@ -207,9 +213,10 @@ services:
       timeout: 5s
       start_period: 30s
 
-  # Optional: MCP server for AI assistants (#378), "docker compose --profile mcp up -d". Clients
-  # log in with a Bearer token, not through the identity provider; see docs/mcp.md. Serves
-  # /mcp and /health on port 8000 of its own container, reach it through the reverse proxy.
+  # Optional: MCP server for AI assistants (#378, #457), "docker compose --profile mcp up -d".
+  # Members log in at the identity provider and the server acts as them, with their rights; see
+  # docs/mcp.md. Serves /mcp, /health and /.well-known/oauth-protected-resource on port 8000 of
+  # its own container, reach it through the reverse proxy.
   mcp:
     <<: *tutti
     profiles: ["mcp"]
@@ -217,20 +224,9 @@ services:
     command: ["sh", "scripts/start.sh", "mcp"]
     environment:
       <<: *tutti-environment
-      # Never logs anybody in through the provider, so the client secret stays out of this
-      # container (the server ignores it anyway)
+      # Only checks access tokens, never logs anybody in through the provider, so the client
+      # secret stays out of this container (the server ignores it anyway)
       OIDC_CLIENT_SECRET: ""
-    # The variables of each client have names of their own (MCP_<NAME>_…), which the list of
-    # the anchor cannot name: the clients and their rights come from .env.mcp, the tokens from
-    # .env.mcp.local (secrets, never in Git), both next to this file
-    # Not required: some Compose versions read the env files of services outside the active
-    # profiles too, and a missing file would stop "docker compose up" for everyone without MCP.
-    # Without them the server stops at once with "MCP_CLIENTS is empty" (exit 78)
-    env_file:
-      - path: .env.mcp
-        required: false
-      - path: .env.mcp.local
-        required: false
     deploy:
       resources:
         # One process serving JSON; the API it calls runs inside it, without the import worker

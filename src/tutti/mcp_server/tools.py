@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tools of the MCP server (#378): reading and writing in Tutti as the client of a token.
+"""Tools of the MCP server (#378, #457): reading and writing in Tutti as the signed-in member.
 
 Every tool goes through ``ApiGateway``, so it answers exactly what ``/api/v1`` answers for the
-rights of the client: a group it may not reach is unknown, a missing permission is refused by the
-route. Bodies of writing tools are the input models of the API, so their schema is the API's.
+member behind the access token: a group without membership is unknown, a missing permission is
+refused by the route, and the history names the member. Bodies of writing tools are the input
+models of the API, so their schema is the API's.
 ``describe_api`` and ``call_api`` reach every other route below a group with JSON in and out;
 files are not transferred.
 
@@ -17,7 +18,6 @@ has no ``:param`` lines; the parameters are described where the model reads them
 
 import json
 import uuid
-from collections.abc import Callable
 from http import HTTPStatus
 from typing import Annotated, Any, Literal
 
@@ -26,19 +26,15 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from tutti.api.schema import build_schema
 from tutti.loans.api import ExtendInput, LoanInput, ReturnInput
-from tutti.mcp_server.clients import McpClient
-from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError
-from tutti.models import AccountState, Group
+from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
 from tutti.modules.noten.api import ScoreSetInput
 
-# Key in the ASGI scope state where the auth middleware leaves the client of the request
-CLIENT_STATE_KEY = "mcp_client"
+# Key in the ASGI scope state where the auth middleware leaves the member of the request
+USER_STATE_KEY = "mcp_user"
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 ANY_CALL = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
@@ -46,8 +42,8 @@ ANY_CALL = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHi
 GroupArg = Annotated[
     str | None,
     Field(
-        description="Slug of the group (see list_groups); may be left out when the client "
-        "reaches only one group"
+        description="Slug of the group (see list_groups); may be left out when the member "
+        "belongs to only one group"
     ),
 ]
 # A UUID, never free text: it goes into the path of the request
@@ -70,18 +66,18 @@ PIECE_FIELDS = (
 )
 
 
-def client_of(ctx: Context) -> McpClient:
-    """Reads the client of the current tool call, set by the auth middleware.
+def user_of(ctx: Context) -> McpUser:
+    """Reads the member of the current tool call, set by the auth middleware.
 
     :param ctx: Context of the tool call.
-    :return: The client of the Bearer token.
-    :raises ToolError: When the call came without an authenticated client (never through HTTP).
+    :return: The member behind the access token.
+    :raises ToolError: When the call came without a checked token (never through HTTP).
     """
     request = ctx.request_context.request
-    client = getattr(getattr(request, "state", None), CLIENT_STATE_KEY, None)
-    if not isinstance(client, McpClient):
+    user = getattr(getattr(request, "state", None), USER_STATE_KEY, None)
+    if not isinstance(user, McpUser):
         raise ToolError("Nicht angemeldet.")
-    return client
+    return user
 
 
 def unpack(answer: ApiAnswer) -> Any:
@@ -134,19 +130,6 @@ def merged_score_set(current: dict[str, Any], changes: dict[str, Any]) -> dict[s
     except ValidationError as error:
         raise ToolError(f"Ungültige Angaben: {error}") from error
     return checked.model_dump(mode="json", exclude={"piece_id", "purchase"})
-
-
-def reachable_groups(db: Session, client: McpClient) -> list[Group]:
-    """Loads the groups a client may work in, by name.
-
-    :param db: Database session.
-    :param client: The client.
-    :return: Its groups that exist and whose account is not marked for deletion.
-    """
-    query = select(Group).order_by(Group.name)
-    if client.groups is not None:
-        query = query.where(Group.slug.in_(client.groups))
-    return [group for group in db.scalars(query) if group.account.state != AccountState.DELETION]
 
 
 def compact_schema(schema: dict[str, Any], text: str) -> dict[str, Any]:
@@ -227,37 +210,38 @@ def _refs(text: str) -> list[str]:
     return found
 
 
-def register_tools(
-    server: MCPServer, gateway: ApiGateway, session_factory: Callable[[], Session]
-) -> None:
+def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     """Registers every tool of Tutti on the MCP server.
 
     :param server: The MCP server.
     :param gateway: Gateway to the API inside the process.
-    :param session_factory: Sessions for the few reads outside the API (the list of groups).
     """
     schema_cache: dict[str, Any] = {}
 
-    async def resolve_group(client: McpClient, group: str | None) -> str:
+    async def my_groups(user: McpUser) -> list[dict[str, Any]]:
+        """Reads the groups of the member from ``/api/v1/me``.
+
+        :param user: Member of the call.
+        :return: The groups as the API describes them (slug, name, role, permissions, modules).
+        :raises ToolError: When the API refuses or does not answer.
+        """
+        try:
+            answer = await gateway.me(user)
+        except GatewayError as error:
+            raise ToolError(str(error)) from error
+        return list(unpack(answer)["groups"])
+
+    async def resolve_group(user: McpUser, group: str | None) -> str:
         """Picks the group of a tool call.
 
-        :param client: Client of the call.
-        :param group: Slug given by the assistant, ``None`` for the only group of the client.
+        :param user: Member of the call.
+        :param group: Slug given by the assistant, ``None`` for the only group of the member.
         :return: The slug.
-        :raises ToolError: When the slug is left out and the client reaches no or several groups.
+        :raises ToolError: When the slug is left out and the member has no or several groups.
         """
         if group:
             return group
-
-        def only_group() -> list[str]:
-            """Loads the slugs the client reaches.
-
-            :return: The slugs.
-            """
-            with session_factory() as db:
-                return [found.slug for found in reachable_groups(db, client)]
-
-        slugs = await anyio.to_thread.run_sync(only_group)
+        slugs = [found["slug"] for found in await my_groups(user)]
         if len(slugs) != 1:
             raise ToolError("Bitte eine Gruppe angeben (siehe list_groups).")
         return slugs[0]
@@ -270,7 +254,7 @@ def register_tools(
         params: dict[str, Any] | None = None,
         body: Any = None,
     ) -> Any:
-        """Sends one request to the API of a group as the client of the call.
+        """Sends one request to the API of a group as the member of the call.
 
         :param ctx: Context of the tool call.
         :param group: Slug or ``None`` for the only group.
@@ -281,38 +265,32 @@ def register_tools(
         :return: The result of the tool.
         :raises ToolError: For a refused path or an error of the API.
         """
-        client = client_of(ctx)
-        slug = await resolve_group(client, group)
+        user = user_of(ctx)
+        slug = await resolve_group(user, group)
         try:
-            answer = await gateway.call(client, method, f"{API_PREFIX}{slug}{tail}", params, body)
+            answer = await gateway.call(user, method, f"{API_PREFIX}{slug}{tail}", params, body)
         except GatewayError as error:
             raise ToolError(str(error)) from error
         return unpack(answer)
 
     @server.tool(annotations=READ)
     async def list_groups(ctx: Context) -> dict[str, Any]:
-        """List the groups (clubs, bands) this client may work in, with their switched-on
-        modules and the permissions the client holds there. Start here to learn the slugs."""
-        client = client_of(ctx)
-
-        def load() -> list[dict[str, Any]]:
-            """Reads the groups of the client.
-
-            :return: Slug, name, modules and read-only state of each group.
-            """
-            with session_factory() as db:
-                return [
-                    {
-                        "slug": group.slug,
-                        "name": group.name,
-                        "modules": list(group.enabled_modules),
-                        "read_only": group.account.state == AccountState.READ_ONLY,
-                    }
-                    for group in reachable_groups(db, client)
-                ]
-
-        groups = await anyio.to_thread.run_sync(load)
-        return {"groups": groups, "permissions": sorted(client.permissions)}
+        """List the groups (clubs, bands) the signed-in member belongs to, with their role, the
+        permissions they hold in each group and the switched-on modules. Start here to learn
+        the slugs."""
+        user = user_of(ctx)
+        groups = [
+            {
+                "slug": group["slug"],
+                "name": group["name"],
+                "role": group["role"],
+                "modules": [module["key"] for module in group["modules"]],
+                "read_only": group["read_only"],
+                "permissions": group["permissions"],
+            }
+            for group in await my_groups(user)
+        ]
+        return {"member": user.display_name, "groups": groups}
 
     @server.tool(annotations=READ)
     async def search_score_sets(
@@ -586,7 +564,7 @@ def register_tools(
     ) -> dict[str, Any]:
         """Describe the routes of the Tutti API below a group that call_api can reach: method,
         path, query parameters and the JSON schema of the body."""
-        client_of(ctx)
+        user_of(ctx)
         if "schema" not in schema_cache:
             schema_cache["schema"] = await anyio.to_thread.run_sync(build_schema, gateway.app)
         return compact_schema(schema_cache["schema"], text)

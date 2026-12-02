@@ -37,6 +37,8 @@
       </div>
       {% if entry.event == "counted" %}
       <p>{{ data.scope }}: {{ data.result }}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}{% if data.note %} · {{ data.note }}{% endif %}</p>
+      {% elif entry.event == "damage_reported" %}
+      <p>{{ data.report }}: {{ data.description }} · {{ data.status }}{% if data.reported_by %} · gemeldet von {{ data.reported_by }}{% elif data.lending_group %} · gemeldet von einem Mitglied von {{ data.lending_group }}{% endif %}</p>
       {% elif entry.event in ("maintenance_added", "maintenance_changed", "maintenance_deleted") %}
       <p>{{ data.kind }}: {{ data.description }} · {{ data.status }}{% if data.done_on %} · erledigt {{ data.done_on|history_value }}{% endif %}{% if data.provider %} · {{ data.provider }}{% endif %}{% if data.cost %} · {{ data.cost }}{% endif %}</p>
       {% if entry.event == "maintenance_changed" and data.changes %}
@@ -68,6 +70,8 @@
       <p>{% if data.recipient_name %}An {{ data.recipient_name }}{% else %}Seit {{ data.issued_on|history_value }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.due_on %}, zurück bis {{ data.due_on|history_value }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}</p>
       {% elif entry.event == "extended" %}
       <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}zurück bis {{ data.due_on[0]|history_value }} → {{ data.due_on[1]|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
+      {% elif entry.event == "confirmed" %}
+      <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{% if data.terms %}Empfang und Leihbedingungen ({{ data.terms }}) in der App bestätigt{% else %}Empfang in der App bestätigt{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
       {% elif entry.event == "returned" %}
       <p>{% if data.recipient_name %}Von {{ data.recipient_name }} am{% else %}Am{% endif %} {{ data.returned_on|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}</p>
       {% endif %}

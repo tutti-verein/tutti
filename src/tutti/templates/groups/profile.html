@@ -1,9 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Own profile (U6): picture from the identity provider with a note where to change it, the accent
-   of the interface, the app setup code, the columns of the score list, the instruments played in this group and, on
-   phones, group switch, color mode and logout. #}
+   of the interface, the app setup code, the columns of the score list, the instruments played in this group, leaving
+   the group (with what is still to give back, #424) and, on phones, group switch, color mode and logout. #}
 {% extends "group_base.html" %}
 {% from "layout/_avatar.html" import avatar %}
+{% from "loans/_member_loans.html" import member_loans %}
 {% block head %}<link rel="stylesheet" href="/theme/swatches.css">{% endblock %}
 {% block content %}
 <div class="nw-page-head">
@@ -144,10 +145,26 @@
   </fieldset>
 </form>
 
+{% if open_loans.total %}
+{# Before leaving the member sees what they still have of the group (#424); leaving stays possible #}
+<section class="nw-section" aria-labelledby="leave-heading">
+  <h2 id="leave-heading">Gruppe verlassen</h2>
+  <div class="alert alert-warning" role="note">
+    <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+    Du hast noch {{ open_loans.phrase }} von der Gruppe. Gib sie bitte zurück, bevor du die Gruppe verlässt.
+  </div>
+  {{ member_loans(open_loans, own=True) }}
+  <form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="Du hast noch {{ open_loans.phrase }} von {{ ctx.group.name }}. Die Gruppe trotzdem verlassen?">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Trotzdem verlassen</button>
+  </form>
+</section>
+{% else %}
 <form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="Die Gruppe {{ ctx.group.name }} wirklich verlassen?">
   {% include "_csrf.html" %}
   <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Gruppe verlassen</button>
 </form>
+{% endif %}
 
 {% include "groups/_profile_phone.html" %}
 {% endblock %}

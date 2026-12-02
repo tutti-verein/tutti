@@ -32,6 +32,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tutti.models.base import Base, string_enum, utc_now
+from tutti.models.group import Membership
 
 
 class ItemCondition(StrEnum):
@@ -232,6 +233,13 @@ class MaintenanceStatus(StrEnum):
     DEFERRED = "deferred"
 
 
+class ReportKind(StrEnum):
+    """What a member reported about an item issued to them (#425)."""
+
+    DAMAGE = "damage"
+    LOSS = "loss"
+
+
 class InventoryMaintenance(Base):
     """A service, repair or inspection of one item (#212).
 
@@ -239,6 +247,12 @@ class InventoryMaintenance(Base):
     progress puts the item "in Reparatur"; a finished service or inspection sets
     ``last_checked_on`` of the item. ``next_due_on`` overrides the interval for the next
     inspection, like "nächste Wartung" of the sheet.
+
+    A record a member reported under "Meine Ausrüstung" (#425) carries ``report_kind`` and the
+    membership that reported it, which may belong to a partner group that issued the item. The
+    kind stays when the member leaves, so the record still reads as a member's report.
+    ``report_text`` keeps the member's words: ``description`` is the work, which those who look
+    after the item extend with workshop or costs, and the member never sees those.
     """
 
     __tablename__ = "inventory_maintenance"
@@ -247,6 +261,14 @@ class InventoryMaintenance(Base):
         Index("ix_inventory_maintenance_group_id_status", "group_id", "status"),
         CheckConstraint("cost >= 0", name="cost_not_negative"),
         CheckConstraint("done_on IS NULL OR done_on >= reported_on", name="done_after_reported"),
+        # A reporting member only comes with the kind of the report
+        CheckConstraint(
+            "reported_by_membership_id IS NULL OR report_kind IS NOT NULL", name="report_has_kind"
+        ),
+        # A report keeps the member's words, and only a report has them
+        CheckConstraint("(report_kind IS NULL) = (report_text IS NULL)", name="report_has_text"),
+        # The member's own reports under "Meine Ausrüstung" (#425)
+        Index("ix_inventory_maintenance_reported_by_membership_id", "reported_by_membership_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -268,10 +290,20 @@ class InventoryMaintenance(Base):
     # Next inspection as agreed, before the interval of item or category
     next_due_on: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str | None]
+    # Damage or loss a member reported (#425); empty for records of those who look after it
+    report_kind: Mapped[ReportKind | None] = mapped_column(string_enum(ReportKind))
+    # Membership that reported it, in the group that issued the item; empty once it is gone
+    reported_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    # Text of the report as the member sent it, never changed; what the member reads
+    report_text: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
+
+    reported_by: Mapped[Membership | None] = relationship()
 
 
 class AttachmentKind(StrEnum):

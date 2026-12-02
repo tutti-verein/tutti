@@ -4,7 +4,9 @@
 Reads the ZIP written by ``account_export`` (format ``tutti-account-export``, version 1 to 3) and
 creates a new account with its groups, score sets, files, setlists and the data of the modules
 (version 3, through ``ModuleSpec.account_transfer``, e.g. the inventory), with history, loans and
-short links of all of them.
+short links of all of them, and the loan terms of each group (#419, optional key ``loan_terms``,
+checked like the form: known scope, length) with its lines to sign on the slip (#420, optional key
+``slip``, only true switches on, anything else off).
 Members are not part of the export, so the importing person names the owners. The archive is
 untrusted: only entries named in ``export.json`` below ``files/`` are read, sizes and checksums
 are checked and file names inside the app are generated, never taken from the archive.
@@ -17,7 +19,7 @@ import hashlib
 import json
 import uuid
 import zipfile
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,11 +36,15 @@ from tutti.groups.service import slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
 from tutti.history.service import suspended
 from tutti.links.service import normalise_code
+from tutti.loans.slip_settings import store_slip_settings
+from tutti.loans.terms import MAX_LENGTH as TERMS_MAX_LENGTH
+from tutti.loans.terms import TermsError, clean_text
 from tutti.models import (
     Account,
     Group,
     Instrument,
     Loan,
+    LoanTerms,
     Membership,
     ObjectEvent,
     ObjectLink,
@@ -60,7 +66,7 @@ from tutti.models import (
     User,
 )
 from tutti.models.base import utc_now
-from tutti.modules import MODULES
+from tutti.modules import MODULES, all_terms_scopes
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.lineup import MAX_PART_COUNT, parts_from_count
 from tutti.modules.noten.setlists.ordering import sort_entries
@@ -314,6 +320,7 @@ def _import(
         group.print_primary_color = design.get("primary_color") or group.print_primary_color
         group.print_accent_color = design.get("accent_color") or group.print_accent_color
         group.print_font = design.get("font") or group.print_font
+        _import_slip_settings(group, group_data.get("slip"))
         db.add(group)
         db.flush()
         created.append(group)
@@ -364,6 +371,7 @@ def _import(
         loans = group_data.get("loans", [])
         _import_loans(db, group, loans, created_objects, notes, open_objects)
         _import_links(db, group, group_data.get("links", []), created_objects, notes, linked)
+        _import_terms(db, group, group_data.get("loan_terms"), notes)
     db.flush()
     # Receipts pass no row event; the counter is set to what the store really holds
     refresh_storage(db, file_store(settings), account.id)
@@ -769,7 +777,9 @@ def _import_loans(
 ) -> None:
     """Takes over the loans of objects that came with the import.
 
-    Members are not taken over, so every recipient becomes a name without account.
+    Members are not taken over, so every recipient becomes a name without account. A confirmation
+    by the member (#421) stays with its time and text: it tells what was confirmed back then. Its
+    text comes only with its time; a broken time fails the import like a broken date of a loan.
 
     :param db: Database session.
     :param group: Group the loans belong to.
@@ -787,6 +797,7 @@ def _import_loans(
         issued = data.get("issued_on")
         due = data.get("due_on")
         returned = data.get("returned_on")
+        confirmed_at = _confirmed_at(data.get("confirmed_at"))
         if returned is None:
             if (kind, object_id) in open_objects:
                 notes.append("Eine zweite offene Ausleihe desselben Eintrags wurde übersprungen.")
@@ -806,8 +817,29 @@ def _import_loans(
                 condition_out=_optional_text(data.get("condition_out"), 2000),
                 condition_in=_optional_text(data.get("condition_in"), 2000),
                 note=_optional_text(data.get("note"), 2000),
+                confirmed_at=confirmed_at,
+                # A text without the time of its confirmation was never confirmed
+                confirmed_terms=(
+                    _optional_text(data.get("confirmed_terms"), TERMS_MAX_LENGTH)
+                    if confirmed_at is not None
+                    else None
+                ),
             )
         )
+
+
+def _confirmed_at(value: Any) -> datetime | None:
+    """Parses the time of a confirmation; a time without zone counts as UTC, like every stored one.
+
+    :param value: Value from ``export.json``.
+    :return: The time, ``None`` when empty.
+    :raises ValueError: For a text that is no ISO timestamp, which fails the import like a wrong
+        date of the loan does.
+    """
+    moment = _when(str(value)) if value else None
+    if moment is not None and moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment
 
 
 def _import_links(
@@ -851,6 +883,72 @@ def _import_links(
         notes.append(
             f"{skipped} QR-Code(s) gibt es auf diesem Server schon; "
             "diese Etiketten bitte neu drucken."
+        )
+
+
+def _import_slip_settings(group: Group, data: object) -> None:
+    """Takes over the lines to sign on the slip of a group (#420).
+
+    Only a JSON ``true`` switches a line on; a missing key (exports before #420), another value
+    or a broken ``slip`` leaves it off, as a new group starts.
+
+    :param group: The new group, not yet flushed.
+    :param data: Value of ``slip`` in the export.
+    """
+    values = data if isinstance(data, dict) else {}
+    store_slip_settings(
+        group,
+        signatures=values.get("signatures") is True,
+        guardian_line=values.get("guardian_line") is True,
+    )
+
+
+def _import_terms(db: Session, group: Group, terms: object, notes: list[str]) -> None:
+    """Takes over the loan terms of a group (#419), checked like the form.
+
+    A scope no module of this installation announces, a text that is not text or is too long,
+    and a second text for the same scope are left out with a note. Scopes of modules the group
+    has switched off are kept, as they are in the database of a running group.
+
+    :param db: Database session.
+    :param group: Group the terms belong to.
+    :param terms: Value of ``loan_terms`` in the export, missing in exports before #419.
+    :param notes: Collects what could not be taken over.
+    """
+    if not isinstance(terms, list):
+        return
+    known = all_terms_scopes()
+    taken: set[str] = set()
+    for data in terms:
+        if not isinstance(data, dict):
+            continue
+        scope = str(data.get("scope") or "")[:64]
+        raw = data.get("text")
+        if scope not in known or scope in taken or not isinstance(raw, str):
+            # A known scope (a duplicate, a text that is no string) is named as the page names it
+            name = known[scope].label if scope in known else scope or "ohne Bereich"
+            notes.append(f"Leihbedingungen „{name}“ wurden übersprungen.")
+            continue
+        try:
+            text = clean_text(raw)
+        except TermsError:
+            notes.append(f"Leihbedingungen „{known[scope].label}“ sind zu lang und fehlen.")
+            continue
+        if not text:
+            continue
+        taken.add(scope)
+        try:
+            updated_at = _when(data.get("updated_at")) or utc_now()
+        except (TypeError, ValueError):
+            updated_at = utc_now()
+        db.add(
+            LoanTerms(
+                group_id=group.id,
+                scope=scope,
+                text=text,
+                updated_at=updated_at,
+                updated_by_name=_optional_text(data.get("updated_by_name"), 200),
+            )
         )
 
 
