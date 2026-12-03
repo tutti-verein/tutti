@@ -104,7 +104,7 @@ class AreaOut(BaseModel):
     """An area of the inventory with its extra fields."""
 
     key: str = Field(
-        description="`instrument`, `uniform`, `sheet_music`, `technology`, `event` or `other`"
+        description="`instrument`, `uniform`, `office`, `technology`, `event` or `other`"
     )
     label: str = Field(description="German name, e.g. `Instrumente`")
     prefix: str = Field(description="Prefix of inventory numbers of items without a category")

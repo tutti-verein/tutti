@@ -63,7 +63,7 @@ KEEPERS = [user for user in USERS if user.get("inventory")]
 INVENTORY_PATHS = [
     "instruments",
     "uniforms",
-    "sheet-music",
+    "office-supplies",
     "technology",
     "event-equipment",
     "other",

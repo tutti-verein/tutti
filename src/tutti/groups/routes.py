@@ -34,6 +34,7 @@ from tutti.groups.membership import leave_group
 from tutti.groups.role_admin import RoleError
 from tutti.groups.service import visible_groups
 from tutti.loans.service import OpenLoansSummary, open_loans_of_member, summarise_open_loans
+from tutti.mcp_setup import mcp_setup_context
 from tutti.models import Group, Instrument, MemberInstrument, Membership, User
 from tutti.modules import personal_group_tiles
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
@@ -444,6 +445,7 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
             "open_loans": own_open_loans(db, ctx),
             "picture_source": picture_source(request.app.state.settings),
             **setup_context(request.app.state.settings),
+            **mcp_setup_context(request.app.state.settings),
         },
     )
 

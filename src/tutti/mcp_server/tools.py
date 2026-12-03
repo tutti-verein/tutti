@@ -493,7 +493,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         group: GroupArg = None,
         query: Annotated[str, Field(description="Words of name, number, maker, model")] = "",
         area: Annotated[
-            Literal["instrument", "uniform", "sheet_music", "technology", "event", "other"] | None,
+            Literal["instrument", "uniform", "office", "technology", "event", "other"] | None,
             Field(description="Only this area"),
         ] = None,
         status: Annotated[

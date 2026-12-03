@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import HTMLResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import selectinload
 
 from tutti.access import GroupAdminAccess, GroupContext
@@ -40,7 +40,7 @@ from tutti.loans.service import (
     open_loans_of_member,
     summarise_open_loans,
 )
-from tutti.models import MemberInstrument, Membership, QuotaMetric, Role, User
+from tutti.models import GroupRole, MemberInstrument, Membership, QuotaMetric, Role, User
 from tutti.modules import MODULES
 from tutti.permissions import ROLES_ADMIN
 from tutti.quotas.entitlements import entitlements_for
@@ -55,6 +55,8 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/admin")
 
 INSTRUMENTS_BY_APP_ADMIN = "Die Instrumentenliste pflegt der App-Admin."
+# Longest search text of the member list, longer input is cut
+MAX_SEARCH = 100
 # The previews show the saved design, so the browser asks again each time, after an upload too
 PREVIEW_HEADERS = {"Cache-Control": "no-cache"}
 
@@ -402,15 +404,28 @@ def stats_csv(ctx: GroupAdminAccess, db: DbSession) -> Response:
 
 
 @router.get("/members", response_class=HTMLResponse)
-def members_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
+def members_page(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    q: str = "",
+    role: str = "",
+) -> HTMLResponse:
     """Shows the members of the group and the signed-in users the board can take in.
+
+    Roles appear as badges only; owners change them on a page per member (#469), so the list stays
+    short however many modules bring a role.
 
     :param request: Current request.
     :param ctx: Group context, editor role.
     :param db: Database session of the request.
+    :param q: Part of the name or e-mail address to search for, empty for all.
+    :param role: Id of a role of the group to filter by; unknown values are ignored.
     :return: Rendered member page.
     """
-    members = db.scalars(
+    roles = list_roles(db, ctx.group)
+    chosen_role = next((entry for entry in roles if str(entry.id) == role), None)
+    query = (
         select(Membership)
         .join(User)
         .where(Membership.group_id == ctx.group.id)
@@ -420,14 +435,31 @@ def members_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTML
             selectinload(Membership.instruments).selectinload(MemberInstrument.instrument),
         )
         .order_by(User.display_name.collate("german"))
-    ).all()
+    )
+    search = q.strip()[:MAX_SEARCH]
+    if search:
+        query = query.where(
+            or_(
+                User.display_name.icontains(search, autoescape=True),
+                User.email.icontains(search, autoescape=True),
+            )
+        )
+    if chosen_role is not None:
+        query = query.where(Membership.roles.any(GroupRole.id == chosen_role.id))
+    members = db.scalars(query).all()
+    total = db.scalar(
+        select(func.count()).select_from(Membership).where(Membership.group_id == ctx.group.id)
+    )
     return templates.TemplateResponse(
         request,
         "admin/members.html",
         {
             "ctx": ctx,
             "members": members,
-            "roles": list_roles(db, ctx.group),
+            "total": total,
+            "roles": roles,
+            "q": search,
+            "chosen_role": chosen_role,
             "newcomers": users_without_membership(db, ctx.group),
             # Only numbers: the list is for every group admin, the objects need the loan right
             "open_loans": open_loan_counts(db, ctx.group),
@@ -445,15 +477,16 @@ def take_in_member(
 ) -> Response:
     """Takes a signed-in user into the group.
 
-    Only owners (``gruppe.rollen``) pick the roles; for everybody else the new member gets the
-    standard member role, like any role change is the business of owners.
+    The new member starts as "Mitglied". Owners (``gruppe.rollen``) may name other roles (the API
+    and older forms do), and are led to the role page of the new member afterwards (#469); for
+    everybody else the roles named are ignored, like any role change is the business of owners.
 
     :param request: Current request, the message is queued in its session.
     :param ctx: Group context of an admin.
     :param db: Database session of the request.
     :param user_id: User to take in.
     :param role: Ids of the roles the member gets, honoured only for owners.
-    :return: Redirect to the member page.
+    :return: Redirect to the role page of the new member for owners, else to the member page.
     :raises HTTPException: 404 for an unknown user or a role of another group.
     """
     user = db.get(User, user_id)
@@ -463,16 +496,21 @@ def take_in_member(
     if None in chosen:
         raise not_found()
     roles = [standard_role(db, ctx.group.id, Role.MEMBER)]
-    if ctx.can(ROLES_ADMIN):
-        # An owner who unticks every role gets the message instead of a silent Mitglied
+    owner = ctx.can(ROLES_ADMIN)
+    if owner and chosen:
         roles = chosen
     try:
-        add_member(db, ctx.group, user, roles, Actor.of(ctx.user), request.app.state.settings)
+        membership = add_member(
+            db, ctx.group, user, roles, Actor.of(ctx.user), request.app.state.settings
+        )
     except (MemberAddError, QuotaExceededError) as error:
         db.rollback()
         flash(request, error.message, "danger")
         return redirect_to(admin_path(ctx, "/members"))
     db.commit()
+    if owner:
+        flash(request, f"{user.display_name} aufgenommen. Wähle jetzt die Rollen.")
+        return redirect_to(admin_path(ctx, f"/members/{membership.id}/roles"))
     flash(request, f"{user.display_name} aufgenommen.")
     return redirect_to(admin_path(ctx, "/members"))
 

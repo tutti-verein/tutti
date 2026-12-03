@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the sidebar: administration block, user block and the abbreviated name."""
+"""Tests for the sidebar: menus, administration, user block and the abbreviated name."""
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -55,18 +55,50 @@ def test_member_sees_no_administration_block(
     assert "nw-side-admin" not in sidebar_of(client.get("/g/beispiel").text)
 
 
-def test_administration_is_folded_on_normal_pages_and_open_on_its_own(
+def test_administration_is_one_entry_on_pages_of_the_daily_work(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """The block sits closed at the bottom, but shows where you are on an administration page."""
+    """The way to the administration is a plain entry at the bottom, no folding block (#466)."""
     group = make_group(db_session, "beispiel", "Stadtkapelle Beispielstadt")
     open_as(client, settings, db_session, group, Role.EDITOR)
 
-    closed = sidebar_of(client.get("/g/beispiel/scores").text)
-    opened = sidebar_of(client.get("/g/beispiel/admin/members").text)
+    sidebar = sidebar_of(client.get("/g/beispiel/scores").text)
 
-    assert '<details class="nw-side-admin">' in closed
-    assert '<details class="nw-side-admin" open>' in opened
+    assert '<div class="nw-side-admin">' in sidebar
+    assert 'href="/g/beispiel/admin/settings" title="Verwaltung"' in sidebar
+    assert '<details class="nw-side-group" open>' in sidebar
+    assert "Zurück zur Gruppe" not in sidebar
+
+
+def test_pages_of_the_administration_list_its_sections(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """On its pages the sidebar shows the sections of the administration instead of the menus."""
+    group = make_group(db_session, "beispiel", "Stadtkapelle Beispielstadt")
+    open_as(client, settings, db_session, group, Role.EDITOR)
+
+    sidebar = sidebar_of(client.get("/g/beispiel/admin/members").text)
+
+    assert "Zurück zur Gruppe" in sidebar
+    for heading in ("Gruppe", "Noten", "Ausleihe", "Auswertung"):
+        assert f'<p class="nw-side-heading"><span>{heading}</span></p>' in sidebar
+    assert 'href="/g/beispiel/admin/members" title="Mitglieder" aria-current="page"' in sidebar
+    assert "nw-side-admin" not in sidebar
+    assert "nw-side-group" not in sidebar
+
+
+def test_the_pdf_import_stays_in_the_menu_of_the_score_archive(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """The import pages lie below /admin, but belong to the daily work of "Noten"."""
+    group = make_group(db_session, "beispiel", "Stadtkapelle Beispielstadt")
+    group.enabled_modules = ["noten", "import"]
+    open_as(client, settings, db_session, group, Role.EDITOR)
+
+    sidebar = sidebar_of(client.get("/g/beispiel/admin/imports").text)
+
+    assert 'title="PDF-Import" aria-current="page"' in sidebar
+    assert "Zurück zur Gruppe" not in sidebar
 
 
 def test_profile_is_only_in_the_user_block(

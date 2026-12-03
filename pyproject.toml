@@ -45,6 +45,9 @@ dev = [
     "ruff>=0.17",
     "watchfiles>=1",
 ]
+screenshots = [
+    "playwright>=1.50",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -1,11 +1,11 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Import assistant: upload form and the jobs of the group #}
-{% extends "admin/group_base.html" %}
-{% block admin_title %}Importe{% endblock %}
-{% block admin_content %}
+{% extends "group_base.html" %}
+{% block title %}PDF-Import · {{ ctx.group.name }} · Tutti{% endblock %}
+{% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Importe</h1>
+    <h1>PDF-Import</h1>
     <p>Lade PDFs hoch, einzelne Stimmen oder ein Gesamt-PDF. Die Verarbeitung läuft im Hintergrund.</p>
     {% if ctx.can("noten.schreiben") %}<p>Eine forScore-Setlist mit PDFs (.4ss) wird eine neue Setlist, ihre PDFs bringen Titel, Stimme, Tonart, Taktart und Tempo aus forScore mit.</p>{% endif %}
   </div>

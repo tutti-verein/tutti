@@ -138,7 +138,7 @@ GENRES = ["Marsch", "Polka", "Walzer", "Konzert", "Choral", "Unterhaltung"]
 INVENTORY_AREAS = [
     ("instrument", 40, ["Trompete", "Tenorhorn", "Tuba", "Klarinette", "Posaune", "Querflöte"], {}),
     ("uniform", 35, ["Uniformjacke", "Uniformhose", "Weste", "Hut"], {}),
-    ("sheet_music", 5, ["Marschbuch", "Notenmappe"], {"kind": "Marschbuch"}),
+    ("office", 5, ["Drucker", "Laminiergerät", "Ordner"], {"kind": "Bürogerät"}),
     ("technology", 10, ["Aktivlautsprecher", "Mischpult", "Mikrofon", "Notenpultleuchte"], {}),
     ("event", 5, ["Festzeltgarnitur", "Pavillon", "Kabeltrommel"], {}),
     ("other", 5, ["Notenständer", "Instrumentenkoffer", "Reinigungsset"], {}),

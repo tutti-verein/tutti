@@ -1,7 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# One role: name and permissions as checkboxes; standard roles are read-only and cannot be deleted. #}
+{# One role: name and permissions as checkboxes; standard roles are read-only and cannot be deleted.
+   Below the form: the members who carry the role, with a form to give it to another member (#469);
+   this works for standard and custom roles alike. #}
 {% extends "admin/group_base.html" %}
 {% from "admin/_permission_boxes.html" import permission_boxes %}
+{% from "layout/_avatar.html" import avatar %}
 {% block admin_title %}{{ role.name }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -23,6 +26,49 @@
   {{ permission_boxes(sections, role.permission_keys, locked=role.key is not none) }}
   {% if not role.key %}<button class="btn btn-primary">Speichern</button>{% endif %}
 </form>
+
+<section class="nw-section" aria-labelledby="role-members-heading">
+  <h2 id="role-members-heading">Mitglieder mit dieser Rolle ({{ members | length }})</h2>
+  {% if candidates %}
+  <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/members" class="nw-inline mb-3">
+    {% include "_csrf.html" %}
+    <div class="nw-grow">
+      <label class="visually-hidden" for="role-add-member">Person hinzufügen</label>
+      <select class="form-select" id="role-add-member" name="membership_id" required>
+        <option value="">Mitglied wählen …</option>
+        {% for c in candidates %}<option value="{{ c.id }}">{{ c.user.display_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> Hinzufügen</button>
+  </form>
+  {% else %}
+  <p>Alle Mitglieder haben diese Rolle schon.</p>
+  {% endif %}
+
+  {% if members %}
+  <ul class="nw-list">
+    {% for m in members %}
+    <li class="nw-row nw-member">
+      {{ avatar(m.user, avatar_url(m.user, ctx.group.slug, m)) }}
+      <span class="nw-grow">
+        <strong>{{ m.user.display_name }}</strong>
+        <small>{{ m.user.email or "" }}</small>
+      </span>
+      <div class="nw-actions">
+        <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members/{{ m.id }}/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> Rollen</a>
+        <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/members/{{ m.id }}/delete" data-confirm="Rolle „{{ role.name }}“ bei {{ m.user.display_name }} entfernen?">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> Entfernen</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>Noch niemand hat diese Rolle.</p>
+  {% endif %}
+  <p class="mt-2"><small>Wer nur diese eine Rolle hat, behält sie, bis er eine andere bekommt. Der letzte Besitzer der Gruppe bleibt.</small></p>
+</section>
 
 {% if not role.key %}
 <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/delete" class="nw-section" data-confirm="Rolle „{{ role.name }}“ wirklich löschen?">

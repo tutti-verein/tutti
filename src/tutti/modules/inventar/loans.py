@@ -53,7 +53,13 @@ SIZE_WORD = "Größe"
 TERMS_PREFIX = "inventar."
 # One scope of loan terms per area, in the order of the areas; those who write keep the texts
 TERMS_SCOPES = tuple(
-    TermsScope(f"{TERMS_PREFIX}{item_type.key}", item_type.label, WRITE) for item_type in ITEM_TYPES
+    TermsScope(
+        f"{TERMS_PREFIX}{item_type.key}",
+        item_type.label,
+        WRITE,
+        former_keys=tuple(f"{TERMS_PREFIX}{key}" for key in item_type.former_keys),
+    )
+    for item_type in ITEM_TYPES
 )
 
 

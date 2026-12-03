@@ -11,12 +11,13 @@ instance per club, see ``access.load_group_context``).
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Form, Request, status
+from fastapi import APIRouter, Form, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 
 from tutti.access import AdminUser
 from tutti.admin import instruments
+from tutti.admin.back_link import remember_group, remembered_group_id
 from tutti.build_info import build_info
 from tutti.config import Settings
 from tutti.db import DbSession
@@ -26,7 +27,7 @@ from tutti.groups.roles import create_standard_roles
 from tutti.groups.routes import not_found, redirect_to
 from tutti.groups.service import slugify, visible_groups
 from tutti.models import Account, Group, Membership, QuotaMetric, Role
-from tutti.modules import default_enabled_modules
+from tutti.modules import APP_ADMIN_ENTRIES, default_enabled_modules
 from tutti.quotas.usage import QuotaExceededError, ensure_room
 from tutti.templating import templates
 
@@ -46,13 +47,51 @@ PROVIDER_LABELS = {
 
 
 @router.get("")
-def admin_entry(user: AdminUser) -> Response:
-    """Sends the app admin to the entry section, the general page.
+def admin_entry(
+    request: Request,
+    user: AdminUser,
+    db: DbSession,
+    from_group: Annotated[str | None, Query(alias="from", max_length=100)] = None,
+    section: Annotated[str | None, Query(alias="next", max_length=40)] = None,
+) -> Response:
+    """Sends the app admin to a section and remembers the group they came from.
 
+    Links from inside a group come here with ``?from=<slug>`` (the sidebar, the hint on the
+    instruments page with ``&next=instruments``). The session keeps the id of that group, so
+    "Zurück zur Gruppe" at the top of the sidebar leads there again (``admin_back``). Coming from
+    outside a group, or naming a group that does not exist, forgets it, and the way back leads to
+    the start page. ``next`` only names a section of ``APP_ADMIN_ENTRIES``, anything else opens
+    the general page, so the parameter never redirects elsewhere.
+
+    :param request: Current request, its session keeps the group.
     :param user: Logged-in app admin.
-    :return: Redirect to the general page.
+    :param db: Database session of the request.
+    :param from_group: Short name of the group the admin came from.
+    :param section: Key of the section to open, the general page when missing or unknown.
+    :return: Redirect to the section.
     """
-    return redirect_to("/admin/general")
+    group = db.scalar(select(Group).where(Group.slug == from_group)) if from_group else None
+    remember_group(request.session, group.id if group is not None else None)
+    target = next((entry for entry in APP_ADMIN_ENTRIES if entry.key == section), None)
+    return redirect_to(f"/admin{target.path if target is not None else '/general'}")
+
+
+@router.get("/back")
+def admin_back(request: Request, user: AdminUser, db: DbSession) -> Response:
+    """Leads from the app administration back to the group it was opened from.
+
+    :param request: Current request, its session names the group (``admin_entry``).
+    :param user: Logged-in app admin.
+    :param db: Database session of the request.
+    :return: Redirect to the group, or to the start page when none is remembered or it is gone.
+    """
+    group_id = remembered_group_id(request.session)
+    group = db.get(Group, group_id) if group_id is not None else None
+    if group is None:
+        # A group deleted meanwhile: forget it, so the label says where the link leads now
+        remember_group(request.session, None)
+        return redirect_to("/")
+    return redirect_to(f"/g/{group.slug}")
 
 
 @router.get("/general", response_class=HTMLResponse)

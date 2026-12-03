@@ -1,10 +1,11 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Inventory import, step 1: upload an Excel workbook (all sheets) or a CSV file (#204). Nothing is stored. #}
-{% extends "group_base.html" %}
-{% block content %}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Import der Inventarliste{% endblock %}
+{% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Inventar importieren</h1>
+    <h1>Import der Inventarliste</h1>
     <p>Lade eine Excel-Datei (.xlsx, alle Blätter) oder eine CSV-Datei hoch, zum Beispiel deine bisherige Inventarliste.</p>
   </div>
 </div>

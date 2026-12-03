@@ -1,22 +1,57 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Members of the group (U4): profile picture or initials, instruments, roles; below the users
-   who logged in but are no member yet, to take them in with their roles. ``open_loans`` counts the
-   open loans per membership (#424): such members are removed through the confirmation page. #}
+{# Members of the group (U4): profile picture or initials, instruments and roles as badges, with a
+   search and role filter (GET form, no script). Owners (``gruppe.rollen``) get a link to the roles page
+   of each person instead of inline checkboxes (#469). Below: users who logged in but are no member yet,
+   taken in as plain "Mitglied" with one button. ``open_loans`` counts the open loans per membership
+   (#424): such members are removed through the confirmation page. #}
 {% extends "admin/group_base.html" %}
 {% from "layout/_avatar.html" import avatar %}
 {% block admin_title %}Mitglieder{% endblock %}
 {% block admin_content %}
+{% set filtered = q or chosen_role %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/admin/members" %}
 <div class="nw-page-head">
   <div>
     <h1>Mitglieder</h1>
-    <p>{{ members | length }} {{ "Mitglied" if members | length == 1 else "Mitglieder" }}</p>
+    {% if filtered %}
+    <p>{{ members | length }} von {{ total }} {{ "Mitglied" if total == 1 else "Mitgliedern" }}</p>
+    {% else %}
+    <p>{{ total }} {{ "Mitglied" if total == 1 else "Mitglieder" }}</p>
+    {% endif %}
   </div>
 </div>
 
 <div class="alert alert-info" role="note">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
-  Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn mit seinen Rollen auf.
+  Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf{% if ctx.can("gruppe.rollen") %}, danach wählst du seine Rollen{% endif %}.
 </div>
+
+<form method="get" action="{{ base }}" class="nw-filters mb-3" role="search">
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="member-q">Name oder E-Mail</label>
+    <input class="form-control" id="member-q" name="q" type="search" value="{{ q }}" placeholder="Name oder E-Mail">
+  </div>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-auto">
+      <label class="visually-hidden" for="member-role">Rolle</label>
+      <select class="form-select" id="member-role" name="role">
+        <option value="">Alle Rollen</option>
+        {% for role in roles %}
+        <option value="{{ role.id }}" {{ "selected" if chosen_role and chosen_role.id == role.id }}>{{ role.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">Filtern</button>
+    </div>
+    {% if filtered %}
+    <div class="col-12 col-md-auto">
+      <a class="btn btn-link w-100" href="{{ base }}">Zurücksetzen</a>
+    </div>
+    {% endif %}
+  </div>
+</form>
 
 {% if members %}
 <ul class="nw-list">
@@ -28,24 +63,15 @@
       {% if open_loans.get(member.id) %}<span class="nw-badge nw-badge-warn" title="Ausgeliehen oder ausgegeben und noch nicht zurück"><i class="bi bi-box-seam" aria-hidden="true"></i> {{ open_loans[member.id] }} noch nicht zurückgegeben</span>{% endif %}
       <small>{{ member.user.email or "" }}</small>
       <small>{% if member.instruments %}{% for own in member.instruments %}{{ own.label }}{{ ", " if not loop.last }}{% endfor %}{% else %}Keine Stimme eingetragen{% endif %}</small>
+      {% if member.roles %}
+      <span class="d-flex flex-wrap gap-1 mt-1">
+        {% for role in member.roles | sort(attribute="name") %}<span class="nw-badge">{{ role.name }}</span>{% endfor %}
+      </span>
+      {% endif %}
     </span>
     <div class="nw-actions">
       {% if ctx.can("gruppe.rollen") %}
-      <form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles" class="nw-inline nw-roles-form">
-        {% include "_csrf.html" %}
-        <fieldset>
-          <legend class="visually-hidden">Rollen von {{ member.user.display_name }}</legend>
-          {% for role in roles %}
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" name="role" value="{{ role.id }}" id="role-{{ member.id }}-{{ role.id }}" {{ "checked" if role in member.roles }}>
-            <label class="form-check-label" for="role-{{ member.id }}-{{ role.id }}">{{ role.name }}</label>
-          </div>
-          {% endfor %}
-        </fieldset>
-        <button class="btn btn-outline-secondary">Speichern</button>
-      </form>
-      {% else %}
-      <span class="nw-badge">{% for role in member.roles %}{{ role.name }}{{ ", " if not loop.last }}{% endfor %}</span>
+      <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> Rollen bearbeiten<span class="visually-hidden"> von {{ member.user.display_name }}</span></a>
       {% endif %}
       {% set open_count = open_loans.get(member.id, 0) %}
       {% if open_count %}
@@ -61,6 +87,12 @@
   </li>
   {% endfor %}
 </ul>
+{% elif filtered %}
+<div class="nw-empty">
+  <i class="bi bi-search" aria-hidden="true"></i>
+  <strong>Kein Mitglied passt zum Filter.</strong>
+  <p><a href="{{ base }}">Zurücksetzen</a></p>
+</div>
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-people" aria-hidden="true"></i>
@@ -76,23 +108,12 @@
   {% for newcomer in newcomers %}
   <li class="nw-row nw-member">
     {{ avatar(newcomer, None) }}
-    <span class="nw-grow"><strong>{{ newcomer.display_name }}</strong><small>{{ newcomer.email or "" }} · erste Anmeldung {{ newcomer.created_at | date_de }}</small></span>
+    <span class="nw-grow"><strong>{{ newcomer.display_name }}</strong><small>{% if newcomer.email %}{{ newcomer.email }} · {% endif %}erste Anmeldung {{ newcomer.created_at | date_de }}</small></span>
     <div class="nw-actions">
-      <form method="post" action="/g/{{ ctx.group.slug }}/admin/members" class="nw-inline nw-roles-form">
+      <form method="post" action="/g/{{ ctx.group.slug }}/admin/members">
         {% include "_csrf.html" %}
         <input type="hidden" name="user_id" value="{{ newcomer.id }}">
-        {% if ctx.can("gruppe.rollen") %}
-        <fieldset>
-          <legend class="visually-hidden">Rollen für {{ newcomer.display_name }}</legend>
-          {% for role in roles %}
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" name="role" value="{{ role.id }}" id="new-{{ newcomer.id }}-{{ role.id }}" {{ "checked" if role.key == "member" }}>
-            <label class="form-check-label" for="new-{{ newcomer.id }}-{{ role.id }}">{{ role.name }}</label>
-          </div>
-          {% endfor %}
-        </fieldset>
-        {% endif %}
-        <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> Aufnehmen</button>
+        <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> Aufnehmen<span class="visually-hidden"> {{ newcomer.display_name }}</span></button>
       </form>
     </div>
   </li>

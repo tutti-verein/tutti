@@ -14,7 +14,7 @@ docker compose --env-file .env --env-file .env.local up -d
 
 Die zweite Datei gewinnt bei gleichen Namen.
 
-Die Migrationen laufen beim Start des Containers (`MIGRATE_ON_START`). Anschließend als Mitglied einer Gruppe aus `OIDC_ADMIN_GROUPS` anmelden und die Gruppen anlegen (beim Anbieter wird dafür nichts angelegt). Wer anlegt, wird Notenwart der Gruppe und hat als App-Admin ohnehin alle Rechte; weitere Personen legt der Betreiber beim Anbieter an, nach dem ersten Login nimmt der Vorstand oder App-Admin sie unter *Verwaltung → Mitglieder* auf. Logo, Farben, Schrift, Module und eine optionale Schmuckschrift für den Druck (WOFF2, WOFF, TTF oder OTF bis 2 MB, ohne Einbettungssperre, gespeichert als WOFF2) trägt der Vorstand unter *Verwaltung → Einstellungen* ein.
+Die Migrationen laufen beim Start des Containers (`MIGRATE_ON_START`). Anschließend als Mitglied einer Gruppe aus `OIDC_ADMIN_GROUPS` anmelden und die Gruppen anlegen (beim Anbieter wird dafür nichts angelegt). Wer anlegt, wird Notenwart der Gruppe und hat als App-Admin ohnehin alle Rechte; weitere Personen legt der Betreiber beim Anbieter an, nach dem ersten Login nimmt der Vorstand oder App-Admin sie unter *Verwaltung → Mitglieder* auf. Logo, Farben, Schrift, Module und eine optionale Schmuckschrift für den Druck (WOFF2, WOFF, TTF oder OTF bis 2 MB, ohne Einbettungssperre, gespeichert als WOFF2) trägt der Vorstand unter *Verwaltung → Gruppe → Allgemein* ein.
 
 ## Secrets rotieren
 

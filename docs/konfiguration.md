@@ -64,11 +64,14 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 
 ## MCP-Server
 
-Der optionale [MCP-Server](mcp.md) prüft die Access-Tokens der Mitglieder wie die API, mit einer eigenen Audience. Er nutzt alle Variablen der App außer `OIDC_CLIENT_SECRET`, die darf in seinem Container fehlen. Nur sein Container liest diese Werte, keiner davon ist ein Geheimnis.
+Der optionale [MCP-Server](mcp.md) prüft die Access-Tokens der Mitglieder wie die API, mit einer eigenen Audience. Er nutzt alle Variablen der App außer `OIDC_CLIENT_SECRET`, die darf in seinem Container fehlen. Keiner dieser Werte ist ein Geheimnis. `MCP_PUBLIC_URL`, `MCP_OIDC_CLIENT_ID`, `MCP_GATEWAY_URL` und `MCP_ASSISTANTS` liest auch die App, für den Abschnitt „KI-Assistent verbinden“ der Profilseite.
 
 | Variable | Bedeutung |
 |---|---|
 | `MCP_OIDC_AUDIENCE` | `aud` der Access-Tokens für den MCP-Server (eigener Client beim Anbieter, weder `OIDC_API_AUDIENCE` noch `OIDC_CLIENT_ID`): bei PocketID mit direkten Clients die Adresse des Servers, hinter einem Gateway ohne Resource Indicator die Client-ID, bei Entra die Anwendungs-ID, siehe [MCP-Server](mcp.md#anbieter). Pflicht für den Dienst `mcp` |
 | `MCP_OIDC_ISSUER` | Aussteller dieser Tokens, falls nicht `OIDC_ISSUER` (nur Authentik) |
 | `MCP_OIDC_SCOPES` | Scopes für die Clients, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit dem Scope der eigenen API (`https://<host>/mcp/access`, `api://<client-id>/<scope>` nur für Clients ohne `resource`), bei PocketID mit direkten Clients zusätzlich `access` |
-| `MCP_PUBLIC_URL` | Adresse, unter der die Clients `/mcp` erreichen, falls nicht `<BASE_URL>/mcp` (hinter einem Gateway im internen Netz dessen interne Adresse) |
+| `MCP_PUBLIC_URL` | Adresse, unter der die Clients `/mcp` erreichen, falls nicht `<BASE_URL>/mcp` (hinter einem Gateway im internen Netz dessen interne Adresse). Die Profilseite zeigt sie den Mitgliedern |
+| `MCP_OIDC_CLIENT_ID` | Client-ID des öffentlichen Clients „Tutti MCP“ beim Anbieter (PocketID) bzw. Anwendungs-ID (Entra ID), kein Geheimnis. Sobald sie gesetzt ist, zeigt die Profilseite den Abschnitt „KI-Assistent verbinden“, und `GET /api/v1/server` liefert das Feld `mcp` (sonst `null`). Hinter einem Gateway gilt stattdessen `MCP_GATEWAY_URL` |
+| `MCP_GATEWAY_URL` | Adresse des MCP-Servers in einem MCP-Gateway (etwa LiteLLM), mit dem die Mitglieder ihren Assistenten statt mit dem Server verbinden. Gesetzt zeigt die Profilseite sie statt `MCP_PUBLIC_URL` (dann die interne Adresse für das Gateway) und keine Client-ID, die hält das Gateway. Schaltet den Abschnitt auch ohne `MCP_OIDC_CLIENT_ID` ein |
+| `MCP_ASSISTANTS` | Komma-Liste der Assistenten, deren Rücksprungadresse beim Anbieter eingetragen ist (hinter einem Gateway: die dort freigegebenen): `claude`, `chatgpt`, `gemini`, `copilot`, `mistral`, `perplexity`. Sie stehen unter „Eingerichtet für:“ auf der Profilseite, die Reihenfolge bleibt. Ein unbekannter Schlüssel bricht den Start ab, die Meldung nennt die erlaubten |

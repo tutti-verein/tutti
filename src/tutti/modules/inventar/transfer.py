@@ -76,7 +76,7 @@ from tutti.modules.inventar.service import (
 )
 from tutti.modules.inventar.sharing import SHARE_HISTORY_KIND
 from tutti.modules.inventar.sizes import check_label, check_options, has_sizes
-from tutti.modules.inventar.types import TYPES_BY_KEY
+from tutti.modules.inventar.types import TYPES_BY_KEY, current_key, fold_former_details
 from tutti.purchase import PurchaseError, parse_purchase
 
 
@@ -384,7 +384,7 @@ def _import_categories(
                 category = create_category(
                     db,
                     group,
-                    str(entry.get("area") or ""),
+                    current_key(str(entry.get("area") or "")),
                     name,
                     prefix=str(entry.get("number_prefix") or "") or None,
                     check_interval_months=_count(entry.get("check_interval_months")),
@@ -462,11 +462,13 @@ def _create_item(
     :raises ValueError: for broken values; ``TypeError``, ``AttributeError`` and
         ``ArithmeticError`` likewise.
     """
-    area = item_type(str(entry.get("area") or ""))
+    area = item_type(current_key(str(entry.get("area") or "")))
     purchase = entry.get("purchase") or {}
     details = entry.get("details") or {}
     if not isinstance(purchase, dict) or not isinstance(details, dict):
         raise TypeError(entry.get("id"))
+    # Exports from before #466 may carry fields the area no longer has
+    details, note = fold_former_details(area, details, _text(entry.get("note"), MAX_NOTE_LENGTH))
     instrument = _text(entry.get("instrument"), 200) if area.key == "instrument" else None
     retired_on = _day(entry.get("retired_on"))
     created_at = _moment(entry.get("created_at"))
@@ -496,7 +498,7 @@ def _create_item(
             details=details,
             # Only instruments point to the list; an unknown name is left out with a note
             instrument_id=instruments.get(instrument) if instrument else None,
-            note=_text(entry.get("note"), MAX_NOTE_LENGTH),
+            note=_text(note, MAX_NOTE_LENGTH),
             purchase=parse_purchase(
                 _text(purchase.get("purchase_date"), 20),
                 _text(purchase.get("purchase_shop"), 1000),
@@ -637,7 +639,7 @@ def _import_counts(
         try:
             area = _text(entry.get("area"), 32)
             if area is not None:
-                item_type(area)
+                area = item_type(current_key(area)).key
             count = InventoryCount(
                 group_id=group.id,
                 area=area,

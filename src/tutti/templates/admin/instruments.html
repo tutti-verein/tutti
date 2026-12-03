@@ -2,11 +2,12 @@
 {# The global instrument list, used by the group administration and the app administration.
    ``base`` is the path of the page, ``can_manage`` allows renaming and deleting (app admins). #}
 {% extends "admin/group_base.html" if ctx is defined else "admin/app_base.html" %}
-{% block admin_title %}Instrumente{% endblock %}
+{# In a group the page also names the parts (#466), in the app administration only the list #}
+{% block admin_title %}{{ "Instrumente & Stimmen" if ctx is defined else "Instrumente" }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Instrumente</h1>
+    <h1>{{ "Instrumente & Stimmen" if ctx is defined else "Instrumente" }}</h1>
     <p>Die Liste gilt für alle Gruppen.</p>
   </div>
 </div>
@@ -16,7 +17,7 @@
   <i class="bi bi-info-circle" aria-hidden="true"></i>
   {% if can_add %}Du kannst Instrumente und Synonyme hinzufügen.{% else %}Die Instrumente pflegt der App-Admin. Eigene Synonyme gelten nur in deinem Konto.{% endif %}
   Umbenennen und Löschen von Instrumenten gilt für alle Gruppen und
-  {% if ctx.user.is_admin %}geht in der <a href="/admin/instruments">App-Verwaltung</a>.{% else %}übernimmt der App-Admin.{% endif %}
+  {% if ctx.user.is_admin %}geht in der <a href="/admin?from={{ ctx.group.slug }}&amp;next=instruments">App-Verwaltung</a>.{% else %}übernimmt der App-Admin.{% endif %}
 </div>
 {% endif %}
 

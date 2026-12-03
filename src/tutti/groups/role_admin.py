@@ -403,6 +403,80 @@ def set_member_roles(
     db.flush()
 
 
+def _locked_roles(db: Session, group: Group, membership: Membership) -> set[uuid.UUID]:
+    """Locks the group and reads the roles a member holds right now.
+
+    The page adds or takes away one role, so the rest is read under the lock: two owners changing
+    the same member at once would otherwise each start from a stale list.
+
+    :param db: Database session in the transaction of the change.
+    :param group: Group of the membership.
+    :param membership: Member whose roles are about to change.
+    :return: Ids of the roles held after the lock was taken.
+    """
+    lock_group(db, group)
+    db.refresh(membership, ["roles"])
+    return {entry.id for entry in membership.roles}
+
+
+def add_role_member(
+    db: Session, group: Group, role: GroupRole, membership: Membership, actor: Actor
+) -> bool:
+    """Gives one more member a role, from the page of the role (#469).
+
+    :param db: Database session, the caller commits.
+    :param group: Group of role and membership.
+    :param role: Role of the group.
+    :param membership: Member of the group.
+    :param actor: Who changes it.
+    :return: ``False`` when the member held the role already, nothing changes then.
+    :raises RoleError: like ``set_member_roles``.
+    """
+    held = _locked_roles(db, group, membership)
+    if role.id in held:
+        return False
+    set_member_roles(db, group, membership, held | {role.id}, actor)
+    return True
+
+
+def remove_role_member(
+    db: Session, group: Group, role: GroupRole, membership: Membership, actor: Actor
+) -> bool:
+    """Takes a role away from one member, from the page of the role (#469).
+
+    :param db: Database session, the caller commits.
+    :param group: Group of role and membership.
+    :param role: Role of the group.
+    :param membership: Member of the group.
+    :param actor: Who changes it.
+    :return: ``False`` when the member did not hold the role, nothing changes then.
+    :raises RoleError: for the last role of the member or the last owner of the group.
+    """
+    held = _locked_roles(db, group, membership)
+    if role.id not in held:
+        return False
+    set_member_roles(db, group, membership, held - {role.id}, actor)
+    return True
+
+
+def role_members(db: Session, group: Group, role: GroupRole) -> Sequence[Membership]:
+    """Lists the members holding a role, sorted by name.
+
+    :param db: Database session.
+    :param group: Group of the role.
+    :param role: Role of the group.
+    :return: Memberships with their users and roles loaded.
+    """
+    return db.scalars(
+        select(Membership)
+        .join(User, User.id == Membership.user_id)
+        .join(membership_roles, membership_roles.c.membership_id == Membership.id)
+        .where(Membership.group_id == group.id, membership_roles.c.role_id == role.id)
+        .options(selectinload(Membership.user), selectinload(Membership.roles))
+        .order_by(User.display_name.collate("german"))
+    ).all()
+
+
 def check_member_removal(db: Session, group: Group, membership: Membership) -> None:
     """Refuses removing the last owner.
 

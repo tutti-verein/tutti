@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Category management of the inventory: per area the categories with inline edit and delete, plus a form to add one (#201).
    Each category carries an optional inspection interval in months (#212), used by items without an interval of their own. #}
-{% extends "group_base.html" %}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Kategorien & Größen{% endblock %}
 
 {# Error box shown inside the row or form named by error_at #}
 {% macro error_box(at) -%}
@@ -10,11 +11,11 @@
   {%- endif -%}
 {%- endmacro %}
 
-{% block content %}
+{% block admin_content %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/inventory/categories" %}
 <div class="nw-page-head">
   <div>
-    <h1>Kategorien</h1>
+    <h1>Kategorien &amp; Größen</h1>
     <p>Kategorien unterteilen die Bereiche des Inventars. Das Kürzel steht am Anfang neuer Inventarnummern (zum Beispiel IN-0001). Nummern, die schon vergeben sind, bleiben bei einer Änderung des Kürzels unverändert.</p>
   </div>
 </div>

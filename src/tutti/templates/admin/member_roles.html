@@ -1,0 +1,46 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Roles of one member: checkboxes grouped into basic, module and custom roles, each with a one-line summary of what it allows. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Rollen von {{ member.user.display_name }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Rollen von {{ member.user.display_name }}</h1>
+    <p><a href="/g/{{ ctx.group.slug }}/admin/members"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Mitglieder</a></p>
+    <p><small class="nw-role-mail">{{ member.user.email }}</small></p>
+  </div>
+  <div>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> Rollen verwalten</a>
+  </div>
+</div>
+
+{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+
+<form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles" class="nw-card">
+  {% include "_csrf.html" %}
+  <p>Die Rechte mehrerer Rollen addieren sich. Wähle alle Rollen, die {{ member.user.display_name }} haben soll.</p>
+
+  {% for group in groups %}
+  <fieldset class="nw-role-group">
+    <legend>{{ group.label }}</legend>
+    {% if group.hint %}<p class="nw-role-hint">{{ group.hint }}</p>{% endif %}
+    <div class="nw-role-choices">
+      {% for choice in group.choices %}
+      <label class="nw-role-choice" for="role-{{ choice.role.id }}">
+        <input class="form-check-input" type="checkbox" id="role-{{ choice.role.id }}" name="role" value="{{ choice.role.id }}" {{ "checked" if choice.role.id in held }}>
+        <span class="nw-check-text">
+          <strong class="nw-role-name">{{ choice.role.name }}</strong>
+          {% if choice.summary %}<small class="nw-role-summary">{{ choice.summary }}</small>{% endif %}
+        </span>
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endfor %}
+
+  <div class="nw-actions mt-3">
+    <button class="btn btn-primary" type="submit">Speichern</button>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members">Abbrechen</a>
+  </div>
+</form>
+{% endblock %}

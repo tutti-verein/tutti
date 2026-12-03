@@ -241,7 +241,8 @@ def test_role_sent_twice_is_stored_once(
 def test_refused_take_in_shows_the_reason(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """An existing member or an owner without any ticked role gets the message, nothing changes."""
+    """An existing member gets the message and keeps their roles; an owner naming no role takes
+    the newcomer in as plain "Mitglied" and is led to the role page (#469)."""
     group = make_group(db_session, "beispiel")
     board = make_user(db_session)
     add_member(db_session, group, board, Role.EDITOR)
@@ -254,12 +255,16 @@ def test_refused_take_in_shows_the_reason(
     twice = client.post(
         "/g/beispiel/admin/members", data={"user_id": str(member.id), "role": member_role}
     )
-    no_role = client.post("/g/beispiel/admin/members", data={"user_id": str(newcomer.id)})
+    no_role = client.post(
+        "/g/beispiel/admin/members", data={"user_id": str(newcomer.id)}, follow_redirects=False
+    )
 
     assert "Schon Da ist schon Mitglied." in twice.text
     assert roles_of(db_session, group, member) == {"member"}
-    assert "mindestens eine Rolle" in no_role.text
-    assert not is_member(db_session, group, newcomer)
+    assert no_role.status_code == 303
+    assert no_role.headers["location"].endswith("/roles")
+    assert is_member(db_session, group, newcomer)
+    assert roles_of(db_session, group, newcomer) == {"member"}
 
 
 def test_app_admin_without_membership_takes_in_with_roles(

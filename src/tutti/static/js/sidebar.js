@@ -76,16 +76,28 @@
   document.addEventListener("DOMContentLoaded", watchNames);
 
   /**
-   * Scrolls the active entry of the administration into view inside the block's own scroll area
-   * (it shrinks on low screens), without moving the page.
+   * Scrolls the active entry into view inside the scrolling part of the sidebar (the sections of
+   * the administration can be longer than a low screen), without moving the page.
    */
-  function showActiveAdminEntry() {
-    var active = document.querySelector(".nw-side-admin[open] [aria-current='page']");
+  function showActiveEntry() {
+    var active = document.querySelector(".nw-sidebar-body [aria-current='page']");
     if (active && active.scrollIntoView) {
       active.scrollIntoView({ block: "nearest" });
     }
   }
-  document.addEventListener("DOMContentLoaded", showActiveAdminEntry);
+  document.addEventListener("DOMContentLoaded", showActiveEntry);
+
+  /**
+   * Scrolls the active tab of a tab row (the areas of the inventory, #466) into view. On phones
+   * the row scrolls sideways and a tab further right would otherwise be cut off.
+   */
+  function showActiveTab() {
+    var active = document.querySelector(".nw-area-tabs [aria-current='page']");
+    if (active && active.scrollIntoView) {
+      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+  document.addEventListener("DOMContentLoaded", showActiveTab);
 
   apply();
   drawer(false);

@@ -2,7 +2,8 @@
 {# Inventory import, step 2: role and column mapping per sheet, preview of the first rows and the report of the dry run (#204).
    ``sheets_json`` carries the parsed sheets to the next step, the file itself is never stored. Sheets with the role "skip"
    show no column selects; ``prev_role_<i>`` tells the next check that a changed role needs a new guess of the columns. #}
-{% extends "group_base.html" %}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Import prüfen{% endblock %}
 {% from "_back.html" import back_link %}
 
 {# Badge for the action of an item #}
@@ -13,7 +14,7 @@
   {%- else -%}<span class="nw-badge">unverändert</span>{%- endif -%}
 {%- endmacro %}
 
-{% block content %}
+{% block admin_content %}
 {{ back_link(base, "Import") }}
 <div class="nw-page-head">
   <div>

@@ -89,6 +89,9 @@ MODULE = ModuleSpec(
     # The import fills the score archive, so its right belongs to the role "Notenwart"
     role=ModuleRole("editor", "Notenwart"),
     default_enabled=True,
-    admin_nav=(NavEntry("imports", "Importe", "cloud-upload", "/imports", "import.verwenden"),),
+    # Daily work of the score archive, so its entry is part of the menu "Noten" (#466); the pages
+    # keep their paths below /admin
+    nav=(NavEntry("imports", "PDF-Import", "cloud-upload", "/admin/imports", "import.verwenden"),),
+    nav_menu="noten",
     template_dir=Path(__file__).parent / "templates",
 )

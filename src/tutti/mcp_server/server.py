@@ -42,10 +42,11 @@ from tutti.main import create_app
 from tutti.mcp_server.gateway import ApiGateway, McpUser, install_overrides
 from tutti.mcp_server.prompts import register_prompts
 from tutti.mcp_server.tools import USER_STATE_KEY, register_tools
+from tutti.mcp_setup import MCP_PATH, public_url
 
 logger = logging.getLogger(__name__)
 
-MCP_PATH = "/mcp"
+# MCP_PATH and public_url come from mcp_setup, so the profile page names the same address
 HEALTH_PATH = "/health"
 # Protected resource metadata (RFC 9728); a resource with a path has its metadata below it,
 # e.g. /.well-known/oauth-protected-resource/mcp (see metadata_paths)
@@ -72,15 +73,6 @@ INSTRUCTIONS = (
 
 class McpConfigError(ValueError):
     """The MCP server is configured wrongly; the message names the variable."""
-
-
-def public_url(settings: Settings) -> str:
-    """Names the public address of the MCP endpoint, the resource of its tokens.
-
-    :param settings: Settings of the MCP server.
-    :return: ``MCP_PUBLIC_URL``, or ``BASE_URL`` with ``/mcp`` when it is empty.
-    """
-    return settings.mcp_public_url.strip() or settings.base_url.rstrip("/") + MCP_PATH
 
 
 def metadata_url(resource: str) -> str:

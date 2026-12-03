@@ -4,7 +4,7 @@
 from types import SimpleNamespace
 
 from tests.helpers import iter_routes
-from tutti.access import GroupContext
+from tutti.access import GroupContext, all_permission_keys
 from tutti.groups.roles import standard_permissions
 from tutti.main import ALL_ROUTERS
 from tutti.models import Role
@@ -15,8 +15,10 @@ from tutti.modules import (
     OverviewTile,
     app_admin_nav,
     group_admin_nav,
+    group_admin_sections,
     group_nav,
     group_nav_sections,
+    group_sidebar,
     group_tiles,
     module_routers,
     module_template_dirs,
@@ -57,25 +59,80 @@ def test_navigation_lists_module_entries_and_marks_the_active_one() -> None:
     links = group_nav(context(Role.MEMBER), "/g/beispiel/scores/42")
 
     assert [(link.label, link.url) for link in links] == [
+        ("Meine Mappe", "/g/beispiel/folder"),
         ("Übersicht", "/g/beispiel/music"),
         ("Notensätze", "/g/beispiel/scores"),
         ("Setlists", "/g/beispiel/setlists"),
         ("Repertoire", "/g/beispiel/repertoire"),
-        ("Meine Mappe", "/g/beispiel/folder"),
     ]
     # The start page is exact, so only its own path marks it active
-    assert [link.active for link in links] == [False, True, False, False, False]
+    assert [link.active for link in links] == [False, False, True, False, False]
 
 
 def test_each_module_gets_its_own_menu() -> None:
-    """Entries are grouped per module, the menu of the current page is marked active."""
+    """Own things come first in "Für mich", then one menu per module; the current one is active."""
     sections = group_nav_sections(context(Role.MEMBER), "/g/beispiel/setlists/7")
 
     assert [(section.key, section.label, section.icon) for section in sections] == [
-        ("noten", "Noten", "file-music")
+        ("mine", "Für mich", "person"),
+        ("noten", "Noten", "file-music"),
     ]
-    assert sections[0].active
-    assert not group_nav_sections(context(Role.MEMBER), "/g/beispiel")[0].active
+    assert [section.active for section in sections] == [False, True]
+    assert not any(section.active for section in group_nav_sections(context(Role.MEMBER), "/"))
+
+
+def test_loans_get_a_menu_of_their_own() -> None:
+    """Whoever may lend sees "Ausleihe" after the module menus (#466), members do not."""
+    sections = group_nav_sections(context(Role.EDITOR), "/g/beispiel/loans/people")
+
+    assert sections[-1].key == "loans"
+    assert [(link.label, link.active) for link in sections[-1].links] == [
+        ("Ausgeliehen", False),
+        ("Nach Person", True),
+    ]
+    assert "loans" not in [section.key for section in group_nav_sections(context(Role.MEMBER), "/")]
+
+
+def test_the_pdf_import_joins_the_menu_of_the_score_archive() -> None:
+    """The import names "noten" as its menu, so its entry ends the menu "Noten"."""
+    sections = group_nav_sections(context(Role.EDITOR, ("noten", "import")), "/g/beispiel")
+
+    assert [section.key for section in sections] == ["mine", "noten", "loans"]
+    assert [link.label for link in sections[1].links][-1] == "PDF-Import"
+    assert sections[1].links[-1].url == "/g/beispiel/admin/imports"
+
+
+def test_the_pdf_import_keeps_a_menu_without_the_score_archive() -> None:
+    """Without "Noten" switched on, the import shows its own menu."""
+    sections = group_nav_sections(context(Role.EDITOR, ("import",)), "/g/beispiel")
+
+    assert [(section.key, [link.label for link in section.links]) for section in sections] == [
+        ("import", ["PDF-Import"])
+    ]
+
+
+def test_own_entries_show_without_the_read_permission(monkeypatch) -> None:
+    """An entry in "Für mich" with a permission of its own needs no read permission."""
+    module = ModuleSpec(
+        key="test",
+        label="Test",
+        description="Test module",
+        load_routers=list,
+        read_permission="test.lesen",
+        nav=(
+            NavEntry("list", "Liste", "list", "/x"),
+            NavEntry("mine", "Meins", "person", "/x/mine", "gruppe.verwalten", mine=True),
+            NavEntry("folder", "Mappe", "folder", "/x/folder", mine=True),
+        ),
+    )
+    monkeypatch.setattr("tutti.modules.MODULES", (module,))
+    board = context(Role.MEMBER, ("test",), ("board",))
+
+    sections = group_nav_sections(board, "/")
+
+    assert [(section.key, [link.label for link in section.links]) for section in sections] == [
+        ("mine", ["Meins"])
+    ]
 
 
 def test_exact_entries_are_not_active_on_their_subpages(monkeypatch) -> None:
@@ -109,6 +166,54 @@ def test_similar_paths_do_not_count_as_active() -> None:
     links = group_nav(context(Role.MEMBER), "/g/beispiel/scoresheet")
 
     assert not any(link.active for link in links)
+
+
+def test_an_entry_is_also_active_on_its_further_paths(monkeypatch) -> None:
+    """``also_active`` marks one entry on several pages of the same kind and below them (#466)."""
+    module = ModuleSpec(
+        key="test",
+        label="Test",
+        description="Test module",
+        load_routers=list,
+        nav=(NavEntry("stock", "Bestand", "boxes", "/x/a", also_active=("/x/a", "/x/b")),),
+        nav_icon="box-seam",
+    )
+    monkeypatch.setattr("tutti.modules.MODULES", (module,))
+    ctx = context(Role.MEMBER, ("test",))
+
+    def active(path: str) -> bool:
+        return group_nav_sections(ctx, path)[0].links[0].active
+
+    assert active("/g/beispiel/x/b")
+    assert active("/g/beispiel/x/b/42/edit")
+    assert not active("/g/beispiel/x/bc")
+    assert not active("/g/beispiel/x")
+    # The paths are relative to the group, the same path elsewhere does not count
+    assert not active("/x/b")
+
+
+def test_the_inventory_menu_has_one_entry_for_all_areas() -> None:
+    """Instead of one entry per area the menu "Inventar" lists "Bestand", active in each area."""
+    ctx = context(Role.MEMBER, ("inventar",), ("inventar",))
+
+    def inventory_links(path: str) -> list:
+        sections = group_nav_sections(ctx, path)
+        return next(section for section in sections if section.key == "inventar").links
+
+    links = inventory_links("/g/beispiel/inventory/uniforms/7")
+    labels = [link.label for link in links]
+    assert labels.count("Bestand") == 1
+    assert not {"Instrumente", "Uniformen", "Technik", "Sonstiges"} & set(labels)
+    stock = next(link for link in links if link.label == "Bestand")
+    assert stock.url == "/g/beispiel/inventory/instruments"
+    assert [link.label for link in links if link.active] == ["Bestand"]
+    # Pages with entries of their own keep them, "Bestand" stays dark there
+    sizes = inventory_links("/g/beispiel/inventory/sizes")
+    assert [link.label for link in sizes if link.active] == ["Größen"]
+    # The start page is exact and the only active entry there
+    assert [link.label for link in inventory_links("/g/beispiel/inventory") if link.active] == [
+        "Übersicht"
+    ]
 
 
 def test_entries_respect_the_permission(monkeypatch) -> None:
@@ -147,66 +252,160 @@ def test_module_templates_are_found() -> None:
         assert (directory / "scores" / "list.html").exists() or any(directory.iterdir())
 
 
-def test_group_administration_lists_core_sections_for_the_board_only() -> None:
-    """Settings, members, instruments and roles are for the board, the active one is marked."""
-    editor_links = group_admin_nav(
-        context(Role.EDITOR, extra_roles=("board",)), "/g/beispiel/admin/members"
-    )
+def admin_outline(sections) -> list[tuple[str, list[str]]]:
+    """Reduces sections of the administration to their titles and labels.
 
-    assert [(link.label, link.url) for link in editor_links] == [
-        ("Einstellungen", "/g/beispiel/admin/settings"),
-        ("Mitglieder", "/g/beispiel/admin/members"),
-        ("Instrumente", "/g/beispiel/admin/instruments"),
-        ("Verbrauch", "/g/beispiel/admin/usage"),
-        ("Statistik", "/g/beispiel/admin/stats"),
-        ("Rollen", "/g/beispiel/admin/roles"),
-        ("Leihbedingungen", "/g/beispiel/admin/loan-terms"),
-        ("Bestandsimport", "/g/beispiel/admin/stock-import"),
-        ("forScore-Abgleich", "/g/beispiel/admin/forscore"),
+    :param sections: NavSections from ``group_admin_sections``.
+    :return: Pairs of title and labels in display order.
+    """
+    return [(section.label, [link.label for link in section.links]) for section in sections]
+
+
+def test_group_administration_is_split_into_sections() -> None:
+    """The board sees every section (#466), the active page is marked, members see none."""
+    board = context(Role.EDITOR, extra_roles=("board",))
+    sections = group_admin_sections(board, "/g/beispiel/admin/members")
+
+    assert admin_outline(sections) == [
+        ("Gruppe", ["Allgemein", "Mitglieder", "Rollen"]),
+        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich"]),
+        ("Ausleihe", ["Leihbedingungen"]),
+        ("Auswertung", ["Statistik", "Verbrauch"]),
     ]
-    assert [link.active for link in editor_links] == [
-        False,
-        True,
-        False,
-        False,
-        False,
-        False,
-        False,
-        False,
-        False,
+    links = group_admin_nav(board, "/g/beispiel/admin/members")
+    assert [link.url for link in links] == [
+        "/g/beispiel/admin/settings",
+        "/g/beispiel/admin/members",
+        "/g/beispiel/admin/roles",
+        "/g/beispiel/admin/instruments",
+        "/g/beispiel/admin/stock-import",
+        "/g/beispiel/admin/forscore",
+        "/g/beispiel/admin/loan-terms",
+        "/g/beispiel/admin/stats",
+        "/g/beispiel/admin/usage",
     ]
-    assert group_admin_nav(context(Role.MEMBER), "/g/beispiel/admin/members") == []
+    assert [link.label for link in links if link.active] == ["Mitglieder"]
+    assert group_admin_sections(context(Role.MEMBER), "/g/beispiel/admin/members") == []
 
 
 def test_tutti_sees_only_the_sections_of_the_score_archive() -> None:
     """The Notenwart runs the score archive and its loan terms, the rest is the board's."""
-    links = group_admin_nav(context(Role.EDITOR), "/g/beispiel/admin")
+    sections = group_admin_sections(context(Role.EDITOR), "/g/beispiel/admin")
 
-    assert [link.label for link in links] == [
-        "Leihbedingungen",
-        "Bestandsimport",
-        "forScore-Abgleich",
+    assert admin_outline(sections) == [
+        ("Noten", ["Bestandsimport", "forScore-Abgleich"]),
+        ("Ausleihe", ["Leihbedingungen"]),
     ]
 
 
 def test_modules_add_sections_to_the_group_administration(monkeypatch) -> None:
-    """A module appends its own sections after the core sections, filtered by role."""
+    """A module adds a section titled with its name, paths below the group, filtered by role."""
     module = ModuleSpec(
         key="test",
         label="Test",
         description="Test module",
         load_routers=list,
-        admin_nav=(NavEntry("imports", "Importe", "upload", "/imports", GROUP_ADMIN),),
+        admin_nav=(NavEntry("setup", "Einrichtung", "tags", "/x/setup", GROUP_ADMIN),),
     )
     monkeypatch.setattr("tutti.modules.MODULES", (module,))
 
-    links = group_admin_nav(
-        context(Role.EDITOR, ("test",), ("board",)), "/g/beispiel/admin/imports/42"
+    sections = group_admin_sections(
+        context(Role.EDITOR, ("test",), ("board",)), "/g/beispiel/x/setup/42"
     )
 
-    assert [link.label for link in links][-1] == "Importe"
-    assert links[-1].url == "/g/beispiel/admin/imports"
-    assert links[-1].active
+    # Without the score archive the instruments stay with the group
+    assert admin_outline(sections) == [
+        ("Gruppe", ["Allgemein", "Mitglieder", "Rollen", "Instrumente & Stimmen"]),
+        ("Test", ["Einrichtung"]),
+        ("Auswertung", ["Statistik", "Verbrauch"]),
+    ]
+    assert sections[1].links[0].url == "/g/beispiel/x/setup"
+    assert sections[1].links[0].active
+    assert (
+        admin_outline(group_admin_sections(context(Role.EDITOR, ("test",)), "/g/beispiel/x/setup"))
+        == []
+    )
+
+
+def test_inventory_setup_lives_in_the_administration() -> None:
+    """Categories, shares and the import of the list are setup, not daily work (#466)."""
+    ctx = context(Role.MEMBER, ("inventar",), ("board",))
+
+    work = [link.url for link in group_nav(ctx, "/")]
+    sections = group_admin_sections(ctx, "/g/beispiel/inventory/categories")
+
+    assert "/g/beispiel/inventory/categories" not in work
+    assert "/loans?module=inventar" not in " ".join(work)
+    assert ("Inventar", ["Kategorien & Größen", "Freigaben", "Import der Inventarliste"]) in (
+        admin_outline(sections)
+    )
+
+
+def test_the_sidebar_switches_to_the_administration_on_its_pages() -> None:
+    """Pages of the administration show its sections, the PDF import stays in "Noten"."""
+    board = context(Role.EDITOR, ("noten", "import", "inventar"), ("board",))
+
+    def in_admin(path: str) -> bool:
+        """Tells whether the sidebar shows the administration on a page.
+
+        :param path: Path of the page, also the path of the menu.
+        :return: ``GroupSidebar.in_admin`` for the board.
+        """
+        return group_sidebar(board, path, path).in_admin
+
+    assert in_admin("/g/beispiel/admin/members")
+    assert in_admin("/g/beispiel/admin")
+    assert in_admin("/g/beispiel/inventory/categories")
+    assert not in_admin("/g/beispiel/admin/imports/42")
+    assert not in_admin("/g/beispiel/scores")
+    assert not in_admin("/g/beispiel")
+    sidebar = group_sidebar(board, "/g/beispiel", "/g/beispiel")
+    assert sidebar.admin_url == "/g/beispiel/admin/settings"
+    # The Notenwart enters the administration at the first page they may open
+    editor = group_sidebar(context(Role.EDITOR), "/g/beispiel", "/g/beispiel")
+    assert editor.admin_url == "/g/beispiel/admin/stock-import"
+    assert group_sidebar(context(Role.MEMBER), "/g/beispiel", "/g/beispiel").admin_url is None
+
+
+def test_the_inventory_keeper_enters_the_administration_at_the_categories() -> None:
+    """The Inventarwart sets up the inventory, so "Verwaltung" leads to its first page."""
+    keeper = context(Role.MEMBER, ("inventar",), ("inventar",))
+
+    sidebar = group_sidebar(keeper, "/g/beispiel", "/g/beispiel")
+    shares = group_sidebar(keeper, "/g/beispiel/inventory/shares", "/g/beispiel/inventory/shares")
+
+    assert sidebar.admin_url == "/g/beispiel/inventory/categories"
+    assert [section.label for section in sidebar.admin_sections] == ["Inventar", "Ausleihe"]
+    assert shares.in_admin
+
+
+def test_own_equipment_alone_shows_only_the_menu_for_me() -> None:
+    """With only "inventar.eigene" a member sees "Meine Ausrüstung", but no menu "Inventar"."""
+    ctx = context(Role.MEMBER, ("inventar",))
+    ctx = GroupContext(ctx.group, ctx.user, ctx.membership, ctx.permissions | {"inventar.eigene"})
+
+    sections = group_nav_sections(ctx, "/g/beispiel")
+
+    assert [(section.key, [link.label for link in section.links]) for section in sections] == [
+        ("mine", ["Meine Ausrüstung"])
+    ]
+    assert group_sidebar(ctx, "/g/beispiel", "/g/beispiel").admin_url is None
+
+
+def test_an_app_admin_without_membership_has_no_menu_for_me() -> None:
+    """Own pages answer 404 without membership, so the app admin does not get "Für mich"."""
+    ctx = context(Role.EDITOR, ("noten", "inventar"), ("board",))
+    stand_in = GroupContext(
+        ctx.group, ctx.user, ctx.membership, all_permission_keys(), is_member=False
+    )
+
+    sections = group_nav_sections(stand_in, "/g/beispiel")
+
+    assert "mine" not in [section.key for section in sections]
+    assert [section.key for section in sections] == ["noten", "inventar", "loans"]
+    assert group_sidebar(stand_in, "/g/beispiel", "/g/beispiel").admin_url == (
+        "/g/beispiel/admin/settings"
+    )
 
 
 def test_app_administration_lists_its_sections() -> None:

@@ -408,12 +408,13 @@ def test_admin_general_is_closed_to_non_admins(
 def test_app_admin_sidebar_lists_general_first(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """The navigation of the app administration starts with the entry Allgemein."""
+    """The sections of the app administration start with Allgemein, below the way back (#475)."""
     logged_in_member(client, settings, db_session, admin=True)
 
     page = client.get("/admin/general").text
     nav = page[page.index('aria-label="App-Verwaltung"') :]
-    first = re.search(r'<a href="([^"]+)" title="([^"]+)"', nav)
+    sections = nav[nav.index("nw-side-heading") :]
+    first = re.search(r'<a href="([^"]+)" title="([^"]+)"', sections)
 
     assert first is not None
     assert first.group(1) == "/admin/general"

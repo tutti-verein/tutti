@@ -1,12 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Review of an import: every found part with page previews, corrected before anything is saved.
    ``form`` holds the submitted values after an error, so the editor's input is kept. #}
-{% extends "admin/group_base.html" %}
+{% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
-{% block admin_title %}Import prüfen{% endblock %}
-{% block admin_content %}
+{% block title %}Import prüfen · {{ ctx.group.name }} · Tutti{% endblock %}
+{% block content %}
 {% set f = form if form is defined else {} %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/imports", "Importe") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/imports", "PDF-Import") }}
 <div class="nw-page-head">
   <div>
     <h1>Import prüfen</h1>

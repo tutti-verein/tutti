@@ -14,6 +14,7 @@ from jinja2 import ChoiceLoader, Environment, FileSystemLoader
 from markupsafe import Markup, escape
 from sqlalchemy.orm import object_session
 
+from tutti.admin.back_link import back_label
 from tutti.auth.csrf import csrf_token
 from tutti.avatars import avatar_url
 from tutti.build_info import RELEASE_STAGE, build_info, changelog_url, commit_url, license_url
@@ -34,10 +35,7 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules import (
     app_admin_nav,
-    group_admin_nav,
-    group_core_nav,
-    group_nav,
-    group_nav_sections,
+    group_sidebar,
     group_tiles,
     module_enabled,
     module_template_dirs,
@@ -169,11 +167,9 @@ templates = Jinja2Templates(
         autoescape=True,
     )
 )
-templates.env.globals["group_nav"] = group_nav
-templates.env.globals["group_nav_sections"] = group_nav_sections
-templates.env.globals["group_core_nav"] = group_core_nav
-templates.env.globals["group_admin_nav"] = group_admin_nav
+templates.env.globals["group_sidebar"] = group_sidebar
 templates.env.globals["app_admin_nav"] = app_admin_nav
+templates.env.globals["admin_back_label"] = back_label
 templates.env.globals["group_tiles"] = group_tiles
 templates.env.globals["module_enabled"] = module_enabled
 templates.env.globals["color_mode"] = color_mode

@@ -276,6 +276,33 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
 .nw-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .nw-section-head h2 { margin: 0; }
 
+/* Area tabs of the inventory list (#466): one link per area below the page head. On a phone the row
+   scrolls inside itself, labels never wrap; the active tab looks like the active sidebar entry. */
+.nw-area-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--nw-border);
+}
+.nw-area-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--nw-touch);
+  padding: 0 14px;
+  border-radius: 8px 8px 0 0;
+  color: var(--nw-text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.nw-area-tabs a:hover { background: var(--nw-bg-3); color: var(--nw-text); }
+.nw-area-tabs a[aria-current="page"] { background: var(--nw-accent-subtle); color: var(--nw-accent-text); font-weight: 600; }
+/* From tablet width the tabs wrap instead of scrolling, so no area hides beyond the edge */
+@media (min-width: 768px) { .nw-area-tabs { flex-wrap: wrap; overflow-x: visible; } }
+
 /* Search with filters */
 .nw-filters { display: grid; gap: 12px; }
 .nw-search { position: relative; }
@@ -498,41 +525,19 @@ textarea.form-control { min-height: auto; }
 
 /* ---------- Administration (U4) ---------- */
 
-/* Band below the header: where you are and the way back, in the accent tokens */
-.nw-adminband {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin-bottom: 20px;
-  padding: 4px 14px;
-  border: 1px solid var(--nw-accent-border);
-  border-radius: 10px;
-  background: var(--nw-accent-subtle);
-  color: var(--nw-accent-text);
-}
-.nw-adminband-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--nw-touch); }
-.nw-adminband-title span { font-weight: 400; }
-.nw-adminband-title span::before { content: "·"; margin-right: 8px; }
-.nw-adminband a { display: inline-flex; align-items: center; gap: 6px; min-height: var(--nw-touch); color: inherit; font-weight: 500; }
-
 /* The swatch of a color field gets its own outline, a dark color would vanish on the dark card.
    Bootstrap sets the border to 0 with !important, so this needs it too */
 .form-control-color::-webkit-color-swatch { border: 1px solid var(--nw-text-muted) !important; border-radius: 4px; }
 .form-control-color::-moz-color-swatch { border: 1px solid var(--nw-text-muted) !important; border-radius: 4px; }
 /* Members: avatar, name with details, role and actions; the actions wrap below on phones */
 .nw-member { flex-wrap: wrap; }
-/* The name keeps a readable width; when the role checkboxes do not fit beside it they wrap below */
+/* The name keeps a readable width; when the actions do not fit beside it they wrap below */
 .nw-member > .nw-grow { flex: 1 1 14rem; }
 .nw-member > .nw-grow small { overflow-wrap: anywhere; }
 /* Usage table of an account */
 .nw-usage { max-width: 48rem; }
 .nw-usage th[scope="row"] { font-weight: 600; }
-/* Role checkboxes of a member and permission groups of the role editor */
-.nw-roles-form fieldset { display: flex; flex-wrap: wrap; gap: 4px 12px; border: 0; margin: 0; padding: 0; }
-/* With several roles the checkboxes wrap; the button keeps its own height instead of stretching */
-.nw-roles-form { align-items: flex-start; }
+/* Permission groups of the role editor */
 .nw-permissions { border: 0; margin: 16px 0; padding: 0; }
 .nw-permissions legend { font-size: 1rem; font-weight: 600; }
 .nw-member .nw-actions { margin-left: auto; }
@@ -791,10 +796,10 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-sidebar .nw-group-switch .nw-menu { left: 0; margin-top: 4px; }
 
 /* Navigation: takes all free space and scrolls inside the column when there are many entries. It keeps a
-   usable minimum (a heading and four entries), so the open administration and user menu below can never
-   squeeze it away (#315). On low screens the minimum gives way to the rows that must stay reachable: head,
-   group switch, folded administration and folded user block need about 310 px together (more in the
-   icon rail, whose head is taller). */
+   usable minimum (a heading and four entries), so the entries to the administration and the open user
+   menu below can never squeeze it away (#315). On low screens the minimum gives way to the rows that must
+   stay reachable: head, group switch, the administration entries and the folded user block need about
+   310 px together (more in the icon rail, whose head is taller). */
 .nw-sidebar-body {
   flex: 1 1 0;
   min-height: min(calc(var(--nw-touch) * 4 + 36px), max(0px, 100% - 310px));
@@ -812,7 +817,7 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-.nw-sidebar-body > nav:first-child .nw-side-heading { margin-top: 4px; }
+.nw-sidebar-body > nav:first-child > .nw-side-heading:first-child { margin-top: 4px; }
 .nw-side-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .nw-side-list a {
   display: flex;
@@ -830,9 +835,9 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-side-list a:hover { background: var(--nw-bg-3); color: var(--nw-text); }
 .nw-side-list a[aria-current="page"] { background: var(--nw-accent-subtle); color: var(--nw-accent-text); font-weight: 600; }
 
-/* Foot with the user block, which folds out upwards like the administration. It only takes the space the
-   navigation leaves (shrinkable, never below its summary row) and scrolls on its own when the user menu
-   is open on a low screen (#315). The administration has the higher shrink factor and gives way much more, so
+/* Foot with the user block, which folds out upwards. It only takes the space the navigation leaves
+   (shrinkable, never below its summary row) and scrolls on its own when the user menu is open on a low
+   screen (#315). The administration entries have the higher shrink factor and give way much more, so
    the version line below the user stays visible as long as possible. */
 .nw-sidebar-foot {
   flex: 0 1 auto;
@@ -892,14 +897,13 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 }
 @media (prefers-reduced-motion: reduce) { .nw-sidebar { transition: none; } }
 
-/* Administration: pinned above the user menu, folded by default (details), the list opens upwards
-   into the free space. Not a primary function, so it never competes with the main entries: it is
-   shrinkable, never below its summary row, and scrolls inside itself when the space is short (#315). */
+/* The way to the administration: pinned above the user menu as plain entries (#466), the sections
+   themselves replace the menus on the pages of the administration. Never competes with the main
+   entries: shrinkable, never below one row, scrolls inside itself when the space is short (#315). */
 .nw-side-admin {
   flex: 0 10 auto;
   min-height: calc(var(--nw-touch) + 9px);
   overflow-y: auto;
-  scroll-padding-top: var(--nw-touch);
   scrollbar-width: thin;
   padding-top: 8px;
   border-top: 1px solid var(--nw-border);
@@ -917,15 +921,13 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
   list-style: none;
 }
 .nw-side-summary::-webkit-details-marker { display: none; }
-/* Inside the scrolling administration block the summary row stays on top, so it can always be clicked (#315) */
-.nw-side-admin > .nw-side-summary { position: sticky; top: 0; z-index: 1; background: var(--nw-bg-2); }
 .nw-side-summary:hover { background: var(--nw-bg-3); color: var(--nw-text); }
 .nw-side-summary > .bi:first-child { flex: none; width: 20px; font-size: 18px; text-align: center; }
 .nw-side-caret { margin-left: auto; flex: none; transition: transform 0.15s ease; }
-.nw-side-admin[open] .nw-side-caret, .nw-side-group[open] > .nw-side-summary .nw-side-caret { transform: rotate(180deg); }
-.nw-side-admin .nw-side-list, .nw-side-group .nw-side-list { margin-top: 2px; }
-/* Module menus (Noten, Inventar): same folding as the administration, but inside the scrolling part of
-   the sidebar. Entries are indented and tied to the menu by a line, in the icon rail they stay centered. */
+.nw-side-group[open] > .nw-side-summary .nw-side-caret { transform: rotate(180deg); }
+.nw-side-group .nw-side-list { margin-top: 2px; }
+/* Menus of the daily work (Für mich, Noten, Inventar, Ausleihe), inside the scrolling part of the
+   sidebar. Entries are indented and tied to the menu by a line, in the icon rail they stay centered. */
 .nw-side-group { margin-top: 8px; }
 .nw-side-group .nw-side-list { margin-left: 22px; padding-left: 4px; border-left: 1px solid var(--nw-border); }
 /* The sidebar foot needs no separator of its own below the administration block, which has one */
@@ -1303,3 +1305,30 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
   .nw-changes > li { grid-template-columns: 9rem minmax(0, 1fr) 13rem; align-items: center; gap: 16px; }
   .nw-change-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Role picker of one member: groups of checkbox rows, one column on phones, two from tablet width */
+.nw-role-mail { color: var(--nw-text-muted); overflow-wrap: anywhere; }
+.nw-role-group { border: 0; margin: 20px 0 0; padding: 0; min-width: 0; }
+.nw-role-group legend { float: none; width: auto; margin: 0 0 4px; padding: 0; font-size: 1.05rem; font-weight: 700; }
+.nw-role-hint { margin: 0 0 8px; color: var(--nw-text-muted); font-size: 14px; }
+.nw-role-choices { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.nw-role-choice { display: flex; align-items: flex-start; gap: 12px; min-height: var(--nw-touch); margin: 0; padding: 10px 12px; border: 1px solid var(--nw-border); border-radius: 10px; cursor: pointer; }
+.nw-role-choice:hover { background: var(--nw-accent-subtle); }
+.nw-role-choice:focus-within { outline: 2px solid var(--nw-accent); outline-offset: 2px; }
+.nw-role-choice .form-check-input { flex: none; margin: 2px 0 0; width: 1.25rem; height: 1.25rem; float: none; }
+.nw-role-choice .form-check-input:checked { background-color: var(--nw-accent); border-color: var(--nw-accent); }
+.nw-role-choice .nw-check-text { display: flex; flex-direction: column; gap: 2px; }
+.nw-role-name { overflow-wrap: anywhere; }
+.nw-role-summary { color: var(--nw-text-muted); font-size: 14px; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .nw-role-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Connect an AI assistant (templates/_mcp_steps.html): assistant pills, copyable values, step blocks */
+.nw-assistants { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.nw-assistant { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--nw-text); }
+.nw-copy-list { display: grid; gap: 12px; margin-bottom: 8px; }
+.nw-copy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Long addresses and commands wrap instead of widening the page on phones */
+.nw-copy-value { flex: 1 1 220px; min-width: 0; padding: 6px 8px; border: 1px solid var(--nw-border); border-radius: 6px; background: var(--nw-bg-3); color: var(--nw-text); overflow-wrap: anywhere; word-break: break-all; }
+.nw-copy { min-height: var(--nw-touch); white-space: nowrap; }
+.nw-copy-label { display: inline-block; min-width: 4.5em; text-align: left; }

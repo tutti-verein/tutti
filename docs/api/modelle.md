@@ -129,6 +129,27 @@ Antwort von `GET /server`, ohne Anmeldung.
 | `source_url` | Text? | Quellcode dieser Installation (AGPL), `null` ohne Angabe |
 | `short_link_url` | Text | Muster der Kurzlinks in QR-Codes, `{code}` steht für den Code (z. B. `https://noten.example.org/l/{code}`). Daran erkennt die App gescannte Links dieses Servers. Neues Feld |
 | `app_redirect_uri` | Text | Redirect-URI der nativen Apps, immer `tutti://oauth` und für jede Installation gleich. Der Betreiber trägt sie beim Identitätsanbieter als Redirect-URI des App-Clients ein, die App darf sie mit ihrer eigenen vergleichen. Authelia unterstützt sie nicht (erlaubt nur `http`/`https`), dort ist keine App-Anmeldung möglich. Neues Feld |
+| `mcp` | [`McpInfo`](#mcpinfo)? | Angaben, mit denen ein Mitglied einen KI-Assistenten mit dem MCP-Server verbindet, `null`, solange der Betreiber weder `MCP_OIDC_CLIENT_ID` noch `MCP_GATEWAY_URL` gesetzt hat. Die App zeigt daraus dieselbe Anleitung wie die Profilseite im Web. Enthält nichts Geheimes (öffentlicher Client mit PKCE). Neues optionales Feld |
+
+### McpInfo
+
+Teil von [`ServerInfo`](#serverinfo), Feld `mcp`. Der Assistent meldet sich als das Mitglied an und darf nur, was dieses Mitglied darf.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `url` | Text | Adresse, die das Mitglied im Assistenten einträgt: hinter einem Gateway die des Servers im Gateway (`MCP_GATEWAY_URL`), sonst die des MCP-Servers (`MCP_PUBLIC_URL`, ohne Wert Basisadresse der Installation plus `/mcp`) |
+| `client_id` | Text? | Client-ID des öffentlichen OAuth-Clients „Tutti MCP“ beim Identitätsanbieter (`MCP_OIDC_CLIENT_ID`), ohne Client-Secret einzutragen. `null` hinter einem Gateway, das den Client hält |
+| `gateway` | Wahrheitswert | `true`, wenn sich die Mitglieder über ein MCP-Gateway verbinden statt direkt. Neues Feld |
+| `assistants` | Liste von [`McpAssistantInfo`](#mcpassistantinfo) | Assistenten, deren Callback-Adressen der Betreiber beim Anbieter eingetragen hat (hinter einem Gateway: die dort freigegebenen), in der Reihenfolge von `MCP_ASSISTANTS`. Leer, wenn der Betreiber keinen genannt hat |
+
+### McpAssistantInfo
+
+Ein Assistent in [`McpInfo`](#mcpinfo).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | Schlüssel: `claude`, `chatgpt`, `gemini`, `copilot`, `mistral` oder `perplexity`. Unbekannte Werte ignoriert die App |
+| `label` | Text | Anzeigename, z. B. `Claude`, `ChatGPT`, `Gemini`, `Microsoft Copilot`, `Le Chat (Mistral)`, `Perplexity` |
 
 ### DemoUserInfo
 
@@ -1537,7 +1558,7 @@ Ein Bereich des Inventars mit seinen Zusatzfeldern. Die Bereiche sind fest.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `key` | Text | `instrument`, `uniform`, `sheet_music`, `technology`, `event` oder `other` |
+| `key` | Text | `instrument`, `uniform`, `office`, `technology`, `event` oder `other` |
 | `label` | Text | Deutscher Name, zum Beispiel `Instrumente` |
 | `prefix` | Text | Präfix der Inventarnummern von Gegenständen ohne Kategorie |
 | `fields` | Liste von [ItemFieldOut](#itemfieldout) | Zusatzfelder des Bereichs in der Reihenfolge des Formulars |
@@ -1963,13 +1984,13 @@ Antwort von `POST /g/{slug}/inventory/import/analyze` und `…/apply`.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `name` | Text | Blattname (bei CSV der Dateiname) |
-| `role` | Text | `items`, `area:<key>` (`instrument`, `uniform`, `sheet_music`, `technology`, `event`, `other`), `loans`, `maintenance` (Wartung und Reparaturen) oder `skip` |
+| `role` | Text | `items`, `area:<key>` (`instrument`, `uniform`, `office`, `technology`, `event`, `other`), `loans`, `maintenance` (Wartung und Reparaturen) oder `skip` |
 | `headers` | Text[] | Überschriften der ersten Zeile |
 | `columns` | Objekt | Spaltenindex (als Text, ab 0) auf Feldschlüssel, nicht zugeordnete Spalten fehlen |
 | `rows` | Zahl | Zeilen ohne Überschrift |
 | `note` | Text? | Grund, warum das Blatt übersprungen wird |
 
-Feldschlüssel der Gegenstandsblätter: `number`, `area`, `category`, `name`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition`, `location`, `last_checked_on`, `replacement_value`, `purchase_date`, `purchase_cost`, `purchase_shop`, `invoice_number`, `assigned_to`, `issued_on`, `due_on`, `note` und die Zusatzfelder der Bereiche als `details.<key>` (`tuning`, `size`, `colour`, `kind`, `title`, `publisher`). Ausleihblatt: `number`, `recipient`, `issued_on`, `due_on`, `returned_on`, `checked_by`, `condition_in`, `note`. Wartungsblatt: `number`, `reference`, `kind`, `description`, `reported_on`, `provider`, `cost`, `status`, `done_on`, `next_due_on`, `note`.
+Feldschlüssel der Gegenstandsblätter: `number`, `area`, `category`, `name`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition`, `location`, `last_checked_on`, `replacement_value`, `purchase_date`, `purchase_cost`, `purchase_shop`, `invoice_number`, `assigned_to`, `issued_on`, `due_on`, `note` und die Zusatzfelder der Bereiche als `details.<key>` (`tuning`, `size`, `colour`, `kind`). Ausleihblatt: `number`, `recipient`, `issued_on`, `due_on`, `returned_on`, `checked_by`, `condition_in`, `note`. Wartungsblatt: `number`, `reference`, `kind`, `description`, `reported_on`, `provider`, `cost`, `status`, `done_on`, `next_due_on`, `note`.
 
 ### ItemRowOut
 

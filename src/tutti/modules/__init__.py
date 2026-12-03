@@ -48,8 +48,12 @@ class NavEntry:
     :param permission: permission that shows the entry, ``None`` for every member of the group
     :param exact: active only on its own path, not on the pages below it (a start page whose
         subpages have entries of their own)
-    :param personal: a page about the member's own things (``ModuleSpec.load_personal_routers``),
-        shown to holders of ``permission`` even without the module's read permission
+    :param mine: a page about the member's own things, listed in the menu "Für mich" instead of the
+        module's menu (#466). With a ``permission`` it is shown to its holders even without the
+        module's read permission (``ModuleSpec.load_personal_routers``).
+    :param also_active: further paths below ``/g/{slug}`` on which, and below which, the entry
+        counts as active: one entry for several pages of the same kind, e.g. "Bestand" for every
+        area of the inventory (#466)
     """
 
     key: str
@@ -58,7 +62,8 @@ class NavEntry:
     path: str
     permission: str | None = None
     exact: bool = False
-    personal: bool = False
+    mine: bool = False
+    also_active: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,12 +120,15 @@ class ModuleSpec:
         "read" right), ``None`` when the module has none. A member without it gets 403 and does
         not see the module in navigation and overview.
     :param default_enabled: whether a newly created group starts with the module switched on
-    :param nav: entries for the group navigation, in display order; they form the folding menu
-        of the module in the sidebar, titled with ``label``
+    :param nav: entries for the daily work, in display order; they form the folding menu of the
+        module in the sidebar, titled with ``label`` (entries with ``mine`` go to "Für mich")
     :param nav_icon: icon of that menu, all that is left of it in the icon rail
+    :param nav_menu: key of another module whose menu takes the entries while it is switched on
+        (the PDF import belongs to "Noten"), ``None`` for a menu of its own
     :param tiles: tiles for the overview page, in display order
-    :param admin_nav: sections for the side navigation of the group administration, in display
-        order after the sections of the core; paths are relative to ``/g/{slug}/admin``
+    :param admin_nav: pages that set the module up (categories, imports, shares), shown in the
+        administration of the group as a section titled with ``label`` (#466); paths are below
+        ``/g/{slug}`` like those of ``nav``
     :param template_dir: folder with the templates of the module, searched after the core templates
     :param stat_figures: figures the module announces for the statistics, in display order; keys
         start with the module key (see ``tutti.stats.figures``)
@@ -170,6 +178,7 @@ class ModuleSpec:
     default_enabled: bool = False
     nav: tuple[NavEntry, ...] = ()
     nav_icon: str = "grid"
+    nav_menu: str | None = None
     tiles: tuple[OverviewTile, ...] = ()
     admin_nav: tuple[NavEntry, ...] = ()
     template_dir: Path | None = field(default=None)
@@ -466,54 +475,94 @@ class NavSection:
         return any(link.active for link in self.links)
 
 
-def _is_active(entry: NavEntry, url: str, current_path: str) -> bool:
+def _is_active(entry: NavEntry, url: str, current_path: str, base: str) -> bool:
     """Tells whether the current page belongs to an entry.
 
     :param entry: Entry of the navigation.
     :param url: Full path of the entry.
     :param current_path: Path of the current request.
-    :return: ``True`` on its own path and, unless ``exact``, on the pages below it.
+    :param base: Path the entry's ``also_active`` paths are relative to.
+    :return: ``True`` on its own path and, unless ``exact``, on the pages below it; also on and
+        below each of its ``also_active`` paths.
     """
-    return current_path == url or (not entry.exact and current_path.startswith(url + "/"))
+    if current_path == url or (not entry.exact and current_path.startswith(url + "/")):
+        return True
+    return any(
+        current_path == base + path or current_path.startswith(base + path + "/")
+        for path in entry.also_active
+    )
+
+
+def _resolve(entry: NavEntry, base: str, current_path: str) -> NavLink:
+    """Resolves an entry to a link below a base path.
+
+    :param entry: Entry of the navigation.
+    :param base: Path the entry path is relative to.
+    :param current_path: Path of the current request.
+    :return: The link, marked active when the current page belongs to it.
+    """
+    url = base + entry.path
+    return NavLink(
+        entry.key, entry.label, entry.icon, url, _is_active(entry, url, current_path, base)
+    )
+
+
+# The menu of the member's own things (#466), above the module menus
+MINE_SECTION = ("mine", "Für mich", "person")
+# The menu of the loans of all modules, a part of the core, after the module menus
+LOANS_SECTION = ("loans", "Ausleihe", "box-arrow-up-right")
 
 
 def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
-    """Builds one folding menu per module from its entries.
+    """Builds the folding menus of the daily work in the sidebar (#466).
 
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
-    :return: Sections of the modules the user may use, in registry order; modules without a
-        visible entry are left out. Without the read permission of a module only its personal
-        entries count (``NavEntry.personal``).
+    :return: "Für mich" with the member's own pages, one menu per module (a module with
+        ``nav_menu`` adds its entries to that module's menu) and "Ausleihe"; menus without a
+        visible entry are left out. Without the read permission of a module only its entries
+        with ``mine`` and a permission of their own count, without membership (app admin) no
+        entry with ``mine``.
     """
     base = f"/g/{ctx.group.slug}"
-    sections: list[NavSection] = []
-    for module in enabled_modules(ctx.group):
+    modules = enabled_modules(ctx.group)
+    keys = {module.key for module in modules}
+    mine: list[NavLink] = []
+    menus: dict[str, list[NavLink]] = {}
+    for module in modules:
         readable = module.read_permission is None or ctx.can(module.read_permission)
-        links = tuple(
-            NavLink(
-                entry.key,
-                entry.label,
-                entry.icon,
-                base + entry.path,
-                _is_active(entry, base + entry.path, current_path),
-            )
-            for entry in module.nav
-            if (readable or (entry.personal and entry.permission))
-            and (not entry.permission or ctx.can(entry.permission))
-        )
-        if links:
-            sections.append(NavSection(module.key, module.label, module.nav_icon, links))
+        owner = module.nav_menu if module.nav_menu in keys else module.key
+        for entry in module.nav:
+            if not (readable or (entry.mine and entry.permission)):
+                continue
+            if entry.permission and not ctx.can(entry.permission):
+                continue
+            # An app admin without membership has no own things, those pages answer 404
+            if entry.mine and not ctx.is_member:
+                continue
+            link = _resolve(entry, base, current_path)
+            (mine if entry.mine else menus.setdefault(owner, [])).append(link)
+    sections: list[NavSection] = []
+    if mine:
+        sections.append(NavSection(*MINE_SECTION, tuple(mine)))
+    sections.extend(
+        NavSection(module.key, module.label, module.nav_icon, tuple(menus[module.key]))
+        for module in modules
+        if menus.get(module.key)
+    )
+    loans = group_core_nav(ctx, current_path)
+    if loans:
+        sections.append(NavSection(*LOANS_SECTION, tuple(loans)))
     return sections
 
 
 def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
-    """Builds the entries of the core that span the modules, shown above their menus.
+    """Builds the entries of the menu "Ausleihe", which spans the modules.
 
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
-    :return: "Ausgeliehen" and below it "Nach Person" (#433) when the user may see loans of any
-        module, else nothing.
+    :return: "Ausgeliehen" and "Nach Person" (#433) when the user may see loans of any module,
+        else nothing.
     """
     if not any(
         ctx.can(kind.permission) for module in usable_modules(ctx) for kind in module.loan_kinds
@@ -532,16 +581,13 @@ def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
 
 
 def group_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
-    """Builds the group navigation from the entries of all modules.
+    """Lists every entry of the daily work, the menus of ``group_nav_sections`` one after another.
 
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
-    :return: Entries the user may see, in registry order.
+    :return: Entries the user may see, in the order of the sidebar.
     """
-    return [
-        *(link for section in group_nav_sections(ctx, current_path) for link in section.links),
-        *group_core_nav(ctx, current_path),
-    ]
+    return [link for section in group_nav_sections(ctx, current_path) for link in section.links]
 
 
 def group_tiles(ctx: GroupContext) -> list[tuple[str, str]]:
@@ -594,29 +640,43 @@ def terms_scope_sections(group: Group) -> list[tuple[str, str, tuple[TermsScope,
 def all_terms_scopes() -> dict[str, TermsScope]:
     """Lists the scopes of loan terms of every module, switched on or not, for the import.
 
-    :return: Scope by key, in registry order.
+    :return: Scope by key, in registry order, also under each of its former keys (#466).
     """
     return {
-        scope.key: scope
+        key: scope
         for module in MODULES
         for kind in module.loan_kinds
         for scope in kind.terms_scopes
+        for key in (scope.key, *scope.former_keys)
     }
 
 
-# Sections of the group administration that belong to the core, paths below /g/{slug}/admin
-CORE_ADMIN_ENTRIES = (
-    NavEntry("settings", "Einstellungen", "gear", "/settings", GROUP_ADMIN),
-    NavEntry("members", "Mitglieder", "people", "/members", GROUP_ADMIN),
-    NavEntry("instruments", "Instrumente", "music-note-beamed", "/instruments", GROUP_ADMIN),
-    NavEntry("usage", "Verbrauch", "speedometer2", "/usage", GROUP_ADMIN),
-    NavEntry("stats", "Statistik", "bar-chart", "/stats", GROUP_ADMIN),
-    NavEntry("roles", "Rollen", "shield-check", "/roles", ROLES_ADMIN),
+# Pages of the group administration that belong to the core (#466), paths below /g/{slug}.
+# "Gruppe": what makes up the group
+GROUP_ADMIN_ENTRIES = (
+    NavEntry("settings", "Allgemein", "gear", "/admin/settings", GROUP_ADMIN),
+    NavEntry("members", "Mitglieder", "people", "/admin/members", GROUP_ADMIN),
+    NavEntry("roles", "Rollen", "shield-check", "/admin/roles", ROLES_ADMIN),
+)
+# Instruments and their names on parts: set up for the score archive, so shown in its section while
+# the group has it on, else under "Gruppe" (members still name their instruments)
+INSTRUMENTS_ENTRY = NavEntry(
+    "instruments", "Instrumente & Stimmen", "music-note-beamed", "/admin/instruments", GROUP_ADMIN
 )
 # Loan terms per scope (#419) and the lines to sign on the slip (#420): shown to whoever may change
 # the text of at least one scope or runs the group, so it has no single permission and is added by
-# ``group_admin_nav`` itself
-LOAN_TERMS_ENTRY = NavEntry("loan-terms", "Leihbedingungen", "file-earmark-text", "/loan-terms")
+# ``group_admin_sections`` itself. The page is titled "Leihbedingungen & Unterschriften", the entry
+# keeps the short name so it fits the sidebar.
+LOAN_TERMS_ENTRY = NavEntry(
+    "loan-terms", "Leihbedingungen", "file-earmark-text", "/admin/loan-terms"
+)
+# "Auswertung": figures about the group
+EVALUATION_ENTRIES = (
+    NavEntry("stats", "Statistik", "bar-chart", "/admin/stats", GROUP_ADMIN),
+    NavEntry("usage", "Verbrauch", "speedometer2", "/admin/usage", GROUP_ADMIN),
+)
+# Key of the module whose section takes the instruments
+SCORES_MODULE = "noten"
 
 # Sections of the app administration, paths below /admin; only app admins reach it
 APP_ADMIN_ENTRIES = (
@@ -643,36 +703,105 @@ def _links(
     :param ctx: Group context whose permissions filter the entries, ``None`` to show all.
     :return: Links for the entries the user may see.
     """
-    links: list[NavLink] = []
-    for entry in entries:
-        if ctx is not None and entry.permission and not ctx.can(entry.permission):
-            continue
-        url = base + entry.path
-        active = current_path == url or current_path.startswith(url + "/")
-        links.append(NavLink(entry.key, entry.label, entry.icon, url, active))
-    return links
+    return [
+        _resolve(entry, base, current_path)
+        for entry in entries
+        if ctx is None or not entry.permission or ctx.can(entry.permission)
+    ]
 
 
-def group_admin_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
-    """Builds the side navigation of the group administration.
+def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
+    """Builds the sections of the group administration (#466).
 
     :param ctx: Group, user and role of the request.
-    :param current_path: Path of the current request, marks the active section.
-    :return: Core sections first (the loan terms when the group has scopes of them and the page
-        opens for the user, ``slip_settings.may_open_terms_page``), then the sections of the
-        modules, as far as the role allows.
+    :param current_path: Path of the current request, marks the active page.
+    :return: "Gruppe", one section per module with pages that set it up (``admin_nav``, the
+        score archive with the instruments), "Ausleihe" with the loan terms (when the group has
+        scopes of them and the page opens for the user, ``slip_settings.may_open_terms_page``)
+        and "Auswertung"; only pages the role allows, sections without one are left out.
     """
     # Imported here: loans.terms reads the scopes from this registry
     from tutti.loans.slip_settings import may_open_terms_page
 
+    base = f"/g/{ctx.group.slug}"
+    modules = enabled_modules(ctx.group)
+    scores_on = any(module.key == SCORES_MODULE for module in modules)
+    group_entries = (*GROUP_ADMIN_ENTRIES, *(() if scores_on else (INSTRUMENTS_ENTRY,)))
     has_scopes = any(scopes for _key, _label, scopes in terms_scope_sections(ctx.group))
-    may_change_terms = has_scopes and may_open_terms_page(ctx)
-    entries = [
-        *CORE_ADMIN_ENTRIES,
-        *((LOAN_TERMS_ENTRY,) if may_change_terms else ()),
-        *(e for module in enabled_modules(ctx.group) for e in module.admin_nav),
+    candidates = [
+        ("group", "Gruppe", "people", group_entries),
+        *(
+            (
+                module.key,
+                module.label,
+                module.nav_icon,
+                (INSTRUMENTS_ENTRY,) * (module.key == SCORES_MODULE) + module.admin_nav,
+            )
+            for module in modules
+        ),
+        (*LOANS_SECTION, (LOAN_TERMS_ENTRY,) if has_scopes and may_open_terms_page(ctx) else ()),
+        ("evaluation", "Auswertung", "bar-chart", EVALUATION_ENTRIES),
     ]
-    return _links(entries, f"/g/{ctx.group.slug}/admin", current_path, ctx)
+    sections = []
+    for key, label, icon, entries in candidates:
+        links = _links(entries, base, current_path, ctx)
+        if links:
+            sections.append(NavSection(key, label, icon, tuple(links)))
+    return sections
+
+
+def group_admin_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
+    """Lists every page of the group administration, the sections one after another.
+
+    :param ctx: Group, user and role of the request.
+    :param current_path: Path of the current request, marks the active page.
+    :return: Pages the user may open, in the order of ``group_admin_sections``.
+    """
+    return [link for section in group_admin_sections(ctx, current_path) for link in section.links]
+
+
+@dataclass(frozen=True)
+class GroupSidebar:
+    """What the sidebar of a group shows for one request (#466).
+
+    :param sections: Menus of the daily work (``group_nav_sections``).
+    :param admin_sections: Sections of the administration (``group_admin_sections``).
+    :param in_admin: Whether the page belongs to the administration; the sidebar then lists its
+        sections instead of the menus.
+    """
+
+    sections: tuple[NavSection, ...]
+    admin_sections: tuple[NavSection, ...]
+    in_admin: bool
+
+    @property
+    def admin_url(self) -> str | None:
+        """Gives the target of the entry "Verwaltung": the first page the user may open.
+
+        :return: Its path, ``None`` without any page of the administration.
+        """
+        return self.admin_sections[0].links[0].url if self.admin_sections else None
+
+
+def group_sidebar(ctx: GroupContext, menu_path: str, page_path: str) -> GroupSidebar:
+    """Decides between the menus of the daily work and the administration (#466).
+
+    :param ctx: Group, user and permissions of the request.
+    :param menu_path: Path that marks the active entry (a page may name another one).
+    :param page_path: Path of the current request.
+    :return: Both lists; the administration is shown when no menu entry is active and the page is
+        one of its pages or lies below ``/g/{slug}/admin`` (the PDF import lies there too, but has
+        an entry in the menu "Noten").
+    """
+    sections = tuple(group_nav_sections(ctx, menu_path))
+    admin_sections = tuple(group_admin_sections(ctx, menu_path))
+    admin_root = f"/g/{ctx.group.slug}/admin"
+    in_admin = not any(section.active for section in sections) and (
+        any(section.active for section in admin_sections)
+        or page_path == admin_root
+        or page_path.startswith(admin_root + "/")
+    )
+    return GroupSidebar(sections, admin_sections, in_admin)
 
 
 def app_admin_nav(current_path: str) -> list[NavLink]:

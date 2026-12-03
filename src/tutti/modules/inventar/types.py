@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The areas of the inventory: each has its own entry in the navigation, its own list and fields.
+"""The areas of the inventory: each has its own list, tab and fields; one menu entry "Bestand".
 
 The areas are fixed, not a setting of the group: forms, fields and the import of the existing
 list (#200, #204) are built per area. They follow the inventory template of the clubs (one sheet
@@ -51,6 +51,8 @@ class ItemType:
     :param prefix: Prefix of inventory numbers for items without a category.
     :param fields: Extra fields of the area next to the common ones.
     :param categories: Categories a group starts with.
+    :param former_keys: Keys the area had before; account exports written then still import.
+    :param former_fields: Extra fields it had before; an import folds their values into the note.
     """
 
     key: str
@@ -61,6 +63,8 @@ class ItemType:
     prefix: str
     fields: tuple[ItemField, ...] = ()
     categories: tuple[DefaultCategory, ...] = ()
+    former_keys: tuple[str, ...] = ()
+    former_fields: tuple[ItemField, ...] = ()
 
 
 ITEM_TYPES = (
@@ -92,19 +96,22 @@ ITEM_TYPES = (
         ),
         categories=(DefaultCategory("Uniform", "U"),),
     ),
+    # Was "Noten & Zubehör" (sheet_music) until #466: the score archive is the module Noten, the
+    # area now holds what secretary and treasurer use; migration 0058 moved the existing items
     ItemType(
-        "sheet_music",
-        "sheet-music",
-        "Noten & Zubehör",
-        "journal-bookmark",
-        "Marschbücher, Notenmappen und anderes Material rund um die Noten",
-        "NO",
-        fields=(
-            ItemField("kind", "Art"),
-            ItemField("title", "Titel / Bezeichnung", max_length=200, suggest=False),
-            ItemField("publisher", "Komponist / Verlag", max_length=200),
+        "office",
+        "office-supplies",
+        "Büromaterial",
+        "printer",
+        "Drucker, Laminiergerät, Stempel, Ordner und anderes für Schriftführung und Kasse",
+        "BM",
+        fields=(ItemField("kind", "Art"),),
+        categories=(DefaultCategory("Büromaterial", "BM"),),
+        former_keys=("sheet_music",),
+        former_fields=(
+            ItemField("title", "Titel / Bezeichnung"),
+            ItemField("publisher", "Komponist / Verlag"),
         ),
-        categories=(DefaultCategory("Notenmaterial", "NO"),),
     ),
     ItemType(
         "technology",
@@ -145,3 +152,37 @@ ITEM_TYPES = (
 TYPES_BY_PATH = {item_type.path: item_type for item_type in ITEM_TYPES}
 # Area by key, for items, categories and the API
 TYPES_BY_KEY = {item_type.key: item_type for item_type in ITEM_TYPES}
+
+
+def current_key(key: str) -> str:
+    """Maps a former key of an area to the key it has today (#466).
+
+    :param key: Key as stored somewhere older, e.g. in an account export.
+    :return: Today's key; an unknown key comes back unchanged.
+    """
+    for item_type in ITEM_TYPES:
+        if key in item_type.former_keys:
+            return item_type.key
+    return key
+
+
+def fold_former_details(
+    area: ItemType, details: dict[str, object], note: str | None
+) -> tuple[dict[str, object], str | None]:
+    """Moves values of fields the area no longer has into the note, as migration 0058 did.
+
+    :param area: The area of the item.
+    :param details: Extra fields as written by an older export.
+    :param note: The note of the item.
+    :return: The details without former fields and the note with a line ``Label: value`` per
+        non-empty former field.
+    """
+    former = {item_field.key: item_field.label for item_field in area.former_fields}
+    lines = [note] if note else []
+    kept: dict[str, object] = {}
+    for key, value in details.items():
+        if key not in former:
+            kept[key] = value
+        elif isinstance(value, str) and value.strip():
+            lines.append(f"{former[key]}: {value.strip()}")
+    return kept, "\n".join(lines) or None

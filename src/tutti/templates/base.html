@@ -76,15 +76,14 @@
         {% endblock %}
       </div>
       {# Pinned above the user menu: administration is not a primary function, so it sits at the
-         bottom and folds away #}
+         bottom as a plain entry (#466) #}
       {% block side_admin %}
       {% if request.state.user.is_admin %}
-      <details class="nw-side-admin">
-        <summary class="nw-side-summary" title="Verwaltung"><i class="bi bi-tools" aria-hidden="true"></i><span class="nw-side-label">Verwaltung</span><i class="bi bi-chevron-up nw-side-caret" aria-hidden="true"></i></summary>
+      <div class="nw-side-admin">
         <ul class="nw-side-list">
           <li><a href="/admin" title="App-Verwaltung"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">App-Verwaltung</span></a></li>
         </ul>
-      </details>
+      </div>
       {% endif %}
       {% endblock %}
       <div class="nw-sidebar-foot">

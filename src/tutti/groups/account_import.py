@@ -923,6 +923,8 @@ def _import_terms(db: Session, group: Group, terms: object, notes: list[str]) ->
         if not isinstance(data, dict):
             continue
         scope = str(data.get("scope") or "")[:64]
+        # A former key (renamed area, #466) counts as today's key
+        scope = known[scope].key if scope in known else scope
         raw = data.get("text")
         if scope not in known or scope in taken or not isinstance(raw, str):
             # A known scope (a duplicate, a text that is no string) is named as the page names it

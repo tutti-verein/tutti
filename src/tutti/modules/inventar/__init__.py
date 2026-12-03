@@ -130,7 +130,7 @@ MODULE = ModuleSpec(
     key="inventar",
     label="Inventar",
     description=(
-        "Inventar des Vereins: Instrumente, Uniformen, Noten & Zubehör, Technik, Fest & Mobiliar."
+        "Inventar des Vereins: Instrumente, Uniformen, Büromaterial, Technik, Fest & Mobiliar."
     ),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
@@ -160,32 +160,19 @@ MODULE = ModuleSpec(
         ),
     ),
     read_permission=READ,
-    # Start page plus one entry per object type; the start page is only active on its own path
+    # Start page plus one entry "Bestand" for all areas (#466): it opens the first area, the list
+    # of each area offers the others as tabs; the start page is only active on its own path
     nav=(
         NavEntry("inventory", "Übersicht", "grid", "/inventory", exact=True),
-        *(
-            NavEntry(
-                f"inventory-{item_type.key}",
-                item_type.label,
-                item_type.icon,
-                f"/inventory/{item_type.path}",
-            )
-            for item_type in ITEM_TYPES
+        NavEntry(
+            "inventory-stock",
+            "Bestand",
+            "boxes",
+            f"/inventory/{ITEM_TYPES[0].path}",
+            also_active=tuple(f"/inventory/{item_type.path}" for item_type in ITEM_TYPES),
         ),
         # Stock of uniform parts per size (#211)
         NavEntry("inventory-sizes", "Größen", "rulers", "/inventory/sizes"),
-        NavEntry(
-            "inventory-categories", "Kategorien", "tags", "/inventory/categories", permission=WRITE
-        ),
-        NavEntry("inventory-import", "Import", "upload", "/inventory/import", permission=WRITE),
-        # Issued items in the list of loans of the core, only this module (#209)
-        NavEntry(
-            "inventory-loans",
-            "Ausgegeben",
-            "box-arrow-up-right",
-            "/loans?module=inventar",
-            permission=ISSUE,
-        ),
         # Issuing and taking back several items by scan (#219)
         NavEntry(
             "inventory-scan", "Ausgabe per Scan", "upc-scan", "/inventory/scan", permission=ISSUE
@@ -198,7 +185,6 @@ MODULE = ModuleSpec(
         NavEntry(
             "inventory-counts", "Inventur", "clipboard-check", "/inventory/counts", permission=WRITE
         ),
-        NavEntry("inventory-shares", "Freigaben", "share", "/inventory/shares", permission=SHARE),
         # Items issued to oneself (#210), also for members who may not read the inventory
         NavEntry(
             "inventory-mine",
@@ -206,10 +192,29 @@ MODULE = ModuleSpec(
             "person-badge",
             MINE_PATH,
             permission=OWN,
-            personal=True,
+            mine=True,
         ),
     ),
     nav_icon="box-seam",
+    # Pages that set the inventory up, in the administration of the group (#466); the issued
+    # items are in the menu "Ausleihe" of the core
+    admin_nav=(
+        NavEntry(
+            "inventory-categories",
+            "Kategorien & Größen",
+            "tags",
+            "/inventory/categories",
+            permission=WRITE,
+        ),
+        NavEntry("inventory-shares", "Freigaben", "share", "/inventory/shares", permission=SHARE),
+        NavEntry(
+            "inventory-import",
+            "Import der Inventarliste",
+            "upload",
+            "/inventory/import",
+            permission=WRITE,
+        ),
+    ),
     tiles=(OverviewTile("Inventar", "/inventory"),),
     template_dir=Path(__file__).parent / "templates",
     overview_figures=overview_figures,

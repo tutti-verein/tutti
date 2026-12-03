@@ -1,12 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Frame of the group administration (U4): the sidebar stays, its Verwaltung block lists the sections.
-   Above the content a band in the accent tokens names the group and the way back. #}
+{# Frame of the group administration (U4): the sidebar lists its sections and the way back to the
+   group (#466); the navigation lives in the sidebar only, there is no band above the content (#475). #}
 {% extends "group_base.html" %}
 {% block title %}{% block admin_title %}{% endblock %} · Verwaltung · {{ ctx.group.name }}{% endblock %}
 {% block content %}
-<div class="nw-adminband">
-  <div class="nw-adminband-title"><i class="bi bi-gear" aria-hidden="true"></i><strong>Verwaltung</strong><span>{{ ctx.group.name }}</span></div>
-  <a href="/g/{{ ctx.group.slug }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zur Gruppe</a>
-</div>
 {% block admin_content %}{% endblock %}
 {% endblock %}

@@ -548,26 +548,54 @@ def test_condition_retired_retires_the_item_on_apply(db_session, group):
     assert stored.retired_on == TODAY
 
 
-def test_a_missing_name_is_an_error_but_sheet_music_falls_back_to_the_title(db_session, group):
-    """No name is an error; in the area sheet music "Titel / Bezeichnung" replaces it."""
+def test_a_missing_name_is_an_error_but_the_kind_can_replace_it(db_session, group):
+    """No name is an error; an area with the field "Art" (Büromaterial) takes the kind instead."""
     missing = only(run(db_session, group, instrument_sheet(["IN-0001", "Instrumente", "", ""])))
-    music = only(
+    office = only(
         run(
             db_session,
             group,
-            {
-                "Noten": [
-                    ["Inventar-Nr.", "Titel / Bezeichnung"],
-                    ["NO-0001", "Marschbuch Beispielstadt"],
-                ]
-            },
+            {"Büromaterial": [["Inventar-Nr.", "Art"], ["BM-0001", "Laminiergerät"]]},
         )
     )
 
     assert missing.action == "error"
     assert any("Bezeichnung" in e for e in missing.errors)
-    assert music.action == "create"
-    assert music.name == "Marschbuch Beispielstadt"
+    assert office.action == "create"
+    assert office.name == "Laminiergerät"
+
+
+def test_a_sheet_of_the_former_area_noten_lands_in_office_supplies(db_session, group):
+    """Lists made for the former area "Noten & Zubehör" still import, into "Büromaterial" (#466)."""
+    row = only(
+        run(
+            db_session,
+            group,
+            {"Noten & Zubehör": [["Inventar-Nr.", "Bezeichnung"], ["NO-0001", "Notenmappe"]]},
+        )
+    )
+
+    assert row.action == "create"
+    assert row.area == "office"
+
+
+def test_the_title_column_of_the_former_area_becomes_the_name(db_session, group):
+    """The column "Titel / Bezeichnung" of the former Noten template fills the name (#466)."""
+    row = only(
+        run(
+            db_session,
+            group,
+            {
+                "Noten & Zubehör": [
+                    ["Inventar-Nr.", "Titel / Bezeichnung", "Komponist / Verlag"],
+                    ["NO-0001", "Notenpult", "Beispielverlag"],
+                ]
+            },
+        )
+    )
+
+    assert row.action == "create"
+    assert row.name == "Notenpult"
 
 
 # --- update -------------------------------------------------------------------------------------

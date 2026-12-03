@@ -93,7 +93,7 @@ from tutti.modules.inventar.sharing import (
     size_values,
 )
 from tutti.modules.inventar.sizes import has_sizes, natural_key
-from tutti.modules.inventar.types import TYPES_BY_PATH, ItemType
+from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_PATH, ItemType
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/inventory", tags=["inventar"])
@@ -282,6 +282,8 @@ def item_list(
         return templates.TemplateResponse(request, "inventory/_results.html", context)
     category_options, locations = filter_options(db, ctx.group, area.key)
     context |= {
+        # All areas as tabs above the filters (#466), each with the path of its list
+        "area_tabs": [(other, area_path(ctx, other)) for other in ITEM_TYPES],
         "categories": category_options,
         "locations": locations,
         # Sizes for the filter, only in areas whose items carry one (#211)

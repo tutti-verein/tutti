@@ -37,6 +37,7 @@ ROUTES_OUTSIDE_GROUPS = {
     "/auth/logout",
     "/color-mode",
     "/admin",
+    "/admin/back",
     "/admin/general",
     "/admin/accounts",
     "/admin/accounts/import",

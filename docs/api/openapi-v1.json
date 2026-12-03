@@ -111,7 +111,7 @@
             "type": "array"
           },
           "key": {
-            "description": "`instrument`, `uniform`, `sheet_music`, `technology`, `event` or `other`",
+            "description": "`instrument`, `uniform`, `office`, `technology`, `event` or `other`",
             "title": "Key",
             "type": "string"
           },
@@ -385,7 +385,7 @@
           },
           "plan": {
             "default": "",
-            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:uniform`, `area:sheet_music`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
+            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:uniform`, `area:office`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
             "title": "Plan",
             "type": "string"
           }
@@ -410,7 +410,7 @@
           },
           "plan": {
             "default": "",
-            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:uniform`, `area:sheet_music`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
+            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:uniform`, `area:office`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
             "title": "Plan",
             "type": "string"
           }
@@ -7017,6 +7017,70 @@
         "title": "MaintenanceStatus",
         "type": "string"
       },
+      "McpAssistantInfo": {
+        "description": "An AI assistant the operator set up for the MCP server (``MCP_ASSISTANTS``).",
+        "properties": {
+          "key": {
+            "description": "Key of the assistant: `claude`, `chatgpt`, `gemini`, `copilot`, `mistral` or `perplexity`",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "Name of the assistant, e.g. `Claude`",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "McpAssistantInfo",
+        "type": "object"
+      },
+      "McpInfo": {
+        "description": "What a member enters in an AI assistant to connect it to the MCP server (#456).",
+        "properties": {
+          "assistants": {
+            "description": "Assistants whose callback addresses are registered at the identity provider, in the order of `MCP_ASSISTANTS`; empty when the operator named none",
+            "items": {
+              "$ref": "#/components/schemas/McpAssistantInfo"
+            },
+            "title": "Assistants",
+            "type": "array"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Client id of the public OAuth client at the identity provider (`MCP_OIDC_CLIENT_ID`), entered as client id without secret; `null` behind a gateway, which holds the client",
+            "title": "Client Id"
+          },
+          "gateway": {
+            "description": "`true` when members connect through an MCP gateway instead of directly",
+            "title": "Gateway",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "Address members enter in the assistant: the server in the MCP gateway (`MCP_GATEWAY_URL`), otherwise the server itself (`MCP_PUBLIC_URL`)",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "client_id",
+          "gateway",
+          "assistants"
+        ],
+        "title": "McpInfo",
+        "type": "object"
+      },
       "Me": {
         "description": "The signed-in user, with everything an app needs to build its navigation.",
         "properties": {
@@ -9558,6 +9622,17 @@
             "description": "Issuer of the identity provider (`iss` of the tokens)",
             "title": "Issuer",
             "type": "string"
+          },
+          "mcp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How members connect an AI assistant to the MCP server; null while `MCP_OIDC_CLIENT_ID` is not set"
           },
           "name": {
             "description": "Name of the installation for the server list of the app",

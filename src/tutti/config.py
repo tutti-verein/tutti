@@ -20,6 +20,7 @@ from tutti.auth.providers import (
     check_scopes,
     preset_for,
 )
+from tutti.mcp_setup import ASSISTANTS_BY_KEY
 
 
 class Settings(BaseSettings):
@@ -93,6 +94,17 @@ class Settings(BaseSettings):
     # Public address of the MCP endpoint, named as resource in its metadata; empty takes
     # BASE_URL with /mcp. Behind a gateway that hands the metadata on, the gateway's address
     mcp_public_url: str = ""
+    # Client id of the public OAuth client members enter in their assistant (#456; PocketID: the
+    # client "Tutti MCP", Entra ID: its application id). Read by the app: set, the profile page
+    # shows how to connect an assistant, and GET /api/v1/server names it. No secret.
+    mcp_oidc_client_id: str = ""
+    # Address of Tutti's MCP server in an MCP gateway (e.g. LiteLLM) that members connect their
+    # assistant to instead of the server itself (#456). Set, the profile page shows it instead of
+    # MCP_PUBLIC_URL and no client id, the gateway holds the client
+    mcp_gateway_url: str = ""
+    # Assistants whose callback addresses are registered at the provider, comma-separated keys of
+    # mcp_setup.ASSISTANTS (e.g. "claude"); the profile page names them with their icon
+    mcp_assistants: Annotated[list[str], NoDecode] = []
     # Name of the installation the native app shows in its server list
     instance_name: str = "Tutti"
     # Fetch the profile picture (claim "picture") of the IdP at login and serve it itself. Off keeps
@@ -217,6 +229,26 @@ class Settings(BaseSettings):
         if isinstance(value, list):
             return value
         return value.replace(",", " ").split()
+
+    @field_validator("mcp_assistants", mode="before")
+    @classmethod
+    def split_assistants(cls, value: str | list[str]) -> list[str]:
+        """Reads MCP_ASSISTANTS as a comma-separated list of known assistant keys.
+
+        :param value: raw value from the environment, or a list when built in code
+        :return: keys in lower case, in their order, without empty entries and duplicates
+        :raises ValueError: for a key ``mcp_setup.ASSISTANTS`` does not know, so a typo fails
+            the start instead of silently hiding an assistant
+        """
+        entries = value if isinstance(value, list) else value.split(",")
+        keys = list(dict.fromkeys(entry.strip().lower() for entry in entries if entry.strip()))
+        unknown = [key for key in keys if key not in ASSISTANTS_BY_KEY]
+        if unknown:
+            raise ValueError(
+                f"MCP_ASSISTANTS kennt {', '.join(unknown)} nicht, "
+                f"möglich sind {', '.join(ASSISTANTS_BY_KEY)}"
+            )
+        return keys
 
     @model_validator(mode="after")
     def apply_demo_upload_limit(self) -> "Settings":

@@ -134,12 +134,16 @@ def test_module_off_hides_the_import(
     assert client.get(BASE).status_code == 404
 
 
-def test_navigation_of_the_administration_has_the_section(
+def test_the_pdf_import_is_an_entry_of_the_menu_of_the_score_archive(
     client: TestClient, settings: Settings, editor: User
 ) -> None:
+    """The import is daily work, so its entry is in the menu "Noten", not in the administration."""
     log_in(client, editor, settings)
 
-    assert "Importe" in client.get("/g/beispiel/admin/settings").text
+    assert (
+        'href="/g/beispiel/admin/imports" title="PDF-Import"'
+        in client.get("/g/beispiel/scores").text
+    )
 
 
 # --- upload ----------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ from tutti.config import Settings
 from tutti.groups.account_import import import_archive
 from tutti.links.service import link_for
 from tutti.loans.service import record_loan
+from tutti.loans.terms import terms_for
 from tutti.models import (
     Account,
     Group,
@@ -950,3 +951,74 @@ def test_damage_report_keeps_kind_and_text_but_not_the_member(
     assert (records["Unbekannt"].report_kind, records["Unbekannt"].report_text) == (None, None)
     assert records["Ohne Text"].report_kind == ReportKind.DAMAGE
     assert records["Ohne Text"].report_text == "Ohne Text"
+
+
+def test_export_from_before_office_supplies_lands_in_the_new_area(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """An export with the former area ``sheet_music`` imports into ``office`` like migration 0058.
+
+    Category, item and loan terms take the new key; title and publisher, fields the area no
+    longer has, end up as lines in the note (#466).
+    """
+    category = {"id": "c1", "area": "sheet_music", "name": "Notenmaterial", "number_prefix": "NO"}
+    item = item_entry(
+        "NO-0001",
+        "Marschbuch",
+        area="sheet_music",
+        category="c1",
+        note="Im Schrank",
+        details={"kind": "Marschbuch", "title": "Band 1", "publisher": " "},
+    )
+    group_entry = {
+        "slug": "neu",
+        "name": "Neu",
+        "loan_terms": [{"scope": "inventar.sheet_music", "text": "Pfleglich behandeln."}],
+        "modules": {"inventar": {"categories": [category], "items": [item]}},
+    }
+
+    account, notes = import_groups(db_session, settings, tmp_path, [group_entry])
+
+    group = db_session.scalars(select(Group).where(Group.account_id == account.id)).one()
+    stored = db_session.scalars(
+        select(InventoryItem).where(InventoryItem.group_id == group.id)
+    ).one()
+    assert notes == []
+    assert stored.area == "office"
+    assert stored.details == {"kind": "Marschbuch"}
+    assert stored.note == "Im Schrank\nTitel / Bezeichnung: Band 1"
+    assert stored.category is not None and stored.category.area == "office"
+    assert terms_for(db_session, group) == {"inventar.office": "Pfleglich behandeln."}
+
+
+def test_export_counts_and_terms_from_before_office_supplies_are_renamed(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """A stocktaking of the former area lands in ``office``; a second terms text for it is skipped.
+
+    The export holds loan terms under ``inventar.sheet_music`` and ``inventar.office``. The first
+    one wins, the second is left out with a note naming the scope (#466).
+    """
+    group_entry = {
+        "slug": "neu",
+        "name": "Neu",
+        "loan_terms": [
+            {"scope": "inventar.sheet_music", "text": "Alter Text."},
+            {"scope": "inventar.office", "text": "Neuer Text."},
+        ],
+        "modules": {
+            "inventar": {"counts": [{"area": "sheet_music", "note": "Jahresinventur"}]},
+        },
+    }
+
+    account, notes = import_groups(db_session, settings, tmp_path, [group_entry])
+
+    group = db_session.scalars(select(Group).where(Group.account_id == account.id)).one()
+    stored = db_session.scalars(
+        select(InventoryCount).where(InventoryCount.group_id == group.id)
+    ).one()
+    assert (stored.area, stored.note) == ("office", "Jahresinventur")
+    assert terms_for(db_session, group) == {"inventar.office": "Alter Text."}
+    assert len(notes) == 1
+    assert notes[0].startswith("Leihbedingungen „")
+    assert notes[0].endswith("“ wurden übersprungen.")

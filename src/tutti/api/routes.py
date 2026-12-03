@@ -10,13 +10,27 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from tutti.access import ApiGroupAccess, ApiUser, all_permission_keys
-from tutti.api.schemas import GroupInfo, Me, ModuleInfo, ServerInfo
+from tutti.api.schemas import (
+    GroupInfo,
+    McpAssistantInfo,
+    McpInfo,
+    Me,
+    ModuleInfo,
+    ServerInfo,
+)
 from tutti.auth.providers import APP_REDIRECT_URI
 from tutti.config import Settings
 from tutti.db import DbSession
 from tutti.groups.routes import avatar_response
 from tutti.groups.service import visible_groups
 from tutti.links.service import link_url
+from tutti.mcp_setup import (
+    configured_assistants,
+    connect_url,
+    gateway_url,
+    mcp_enabled,
+    member_client_id,
+)
 from tutti.models import AccountState, Membership, Role
 from tutti.modules import enabled_modules
 from tutti.palette import accent_by_key
@@ -76,6 +90,27 @@ def server(request: Request) -> ServerInfo:
         source_url=settings.source_url or None,
         short_link_url=link_url(settings, "{code}"),
         app_redirect_uri=APP_REDIRECT_URI,
+        mcp=mcp_info(settings),
+    )
+
+
+def mcp_info(settings: Settings) -> McpInfo | None:
+    """Describes how members connect an AI assistant, for ``GET /api/v1/server`` (#456).
+
+    :param settings: Settings of the installation.
+    :return: Address, client id and assistants, ``None`` while neither ``MCP_OIDC_CLIENT_ID``
+        nor ``MCP_GATEWAY_URL`` is set.
+    """
+    if not mcp_enabled(settings):
+        return None
+    return McpInfo(
+        url=connect_url(settings),
+        client_id=member_client_id(settings) or None,
+        gateway=bool(gateway_url(settings)),
+        assistants=[
+            McpAssistantInfo(key=assistant.key, label=assistant.label)
+            for assistant in configured_assistants(settings)
+        ],
     )
 
 

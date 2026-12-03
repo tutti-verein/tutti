@@ -19,6 +19,8 @@ Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/s
    # MCP_PUBLIC_URL=https://mcp.example.org/mcp
    ```
 
+   Damit Mitglieder sich selbst verbinden können, dazu `MCP_OIDC_CLIENT_ID` und `MCP_ASSISTANTS` setzen, siehe [Mitglieder verbinden](#mitglieder-verbinden). Diese beiden und `MCP_PUBLIC_URL` liest auch die App.
+
 3. Den Dienst über das Profil `mcp` starten:
 
    ```bash
@@ -47,8 +49,17 @@ Eine Anfrage ohne Token bekommt `401` mit `WWW-Authenticate: Bearer resource_met
 | `MCP_OIDC_ISSUER` | Aussteller dieser Tokens, falls nicht `OIDC_ISSUER`. Nur bei Authentik (eigene Anwendung auf demselben Host, wie `OIDC_API_ISSUER`) |
 | `MCP_OIDC_SCOPES` | Scopes, die die Metadaten den Clients nennen, leer gilt `OIDC_SCOPES`. Bei Entra Pflicht mit dem Scope der eigenen API (`https://<host>/mcp/access`; `api://…/…` nur für Clients, die kein `resource` senden, etwa ein Gateway ohne Resource Indicator), bei PocketID mit direkten Clients zusätzlich die Berechtigung der API (`access`) |
 | `MCP_PUBLIC_URL` | Adresse, unter der die Clients `/mcp` erreichen, falls nicht `<BASE_URL>/mcp` (hinter einem Gateway im internen Netz dessen interne Adresse) |
+| `MCP_OIDC_CLIENT_ID` | Client-ID des öffentlichen Clients „Tutti MCP“ (PocketID) bzw. Anwendungs-ID (Entra ID). Schaltet den Abschnitt der Profilseite ein |
+| `MCP_GATEWAY_URL` | Adresse des Servers in einem Gateway, mit dem sich die Mitglieder verbinden (siehe [Gateway](#gateway-beispiel-mit-litellm)). Ersetzt auf der Profilseite Adresse und Client-ID |
+| `MCP_ASSISTANTS` | Assistenten mit eingetragener Rücksprungadresse: `claude`, `chatgpt`, `gemini`, `copilot`, `mistral`, `perplexity` (Komma-Liste, unbekannte Schlüssel brechen den Start ab) |
 
 Auch in der [Konfiguration](konfiguration.md#mcp-server) aufgeführt. Alle anderen Regeln der Anmeldung gelten wie bei der API: `OIDC_REQUIRED_GROUPS` lässt nur Mitglieder bestimmter Gruppen hinein, `OIDC_ADMIN_GROUPS` macht zum App-Admin, die Kennung kommt aus `sub` (Entra `oid`).
+
+## Mitglieder verbinden
+
+Die Profilseite hat den Abschnitt „KI-Assistent verbinden“, sobald `MCP_OIDC_CLIENT_ID` oder `MCP_GATEWAY_URL` gesetzt ist. Er zeigt die Serveradresse (`MCP_PUBLIC_URL`, leer: `<BASE_URL>/mcp`; hinter einem Gateway `MCP_GATEWAY_URL`) und die Client-ID (nicht hinter einem Gateway) zum Kopieren, unter „Eingerichtet für:“ die Assistenten aus `MCP_ASSISTANTS` mit Icon, einen kurzen Hinweis (der Assistent darf alles, was das Mitglied darf, das Protokoll nennt das Mitglied) und einen Link auf die [Anleitung auf der Website](https://tutti-verein.app/docs/apps/ki-assistent/) (`GUIDE_URL` in `mcp_setup.py`). Die Schritte je Assistent stehen nur dort, sie ändern sich mit den Assistenten und nicht mit Tutti. Dieselben Angaben liefert `GET /api/v1/server` im Feld `mcp` (`null` ohne Client-ID und ohne Gateway).
+
+Der Betreiber legt dafür beim Anbieter den Client „Tutti MCP“ an, trägt Client-ID und Assistenten ein und registriert je Assistent die Rücksprungadresse: für Claude `https://claude.ai/api/mcp/auth_callback` (Tabelle unter [Anbieter](#anbieter)), für alle anderen die Adresse aus der Doku des Assistenten. Ein Assistent gehört nur in `MCP_ASSISTANTS`, wenn seine Adresse eingetragen ist. Hinter einem Gateway nennt `MCP_GATEWAY_URL` die Adresse, mit der sich die Mitglieder verbinden (siehe [Gateway](#gateway-beispiel-mit-litellm)). `MCP_PUBLIC_URL` ist dann die interne Adresse, die das Gateway aufruft und die Mitglieder nicht erreichen.
 
 ## Anbieter
 
@@ -183,7 +194,7 @@ Jedes Mitglied verbindet seinen Assistenten selbst: *Einstellungen → Connector
 claude mcp add --transport http tutti https://noten.example.org/mcp
 ```
 
-Danach in Claude Code `/mcp` aufrufen und bei `tutti` die Anmeldung starten, der Browser öffnet die Anmeldung des Anbieters. Kann der Anbieter Clients nicht selbst registrieren, bekommt Claude Code die Client-ID des MCP-Clients und einen festen Port für die Rückleitung, die als `http://localhost:<port>/callback` beim Anbieter eingetragen ist (je nach Version `--client-id <client-id> --callback-port <port>` beim `claude mcp add`). Der Assistent beginnt mit `list_groups`.
+Danach in Claude Code `/mcp` aufrufen und bei `tutti` die Anmeldung starten, der Browser öffnet die Anmeldung des Anbieters. Kann der Anbieter Clients nicht selbst registrieren (PocketID, Entra ID), bekommt Claude Code die Client-ID des MCP-Clients und bei PocketID einen festen Port für die Rückleitung, die als `http://localhost:<port>/callback` beim Anbieter eingetragen ist: `claude mcp add --transport http tutti <adresse> --client-id <client-id> --callback-port <port>` (die Optionen hängen von der Version ab, `claude mcp add --help`). Der Assistent beginnt mit `list_groups`.
 
 ### Gateway (Beispiel mit LiteLLM)
 
@@ -210,6 +221,8 @@ Mit LiteLLM und PocketID geprüft (Dezember 2026, Oberfläche *MCP Servers*). Di
 3. Im Gateway beim Server anmelden und `list_groups` aufrufen (bei LiteLLM unter *MCP Servers* → *Tools* ohne Parameter, oder im Chat eines angebundenen Clients mit dem Servernamen davor, etwa `Tutti-list_groups`). `member` nennt das eigene Konto.
 
 Der Health-Check von LiteLLM ruft den Server ohne Benutzertoken auf und bekommt 401. Das ist bei OAuth je Benutzer so und kein Fehler.
+
+Den Mitgliedern zeigt die Profilseite den Weg über das Gateway, wenn die App `MCP_GATEWAY_URL` mit der Adresse des Servers im Gateway bekommt (bei LiteLLM `<PROXY_BASE_URL>/<Servername>/mcp`), dazu `MCP_ASSISTANTS` mit den freigegebenen Assistenten. Sie nennt dann diese Adresse statt `MCP_PUBLIC_URL`, keine Client-ID (die hält das Gateway) und den Hinweis, dass die Anmeldung über das Gateway läuft. Wie sich ein Assistent am Gateway anmeldet (etwa ob es einen eigenen Schlüssel verlangt), hängt von dessen Einrichtung ab; das sagt der Betreiber, nicht die Profilseite.
 
 ## Fehlersuche
 

@@ -249,6 +249,37 @@ class AccountStatsOut(BaseModel):
     )
 
 
+class McpAssistantInfo(BaseModel):
+    """An AI assistant the operator set up for the MCP server (``MCP_ASSISTANTS``)."""
+
+    key: str = Field(
+        description="Key of the assistant: `claude`, `chatgpt`, `gemini`, `copilot`, "
+        "`mistral` or `perplexity`"
+    )
+    label: str = Field(description="Name of the assistant, e.g. `Claude`")
+
+
+class McpInfo(BaseModel):
+    """What a member enters in an AI assistant to connect it to the MCP server (#456)."""
+
+    url: str = Field(
+        description="Address members enter in the assistant: the server in the MCP gateway "
+        "(`MCP_GATEWAY_URL`), otherwise the server itself (`MCP_PUBLIC_URL`)"
+    )
+    client_id: str | None = Field(
+        description="Client id of the public OAuth client at the identity provider "
+        "(`MCP_OIDC_CLIENT_ID`), entered as client id without secret; `null` behind a gateway, "
+        "which holds the client"
+    )
+    gateway: bool = Field(
+        description="`true` when members connect through an MCP gateway instead of directly"
+    )
+    assistants: list[McpAssistantInfo] = Field(
+        description="Assistants whose callback addresses are registered at the identity "
+        "provider, in the order of `MCP_ASSISTANTS`; empty when the operator named none"
+    )
+
+
 class ServerInfo(BaseModel):
     """Public description of the installation the native app reads before the login."""
 
@@ -273,4 +304,9 @@ class ServerInfo(BaseModel):
     app_redirect_uri: str = Field(
         description="Redirect URI of the native apps, always `tutti://oauth`; the operator "
         "registers it at the identity provider, the app may check it against its own"
+    )
+    mcp: McpInfo | None = Field(
+        default=None,
+        description="How members connect an AI assistant to the MCP server; null while "
+        "`MCP_OIDC_CLIENT_ID` is not set",
     )

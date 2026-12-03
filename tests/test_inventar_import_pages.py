@@ -195,7 +195,7 @@ def test_the_keeper_sees_the_upload_page_without_a_hint(client, group, keeper):
     response = client.get(BASE)
 
     assert response.status_code == 200
-    assert "Inventar importieren" in response.text
+    assert "Import der Inventarliste" in response.text
     assert 'type="file"' in response.text
     assert "Dir fehlt das Recht" not in response.text
 

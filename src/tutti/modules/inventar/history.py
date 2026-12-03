@@ -68,10 +68,10 @@ ITEM_FIELDS: dict[str, str] = {
 }
 
 # Extra fields of every area, stored under ``details.<key>``; a key used by two areas keeps the
-# label of the first
+# label of the first. Former fields (#466) keep their label, older entries still name them
 DETAIL_FIELDS: dict[str, str] = {}
 for _item_type in ITEM_TYPES:
-    for _field in _item_type.fields:
+    for _field in (*_item_type.fields, *_item_type.former_fields):
         DETAIL_FIELDS.setdefault(f"details.{_field.key}", _field.label)
 
 HISTORY_KIND = HistoryKind(

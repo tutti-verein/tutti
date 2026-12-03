@@ -1,0 +1,45 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# What a member needs to connect an AI assistant to the MCP server, shown on the profile page (#456):
+   address and client id to copy, the assistants set up by the operator, a link to the guide on the
+   website with the steps per assistant. Behind an MCP gateway (mcp_gateway) the address is the
+   gateway's and there is no client id. Expects the values of mcp_setup.mcp_setup_context
+   (mcp_url, mcp_client_id, mcp_gateway, mcp_assistants, mcp_guide_url). Copy buttons work through static/js/copy.js. #}
+{% macro copy_button(target) %}
+<button type="button" class="btn btn-outline-secondary nw-copy" data-copy-target="{{ target }}"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="nw-copy-label" aria-live="polite">Kopieren</span></button>
+{% endmacro %}
+
+<p class="nw-muted">Mit dem MCP-Server arbeitet dein KI-Assistent mit Tutti, etwa Noten suchen oder Ausleihen verbuchen. Er darf alles, was du in Tutti darfst, und Änderungen stehen unter deinem Namen im Protokoll.</p>
+
+{% if mcp_assistants %}
+<p class="nw-assistants">
+  <span class="nw-muted">Eingerichtet für:</span>
+  {% for assistant in mcp_assistants %}
+  <span class="nw-badge nw-badge-muted nw-assistant"><i class="bi bi-{{ assistant.icon }}" aria-hidden="true"></i> {{ assistant.label }}</span>
+  {% endfor %}
+</p>
+{% endif %}
+
+{% if mcp_gateway %}
+<p class="nw-muted">Dein Verein bindet Tutti über ein MCP-Gateway an. Trage im Assistenten diese Adresse ein. Die Anmeldung läuft über das Gateway, eine Client-ID brauchst du nicht.</p>
+{% endif %}
+
+<div class="nw-copy-list">
+  <div>
+    <p class="mb-1"><small class="nw-muted">Serveradresse</small></p>
+    <div class="nw-copy-row">
+      <code class="nw-copy-value" id="mcp-url">{{ mcp_url }}</code>
+      {{ copy_button("mcp-url") }}
+    </div>
+  </div>
+  {% if mcp_client_id %}
+  <div>
+    <p class="mb-1"><small class="nw-muted">Client-ID</small></p>
+    <div class="nw-copy-row">
+      <code class="nw-copy-value" id="mcp-client-id">{{ mcp_client_id }}</code>
+      {{ copy_button("mcp-client-id") }}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<p class="mt-3 mb-0"><a href="{{ mcp_guide_url }}" target="_blank" rel="noopener">Anleitung zum Einrichten <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span class="visually-hidden"> (öffnet in neuem Tab)</span></a></p>

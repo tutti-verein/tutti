@@ -2,8 +2,10 @@
 """Role administration below ``/g/{slug}/admin/roles`` for the owners of a group.
 
 Owners create roles with freely chosen permissions, assign them to members and read the log of
-all changes. Every route depends on ``RolesAdminAccess``; roles and memberships named in the path
-are loaded restricted to the group, so a foreign id fails with 404. The rules live in
+all changes. Roles are assigned in two directions (#469): on the page of a member, grouped into
+base roles, module roles and own roles, and on the page of a role, which lists its members. Every
+route depends on ``RolesAdminAccess``; roles and memberships named in the path or the form are
+loaded restricted to the group, so a foreign id fails with 404. The rules live in
 ``tutti.groups.role_admin`` and are shared with the API.
 """
 
@@ -21,17 +23,21 @@ from tutti.flash import flash
 from tutti.groups.role_admin import (
     Actor,
     RoleError,
+    add_role_member,
     create_role,
     delete_role,
     list_roles,
     member_counts,
     recent_log,
+    remove_role_member,
     role_in_group,
+    role_members,
     set_member_roles,
     update_role,
 )
+from tutti.groups.role_choices import role_groups
 from tutti.groups.routes import not_found, redirect_to
-from tutti.models import GroupRole, Membership
+from tutti.models import GroupRole, Membership, User
 from tutti.modules import permission_sections
 from tutti.templating import templates
 
@@ -114,20 +120,73 @@ def render_list(
 
 
 def render_edit(
-    request: Request, ctx: GroupContext, role: GroupRole, error: str | None = None
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    role: GroupRole,
+    error: str | None = None,
 ) -> HTMLResponse:
-    """Renders the page of one role.
+    """Renders the page of one role with its members.
 
     :param request: Current request.
     :param ctx: Group context of an owner.
+    :param db: Database session of the request.
     :param role: Role to show.
     :param error: Message shown above the form, the status is then 400.
     :return: Rendered page.
     """
+    holders = role_members(db, ctx.group, role)
+    held_by = {member.id for member in holders}
+    others = db.scalars(
+        select(Membership)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.group_id == ctx.group.id)
+        .options(selectinload(Membership.user))
+        .order_by(User.display_name.collate("german"))
+    ).all()
     return templates.TemplateResponse(
         request,
         "admin/role_edit.html",
-        {"ctx": ctx, "role": role, "sections": permission_sections(ctx.group), "error": error},
+        {
+            "ctx": ctx,
+            "role": role,
+            "sections": permission_sections(ctx.group),
+            "members": holders,
+            "candidates": [member for member in others if member.id not in held_by],
+            "error": error,
+        },
+        status_code=400 if error else 200,
+    )
+
+
+def render_member_roles(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    member: Membership,
+    error: str | None = None,
+    checked: set[uuid.UUID] | None = None,
+) -> HTMLResponse:
+    """Renders the roles of one member, grouped by kind with a line about each.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param db: Database session of the request.
+    :param member: Membership whose roles are shown.
+    :param error: Message shown above the form, the status is then 400.
+    :param checked: Role ids to show as ticked, e.g. the refused choice; else the stored roles.
+    :return: Rendered page.
+    """
+    return templates.TemplateResponse(
+        request,
+        "admin/member_roles.html",
+        {
+            "ctx": ctx,
+            "member": member,
+            "held": checked if checked is not None else {role.id for role in member.roles},
+            "groups": role_groups(ctx.group, list_roles(db, ctx.group)),
+            "error": error,
+        },
         status_code=400 if error else 200,
     )
 
@@ -187,15 +246,18 @@ def roles_log(request: Request, ctx: RolesAdminAccess, db: DbSession) -> HTMLRes
 
 
 @router.get("/roles/{role_id}", response_class=HTMLResponse)
-def role_page(request: Request, ctx: RolesAdminAccess, role: RoleByPath) -> HTMLResponse:
-    """Shows one role with its permissions as checkboxes.
+def role_page(
+    request: Request, ctx: RolesAdminAccess, role: RoleByPath, db: DbSession
+) -> HTMLResponse:
+    """Shows one role with its permissions as checkboxes and the members holding it.
 
     :param request: Current request.
     :param ctx: Group context of an owner.
     :param role: Role from the path.
-    :return: Rendered page, read-only for standard roles.
+    :param db: Database session of the request.
+    :return: Rendered page, permissions read-only for standard roles.
     """
-    return render_edit(request, ctx, role)
+    return render_edit(request, ctx, db, role)
 
 
 @router.post("/roles/{role_id}")
@@ -220,7 +282,7 @@ def save_role(
     try:
         update_role(db, ctx.group, role, name, permission or [], Actor.of(ctx.user))
     except RoleError as error:
-        return render_edit(request, ctx, role, error.message)
+        return render_edit(request, ctx, db, role, error.message)
     db.commit()
     flash(request, "Rolle gespeichert.")
     return redirect_to(roles_path(ctx, f"/{role.id}"))
@@ -241,10 +303,85 @@ def remove_role(
     try:
         delete_role(db, ctx.group, role, Actor.of(ctx.user))
     except RoleError as error:
-        return render_edit(request, ctx, role, error.message)
+        return render_edit(request, ctx, db, role, error.message)
     db.commit()
     flash(request, "Rolle gelöscht.")
     return redirect_to(roles_path(ctx))
+
+
+@router.post("/roles/{role_id}/members")
+def add_member_to_role(
+    request: Request,
+    ctx: RolesAdminAccess,
+    role: RoleByPath,
+    db: DbSession,
+    membership_id: Annotated[uuid.UUID, Form()],
+) -> Response:
+    """Gives a member of the group this role, from the page of the role.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an owner.
+    :param role: Role from the path.
+    :param db: Database session of the request.
+    :param membership_id: Membership chosen in the form.
+    :return: Redirect back to the role.
+    :raises HTTPException: 404 when the membership belongs to another group.
+    """
+    member = get_member(membership_id, ctx, db)
+    try:
+        added = add_role_member(db, ctx.group, role, member, Actor.of(ctx.user))
+    except RoleError as error:
+        db.rollback()
+        flash(request, error.message, "danger")
+        return redirect_to(roles_path(ctx, f"/{role.id}"))
+    db.commit()
+    name = member.user.display_name
+    flash(request, f"{name} hat jetzt die Rolle." if added else f"{name} hatte die Rolle schon.")
+    return redirect_to(roles_path(ctx, f"/{role.id}"))
+
+
+@router.post("/roles/{role_id}/members/{membership_id}/delete")
+def remove_member_from_role(
+    request: Request,
+    ctx: RolesAdminAccess,
+    role: RoleByPath,
+    member: MemberByPath,
+    db: DbSession,
+) -> Response:
+    """Takes this role away from a member, from the page of the role.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context of an owner.
+    :param role: Role from the path.
+    :param member: Membership from the path.
+    :param db: Database session of the request.
+    :return: Redirect back to the role; a refused change (last role, last owner) shows its reason.
+    """
+    try:
+        removed = remove_role_member(db, ctx.group, role, member, Actor.of(ctx.user))
+    except RoleError as error:
+        db.rollback()
+        flash(request, error.message, "danger")
+        return redirect_to(roles_path(ctx, f"/{role.id}"))
+    db.commit()
+    name = member.user.display_name
+    flash(request, f"Rolle bei {name} entfernt." if removed else f"{name} hatte die Rolle nicht.")
+    return redirect_to(roles_path(ctx, f"/{role.id}"))
+
+
+@router.get("/members/{membership_id}/roles", response_class=HTMLResponse)
+def member_roles_page(
+    request: Request, ctx: RolesAdminAccess, member: MemberByPath, db: DbSession
+) -> HTMLResponse:
+    """Shows the roles of one member as checkboxes, grouped into base, module and own roles.
+
+    :param request: Current request.
+    :param ctx: Group context of an owner.
+    :param member: Membership from the path.
+    :param db: Database session of the request.
+    :return: Rendered page.
+    """
+    return render_member_roles(request, ctx, db, member)
 
 
 @router.post("/members/{membership_id}/roles")
@@ -255,20 +392,20 @@ def assign_roles(
     db: DbSession,
     role: Annotated[list[uuid.UUID] | None, Form()] = None,
 ) -> Response:
-    """Sets the roles of a member from the member list.
+    """Sets the roles of a member from the role page of the member.
 
     :param request: Current request, the message is queued in its session.
     :param ctx: Group context of an owner.
     :param member: Membership from the path.
     :param db: Database session of the request.
     :param role: Ids of the checked roles.
-    :return: Redirect to the member list; a refused change shows its reason as a message.
+    :return: Redirect to the member list, or the page again with the reason of a refused change.
     """
     try:
         set_member_roles(db, ctx.group, member, role or [], Actor.of(ctx.user))
     except RoleError as error:
-        flash(request, error.message, "danger")
-        return redirect_to(f"/g/{ctx.group.slug}/admin/members")
+        # The checks run before anything changes, the choice is shown again with the reason
+        return render_member_roles(request, ctx, db, member, error.message, set(role or []))
     db.commit()
-    flash(request, "Rollen gespeichert.")
+    flash(request, f"Rollen von {member.user.display_name} gespeichert.")
     return redirect_to(f"/g/{ctx.group.slug}/admin/members")

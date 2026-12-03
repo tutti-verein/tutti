@@ -59,7 +59,7 @@ def test_member_sees_no_administration(
     page = client.get("/g/beispiel").text
 
     assert 'href="/g/beispiel/admin/settings"' not in page
-    assert 'href="/admin"' not in page
+    assert 'href="/admin' not in page
     for section in ("settings", "members", "instruments"):
         assert client.get(f"/g/beispiel/admin/{section}").status_code == 403
     assert client.get("/g/beispiel/admin").status_code == 403
@@ -74,7 +74,7 @@ def test_editor_sees_the_administration_of_the_group_only(
     page = client.get("/g/beispiel").text
 
     assert 'href="/g/beispiel/admin/settings"' in page
-    assert 'href="/admin"' not in page
+    assert 'href="/admin' not in page
     assert client.get("/g/beispiel/admin/settings").status_code == 200
     assert client.get("/admin/groups").status_code == 403
     assert client.get("/admin/instruments").status_code == 403
@@ -88,7 +88,7 @@ def test_app_admin_who_is_a_plain_member_runs_the_group_as_well(
 
     page = client.get("/g/beispiel").text
 
-    assert 'href="/admin"' in page
+    assert 'href="/admin?from=beispiel"' in page
     assert 'href="/g/beispiel/admin/settings"' in page
     assert client.get("/admin/groups").status_code == 200
     assert client.get("/g/beispiel/admin/settings").status_code == 200
@@ -105,6 +105,116 @@ def test_entry_points_lead_to_the_first_section(
 
     assert group_entry.headers["location"] == "/g/beispiel/admin/settings"
     assert app_entry.headers["location"] == "/admin/general"
+
+
+def test_app_administration_leads_back_to_the_group_it_was_opened_from(
+    client: TestClient, settings: Settings, db_session: Session, beispiel
+) -> None:
+    """The sidebar of the app administration starts with the way back to the group (#475)."""
+    as_member(client, settings, db_session, beispiel, Role.MEMBER, is_admin=True)
+
+    entry = client.get("/admin?from=beispiel", follow_redirects=False)
+    page = client.get("/admin/general").text
+    back = client.get("/admin/back", follow_redirects=False)
+
+    assert entry.headers["location"] == "/admin/general"
+    assert '<a href="/admin/back" title="Zurück zur Gruppe">' in page
+    assert "nw-adminband" not in page
+    assert back.status_code == 303
+    assert back.headers["location"] == "/g/beispiel"
+
+
+@pytest.mark.parametrize("entry", ["/admin", "/admin?from=gibt-es-nicht"])
+def test_app_administration_without_a_group_leads_back_to_the_start_page(
+    entry: str, client: TestClient, settings: Settings, db_session: Session, beispiel
+) -> None:
+    """Opened outside a group, or naming an unknown one, the way back forgets any earlier group.
+
+    :param entry: Address the app administration is opened with.
+    """
+    as_member(client, settings, db_session, beispiel, Role.MEMBER, is_admin=True)
+    client.get("/admin?from=beispiel")
+
+    client.get(entry)
+    page = client.get("/admin/general").text
+    back = client.get("/admin/back", follow_redirects=False)
+
+    assert '<a href="/admin/back" title="Zurück zur Startseite">' in page
+    assert back.headers["location"] == "/"
+
+
+@pytest.mark.parametrize(
+    ("section", "location"),
+    [("instruments", "/admin/instruments"), ("../evil", "/admin/general"), ("", "/admin/general")],
+)
+def test_entry_opens_a_named_section_only(
+    section: str,
+    location: str,
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    beispiel,
+) -> None:
+    """``next`` opens a section of the app administration, anything else the general page.
+
+    :param section: Value of ``next``.
+    :param location: Expected target of the redirect.
+    """
+    as_member(client, settings, db_session, beispiel, Role.MEMBER, is_admin=True)
+
+    entry = client.get(f"/admin?from=beispiel&next={section}", follow_redirects=False)
+
+    assert entry.headers["location"] == location
+    assert client.get("/admin/back", follow_redirects=False).headers["location"] == "/g/beispiel"
+
+
+def test_hint_on_the_instruments_page_keeps_the_group(
+    client: TestClient, settings: Settings, db_session: Session, beispiel
+) -> None:
+    """The link to the global instrument list passes the group, the way back finds it again."""
+    as_member(client, settings, db_session, beispiel, Role.MEMBER, is_admin=True)
+
+    page = client.get("/g/beispiel/admin/instruments").text
+
+    assert 'href="/admin?from=beispiel&amp;next=instruments"' in page
+
+
+def test_way_back_ignores_a_group_deleted_meanwhile(
+    client: TestClient, settings: Settings, db_session: Session, beispiel
+) -> None:
+    """A group that is gone since sends the admin to the start page instead of a 404."""
+    other = make_group(db_session, "weg")
+    as_member(client, settings, db_session, beispiel, Role.MEMBER, is_admin=True)
+    client.get("/admin?from=weg")
+    db_session.delete(other)
+    db_session.flush()
+
+    back = client.get("/admin/back", follow_redirects=False)
+    page = client.get("/admin/general").text
+
+    assert back.headers["location"] == "/"
+    assert 'title="Zurück zur Startseite"' in page
+
+
+def test_way_back_is_closed_to_members(
+    client: TestClient, settings: Settings, db_session: Session, beispiel
+) -> None:
+    """The way back belongs to the app administration and stays closed to everyone else."""
+    as_member(client, settings, db_session, beispiel, Role.EDITOR)
+
+    assert client.get("/admin/back", follow_redirects=False).status_code == 403
+
+
+def test_group_administration_has_no_band_above_the_content(
+    client: TestClient, settings: Settings, db_session: Session, beispiel
+) -> None:
+    """The way back stands in the sidebar only, the band above the content is gone (#475)."""
+    as_member(client, settings, db_session, beispiel, Role.EDITOR)
+
+    page = client.get("/g/beispiel/admin/members").text
+
+    assert page.count('title="Zurück zur Gruppe"') == 1
+    assert "nw-adminband" not in page
 
 
 @pytest.mark.parametrize("section", ["settings", "members", "instruments"])
@@ -144,8 +254,8 @@ def test_sidebar_marks_the_active_admin_section(
     page = client.get("/g/beispiel/admin/members").text
 
     assert '<a href="/g/beispiel/admin/members" title="Mitglieder" aria-current="page">' in page
-    assert '<a href="/g/beispiel/admin/settings" title="Einstellungen">' in page
-    assert '<a href="/g/beispiel/admin/instruments" title="Instrumente">' in page
+    assert '<a href="/g/beispiel/admin/settings" title="Allgemein">' in page
+    assert '<a href="/g/beispiel/admin/instruments" title="Instrumente &amp; Stimmen">' in page
     assert "Zurück zur Gruppe" in page
 
 

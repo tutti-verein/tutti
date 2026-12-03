@@ -52,12 +52,19 @@ x-tutti: &tutti
     OIDC_API_ISSUER: ${OIDC_API_ISSUER:-}
     # Scopes of the native app (empty takes OIDC_SCOPES); Entra needs api://<client-id>/<scope>
     OIDC_API_SCOPES: ${OIDC_API_SCOPES:-}
-    # Only read by the MCP server (#457): aud of the members' tokens for it (required there), its
-    # issuer if not OIDC_ISSUER, the scopes it asks for and its public address (see docs/mcp.md)
+    # Read by the MCP server (#457): aud of the members' tokens for it (required there), its
+    # issuer if not OIDC_ISSUER, the scopes it asks for and its public address (see docs/mcp.md;
+    # the address also by the app for the profile page)
     MCP_OIDC_AUDIENCE: ${MCP_OIDC_AUDIENCE:-}
     MCP_OIDC_ISSUER: ${MCP_OIDC_ISSUER:-}
     MCP_OIDC_SCOPES: ${MCP_OIDC_SCOPES:-}
     MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
+    # Read by the app (#456): client id members enter in their assistant (set, the profile page
+    # shows how to connect one), the address of the server in an MCP gateway (replaces address
+    # and client id on the profile) and the assistants set up at the provider
+    MCP_OIDC_CLIENT_ID: ${MCP_OIDC_CLIENT_ID:-}
+    MCP_GATEWAY_URL: ${MCP_GATEWAY_URL:-}
+    MCP_ASSISTANTS: ${MCP_ASSISTANTS:-}
     INSTANCE_NAME: ${INSTANCE_NAME:-Tutti}
     # Fetch the profile picture of the IdP at login (claim "picture")
     OIDC_FETCH_PICTURE: ${OIDC_FETCH_PICTURE:-true}

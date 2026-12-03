@@ -154,6 +154,8 @@ ITEM_SYNONYMS: dict[str, tuple[str, ...]] = {
         "kleidungsstueck",
         "geraet",
         "artikel",
+        # Column of the former area "Noten & Zubehör" (#466), the name in "Büromaterial"
+        "titelbezeichnung",
     ),
     "manufacturer": ("hersteller", "marke", "fabrikat"),
     "model": ("modell", "typ", "typbezeichnung"),
@@ -176,8 +178,6 @@ ITEM_SYNONYMS: dict[str, tuple[str, ...]] = {
     "details.size": ("groesse", "konfektionsgroesse"),
     "details.colour": ("farbeausfuehrung", "farbe", "ausfuehrung"),
     "details.kind": ("art",),
-    "details.title": ("titelbezeichnung", "titel"),
-    "details.publisher": ("komponistverlag", "verlag", "komponist"),
 }
 LOAN_SYNONYMS: dict[str, tuple[str, ...]] = {
     "number": ("inventarnr", "inventarnummer", "invnr", "nummer"),
@@ -259,9 +259,14 @@ AREA_NAMES: dict[str, str] = {
     "uniformen": "uniform",
     "uniform": "uniform",
     "kleidung": "uniform",
-    "noten": "sheet_music",
-    "notenzubehoer": "sheet_music",
-    "notenundzubehoer": "sheet_music",
+    "buero": "office",
+    "bueromaterial": "office",
+    "bueroartikel": "office",
+    "schreibwaren": "office",
+    # "Noten & Zubehör" became "Büromaterial" (#466), sheets of older lists still land there
+    "noten": "office",
+    "notenzubehoer": "office",
+    "notenundzubehoer": "office",
     "technik": "technology",
     "edv": "technology",
     "festinventar": "event",
@@ -549,7 +554,7 @@ class ItemResult:
         """
         if self.values is not None:
             return self.values.name
-        return self.raw.get("name") or self.raw.get("details.title") or ""
+        return self.raw.get("name") or ""
 
     @property
     def area_label(self) -> str:
@@ -1225,7 +1230,7 @@ def _values(
         changed["category_id"] = category_id
     values = replace(base, **changed)
     if not values.name:
-        fallback = values.details.get("title") or values.details.get("kind")
+        fallback = values.details.get("kind")
         if fallback:
             values = replace(values, name=fallback[: MAX_LENGTHS["name"]])
         else:

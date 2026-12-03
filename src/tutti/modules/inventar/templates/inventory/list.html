@@ -1,10 +1,11 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Item list of one inventory area: filters on top, results below (inventory/_results.html),
-   reloaded by htmx while typing or changing a filter. With write access the form also leads to the
-   label page (#217) and, with the right to issue, to the page "Mehrere ausgeben" (#435): the row
-   checkboxes of _results.html belong to this form, hx-params keeps them and the area out of the
-   list reload (button values are only sent on submit, so ``kind`` never reaches the reload). The same form downloads the list as CSV or Excel file (#205),
-   the export buttons send ``format``. #}
+{# Item list of one inventory area: tabs with all areas on top (the menu has one entry "Bestand",
+   #466), then the filters, results below (inventory/_results.html), reloaded by htmx while typing
+   or changing a filter. With write access the form also leads to the label page (#217) and, with
+   the right to issue, to the page "Mehrere ausgeben" (#435): the row checkboxes of _results.html
+   belong to this form, hx-params keeps them and the area out of the list reload (button values are
+   only sent on submit, so ``kind`` never reaches the reload). The same form downloads the list as
+   CSV or Excel file (#205), the export buttons send ``format``. #}
 {% extends "group_base.html" %}
 {% block content %}
 <div class="nw-page-head">
@@ -21,6 +22,14 @@
     {% endif %}
   </div>
 </div>
+
+<nav aria-label="Bereiche">
+  <ul class="nw-area-tabs">
+    {% for t, tab_path in area_tabs %}
+    <li><a href="{{ tab_path }}"{% if t.key == area.key %} aria-current="page"{% endif %}><i class="bi bi-{{ t.icon }}" aria-hidden="true"></i> {{ t.label }}</a></li>
+    {% endfor %}
+  </ul>
+</nav>
 
 <form method="get" action="{{ list_path }}" class="nw-filters" role="search" id="inventory-filters"
       hx-get="{{ list_path }}" hx-params="not area,id" hx-target="#inventory-results" hx-push-url="true"

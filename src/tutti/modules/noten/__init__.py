@@ -160,7 +160,8 @@ MODULE = ModuleSpec(
         # Folders of the current repertoire (#408), not "Mappen" so they are not mistaken for
         # "Meine Mappe"; their pages share the setlist routes
         NavEntry("repertoire", "Repertoire", "journal-bookmark", "/repertoire"),
-        NavEntry("folder", "Meine Mappe", "folder2-open", "/folder"),
+        # The member's folder of the current setlist, listed in "Für mich" (#466)
+        NavEntry("folder", "Meine Mappe", "folder2-open", "/folder", mine=True),
     ),
     nav_icon="file-music",
     tiles=(
@@ -171,19 +172,20 @@ MODULE = ModuleSpec(
         OverviewTile("Meine Mappe", "/folder"),
         OverviewTile("Unvollständige Notensätze", "/scores?status=incomplete"),
     ),
+    # Set up in the administration of the group (#466), next to the instruments of the core
     admin_nav=(
         NavEntry(
             "stock-import",
             "Bestandsimport",
             "file-earmark-spreadsheet",
-            "/stock-import",
+            "/admin/stock-import",
             "noten.schreiben",
         ),
         NavEntry(
             "forscore",
             "forScore-Abgleich",
             "arrow-left-right",
-            "/forscore",
+            "/admin/forscore",
             "noten.schreiben",
         ),
     ),

@@ -185,13 +185,13 @@ def test_seed_switches_inventar_on_for_the_demo_groups(
     [
         ("instruments", "Instrumente"),
         ("uniforms", "Uniformen"),
-        ("sheet-music", "Noten &amp; Zubehör"),
+        ("office-supplies", "Büromaterial"),
         ("technology", "Technik"),
         ("event-equipment", "Fest &amp; Mobiliar"),
         ("other", "Sonstiges"),
     ],
 )
-def test_each_object_type_has_its_page_and_menu_entry(
+def test_each_object_type_has_its_page_tab_and_the_stock_entry(
     client: TestClient,
     settings: Settings,
     db_session: Session,
@@ -199,7 +199,7 @@ def test_each_object_type_has_its_page_and_menu_entry(
     path: str,
     label: str,
 ) -> None:
-    """Every object type opens its own page and is listed in the menu of the module."""
+    """Every object type opens its page, marks its tab and lights "Bestand" in the menu (#466)."""
     enable_inventory(db_session, group)
     editor = make_user(db_session, "Nora")
     add_member(db_session, group, editor, Role.EDITOR)
@@ -209,7 +209,8 @@ def test_each_object_type_has_its_page_and_menu_entry(
 
     assert response.status_code == 200
     assert f"<h1>{label}</h1>" in response.text
-    assert f'href="{PAGE}/{path}" title="{label}" aria-current="page"' in response.text
+    assert f'href="{PAGE}/{path}" aria-current="page"' in response.text
+    assert f'href="{PAGE}/instruments" title="Bestand" aria-current="page"' in response.text
 
 
 def test_unknown_object_type_answers_404(

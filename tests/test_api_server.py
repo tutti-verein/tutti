@@ -38,6 +38,7 @@ def test_server_describes_the_login_without_a_token(client: TestClient) -> None:
         "source_url": "https://example.org/tutti",
         "short_link_url": "http://testserver/l/{code}",
         "app_redirect_uri": "tutti://oauth",
+        "mcp": None,
     }
 
 
@@ -105,3 +106,59 @@ def test_server_holds_no_secret(client: TestClient, settings: Settings) -> None:
 def test_server_is_404_when_the_api_is_off(settings: Settings, db_session: Session) -> None:
     with _client(settings.model_copy(update={"oidc_api_audience": ""}), db_session) as client:
         assert client.get("/api/v1/server").status_code == 404
+
+
+def test_server_has_no_mcp_block_without_client_id(settings: Settings, db_session: Session) -> None:
+    """Without MCP_OIDC_CLIENT_ID the ``mcp`` key of /server is null (#456)."""
+    with _client(settings, db_session) as client:
+        body = client.get("/api/v1/server").json()
+
+    assert body["mcp"] is None
+
+
+def test_server_names_the_mcp_server_and_assistants(
+    settings: Settings, db_session: Session
+) -> None:
+    """With a client id, /server gives url, client id and the assistants in order (#456)."""
+    custom = settings.model_copy(
+        update={
+            "mcp_oidc_client_id": "tutti-mcp",
+            "mcp_public_url": "https://mcp.example.org/mcp",
+            "mcp_assistants": ["claude", "chatgpt"],
+        }
+    )
+    with _client(custom, db_session) as client:
+        body = client.get("/api/v1/server").json()
+
+    assert body["mcp"] == {
+        "url": "https://mcp.example.org/mcp",
+        "client_id": "tutti-mcp",
+        "gateway": False,
+        "assistants": [
+            {"key": "claude", "label": "Claude"},
+            {"key": "chatgpt", "label": "ChatGPT"},
+        ],
+    }
+
+
+def test_server_names_the_gateway_address_and_no_client_id(
+    settings: Settings, db_session: Session
+) -> None:
+    """Behind a gateway /server names its address, no client id, and marks the gateway (#456)."""
+    custom = settings.model_copy(
+        update={
+            "mcp_gateway_url": "https://gateway.example.org/Tutti/mcp",
+            "mcp_oidc_client_id": "tutti-mcp",
+            "mcp_public_url": "http://mcp:8000/mcp",
+            "mcp_assistants": ["claude"],
+        }
+    )
+    with _client(custom, db_session) as client:
+        body = client.get("/api/v1/server").json()
+
+    assert body["mcp"] == {
+        "url": "https://gateway.example.org/Tutti/mcp",
+        "client_id": None,
+        "gateway": True,
+        "assistants": [{"key": "claude", "label": "Claude"}],
+    }

@@ -1,6 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Frame of the app administration (U4): like the group administration, but outside of every
-   group, so the sidebar lists the sections of the app administration instead of a group. #}
+   group, so the sidebar lists the sections of the app administration instead of a group. The way
+   back sits at the top of the sidebar as in the group administration (#475): to the group the
+   administration was opened from (``/admin/back``), otherwise to the start page. #}
 {% extends "base.html" %}
 {% block title %}{% block admin_title %}{% endblock %} · App-Verwaltung · Tutti{% endblock %}
 {% block topbar_title %}App-Verwaltung{% endblock %}
@@ -8,7 +10,11 @@
 {% block side_admin %}{% endblock %}
 {% block nav %}
 {% set admin_links = app_admin_nav(request.url.path) %}
+{% set back = admin_back_label(request) %}
 <nav aria-label="App-Verwaltung">
+  <ul class="nw-side-list">
+    <li><a href="/admin/back" title="{{ back }}"><i class="bi bi-arrow-left" aria-hidden="true"></i><span class="nw-side-label">{{ back }}</span></a></li>
+  </ul>
   <p class="nw-side-heading"><span>App-Verwaltung</span></p>
   <ul class="nw-side-list">
     {% for link in admin_links %}
@@ -18,9 +24,5 @@
 </nav>
 {% endblock %}
 {% block content %}
-<div class="nw-adminband">
-  <div class="nw-adminband-title"><i class="bi bi-shield" aria-hidden="true"></i><strong>App-Verwaltung</strong><span>für alle Gruppen</span></div>
-  <a href="/"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zur Startseite</a>
-</div>
 {% block admin_content %}{% endblock %}
 {% endblock %}

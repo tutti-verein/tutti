@@ -157,7 +157,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 
 Beschreibt die Installation für die Anmeldung der App. Braucht **kein** Token: Die App ruft den Endpunkt auf, nachdem der Benutzer die Adresse seines Servers eingegeben oder per QR-Code gescannt hat, und meldet sich mit den Angaben daraus an (siehe [Server hinzufügen und anmelden](ablaeufe.md#server-hinzufügen-und-anmelden)).
 
-- **Antwort `200`:** [`ServerInfo`](modelle.md#serverinfo). Enthält keine Geheimnisse und nichts über Benutzer oder Gruppen. `app_redirect_uri` ist konstant `tutti://oauth`, der Betreiber registriert sie beim Identitätsanbieter.
+- **Antwort `200`:** [`ServerInfo`](modelle.md#serverinfo). Enthält keine Geheimnisse und nichts über Benutzer oder Gruppen. Das Feld `mcp` ([`McpInfo`](modelle.md#mcpinfo)) ist `null`, solange `MCP_OIDC_CLIENT_ID` und `MCP_GATEWAY_URL` leer sind, sonst nennt es die Adresse zum Eintragen (hinter einem Gateway dessen Adresse und keine Client-ID), die Client-ID und die Assistenten, damit die App Mitgliedern dieselbe Anleitung wie die Profilseite zeigen kann, wie sie einen KI-Assistenten verbinden. `app_redirect_uri` ist konstant `tutti://oauth`, der Betreiber registriert sie beim Identitätsanbieter.
 - **Fehler:** `404` (API abgeschaltet). Eine Adresse, unter der kein Tutti läuft, antwortet ebenfalls nicht mit `200` und gültigem `ServerInfo`, die App meldet dann „Kein Tutti-Server unter dieser Adresse“.
 
 ### GET /api/v1/demo/users
@@ -414,7 +414,7 @@ Zeichnet den Rücknahmebeleg einer zurückgenommenen Ausleihe. Er listet alle Au
 
 ### Leihbedingungen
 
-Jede Gruppe kann je Bereich einen eigenen Text mit Leihbedingungen hinterlegen, den der Leih- bzw. Ausgabeschein unter der Liste druckt. Die Bereiche kommen aus den eingeschalteten Modulen: `noten` (Notensätze, Recht `noten.schreiben`) und je Bereich des Inventars `inventar.<bereich>` (`inventar.instrument`, `inventar.uniform`, `inventar.sheet_music`, `inventar.technology`, `inventar.event`, `inventar.other`, Recht `inventar.schreiben`). Der Vorstand hat alle Rechte. Der Text ist schlichter Text ohne HTML: Leerzeilen trennen Absätze, einfache Zeilenumbrüche bleiben, eine Zeile, die mit `# ` beginnt, ist eine Überschrift. Ein leerer Text heißt: keine Bedingungen. Tutti liefert keinen Mustertext, den Inhalt verantwortet der Verein. Auf einem Schein stehen die Texte aller Bereiche seiner Objekte, jeder einmal; die Texte der ausleihenden Gruppe gelten, auch für freigegebene Gegenstände.
+Jede Gruppe kann je Bereich einen eigenen Text mit Leihbedingungen hinterlegen, den der Leih- bzw. Ausgabeschein unter der Liste druckt. Die Bereiche kommen aus den eingeschalteten Modulen: `noten` (Notensätze, Recht `noten.schreiben`) und je Bereich des Inventars `inventar.<bereich>` (`inventar.instrument`, `inventar.uniform`, `inventar.office`, `inventar.technology`, `inventar.event`, `inventar.other`, Recht `inventar.schreiben`). Der Vorstand hat alle Rechte. Der Text ist schlichter Text ohne HTML: Leerzeilen trennen Absätze, einfache Zeilenumbrüche bleiben, eine Zeile, die mit `# ` beginnt, ist eine Überschrift. Ein leerer Text heißt: keine Bedingungen. Tutti liefert keinen Mustertext, den Inhalt verantwortet der Verein. Auf einem Schein stehen die Texte aller Bereiche seiner Objekte, jeder einmal; die Texte der ausleihenden Gruppe gelten, auch für freigegebene Gegenstände.
 
 ### GET /api/v1/g/{slug}/loan-terms
 
@@ -495,7 +495,7 @@ In `modules` der Statistik meldet `noten` (Art `snapshot`, außer wo „zählend
 
 #### Kennzahlen des Moduls inventar
 
-In `modules` der Statistik meldet `inventar` (Art `snapshot`, außer wo „zählend“ steht, das sind Summen der letzten 30 Tage). Gezählt werden nur die eigenen Gegenstände der Gruppe, ein Eintrag mit Menge (20 Stühle) zählt als ein Gegenstand. Freigegebene Gegenstände anderer Gruppen zählen bei ihrer primären Gruppe und hier nur als `inventar.items_shared`. Importe zählen nicht als neu aufgenommen. Die Bereiche sind fest (`<bereich>` ist `instrument`, `uniform`, `sheet_music`, `technology`, `event` oder `other`), die Schlüssel enthalten keine Namen, die eine Gruppe vergeben hat. Ist das Modul ausgeschaltet, fehlt es in `modules`.
+In `modules` der Statistik meldet `inventar` (Art `snapshot`, außer wo „zählend“ steht, das sind Summen der letzten 30 Tage). Gezählt werden nur die eigenen Gegenstände der Gruppe, ein Eintrag mit Menge (20 Stühle) zählt als ein Gegenstand. Freigegebene Gegenstände anderer Gruppen zählen bei ihrer primären Gruppe und hier nur als `inventar.items_shared`. Importe zählen nicht als neu aufgenommen. Die Bereiche sind fest (`<bereich>` ist `instrument`, `uniform`, `office`, `technology`, `event` oder `other`), die Schlüssel enthalten keine Namen, die eine Gruppe vergeben hat. Ist das Modul ausgeschaltet, fehlt es in `modules`.
 
 | Schlüssel | Bedeutung |
 |---|---|
@@ -1132,7 +1132,9 @@ Speichert den geprüften Import als Notensatz mit Stimmen und löscht den Auftra
 
 ## Inventar: Gegenstände und Kategorien
 
-Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `uniform`, `sheet_music`, `technology`, `event`, `other`, siehe [`AreaOut`](modelle.md#areaout)), jeder mit eigenen Zusatzfeldern, die im Feld `details` eines Gegenstands stehen. Innerhalb eines Bereichs ordnen **Kategorien** die Gegenstände. Die API benutzt dieselben Dienste wie die Weboberfläche.
+Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `uniform`, `office`, `technology`, `event`, `other`, siehe [`AreaOut`](modelle.md#areaout)), jeder mit eigenen Zusatzfeldern, die im Feld `details` eines Gegenstands stehen. Innerhalb eines Bereichs ordnen **Kategorien** die Gegenstände. Die API benutzt dieselben Dienste wie die Weboberfläche.
+
+**Brechende Änderung (03.12.2026, #466):** Der Bereich `sheet_music` („Noten & Zubehör“, Pfad `sheet-music`, Zusatzfelder `kind`, `title`, `publisher`) heißt jetzt `office` („Büromaterial“, Pfad `office-supplies`, einziges Zusatzfeld `kind` „Art“, Standardkategorie „Büromaterial“ mit Präfix `BM`). Das gilt überall, wo ein Bereich vorkommt: `area` in Gegenständen und Filtern, Importrolle `area:office`, Zählungen, Export, Statistikschlüssel `inventar.items_office` und `inventar.value_office` sowie der Leihbedingungs-Bereich `inventar.office`. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`. Die Migration hat vorhandene Gegenstände umgezogen (Titel und Verlag stehen jetzt in der Bemerkung) und erzwingt einen vollständigen Offline-Abgleich. Ältere Kontoexporte lassen sich weiter importieren, der frühere Schlüssel wird auf `office` abgebildet.
 
 Allgemeine Regeln für alle Endpunkte dieses Abschnitts:
 
@@ -1713,7 +1715,7 @@ Prüft eine Arbeitsmappe mit dem vorhandenen Inventar und meldet, was `apply` tu
 | `plan` | nein | JSON-Objekt: Blattname auf `{"role": …, "columns": {Überschrift oder Spaltenindex: Feldschlüssel}}`. Fehlende Blätter oder Angaben behalten die geratene Zuordnung (aus Blattname und Überschriften). Gibt ein Blatt `columns` an, ersetzt das die geratene Spaltenzuordnung des Blatts ganz. Ändert ein Blatt nur die Rolle, werden die Spalten für die neue Rolle neu geraten wie auf der Webseite |
 | `create_categories` | nein | `true` (Standard) legt unbekannte Kategorien an, `false` lässt die Gegenstände dann ohne Kategorie |
 
-Rollen eines Blatts (`role`): `items` (Gegenstände, der Bereich steht in der Spalte „Kategorie“), `area:<key>` (Gegenstände eines Bereichs, `<key>` ist `instrument`, `uniform`, `sheet_music`, `technology`, `event` oder `other`), `loans` (Ausgaben und Rückgaben), `maintenance` (Wartung und Reparaturen) und `skip` (nicht übernehmen).
+Rollen eines Blatts (`role`): `items` (Gegenstände, der Bereich steht in der Spalte „Kategorie“), `area:<key>` (Gegenstände eines Bereichs, `<key>` ist `instrument`, `uniform`, `office`, `technology`, `event` oder `other`), `loans` (Ausgaben und Rückgaben), `maintenance` (Wartung und Reparaturen) und `skip` (nicht übernehmen).
 
 - **Verhalten:**
   - Zeilen aller Gegenstandsblätter werden über die **Inventarnummer** zu einem Gegenstand zusammengeführt. Eine leere Angabe wird aus einem anderen Blatt gefüllt, bei zwei verschiedenen Werten gibt es eine Warnung und das Blatt des Bereichs (`area:<key>`) gewinnt.

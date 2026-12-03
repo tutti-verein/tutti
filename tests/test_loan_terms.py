@@ -59,7 +59,7 @@ from tutti.loans.terms import (
     terms_for,
 )
 from tutti.models import AccountState, Group, Loan, LoanTerms, Role, ShareLevel, User
-from tutti.modules import group_admin_nav
+from tutti.modules import LOAN_TERMS_ENTRY, group_admin_nav
 from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOAN_KIND
 from tutti.modules.inventar.sharing import set_grant
 from tutti.modules.noten.loans import LOAN_KIND as SCORE_LOAN_KIND
@@ -451,7 +451,7 @@ def test_read_only_account_shows_the_page_but_refuses_saving(
 def test_administration_lists_the_page_for_whoever_may_change_a_scope(
     db_session: Session, group: Group, board: User, keeper: User
 ) -> None:
-    """Board, Notenwart and Inventarwart see "Leihbedingungen", a plain member does not."""
+    """Board, Notenwart and Inventarwart see the page in the administration, a member does not."""
     editor = make_user(db_session, "Nora Notenwart")
     add_member(db_session, group, editor, Role.EDITOR, extra_roles=())
     member = member_with(db_session, group, "Max Mitglied", ())
@@ -459,11 +459,13 @@ def test_administration_lists_the_page_for_whoever_may_change_a_scope(
     def labels(user: User) -> list[str]:
         return [link.label for link in group_admin_nav(context(db_session, group, user), PAGE)]
 
+    terms_label = LOAN_TERMS_ENTRY.label
+
     for user in (board, editor, keeper):
-        assert "Leihbedingungen" in labels(user), user.display_name
-    assert "Leihbedingungen" not in labels(member)
+        assert terms_label in labels(user), user.display_name
+    assert terms_label not in labels(member)
     active = [link for link in group_admin_nav(context(db_session, group, board), PAGE)]
-    assert [link.label for link in active if link.active] == ["Leihbedingungen"]
+    assert [link.label for link in active if link.active] == [terms_label]
 
 
 # --- API

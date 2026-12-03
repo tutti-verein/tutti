@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Sharing page of the inventory: grants this group gave other groups of the account, a form to add or change one, and grants received (#227). #}
-{% extends "group_base.html" %}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}Freigaben{% endblock %}
 
 {# Scope of a grant: the whole inventory or "area · category". #}
 {% macro scope(share) -%}
@@ -12,7 +13,7 @@
   {%- endif -%}
 {%- endmacro %}
 
-{% block content %}
+{% block admin_content %}
 <div class="nw-page-head">
   <div>
     <h1>Freigaben</h1>

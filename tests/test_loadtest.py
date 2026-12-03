@@ -479,7 +479,7 @@ def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> No
     assert {item.area for item in items} == {
         "instrument",
         "uniform",
-        "sheet_music",
+        "office",
         "technology",
         "event",
         "other",

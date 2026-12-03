@@ -36,11 +36,14 @@ class TermsScope:
     :param key: Stable key, stored with the text (``noten``, ``inventar.instrument``).
     :param label: German name on the page and on the slip (``Noten``, ``Instrumente``).
     :param permission: Permission needed to change the text of the scope.
+    :param former_keys: Keys the scope had before (a renamed area, #466); an account export
+        written then still imports, the text lands under ``key``.
     """
 
     key: str
     label: str
     permission: str
+    former_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
