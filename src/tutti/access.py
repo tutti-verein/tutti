@@ -35,6 +35,7 @@ from tutti.clock import today as local_today
 from tutti.db import DbSession
 from tutti.demo.tokens import is_demo_token
 from tutti.demo.tokens import verify_token as verify_demo_token
+from tutti.groups.roles import held_role_names
 from tutti.history.actor import set_actor
 from tutti.models import (
     AccountState,
@@ -79,6 +80,19 @@ class GroupContext:
             app admin without membership holds every right and counts as editor, as in ``/me``.
         """
         return self.membership.role if self.is_member else Role.EDITOR
+
+    @property
+    def role_names(self) -> list[str]:
+        """Names of the roles the member holds, for display (``held_role_names``).
+
+        Shown on the start page of the group; ``role`` only summarises the two levels and knows
+        neither the board nor the module roles (#535).
+
+        :return: Role names in display order; empty for an app admin without membership.
+        """
+        if not self.is_member:
+            return []
+        return held_role_names(self.membership.roles)
 
     def can(self, permission: str) -> bool:
         """Tells whether any role of the member grants a permission.

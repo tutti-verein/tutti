@@ -700,6 +700,8 @@ APP_ADMIN_ENTRIES = (
     NavEntry("catalog", "Referenzkatalog", "journal-bookmark", "/catalog"),
     NavEntry("quotas", "Kontingente", "speedometer2", "/quotas"),
     NavEntry("stats", "Statistik", "bar-chart", "/stats"),
+    # Last on purpose: the factory reset of the whole instance (#531), not in the demo
+    NavEntry("reset", "Zurücksetzen", "exclamation-octagon", "/reset"),
 )
 
 

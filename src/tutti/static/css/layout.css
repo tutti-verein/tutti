@@ -1398,3 +1398,24 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
    section adds no box of its own */
 .nw-lock-wrap { border: 0; padding: 0; margin: 0; min-width: 0; }
 .nw-form fieldset[data-locked-section]:disabled { opacity: .5; }
+
+/* Onboarding of new members (#534): welcome card above the pages of the group and on the profile,
+   after "Später" a quiet line; the buttons wrap below the text on phones */
+.nw-onboarding { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; border-color: var(--nw-accent-border); background: var(--nw-accent-subtle); }
+.nw-onboarding-text { display: flex; align-items: flex-start; gap: 12px; flex: 1 1 320px; min-width: 0; }
+.nw-onboarding-icon { font-size: 28px; line-height: 1; color: var(--nw-accent-text); }
+.nw-onboarding-title { margin: 0 0 4px; font-size: 1.1rem; font-weight: 600; }
+.nw-onboarding-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The bar drawn by hand: the native one keeps a light track in dark mode */
+.nw-onboarding-progress { display: block; width: 100%; max-width: 240px; height: 8px; border: 0; border-radius: 4px; background: var(--nw-border); appearance: none; overflow: hidden; }
+.nw-onboarding-progress::-webkit-progress-bar { background: var(--nw-border); border-radius: 4px; }
+.nw-onboarding-progress::-webkit-progress-value { background: var(--nw-accent); border-radius: 4px; }
+.nw-onboarding-progress::-moz-progress-bar { background: var(--nw-accent); border-radius: 4px; }
+.nw-onboarding-steps { margin: 12px 0 0; padding: 0; list-style: none; }
+.nw-onboarding-steps li { display: flex; align-items: center; gap: 8px; min-height: var(--nw-touch); }
+.nw-onboarding-steps .is-done { color: var(--nw-text-muted); }
+.nw-onboarding-steps .is-done .bi { color: var(--nw-accent-text); }
+.nw-onboarding-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: 0 0 16px; color: var(--nw-text-muted); font-size: 14px; }
+.nw-onboarding-hint span { overflow-wrap: anywhere; }
+.nw-onboarding-hint .bi { margin-right: 6px; }
+.nw-onboarding-hint .btn-link { padding-left: 0; }

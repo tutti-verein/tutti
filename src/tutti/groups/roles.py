@@ -117,6 +117,26 @@ def set_standard_role(db: Session, membership: Membership, role: Role) -> None:
     membership.roles = [*kept, wanted]
 
 
+def held_role_names(roles: list[GroupRole]) -> list[str]:
+    """Names the roles a member holds, for display, in the order of the role editor.
+
+    "Mitglied" only describes someone without any other role: a member of the board or a
+    Notenwart reads anyway, so listing it next to them says nothing (decision on #535). The
+    standard roles come in the order of ``standard_roles()`` (board, then the modules), the group's
+    own roles after them by name.
+
+    :param roles: Roles of a membership.
+    :return: Names to show; the member role alone when nothing else is held, empty only for a
+        membership without any role.
+    """
+    others = [role for role in roles if role.key != Role.MEMBER.value]
+    if not others:
+        return [role.name for role in roles]
+    order = {key: index for index, key in enumerate(standard_roles())}
+    others.sort(key=lambda role: (order.get(role.key or "", len(order)), role.name.lower()))
+    return [role.name for role in others]
+
+
 def free_role_name(name: str, taken: set[str]) -> str:
     """Finds a name for a new standard role that no role of the group uses yet.
 

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from tutti.avatars import refresh_picture
 from tutti.config import Settings
-from tutti.models import User
+from tutti.models import OnboardingState, User
 from tutti.models.base import utc_now
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
 
@@ -141,7 +141,8 @@ def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> Use
     """Creates or updates the user of a set of claims and sets the admin flag from the groups.
 
     Web login and API token share this code, so both grant exactly the same rights from the same
-    claims. Neither the picture nor the time of the login is touched here.
+    claims. A user created here starts the onboarding (#534). Neither the picture nor the time of
+    the login is touched here.
 
     :param db: Database session, the caller commits.
     :param claims: Claims of the identity, the subject claim of the provider is required
@@ -172,7 +173,8 @@ def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> Use
 
     user = db.scalar(select(User).where(User.oidc_subject == subject))
     if user is None:
-        user = User(oidc_subject=subject)
+        # A first login leads to the profile (#534); users from before start as "done"
+        user = User(oidc_subject=subject, onboarding=OnboardingState.WELCOME)
         db.add(user)
 
     user.email = email

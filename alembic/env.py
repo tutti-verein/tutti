@@ -2,7 +2,9 @@
 """Alembic environment: runs the migrations online against the configured database.
 
 ``Base.metadata`` serves as target, so ``alembic revision --autogenerate`` and the
-test that compares models and migrations see every table.
+test that compares models and migrations see every table. A caller may hand in an open
+connection as ``config.attributes["connection"]`` (``schema.rebuild_schema``); the migrations then
+run inside its transaction, so a failure also rolls back what the caller did before.
 """
 
 import os
@@ -39,7 +41,20 @@ def read_database_url() -> str:
 
 
 def run_migrations() -> None:
-    """Connects to the database and runs the pending migrations in one transaction."""
+    """Runs the pending migrations in one transaction.
+
+    Without a connection in ``config.attributes`` it connects to the database of
+    ``read_database_url`` and opens the transaction itself. With one (``schema.rebuild_schema``)
+    it uses that connection and joins its open transaction, so the caller commits or rolls back
+    the migrations together with what it did before.
+    """
+    shared = config.attributes.get("connection")
+    if shared is not None:
+        # The caller's transaction is open, begin_transaction joins it instead of starting one
+        context.configure(connection=shared, target_metadata=Base.metadata, compare_type=True)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
     # Same connect timeout and keepalives as the app (#142)
     engine = make_engine(read_database_url(), poolclass=pool.NullPool)
     with engine.connect() as connection:

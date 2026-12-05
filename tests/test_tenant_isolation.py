@@ -58,6 +58,7 @@ ROUTES_OUTSIDE_GROUPS = {
     "/accounts/{account_id}",
     "/accounts/{account_id}/stats.csv",
     "/admin/stats",
+    "/admin/reset",
     "/accounts/{account_id}/exports",
     "/accounts/{account_id}/exports/{export_id}/download",
     "/admin/catalog",
@@ -90,6 +91,8 @@ ROUTES_OUTSIDE_GROUPS = {
     "/me/accent",
     "/manifest/{key}.webmanifest",
     "/me/avatar",
+    # Own onboarding state of the user (#534), nothing about groups
+    "/me/onboarding",
     "/s/{token}",
     "/s/{token}/design.css",
     "/s/{token}/heading-font",

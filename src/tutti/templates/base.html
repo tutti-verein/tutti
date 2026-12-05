@@ -114,6 +114,8 @@
       {% endif %}
       {% include "layout/_toasts.html" %}
       <main id="inhalt" class="nw-main">
+        {# A note above the page, such as the onboarding of new members (#534) #}
+        {% block notice %}{% endblock %}
         {% block content %}{% endblock %}
       </main>
     </div>

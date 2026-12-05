@@ -96,6 +96,7 @@ from tutti.value_lists import (
     set_list,
     shop_checker,
 )
+from tutti.web_links import InvalidUrlError, clean_url
 
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_FILE_BYTES = 200 * 1024 * 1024
@@ -502,6 +503,8 @@ def _import_score_set(
         piece=piece,
         archive_number=set_data.get("archive_number"),
         storage_location=set_data.get("storage_location"),
+        publisher_url=_link(set_data.get("publisher_url"), notes),
+        recording_url=_link(set_data.get("recording_url"), notes),
         status=ScoreSetStatus(set_data.get("status", ScoreSetStatus.MISSING.value)),
     )
     db.add(score_set)
@@ -621,6 +624,24 @@ def _clean(check, value: object, fallback: str | None = None) -> str | None:
     try:
         return check(str(value) if value is not None else None)
     except PartError:
+        return None
+
+
+def _link(value: object, notes: list[str]) -> str | None:
+    """Checks a link of a score set from the export (#530), dropping one that is no web address.
+
+    :param value: Value from the export; exports from before #530 have none.
+    :param notes: Notes of the import, a dropped link is named there.
+    :return: The checked address, ``None`` when it is empty or was dropped.
+    """
+    if value in (None, ""):
+        return None
+    try:
+        if not isinstance(value, str):
+            raise InvalidUrlError(str(value))
+        return clean_url(value)
+    except InvalidUrlError:
+        notes.append(f"Link übersprungen, keine Webadresse: {str(value)[:80]}")
         return None
 
 

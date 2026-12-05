@@ -26,7 +26,6 @@ from tutti.loans.terms import terms_blocks
 from tutti.models import (
     ASSIGNABLE_ROLES,
     Group,
-    Role,
     ScoreSetStatus,
     SetlistKind,
     SetlistSortMode,
@@ -43,16 +42,17 @@ from tutti.modules import (
 )
 from tutti.modules.noten.catalog.columns import SCORE_COLUMNS, cell_text, columns_of
 from tutti.modules.noten.catalog.service import format_duration
+from tutti.onboarding import onboarding_hint
 from tutti.palette import ACCENTS
 from tutti.parts import TUNINGS
 from tutti.purchase import format_cost, has_purchase
 from tutti.stats.charts import chart_view
 from tutti.ui import accent_key, color_mode
+from tutti.web_links import display_url
 
 PACKAGE_DIR = Path(__file__).parent
 STATIC_DIR = PACKAGE_DIR / "static"
 
-ROLE_LABELS = {Role.EDITOR: "Notenwart", Role.MEMBER: "Mitglied"}
 SCORE_STATUS_LABELS = {
     ScoreSetStatus.COMPLETE: "Vollständig",
     ScoreSetStatus.INCOMPLETE: "Unvollständig",
@@ -169,6 +169,7 @@ templates = Jinja2Templates(
     )
 )
 templates.env.globals["group_sidebar"] = group_sidebar
+templates.env.globals["onboarding_hint"] = onboarding_hint
 templates.env.globals["app_admin_nav"] = app_admin_nav
 templates.env.globals["admin_back_label"] = back_label
 templates.env.globals["group_tiles"] = group_tiles
@@ -206,7 +207,6 @@ templates.env.globals["release_stage"] = RELEASE_STAGE
 templates.env.globals["changelog_url"] = changelog_url
 templates.env.globals["commit_url"] = commit_url
 templates.env.globals["license_url"] = license_url
-templates.env.globals["ROLE_LABELS"] = ROLE_LABELS
 templates.env.globals["SCORE_STATUS_LABELS"] = SCORE_STATUS_LABELS
 templates.env.globals["SETLIST_KIND_LABELS"] = SETLIST_KIND_LABELS
 templates.env.globals["SETLIST_SORT_LABELS"] = SETLIST_SORT_LABELS
@@ -216,3 +216,5 @@ templates.env.filters["datetime_de"] = format_datetime
 templates.env.filters["history_value"] = format_history_value
 templates.env.filters["duration"] = format_duration
 templates.env.filters["breakable_address"] = breakable_address
+# Web address without scheme and "www." for reading, e.g. on the setlist print view (#530)
+templates.env.filters["display_url"] = display_url

@@ -186,7 +186,9 @@ async def callback(request: Request, db: DbSession) -> Response:
         logger.info("Login refused, none of the required groups")
         raise HTTPException(status.HTTP_403_FORBIDDEN, LOGIN_NOT_ALLOWED) from error
 
-    next_path = request.session.get(SESSION_NEXT_KEY, "/")
+    # Checked again on the way out: the session only ever holds a checked path, but the redirect
+    # must not depend on every writer of the key having done so
+    next_path = safe_next_path(request.session.get(SESSION_NEXT_KEY, "/"))
     request.session.clear()
     request.session[SESSION_USER_KEY] = str(user.id)
     request.session[SESSION_LOGIN_AT_KEY] = int(time.time())
@@ -221,7 +223,7 @@ def restart_login(request: Request) -> Response:
     :return: redirect to `/auth/login` with the remembered path
     """
     request.session[SESSION_LOGIN_RETRIED_KEY] = True
-    next_path = request.session.get(SESSION_NEXT_KEY, "/")
+    next_path = safe_next_path(request.session.get(SESSION_NEXT_KEY, "/"))
     return RedirectResponse(
         f"/auth/login?{urlencode({'next': next_path})}", status.HTTP_303_SEE_OTHER
     )

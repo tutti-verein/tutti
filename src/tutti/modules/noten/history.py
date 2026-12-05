@@ -47,6 +47,8 @@ PIECE_FIELDS: dict[str, str] = {
 SCORE_SET_FIELDS: dict[str, str] = {
     "archive_number": "Archivnummer",
     "storage_location": "Lagerort",
+    "publisher_url": "Verlagsseite",
+    "recording_url": "Aufnahme",
     "purchase_date": "Kaufdatum",
     "purchase_shop": "Shop",
     "invoice_number": "Rechnungsnummer",

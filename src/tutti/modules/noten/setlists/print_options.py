@@ -3,10 +3,12 @@
 
 A setlist goes to different readers: the musicians on stage need a plain list, the organizers want
 duration and archive numbers, GEMA wants composer, arranger, publisher and work number. The print
-view offers these as variants and lets a Notenwart tick single columns on top.
+view offers these as variants and lets a Notenwart tick single columns on top. Whoever prints the
+list for the musicians can add the recording links of the pieces (#530), whatever the variant.
 """
 
 from dataclasses import dataclass
+from urllib.parse import urlencode
 
 # Order is the order in the "Anpassen" form and in the table
 COLUMN_LABELS = {
@@ -33,7 +35,8 @@ VARIANT_COLUMNS = {
 
 DEFAULT_VARIANT = "orga"
 
-# The public share link never shows archive numbers, publisher or work numbers
+# The public share link never shows archive numbers, publisher or work numbers, nor recordings:
+# they are an option of whoever prints the list (#530)
 PUBLIC_COLUMNS = frozenset({"composer", "arranger", "duration"})
 
 # Columns that get their own table column; composer and arranger share the line under the title
@@ -46,10 +49,12 @@ class PrintOptions:
 
     :param variant: Key of the chosen variant, ``custom`` when the columns were ticked by hand.
     :param columns: Keys from ``COLUMN_LABELS`` that are shown.
+    :param recordings: Whether each piece shows the link to its recording (#530).
     """
 
     variant: str
     columns: frozenset[str]
+    recordings: bool = False
 
     @property
     def table_columns(self) -> list[str]:
@@ -63,7 +68,7 @@ class PrintOptions:
 
 
 def resolve_print_options(
-    variant: str | None, custom: bool, columns: list[str] | None
+    variant: str | None, custom: bool, columns: list[str] | None, *, recordings: bool = False
 ) -> PrintOptions:
     """Turns the query of the print view into the options to render.
 
@@ -73,13 +78,33 @@ def resolve_print_options(
     :param variant: Variant key from the address, ``None`` for the default.
     :param custom: ``True`` when the column form was submitted; then only ``columns`` count.
     :param columns: Column keys ticked in the form.
+    :param recordings: Whether the recording links are added, independent of the columns.
     :return: Options for the template.
     """
     if custom:
         known = {column for column in columns or [] if column in COLUMN_LABELS}
-        return PrintOptions(variant="custom", columns=frozenset(known))
+        return PrintOptions(variant="custom", columns=frozenset(known), recordings=recordings)
     key = variant if variant in VARIANT_COLUMNS else DEFAULT_VARIANT
-    return PrintOptions(variant=key, columns=VARIANT_COLUMNS[key])
+    return PrintOptions(variant=key, columns=VARIANT_COLUMNS[key], recordings=recordings)
 
 
 PUBLIC_OPTIONS = PrintOptions(variant="public", columns=PUBLIC_COLUMNS)
+
+
+def recordings_toggle_query(options: PrintOptions) -> str:
+    """Builds the query of the print view with the recording links switched the other way (#530).
+
+    The query is built from the resolved options, not from the address, so variant and ticked
+    columns stay as shown and a hand-edited address gives the same link as the default.
+
+    :param options: Options of the page being shown.
+    :return: Query string with a leading ``?``.
+    """
+    if options.variant == "custom":
+        query = [("anpassen", "1")]
+        query += [("spalten", key) for key in COLUMN_LABELS if key in options.columns]
+    else:
+        query = [("variante", options.variant)]
+    if not options.recordings:
+        query.append(("aufnahmen", "1"))
+    return "?" + urlencode(query)

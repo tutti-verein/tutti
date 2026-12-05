@@ -16,11 +16,15 @@ from tutti.api.schemas import (
     McpInfo,
     Me,
     ModuleInfo,
+    OnboardingInfo,
+    OnboardingInput,
+    OnboardingStepInfo,
     ServerInfo,
 )
 from tutti.auth.providers import APP_REDIRECT_URI
 from tutti.config import Settings
 from tutti.db import DbSession
+from tutti.groups.roles import held_role_names
 from tutti.groups.routes import avatar_response
 from tutti.groups.service import visible_groups
 from tutti.links.service import link_url
@@ -31,8 +35,9 @@ from tutti.mcp_setup import (
     mcp_enabled,
     member_client_id,
 )
-from tutti.models import AccountState, Membership, Role
+from tutti.models import AccountState, Membership, OnboardingState, Role, User
 from tutti.modules import enabled_modules
+from tutti.onboarding import choose_state, onboarding_status
 from tutti.palette import accent_by_key
 from tutti.quotas.entitlements import limits_enforced
 
@@ -171,6 +176,7 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
                 name=group.name,
                 # The admin outside a group counts as Notenwart, the level that holds rights
                 role=membership.role if membership is not None else Role.EDITOR,
+                role_names=held_role_names(membership.roles) if membership is not None else [],
                 read_only=group.account.state == AccountState.READ_ONLY,
                 permissions=held,
                 modules=[ModuleInfo(key=m.key, label=m.label) for m in enabled_modules(group)],
@@ -187,8 +193,45 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
             f"/api/v1/me/avatar?v={user.picture_sha256[:12]}" if user.picture_sha256 else None
         ),
         score_columns=user.score_columns,
+        onboarding=onboarding_info(db, user),
+        show_recordings=user.show_recordings,
         groups=groups,
     )
+
+
+def onboarding_info(db: DbSession, user: User) -> OnboardingInfo:
+    """Describes the onboarding of the user for the app (#534).
+
+    :param db: Database session of the request.
+    :param user: The user.
+    :return: State, whether to point to the profile, and the steps while it runs.
+    """
+    current = onboarding_status(db, user)
+    return OnboardingInfo(
+        state=current.state,
+        pending=current.pending,
+        steps=[
+            OnboardingStepInfo(key=step.key, label=step.label, done=done)
+            for step, done in (current.steps if current.active else [])
+        ],
+    )
+
+
+@router.put("/me/onboarding")
+def set_onboarding(body: OnboardingInput, user: ApiUser, db: DbSession) -> OnboardingInfo:
+    """Stores a choice in the onboarding: later, done or skipped (#534).
+
+    The web and the apps share the state, a note dismissed in one is gone in the other. ``open``
+    never brings back a finished onboarding.
+
+    :param body: The chosen state.
+    :param user: User of the Bearer token.
+    :param db: Database session of the request.
+    :return: The onboarding after the change.
+    """
+    choose_state(user, OnboardingState(body.state))
+    db.commit()
+    return onboarding_info(db, user)
 
 
 @router.get("/me/avatar")

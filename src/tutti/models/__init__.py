@@ -77,7 +77,7 @@ from tutti.models.setlist import (
     SetlistStatus,
 )
 from tutti.models.sync import SyncDeletion
-from tutti.models.user import User
+from tutti.models.user import OnboardingState, User
 from tutti.models.value_list import ValueList
 
 __all__ = [
@@ -125,6 +125,7 @@ __all__ = [
     "Membership",
     "ObjectEvent",
     "ObjectLink",
+    "OnboardingState",
     "PageTextSource",
     "Piece",
     "RecipientKind",

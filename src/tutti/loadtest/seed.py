@@ -68,6 +68,7 @@ from tutti.models import (
     MaintenanceStatus,
     MemberInstrument,
     Membership,
+    OnboardingState,
     Piece,
     RecipientKind,
     ReportKind,
@@ -166,6 +167,10 @@ CONDITIONS = [ItemCondition.NEW, ItemCondition.VERY_GOOD, ItemCondition.GOOD, It
 ISSUED_SHARE = 0.25
 # Share of score sets and items with purchase data, spread over the last year (charts, #373)
 PURCHASE_SHARE = 0.4
+# Every n-th score set has a recording (#530), every m-th a publisher page; by position, so the
+# random numbers of the other data stay the same
+RECORDING_EVERY = 2
+PUBLISHER_PAGE_EVERY = 3
 # Share of the single items with a paid repair in the last year
 REPAIR_SHARE = 0.05
 # Days an issue lasts until its due day
@@ -190,6 +195,9 @@ CONFIRMED_SHARE = 0.6
 # store
 REPORT_EVERY = 10
 LOSS_SHARE = 0.2
+# Every how many members one still has the onboarding open (#534, after "Später"), so the pages of
+# the group check its steps; they keep their instrument, so no note shows and "Meine Mappe" works
+ONBOARDING_EVERY = 10
 REPORT_TEXTS = [
     "Delle im Schallbecher nach dem Umzug",
     "Ventil geht schwer",
@@ -290,7 +298,13 @@ def ensure_user(db: Session, person: Identity) -> User:
     """
     user = db.scalar(select(User).where(User.oidc_subject == person.subject))
     if user is None:
-        user = User(oidc_subject=person.subject, email=person.email, display_name=person.name)
+        user = User(
+            oidc_subject=person.subject,
+            email=person.email,
+            display_name=person.name,
+            # Every second person shows the recording links in "Meine Mappe" (#530)
+            show_recordings=person.index % 2 == 0,
+        )
         db.add(user)
     return user
 
@@ -437,6 +451,8 @@ def seed_group(
         db.flush()
         instrument = instruments[index % len(instruments)]
         db.add(MemberInstrument(membership_id=membership.id, instrument_id=instrument.id))
+        if index % ONBOARDING_EVERY == ONBOARDING_EVERY - 1:
+            user.onboarding = OnboardingState.OPEN
         members.append((membership, user))
 
     score_sets = []
@@ -458,6 +474,12 @@ def seed_group(
             archive_number=f"L-{index + 1:04d}",
             storage_location=f"Schrank {index // 20 + 1}",
             status=ScoreSetStatus.COMPLETE,
+            publisher_url=f"https://verlag.example/lasttest/{index + 1}"
+            if index % PUBLISHER_PAGE_EVERY == 0
+            else None,
+            recording_url=f"https://video.example/watch?v=lasttest-{index + 1}"
+            if index % RECORDING_EVERY == 0
+            else None,
         )
         if rng.random() < PURCHASE_SHARE:
             score_set.purchase_date = today() - timedelta(days=rng.randint(0, 364))

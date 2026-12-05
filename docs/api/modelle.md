@@ -194,7 +194,46 @@ Antwort von `GET /me`.
 | `accent` | Text | Schlüssel der Akzentfarbe: `petrol`, `red`, `orange`, `yellow`, `blue`, `purple` |
 | `avatar_url` | Text? | Pfad des Profilbilds (mit Token abrufen), `null` heißt: Initialen zeigen |
 | `score_columns` | Liste von Text? | Felder der Notenliste neben dem Titel, `null` für den Standard |
+| `onboarding` | [OnboardingInfo](#onboardinginfo) | Einrichten des Profils nach dem ersten Login, wie im Web |
+| `show_recordings` | Wahrheitswert | „Meine Mappe“ zeigt zu jedem Stück den Link zur Aufnahme, gewählt auf der Mappenseite. Nur lesend. Neues optionales Feld (#530) |
 | `groups` | Liste von [GroupInfo](#groupinfo) | Gruppen des Benutzers |
+
+### OnboardingState
+
+Wo der Benutzer beim Einrichten seines Profils nach dem ersten Login steht.
+
+| Wert | Bedeutung |
+|---|---|
+| `welcome` | neuer Benutzer: Willkommenshinweis mit „Profil einrichten“ zeigen |
+| `open` | „Später“ gewählt: nur einen dezenten Hinweis auf die offenen Schritte zeigen |
+| `done` | Profil eingerichtet, nichts mehr zeigen |
+| `skipped` | übersprungen, nichts mehr zeigen |
+
+Nur Benutzer, die sich zum ersten Mal anmelden (Web oder App), beginnen mit `welcome`. Wer vor dem Onboarding schon angemeldet war, hat `done`.
+
+### OnboardingInfo
+
+Teil von [Me](#me) und Antwort von `PUT /me/onboarding`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `state` | [OnboardingState](#onboardingstate) | Stand des Onboardings |
+| `pending` | Bool | `true`, solange die App auf das Profil hinweisen soll: `welcome` oder `open` und ein Schritt offen |
+| `steps` | Liste von [OnboardingStepInfo](#onboardingstepinfo) | Schritte in ihrer Reihenfolge, nur bei `welcome` und `open` gefüllt, sonst leer |
+
+### OnboardingStepInfo
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | fester Schlüssel des Schritts, derzeit nur `instruments` (eigene Instrumente wählen) |
+| `label` | Text | Name des Schritts in der Oberfläche |
+| `done` | Bool | in mindestens einer Gruppe des Benutzers erledigt |
+
+### OnboardingInput
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `state` | Text, **Pflicht** | `open` (später), `done` (eingerichtet) oder `skipped` (übersprungen). `welcome` setzt nur der erste Login |
 
 ### GroupInfo
 
@@ -202,7 +241,8 @@ Antwort von `GET /me`.
 |---|---|---|
 | `slug` | Text | Kurzname der Gruppe, Teil jedes Gruppenpfads |
 | `name` | Text | Name der Gruppe |
-| `role` | [Role](#role) | Stufe des Benutzers in dieser Gruppe (Zusammenfassung). Für den App-Admin ohne Mitgliedschaft `editor` |
+| `role` | [Role](#role) | Stufe des Benutzers in dieser Gruppe (Zusammenfassung: `editor` mit der Rolle Notenwart, sonst `member`). Kennt weder Vorstand noch Modulrollen, zum Anzeigen dient `role_names`. Für den App-Admin ohne Mitgliedschaft `editor` |
+| `role_names` | Liste von Text | Namen der Rollen des Benutzers in dieser Gruppe zum Anzeigen: zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen der Gruppe nach Name. „Mitglied“ nur, wenn er sonst keine Rolle hat. Für den App-Admin ohne Mitgliedschaft leer |
 | `modules` | Liste von [ModuleInfo](#moduleinfo) | eingeschaltete Module in Reihenfolge der Navigation |
 | `read_only` | Bool | Das Konto der Gruppe ist nur lesbar: jede schreibende Anfrage antwortet `403`. Die App sperrt dann ihre Bedienelemente |
 | `permissions` | Liste von Text | Berechtigungen des Benutzers in dieser Gruppe, alle seine Rollen zusammen (zum Beispiel `noten.schreiben`). Für den App-Admin alle Berechtigungen des Katalogs, auch ohne Mitgliedschaft. Die App blendet damit Bedienelemente aus, durchgesetzt wird immer auf dem Server |
@@ -420,6 +460,8 @@ Ein Notensatz in einer Liste (Element von `ScoreSetPage.items`).
 | `piece` | [PieceOut](#pieceout) | das Stück |
 | `archive_number` | Text? | Archivnummer, in der Gruppe eindeutig |
 | `storage_location` | Text? | Lagerort |
+| `publisher_url` | Text? | Adresse der Verlagsseite der Ausgabe (`http` oder `https`). Neues optionales Feld (#530) |
+| `recording_url` | Text? | Adresse einer Aufnahme zum Anhören, etwa auf YouTube oder Spotify (`http` oder `https`). Neues optionales Feld (#530) |
 | `status` | [ScoreSetStatus](#scoresetstatus) | Vollständigkeit |
 | `loan` | [ScoreSetLoanOut](#scoresetloanout)? | offene Ausleihe, `null` im Archiv. Neues optionales Feld |
 
@@ -562,10 +604,12 @@ Anfrage von `POST` und `PUT /g/{slug}/scores…`. Beim Anlegen mit `piece_id` we
 | `tags` | Liste von Text | nein | Schlagworte, Standard `[]`, leere Einträge entfallen |
 | `archive_number` | Text? | nein | Archivnummer, in der Gruppe eindeutig |
 | `storage_location` | Text? | nein | Lagerort |
+| `publisher_url` | Text? | nein | Adresse der Verlagsseite, nur `http` oder `https` mit Host, höchstens 2000 Zeichen, sonst `422`. Leerer Text oder `null` löscht sie. Neues optionales Feld, siehe unten |
+| `recording_url` | Text? | nein | Adresse einer Aufnahme, Regeln wie bei `publisher_url`. Neues optionales Feld, siehe unten |
 | `status` | [ScoreSetStatus](#scoresetstatus) | nein | Standard `complete` |
 | `purchase` | [PurchaseInput](#purchaseinput)? | nein | Kaufdaten. Weggelassen oder `null` bleiben die gespeicherten unverändert (Ausnahme vom Ersetzen aller Felder). Neues optionales Feld |
 
-Ausnahme vom Ersetzen beim `PUT`: `tempo_bpm`, `time_signature` und `musical_key` werden nur übernommen, wenn sie im Request vorkommen. Fehlen sie, bleibt der gespeicherte Wert, so löschen ältere Clients nichts. `null` löscht den Wert.
+Ausnahme vom Ersetzen beim `PUT`: `tempo_bpm`, `time_signature`, `musical_key`, `publisher_url` und `recording_url` werden nur übernommen, wenn sie im Request vorkommen. Fehlen sie, bleibt der gespeicherte Wert, so löschen ältere Clients nichts. `null` löscht den Wert.
 
 ### PurchaseInput
 
@@ -1016,7 +1060,7 @@ Ein Notensatz wie [ScoreSetSummary](#scoresetsummary), dazu:
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `id`, `piece`, `archive_number`, `storage_location`, `status`, `loan` | | wie bei [ScoreSetSummary](#scoresetsummary). `loan` ist neu und optional, Empfänger und Id nur mit `noten.ausleihen` |
+| `id`, `piece`, `archive_number`, `storage_location`, `publisher_url`, `recording_url`, `status`, `loan` | | wie bei [ScoreSetSummary](#scoresetsummary). `loan` ist neu und optional, Empfänger und Id nur mit `noten.ausleihen` |
 | `files` | Liste von [SyncFile](#syncfile) | **Alle** aktuellen Dateien in Partiturreihenfolge. Eine Datei, die die App kennt und die hier fehlt, ist gelöscht |
 
 ### SyncFile

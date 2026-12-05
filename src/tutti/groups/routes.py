@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tutti.access import AdminUser, GroupAccess, GroupAccessForLeaving, GroupContext, MemberAccess
 from tutti.app_setup import setup_context
-from tutti.auth.session import CurrentUser
+from tutti.auth.session import CurrentUser, safe_next_path
 from tutti.avatars import PICTURE_HEADERS, PICTURE_MEDIA_TYPES, picture_source, stored_picture_key
 from tutti.db import DbSession
 from tutti.filestore import file_store
@@ -35,8 +35,9 @@ from tutti.groups.role_admin import RoleError
 from tutti.groups.service import visible_groups
 from tutti.loans.service import OpenLoansSummary, open_loans_of_member, summarise_open_loans
 from tutti.mcp_setup import mcp_setup_context
-from tutti.models import Group, Instrument, MemberInstrument, Membership, User
+from tutti.models import Group, Instrument, MemberInstrument, Membership, OnboardingState, User
 from tutti.modules import personal_group_tiles
+from tutti.onboarding import choose_state, finish_if_complete, onboarding_status
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
 from tutti.permissions import GROUP_ADMIN
 from tutti.quotas.usage import usage_of
@@ -248,6 +249,45 @@ def own_avatar(request: Request, user: CurrentUser) -> Response:
     return avatar_response(request, user)
 
 
+# Messages after a choice in the onboarding (#534)
+ONBOARDING_MESSAGES = {
+    OnboardingState.OPEN: (
+        "Alles klar. Dein Profil kannst du jederzeit unter „Mein Profil“ einrichten."
+    ),
+    OnboardingState.DONE: "Dein Profil ist eingerichtet.",
+    OnboardingState.SKIPPED: (
+        "Der Hinweis erscheint nicht mehr. Dein Profil findest du unter „Mein Profil“."
+    ),
+}
+
+
+@global_router.post("/me/onboarding")
+def set_onboarding(
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    state: Annotated[OnboardingState, Form()],
+    next_path: Annotated[str, Form(alias="next")] = "/",
+) -> Response:
+    """Stores a choice in the onboarding: later, done or skipped (#534).
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in user.
+    :param db: Database session of the request.
+    :param state: ``open`` (later), ``done`` or ``skipped``.
+    :param next_path: Local path to return to.
+    :return: Redirect back to the page.
+    :raises HTTPException: 400 for ``welcome``, which only the first login sets.
+    """
+    try:
+        choose_state(user, state)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST) from error
+    db.commit()
+    flash(request, ONBOARDING_MESSAGES[state])
+    return redirect_to(safe_next_path(next_path))
+
+
 def get_member_of_group(membership_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> Membership:
     """Loads a membership of the path, restricted to the group of the path.
 
@@ -430,6 +470,8 @@ OwnInstrument = Annotated[MemberInstrument, Depends(get_own_instrument)]
 def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResponse:
     """Shows the own profile with the instruments played in the group.
 
+    While the onboarding of a new member runs (#534) the page opens with its steps.
+
     :param request: Current request.
     :param ctx: Group context of the request.
     :param db: Database session of the request.
@@ -441,6 +483,7 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
         "groups/profile.html",
         {
             "ctx": ctx,
+            "onboarding": onboarding_status(db, ctx.user),
             "instruments": instruments,
             "open_loans": own_open_loans(db, ctx),
             "picture_source": picture_source(request.app.state.settings),
@@ -519,6 +562,11 @@ def add_own_instrument(
         db.rollback()
     else:
         flash(request, "Instrument hinzugefügt.")
+    # The instrument is the step of the onboarding (#534); with it the profile is set up. The
+    # user of the context belongs to this session, so the change is committed with it
+    if finish_if_complete(db, ctx.user):
+        db.commit()
+        flash(request, "Dein Profil ist eingerichtet.")
     return redirect_to(f"/g/{ctx.group.slug}/profile")
 
 

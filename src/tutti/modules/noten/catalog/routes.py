@@ -72,6 +72,7 @@ from tutti.shops_routes import shops_path
 from tutti.storage import score_set_key
 from tutti.templating import templates
 from tutti.value_lists import shop_checker, shop_choice
+from tutti.web_links import InvalidUrlError, clean_url
 
 router = APIRouter(prefix="/g/{slug}")
 
@@ -103,6 +104,8 @@ class ScoreSetForm(BaseModel):
     musical_key: str = ""
     archive_number: str = ""
     storage_location: str = ""
+    publisher_url: str = ""
+    recording_url: str = ""
     status: ScoreSetStatus = ScoreSetStatus.COMPLETE
     # Purchase data, only taken from roles with noten.schreiben (the whole form needs it)
     purchase_date: str = ""
@@ -150,6 +153,7 @@ def apply_score_set_fields(db: Session, score_set: ScoreSet, form: ScoreSetForm)
     :param form: Submitted form.
     :raises PurchaseError: When the purchase data are wrong or the shop is not in the shop list
         of the group (the shop the score set already has stays allowed).
+    :raises InvalidUrlError: When a link is no http or https address.
     """
     apply_purchase(
         score_set,
@@ -163,6 +167,8 @@ def apply_score_set_fields(db: Session, score_set: ScoreSet, form: ScoreSetForm)
     )
     score_set.archive_number = blank_to_none(form.archive_number)
     score_set.storage_location = blank_to_none(form.storage_location)
+    score_set.publisher_url = clean_url(form.publisher_url)
+    score_set.recording_url = clean_url(form.recording_url)
     if not score_set.lineup:  # with a lineup the status is calculated from the files
         score_set.status = form.status
 
@@ -189,6 +195,8 @@ def form_values(piece: Piece, score_set: ScoreSet) -> ScoreSetForm:
         musical_key=piece.musical_key or "",
         archive_number=score_set.archive_number or "",
         storage_location=score_set.storage_location or "",
+        publisher_url=score_set.publisher_url or "",
+        recording_url=score_set.recording_url or "",
         status=score_set.status,
         purchase_date=score_set.purchase_date.isoformat() if score_set.purchase_date else "",
         purchase_shop=score_set.purchase_shop or "",
@@ -389,7 +397,7 @@ def create_score_set(
     score_set = ScoreSet(group_id=ctx.group.id, piece=piece)
     try:
         apply_score_set_fields(db, score_set, form)
-    except PurchaseError as error:
+    except (PurchaseError, InvalidUrlError) as error:
         db.rollback()
         return render_form(request, ctx, db, form, chosen_piece=chosen_piece, error=str(error))
     db.add(score_set)
@@ -501,7 +509,7 @@ def update_score_set(
 
     try:
         apply_score_set_fields(db, score_set, form)
-    except PurchaseError as error:
+    except (PurchaseError, InvalidUrlError) as error:
         db.rollback()
         return render_form(request, ctx, db, form, score_set=score_set, error=str(error))
     try:

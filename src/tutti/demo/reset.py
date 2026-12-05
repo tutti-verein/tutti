@@ -16,10 +16,7 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import date
-from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.orm import Session
 
@@ -29,6 +26,7 @@ from tutti.config import Settings
 from tutti.demo.users import ensure_demo_users
 from tutti.filestore import file_store
 from tutti.models import Group
+from tutti.schema import rebuild_schema, upgrade_to_head
 from tutti.seed import seed
 
 logger = logging.getLogger(__name__)
@@ -41,8 +39,6 @@ MARKER_PREFIX = "tutti-demo "
 CHECK_INTERVAL_SECONDS = 600
 # Stored files of users (pictures) and accounts (exports) live below these keys
 OTHER_PREFIXES = ("users", "accounts")
-# Root of the repository or of the image (/app): alembic/ lies next to src/
-ROOT = Path(__file__).resolve().parents[3]
 
 
 def _marker(connection: Connection) -> str | None:
@@ -82,18 +78,10 @@ def _mark(connection: Connection, day: date) -> None:
 def _migrate(settings: Settings) -> None:
     """Builds the empty schema with the migrations, as ``alembic upgrade head`` does.
 
-    No alembic.ini, so the logging of the app stays as it is.
-
     :param settings: Settings with the database URL.
     :raises FileNotFoundError: when the migrations are not next to the code.
     """
-    script_location = ROOT / "alembic"
-    if not script_location.is_dir():
-        raise FileNotFoundError(script_location)
-    config = Config()
-    config.set_main_option("script_location", str(script_location))
-    config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
-    command.upgrade(config, "head")
+    upgrade_to_head(settings.database_url)
 
 
 def fill(engine: Engine, settings: Settings) -> None:
@@ -148,10 +136,7 @@ def reset_demo(engine: Engine, settings: Settings, today: date) -> bool:
                 return False
             lock.commit()
             _delete_files(engine, settings)
-            with engine.begin() as connection:
-                connection.execute(text("DROP SCHEMA public CASCADE"))
-                connection.execute(text("CREATE SCHEMA public"))
-            _migrate(settings)
+            rebuild_schema(engine, settings.database_url)
             fill(engine, settings)
             with engine.begin() as connection:
                 _mark(connection, today)

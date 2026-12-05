@@ -17,6 +17,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /labels/layouts` | angemeldet | Kern |
 | `GET /me` | angemeldet | Kern |
 | `GET /me/avatar` | angemeldet | Kern |
+| `PUT /me/onboarding` | angemeldet | Kern |
 | `GET /g/{slug}/ping` | Mitglied | Kern |
 | `GET /accounts` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
@@ -223,12 +224,15 @@ Prüft, ob ein Token angenommen wird, etwa direkt nach der Anmeldung.
 
 ### GET /api/v1/me
 
-Der Einstieg der App: Profil, Gruppen mit Rolle und Modulen. Die App baut ihre Navigation daraus.
+Der Einstieg der App: Profil, Gruppen mit Rollen und Modulen. Die App baut ihre Navigation daraus.
 
 - **Antwort `200`:** [`Me`](modelle.md#me). `groups` enthält nur Gruppen, in denen der Benutzer Mitglied ist, sortiert nach Name (deutsche Sortierung), ohne Gruppen aus Konten im Zustand `deletion` (die antworten ohnehin mit `404`). Eine Gruppe, in der man nicht Mitglied ist, taucht nirgends auf. **App-Admins** (`is_admin`) sehen dagegen alle Gruppen der Instanz (ohne Konten im Zustand `deletion`), auch ohne Mitgliedschaft. Je Gruppe haben sie alle Berechtigungen in `permissions`, und `role` ist `editor`, wenn keine Mitgliedschaft besteht.
+- `role_names` nennt je Gruppe die Rollen des Benutzers zum Anzeigen (seit 05.12.2026, #535): zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen nach Name, „Mitglied“ nur ohne andere Rolle. `role` ist nur die Stufe `editor`/`member` und kennt weder den Vorstand noch Modulrollen, die App zeigt deshalb `role_names`.
 - `accent` ist die Akzentfarbe des Benutzers aus der festen Palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). Hat er keine gewählt, gilt die der Installation, unbekannte Werte werden zu `petrol`.
 - `score_columns` sind die Felder, die der Benutzer in der Notenliste neben dem Titel sieht: eine Liste aus `composer`, `arranger`, `publisher`, `genre`, `difficulty`, `gema_work_number`, `duration`, `status`, `archive_number`, `storage_location`. `null` heißt Standard (Komponist und Status), eine leere Liste heißt „nur der Titel“.
+- `show_recordings` sagt, ob „Meine Mappe“ zu jedem Stück den Link zur Aufnahme zeigt (#530). Der Benutzer wählt das auf der Mappenseite im Web, die Wahl gilt auf allen Geräten.
 - `avatar_url` ist ein Pfad (`/api/v1/me/avatar?v=<Prüfsumme>`), den die App mit demselben Token abruft. Die Prüfsumme ändert sich mit dem Bild, so kann die App es zwischenspeichern.
+- `onboarding` sagt, ob die App einen neuen Benutzer zu seinem Profil führen soll (#534): Bei `pending` `true` zeigt sie den Hinweis, bei `state` `welcome` als Willkommen mit „Profil einrichten“, „Später“ und „Überspringen“, bei `open` dezent. Der Stand gilt für Web und Apps gemeinsam.
 - **Fehler:** `401`, `404` (API abgeschaltet)
 
 ### GET /api/v1/me/avatar
@@ -237,6 +241,15 @@ Das eigene Profilbild.
 
 - **Antwort `200`:** das Bild (`image/png`, `image/jpeg` oder `image/webp`) mit `ETag`. Mit `If-None-Match` antwortet der Server `304` ohne Inhalt.
 - **Fehler:** `404` ohne Profilbild (dann zeigt die App Initialen)
+
+### PUT /api/v1/me/onboarding
+
+Speichert eine Wahl im Onboarding (#534): später, eingerichtet oder übersprungen. Web und Apps teilen den Stand, ein in der App weggeklickter Hinweis erscheint auch im Web nicht mehr.
+
+- **Rolle:** angemeldet. **Modul:** Kern.
+- **Body:** [`OnboardingInput`](modelle.md#onboardinginput)
+- **Antwort `200`:** [`OnboardingInfo`](modelle.md#onboardinginfo). `open` holt ein beendetes Onboarding (`done`, `skipped`) nicht zurück, die Antwort zeigt dann den unveränderten Stand. Fügt der Benutzer im Web ein Instrument hinzu, endet das Onboarding von selbst mit `done`.
+- **Fehler:** `401`, `404` (API abgeschaltet), `422` bei einem anderen Wert als `open`, `done` oder `skipped`
 
 ### GET /api/v1/g/{slug}/ping
 
@@ -666,9 +679,9 @@ Sucht und listet die Notensätze der Gruppe, seitenweise.
 Legt einen Notensatz an, mit neuem Stück oder einem vorhandenen.
 
 - **Rolle:** Notenwart. **Modul:** `noten`.
-- **Body:** [`ScoreSetInput`](modelle.md#scoresetinput). Mit `piece_id` wird das vorhandene Stück verwendet und alle Stückfelder (`title`, `composer` …) werden ignoriert. Ohne `piece_id` ist `title` Pflicht. `purchase` (Kaufdaten) ist optional, ebenso `tempo_bpm`, `time_signature` und `musical_key` (nur Code).
+- **Body:** [`ScoreSetInput`](modelle.md#scoresetinput). Mit `piece_id` wird das vorhandene Stück verwendet und alle Stückfelder (`title`, `composer` …) werden ignoriert. Ohne `piece_id` ist `title` Pflicht. `purchase` (Kaufdaten) ist optional, ebenso `tempo_bpm`, `time_signature` und `musical_key` (nur Code) sowie die Links `publisher_url` und `recording_url` (#530).
 - **Antwort `201`:** [`ScoreSetDetail`](modelle.md#scoresetdetail)
-- **Fehler:** `404` (`piece_id` gibt es nicht), `422` (kein Titel, falsche Kaufdaten, ein `purchase.purchase_shop` außerhalb der Shop-Liste der Gruppe (#490), Tempo außerhalb 1 bis 400 oder unbekannter Tonartcode), `409` (Archivnummer in der Gruppe vergeben)
+- **Fehler:** `404` (`piece_id` gibt es nicht), `422` (kein Titel, falsche Kaufdaten, ein `purchase.purchase_shop` außerhalb der Shop-Liste der Gruppe (#490), Tempo außerhalb 1 bis 400, unbekannter Tonartcode oder ein Link, der keine `http`- oder `https`-Adresse ist), `409` (Archivnummer in der Gruppe vergeben)
 
 ### POST /api/v1/g/{slug}/scores/labels
 
@@ -692,10 +705,10 @@ Ein Notensatz mit allen Stimmen und Kommentaren.
 Ersetzt die Angaben eines Notensatzes **und seines Stücks**. Felder, die fehlen, werden leer (`null`, `[]`) beziehungsweise bekommen den Standard (`status` wird `complete`). Die App schickt deshalb immer alle Felder.
 
 - **Rolle:** Notenwart. **Modul:** `noten`.
-- **Body:** [`ScoreSetInput`](modelle.md#scoresetinput), `title` ist Pflicht, `piece_id` wird ignoriert. Eine Ausnahme vom Ersetzen ist `purchase`: Weggelassen (oder `null`) bleiben die gespeicherten Kaufdaten unverändert, gegeben ersetzt es alle vier Felder. Der Beleg bleibt immer (siehe `PUT …/receipt`). Eine zweite Ausnahme sind `tempo_bpm`, `time_signature` und `musical_key`: Sie ändern sich nur, wenn sie im Body stehen (`null` löscht sie), fehlen sie, bleibt der alte Wert.
+- **Body:** [`ScoreSetInput`](modelle.md#scoresetinput), `title` ist Pflicht, `piece_id` wird ignoriert. Eine Ausnahme vom Ersetzen ist `purchase`: Weggelassen (oder `null`) bleiben die gespeicherten Kaufdaten unverändert, gegeben ersetzt es alle vier Felder. Der Beleg bleibt immer (siehe `PUT …/receipt`). Eine zweite Ausnahme sind `tempo_bpm`, `time_signature`, `musical_key`, `publisher_url` und `recording_url` (#530): Sie ändern sich nur, wenn sie im Body stehen (`null` löscht sie), fehlen sie, bleibt der alte Wert.
 - **Antwort `200`:** [`ScoreSetDetail`](modelle.md#scoresetdetail)
 - **Status:** Hat der Notensatz eine Besetzung (`lineup` nicht leer), wird `status` **ignoriert**: Der Status folgt dann aus den Stimmen (siehe `PUT …/lineup`). So darf die App ein gelesenes `ScoreSetDetail` unverändert zurückschicken.
-- **Fehler:** `404`, `422` (kein Titel, falsche Kaufdaten, Tempo außerhalb 1 bis 400 oder unbekannter Tonartcode), `409` (Archivnummer vergeben)
+- **Fehler:** `404`, `422` (kein Titel, falsche Kaufdaten, Tempo außerhalb 1 bis 400, unbekannter Tonartcode oder ein Link, der keine `http`- oder `https`-Adresse ist), `409` (Archivnummer vergeben)
 - **Achtung:** Das Stück kann auch anderen Gruppen gehören, eine Änderung gilt für alle, die es verwenden.
 
 ### DELETE /api/v1/g/{slug}/scores/{score_set_id}

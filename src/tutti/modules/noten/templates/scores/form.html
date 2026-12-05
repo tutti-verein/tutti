@@ -121,6 +121,18 @@
         </select>
         {% endif %}
       </div>
+      {# Links of this edition (#530): shown on the score set; the recording can also go into the
+         setlist print view and "Meine Mappe" #}
+      <div class="col-12 col-lg-6">
+        <label class="form-label" for="publisher_url">Verlagsseite</label>
+        <input class="form-control" type="url" id="publisher_url" name="publisher_url" value="{{ values.publisher_url }}" placeholder="https://" maxlength="2000" aria-describedby="publisher_url-hint">
+        <small class="form-text" id="publisher_url-hint">Link zur Produktseite der Ausgabe beim Verlag.</small>
+      </div>
+      <div class="col-12 col-lg-6">
+        <label class="form-label" for="recording_url">Aufnahme</label>
+        <input class="form-control" type="url" id="recording_url" name="recording_url" value="{{ values.recording_url }}" placeholder="https://" maxlength="2000" aria-describedby="recording_url-hint">
+        <small class="form-text" id="recording_url-hint">Link zu einer Aufnahme zum Anhören, etwa auf YouTube oder Spotify.</small>
+      </div>
     </div>
   </fieldset>
 

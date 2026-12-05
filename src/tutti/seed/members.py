@@ -101,7 +101,8 @@ def seed_members(db: Session, group: Group, rng: random.Random) -> list[tuple[Me
         subject = f"{SUBJECT_PREFIX}{group.slug}:{index}"
         user = db.scalar(select(User).where(User.oidc_subject == subject))
         if user is None:
-            user = User(oidc_subject=subject, display_name=person.name)
+            # The first member shows the recording links in "Meine Mappe" (#530), the others not
+            user = User(oidc_subject=subject, display_name=person.name, show_recordings=index == 0)
             db.add(user)
             db.flush()
         membership = Membership(

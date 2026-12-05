@@ -17,9 +17,9 @@ from contextlib import ExitStack
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from sqlalchemy import nulls_last, select
@@ -364,6 +364,42 @@ def folder_page(
             "choices": part_choices(setlist) if may_choose else [],
         },
     )
+
+
+@router.post("/{setlist_id}/recordings")
+def set_show_recordings(
+    ctx: GroupAccess,
+    setlist: GroupSetlist,
+    db: DbSession,
+    show: Annotated[str, Form()] = "",
+    part: Annotated[str, Form()] = "",
+    since: Annotated[str, Form()] = "",
+) -> RedirectResponse:
+    """Shows or hides the recording links in Meine Mappe, stored for the user (#530).
+
+    The choice belongs to the user, not to the group or setlist, so it holds in every folder and
+    on every device.
+
+    :param ctx: Group context of the request, only its user is changed.
+    :param setlist: Setlist the folder page showed, already checked against the group.
+    :param db: Database session of the request.
+    :param show: ``1`` to show the links, anything else hides them.
+    :param part: Part the page showed, kept for the way back.
+    :param since: Day the page was narrowed to, kept for the way back when it is a date.
+    :return: Redirect to the same folder page.
+    """
+    ctx.user.show_recordings = show == "1"
+    db.commit()
+    query = {"part": part} if part else {}
+    try:
+        if since:
+            query["since"] = date.fromisoformat(since).isoformat()
+    except ValueError:
+        pass  # a broken day only loses the narrowing, not the setting
+    target = f"/g/{ctx.group.slug}/folder/{setlist.id}"
+    if query:
+        target += "?" + urlencode(query)
+    return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/{setlist_id}/download")

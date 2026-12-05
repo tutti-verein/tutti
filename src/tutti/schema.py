@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Compares the schema of the database with the migrations this code ships with.
+"""Compares the schema of the database with the migrations this code ships with, and rebuilds it.
 
 With several instances the migrations run once as a step of their own (``scripts/start.sh
 migrate``) instead of at every start. The readiness check (``/health/ready``) uses this module to
@@ -15,8 +15,10 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
+from alembic import command
+from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import text
+from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -99,3 +101,53 @@ def _report_newer(revisions: frozenset[str]) -> None:
         "Database has revisions this code does not know (%s), taken as newer; ready",
         ", ".join(sorted(revisions)),
     )
+
+
+def _alembic_config(database_url: str) -> Config:
+    """Builds the configuration of the shipped migrations without alembic.ini.
+
+    No alembic.ini, so the logging of the app stays as it is.
+
+    :param database_url: URL of the database.
+    :return: The configuration.
+    :raises FileNotFoundError: when the migrations are not next to the code.
+    """
+    if not MIGRATIONS.is_dir():
+        raise FileNotFoundError(MIGRATIONS)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS))
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    return config
+
+
+def upgrade_to_head(database_url: str) -> None:
+    """Migrates a database to the newest revision, as ``alembic upgrade head`` does.
+
+    :param database_url: URL of the database.
+    :raises FileNotFoundError: when the migrations are not next to the code.
+    """
+    command.upgrade(_alembic_config(database_url), "head")
+
+
+def rebuild_schema(engine: Engine, database_url: str) -> None:
+    """Drops the schema ``public`` with everything in it and builds it again by the migrations.
+
+    Afterwards the database looks like a fresh installation, also for tables, functions and
+    extensions added by later migrations. Used by the demo reset (#256) and the factory reset
+    (#531). Dropping and migrating share one transaction (``alembic/env.py`` takes the connection
+    from ``config.attributes``): if a migration fails, the old schema with its data is still
+    there. The database user needs to own the schema ``public`` (the owner of the database
+    does), as for the migrations. The pool of the engine is emptied, its connections may still
+    know the old tables.
+
+    :param engine: Engine of the database; no connection of it may hold a transaction.
+    :param database_url: URL of the same database, for the migrations.
+    :raises FileNotFoundError: when the migrations are not next to the code.
+    """
+    config = _alembic_config(database_url)
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    engine.dispose()

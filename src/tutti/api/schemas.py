@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from tutti.models import AccountState, ExportState, QuotaMetric, Role
+from tutti.models import AccountState, ExportState, OnboardingState, QuotaMetric, Role
 
 
 class ModuleInfo(BaseModel):
@@ -22,7 +22,19 @@ class GroupInfo(BaseModel):
 
     slug: str = Field(description="Short name of the group, part of every group path")
     name: str
-    role: Role = Field(description="Role of the user in this group")
+    role: Role = Field(
+        description=(
+            "Level of the user in this group: `editor` with the Notenwart role, else `member`. "
+            "Only a summary, it knows neither the board nor module roles; show `role_names`"
+        )
+    )
+    role_names: list[str] = Field(
+        description=(
+            "Names of the roles the user holds, for display: board first, then module roles, "
+            "then own roles of the group; `Mitglied` only without another role, empty for the "
+            "app admin outside the group"
+        )
+    )
     modules: list[ModuleInfo] = Field(
         description="Modules switched on for the group, in navigation order"
     )
@@ -31,6 +43,42 @@ class GroupInfo(BaseModel):
     )
     read_only: bool = Field(
         description="The account of the group is read-only: every write request answers 403"
+    )
+
+
+class OnboardingStepInfo(BaseModel):
+    """A step of setting up the profile after the first login (#534)."""
+
+    key: str = Field(description="Stable identifier of the step: `instruments`")
+    label: str = Field(description="Name of the step in the interface")
+    done: bool = Field(description="Done in at least one group of the user")
+
+
+class OnboardingInfo(BaseModel):
+    """Where the user stands with setting up their profile after the first login (#534)."""
+
+    state: OnboardingState = Field(
+        description=(
+            '`welcome`: new user, show the welcome note; `open`: chose "later", show a quiet '
+            "hint; `done` or `skipped`: show nothing"
+        )
+    )
+    pending: bool = Field(
+        description="`true` while the app should point to the profile: welcome or open, a step open"
+    )
+    steps: list[OnboardingStepInfo] = Field(
+        description="Steps in their order; only filled while the state is `welcome` or `open`"
+    )
+
+
+class OnboardingInput(BaseModel):
+    """A choice in the onboarding."""
+
+    state: Literal["open", "done", "skipped"] = Field(
+        description=(
+            "`open`: later (a finished onboarding stays finished), `done`: set up, "
+            "`skipped`: never show it again"
+        )
     )
 
 
@@ -49,6 +97,14 @@ class Me(BaseModel):
     )
     score_columns: list[str] | None = Field(
         description="Fields the score list shows next to the title, `null` for the default"
+    )
+    onboarding: OnboardingInfo = Field(
+        description="Setting up the profile after the first login (#534), the same as on the web"
+    )
+    show_recordings: bool = Field(
+        False,
+        description='"Meine Mappe" shows the recording link of each piece (#530), chosen on '
+        "the folder page",
     )
     groups: list[GroupInfo]
 

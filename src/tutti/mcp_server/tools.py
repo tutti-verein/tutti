@@ -123,6 +123,8 @@ def merged_score_set(current: dict[str, Any], changes: dict[str, Any]) -> dict[s
     data = {field: piece[field] for field in PIECE_FIELDS}
     data["archive_number"] = current["archive_number"]
     data["storage_location"] = current["storage_location"]
+    data["publisher_url"] = current.get("publisher_url")
+    data["recording_url"] = current.get("recording_url")
     data["status"] = current["status"]
     data.update(changes)
     try:
@@ -275,15 +277,16 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
 
     @server.tool(annotations=READ)
     async def list_groups(ctx: Context) -> dict[str, Any]:
-        """List the groups (clubs, bands) the signed-in member belongs to, with their role, the
-        permissions they hold in each group and the switched-on modules. Start here to learn
-        the slugs."""
+        """List the groups (clubs, bands) the signed-in member belongs to, with their roles
+        (names in `role_names`, `role` is only the level member or editor), the permissions
+        they hold in each group and the switched-on modules. Start here to learn the slugs."""
         user = user_of(ctx)
         groups = [
             {
                 "slug": group["slug"],
                 "name": group["name"],
                 "role": group["role"],
+                "role_names": group.get("role_names", []),
                 "modules": [module["key"] for module in group["modules"]],
                 "read_only": group["read_only"],
                 "permissions": group["permissions"],
@@ -323,7 +326,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     @server.tool(annotations=READ)
     async def get_score_set(ctx: Context, score_set_id: IdArg, group: GroupArg = None) -> Any:
         """Get one score set with its parts (which instruments and voices are there or
-        missing), comments, lineup and loan."""
+        missing), comments, lineup, loan and the links to the publisher's page and a
+        recording."""
         return await call(ctx, group, "GET", f"/scores/{score_set_id}")
 
     @server.tool(annotations=WRITE)
@@ -386,12 +390,28 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         ] = None,
         archive_number: OptionalText = None,
         storage_location: OptionalText = None,
+        publisher_url: Annotated[
+            str | None,
+            Field(
+                description="Web address (http or https) of the publisher's product page of this "
+                "edition; empty text clears it"
+            ),
+        ] = None,
+        recording_url: Annotated[
+            str | None,
+            Field(
+                description="Web address (http or https) of one recording to listen to, e.g. on "
+                "YouTube or Spotify; empty text clears it"
+            ),
+        ] = None,
     ) -> Any:
         """Fill in or correct the details of one score set: title, composer, arranger,
         publisher, genre, GEMA work number, duration, difficulty, tags, tempo, time signature,
-        key, archive number and storage location. Only the fields you pass change; empty text
-        clears a field. All fields except archive number and storage location belong to the
-        piece and change for every score set of the same piece in the account.
+        key, archive number, storage location, publisher page and recording. Only the fields you
+        pass change; empty text clears a field. All fields except archive number, storage location
+        and the two links belong to the piece and change for every score set of the same piece in
+        the account. The links belong to this score set: the publisher's page of the edition the
+        group owns and one recording the musicians can listen to.
 
         To research missing details, read the score set with get_score_set first and search the
         web with title, composer and arranger: the publisher's page of the edition (duration,
@@ -415,6 +435,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             "musical_key": musical_key,
             "archive_number": archive_number,
             "storage_location": storage_location,
+            "publisher_url": publisher_url,
+            "recording_url": recording_url,
         }
         changes = {key: value for key, value in changes.items() if value is not None}
         if not changes:

@@ -27,6 +27,7 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules.noten.setlists.ordering import piece_key, sort_entries, sort_in_blocks
 from tutti.musical_keys import musical_summary
+from tutti.web_links import safe_url
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,9 @@ class SetlistRow:
     tempo_bpm: int | None = None
     time_signature: str | None = None
     musical_key: str | None = None
+    # Link to a recording of the score set (#530), offered in the print view; snapshots from before
+    # lack it
+    recording_url: str | None = None
     # Only known for live rows; the edit mode needs it, the snapshot does not keep it
     score_set_id: uuid.UUID | None = None
 
@@ -91,6 +95,7 @@ def live_rows(setlist: Setlist) -> list[SetlistRow]:
                 tempo_bpm=piece.tempo_bpm,
                 time_signature=piece.time_signature,
                 musical_key=piece.musical_key,
+                recording_url=entry.score_set.recording_url,
                 score_set_id=entry.score_set_id,
             )
         )
@@ -113,10 +118,21 @@ def serialize_row(row: SetlistRow) -> dict[str, Any]:
 def deserialize_row(values: dict[str, Any]) -> SetlistRow:
     """Restores a row from the played snapshot.
 
-    :param values: Values as written by ``serialize_row``.
+    The recording link is checked again (#530): a snapshot can come from an account import, and
+    the print view puts the link into an ``href``, so anything but an http or https address is
+    dropped.
+
+    :param values: Values as written by ``serialize_row``; snapshots from before #530 lack the
+        recording.
     :return: The row.
     """
-    return SetlistRow(**{**values, "kind": SetlistEntryKind(values["kind"])})
+    return SetlistRow(
+        **{
+            **values,
+            "kind": SetlistEntryKind(values["kind"]),
+            "recording_url": safe_url(values.get("recording_url")),
+        }
+    )
 
 
 def setlist_rows(setlist: Setlist) -> list[SetlistRow]:

@@ -4,7 +4,8 @@
 They sign in without the IdP (``routes.py``), so they never are app admins: an admin could delete
 the demo groups for everybody until the next reset. Their subjects start with ``demo:``, which no
 IdP hands out, so they cannot be mistaken for real accounts. Each plays an instrument of the
-demo lineups, so "Meine Mappe" shows their parts.
+demo lineups, so "Meine Mappe" shows their parts; only the newcomer has none yet and is led to the
+profile by the onboarding (#534), as a member after their first login would be.
 """
 
 from dataclasses import dataclass
@@ -13,7 +14,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.groups.roles import set_standard_role, standard_role
-from tutti.models import Group, Instrument, MemberInstrument, Membership, Role, User
+from tutti.models import (
+    Group,
+    Instrument,
+    MemberInstrument,
+    Membership,
+    OnboardingState,
+    Role,
+    User,
+)
 
 SUBJECT_PREFIX = "demo:"
 # Any fixed number, taken while the demo users are repaired
@@ -31,6 +40,7 @@ class DemoUser:
     :param level: Level in each group (Mitglied or Notenwart).
     :param extra_roles: Keys of further standard roles (``board``, ``inventar``).
     :param instrument: Instrument, tuning and part a new membership gets, ``None`` for none.
+    :param newcomer: Starts with the onboarding of a first login (#534) instead of a set-up profile.
     """
 
     key: str
@@ -40,6 +50,7 @@ class DemoUser:
     level: Role
     extra_roles: tuple[str, ...] = ()
     instrument: tuple[str, str | None, str | None] | None = None
+    newcomer: bool = False
 
     @property
     def subject(self) -> str:
@@ -85,6 +96,14 @@ DEMO_USERS = (
         Role.MEMBER,
         instrument=("Posaune", None, "1"),
     ),
+    DemoUser(
+        "neu",
+        "Nora Neu",
+        "Neues Mitglied",
+        "Ist gerade dazugekommen: Tutti führt sie zum Profil, wo sie ihre Instrumente wählt.",
+        Role.MEMBER,
+        newcomer=True,
+    ),
 )
 USERS_BY_KEY = {user.key: user for user in DEMO_USERS}
 
@@ -125,7 +144,12 @@ def ensure_demo_users(db: Session) -> list[User]:
     for demo in DEMO_USERS:
         user = db.scalar(select(User).where(User.oidc_subject == demo.subject))
         if user is None:
-            user = User(oidc_subject=demo.subject, display_name=demo.name, is_admin=False)
+            user = User(
+                oidc_subject=demo.subject,
+                display_name=demo.name,
+                is_admin=False,
+                onboarding=OnboardingState.WELCOME if demo.newcomer else OnboardingState.DONE,
+            )
             db.add(user)
             db.flush()
         # A demo user is never an app admin, even if an IdP token with its subject said so

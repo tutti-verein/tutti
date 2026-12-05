@@ -61,6 +61,8 @@ API_ROUTES_OUTSIDE_GROUPS = {
     # Label formats, nothing about groups
     "/api/v1/labels/layouts",
     "/api/v1/me/avatar",
+    # Own onboarding state of the user (#534), nothing about groups
+    "/api/v1/me/onboarding",
     "/api/v1/accounts",
     "/api/v1/accounts/{account_id}/stats",
     "/api/v1/accounts/{account_id}/exports",

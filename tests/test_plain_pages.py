@@ -71,7 +71,7 @@ def test_group_overview_shows_tiles_by_role(
 
     page = client.get("/g/beispiel").text
 
-    assert "Deine Rolle: Mitglied" in page
+    assert re.search(r'Deine Rolle:</span><span class="nw-badge">Mitglied</span>', page)
     assert tile_links(page) == [
         "/g/beispiel/music",
         "/g/beispiel/setlists",

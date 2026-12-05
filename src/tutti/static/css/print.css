@@ -196,6 +196,16 @@ tr {
   color: var(--print-accent);
 }
 
+/* Recording link (#530): readable on paper, clickable in the PDF; long addresses wrap anywhere */
+.recording {
+  display: block;
+  margin-top: 0.5mm;
+  color: inherit;
+  font-size: 9pt;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .heading-row td {
   padding-top: 4mm;
   border-bottom: 0.3mm solid var(--print-accent);

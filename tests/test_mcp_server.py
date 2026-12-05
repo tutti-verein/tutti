@@ -447,7 +447,7 @@ def test_account_in_deletion_is_an_unknown_group(
 def test_list_groups_names_the_groups_and_rights_of_the_member(
     app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
 ) -> None:
-    """``list_groups`` shows the member's groups with role and permissions, no other group."""
+    """``list_groups`` shows the member's groups with roles and permissions, no other group."""
     beispielstadt = make_group(db_session, "beispielstadt", "Stadtkapelle Beispielstadt")
     musterhausen = make_group(db_session, "musterhausen", "Brassband Musterhausen")
     make_group(db_session, "fremd", "Fremde Gruppe")
@@ -460,6 +460,8 @@ def test_list_groups_names_the_groups_and_rights_of_the_member(
     assert set(groups) == {"beispielstadt", "musterhausen"}
     assert "noten.lesen" in groups["beispielstadt"]["permissions"]
     assert "noten.schreiben" not in groups["beispielstadt"]["permissions"]
+    assert groups["musterhausen"]["role_names"] == ["Notenwart"]
+    assert groups["beispielstadt"]["role_names"] == ["Mitglied"]
     assert "noten.schreiben" in groups["musterhausen"]["permissions"]
     assert groups["musterhausen"]["role"] == "editor"
 
@@ -915,3 +917,28 @@ def test_only_the_known_metadata_paths_answer_without_a_token(
         other = test_client.get("/.well-known/oauth-protected-resource/anderes")
         longer = test_client.get("/.well-known/oauth-protected-resourcexyz")
     assert other.status_code == longer.status_code == 401
+
+
+def test_update_score_set_sets_links_and_keeps_them_otherwise(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The links change only when passed (#530); a script address is refused."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    score_set = make_score_set(db_session, group, "Marsch der Probe")
+    score_set.publisher_url = "https://verlag.example/marsch"
+    db_session.commit()
+    base = {"score_set_id": str(score_set.id), "group": group.slug}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        recording = {**base, "recording_url": "https://video.example/watch?v=1"}
+        assert not call_tool(test_client, token(idp), "update_score_set", recording)["isError"]
+        other = {**base, "duration_seconds": 200}
+        assert not call_tool(test_client, token(idp), "update_score_set", other)["isError"]
+        script = {**base, "publisher_url": "javascript:alert(1)"}
+        refused = call_tool(test_client, token(idp), "update_score_set", script)
+    db_session.refresh(score_set)
+    assert (score_set.publisher_url, score_set.recording_url) == (
+        "https://verlag.example/marsch",
+        "https://video.example/watch?v=1",
+    )
+    assert refused["isError"]

@@ -307,6 +307,8 @@ def _group_data(
                 "id": str(score_set.id),
                 "archive_number": score_set.archive_number,
                 "storage_location": score_set.storage_location,
+                "publisher_url": score_set.publisher_url,
+                "recording_url": score_set.recording_url,
                 "status": score_set.status.value,
                 "piece": {
                     "title": piece.title,
@@ -632,6 +634,8 @@ def build_archive(db: Session, settings: Settings, account: Account, target: Pat
                         score_set["purchase"]["purchase_shop"],
                         score_set["purchase"]["invoice_number"],
                         score_set["purchase"]["purchase_cost"],
+                        score_set["publisher_url"],
+                        score_set["recording_url"],
                     ]
                 )
             for setlist in group["setlists"]:
@@ -670,6 +674,8 @@ def build_archive(db: Session, settings: Settings, account: Account, target: Pat
                     "Shop",
                     "Rechnungsnummer",
                     "Kosten",
+                    "Verlagsseite",
+                    "Aufnahme",
                 ],
             ),
         )

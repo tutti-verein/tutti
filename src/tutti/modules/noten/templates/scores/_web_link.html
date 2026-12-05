@@ -1,0 +1,7 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Link to an outside page entered for a score set (publisher page, recording, #530).
+   It opens in a new tab without referrer and without access to this page (noopener); the
+   addresses were checked to be http or https when they were saved (tutti.web_links). #}
+{% macro web_link(url, label, icon="box-arrow-up-right") -%}
+<a href="{{ url }}" target="_blank" rel="noopener noreferrer"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}<span class="visually-hidden"> (öffnet in neuem Tab)</span></a>
+{%- endmacro %}

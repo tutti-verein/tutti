@@ -430,4 +430,5 @@ def test_app_administration_lists_its_sections() -> None:
         ("Referenzkatalog", "/admin/catalog", False),
         ("Kontingente", "/admin/quotas", False),
         ("Statistik", "/admin/stats", False),
+        ("Zurücksetzen", "/admin/reset", False),
     ]

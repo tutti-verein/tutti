@@ -94,6 +94,18 @@ MUSICAL_FIELDS: dict[str, tuple[str, str, int]] = {
     "Ouvertüre zur Hauptprobe": ("Gm", "4/4", 92),
 }
 
+# Publisher page and recording of the demo score sets (#530), under the reserved top-level domain
+# ".example" so no link leads to a real page; the march has both, the polka only a recording,
+# the overture only the publisher page and the others none, so every state shows
+WEB_LINKS: dict[str, tuple[str | None, str | None]] = {
+    "Marsch der Probenmuffel": (
+        "https://verlag.example/noten/marsch-der-probenmuffel",
+        "https://video.example/watch?v=probenmuffel",
+    ),
+    "Polka vom Notenständer": (None, "https://audio.example/track/polka-vom-notenstaender"),
+    "Ouvertüre zur Hauptprobe": ("https://verlag.example/noten/ouvertuere-zur-hauptprobe", None),
+}
+
 # The part an incomplete score set lacks, named in its comment
 MISSING_PART = ("Tenorhorn", "2")
 
@@ -271,6 +283,8 @@ def seed_scores(
             archive_number=f"A-{number:03d}",
             storage_location=f"Schrank 1, Fach {number}",
             status=values[-1],
+            publisher_url=WEB_LINKS.get(piece.title, (None, None))[0],
+            recording_url=WEB_LINKS.get(piece.title, (None, None))[1],
         )
         db.add(score_set)
         score_sets.append(score_set)

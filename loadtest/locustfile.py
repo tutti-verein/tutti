@@ -287,6 +287,17 @@ class Musician(WebUser):
         self.page(f"/g/{self.slug}/setlists", name="/g/[slug]/setlists")
 
     @task(1)
+    def print_view(self) -> None:
+        """Opens the print view of a setlist for the musicians, with the recording links (#530)."""
+        if not self.group_data["setlists"]:
+            return
+        setlist_id = random.choice(self.group_data["setlists"])
+        self.page(
+            f"/g/{self.slug}/setlists/{setlist_id}/print?variante=musiker&aufnahmen=1",
+            name="/g/[slug]/setlists/[id]/print",
+        )
+
+    @task(1)
     def repertoire(self) -> None:
         """Opens the repertoire folders (#408) and sometimes a table of contents as PDF.
 
@@ -525,6 +536,19 @@ class AppClient(HttpUser):
     def me(self) -> None:
         """Reads the own user and groups, as the app does on start."""
         self.api("/api/v1/me", "/api/v1/me")
+
+    @task(1)
+    def onboarding(self) -> None:
+        """Puts the onboarding off for later, as the app does on "Später" (#534).
+
+        ``open`` never reopens a finished onboarding, so the call leaves the data as it is.
+        """
+        self.client.put(
+            "/api/v1/me/onboarding",
+            json={"state": "open"},
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/me/onboarding",
+        )
 
     @task(4)
     def sync(self) -> None:

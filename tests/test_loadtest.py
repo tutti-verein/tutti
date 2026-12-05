@@ -39,8 +39,11 @@ from tutti.loadtest.seed import (
     FORSCORE_BACKUP_UNKNOWN,
     FORSCORE_PARTS,
     LOAN_TERMS,
+    ONBOARDING_EVERY,
     OUTSIDE_ITEMS,
     OUTSIDE_RECIPIENTS,
+    PUBLISHER_PAGE_EVERY,
+    RECORDING_EVERY,
     STOCK_LOANS,
     STOCK_NAME,
     STOCK_UNITS,
@@ -64,6 +67,7 @@ from tutti.models import (
     MaintenanceStatus,
     MemberInstrument,
     Membership,
+    OnboardingState,
     Piece,
     QuotaMetric,
     ReportKind,
@@ -84,6 +88,7 @@ from tutti.modules.noten.forscore_sync.source import read_source
 from tutti.musical_keys import KEY_CHOICES, MusicalKey, check_tempo, clean_time_signature
 from tutti.quotas.usage import current
 from tutti.storage import score_file_key
+from tutti.web_links import clean_url
 
 from .factories import make_group
 
@@ -875,3 +880,46 @@ def test_seed_without_stocks_lists_none(db_session: Session, settings: Settings)
     )
 
     assert data["groups"]["lastgruppe-000"]["stock_items"] == []
+
+
+def test_seed_leaves_the_onboarding_open_for_part_of_the_members(
+    db_session: Session, settings: Settings
+) -> None:
+    """Every ``ONBOARDING_EVERY``-th member has the onboarding still open, with instrument (#534).
+
+    So the pages of the group check its steps under load, and "Meine Mappe" keeps its parts.
+    """
+    members = ONBOARDING_EVERY * 2
+    size = SeedSize(groups=1, members=members, score_sets=0, parts=1, items=0, repertoire=0)
+    seed(db_session, settings, size)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+
+    rows = db_session.execute(
+        select(User.onboarding, func.count(MemberInstrument.id))
+        .join(Membership, Membership.user_id == User.id)
+        .outerjoin(MemberInstrument, MemberInstrument.membership_id == Membership.id)
+        .where(Membership.group_id == group.id)
+        .group_by(User.id, User.onboarding)
+    ).all()
+
+    open_ones = [count for state, count in rows if state == OnboardingState.OPEN]
+    assert len(open_ones) == members // ONBOARDING_EVERY
+    assert all(count == 1 for count in open_ones)
+    assert {state for state, _ in rows} == {OnboardingState.OPEN, OnboardingState.DONE}
+
+
+def test_seed_gives_part_of_the_score_sets_links_and_of_the_people_shown_recordings(
+    db_session: Session, settings: Settings
+) -> None:
+    """Every n-th score set has a recording, every m-th a publisher page, half show them (#530)."""
+    seed(db_session, settings, SMALL)
+
+    for group in db_session.scalars(select(Group)).all():
+        score_sets = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()
+        recordings = [s.recording_url for s in score_sets if s.recording_url]
+        pages = [s.publisher_url for s in score_sets if s.publisher_url]
+        assert len(recordings) == -(-len(score_sets) // RECORDING_EVERY)
+        assert len(pages) == -(-len(score_sets) // PUBLISHER_PAGE_EVERY)
+        assert all(clean_url(url) == url for url in recordings + pages)
+    shown = [user.show_recordings for user in db_session.scalars(select(User)).all()]
+    assert any(shown) and not all(shown)

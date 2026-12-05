@@ -18,19 +18,22 @@
     {% if options.variant != "public" %}
     <nav class="variants" aria-label="Variante">
       {% for key, label in VARIANT_LABELS.items() %}
-      <a href="?variante={{ key }}"{% if options.variant == key %} aria-current="page"{% endif %}>{{ label }}</a>
+      <a href="?variante={{ key }}{% if options.recordings %}&amp;aufnahmen=1{% endif %}"{% if options.variant == key %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <details class="custom"{% if options.variant == "custom" %} open{% endif %}>
       <summary>Anpassen</summary>
       <form method="get" class="columns">
         <input type="hidden" name="anpassen" value="1">
+        {% if options.recordings %}<input type="hidden" name="aufnahmen" value="1">{% endif %}
         {% for key, label in COLUMN_LABELS.items() %}
         <label><input type="checkbox" name="spalten" value="{{ key }}"{% if key in options.columns %} checked{% endif %}> {{ label }}</label>
         {% endfor %}
         <button type="submit">Anwenden</button>
       </form>
     </details>
+    {# Links to listen to the pieces, for the list that goes to the musicians (#530) #}
+    <a href="{{ recordings_toggle }}">{% if options.recordings %}Aufnahmen weglassen{% else %}Aufnahmen mitdrucken{% endif %}</a>
     {% endif %}
   </div>
   <main class="sheet">
@@ -71,6 +74,9 @@
             {% set arranger = row.arranger if "arranger" in options.columns else None %}
             {% if composer or arranger %}
             <span class="credits">{{ composer or "" }}{% if composer and arranger %} · {% endif %}{% if arranger %}Arr. {{ arranger }}{% endif %}</span>
+            {% endif %}
+            {% if options.recordings and row.recording_url %}
+            <a class="recording" href="{{ row.recording_url }}" rel="noopener noreferrer">Aufnahme: {{ row.recording_url|display_url }}</a>
             {% endif %}
           </td>
           {% if "musical" in options.columns %}<td class="musical">{{ row.musical_summary }}</td>{% endif %}

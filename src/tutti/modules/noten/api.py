@@ -119,6 +119,7 @@ from tutti.ratelimit import enforce
 from tutti.stats.daily import count_download
 from tutti.storage import RejectedUploadError, score_file_key, score_set_key, store_pdf
 from tutti.value_lists import shop_checker
+from tutti.web_links import clean_url
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["noten"])
 
@@ -219,6 +220,12 @@ class ScoreSetSummary(BaseModel):
     piece: PieceOut
     archive_number: str | None
     storage_location: str | None
+    publisher_url: str | None = Field(
+        None, description="Web address of the publisher's page of the edition (#530)"
+    )
+    recording_url: str | None = Field(
+        None, description="Web address of a recording to listen to, e.g. on YouTube (#530)"
+    )
     status: ScoreSetStatus
     loan: ScoreSetLoanOut | None = Field(
         None, description="Open loan; empty when the score set is in the archive"
@@ -368,6 +375,16 @@ class ScoreSetInput(BaseModel):
     )
     archive_number: str | None = None
     storage_location: str | None = None
+    publisher_url: str | None = Field(
+        default=None,
+        description="http or https address of the publisher's page; empty text clears it, "
+        "left out, the stored value stays unchanged (#530)",
+    )
+    recording_url: str | None = Field(
+        default=None,
+        description="http or https address of a recording; empty text clears it, left out, the "
+        "stored value stays unchanged (#530)",
+    )
     status: ScoreSetStatus = ScoreSetStatus.COMPLETE
     purchase: PurchaseInput | None = Field(
         None, description="Purchase data; left out, the stored ones stay unchanged"
@@ -383,6 +400,17 @@ class ScoreSetInput(BaseModel):
         :raises ValueError: When it is no fraction such as "6/8" (422).
         """
         return clean_time_signature(value)
+
+    @field_validator("publisher_url", "recording_url")
+    @classmethod
+    def check_url(cls, value: str | None) -> str | None:
+        """Checks a link of the score set.
+
+        :param value: As sent.
+        :return: The trimmed address, ``None`` when empty.
+        :raises ValueError: When it is no http or https address with a host (422).
+        """
+        return clean_url(value)
 
     @field_validator("musical_key")
     @classmethod
@@ -654,6 +682,8 @@ def summary_of(
         piece=PieceOut.of(score_set.piece),
         archive_number=score_set.archive_number,
         storage_location=score_set.storage_location,
+        publisher_url=score_set.publisher_url,
+        recording_url=score_set.recording_url,
         status=score_set.status,
         loan=loan_of(loan, ctx) if ctx is not None else None,
     )
@@ -836,6 +866,10 @@ def apply_score_set_fields(db: Session, score_set: ScoreSet, data: ScoreSetInput
         apply_purchase(score_set, values)
     score_set.archive_number = blank_to_none(data.archive_number)
     score_set.storage_location = blank_to_none(data.storage_location)
+    # Added later (#530): clients that do not know the links must not clear them
+    for name in ("publisher_url", "recording_url"):
+        if name in data.model_fields_set:
+            setattr(score_set, name, getattr(data, name))
     if not score_set.lineup:  # with a lineup the status is calculated from the files
         score_set.status = data.status
 

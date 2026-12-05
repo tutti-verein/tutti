@@ -152,10 +152,10 @@ Wo ein Tool ein `group` erwartet, darf es fehlen, wenn das Mitglied genau eine G
 
 | Tool | Zweck |
 |---|---|
-| `list_groups` | Name des Mitglieds und seine Gruppen mit Rolle, eingeschalteten Modulen und Berechtigungen, der Einstieg |
+| `list_groups` | Name des Mitglieds und seine Gruppen mit Rollen (`role_names`), eingeschalteten Modulen und Berechtigungen, der Einstieg |
 | `search_score_sets` | Notensätze suchen (tippfehlertolerant) |
-| `get_score_set` | Ein Notensatz mit Stimmen, Kommentaren, Besetzung und Ausleihe |
-| `update_score_set` | Angaben eines Notensatzes eintragen oder korrigieren: Titel, Komponist, Arrangeur, Verlag, Genre, GEMA-Werknummer, Dauer, Tempo, Taktart, Tonart, Schwierigkeit, Tags, Archivnummer, Lagerort. Nur übergebene Felder ändern sich, leerer Text löscht. Die Werkangaben gelten für alle Notensätze desselben Stücks im Konto, Kaufdaten bleiben unverändert (braucht `noten.schreiben`) |
+| `get_score_set` | Ein Notensatz mit Stimmen, Kommentaren, Besetzung, Ausleihe und den Links zu Verlagsseite und Aufnahme |
+| `update_score_set` | Angaben eines Notensatzes eintragen oder korrigieren: Titel, Komponist, Arrangeur, Verlag, Genre, GEMA-Werknummer, Dauer, Tempo, Taktart, Tonart, Schwierigkeit, Tags, Archivnummer, Lagerort, Verlagsseite, Aufnahme (Links mit `http` oder `https`). Nur übergebene Felder ändern sich, leerer Text löscht. Die Werkangaben gelten für alle Notensätze desselben Stücks im Konto (Archivnummer, Lagerort und die Links nur für diesen Notensatz), Kaufdaten bleiben unverändert (braucht `noten.schreiben`) |
 | `list_setlists` | Setlists einer Gruppe |
 | `get_setlist` | Eine Setlist mit ihren Stücken |
 | `list_loans` | Offene (oder zurückgegebene) Ausleihen von Notensätzen und Inventar |

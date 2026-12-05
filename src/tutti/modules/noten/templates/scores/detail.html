@@ -6,6 +6,7 @@
 {% from "_loan.html" import loan_badge, loan_section with context %}
 {% from "_link.html" import link_section with context %}
 {% from "_purchase.html" import purchase_section with context %}
+{% from "scores/_web_link.html" import web_link %}
 {% block content %}
 {% set piece = score_set.piece %}
 {{ back_link("/g/" ~ ctx.group.slug ~ "/scores", "Notensätze") }}
@@ -58,6 +59,12 @@
   <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
   {% endif %}
   {% endfor %}
+  {% if score_set.publisher_url %}
+  <div class="nw-facts-wide"><dt>Verlagsseite</dt><dd>{{ web_link(score_set.publisher_url, score_set.publisher_url|display_url|truncate(60, true, "…", 0)) }}</dd></div>
+  {% endif %}
+  {% if score_set.recording_url %}
+  <div class="nw-facts-wide"><dt>Aufnahme</dt><dd>{{ web_link(score_set.recording_url, score_set.recording_url|display_url|truncate(60, true, "…", 0), icon="play-circle") }}</dd></div>
+  {% endif %}
 </dl>
 
 {{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, "Ausleihe", last_return=last_return) }}

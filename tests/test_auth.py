@@ -5,6 +5,8 @@ The identity provider is replaced by mocks, so no network access is needed.
 """
 
 import asyncio
+import base64
+import json
 from typing import Any
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
@@ -14,6 +16,7 @@ import pytest
 from authlib.integrations.base_client import OAuthError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from itsdangerous import TimestampSigner
 from joserfc.errors import BadSignatureError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -264,13 +267,39 @@ def test_login_returns_to_requested_page(client: TestClient, idp: Any) -> None:
     assert response.headers["location"] == "/g/mv?tab=1"
 
 
-@pytest.mark.parametrize("target", ["//evil.test", "/\\evil.test", "https://evil.test", "evil"])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "//evil.test",
+        "/\\evil.test",
+        "https://evil.test",
+        "evil",
+        "/\t/evil.test",
+        "/\r\n/evil.test",
+    ],
+)
 def test_login_ignores_external_return_targets(client: TestClient, idp: Any, target: str) -> None:
     """Return targets outside the app lead to the start page instead.
 
     :param target: Return target that must not be followed.
     """
     client.get("/auth/login", params={"next": target}, follow_redirects=False)
+
+    response = finish_login(
+        client, idp, {"sub": "abc", "email": "x@example.org", "email_verified": False}
+    )
+
+    assert response.headers["location"] == "/"
+
+
+def test_callback_checks_the_stored_return_target_again(
+    client: TestClient, idp: Any, settings: Settings
+) -> None:
+    """A target that reached the session unchecked still leads to the start page.
+
+    :param settings: Settings of the app, their key signs the forged session.
+    """
+    client.cookies.set(SESSION_COOKIE_NAME, sign_session({"login_next": "//evil.test"}, settings))
 
     response = finish_login(
         client, idp, {"sub": "abc", "email": "x@example.org", "email_verified": False}
@@ -340,6 +369,28 @@ def test_login_after_a_retry_succeeds(client: TestClient, idp: Any) -> None:
 
     assert response.status_code == 303
     assert response.headers["location"] == "/g/mv"
+
+
+def test_retry_checks_the_stored_return_target_again(
+    client: TestClient, idp: Any, settings: Settings
+) -> None:
+    """A target that reached the session unchecked is not carried into the restarted login.
+
+    :param settings: Settings of the app, their key signs the changed session.
+    """
+    earlier_state = start_login(client)
+    start_login(client)
+    signer = TimestampSigner(settings.secret_key.get_secret_value())
+    stored = signer.unsign(client.cookies[SESSION_COOKIE_NAME])
+    session = json.loads(base64.b64decode(stored))
+    session["login_next"] = "//evil.test"
+    # Replace, not add: a second cookie of the same name would leave the real one in use
+    client.cookies.clear()
+    client.cookies.set(SESSION_COOKIE_NAME, sign_session(session, settings))
+
+    response = return_from_idp(client, earlier_state)
+
+    assert response.headers["location"] == "/auth/login?next=%2F"
 
 
 def test_overtaken_login_is_retried_only_once(client: TestClient, idp: Any) -> None:

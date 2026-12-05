@@ -27,6 +27,7 @@ from tutti.models.instrument import Instrument
 from tutti.models.user import User
 from tutti.musical_keys import MusicalKey, musical_summary
 from tutti.parts import describe, part_sort_key, tuning_sort_key
+from tutti.web_links import MAX_URL_LENGTH
 
 PIECE_SEARCH_EXPRESSION = (
     "f_unaccent(lower(title || ' ' || coalesce(composer, '') || ' ' || coalesce(arranger, '')))"
@@ -140,6 +141,10 @@ class ScoreSet(Base):
     receipt_filename: Mapped[str | None]
     receipt_content_type: Mapped[str | None]
     receipt_size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    # Web addresses (http or https, see tutti.web_links) of the publisher's page of the edition
+    # and of one recording, so musicians can listen to a new programme (#530)
+    publisher_url: Mapped[str | None] = mapped_column(String(MAX_URL_LENGTH))
+    recording_url: Mapped[str | None] = mapped_column(String(MAX_URL_LENGTH))
 
     piece: Mapped[Piece] = relationship()
     comments: Mapped[list["ScoreSetComment"]] = relationship(

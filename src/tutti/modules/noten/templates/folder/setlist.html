@@ -4,6 +4,7 @@
    the day and the chosen part are appended to every link and kept by both forms #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "scores/_web_link.html" import web_link %}
 {% block content %}
 {% set base_url = "/g/" ~ ctx.group.slug ~ "/folder/" ~ setlist.id %}
 {# The chosen part is appended to every link: page, downloads and forScore export share it #}
@@ -83,6 +84,18 @@
 <p class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Zu {{ plan.missing | length }} {{ "Stück" if plan.missing | length == 1 else "Stücken" }} fehlt {% if choice %}die Stimme {{ choice.label }}.{% else %}deine Stimme. Sag deinem Notenwart Bescheid.{% endif %}</p>
 {% endif %}
 
+{# Recording links are a choice of the user, stored for every device (#530); the switch only
+   appears when a piece of this folder has a recording #}
+{% if plan.items|selectattr("score_set.recording_url")|first %}
+<form method="post" action="{{ base_url }}/recordings" class="mb-3">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="show" value="{{ "" if ctx.user.show_recordings else "1" }}">
+  {% if choice %}<input type="hidden" name="part" value="{{ choice.key }}">{% endif %}
+  {% if since %}<input type="hidden" name="since" value="{{ since.isoformat() }}">{% endif %}
+  <button class="btn btn-sm btn-outline-secondary">{% if ctx.user.show_recordings %}<i class="bi bi-eye-slash" aria-hidden="true"></i> Aufnahmen ausblenden{% else %}<i class="bi bi-play-circle" aria-hidden="true"></i> Aufnahmen einblenden{% endif %}</button>
+</form>
+{% endif %}
+
 {% if plan.items %}
 <ul class="nw-list">
   {% for item in plan.items %}
@@ -98,6 +111,7 @@
           Stimme fehlt
           {% endif %}
         </small>
+        {% if ctx.user.show_recordings and item.score_set.recording_url %}<small class="d-block">{{ web_link(item.score_set.recording_url, "Aufnahme anhören", icon="play-circle") }}</small>{% endif %}
       </span>
       {% if not item.files %}<span class="nw-badge">fehlt</span>{% endif %}
     </div>

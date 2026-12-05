@@ -12,6 +12,13 @@
 {% block title %}{{ ctx.group.name }} · Tutti{% endblock %}
 {% block topbar_title %}{{ ctx.group.name }}{% endblock %}
 {% block switcher %}{% include "layout/_group_switch.html" %}{% endblock %}
+{# New members are led to their profile (#534); the profile shows the steps itself #}
+{% block notice %}
+{% if request.url.path != "/g/" ~ ctx.group.slug ~ "/profile" %}
+{% set onboarding = onboarding_hint(ctx) %}
+{% if onboarding %}{% include "layout/_onboarding.html" %}{% endif %}
+{% endif %}
+{% endblock %}
 {% block nav %}
 {% if sidebar.in_admin %}
 <nav aria-label="Verwaltung der Gruppe">

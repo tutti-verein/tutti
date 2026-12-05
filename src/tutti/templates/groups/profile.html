@@ -1,8 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Own profile (U6): picture from the identity provider with a note where to change it, the accent
-   of the interface, the app setup code, the steps to connect an AI assistant over MCP (only when the
-   MCP server is set up, #456), the columns of the score list, the instruments played in this group, leaving
-   the group (with what is still to give back, #424) and, on phones, group switch, color mode and logout. #}
+{# Own profile (U6): the steps of the onboarding while it runs (#534), picture from the identity
+   provider with a note where to change it, the accent of the interface, the app setup code, the
+   steps to connect an AI assistant over MCP (only when the MCP server is set up, #456), the columns
+   of the score list, the instruments played in this group, leaving the group (with what is still
+   to give back, #424) and, on phones, group switch, color mode and logout. #}
 {% extends "group_base.html" %}
 {% from "layout/_avatar.html" import avatar %}
 {% from "loans/_member_loans.html" import member_loans %}
@@ -15,6 +16,39 @@
     <p>Deine Instrumente bestimmen, welche Stimmen du zuerst siehst.</p>
   </div>
 </div>
+
+{# Onboarding of a new member (#534): the steps with their progress, until done or skipped #}
+{% if onboarding.active %}
+{% set step_anchors = {"instruments": "#own-instruments"} %}
+<section id="onboarding" class="nw-card nw-onboarding" aria-labelledby="onboarding-title">
+  <div class="nw-onboarding-text">
+    <i class="bi bi-person-check nw-onboarding-icon" aria-hidden="true"></i>
+    <div class="nw-grow">
+      <h2 id="onboarding-title" class="nw-onboarding-title">Profil einrichten</h2>
+      <p class="nw-muted mb-2" id="onboarding-progress">{{ onboarding.done_count }} von {{ onboarding.steps | length }} {{ "Schritt" if onboarding.steps | length == 1 else "Schritten" }} erledigt</p>
+      <progress class="nw-onboarding-progress" max="{{ onboarding.steps | length }}" value="{{ onboarding.done_count }}" aria-labelledby="onboarding-progress"></progress>
+      <ol class="nw-onboarding-steps">
+        {% for step, done in onboarding.steps %}
+        <li{% if done %} class="is-done"{% endif %}>
+          <i class="bi bi-{{ 'check-circle-fill' if done else 'circle' }}" aria-hidden="true"></i>
+          {% if done %}<span>{{ step.label }}</span> <span class="visually-hidden">(erledigt)</span>{% else %}<a href="{{ step_anchors[step.key] }}">{{ step.label }}</a>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+  </div>
+  <form method="post" action="/me/onboarding" class="nw-onboarding-actions">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="next" value="{{ request.url.path }}">
+    {% if onboarding.complete %}
+    <button class="btn btn-primary" name="state" value="done">Fertig</button>
+    {% else %}
+    <a class="btn btn-primary" href="#own-instruments">Instrumente wählen</a>
+    {% endif %}
+    <button class="btn btn-link" name="state" value="skipped">Überspringen</button>
+  </form>
+</section>
+{% endif %}
 
 <section class="nw-card nw-profile-head" aria-label="Dein Konto">
   {{ avatar(ctx.user, avatar_url(ctx.user), "nw-avatar-lg") }}

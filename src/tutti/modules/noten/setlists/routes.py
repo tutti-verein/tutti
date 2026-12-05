@@ -46,6 +46,7 @@ from tutti.modules.noten.setlists.print_options import (
     COLUMN_LABELS,
     PUBLIC_OPTIONS,
     VARIANT_LABELS,
+    recordings_toggle_query,
     resolve_print_options,
 )
 from tutti.modules.noten.setlists.service import (
@@ -482,6 +483,7 @@ def print_view(
     variante: str | None = None,
     anpassen: str | None = None,
     spalten: Annotated[list[str] | None, Query()] = None,
+    aufnahmen: str | None = None,
 ) -> HTMLResponse:
     """Shows the print view for members in the chosen variant.
 
@@ -491,15 +493,20 @@ def print_view(
     :param variante: ``musiker``, ``orga`` or ``gema``; unknown values give the default.
     :param anpassen: Set by the column form; then only ``spalten`` decides what is shown.
     :param spalten: Column keys ticked in the form.
+    :param aufnahmen: ``1`` adds the recording link of each piece (#530).
     :return: Rendered print view.
     """
+    options = resolve_print_options(
+        variante, anpassen is not None, spalten, recordings=aufnahmen == "1"
+    )
     return templates.TemplateResponse(
         request,
         "setlists/print.html",
         {
             "setlist": setlist,
             "group": ctx.group,
-            "options": resolve_print_options(variante, anpassen is not None, spalten),
+            "options": options,
+            "recordings_toggle": recordings_toggle_query(options),
             "COLUMN_LABELS": COLUMN_LABELS,
             "VARIANT_LABELS": VARIANT_LABELS,
             "design_url": f"/g/{ctx.group.slug}/design.css",

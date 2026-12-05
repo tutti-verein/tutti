@@ -4,7 +4,7 @@
 import time
 import uuid
 from typing import Annotated
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, Request, status
 from fastapi.responses import RedirectResponse, Response
@@ -34,11 +34,22 @@ class LoginRequiredError(Exception):
 def safe_next_path(next_path: str) -> str:
     """Accepts only local paths as redirect target after the login.
 
-    :param next_path: Path from the query string or the session.
+    Browsers drop tabs and line breaks from URLs and read a backslash like a slash, so
+    ``/\\t/evil.example`` or ``/\\evil.example`` would turn into ``//evil.example``. Starlette
+    percent-encodes these characters in the ``Location`` header today, which defuses them; the
+    check does not rely on that, so a later sink (a header written by hand, ``HX-Redirect``, a
+    template) stays safe as well.
+
+    :param next_path: Path from the query string, a form or the session.
     :return: The path itself when it is local, otherwise ``/``.
     """
-    is_local_path = next_path.startswith("/") and not next_path.startswith(("//", "/\\"))
-    return next_path if is_local_path else "/"
+    has_unsafe_character = any(ord(char) < 0x20 or char in "\x7f\\" for char in next_path)
+    if has_unsafe_character or not next_path.startswith("/") or next_path.startswith("//"):
+        return "/"
+    # Second safeguard: after the checks above no scheme or host can be left, but should one of
+    # them be loosened later, the parser still refuses anything that points elsewhere
+    parts = urlsplit(next_path)
+    return "/" if parts.scheme or parts.netloc else next_path
 
 
 def login_is_current(request: Request) -> bool:
@@ -50,15 +61,34 @@ def login_is_current(request: Request) -> bool:
     return time.time() - request.session.get(SESSION_LOGIN_AT_KEY, 0) < LOGIN_MAX_AGE_SECONDS
 
 
+def session_was_ended(request: Request, user: User) -> bool:
+    """Tells whether the sessions of the user were ended after this login (factory reset).
+
+    The login time is kept in whole seconds, so the end is cut to whole seconds as well: a login
+    in the very second of the reset stays valid.
+
+    :param request: Current request with session.
+    :param user: User the session names.
+    :return: ``True`` when the login is older than ``User.sessions_valid_from``.
+    """
+    valid_from = user.sessions_valid_from
+    if valid_from is None:
+        return False
+    return request.session.get(SESSION_LOGIN_AT_KEY, 0) < int(valid_from.timestamp())
+
+
 def get_optional_user(request: Request, db: DbSession) -> User | None:
     """Loads the logged-in user and stores it on ``request.state`` for the templates.
 
     :param request: Current request with session.
     :param db: Database session of the request.
-    :return: The user, or ``None`` without a current login.
+    :return: The user, or ``None`` without a current login or after the sessions of the user
+        were ended.
     """
     user_id = request.session.get(SESSION_USER_KEY)
     user = db.get(User, uuid.UUID(user_id)) if user_id and login_is_current(request) else None
+    if user is not None and session_was_ended(request, user):
+        user = None
     request.state.user = user
     return user
 

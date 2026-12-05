@@ -1,12 +1,19 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Overview of a group (U6): name, own role and the tiles the modules register, followed by the
+{# Overview of a group (U6): name, own roles as badges ("Mitglied" only without another role, #535)
+   and the tiles the modules register, followed by the
    personal tiles of the member (`personal_tiles`, e.g. issued equipment, #210). #}
 {% extends "group_base.html" %}
 {% block content %}
 <div class="nw-page-head">
   <div>
     <h1>{{ ctx.group.name }}</h1>
-    <p>{% if ctx.is_member %}Deine Rolle: {{ ROLE_LABELS[ctx.role] }}{% else %}Du bist kein Mitglied, als App-Admin hast du alle Rechte.{% endif %}</p>
+    {% if ctx.is_member %}
+    {# A membership always holds a role; should it hold none, it still is a member #}
+    {% set names = ctx.role_names or ["Mitglied"] %}
+    <p class="d-flex flex-wrap align-items-center gap-1"><span>{{ "Deine Rolle:" if names | length == 1 else "Deine Rollen:" }}</span>{% for name in names %}<span class="nw-badge">{{ name }}</span>{% endfor %}</p>
+    {% else %}
+    <p>Du bist kein Mitglied, als App-Admin hast du alle Rechte.</p>
+    {% endif %}
   </div>
 </div>
 {% if usage_warnings %}

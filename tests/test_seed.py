@@ -42,6 +42,7 @@ from tutti.models import (
     MemberInstrument,
     Membership,
     ObjectEvent,
+    OnboardingState,
     Piece,
     QuotaMetric,
     ReportKind,
@@ -76,7 +77,9 @@ from tutti.seed.importer import FORSCORE_SETLIST
 from tutti.seed.inventar import CHECKED_TECHNOLOGY, ELECTRICAL_CHECK
 from tutti.seed.loans import CLOTHING_TERMS, EQUIPMENT_ROLE
 from tutti.seed.members import MEMBERS
+from tutti.seed.noten import WEB_LINKS
 from tutti.storage import receipt_key, score_file_key
+from tutti.web_links import clean_url
 
 
 def count(db: Session, model: type) -> int:
@@ -700,6 +703,27 @@ def test_demo_user_gets_the_instrument_once_per_group(
     assert instruments_of_max() == ["Posaune", "Posaune"]
 
 
+def test_demo_newcomer_starts_the_onboarding_without_an_instrument(
+    db_session: Session, settings: Settings
+) -> None:
+    """Nora Neu shows the onboarding (#534): no instrument, ``welcome``, kept on a second call."""
+    seed(db_session, settings)
+    ensure_demo_users(db_session)
+    user = db_session.scalars(select(User).where(User.oidc_subject == "demo:neu")).one()
+    others = db_session.scalars(
+        select(User).where(User.oidc_subject.like("demo:%"), User.id != user.id)
+    ).all()
+
+    assert user.onboarding == OnboardingState.WELCOME
+    assert all(other.onboarding == OnboardingState.DONE for other in others)
+    memberships = db_session.scalars(select(Membership).where(Membership.user_id == user.id))
+    assert all(not membership.instruments for membership in memberships)
+
+    user.onboarding = OnboardingState.SKIPPED
+    ensure_demo_users(db_session)
+    assert user.onboarding == OnboardingState.SKIPPED
+
+
 def test_seed_books_all_stored_files_on_the_storage_counter(
     db_session: Session, settings: Settings
 ) -> None:
@@ -938,3 +962,21 @@ def test_seed_issues_parts_of_the_stock_of_ties(db_session: Session, settings: S
         assert sorted(loan.quantity for loan in loans if loan.returned_on is None) == [1, 2]
         assert [loan.quantity for loan in loans if loan.returned_on is not None] == [1]
         assert len({loan.recipient_membership_id for loan in loans}) == 2
+
+
+def test_seed_gives_score_sets_links_and_one_member_shown_recordings(
+    db_session: Session, settings: Settings
+) -> None:
+    """Both links, only one and none appear, all valid; one member shows recordings (#530)."""
+    seed(db_session, settings)
+
+    for score_set in db_session.scalars(select(ScoreSet)).all():
+        wanted = WEB_LINKS.get(score_set.piece.title, (None, None))
+        assert (score_set.publisher_url, score_set.recording_url) == wanted
+        for url in wanted:
+            assert url is None or clean_url(url) == url
+    shapes = {(p is not None, r is not None) for p, r in WEB_LINKS.values()}
+    assert shapes == {(True, True), (False, True), (True, False)}
+    users = db_session.scalars(select(User).where(User.oidc_subject.like("%:%"))).all()
+    assert any(user.show_recordings for user in users)
+    assert not all(user.show_recordings for user in users)

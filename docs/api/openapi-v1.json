@@ -3181,7 +3181,15 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role",
-            "description": "Role of the user in this group"
+            "description": "Level of the user in this group: `editor` with the Notenwart role, else `member`. Only a summary, it knows neither the board nor module roles; show `role_names`"
+          },
+          "role_names": {
+            "description": "Names of the roles the user holds, for display: board first, then module roles, then own roles of the group; `Mitglied` only without another role, empty for the app admin outside the group",
+            "items": {
+              "type": "string"
+            },
+            "title": "Role Names",
+            "type": "array"
           },
           "slug": {
             "description": "Short name of the group, part of every group path",
@@ -3193,6 +3201,7 @@
           "slug",
           "name",
           "role",
+          "role_names",
           "modules",
           "permissions",
           "read_only"
@@ -7483,6 +7492,10 @@
             "title": "Is Admin",
             "type": "boolean"
           },
+          "onboarding": {
+            "$ref": "#/components/schemas/OnboardingInfo",
+            "description": "Setting up the profile after the first login (#534), the same as on the web"
+          },
           "score_columns": {
             "anyOf": [
               {
@@ -7497,6 +7510,12 @@
             ],
             "description": "Fields the score list shows next to the title, `null` for the default",
             "title": "Score Columns"
+          },
+          "show_recordings": {
+            "default": false,
+            "description": "\"Meine Mappe\" shows the recording link of each piece (#530), chosen on the folder page",
+            "title": "Show Recordings",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7507,6 +7526,7 @@
           "accent",
           "avatar_url",
           "score_columns",
+          "onboarding",
           "groups"
         ],
         "title": "Me",
@@ -8026,6 +8046,93 @@
           "value"
         ],
         "title": "NewValueOut",
+        "type": "object"
+      },
+      "OnboardingInfo": {
+        "description": "Where the user stands with setting up their profile after the first login (#534).",
+        "properties": {
+          "pending": {
+            "description": "`true` while the app should point to the profile: welcome or open, a step open",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OnboardingState",
+            "description": "`welcome`: new user, show the welcome note; `open`: chose \"later\", show a quiet hint; `done` or `skipped`: show nothing"
+          },
+          "steps": {
+            "description": "Steps in their order; only filled while the state is `welcome` or `open`",
+            "items": {
+              "$ref": "#/components/schemas/OnboardingStepInfo"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "pending",
+          "steps"
+        ],
+        "title": "OnboardingInfo",
+        "type": "object"
+      },
+      "OnboardingInput": {
+        "description": "A choice in the onboarding.",
+        "properties": {
+          "state": {
+            "description": "`open`: later (a finished onboarding stays finished), `done`: set up, `skipped`: never show it again",
+            "enum": [
+              "open",
+              "done",
+              "skipped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "OnboardingInput",
+        "type": "object"
+      },
+      "OnboardingState": {
+        "description": "Where a user stands with setting up their profile after the first login (#534).\n\n``welcome`` shows the welcome note with \"Profil einrichten\", ``open`` only a quiet hint after\n\"Später\"; ``done`` and ``skipped`` show nothing. Only users created by a login start with\n``welcome``; users from before #534 and those of the seeds count as ``done``.",
+        "enum": [
+          "welcome",
+          "open",
+          "done",
+          "skipped"
+        ],
+        "title": "OnboardingState",
+        "type": "string"
+      },
+      "OnboardingStepInfo": {
+        "description": "A step of setting up the profile after the first login (#534).",
+        "properties": {
+          "done": {
+            "description": "Done in at least one group of the user",
+            "title": "Done",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "Stable identifier of the step: `instruments`",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "Name of the step in the interface",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "done"
+        ],
+        "title": "OnboardingStepInfo",
         "type": "object"
       },
       "PartBody": {
@@ -9584,6 +9691,18 @@
           "piece": {
             "$ref": "#/components/schemas/PieceOut"
           },
+          "publisher_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Web address of the publisher's page of the edition (#530)",
+            "title": "Publisher Url"
+          },
           "purchase": {
             "anyOf": [
               {
@@ -9594,6 +9713,18 @@
               }
             ],
             "description": "Purchase data, only filled for roles with noten.schreiben"
+          },
+          "recording_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Web address of a recording to listen to, e.g. on YouTube (#530)",
+            "title": "Recording Url"
           },
           "short_code": {
             "anyOf": [
@@ -9751,6 +9882,18 @@
             ],
             "title": "Publisher"
           },
+          "publisher_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "http or https address of the publisher's page; empty text clears it, left out, the stored value stays unchanged (#530)",
+            "title": "Publisher Url"
+          },
           "purchase": {
             "anyOf": [
               {
@@ -9761,6 +9904,18 @@
               }
             ],
             "description": "Purchase data; left out, the stored ones stay unchanged"
+          },
+          "recording_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "http or https address of a recording; empty text clears it, left out, the stored value stays unchanged (#530)",
+            "title": "Recording Url"
           },
           "status": {
             "$ref": "#/components/schemas/ScoreSetStatus",
@@ -9954,6 +10109,30 @@
           },
           "piece": {
             "$ref": "#/components/schemas/PieceOut"
+          },
+          "publisher_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Web address of the publisher's page of the edition (#530)",
+            "title": "Publisher Url"
+          },
+          "recording_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Web address of a recording to listen to, e.g. on YouTube (#530)",
+            "title": "Recording Url"
           },
           "status": {
             "$ref": "#/components/schemas/ScoreSetStatus"
@@ -11253,6 +11432,30 @@
           },
           "piece": {
             "$ref": "#/components/schemas/PieceOut"
+          },
+          "publisher_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Web address of the publisher's page of the edition (#530)",
+            "title": "Publisher Url"
+          },
+          "recording_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Web address of a recording to listen to, e.g. on YouTube (#530)",
+            "title": "Recording Url"
           },
           "status": {
             "$ref": "#/components/schemas/ScoreSetStatus"
@@ -20069,6 +20272,48 @@
           }
         },
         "summary": "Own Avatar",
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/v1/me/onboarding": {
+      "put": {
+        "description": "Stores a choice in the onboarding: later, done or skipped (#534).\n\nThe web and the apps share the state, a note dismissed in one is gone in the other. ``open``\nnever brings back a finished onboarding.\n\n:param body: The chosen state.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:return: The onboarding after the change.",
+        "operationId": "set_onboarding_api_v1_me_onboarding_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Onboarding",
         "tags": [
           "api"
         ]
