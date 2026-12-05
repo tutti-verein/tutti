@@ -1,16 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Sizes of uniform parts and the stock per part and size (#211).
+"""Sizes of clothing parts and the stock per part and size (#211).
 
-The size of an item is its extra field ``size`` (``types.ItemField``, area "Uniformen"). A
-category says what its sizes measure (``size_label``, e.g. "Konfektionsgröße" or "Kopfumfang")
-and lists the sizes its items come in (``size_options``). The list orders sizes and is offered
-while typing, it is no closed list: a size outside it is kept as entered, because clubs own
-parts in sizes nobody planned for.
+The size of an item is its extra field ``size`` (``types.ItemField``, area "Bekleidung"). A
+category lists the sizes its items come in (``size_options``). The list orders sizes and is what the
+item form offers (#485, ``field_values.py``): a size outside it needs the permission of the
+category (``free_fields``), a size an item already had stays.
 
 The overview counts the items in use the group sees (``visible_items``), its own and shared ones,
 per category, name and size. Free is what is available to hand out: neither issued nor in
 repair, and its own or shared with it at the level "issue" or "write". A stock (ten ties) counts
-with its quantity: it is free in the store, although Tutti issues only single items.
+with its quantity: units out are issued, the rest is free (#483).
 Measurements of members are not stored: the Zeugwart picks the size when issuing (decision in
 #211, personal data).
 """
@@ -24,18 +23,13 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 
 from tutti.models import Group, InventoryCategory, InventoryItem
-from tutti.modules.inventar.loans import ISSUING_LEVELS, open_item_loans
+from tutti.modules.inventar.field_values import SIZE_KEY, check_values
+from tutti.modules.inventar.loans import ISSUING_LEVELS, free_of, issued_units, open_item_loans
 from tutti.modules.inventar.maintenance import repair_items
 from tutti.modules.inventar.service import InventoryError
 from tutti.modules.inventar.sharing import VisibleItem, visible_items
 from tutti.modules.inventar.types import TYPES_BY_KEY
 
-# Key of the size in ``InventoryItem.details``
-SIZE_KEY = "size"
-# Longest label of what a size measures
-MAX_LABEL_LENGTH = 50
-# Most sizes one category lists; more is a typing accident, not a uniform
-MAX_OPTIONS = 60
 # Separators between sizes in the text field of the category form
 _SEPARATORS = re.compile(r"[,;\n]+")
 # Runs of digits, compared as numbers so that "9" comes before "10"
@@ -87,22 +81,6 @@ def parse_options(text: str) -> list[str]:
     return [part for part in (piece.strip() for piece in _SEPARATORS.split(text)) if part]
 
 
-def check_label(value: str | None) -> str | None:
-    """Checks what the sizes of a category measure.
-
-    :param value: Entered label, e.g. "Konfektionsgröße".
-    :return: The label without surrounding spaces, ``None`` when empty.
-    :raises InventoryError: when it is too long.
-    """
-    value = (value or "").strip()
-    if len(value) > MAX_LABEL_LENGTH:
-        raise InventoryError(
-            f"Die Bezeichnung der Größe darf höchstens {MAX_LABEL_LENGTH} Zeichen lang sein.",
-            field="size_label",
-        )
-    return value or None
-
-
 def check_options(area: str, values: Iterable[str]) -> list[str]:
     """Checks the sizes of a category: each at most as long as the size field, each once.
 
@@ -110,49 +88,29 @@ def check_options(area: str, values: Iterable[str]) -> list[str]:
     :param values: Sizes in the wanted order.
     :return: The sizes without surrounding spaces and without empty ones; a repeated size
         (whatever the case) keeps its first place.
-    :raises InventoryError: for a size that is too long or too many sizes.
+    :raises InventoryError: for a size that is too long or too many sizes (at most
+        ``MAX_OPTIONS``).
     """
-    limit = size_length(area)
-    found: list[str] = []
-    seen: set[str] = set()
-    for raw in values:
-        value = raw.strip()
-        if not value or value.lower() in seen:
-            continue
-        if len(value) > limit:
-            raise InventoryError(
-                f"Die Größe „{value[:30]}“ ist länger als {limit} Zeichen.", field="size_options"
-            )
-        seen.add(value.lower())
-        found.append(value)
-    if len(found) > MAX_OPTIONS:
-        raise InventoryError(
-            f"Eine Kategorie kann höchstens {MAX_OPTIONS} Größen haben.", field="size_options"
-        )
-    return found
+    size_field = next(f for f in TYPES_BY_KEY[area].fields if f.key == SIZE_KEY)
+    return check_values(size_field, values, "size_options")
 
 
-def set_sizes(
-    category: InventoryCategory, label: str | None, options: Iterable[str]
-) -> InventoryCategory:
-    """Sets what the sizes of a category measure and which sizes its items come in.
+def set_sizes(category: InventoryCategory, options: Iterable[str]) -> InventoryCategory:
+    """Sets which sizes the items of a category come in.
 
     Items keep their sizes, also those no longer listed.
 
     :param category: The category, loaded with ``category_in_group``.
-    :param label: What the sizes measure, empty for none.
     :param options: Sizes in their order, empty for none.
     :return: The category; the caller flushes or commits.
-    :raises InventoryError: for an area without sizes when something is given, a label that is
-        too long, a size that is too long or too many sizes.
+    :raises InventoryError: for an area without sizes when something is given, a size that is
+        too long or too many sizes.
     """
-    label = check_label(label)
     options = list(options)
     if not has_sizes(category.area):
-        if label or any(o.strip() for o in options):
+        if any(o.strip() for o in options):
             raise InventoryError("In diesem Bereich haben Gegenstände keine Größe.", field="size")
         return category
-    category.size_label = label
     category.size_options = check_options(category.area, options)
     return category
 
@@ -212,7 +170,7 @@ class SizeRow:
     :param total: Pieces in use, a stock counts with its quantity.
     :param free: Pieces available: neither issued nor in repair, not shared with the group only
         for reading; a stock with its quantity.
-    :param issued: Single items with an open loan, whichever group issued them.
+    :param issued: Pieces out, whichever group issued them; of a stock its units out.
     :param in_repair: Pieces with an open repair.
     """
 
@@ -230,14 +188,12 @@ class SizeGroup:
 
     :param category_id: The category, ``None`` for items without one.
     :param name: Name of the category, ``None`` for items without one.
-    :param size_label: What its sizes measure, ``None`` when not said.
     :param shared: Whether the category belongs to another group (shared items).
     :param rows: Parts and sizes, by name and then in the order of the sizes.
     """
 
     category_id: uuid.UUID | None
     name: str | None
-    size_label: str | None
     shared: bool
     rows: list[SizeRow] = field(default_factory=list)
 
@@ -298,7 +254,6 @@ def size_overview(db: Session, group: Group, area: str) -> list[SizeGroup]:
             groups[key] = SizeGroup(
                 category_id=key,
                 name=category.name if category is not None else None,
-                size_label=category.size_label if category is not None else None,
                 shared=category is not None and category.group_id != group.id,
             )
             options[key] = list(category.size_options or []) if category is not None else []
@@ -310,12 +265,12 @@ def size_overview(db: Session, group: Group, area: str) -> list[SizeGroup]:
             row = rows[row_key] = SizeRow(name=item.name, size=size)
             groups[key].rows.append(row)
         row.total += item.quantity
-        if item.id in loans:
-            row.issued += item.quantity
-        elif item.id in repairs:
-            row.in_repair += item.quantity
+        out = min(issued_units(loans.get(item.id, [])), item.quantity)
+        row.issued += out
+        if item.id in repairs:
+            row.in_repair += item.quantity - out
         elif _issuable(visible):
-            row.free += item.quantity
+            row.free += item.quantity - out
     for key, size_group in groups.items():
         order = size_order(options[key])
         size_group.rows.sort(key=lambda row: (part_key(row.name), order(row.size)))
@@ -359,7 +314,7 @@ def free_parts(
     loans = open_item_loans(db, ids)
     repairs = repair_items(db, ids)
     return sum(
-        visible.item.quantity
+        free_of(visible.item, loans.get(visible.item.id, []))
         for visible in seen
-        if visible.item.id not in loans and visible.item.id not in repairs and _issuable(visible)
+        if visible.item.id not in repairs and _issuable(visible)
     )

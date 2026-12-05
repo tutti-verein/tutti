@@ -1,10 +1,16 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Form for a new or changed inventory item (create_item_route / update_item_route in item_routes.py).
-   Besides the last check it holds the optional inspection interval in months (#212); empty means the interval of the category applies. #}
+   Maker, model, location and shop are selects of the lists the group maintains (#490). Kind of inspection, interval (#212,
+   empty means the default of the category) and the last check come from the lists of the category and show only while it
+   inspects (#488, inventory/_check_fields.html). #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_value_select.html" import value_select %}
 {% from "_purchase.html" import purchase_fields with context %}
+{% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
+{# A new item locks the sections after the first block until name and category are set (#514) #}
+<script src="{{ url_for('static', path='js/inventory-form-lock.js') }}" defer></script>{% endblock %}
 {% block content %}
 {# Message of a field: shown below the input, linked through aria-describedby #}
 {% macro field_error(errors, name) -%}
@@ -28,7 +34,7 @@
 {% endif %}
 {% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
 
-<form method="post" class="nw-form" data-warn-unsaved action="{{ action }}">
+<form method="post" class="nw-form" data-warn-unsaved action="{{ action }}"{% if not editing and not errors %} data-lock-until-category{% endif %}>
   {% include "_csrf.html" %}
 
   <fieldset class="nw-card">
@@ -49,7 +55,9 @@
       </div>
       <div class="col-12 col-md-6">
         <label class="form-label" for="category_id">Kategorie</label>
-        <select class="form-select {{ invalid(errors, 'category_id') }}" id="category_id" name="category_id">
+        {# The listed fields (size, colour, #485), the unit (#527) and the inspection fields (#488) follow the category: htmx asks for them again on a change #}
+        <select class="form-select {{ invalid(errors, 'category_id') }}" id="category_id" name="category_id"
+                hx-get="{{ fields_url }}" hx-trigger="change" hx-target="#check-fields" hx-swap="outerHTML" hx-include="#listed-fields, #unit-field, #check-fields">
           {% if uncategorised %}<option value="">– ohne –</option>{% endif %}
           {% for category in categories %}
           <option value="{{ category.id }}" {{ "selected" if category.id|string == values.category_id }}>{{ category.name }}</option>
@@ -70,29 +78,19 @@
       </div>
       {% endif %}
     </div>
+    {% if not editing %}<p class="form-text mt-3 mb-0" data-lock-hint hidden><i class="bi bi-info-circle" aria-hidden="true"></i> Erst Bezeichnung und Kategorie angeben, dann lassen sich die übrigen Felder ausfüllen.</p>{% endif %}
   </fieldset>
 
-  <fieldset class="nw-card">
+  <fieldset class="nw-card" data-locked-section>
     <legend>Hersteller und Modell</legend>
     <div class="row g-3">
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="manufacturer">Hersteller</label>
-        <input class="form-control {{ invalid(errors, 'manufacturer') }}" id="manufacturer" name="manufacturer" value="{{ values.manufacturer }}" maxlength="200" {{ suggest_attrs(ctx, "inventar.manufacturer", "manufacturer") }}>
-        {{ suggest_list("manufacturer") }}
-        {{ field_error(errors, "manufacturer") }}
-      </div>
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="model">Modell</label>
-        <input class="form-control {{ invalid(errors, 'model') }}" id="model" name="model" value="{{ values.model }}" maxlength="200" {{ suggest_attrs(ctx, "inventar.model", "model") }}>
-        {{ suggest_list("model") }}
-        {{ field_error(errors, "model") }}
-      </div>
+      {% include "inventory/_maker_fields.html" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="serial_number">Seriennummer</label>
         <input class="form-control {{ invalid(errors, 'serial_number') }}" id="serial_number" name="serial_number" value="{{ values.serial_number }}" maxlength="200" autocomplete="off">
         {{ field_error(errors, "serial_number") }}
       </div>
-      {% for f in area.fields %}
+      {% for f in area.fields if not f.listed %}
       {% set fname = "detail_" ~ f.key %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="{{ fname }}">{{ f.label }}</label>
@@ -102,22 +100,20 @@
         {{ field_error(errors, fname) }}
       </div>
       {% endfor %}
+      {% if listed.fields %}{% include "inventory/_listed_fields.html" %}{% endif %}
     </div>
   </fieldset>
 
-  <fieldset class="nw-card">
+  <fieldset class="nw-card" data-locked-section>
     <legend>Bestand</legend>
     <div class="row g-3">
       <div class="col-6 col-md-3">
         <label class="form-label" for="quantity">Menge</label>
-        <input class="form-control {{ invalid(errors, 'quantity') }}" type="number" min="1" id="quantity" name="quantity" value="{{ values.quantity }}" inputmode="numeric">
+        <input class="form-control {{ invalid(errors, 'quantity') }}" type="number" min="0" id="quantity" name="quantity" value="{{ values.quantity }}" inputmode="numeric">
         {{ field_error(errors, "quantity") }}
       </div>
-      <div class="col-6 col-md-3">
-        <label class="form-label" for="unit">Einheit</label>
-        <input class="form-control {{ invalid(errors, 'unit') }}" id="unit" name="unit" value="{{ values.unit }}" maxlength="32" placeholder="Stück">
-        {{ field_error(errors, "unit") }}
-      </div>
+      {# The units of the chosen category (#527); follows the category like the listed fields #}
+      {% include "inventory/_unit_field.html" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="condition">Zustand</label>
         <select class="form-select {{ invalid(errors, 'condition') }}" id="condition" name="condition">
@@ -129,37 +125,27 @@
         {{ field_error(errors, "condition") }}
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="location">Standort</label>
-        <input class="form-control {{ invalid(errors, 'location') }}" id="location" name="location" value="{{ values.location }}" maxlength="200" {{ suggest_attrs(ctx, "inventar.location", "location") }}>
-        {{ suggest_list("location") }}
-        {{ field_error(errors, "location") }}
-      </div>
-      <div class="col-sm-6 col-md-3">
-        <label class="form-label" for="last_checked_on">Zuletzt geprüft</label>
-        <input class="form-control {{ invalid(errors, 'last_checked_on') }}" type="date" id="last_checked_on" name="last_checked_on" value="{{ values.last_checked_on }}">
-        {{ field_error(errors, "last_checked_on") }}
-      </div>
-      <div class="col-sm-6 col-md-3">
-        <label class="form-label" for="check_interval_months">Prüfintervall (Monate)</label>
-        <input class="form-control {{ invalid(errors, 'check_interval_months') }}" id="check_interval_months" name="check_interval_months" value="{{ values.check_interval_months }}" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off">
-        {{ field_error(errors, "check_interval_months") }}
-        <p class="form-text">Leer lassen, dann gilt das Intervall der Kategorie.</p>
+        {{ value_select("location", location.label, location.options, location.selected, errors.get("location") if errors, location.hint, location.manage_url, location.manage_label) }}
       </div>
       <div class="col-sm-12 col-md-6">
         <label class="form-label" for="replacement_value">Wiederbeschaffungs&shy;wert (Euro)</label>
         <input class="form-control {{ invalid(errors, 'replacement_value') }}" id="replacement_value" name="replacement_value" value="{{ values.replacement_value }}" inputmode="decimal" maxlength="20" placeholder="z. B. 1.200,00">
         {{ field_error(errors, "replacement_value") }}
       </div>
+      {% include "inventory/_check_fields.html" %}
     </div>
   </fieldset>
 
   {# Receipts of items come with #203 #}
-  {{ purchase_fields(ctx, values, "inventar.purchase_shop", receipt_hint=false) }}
+  {# Wrapper only so the purchase section locks with the others (#514) #}
+  <fieldset class="nw-lock-wrap" data-locked-section>
+  {{ purchase_fields(ctx, values, shop, receipt_hint=false, error=errors.get("purchase_shop") if errors) }}
+  </fieldset>
   {% if errors and errors.get("purchase") %}
   <p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ errors["purchase"] }}</p>
   {% endif %}
 
-  <fieldset class="nw-card">
+  <fieldset class="nw-card" data-locked-section>
     <legend>Bemerkung</legend>
     <label class="form-label visually-hidden" for="note">Bemerkung</label>
     <textarea class="form-control {{ invalid(errors, 'note') }}" id="note" name="note" rows="4" maxlength="5000">{{ values.note }}</textarea>

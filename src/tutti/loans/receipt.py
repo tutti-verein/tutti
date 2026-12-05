@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.conditions import condition_label
 from tutti.filestore import FileStore
 from tutti.loans.service import loan_in_group
 from tutti.loans.slip import (
@@ -37,6 +38,7 @@ from tutti.loans.slip import (
 )
 from tutti.loans.slip_settings import slip_settings
 from tutti.models import Loan
+from tutti.print_design import BLACK, heading_font_ttf, hex_to_rgb
 
 # Heading of the receipt, the same for every kind
 RECEIPT_TITLE = "Rücknahmebeleg"
@@ -51,8 +53,8 @@ class ReceiptLine:
     """One object that came back.
 
     :param label: How the kind shows it (``A-12 Böhmischer Traum``), a placeholder once deleted.
-    :param condition_out: State at issue as entered, empty without one.
-    :param condition_in: State at return as entered, empty without one.
+    :param condition_out: German label of the state at issue, empty without one.
+    :param condition_in: German label of the state at return, empty without one.
     :param details: Short line below the label from ``LoanKind.slip_details``, empty for none.
     """
 
@@ -96,6 +98,10 @@ class Receipt:
     :param more_open: Open objects beyond ``MAX_LINES``, named in one line.
     :param signatures: Whether the receipt ends with lines to sign (``Group.slip_signatures``).
     :param objects: Plural of the objects of the kind, for the confirmation.
+    :param color: Primary colour of the print design (``Group.print_primary_color``) for the
+        title and the block headings, black without one.
+    :param heading_font: Heading font of the print design as TrueType for the title, ``None``
+        without one; then Inter is used.
     """
 
     title: str
@@ -114,6 +120,8 @@ class Receipt:
     more_open: int = 0
     signatures: bool = False
     objects: str = DEFAULT_PLURAL
+    color: tuple[float, float, float] = BLACK
+    heading_font: bytes | None = None
 
     @property
     def open_count(self) -> int:
@@ -155,6 +163,8 @@ def returned_together(db: Session, ctx: GroupContext, loan: Loan) -> tuple[list[
     query = same_handover(ctx, loan).where(
         Loan.returned_on == loan.returned_on,
         Loan.returned_by_id.is_not_distinct_from(loan.returned_by_id),
+        # Units written off as lost did not come back (#483)
+        Loan.written_off.is_(False),
     )
     return listed_loans(db, query, loan)
 
@@ -175,12 +185,16 @@ def build_receipt(db: Session, ctx: GroupContext, store: FileStore, loan_id: uui
     loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
     if loan.returned_on is None:
         raise ReceiptError("Die Ausleihe ist noch nicht zurückgenommen.")
+    if loan.written_off:
+        raise ReceiptError("Die Einheiten wurden als verloren ausgebucht, nicht zurückgegeben.")
     back, more = returned_together(db, ctx, loan)
     still_out, more_open = listed_loans(db, open_in_handover(ctx, loan))
     return Receipt(
         title=RECEIPT_TITLE,
         group_name=ctx.group.name,
         logo=logo_png(store, ctx.group),
+        color=hex_to_rgb(ctx.group.print_primary_color),
+        heading_font=heading_font_ttf(store, ctx.group),
         recipient=loan.recipient_name,
         contact=loan.recipient_contact or "",
         issued_on=loan.issued_on,
@@ -189,8 +203,8 @@ def build_receipt(db: Session, ctx: GroupContext, store: FileStore, loan_id: uui
         lines=tuple(
             ReceiptLine(
                 label=label,
-                condition_out=entry.condition_out or "",
-                condition_in=entry.condition_in or "",
+                condition_out=condition_label(entry.condition_out),
+                condition_in=condition_label(entry.condition_in),
                 details=extra,
             )
             for entry, (label, extra) in zip(back, object_lines(db, ctx, kind, back), strict=True)

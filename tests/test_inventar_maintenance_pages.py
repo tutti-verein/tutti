@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_inventory_item, make_user
+from tests.factories import add_member, inspect_item, make_group, make_inventory_item, make_user
 from tests.helpers import log_in
 from tutti.clock import today
 from tutti.config import Settings
@@ -164,9 +164,11 @@ def test_list_shows_overdue_never_checked_and_repair_items(
     """Overdue, never checked and repaired items are listed, the repair with its description."""
     overdue = make_inventory_item(db_session, group, "Altsaxophon")
     overdue.check_interval_months = 12
+    inspect_item(db_session, overdue)
     overdue.last_checked_on = today() - timedelta(days=400)
     never = make_inventory_item(db_session, group, "Basstrommel")
     never.check_interval_months = 6
+    inspect_item(db_session, never)
     repaired = make_inventory_item(db_session, group, "Euphonium")
     add_record(db_session, repaired, description="Ventil klemmt")
     fine = make_inventory_item(db_session, group, "Piccoloflöte")
@@ -442,12 +444,13 @@ def test_list_filter_repair_shows_only_items_in_repair_with_badge(
 def test_item_form_saves_the_check_interval(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """The interval of the edit form is stored on the item."""
+    """The interval of the edit form is stored on the item of a category that inspects."""
     item = make_inventory_item(db_session, group, "Tuba")
+    category = inspect_item(db_session, item, intervals=(6, 12))
 
     response = client.post(
         f"{LIST}/{item.id}/edit",
-        data=item_form(item, check_interval_months="6"),
+        data=item_form(item, category_id=str(category.id), check_interval_months="6"),
         follow_redirects=False,
     )
 
@@ -461,9 +464,11 @@ def test_item_form_refuses_an_interval_that_is_no_number(
 ) -> None:
     """ "abc" as interval gives 400 with the message at the field and changes nothing."""
     item = make_inventory_item(db_session, group, "Tuba")
+    category = inspect_item(db_session, item)
 
     response = client.post(
-        f"{LIST}/{item.id}/edit", data=item_form(item, check_interval_months="abc")
+        f"{LIST}/{item.id}/edit",
+        data=item_form(item, category_id=str(category.id), check_interval_months="abc"),
     )
 
     db_session.refresh(item)
@@ -514,7 +519,7 @@ def test_editing_a_category_without_touching_the_interval_keeps_it(
     category = create_category(db_session, group, "instrument", "Leihinstrumente", "LI", 9)
     db_session.commit()
 
-    page = client.get(f"{BASE}/categories")
+    page = client.get(f"{BASE}/categories/{category.id}")
     client.post(
         f"{BASE}/categories/{category.id}",
         data={"name": "Schülerinstrumente", "prefix": "LI", "interval": "9"},
@@ -535,6 +540,7 @@ def test_overview_shows_overdue_checks_to_writers_only(
     """ "Prüfung überfällig" is on the start page for a writer, not for a pure reader."""
     item = make_inventory_item(db_session, group, "Altsaxophon")
     item.check_interval_months = 12
+    inspect_item(db_session, item)
     item.last_checked_on = today() - timedelta(days=400)
     db_session.commit()
 

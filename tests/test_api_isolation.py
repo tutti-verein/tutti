@@ -68,6 +68,13 @@ API_ROUTES_OUTSIDE_GROUPS = {
 }
 
 
+# API routes that check their right in the body or a dependency, not with ``RequirePermission``
+# (the shop list, ``modules.may_manage_shops``); a plain member gets the listed status
+API_ROUTES_WITH_CUSTOM_CHECK = {
+    ("PUT", "/api/v1/g/{slug}/shops"): 403,
+}
+
+
 def api_cases() -> list[RouteCase]:
     """Builds one case per method of every API route below ``/api/v1/g/{slug}``.
 
@@ -81,7 +88,12 @@ def api_cases() -> list[RouteCase]:
             c.permission for c in nested_calls(route) if isinstance(c, RequirePermission)
         ]
         cases.extend(
-            RouteCase(method, route.path, permissions[0] if permissions else None)
+            RouteCase(
+                method,
+                route.path,
+                permissions[0] if permissions else None,
+                API_ROUTES_WITH_CUSTOM_CHECK.get((method, route.path)),
+            )
             for method in sorted(route.methods)
         )
     return cases
@@ -181,9 +193,18 @@ def test_member_cannot_use_routes_above_member_level(
 ) -> None:
     url = case.url(world.home.slug, world.objects_of_foreign_group)
 
-    response = client.request(case.method, url, headers=headers_of(idp, world.member_of_home))
+    # A route that checks its right in the body needs a valid body, or validation answers first
+    body = {"values": []} if case.custom_check_status else None
+    response = client.request(
+        case.method, url, headers=headers_of(idp, world.member_of_home), json=body
+    )
 
-    assert response.status_code == 403
+    assert response.status_code == case.denied_status
+
+
+def test_every_api_route_with_a_custom_check_exists() -> None:
+    """The table lists real routes, so a renamed route cannot drop out of the sweep unseen."""
+    assert set(API_ROUTES_WITH_CUSTOM_CHECK) <= {(case.method, case.path) for case in CASES}
 
 
 @pytest.mark.parametrize("case", CASES, ids=str)

@@ -21,7 +21,7 @@ Tutti ist die selbst gehostete Vereinsverwaltung für Musikvereine. Noten, Setli
 - **Setlists:** Reihenfolge per Drag-and-Drop, A4-Druckansicht im Design der Gruppe, GEMA-Musikfolge und öffentlicher Link
 - **Meine Mappe:** die Stimmen der eigenen Instrumente einer Setlist als ein PDF
 - **Import:** PDFs hochladen, die Stimmen werden erkannt und zugeordnet, vorhandene Bestände kommen aus CSV oder Excel
-- **Inventar:** Instrumente, Uniformen und Technik mit Etiketten, Ausgabe und Rückgabe per Scan, Wartung und Inventur
+- **Inventar:** Instrumente, Bekleidung und Technik mit Etiketten, Ausgabe und Rückgabe per Scan, Wartung und Inventur
 - **Verein und Rechte:** mehrere Gruppen in einer Installation, Rollen wie Vorstand, Notenwart und Inventarwart, Anmeldung über den eigenen OIDC-Anbieter
 - **Apps:** eine dokumentierte JSON-API unter `/api/v1` für die nativen Apps, die in Vorbereitung sind
 

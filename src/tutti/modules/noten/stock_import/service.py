@@ -43,6 +43,7 @@ from tutti.table_import import (  # noqa: F401  (re-exported for the routes, the
     parse_table,
     parse_xlsx,
 )
+from tutti.value_lists import shop_checker
 
 # Order is the order of the mapping form; ``required`` fields must be mapped
 FIELDS: dict[str, str] = {
@@ -330,10 +331,17 @@ def analyze(
     return ImportReport(results)
 
 
-def purchase_of(values: dict[str, str]) -> PurchaseValues:
+def purchase_of(
+    values: dict[str, str], db: Session | None = None, group_id: uuid.UUID | None = None
+) -> PurchaseValues:
     """Reads the purchase columns of a row.
 
+    An import never refuses a shop: with a session the shop is added to the shop list of the
+    group when it is not on it (#490).
+
     :param values: Values of the row by field.
+    :param db: Database session, to add the shop to the list; without it the shop is only read.
+    :param group_id: The group whose shop list grows.
     :return: The checked purchase data.
     :raises PurchaseError: For a wrong date or amount.
     """
@@ -342,6 +350,7 @@ def purchase_of(values: dict[str, str]) -> PurchaseValues:
         values.get("purchase_shop"),
         values.get("invoice_number"),
         values.get("purchase_cost"),
+        shop_checker(db, group_id, extend=True) if db is not None and group_id else None,
     )
 
 
@@ -401,7 +410,7 @@ def apply_import(
             storage_location=values.get("storage_location"),
             status=ScoreSetStatus.MISSING,
         )
-        apply_purchase(score_set, purchase_of(values))
+        apply_purchase(score_set, purchase_of(values, db, group_id))
         db.add(score_set)
         count += 1
     try:

@@ -11,7 +11,7 @@
 {% set parts = [] %}
 {% for item_id in values.id %}{% set _ = parts.append("id=" ~ (item_id | urlencode)) %}{% endfor %}
 {% if values.area %}{% set _ = parts.append("area=" ~ (values.area | urlencode)) %}{% endif %}
-{% for key in ["q", "category", "condition", "location", "size", "name", "status", "number_from", "number_to"] %}
+{% for key in ["q", "category", "condition", "location", "size", "cut", "name", "status", "number_from", "number_to"] %}
   {% if values[key] and not (values.id and key in ["number_from", "number_to"]) %}
   {% set _ = parts.append(key ~ "=" ~ (values[key] | urlencode)) %}
   {% endif %}
@@ -29,7 +29,7 @@
 <div class="nw-labels">
   <form method="get" action="{{ base }}/labels" class="nw-card nw-labels-form">
     {% for item_id in values.id %}<input type="hidden" name="id" value="{{ item_id }}">{% endfor %}
-    {% for key in ["q", "category", "condition", "location", "size", "name", "status"] %}
+    {% for key in ["q", "category", "condition", "location", "size", "cut", "name", "status"] %}
     {% if values[key] %}<input type="hidden" name="{{ key }}" value="{{ values[key] }}">{% endif %}
     {% endfor %}
     {% if not values.id %}

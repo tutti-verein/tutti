@@ -13,6 +13,11 @@ its category. A finished record that names its next inspection ("nächste Wartun
 interval as long as nobody entered a later inspection by hand. A finished service or inspection
 moves ``last_checked_on`` of the item forward, never back.
 
+Only items whose category inspects (``checks_enabled``: the category lists kinds or intervals of
+inspection, #488, ``checks.py``) have a next inspection at all; an item without such a category
+is never due, never "noch nie geprüft", whatever interval or agreed date it carries. An
+inspection record names the kind of inspection from the list of the category (``check_kind``).
+
 A member reports damage or loss of an item issued to them through ``damage.py`` (#425); the
 record is an open repair like any other, ``create_record`` stores who reported it (``Report``)
 and writes the event ``damage_reported`` instead of ``maintenance_added``. ``reporter_of`` tells
@@ -44,6 +49,7 @@ from tutti.models import (
     Membership,
     ReportKind,
 )
+from tutti.modules.inventar.checks import check_record_kind, kinds_of
 from tutti.modules.inventar.events import mark_item_changed
 from tutti.modules.inventar.service import ITEM_LOAN_KIND, MAX_NOTE_LENGTH, InventoryError
 from tutti.purchase import MAX_COST, format_cost
@@ -73,6 +79,7 @@ MAX_LENGTHS = {"description": 500, "provider": 200, "invoice_number": 200}
 # Fields of a record in the history of the item, ``maintenance.<field>`` in ``changes``
 HISTORY_FIELDS = {
     "kind": "Art",
+    "check_kind": "Prüfart",
     "status": "Status",
     "description": "Arbeit",
     "reported_on": "Gemeldet am",
@@ -101,6 +108,8 @@ class MaintenanceValues:
     :param cost: Euros with cents.
     :param next_due_on: Next inspection as agreed, before the interval.
     :param note: Free note.
+    :param check_kind: Kind of inspection from the list of the category (#488), only kept for
+        inspections.
     """
 
     kind: MaintenanceKind
@@ -114,6 +123,7 @@ class MaintenanceValues:
     cost: Decimal | None = None
     next_due_on: date | None = None
     note: str | None = None
+    check_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -239,11 +249,34 @@ def _text(value: str | None, key: str, label: str) -> str | None:
     return text
 
 
-def _apply(record: InventoryMaintenance, values: MaintenanceValues) -> None:
+def checks_enabled(category: InventoryCategory | None) -> bool:
+    """Tells whether the items of a category are inspected at all (#488).
+
+    :param category: The category of an item, ``None`` for none.
+    :return: ``True`` when the category lists kinds or intervals of inspection.
+    """
+    return category is not None and bool(category.check_kinds or category.check_intervals)
+
+
+def record_kinds(item: InventoryItem) -> list[str]:
+    """Lists the kinds of inspection a record of an item may name (#488).
+
+    :param item: The item, its category is loaded when needed.
+    :return: The kinds of its category, empty without category or kinds.
+    """
+    return kinds_of(item.category)
+
+
+def _apply(
+    record: InventoryMaintenance,
+    values: MaintenanceValues,
+    category: InventoryCategory | None = None,
+) -> None:
     """Checks the values and writes them into the record.
 
     :param record: The record, new or loaded.
     :param values: Entered values.
+    :param category: Category of the item, whose kinds of inspection the record may name.
     :raises InventoryError: for any value a record cannot take, naming its field.
     """
     description = _text(values.description, "description", "Die Beschreibung")
@@ -274,6 +307,12 @@ def _apply(record: InventoryMaintenance, values: MaintenanceValues) -> None:
     provider = _text(values.provider, "provider", "Die Firma")
     invoice_number = _text(values.invoice_number, "invoice_number", "Die Rechnungsnummer")
     note = _text(values.note, "note", "Die Notiz")
+    # Only an inspection names its kind; another kind of record drops it
+    check_kind = check_record_kind(
+        category,
+        values.check_kind if values.kind == MaintenanceKind.INSPECTION else None,
+        record.check_kind,
+    )
     record.kind = values.kind
     record.status = values.status
     record.description = description
@@ -285,13 +324,15 @@ def _apply(record: InventoryMaintenance, values: MaintenanceValues) -> None:
     record.cost = values.cost
     record.next_due_on = values.next_due_on
     record.note = note
+    record.check_kind = check_kind
 
 
 def check_values(values: MaintenanceValues) -> None:
     """Checks the values of a record without writing anything, for the dry run of the import.
 
     :param values: Values as read from a file.
-    :raises InventoryError: for any value a record cannot take, like ``create_record``.
+    :raises InventoryError: for any value a record cannot take, like ``create_record``; the
+        import names no kind of inspection.
     """
     _apply(InventoryMaintenance(), values)
 
@@ -324,7 +365,7 @@ def _summary(record: InventoryMaintenance) -> dict[str, Any]:
         "description": record.description,
         "status": _shown("status", record.status),
     }
-    for name in ("done_on", "provider", "cost"):
+    for name in ("check_kind", "done_on", "provider", "cost"):
         value = getattr(record, name)
         if value is not None:
             data[name] = _shown(name, value)
@@ -426,7 +467,7 @@ def create_record(
     if item.retired_on is not None:
         raise InventoryError("Ausgesonderte Gegenstände bekommen keine Einträge mehr.")
     record = InventoryMaintenance(id=uuid.uuid4(), group_id=item.group_id, item_id=item.id)
-    _apply(record, values)
+    _apply(record, values, item.category)
     if report is not None:
         record.report_kind = report.kind
         record.reported_by_membership_id = report.membership.id
@@ -475,7 +516,7 @@ def update_record(
     item = db.get(InventoryItem, record.item_id)
     assert item is not None
     before = _snapshot(record)
-    _apply(record, values)
+    _apply(record, values, item.category)
     after = _snapshot(record)
     changes = {
         f"maintenance.{name}": [before[name], after[name]]
@@ -508,12 +549,16 @@ def interval_of(item: InventoryItem) -> int | None:
     """Finds the months between two inspections of an item.
 
     :param item: The item, its category is loaded when needed.
-    :return: The interval of the item, else of its category, else ``None``.
+    :return: The interval of the item, else of its category; ``None`` without one, and always
+        for an item whose category does not inspect (#488, ``checks_enabled``).
     """
+    category: InventoryCategory | None = item.category
+    if not checks_enabled(category):
+        return None
+    assert category is not None
     if item.check_interval_months is not None:
         return item.check_interval_months
-    category: InventoryCategory | None = item.category
-    return category.check_interval_months if category is not None else None
+    return category.check_interval_months
 
 
 def check_states(db: Session, items: Iterable[InventoryItem]) -> dict[uuid.UUID, CheckState]:
@@ -529,7 +574,8 @@ def check_states(db: Session, items: Iterable[InventoryItem]) -> dict[uuid.UUID,
         return {}
     in_repair = repair_items(db, ids)
     # Held until the loop ends: the session keeps loaded objects only weakly, and ``item.category``
-    # finds them there instead of loading each category on its own (#376)
+    # finds them there instead of loading each category on its own (#376); every item needs its
+    # category, which says whether it is inspected at all (#488)
     categories = _categories_for_intervals(db, items)
     # The latest finished record of each item, for an agreed next inspection. DISTINCT ON keeps
     # only that one per item instead of every inspection of past years (#376); descending, so a
@@ -559,17 +605,13 @@ def check_states(db: Session, items: Iterable[InventoryItem]) -> dict[uuid.UUID,
 
 
 def _categories_for_intervals(db: Session, items: list[InventoryItem]) -> list[InventoryCategory]:
-    """Loads in one query the categories whose interval items without their own one fall back to.
+    """Loads in one query the categories of the items: inspection switch and default interval.
 
     :param db: Database session.
     :param items: The items whose states are worked out.
     :return: The categories; the caller holds them while it reads ``item.category``.
     """
-    ids = {
-        item.category_id
-        for item in items
-        if item.check_interval_months is None and item.category_id is not None
-    }
+    ids = {item.category_id for item in items if item.category_id is not None}
     if not ids:
         return []
     return list(db.scalars(select(InventoryCategory).where(InventoryCategory.id.in_(ids))))
@@ -581,8 +623,10 @@ def _state(item: InventoryItem, latest: InventoryMaintenance | None, in_repair: 
     :param item: The item.
     :param latest: Its latest finished service or inspection, if any.
     :param in_repair: Whether a repair of it is open.
-    :return: The state.
+    :return: The state; only the repair for an item whose category does not inspect (#488).
     """
+    if not checks_enabled(item.category):
+        return CheckState(in_repair=in_repair)
     agreed = None
     # An inspection entered by hand after the record makes the agreed date stale
     if (

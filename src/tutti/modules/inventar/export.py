@@ -30,7 +30,7 @@ from tutti.access import GroupContext
 from tutti.groups.account_export import csv_bytes
 from tutti.models import Loan
 from tutti.modules.inventar.access import ISSUE, WRITE
-from tutti.modules.inventar.loans import open_item_loans
+from tutti.modules.inventar.loans import issued_units, open_item_loans
 from tutti.modules.inventar.maintenance import repair_items
 from tutti.modules.inventar.service import CONDITION_LABELS
 from tutti.modules.inventar.sharing import (
@@ -63,6 +63,7 @@ IMPORT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("condition", "Zustand"),
     ("location", "Standort"),
     ("last_checked_on", "Letzte Prüfung"),
+    ("check_kind", "Prüfart"),
     ("replacement_value", "Wiederbeschaffungswert"),
     ("purchase_date", "Anschaffungsdatum"),
     ("purchase_cost", "Anschaffungswert"),
@@ -76,6 +77,9 @@ IMPORT_COLUMNS: tuple[tuple[str, str], ...] = (
 # Columns only the export writes; the import ignores them
 EXTRA_COLUMNS: tuple[tuple[str, str], ...] = (
     ("status", "Status"),
+    # Units of a stock out over every group (#483); the import reads "Zugeordnet an" of single
+    # items only
+    ("issued_quantity", "Ausgegeben (Menge)"),
     ("retired_on", "Ausgesondert am"),
     ("retired_reason", "Grund der Aussonderung"),
     ("owner", "Gehört zu"),
@@ -120,20 +124,27 @@ def columns_for(area: ItemType | None) -> list[tuple[str, str]]:
     return [*IMPORT_COLUMNS, *details.items(), *EXTRA_COLUMNS]
 
 
-def _status(visible: VisibleItem, loan: Loan | None, in_repair: bool) -> str:
+def _status(visible: VisibleItem, loans: Sequence[Loan], in_repair: bool) -> str:
     """Names the state of an item in a word.
 
     :param visible: The item as the group sees it.
-    :param loan: Its open loan, whichever group issued it.
+    :param loans: Its open loans, whichever group issued them.
     :param in_repair: Whether a repair of it is open or in progress.
-    :return: ``Ausgesondert``, ``Ausgegeben``, ``In Reparatur`` or ``Verfügbar``.
+    :return: ``Ausgesondert``, ``Ausgegeben``, ``Teilweise ausgegeben`` (a stock with free
+        units, #483), ``In Reparatur``, ``Leer``
+        (an emptied stock) or ``Verfügbar``.
     """
     if visible.item.retired_on is not None:
         return "Ausgesondert"
-    if loan is not None:
+    if loans and issued_units(loans) < visible.item.quantity:
+        return "Teilweise ausgegeben"
+    if loans:
         return "Ausgegeben"
     if in_repair:
         return "In Reparatur"
+    if visible.item.quantity == 0:
+        # A stock whose units were all written off (#483): nothing to issue, like on the page
+        return "Leer"
     return "Verfügbar"
 
 
@@ -141,7 +152,7 @@ def _row(
     ctx: GroupContext,
     visible: VisibleItem,
     keys: Sequence[str],
-    loan: Loan | None,
+    loans: Sequence[Loan],
     in_repair: bool,
 ) -> list[Cell]:
     """Writes one item as a row, leaving out what the member may not see.
@@ -149,17 +160,18 @@ def _row(
     :param ctx: Group context of the request.
     :param visible: The item as the group sees it.
     :param keys: Column keys of the export.
-    :param loan: Its open loan, ``None`` when it is not issued.
+    :param loans: Its open loans, empty when it is not issued; several for a stock (#483).
     :param in_repair: Whether a repair of it is open or in progress.
-    :return: The values by column.
+    :return: The values by column; a stock out to several recipients names each with its
+        quantity in "Zugeordnet an" and the earliest dates.
     """
     item = visible.item
     allowed = allowed_permissions(visible, ctx.permissions)
     may_buy = WRITE in allowed
     # Names only of own loans and only where the member may issue the item, as in the list
-    shown_loan = (
-        loan if loan is not None and ISSUE in allowed and loan.group_id == ctx.group.id else None
-    )
+    shown = [found for found in loans if ISSUE in allowed and found.group_id == ctx.group.id]
+    shown_loan = shown[0] if shown else None
+    stock = any(found.stock for found in loans) or item.quantity != 1
     values: dict[str, Cell] = {
         "number": item.number,
         "area": TYPES_BY_KEY[item.area].label if item.area in TYPES_BY_KEY else item.area,
@@ -173,16 +185,20 @@ def _row(
         "condition": CONDITION_LABELS.get(item.condition) if item.condition else None,
         "location": item.location,
         "last_checked_on": item.last_checked_on,
+        "check_kind": item.check_kind,
         "replacement_value": item.replacement_value,
         "purchase_date": item.purchase_date if may_buy else None,
         "purchase_cost": item.purchase_cost if may_buy else None,
         "purchase_shop": item.purchase_shop if may_buy else None,
         "invoice_number": item.invoice_number if may_buy else None,
-        "assigned_to": shown_loan.recipient_name if shown_loan is not None else None,
+        "assigned_to": "; ".join(f"{found.recipient_name} ({found.quantity})" for found in shown)
+        if stock and shown
+        else (shown_loan.recipient_name if shown_loan is not None else None),
         "issued_on": shown_loan.issued_on if shown_loan is not None else None,
-        "due_on": shown_loan.due_on if shown_loan is not None else None,
+        "due_on": min((found.due_on for found in shown if found.due_on), default=None),
         "note": item.note,
-        "status": _status(visible, loan, in_repair),
+        "status": _status(visible, loans, in_repair),
+        "issued_quantity": issued_units(loans) if stock else None,
         "retired_on": item.retired_on,
         "retired_reason": item.retired_reason,
         "owner": visible.owner_name,
@@ -230,7 +246,7 @@ def build_export(
     loans = open_item_loans(db, item_ids)
     repairs = repair_items(db, item_ids)
     rows = [
-        _row(ctx, visible, keys, loans.get(visible.item.id), visible.item.id in repairs)
+        _row(ctx, visible, keys, loans.get(visible.item.id, []), visible.item.id in repairs)
         for visible in found
     ]
     return Export(keys=keys, headers=[label for _, label in columns], rows=rows)

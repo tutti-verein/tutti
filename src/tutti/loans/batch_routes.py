@@ -5,8 +5,9 @@ to one recipient, without a scanner.
 The page opens from a list with chosen rows (inventory, scores: ``object_id`` or ``id`` repeated
 in the query) or from the page of a person (``membership_id`` for a member, ``anchor`` for anyone
 else: one of their loans, loaded like on that page). It keeps no state on the server: the chosen
-objects travel as repeated fields ``object_id`` with a ``condition`` each in the same order
-(``aligned``). The search adds objects (``LoanKind.search``); htmx swaps only the part with the
+objects travel as repeated fields ``object_id`` with a ``condition`` and a ``quantity`` each in
+the same order (``aligned``; the quantity is empty for single objects, a number of units for a
+stock, #483). The search adds objects (``LoanKind.search``); htmx swaps only the part with the
 results and the rows, without JavaScript the whole page loads again. Saving is an ordinary post:
 on success it leads back to an empty page that offers the slip of the handover, a mistake in the
 shared data answers 422 with every row still there.
@@ -18,6 +19,7 @@ group answers 404.
 """
 
 import uuid
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Query, Request, status
@@ -41,11 +43,12 @@ from tutti.loans.many import (
     SharedDataError,
     at_field,
     blocked_reasons,
+    free_by_object,
     issue_many,
     search_objects,
 )
 from tutti.loans.people import Recipient, membership_in_group, person_path
-from tutti.loans.routes import aligned, parse_day
+from tutti.loans.routes import aligned, parse_day, quantity_or_one
 from tutti.loans.service import LoanError, loan_in_group, loan_kind_for
 from tutti.models import Loan, Membership
 from tutti.templating import templates
@@ -66,6 +69,8 @@ class BatchForm(BaseModel):
     # The chosen objects in their order, each with its state at issue
     object_id: list[str] = Field(default_factory=list, max_length=MAX_MANY + 1)
     condition: list[str] = Field(default_factory=list, max_length=MAX_MANY + 1)
+    # Units per row (#483): empty for single objects, a whole number for a stock
+    quantity: list[str] = Field(default_factory=list, max_length=MAX_MANY + 1)
     add: str = Field("", max_length=64)
     drop: str = Field("", max_length=64)
     q: str = Field("", max_length=200)
@@ -80,6 +85,18 @@ class BatchForm(BaseModel):
     other_recipient: bool = False
 
 
+@dataclass(frozen=True)
+class RowValues:
+    """What a row of the page holds besides its object, as sent.
+
+    :param condition: State at issue, empty when nothing was entered.
+    :param quantity: Units of a stock as typed, empty for a single object or one unit.
+    """
+
+    condition: str = ""
+    quantity: str = ""
+
+
 def _uuid(value: str) -> uuid.UUID | None:
     """Reads an id from a form field, ignoring anything else.
 
@@ -92,18 +109,33 @@ def _uuid(value: str) -> uuid.UUID | None:
         return None
 
 
-def _lines(form: BatchForm) -> dict[uuid.UUID, str]:
-    """Pairs every sent object with its state, each object once.
+def _lines(form: BatchForm) -> dict[uuid.UUID, RowValues]:
+    """Pairs every sent object with its state and quantity, each object once.
 
     :param form: The sent form.
-    :return: State by object id, in the order of the rows; values that are no id are dropped.
+    :return: Values by object id, in the order of the rows; values that are no id are dropped.
     """
-    lines: dict[uuid.UUID, str] = {}
+    lines: dict[uuid.UUID, RowValues] = {}
     for index, value in enumerate(form.object_id):
         object_id = _uuid(value)
         if object_id is not None and object_id not in lines:
-            lines[object_id] = aligned(form.condition, index)
+            lines[object_id] = RowValues(
+                aligned(form.condition, index), aligned(form.quantity, index)
+            )
     return lines
+
+
+def _issue_lines(lines: dict[uuid.UUID, RowValues]) -> list[IssueLine]:
+    """Turns the rows into the lines ``issue_many`` takes.
+
+    :param lines: Values by object id, in the order of the rows.
+    :return: One line per row; an empty quantity is one unit.
+    :raises LoanError: When a quantity is no whole number.
+    """
+    return [
+        IssueLine(object_id, values.condition or None, quantity_or_one(values.quantity))
+        for object_id, values in lines.items()
+    ]
 
 
 def _member(db: Session, ctx: GroupContext, membership_id: uuid.UUID | None) -> Membership | None:
@@ -147,7 +179,7 @@ def render_batch(
     db: Session,
     kind: LoanKind,
     form: BatchForm,
-    lines: dict[uuid.UUID, str],
+    lines: dict[uuid.UUID, RowValues],
     *,
     member: Membership | None = None,
     message: str | None = None,
@@ -165,8 +197,8 @@ def render_batch(
     :param db: Database session.
     :param kind: Kind of the objects.
     :param form: Values to show again.
-    :param lines: Chosen objects with their state, in their order; objects the group does not
-        see drop out.
+    :param lines: Chosen objects with their state and quantity, in their order; objects the group
+        does not see drop out.
     :param member: The member chosen on the page of a person; the name is then fixed.
     :param message: What the last step did.
     :param error: Why saving failed, above the form.
@@ -179,8 +211,15 @@ def render_batch(
     """
     ids = list(lines)
     shown = kind.describe(db, ctx.group.id, ids)
+    free = free_by_object(db, kind, list(shown))
     rows = [
-        {"id": object_id, "target": shown[object_id], "condition": lines[object_id]}
+        {
+            "id": object_id,
+            "target": shown[object_id],
+            "condition": lines[object_id].condition,
+            "quantity": lines[object_id].quantity or "1",
+            "stock": free.get(object_id),
+        }
         for object_id in ids
         if object_id in shown
     ]
@@ -256,7 +295,7 @@ def batch_page(
             form.recipient = loan.recipient_name
             form.contact = loan.recipient_contact or ""
     # Both lists may hold MAX_MANY each; the page offers no more rows than one issue takes
-    lines = dict.fromkeys(list(dict.fromkeys([*object_id, *chosen]))[:MAX_MANY], "")
+    lines = dict.fromkeys(list(dict.fromkeys([*object_id, *chosen]))[:MAX_MANY], RowValues())
     return render_batch(
         request,
         ctx,
@@ -308,7 +347,7 @@ def batch_post(
             db,
             ctx,
             kind,
-            [IssueLine(object_id, condition or None) for object_id, condition in lines.items()],
+            _issue_lines(lines),
             recipient=form.recipient,
             membership_id=member.id if member is not None else None,
             contact=form.contact,
@@ -368,7 +407,7 @@ def _add(
     db: Session,
     kind: LoanKind,
     form: BatchForm,
-    lines: dict[uuid.UUID, str],
+    lines: dict[uuid.UUID, RowValues],
     member: Membership | None,
     added: uuid.UUID,
 ) -> HTMLResponse:
@@ -398,7 +437,7 @@ def _add(
             db,
             kind,
             form,
-            {**lines, added: ""},
+            {**lines, added: RowValues()},
             member=member,
             message=f"{target.label} dazu.",
         )

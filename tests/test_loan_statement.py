@@ -49,7 +49,7 @@ MINE = "/g/beispiel/inventory/mine/statement.pdf"
 MINE_API = "/api/v1/g/beispiel/inventory/mine/statement"
 NOTEN_TERMS = "Noten bitte in der Mappe lassen."
 INSTRUMENT_TERMS = "Instrumente nur im Koffer transportieren."
-UNIFORM_TERMS = "Uniformen nur chemisch reinigen."
+CLOTHING_TERMS = "Uniformen nur chemisch reinigen."
 
 
 @pytest.fixture
@@ -77,7 +77,7 @@ def group(db_session: Session) -> Group:
     for scope, text in (
         ("noten", NOTEN_TERMS),
         ("inventar.instrument", INSTRUMENT_TERMS),
-        ("inventar.uniform", UNIFORM_TERMS),
+        ("inventar.clothing", CLOTHING_TERMS),
     ):
         store_terms(db_session, created, scope, text, None, None)
     db_session.commit()
@@ -174,7 +174,7 @@ def erika_loans(
             db,
             group,
             ITEM,
-            make_inventory_item(db, group, "Jacke", area="uniform", details={"size": "52"}).id,
+            make_inventory_item(db, group, "Jacke", area="clothing", details={"size": "52"}).id,
             membership=erika,
             name="Erika Muster",
         ),
@@ -270,7 +270,7 @@ def test_statement_lists_every_open_loan_per_kind_with_details_and_terms_once(
     assert "Beispielwerk · Seriennr. T-4711" in text
     assert "Größe 52" in text
     assert "Trommel" not in text and "Horn" not in text
-    for terms in (NOTEN_TERMS, INSTRUMENT_TERMS, UNIFORM_TERMS):
+    for terms in (NOTEN_TERMS, INSTRUMENT_TERMS, CLOTHING_TERMS):
         assert text.count(terms) == 1, terms
     assert text.count("Leihbedingungen – Instrumente") == 1
     # No QR code and no lines to sign by default
@@ -429,7 +429,7 @@ def test_terms_cover_the_loans_beyond_max_lines(
     # Only the tuba is listed, the uniform jacket and the trumpet are counted
     assert "Tuba" in text and "Jacke" not in text and "Trompete" not in text
     assert "… und 2 weitere" in text
-    for terms in (NOTEN_TERMS, INSTRUMENT_TERMS, UNIFORM_TERMS):
+    for terms in (NOTEN_TERMS, INSTRUMENT_TERMS, CLOTHING_TERMS):
         assert text.count(terms) == 1, terms
 
 

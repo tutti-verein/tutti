@@ -196,7 +196,7 @@ def test_suggest_plan_gives_the_sheets_of_the_template_their_roles():
         "Start": "skip",
         "Gesamtinventar": "items",
         "Instrumente": "area:instrument",
-        "Uniformen": "area:uniform",
+        "Uniformen": "area:clothing",
         "Ausgabe-Rückgabe": "loans",
         "Inventur": "skip",
         "Musiker": "skip",
@@ -206,6 +206,14 @@ def test_suggest_plan_gives_the_sheets_of_the_template_their_roles():
     skipped = [p for p in suggest_plan(sheets) if p.role == "skip"]
     assert len(skipped) == 4
     assert all(p.note for p in skipped)
+
+
+@pytest.mark.parametrize("name", ["Bekleidung", "Uniformen", "Uniform", "Kleidung"])
+def test_suggest_plan_puts_sheets_of_clothing_and_former_uniforms_into_clothing(name: str):
+    """Lists from before #494 name the sheet "Uniformen"; it lands in "Bekleidung" too."""
+    sheets = book({name: [["Inventar-Nr.", "Gegenstand", "Größe"], ["U-0001", "Polo", "L"]]})
+
+    assert [plan.role for plan in suggest_plan(sheets)] == ["area:clothing"]
 
 
 def test_suggest_plan_recognizes_the_columns_of_the_template():
@@ -389,7 +397,7 @@ def test_the_same_number_twice_in_one_sheet_is_an_error(db_session, group):
         ("Mobiliar", "", "X-1", "event"),
         ("Zubehör", "Instrumentenzubehör", "X-1", "instrument"),
         ("Zubehör", "", "X-1", "other"),
-        ("", "", "U-0042", "uniform"),
+        ("", "", "U-0042", "clothing"),
     ],
 )
 def test_area_comes_from_category_column_subcategory_or_number_prefix(
@@ -414,7 +422,7 @@ def test_an_unknown_area_is_an_error(db_session, group):
 
 def test_an_existing_item_of_another_area_is_an_error(db_session, group):
     """A number that belongs to another area in Tutti is not taken over."""
-    make_inventory_item(db_session, group, "Jacke", area="uniform", number="X-1")
+    make_inventory_item(db_session, group, "Jacke", area="clothing", number="X-1")
 
     report = run(db_session, group, instrument_sheet(["X-1", "Instrumente", "", "Pauke"]))
 
@@ -810,7 +818,7 @@ def test_returned_loan_keeps_condition_and_the_checker_in_the_note(db_session, g
     assert (loan.issued_on, loan.returned_on, loan.condition_in) == (
         date(2026, 1, 1),
         date(2026, 1, 20),
-        "gut",
+        "good",
     )
     assert loan.note == "Rückgabe geprüft von Beispiel, Hans"
     events = db_session.scalars(
@@ -818,6 +826,32 @@ def test_returned_loan_keeps_condition_and_the_checker_in_the_note(db_session, g
     ).all()
     assert "loaned" in events
     assert "returned" in events
+
+
+def test_returned_loan_with_a_condition_outside_the_list_is_kept_without_it(db_session, group):
+    """A condition that names nothing of the list (#492) is left empty, the loan still counts."""
+    report = run(
+        db_session,
+        group,
+        loan_book(
+            [
+                "IN-0001",
+                "Muster, Erika",
+                "2026-01-01",
+                "2026-02-01",
+                "2026-01-20",
+                "",
+                "Kratzer am Gehäuse",
+            ]
+        ),
+    )
+
+    assert (report.returned_loans, report.errors) == (1, 0)
+    write(db_session, group, report)
+
+    loan = db_session.scalars(select(Loan)).one()
+    assert loan.returned_on == date(2026, 1, 20)
+    assert loan.condition_in is None
 
 
 def test_a_return_before_the_issue_is_an_error(db_session, group):

@@ -26,6 +26,13 @@ GROUP_PREFIX = "/g/{slug}"
 # The API has its own sweep with Bearer tokens in tests/test_api_isolation.py
 API_PREFIX = "/api/v1"
 APP_ADMIN_PREFIX = "/admin"
+# Routes that check their right in their own dependency or body instead of ``RequirePermission``
+# (the shop list belongs to no single module, ``modules.may_manage_shops``); the sweeps would miss
+# them. Value: the status a plain member gets. A removed check makes the sweep fail.
+ROUTES_WITH_CUSTOM_CHECK = {
+    ("GET", "/g/{slug}/admin/shops"): 403,
+    ("POST", "/g/{slug}/admin/shops"): 403,
+}
 ROUTES_OUTSIDE_GROUPS = {
     "/",
     # Demo only (#256): 404 without DEMO_MODE, the demo users hold no data of a group
@@ -107,6 +114,7 @@ class RouteCase:
     method: str
     path: str
     permission: str | None
+    custom_check_status: int | None = None
 
     @property
     def is_restricted(self) -> bool:
@@ -114,7 +122,15 @@ class RouteCase:
 
         :return: ``True`` for routes that need a permission members lack.
         """
-        return self.permission is not None
+        return self.permission is not None or self.custom_check_status is not None
+
+    @property
+    def denied_status(self) -> int:
+        """Gives the status a plain member gets on a restricted route.
+
+        :return: 403, or the status listed in the table of routes with their own check.
+        """
+        return self.custom_check_status or 403
 
     def __str__(self) -> str:
         """Names the case in the pytest id.
@@ -174,6 +190,7 @@ def group_route_cases() -> list[RouteCase]:
                     method=method,
                     path=route.path,
                     permission=permissions[0] if permissions else None,
+                    custom_check_status=ROUTES_WITH_CUSTOM_CHECK.get((method, route.path)),
                 )
             )
     return cases
@@ -363,7 +380,14 @@ def test_member_cannot_use_routes_above_member_level(
     url = case.url(world.home.slug, world.objects_of_foreign_group)
     response = client.request(case.method, url, follow_redirects=False)
 
-    assert response.status_code == 403
+    assert response.status_code == case.denied_status
+
+
+def test_every_route_with_a_custom_check_exists() -> None:
+    """The table lists real routes, so a renamed route cannot drop out of the sweep unseen."""
+    found = {(case.method, case.path) for case in CASES}
+
+    assert set(ROUTES_WITH_CUSTOM_CHECK) <= found
 
 
 # Routes that act on the caller's own membership (profile, own instruments, leaving, an item issued

@@ -23,6 +23,7 @@
 
 <dl class="nw-facts">
   {% set facts = [
+    ("Menge", (entry.quantity ~ " " ~ (item.unit or "Stück")) if entry.quantity > 1 else ""),
     ("Bereich", entry.area_label),
     ("Kategorie", item.category.name if item.category else ""),
     ("Hersteller", item.manufacturer),
@@ -46,7 +47,7 @@
     <dl class="nw-facts">
       <div><dt>Ausgegeben am</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
       <div><dt>Zurück bis</dt><dd>{% if loan.due_on %}{{ loan.due_on|date_de }}{% else %}kein Rückgabedatum vereinbart{% endif %}</dd></div>
-      {% if loan.condition_out %}<div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.condition_out }}</dd></div>{% endif %}
+      {% if loan.condition_out %}<div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.condition_out|condition_label }}</dd></div>{% endif %}
       <div><dt>Bestätigt</dt><dd>{% if entry.confirmed %}am {{ loan.confirmed_at|datetime_de }}{% else %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> noch nicht</span>{% endif %}</dd></div>
     </dl>
   </div>

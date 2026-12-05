@@ -133,7 +133,7 @@ def uniform(db_session: Session, group: Group) -> list[InventoryItem]:
     :return: Jacket, trousers and cap.
     """
     return [
-        make_inventory_item(db_session, group, name, area="uniform")
+        make_inventory_item(db_session, group, name, area="clothing")
         for name in ("Uniformjacke", "Uniformhose", "Uniformmütze")
     ]
 
@@ -182,7 +182,7 @@ def test_each_object_gets_its_own_loan_with_its_state_and_all_form_one_handover(
         db_session,
         ctx,
         kind,
-        [IssueLine(jacket.id, "gut"), IssueLine(trousers.id, "Knopf fehlt"), IssueLine(cap.id)],
+        [IssueLine(jacket.id, "gut"), IssueLine(trousers.id, "defective"), IssueLine(cap.id)],
         recipient="Erika Muster",
         due_on=today() + timedelta(days=30),
         note="Saisonbeginn",
@@ -190,7 +190,7 @@ def test_each_object_gets_its_own_loan_with_its_state_and_all_form_one_handover(
     db_session.commit()
 
     assert [loan.object_id for loan in result.loans] == [jacket.id, trousers.id, cap.id]
-    assert [loan.condition_out for loan in result.loans] == ["gut", "Knopf fehlt", None]
+    assert [loan.condition_out for loan in result.loans] == ["good", "defective", None]
     assert result.skipped == []
     assert {loan.recipient_membership_id for loan in result.loans} == {erika.id}
     assert {loan.issued_by_id for loan in result.loans} == {keeper.id}
@@ -256,13 +256,13 @@ def test_a_chosen_part_goes_out_once_with_its_main_item_and_keeps_its_state(
         db_session,
         ctx,
         kind,
-        [IssueLine(case.id, "Riss im Deckel"), IssueLine(drums.id)],
+        [IssueLine(case.id, "Reparaturbedürftig"), IssueLine(drums.id)],
         recipient="Paul Gast",
         with_parts=True,
     )
 
     assert [loan.object_id for loan in result.loans] == [drums.id, case.id]
-    assert result.loans[1].condition_out == "Riss im Deckel"
+    assert result.loans[1].condition_out == "needs_repair"
     assert result.parts == []
     assert result.skipped == []
 
@@ -451,13 +451,28 @@ def test_page_takes_the_rows_chosen_in_the_list(
     log_in(client, keeper, settings)
     query = "&".join(f"id={entry.id}" for entry in uniform[:2])
 
-    response = client.get(f"{WEB}?kind={ITEM}&{query}&q=egal&area=uniform")
+    response = client.get(f"{WEB}?kind={ITEM}&{query}&q=egal&area=clothing")
 
     assert response.status_code == 200
     assert "Uniformjacke" in response.text
     assert "Uniformhose" in response.text
     assert "Uniformmütze" not in response.text
     assert response.text.count('name="object_id"') == 2
+
+
+def test_skip_reason_badge_may_wrap_on_a_phone(
+    client: TestClient, db_session: Session, settings: Settings, keeper: User, uniform: list
+) -> None:
+    """The long "Wird übersprungen: …" badge carries the wrapping class (#501)."""
+    ctx = load_group_context("beispiel", keeper, db_session)
+    issue_many(db_session, ctx, loan_kind_for(ctx, ITEM), lines(uniform[0]), recipient="Paul")
+    db_session.commit()
+    log_in(client, keeper, settings)
+
+    response = client.get(f"{WEB}?kind={ITEM}&id={uniform[0].id}")
+
+    assert response.status_code == 200
+    assert 'nw-badge-warn nw-badge-wrap">Wird übersprungen' in response.text
 
 
 def test_page_from_a_person_has_the_member_filled_in(
@@ -579,7 +594,7 @@ def test_saving_issues_everything_and_leads_to_the_slip(
             "step": "confirm",
             "membership_id": str(erika.id),
             "object_id": [str(jacket.id), str(trousers.id), str(cap.id)],
-            "condition": ["gut", "", "neu"],
+            "condition": ["good", "", "new"],
             "issued_on": today().isoformat(),
             "with_parts": "1",
         },
@@ -590,9 +605,9 @@ def test_saving_issues_everything_and_leads_to_the_slip(
     location = response.headers["location"]
     assert location.startswith(f"{WEB}?kind={ITEM}&slip=")
     loans = {loan.object_id: loan for loan in open_loans(db_session)}
-    assert loans[jacket.id].condition_out == "gut"
+    assert loans[jacket.id].condition_out == "good"
     assert loans[trousers.id].condition_out is None
-    assert loans[cap.id].condition_out == "neu"
+    assert loans[cap.id].condition_out == "new"
     page = client.get(location)
     assert "slip.pdf" in page.text
     assert f"/loans/people/members/{erika.id}" in page.text
@@ -635,7 +650,7 @@ def test_a_mistake_in_the_shared_data_keeps_every_row(
             "kind": ITEM,
             "step": "confirm",
             "object_id": [str(entry.id) for entry in uniform],
-            "condition": ["gut", "Fleck am Ärmel", ""],
+            "condition": ["good", "used", ""],
         },
     )
 
@@ -647,7 +662,7 @@ def test_a_mistake_in_the_shared_data_keeps_every_row(
         in response.text
     )
     assert response.text.count('name="object_id"') == 3
-    assert 'value="Fleck am Ärmel"' in response.text
+    assert '<option value="used" selected>Gebraucht</option>' in response.text
     assert open_loans(db_session) == []
 
 
@@ -820,7 +835,7 @@ def test_inventory_list_offers_the_selection_to_issue(
     """Rows and phone cards have checkboxes and the list a button that sends them to the page."""
     log_in(client, keeper, settings)
 
-    response = client.get("/g/beispiel/inventory/uniforms")
+    response = client.get("/g/beispiel/inventory/clothing")
 
     assert 'formaction="/g/beispiel/loans/batch"' in response.text
     assert response.text.count(f'name="id" value="{uniform[0].id}"') == 2
@@ -857,7 +872,7 @@ def test_api_issues_and_reports_skipped_objects(
         "kind": ITEM,
         "membership_id": str(erika.id),
         "items": [
-            {"object_id": str(uniform[0].id), "condition": "gut"},
+            {"object_id": str(uniform[0].id), "condition": "Gut"},
             {"object_id": str(made_up)},
             {"object_id": str(uniform[1].id)},
         ],
@@ -871,7 +886,7 @@ def test_api_issues_and_reports_skipped_objects(
         str(uniform[0].id),
         str(uniform[1].id),
     ]
-    assert data["loans"][0]["condition_out"] == "gut"
+    assert data["loans"][0]["condition_out"] == "good"
     assert data["loans"][0]["recipient_membership_id"] == str(erika.id)
     assert data["loans"][0]["object_label"].endswith("Uniformjacke")
     assert data["parts"] == []
@@ -905,13 +920,18 @@ def test_api_refuses_when_nothing_could_go_out(
             "recipient": "Paul",
             "items": [{"object_id": str(uuid.uuid4())} for _ in range(201)],
         },
+        {
+            "kind": ITEM,
+            "recipient": "Paul",
+            "items": [{"object_id": str(uuid.uuid4()), "condition": "Knopf fehlt"}],
+        },
     ],
-    ids=["no recipient", "no items", "too many"],
+    ids=["no recipient", "no items", "too many", "unknown condition"],
 )
 def test_api_validates_the_input(
     client: TestClient, idp: FakeIdp, keeper: User, body: dict[str, object]
 ) -> None:
-    """Recipient or membership, 1 to 200 items."""
+    """Recipient or membership, 1 to 200 items, conditions only from the list (#492)."""
     response = client.post(API, json=body, headers=auth(idp, keeper))
 
     assert response.status_code == 422

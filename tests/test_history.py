@@ -518,7 +518,9 @@ LOAN_KIND = "noten.score_set"
 SECRET_NAME = "Zacharias Freitext"
 SECRET_CONTACT = "zacharias@beispiel.example"
 SECRET_NOTE = "Stimme Tuba 2 fehlt"
-SECRET_CONDITION = "Ecken geknickt"
+# A condition of the list (#492): pages show the label, the API and the events the key
+SECRET_CONDITION = "Reparaturbedürftig"
+SECRET_CONDITION_KEY = "needs_repair"
 
 
 @pytest.fixture
@@ -601,6 +603,7 @@ def test_web_history_shows_recipient_data_to_the_editor(
     assert response.status_code == 200
     assert SECRET_NAME in response.text
     assert SECRET_NOTE in response.text
+    assert f"Zustand: {SECRET_CONDITION}" in response.text
 
 
 def test_api_events_leave_out_recipient_data_for_a_writer_without_loan_permission(
@@ -618,7 +621,7 @@ def test_api_events_leave_out_recipient_data_for_a_writer_without_loan_permissio
         assert item["note"] is None
     loaned = next(i for i in loan_items if i["event"] == "loaned")
     assert loaned["data"]["issued_on"]
-    for hidden in (SECRET_NAME, SECRET_NOTE, SECRET_CONTACT, SECRET_CONDITION):
+    for hidden in (SECRET_NAME, SECRET_NOTE, SECRET_CONTACT, SECRET_CONDITION_KEY):
         assert hidden not in response.text
 
 
@@ -685,4 +688,4 @@ def test_deleting_a_returned_score_set_clears_name_contact_and_note_but_keeps_th
         assert event.data["recipient_contact"] is None
         assert event.note is None
     loaned = next(event for event in events if event.event == "loaned")
-    assert loaned.data["condition"] == SECRET_CONDITION
+    assert loaned.data["condition"] == SECRET_CONDITION_KEY

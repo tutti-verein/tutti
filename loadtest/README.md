@@ -36,7 +36,7 @@ Der Seed legt standardmäßig 300 Gruppen an, jede mit eigenem Konto und allen M
 | Gegenstände im Inventar aus allen Bereichen | 150 | 45.000 |
 
 Mitglied 0 jeder Gruppe ist Notenwart und Besitzer des Kontos, Mitglied 1 Inventarwart. Etwa ein
-Viertel der Instrumente und Uniformteile ist an Mitglieder ausgegeben. Alle Namen und Titel sind
+Viertel der Instrumente und Bekleidungsteile ist an Mitglieder ausgegeben. Alle Namen und Titel sind
 erfunden, die PDFs sind kleine synthetische Dateien mit dem Instrument als Text in der Kopfzeile.
 Die Mengen ändern `--groups`, `--members`, `--score-sets`, `--parts` und `--items`.
 
@@ -48,7 +48,7 @@ nicht mit `lastgruppe-` beginnt.
 
 | Szenario | Benutzer in Locust | Was sie tun |
 |---|---|---|
-| `mixed` | `Musician` (10), `AppClient` (3), `Editor` (1), `InventoryKeeper` (1) | Anmeldung über das Formular von Dex, Notenliste, Suche, Detailseite, Stimmen mit `Range` laden, Setlists, „Meine Mappe“ als PDF; die App mit Token, `/api/v1/me`, Abgleich mit Cursor und Downloads; Notenwarte laden PDFs in den Import und öffnen als Vorstand ab und zu die Statistik mit den Diagrammen; Inventarwarte öffnen Startseite, Listen mit Suche, Gegenstände, Größen und Wartung, „Nach Person“ mit der Seite eines Mitglieds oder eines Empfängers ohne Konto, dessen Gesamtschein und den eigenen Gesamtschein (Web und API) und gleichen das Inventar für den Scanner ab |
+| `mixed` | `Musician` (10), `AppClient` (3), `Editor` (1), `InventoryKeeper` (1) | Anmeldung über das Formular von Dex, Notenliste, Suche, Detailseite, Stimmen mit `Range` laden, Setlists, „Meine Mappe“ als PDF; die App mit Token, `/api/v1/me`, Abgleich mit Cursor und Downloads; Notenwarte laden PDFs in den Import und öffnen als Vorstand ab und zu die Statistik mit den Diagrammen; Inventarwarte öffnen Startseite, Listen mit Suche, Gegenstände und Wartung, „Nach Person“ mit der Seite eines Mitglieds oder eines Empfängers ohne Konto, dessen Gesamtschein und den eigenen Gesamtschein (Web und API) und gleichen das Inventar für den Scanner ab |
 | `login` | `LoginStorm` | meldet sich immer wieder an, etwa 60 Anmeldungen pro Minute und Benutzer (Login unter Last) |
 
 Die Zahlen in Klammern sind die Gewichte, also das Verhältnis der Benutzerarten. Für 300

@@ -70,7 +70,7 @@ WEB = "/g/beispiel"
 API = "/api/v1/g/beispiel"
 PAGE = f"{WEB}/admin/loan-terms"
 INSTRUMENT_TEXT = "# Pflege\nNach dem Spielen trocknen.\n\nRückgabe gereinigt im Koffer."
-UNIFORM_TEXT = "Uniform nur bei Auftritten tragen."
+CLOTHING_TEXT = "Uniform nur bei Auftritten tragen."
 
 
 @pytest.fixture
@@ -211,7 +211,7 @@ def test_unknown_scope_and_scope_of_a_switched_off_module_are_unknown(
     group.enabled_modules = [key for key in group.enabled_modules if key != "inventar"]
     db_session.commit()
     with pytest.raises(LookupError):
-        set_terms(db_session, context(db_session, group, board), "inventar.uniform", "Text")
+        set_terms(db_session, context(db_session, group, board), "inventar.clothing", "Text")
     assert [scope.key for scope in available_scopes(group)] == ["noten"]
 
 
@@ -221,11 +221,11 @@ def test_scope_needs_the_permission_of_its_module(
     """The Inventarwart changes the areas of the inventory, not the scores."""
     ctx = context(db_session, group, keeper)
 
-    set_terms(db_session, ctx, "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, ctx, "inventar.clothing", CLOTHING_TEXT)
     with pytest.raises(PermissionError):
         set_terms(db_session, ctx, "noten", "Text")
 
-    assert stored(db_session, group) == {"inventar.uniform": UNIFORM_TEXT}
+    assert stored(db_session, group) == {"inventar.clothing": CLOTHING_TEXT}
 
 
 def test_text_is_limited_after_trimming() -> None:
@@ -238,20 +238,20 @@ def test_text_is_limited_after_trimming() -> None:
 def test_slip_terms_name_each_scope_of_the_objects_once_in_scope_order(
     db_session: Session, group: Group, board: User
 ) -> None:
-    """Two instruments and a uniform give instrument and uniform texts once each, in area order."""
+    """Two instruments and a jacket give instrument and clothing texts once each, in area order."""
     ctx = context(db_session, group, board)
-    set_terms(db_session, ctx, "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, ctx, "inventar.clothing", CLOTHING_TEXT)
     set_terms(db_session, ctx, "inventar.instrument", INSTRUMENT_TEXT)
     set_terms(db_session, ctx, "inventar.technology", "Technik nur trocken lagern.")
     db_session.commit()
-    jacket = make_inventory_item(db_session, group, "Uniformjacke", area="uniform")
+    jacket = make_inventory_item(db_session, group, "Uniformjacke", area="clothing")
     horn = make_inventory_item(db_session, group, "Tenorhorn")
     tuba = make_inventory_item(db_session, group, "Tuba")
     stand = make_inventory_item(db_session, group, "Notenständer", area="other")
 
     found = slip_terms(db_session, group, ITEM_LOAN_KIND, [jacket.id, horn.id, tuba.id, stand.id])
 
-    assert found == [("Instrumente", clean_text(INSTRUMENT_TEXT)), ("Uniformen", UNIFORM_TEXT)]
+    assert found == [("Instrumente", clean_text(INSTRUMENT_TEXT)), ("Bekleidung", CLOTHING_TEXT)]
 
 
 def test_slip_terms_of_scores_and_of_other_groups(
@@ -281,19 +281,19 @@ def test_board_sees_every_scope_and_saves_one(
 
     page = client.get(PAGE)
     saved = client.post(
-        PAGE, data={"scope": "inventar.uniform", "text": UNIFORM_TEXT}, follow_redirects=False
+        PAGE, data={"scope": "inventar.clothing", "text": CLOTHING_TEXT}, follow_redirects=False
     )
 
     assert page.status_code == 200
-    for expected in ("Noten", "Instrumente", "Uniformen", "Technik", "keinen Mustertext"):
+    for expected in ("Noten", "Instrumente", "Bekleidung", "Technik", "keinen Mustertext"):
         assert expected in page.text
     assert "readonly" not in page.text
     assert saved.status_code == 303
-    assert saved.headers["location"] == f"{PAGE}#terms-inventar-uniform"
-    assert stored(db_session, group) == {"inventar.uniform": UNIFORM_TEXT}
+    assert saved.headers["location"] == f"{PAGE}#terms-inventar-clothing"
+    assert stored(db_session, group) == {"inventar.clothing": CLOTHING_TEXT}
     again = client.get(PAGE)
     assert "Zuletzt geändert von Vera Vorstand am" in again.text
-    assert UNIFORM_TEXT in again.text
+    assert CLOTHING_TEXT in again.text
 
 
 def test_inventory_keeper_changes_the_areas_and_reads_the_scores(
@@ -306,8 +306,8 @@ def test_inventory_keeper_changes_the_areas_and_reads_the_scores(
 
     page = client.get(PAGE)
     scores = client.post(PAGE, data={"scope": "noten", "text": "Text"})
-    uniform = client.post(
-        PAGE, data={"scope": "inventar.uniform", "text": UNIFORM_TEXT}, follow_redirects=False
+    clothing = client.post(
+        PAGE, data={"scope": "inventar.clothing", "text": CLOTHING_TEXT}, follow_redirects=False
     )
 
     assert page.status_code == 200
@@ -317,10 +317,10 @@ def test_inventory_keeper_changes_the_areas_and_reads_the_scores(
     assert page.text.count("Keine Bedingungen hinterlegt.") == 1
     assert "Nur lesbar" in page.text
     assert scores.status_code == 403
-    assert uniform.status_code == 303
+    assert clothing.status_code == 303
     assert stored(db_session, group) == {
         "inventar.instrument": "Zeile 1",
-        "inventar.uniform": UNIFORM_TEXT,
+        "inventar.clothing": CLOTHING_TEXT,
     }
 
 
@@ -329,7 +329,7 @@ def test_notenwart_reads_the_texts_of_the_areas_with_their_line_breaks(
 ) -> None:
     """A text the user may not change is shown with headings and line breaks, not as a field."""
     set_terms(
-        db_session, context(db_session, group, board), "inventar.uniform", "# Ordnung\nErst\nDann"
+        db_session, context(db_session, group, board), "inventar.clothing", "# Ordnung\nErst\nDann"
     )
     db_session.commit()
     editor = make_user(db_session, "Nora Noten")
@@ -371,9 +371,9 @@ def test_member_without_permission_gets_403_on_page_form_and_api(
     log_in(client, member, settings)
 
     page = client.get(PAGE)
-    form = client.post(PAGE, data={"scope": "inventar.uniform", "text": UNIFORM_TEXT})
+    form = client.post(PAGE, data={"scope": "inventar.clothing", "text": CLOTHING_TEXT})
     api = client.put(
-        f"{API}/loan-terms/inventar.uniform",
+        f"{API}/loan-terms/inventar.clothing",
         json={"text": "a" * (MAX_LENGTH + 1)},
         headers=header(idp, member),
     )
@@ -395,14 +395,14 @@ def test_app_admin_without_membership_reaches_page_and_api(
 
     page = client.get(PAGE)
     saved = client.put(
-        f"{API}/loan-terms/inventar.uniform", json={"text": UNIFORM_TEXT}, headers=admin_header
+        f"{API}/loan-terms/inventar.clothing", json={"text": CLOTHING_TEXT}, headers=admin_header
     )
 
     assert page.status_code == 200
     assert "readonly" not in page.text
     assert saved.status_code == 200
     assert saved.json()["editable"] is True
-    assert stored(db_session, group) == {"inventar.uniform": UNIFORM_TEXT}
+    assert stored(db_session, group) == {"inventar.clothing": CLOTHING_TEXT}
 
 
 def test_unknown_scope_answers_404_and_group_without_terms_has_no_page(
@@ -475,7 +475,7 @@ def test_api_lists_every_scope_for_every_member(
     client: TestClient, db_session: Session, group: Group, board: User, idp: FakeIdp
 ) -> None:
     """A plain member reads all scopes with text and change time, none of them editable."""
-    set_terms(db_session, context(db_session, group, board), "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, context(db_session, group, board), "inventar.clothing", CLOTHING_TEXT)
     db_session.commit()
     member = member_with(db_session, group, "Max Mitglied", ())
 
@@ -483,11 +483,11 @@ def test_api_lists_every_scope_for_every_member(
 
     assert response.status_code == 200
     entries = {entry["key"]: entry for entry in response.json()}
-    assert list(entries)[:3] == ["noten", "inventar.instrument", "inventar.uniform"]
-    assert entries["inventar.uniform"]["text"] == UNIFORM_TEXT
-    assert entries["inventar.uniform"]["label"] == "Uniformen"
-    assert entries["inventar.uniform"]["module"] == "inventar"
-    assert entries["inventar.uniform"]["updated_at"] is not None
+    assert list(entries)[:3] == ["noten", "inventar.instrument", "inventar.clothing"]
+    assert entries["inventar.clothing"]["text"] == CLOTHING_TEXT
+    assert entries["inventar.clothing"]["label"] == "Bekleidung"
+    assert entries["inventar.clothing"]["module"] == "inventar"
+    assert entries["inventar.clothing"]["updated_at"] is not None
     assert entries["noten"] == {
         "key": "noten",
         "label": "Noten",
@@ -506,26 +506,26 @@ def test_api_put_saves_deletes_and_checks_scope_and_permission(
     url = f"{API}/loan-terms"
 
     saved = client.put(
-        f"{url}/inventar.uniform", json={"text": f" {UNIFORM_TEXT} "}, headers=header(idp, keeper)
+        f"{url}/inventar.clothing", json={"text": f" {CLOTHING_TEXT} "}, headers=header(idp, keeper)
     )
     scores = client.put(f"{url}/noten", json={"text": "Text"}, headers=header(idp, keeper))
     unknown = client.put(f"{url}/raumschiff", json={"text": "Text"}, headers=header(idp, keeper))
     too_long = client.put(
-        f"{url}/inventar.uniform",
+        f"{url}/inventar.clothing",
         json={"text": "a" * (MAX_LENGTH + 1)},
         headers=header(idp, keeper),
     )
 
     assert saved.status_code == 200
-    assert saved.json()["text"] == UNIFORM_TEXT
+    assert saved.json()["text"] == CLOTHING_TEXT
     assert saved.json()["editable"] is True
     assert scores.status_code == 403
     assert unknown.status_code == 404
     assert too_long.status_code == 422
     assert "Höchstens" in too_long.json()["detail"]
-    assert stored(db_session, group) == {"inventar.uniform": UNIFORM_TEXT}
+    assert stored(db_session, group) == {"inventar.clothing": CLOTHING_TEXT}
 
-    deleted = client.put(f"{url}/inventar.uniform", json={"text": ""}, headers=header(idp, keeper))
+    deleted = client.put(f"{url}/inventar.clothing", json={"text": ""}, headers=header(idp, keeper))
 
     assert deleted.status_code == 200
     assert (deleted.json()["text"], deleted.json()["updated_at"]) == ("", None)
@@ -597,15 +597,15 @@ def test_slip_prints_the_terms_of_one_area_under_a_plain_heading(
 def test_slip_of_two_areas_prints_each_text_once_with_its_label(
     client: TestClient, settings: Settings, db_session: Session, group: Group, board: User
 ) -> None:
-    """Two instruments and a uniform part: instrument and uniform terms once each, in order."""
+    """Two instruments and a uniform part: instrument and clothing terms once each, in order."""
     ctx = context(db_session, group, board)
     set_terms(db_session, ctx, "inventar.instrument", INSTRUMENT_TEXT)
-    set_terms(db_session, ctx, "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, ctx, "inventar.clothing", CLOTHING_TEXT)
     set_terms(db_session, ctx, "noten", "Notentext darf hier nicht stehen.")
     db_session.commit()
     log_in(client, board, settings)
     items = [
-        make_inventory_item(db_session, group, "Uniformjacke", area="uniform"),
+        make_inventory_item(db_session, group, "Uniformjacke", area="clothing"),
         make_inventory_item(db_session, group, "Tenorhorn"),
         make_inventory_item(db_session, group, "Tuba"),
     ]
@@ -616,10 +616,10 @@ def test_slip_of_two_areas_prints_each_text_once_with_its_label(
     text = flat(pdf_text(client.get(f"{WEB}/loans/{loan.id}/slip.pdf").content))
 
     assert text.count("Leihbedingungen – Instrumente") == 1
-    assert text.count("Leihbedingungen – Uniformen") == 1
+    assert text.count("Leihbedingungen – Bekleidung") == 1
     assert text.count("Nach dem Spielen trocknen.") == 1
-    assert text.count(UNIFORM_TEXT) == 1
-    assert text.index("Leihbedingungen – Instrumente") < text.index("Leihbedingungen – Uniformen")
+    assert text.count(CLOTHING_TEXT) == 1
+    assert text.index("Leihbedingungen – Instrumente") < text.index("Leihbedingungen – Bekleidung")
     assert "Notentext" not in text
 
 
@@ -630,11 +630,13 @@ def test_partner_group_prints_its_own_terms_on_a_shared_item(
     youth = make_group(db_session, "jugend", "Jugendkapelle Beispielstadt", account=group.account)
     youth.enabled_modules = [*youth.enabled_modules, "inventar"]
     youth_board = member_with(db_session, youth, "Jonas Jugend", ("board",))
-    set_terms(db_session, context(db_session, group, board), "inventar.uniform", "Text der Kapelle")
     set_terms(
-        db_session, context(db_session, youth, youth_board), "inventar.uniform", "Text der Jugend"
+        db_session, context(db_session, group, board), "inventar.clothing", "Text der Kapelle"
     )
-    jacket = make_inventory_item(db_session, group, "Uniformjacke", area="uniform")
+    set_terms(
+        db_session, context(db_session, youth, youth_board), "inventar.clothing", "Text der Jugend"
+    )
+    jacket = make_inventory_item(db_session, group, "Uniformjacke", area="clothing")
     set_grant(db_session, group, youth.id, ShareLevel.ISSUE)
     db_session.commit()
     log_in(client, youth_board, settings)
@@ -665,13 +667,13 @@ def test_terms_cover_the_loans_beyond_the_lines_of_the_slip(
     monkeypatch.setattr("tutti.loans.slip.MAX_LINES", 2)
     ctx = context(db_session, group, board)
     set_terms(db_session, ctx, "inventar.instrument", INSTRUMENT_TEXT)
-    set_terms(db_session, ctx, "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, ctx, "inventar.clothing", CLOTHING_TEXT)
     db_session.commit()
     log_in(client, board, settings)
     items = [
         make_inventory_item(db_session, group, "Tenorhorn"),
         make_inventory_item(db_session, group, "Tuba"),
-        make_inventory_item(db_session, group, "Uniformjacke", area="uniform"),
+        make_inventory_item(db_session, group, "Uniformjacke", area="clothing"),
     ]
     for item in items:
         issue(client, item.id)
@@ -680,8 +682,8 @@ def test_terms_cover_the_loans_beyond_the_lines_of_the_slip(
     text = flat(pdf_text(client.get(f"{WEB}/loans/{loan.id}/slip.pdf").content))
 
     assert "Uniformjacke" not in text
-    assert "Leihbedingungen – Uniformen" in text
-    assert UNIFORM_TEXT in text
+    assert "Leihbedingungen – Bekleidung" in text
+    assert CLOTHING_TEXT in text
 
 
 def last_lines(document: pymupdf.Document) -> list[tuple[str, str]]:
@@ -748,7 +750,7 @@ def test_long_terms_run_onto_the_next_page_in_full_and_inside_the_margins() -> N
     )
     slip = replace(
         make_slip(tuple(SlipLine(f"IN-{number:04} Tenorhorn", "", None) for number in range(3))),
-        terms=(SlipTerms("Instrumente", text), SlipTerms("Uniformen", "Kurz.")),
+        terms=(SlipTerms("Instrumente", text), SlipTerms("Bekleidung", "Kurz.")),
     )
 
     document = pymupdf.open("pdf", render_slip(slip))
@@ -775,7 +777,7 @@ def test_slip_without_terms_stays_as_it_was(
     client: TestClient, settings: Settings, db_session: Session, group: Group, board: User
 ) -> None:
     """Without text the slip has no block of terms; texts of other scopes do not count."""
-    set_terms(db_session, context(db_session, group, board), "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, context(db_session, group, board), "inventar.clothing", CLOTHING_TEXT)
     db_session.commit()
     log_in(client, board, settings)
     score_set = make_score_set(db_session, group, "Böhmischer Traum")
@@ -881,7 +883,7 @@ def test_terms_travel_with_the_account_export(
     """Texts of every scope arrive in the new group, a switched-off module's text too."""
     ctx = context(db_session, group, board)
     set_terms(db_session, ctx, "noten", "Noten sauber halten.")
-    set_terms(db_session, ctx, "inventar.uniform", UNIFORM_TEXT)
+    set_terms(db_session, ctx, "inventar.clothing", CLOTHING_TEXT)
     group.enabled_modules = [key for key in group.enabled_modules if key != "inventar"]
     # An account with an owner, who starts the export
     group.account = second_account(db_session, board)
@@ -897,7 +899,7 @@ def test_terms_travel_with_the_account_export(
     }
     assert {scope: row.text for scope, row in rows.items()} == {
         "noten": "Noten sauber halten.",
-        "inventar.uniform": UNIFORM_TEXT,
+        "inventar.clothing": CLOTHING_TEXT,
     }
     assert rows["noten"].updated_by_name == "Vera Vorstand"
     assert rows["noten"].updated_by_id is None
@@ -912,7 +914,7 @@ def test_import_checks_terms_like_the_form_and_notes_what_it_skips(
         {"scope": "noten", "text": "  Gilt.  ", "updated_at": "kein Datum"},
         {"scope": "noten", "text": "Zweiter Text"},
         {"scope": "inventar.raumschiff", "text": "Unbekannt"},
-        {"scope": "inventar.uniform", "text": "a" * (MAX_LENGTH + 1)},
+        {"scope": "inventar.clothing", "text": "a" * (MAX_LENGTH + 1)},
         {"scope": "inventar.instrument", "text": 42},
         {"scope": "inventar.event", "text": "   "},
         "kein Objekt",
@@ -927,7 +929,7 @@ def test_import_checks_terms_like_the_form_and_notes_what_it_skips(
     assert notes == [
         "Leihbedingungen „Noten“ wurden übersprungen.",
         "Leihbedingungen „inventar.raumschiff“ wurden übersprungen.",
-        "Leihbedingungen „Uniformen“ sind zu lang und fehlen.",
+        "Leihbedingungen „Bekleidung“ sind zu lang und fehlen.",
         "Leihbedingungen „Instrumente“ wurden übersprungen.",
     ]
 

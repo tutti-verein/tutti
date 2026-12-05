@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Checklist of one stocktaking (#241, render_count in count_routes.py): scan field, filters, entries
-   with quick buttons, finishing and retiring missing items. #}
+   with quick buttons, finishing and retiring missing items. The target of a stock is what should be in the store,
+   ``issued_out`` names its units out beside it (#483). #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 
@@ -69,6 +70,7 @@
             {%- elif entry.single %}Einzelstück
             {%- else %}Soll: {{ entry.expected_quantity }} {{ entry.unit or "" }}{% endif %}
             {%- if checked and not entry.single %} · gezählt: {{ entry.counted_quantity }} {{ entry.unit or "" }}{% endif %}
+            {%- if issued_out.get(entry.id) %} · {{ issued_out[entry.id] }}{% endif %}
           </small>
         </span>
         {% if state == "found" %}<span class="nw-badge nw-badge-ok">gefunden</span>

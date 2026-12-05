@@ -24,7 +24,7 @@ from tutti.modules.inventar.access import InventoryWriteAccess
 from tutti.modules.inventar.labels import LabelSelection, item_labels, selected_items
 from tutti.modules.inventar.sharing import STATUSES, ItemFilters
 from tutti.modules.inventar.sizes import has_sizes
-from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
+from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, has_field
 from tutti.ratelimit import enforce
 from tutti.templating import templates
 
@@ -73,6 +73,7 @@ class LabelQuery:
         condition: Annotated[str, Query(max_length=32)] = "",
         location: Annotated[str, Query(max_length=200)] = "",
         size: Annotated[str, Query(max_length=100)] = "",
+        cut: Annotated[str, Query(max_length=100)] = "",
         name: Annotated[str, Query(max_length=200)] = "",
         status_filter: Annotated[str, Query(alias="status", max_length=32)] = "",
         number_from: Annotated[str, Query(max_length=64)] = "",
@@ -89,6 +90,7 @@ class LabelQuery:
         :param condition: Condition, unknown values are ignored.
         :param location: Storage location.
         :param size: Size, only in areas with sizes.
+        :param cut: Cut, only in areas with cuts (#493).
         :param name: Exact name.
         :param status_filter: Status filter of the list (``status``), unknown values give the items
             in use.
@@ -107,6 +109,7 @@ class LabelQuery:
                 condition=ItemCondition(condition) if condition in ItemCondition else None,
                 location=location.strip(),
                 size=size.strip() if area_key and has_sizes(area_key) else "",
+                cut=cut.strip() if area_key and has_field(area_key, "cut") else "",
                 name=name.strip(),
                 status=status_filter if status_filter in STATUSES else "",
             ),
@@ -124,6 +127,7 @@ class LabelQuery:
             "condition": condition,
             "location": location,
             "size": size,
+            "cut": cut,
             "name": name,
             "status": status_filter,
             "number_from": number_from,

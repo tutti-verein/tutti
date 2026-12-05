@@ -13,7 +13,7 @@ Musterhausen, each with every module switched on and a little of everything the 
   uniform set, issued items, a handover of which only the tuba is back (the receipt of a return,
   #423) and, from Beispielstadt to Musterhausen, a shared category; in Beispielstadt the member
   with the clarinet has reported damage with a photo (#425), still open,
-- ``loans``: in Beispielstadt, invented loan terms for instruments and uniforms (#419) and
+- ``loans``: in Beispielstadt, invented loan terms for instruments and clothing (#419) and
   lines to sign on the slip with the guardian line (#420); Musterhausen prints none; in both
   groups the issued uniform set is confirmed in the app (#421), the clarinet is not yet; the
   members with issued items hold the own role "Ausrüstung" (``inventar.eigene``),
@@ -54,6 +54,7 @@ from tutti.seed.inventar import (
     seed_inventory_extras,
     seed_returned_handover,
     seed_share,
+    seed_stock_loans,
 )
 from tutti.seed.loans import (
     seed_confirmations,
@@ -113,6 +114,7 @@ def seed_group(
     seed_inventory(db, group, BORROWED.get(slug, frozenset()))
     seed_inventory_extras(db, settings, group, members, rng)
     seed_returned_handover(db, group, members)
+    seed_stock_loans(db, group, members)
     seed_setlists(db, group, score_sets)
     if members:
         # The first member is the one the demo logs in as

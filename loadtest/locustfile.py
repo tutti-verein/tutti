@@ -13,15 +13,17 @@ Four kinds of users, chosen on the command line by class name:
   the browser (upload, check again) and through the API with a token (read, dry run), and as the
   board opens the statistics page with its charts (#373).
 - ``InventoryKeeper`` is an Inventarwart: inventory start page, area lists with search, item
-  details, sizes, maintenance, the loan terms (#419), the receipt of a return (#423) and the own
+  details, maintenance, the loan terms (#419), the receipt of a return (#423) and the own
   equipment in the browser, and with a token the offline sync of the inventory, as the scanner of
   the app does, the receipt through the API and, like the app, the confirmation of receipt and
   loan terms of items issued to themself (#421) and now and then a report of damage to one of
   them (#425). It also opens the open loans per person (#433), the overview and the page of a
   member or of a recipient without an account (anchor loan), in the browser and through the API,
   and prints the combined slip (#434) of such a person and of its own loans, both ways too.
-  It opens the page to issue several items at once with a few reserved uniform parts chosen
-  and issues them through the API, then takes them back one by one (#435).
+  It opens the page to issue several items at once with a few reserved clothing parts chosen
+  and issues them through the API, then takes them back one by one (#435). It opens a stock of
+  ties that is partly out, issues a few of its units through the API and takes part of them back
+  (#483).
 - ``LoginStorm`` only logs in, again and again, for the login peak of #143 (around 300 logins a
   minute with five users and the default pacing of one second).
 
@@ -62,12 +64,14 @@ EDITORS = [user for user in USERS if user["editor"]]
 KEEPERS = [user for user in USERS if user.get("inventory")]
 INVENTORY_PATHS = [
     "instruments",
-    "uniforms",
+    "clothing",
     "office-supplies",
     "technology",
     "event-equipment",
     "other",
 ]
+# Cuts of the clothing parts in the seed (#493)
+CUTS = ["Herren", "Damen", "Unisex", "Kinder"]
 INVENTORY_WORDS = ["Trompete", "Jacke", "Hose", "Tuba", "Lautsprecher", "Ständer", "Lager 2"]
 FORM_ACTION = re.compile(r'<form[^>]*action="([^"]+)"', re.IGNORECASE)
 CSRF_HEADER = re.compile(r'"X-CSRF-Token":\s*"([^"]+)"')
@@ -580,7 +584,7 @@ class LoginStorm(WebUser):
 
 
 class InventoryKeeper(WebUser):
-    """An Inventarwart: lists, details, sizes, maintenance, offline sync and own equipment."""
+    """An Inventarwart: lists, details, maintenance, offline sync and own equipment."""
 
     weight = 1
     wait_time = between(5, 15)
@@ -630,9 +634,51 @@ class InventoryKeeper(WebUser):
         )
 
     @task(1)
-    def sizes(self) -> None:
-        """Opens the sizes of the uniforms."""
-        self.page(f"/g/{self.slug}/inventory/sizes", name="/g/[slug]/inventory/sizes")
+    def cut_filter(self) -> None:
+        """Filters the clothing by cut as the htmx filter form sends it (#493)."""
+        self.page(
+            f"/g/{self.slug}/inventory/clothing",
+            params={"cut": random.choice(CUTS)},
+            headers={"HX-Request": "true"},
+            name="/g/[slug]/inventory/[area]?cut",
+        )
+
+    @task(1)
+    def new_clothing(self) -> None:
+        """Opens the form for a new clothing part and swaps its listed fields like htmx (#485)."""
+        self.page(f"/g/{self.slug}/inventory/clothing/new", name="/g/[slug]/inventory/[area]/new")
+        self.page(
+            f"/g/{self.slug}/inventory/clothing/fields",
+            headers={"HX-Request": "true"},
+            name="/g/[slug]/inventory/[area]/fields",
+        )
+
+    @task(1)
+    def value_lists(self) -> None:
+        """Opens the lists of makers, models, locations and shops and swaps the models (#490)."""
+        self.page(
+            f"/g/{self.slug}/inventory/categories",
+            params={"area": "instrument"},
+            name="/g/[slug]/inventory/categories?area",
+        )
+        self.page(f"/g/{self.slug}/inventory/locations", name="/g/[slug]/inventory/locations")
+        self.page(f"/g/{self.slug}/admin/shops", name="/g/[slug]/admin/shops")
+        self.page(
+            f"/g/{self.slug}/inventory/instrument/models",
+            params={"manufacturer": "Blechwerk Beispiel"},
+            headers={"HX-Request": "true"},
+            name="/g/[slug]/inventory/[area]/models",
+        )
+        self.client.get(
+            f"/api/v1/g/{self.slug}/inventory/value-lists",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/inventory/value-lists",
+        )
+        self.client.get(
+            f"/api/v1/g/{self.slug}/shops",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/shops",
+        )
 
     @task(1)
     def maintenance(self) -> None:
@@ -641,7 +687,7 @@ class InventoryKeeper(WebUser):
 
     @task(1)
     def loan_terms(self) -> None:
-        """Opens the loan terms of the group, the Inventarwart keeps instruments and uniforms."""
+        """Opens the loan terms of the group, the Inventarwart keeps instruments and clothing."""
         self.page(f"/g/{self.slug}/admin/loan-terms", name="/g/[slug]/admin/loan-terms")
 
     @task(1)
@@ -841,6 +887,44 @@ class InventoryKeeper(WebUser):
                 json={},
                 headers=headers,
                 name="/api/v1/g/[slug]/loans/[id]/return",
+            )
+
+    @task(1)
+    def issue_stock(self) -> None:
+        """Opens a stock that is partly out, issues 2 units and takes 1 back, then the other (#483).
+
+        The seed leaves far more units free than all Inventarwarte of a group issue at once; a
+        409 or 422 still only means the units are out right now, the rule working.
+        """
+        stocks = self.group_data.get("stock_items")
+        if not stocks:
+            return
+        item_id = random.choice(stocks)
+        self.page(
+            f"/g/{self.slug}/inventory/clothing/{item_id}",
+            name="/g/[slug]/inventory/[area]/[id]",
+        )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        with self.client.post(
+            f"/api/v1/g/{self.slug}/inventory/items/{item_id}/loans",
+            json={"recipient": "Lasttest Ausgabe", "quantity": 2},
+            headers=headers,
+            name="/api/v1/g/[slug]/inventory/items/[item_id]/loans",
+            catch_response=True,
+        ) as answer:
+            if answer.status_code not in (201, 409, 422):
+                answer.failure(f"HTTP {answer.status_code}")
+                return
+            answer.success()
+            if answer.status_code != 201:
+                return
+            loan_id = answer.json()["id"]
+        for quantity in (1, None):
+            self.client.post(
+                f"/api/v1/g/{self.slug}/inventory/loans/{loan_id}/return",
+                json={"quantity": quantity} if quantity else {},
+                headers=headers,
+                name="/api/v1/g/[slug]/inventory/loans/[item_loan_id]/return",
             )
 
     @task(2)

@@ -4,6 +4,7 @@
    first submit button so Enter in the scan field adds; no field is HTML-required so Enter never gets blocked. #}
 {% extends "group_base.html" %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_condition.html" import condition_select %}
 {% block scripts %}
 <script src="{{ url_for('static', path='js/inventory-scan.js') }}" defer></script>
 {% endblock %}
@@ -62,6 +63,7 @@
       {% set item = row.visible.item %}
       <li class="nw-scan-row{% if row.error %} nw-scan-row-error{% endif %}">
         <input type="hidden" name="item" value="{{ item.id }}">
+        {% if row.units is none %}<input type="hidden" name="line_quantity" value="">{% endif %}
         <div class="nw-scan-head">
           <span class="nw-grow">
             <a href="/g/{{ slug }}{{ row.path }}">{{ row.label }}</a>
@@ -70,10 +72,20 @@
               {%- if item.details and item.details.get("size") %}{% if item.category %} · {% endif %}Größe {{ item.details["size"] }}{% endif %}
               {%- if row.visible.shared %}{% if item.category or (item.details and item.details.get("size")) %} · {% endif %}von {{ row.visible.owner_name }}{% endif %}
             </small>
-            {% if not is_issue and row.loan %}<small>bei {{ row.loan.recipient_name }} seit {{ row.loan.issued_on|date_de }}</small>{% endif %}
+            {% if not is_issue and row.loan %}<small>bei {{ row.loan.recipient_name }} seit {{ row.loan.issued_on|date_de }}{% if row.loan.stock %} · {{ row.loan.quantity }} {{ item.unit or "Stück" }}{% endif %}</small>{% endif %}
           </span>
           <button class="btn btn-sm btn-outline-secondary" name="drop" value="{{ item.id }}" aria-label="{{ row.label }} entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
         </div>
+        {% if row.units is not none %}
+        {# A stock (#483): how many units go out or come back #}
+        <div class="nw-scan-fields">
+          <div>
+            <label class="form-label" for="line-quantity-{{ item.id }}">{{ "Menge" if is_issue else "Menge zurück" }}</label>
+            <input class="form-control" type="number" inputmode="numeric" id="line-quantity-{{ item.id }}" name="line_quantity" min="1"{% if row.units %} max="{{ row.units }}"{% endif %} value="{{ row.quantity or (1 if is_issue else row.units) }}" aria-describedby="line-free-{{ item.id }}">
+            <small class="form-text" id="line-free-{{ item.id }}">{% if is_issue %}frei: {{ row.units }} von {{ item.quantity }} {{ item.unit or "Stück" }}{% else %}ausgegeben: {{ row.units }} {{ item.unit or "Stück" }}{% endif %}</small>
+          </div>
+        </div>
+        {% endif %}
         {% if not is_issue %}
         <div class="nw-scan-fields">
           <div>
@@ -124,7 +136,7 @@
       </div>
       <div class="col-12">
         <label class="form-label" for="issue_condition">Zustand bei Ausgabe (optional)</label>
-        <input class="form-control" id="issue_condition" name="issue_condition" value="{{ form.issue_condition }}" maxlength="200">
+        {{ condition_select("issue_condition", "issue_condition", form.issue_condition) }}
       </div>
       <div class="col-12">
         <label class="form-label" for="note">Notiz (optional)</label>

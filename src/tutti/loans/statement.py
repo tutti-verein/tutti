@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.conditions import condition_label
 from tutti.filestore import FileStore
 from tutti.loans.kinds import LoanKind
 from tutti.loans.people import Recipient
@@ -43,6 +44,7 @@ from tutti.loans.slip import (
 from tutti.loans.slip_settings import slip_settings
 from tutti.loans.terms import slip_terms
 from tutti.models import Loan
+from tutti.print_design import BLACK, heading_font_ttf, hex_to_rgb
 
 # Heading of the sheet and start of its file name
 STATEMENT_TITLE = "Gesamtschein"
@@ -61,7 +63,7 @@ class StatementLine:
     :param label: How the kind shows it (``A-12 Böhmischer Traum``), a placeholder once deleted.
     :param details: Short line below the label from ``LoanKind.slip_details``, empty for none.
     :param issued_on: Day it was issued.
-    :param condition: State at issue as entered, empty without one.
+    :param condition: German label of the state at issue, empty without one.
     :param due_on: Planned return, ``None`` when none was agreed.
     """
 
@@ -122,6 +124,10 @@ class Statement:
     :param guardian_line: Whether a line for a parent or guardian follows; only together with
         ``signatures``.
     :param title: Heading of the sheet.
+    :param color: Primary colour of the print design (``Group.print_primary_color``) for the
+        title and the block headings, black without one.
+    :param heading_font: Heading font of the print design as TrueType for the title, ``None``
+        without one; then Inter is used.
     """
 
     group_name: str
@@ -134,6 +140,8 @@ class Statement:
     signatures: bool = False
     guardian_line: bool = False
     title: str = STATEMENT_TITLE
+    color: tuple[float, float, float] = BLACK
+    heading_font: bytes | None = None
 
     @property
     def notes(self) -> tuple[str, ...]:
@@ -256,7 +264,7 @@ def build_statement(
                 label=label,
                 details=details,
                 issued_on=entry.issued_on,
-                condition=entry.condition_out or "",
+                condition=condition_label(entry.condition_out),
                 due_on=entry.due_on,
             )
             for entry, (label, details) in zip(
@@ -278,6 +286,8 @@ def build_statement(
     return Statement(
         group_name=ctx.group.name,
         logo=logo_png(store, ctx.group),
+        color=hex_to_rgb(ctx.group.print_primary_color),
+        heading_font=heading_font_ttf(store, ctx.group),
         recipient=person.name,
         contact=person.contact or "",
         created_on=today(),

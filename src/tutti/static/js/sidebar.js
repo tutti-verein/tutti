@@ -98,6 +98,8 @@
     }
   }
   document.addEventListener("DOMContentLoaded", showActiveTab);
+  // Fonts and icons widen the tabs after DOMContentLoaded, so the tab is placed again once loaded.
+  window.addEventListener("load", showActiveTab);
 
   apply();
   drawer(false);

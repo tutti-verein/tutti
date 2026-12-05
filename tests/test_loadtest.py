@@ -34,12 +34,16 @@ from tutti.loadtest.identities import (
     identity,
 )
 from tutti.loadtest.seed import (
+    CHECK_KINDS,
     FORSCORE_BACKUP_LIBRARY,
     FORSCORE_BACKUP_UNKNOWN,
     FORSCORE_PARTS,
     LOAN_TERMS,
     OUTSIDE_ITEMS,
     OUTSIDE_RECIPIENTS,
+    STOCK_LOANS,
+    STOCK_NAME,
+    STOCK_UNITS,
     SeedError,
     SeedSize,
     forscore_backup_sample,
@@ -73,7 +77,8 @@ from tutti.models import (
     SetlistSortMode,
     User,
 )
-from tutti.modules.inventar.service import ITEM_LOAN_KIND
+from tutti.modules.inventar.service import ITEM_LOAN_KIND, categories
+from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.noten.forscore_sync.service import Selection, analyze
 from tutti.modules.noten.forscore_sync.source import read_source
 from tutti.musical_keys import KEY_CHOICES, MusicalKey, check_tempo, clean_time_signature
@@ -228,7 +233,7 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings) ->
     assert data["users"][1]["inventory"] is True
     assert {item["path"] for item in data["groups"]["lastgruppe-000"]["items"]} >= {
         "instruments",
-        "uniforms",
+        "clothing",
     }
 
 
@@ -270,7 +275,7 @@ def test_login_of_a_test_user_finds_the_seeded_member(
 def test_seed_gives_part_of_the_groups_loan_terms_the_inventory_keeper_may_change(
     db_session: Session, settings: Settings
 ) -> None:
-    """Some groups have terms for scores, instruments and uniforms, others none (#419)."""
+    """Some groups have terms for scores, instruments and clothing, others none (#419)."""
     size = SeedSize(groups=6, members=2, score_sets=0, parts=1, items=0, repertoire=0)
     seed(db_session, settings, size)
 
@@ -285,7 +290,7 @@ def test_seed_gives_part_of_the_groups_loan_terms_the_inventory_keeper_may_chang
     ctx = load_group_context(group_slug(0), keeper, db_session)
     assert {scope.key for scope in editable_scopes(ctx)} >= {
         "inventar.instrument",
-        "inventar.uniform",
+        "inventar.clothing",
     }
     assert "noten" not in {scope.key for scope in editable_scopes(ctx)}
 
@@ -478,13 +483,22 @@ def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> No
     ).all()
     assert {item.area for item in items} == {
         "instrument",
-        "uniform",
+        "clothing",
         "office",
         "technology",
         "event",
         "other",
     }
-    assert all(item.quantity == 1 for item in items if item.area in ("instrument", "uniform"))
+    # Instruments and clothing are single items, except the stocks of ties for Locust (#483)
+    assert all(
+        item.quantity == 1
+        for item in items
+        if item.area in ("instrument", "clothing") and item.name != STOCK_NAME
+    )
+    # Every clothing part, the reserved ones too, has a cut of the default list (#493)
+    seeded = [item for item in items if item.area == "clothing"]
+    assert seeded
+    assert all(item.details.get("cut") in CUT_OPTIONS for item in seeded)
     loans = db_session.scalars(
         select(Loan).where(Loan.group_id == group.id, Loan.kind == ITEM_LOAN_KIND)
     ).all()
@@ -501,6 +515,33 @@ def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> No
     )
     assert keeper is not None
     assert "inventar" in {role.key for role in keeper.roles}
+
+
+def test_seed_gives_the_technology_categories_lists_of_inspection(
+    db_session: Session, settings: Settings
+) -> None:
+    """Technology categories list kinds and intervals (#488), other areas inspect nothing."""
+    seed(db_session, settings, SMALL)
+    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
+    assert group is not None
+
+    technology = categories(db_session, group, "technology")
+    assert technology
+    for category in technology:
+        assert category.check_kinds == CHECK_KINDS
+        assert category.check_intervals == [12, 24]
+        assert category.check_interval_months == 12
+    others = [c for c in categories(db_session, group) if c.area != "technology"]
+    assert others
+    assert not any(c.check_kinds or c.check_intervals for c in others)
+    items = db_session.scalars(
+        select(InventoryItem).where(
+            InventoryItem.group_id == group.id, InventoryItem.area == "technology"
+        )
+    ).all()
+    assert items
+    assert {item.check_kind for item in items} <= set(CHECK_KINDS)
+    assert any(item.check_kind is not None for item in items)
 
 
 def test_seed_gives_the_keeper_people_with_open_loans(
@@ -660,8 +701,9 @@ def test_seed_creates_exactly_the_wanted_items(db_session: Session, settings: Se
     size = SeedSize(groups=1, members=2, score_sets=0, parts=1, items=150)
     seed(db_session, settings, size)
 
-    # The reserved parts of Locust come on top (#435)
-    assert db_session.scalar(select(func.count()).select_from(InventoryItem)) == 150 + size.reserved
+    # The reserved parts (#435) and the stocks (#483) of Locust come on top
+    total = db_session.scalar(select(func.count()).select_from(InventoryItem))
+    assert total == 150 + size.reserved + size.stocks
 
 
 def test_seed_command_refuses_too_few_members(tmp_path: Path) -> None:
@@ -777,10 +819,10 @@ def test_forscore_backup_sample_matches_seeded_pieces(
     assert report.setlists[0].lines[0].kind == SetlistEntryKind.HEADING
 
 
-def test_seed_reserves_uniform_parts_for_the_issue_of_several_items(
+def test_seed_reserves_clothing_parts_for_the_issue_of_several_items(
     db_session: Session, settings: Settings
 ) -> None:
-    """data.json names uniform parts the seed never lent, for Locust to issue and return (#435)."""
+    """data.json names clothing parts the seed never lent, for Locust to issue and return (#435)."""
     data = seed(db_session, settings, SMALL)
 
     for slug, group_data in data["groups"].items():
@@ -792,7 +834,7 @@ def test_seed_reserves_uniform_parts_for_the_issue_of_several_items(
             select(InventoryItem).where(InventoryItem.id.in_(reserved))
         ).all()
         assert {(item.group_id, item.area, item.quantity) for item in items} == {
-            (group.id, "uniform", 1)
+            (group.id, "clothing", 1)
         }
         assert not db_session.scalars(select(Loan).where(Loan.object_id.in_(reserved))).all()
 
@@ -806,3 +848,30 @@ def test_seed_without_reserved_items_lists_none(db_session: Session, settings: S
     )
 
     assert data["groups"]["lastgruppe-000"]["reserved_items"] == []
+
+
+def test_seed_gives_stocks_partly_out_for_locust(db_session: Session, settings: Settings) -> None:
+    """data.json names stocks with several open loans of their own quantities (#483)."""
+    data = seed(db_session, settings, SMALL)
+
+    for group_data in data["groups"].values():
+        stocks = list(group_data["stock_items"])
+        assert len(stocks) == SMALL.stocks
+        loans = db_session.scalars(select(Loan).where(Loan.object_id.in_(stocks))).all()
+        assert all(loan.stock and loan.returned_on is None for loan in loans)
+        assert sorted(loan.quantity for loan in loans) == sorted(
+            [*STOCK_LOANS[: SMALL.members]] * SMALL.stocks
+        )
+        items = db_session.scalars(select(InventoryItem).where(InventoryItem.id.in_(stocks)))
+        assert {item.quantity for item in items} == {STOCK_UNITS}
+
+
+def test_seed_without_stocks_lists_none(db_session: Session, settings: Settings) -> None:
+    """``stocks=0`` turns the step of Locust off."""
+    data = seed(
+        db_session,
+        settings,
+        SeedSize(groups=1, members=2, score_sets=0, parts=1, items=20, repertoire=0, stocks=0),
+    )
+
+    assert data["groups"]["lastgruppe-000"]["stock_items"] == []

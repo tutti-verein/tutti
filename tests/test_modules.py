@@ -200,16 +200,18 @@ def test_the_inventory_menu_has_one_entry_for_all_areas() -> None:
         sections = group_nav_sections(ctx, path)
         return next(section for section in sections if section.key == "inventar").links
 
-    links = inventory_links("/g/beispiel/inventory/uniforms/7")
+    links = inventory_links("/g/beispiel/inventory/clothing/7")
     labels = [link.label for link in links]
     assert labels.count("Bestand") == 1
-    assert not {"Instrumente", "Uniformen", "Technik", "Sonstiges"} & set(labels)
+    assert not {"Instrumente", "Bekleidung", "Technik", "Sonstiges"} & set(labels)
     stock = next(link for link in links if link.label == "Bestand")
     assert stock.url == "/g/beispiel/inventory/instruments"
     assert [link.label for link in links if link.active] == ["Bestand"]
     # Pages with entries of their own keep them, "Bestand" stays dark there
-    sizes = inventory_links("/g/beispiel/inventory/sizes")
-    assert [link.label for link in sizes if link.active] == ["Größen"]
+    scan = inventory_links("/g/beispiel/inventory/scan")
+    assert [link.label for link in scan if link.active] == ["Ausgabe per Scan"]
+    # The page "Größen" is gone (#491)
+    assert "Größen" not in labels
     # The start page is exact and the only active entry there
     assert [link.label for link in inventory_links("/g/beispiel/inventory") if link.active] == [
         "Übersicht"
@@ -270,6 +272,7 @@ def test_group_administration_is_split_into_sections() -> None:
         ("Gruppe", ["Allgemein", "Mitglieder", "Rollen"]),
         ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich"]),
         ("Ausleihe", ["Leihbedingungen"]),
+        ("Einkauf", ["Shops & Händler"]),
         ("Auswertung", ["Statistik", "Verbrauch"]),
     ]
     links = group_admin_nav(board, "/g/beispiel/admin/members")
@@ -281,6 +284,7 @@ def test_group_administration_is_split_into_sections() -> None:
         "/g/beispiel/admin/stock-import",
         "/g/beispiel/admin/forscore",
         "/g/beispiel/admin/loan-terms",
+        "/g/beispiel/admin/shops",
         "/g/beispiel/admin/stats",
         "/g/beispiel/admin/usage",
     ]
@@ -295,6 +299,7 @@ def test_tutti_sees_only_the_sections_of_the_score_archive() -> None:
     assert admin_outline(sections) == [
         ("Noten", ["Bestandsimport", "forScore-Abgleich"]),
         ("Ausleihe", ["Leihbedingungen"]),
+        ("Einkauf", ["Shops & Händler"]),
     ]
 
 
@@ -336,9 +341,10 @@ def test_inventory_setup_lives_in_the_administration() -> None:
 
     assert "/g/beispiel/inventory/categories" not in work
     assert "/loans?module=inventar" not in " ".join(work)
-    assert ("Inventar", ["Kategorien & Größen", "Freigaben", "Import der Inventarliste"]) in (
-        admin_outline(sections)
-    )
+    assert (
+        "Inventar",
+        ["Kategorien", "Standorte", "Freigaben", "Import der Inventarliste"],
+    ) in (admin_outline(sections))
 
 
 def test_the_sidebar_switches_to_the_administration_on_its_pages() -> None:
@@ -375,7 +381,11 @@ def test_the_inventory_keeper_enters_the_administration_at_the_categories() -> N
     shares = group_sidebar(keeper, "/g/beispiel/inventory/shares", "/g/beispiel/inventory/shares")
 
     assert sidebar.admin_url == "/g/beispiel/inventory/categories"
-    assert [section.label for section in sidebar.admin_sections] == ["Inventar", "Ausleihe"]
+    assert [section.label for section in sidebar.admin_sections] == [
+        "Inventar",
+        "Ausleihe",
+        "Einkauf",
+    ]
     assert shares.in_admin
 
 

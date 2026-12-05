@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Draws a loan slip (#340) as an A4 PDF with PyMuPDF, printed for the recipient to keep.
 
-Layout from top to bottom: logo and name of the group, heading, the facts of the handover, the
-list of objects (repeated head on every page; below a label, smaller, the facts that identify the
-piece, ``SlipLine.details``), the notes, the loan terms of the group (#419, ``Slip.terms``), when
-the group wants them the lines to sign (#420, ``Slip.signatures``), and a QR code with the page that
-takes everything on the slip back (``Slip.return_url``). The terms are printed small and in full:
-paragraphs and ``# `` headings are wrapped and run on over as many pages as they need, a word wider
-than the page is broken. The block to sign is never split: the confirmation and every line stand
-on one page, a new one when the rest of the page is too short.
+Layout from top to bottom: the letterhead in the print design of the group (``draw_head``: logo at
+the top right, name and heading in its heading font, heading in its primary colour), the facts of
+the handover, the list of objects (repeated head on every page; below a label, smaller, the facts
+that identify the piece, ``SlipLine.details``), the notes, the loan terms of the group (#419,
+``Slip.terms``), when the group wants them the lines to sign (#420, ``Slip.signatures``), and a QR
+code with the page that takes everything on the slip back (``Slip.return_url``). The terms are
+printed small and in full: paragraphs and ``# `` headings are wrapped and run on over as many pages
+as they need, a word wider than the page is broken. The block to sign is never split: the
+confirmation and every line stand on one page, a new one when the rest of the page is too short.
 Fonts and shortening come from ``labels.render`` (Inter from ``static/vendor/fonts``): text that
-does not fit is wrapped or shortened with "…", it never runs over the edge. Every page has a
-small footer with the day, and with the page number when there is more than one.
+does not fit is wrapped or shortened with "…", it never runs over the edge. Every page has a small
+footer with the day, and with the page number when there is more than one.
 
 The receipt of a return (#423, ``receipt_render``) and the combined slip of a person (#434,
 ``statement_render``) are laid out the same way and draw with the public parts of this module:
@@ -37,6 +38,7 @@ from tutti.labels.render import (
 )
 from tutti.loans.slip import Slip, SlipTerms
 from tutti.loans.terms import terms_blocks
+from tutti.print_design import BLACK, HEADING_FONT, embed_heading_font, fit_heading, heading_measure
 
 # A4 portrait in points, margins of 18 mm
 PAGE_WIDTH, PAGE_HEIGHT = 210 * PT_PER_MM, 297 * PT_PER_MM
@@ -47,12 +49,12 @@ FOOTER_SPACE = 12 * PT_PER_MM
 # Edge of the QR code for the return, large enough for a phone at arm's length
 QR_EDGE = 30 * PT_PER_MM
 LOGO_HEIGHT = 16 * PT_PER_MM
+LOGO_MAX_WIDTH = 45 * PT_PER_MM
 # Width of the labels of the facts (Empfänger, Ausgabe am, …)
 FACT_LABEL_WIDTH = 38 * PT_PER_MM
-BLACK = (0, 0, 0)
 GREY = (0.4, 0.4, 0.4)
 RULE = (0.7, 0.7, 0.7)
-SIZES = {"group": 11.0, "title": 20.0, "text": 10.0, "small": 8.0, "terms": 8.5}
+SIZES = {"group": 13.0, "title": 20.0, "text": 10.0, "small": 8.0, "terms": 8.5}
 # Share of the width per column: object, state at issue, planned return
 COLUMNS = (0.58, 0.27, 0.15)
 LIST_HEADINGS = ("Gegenstand", "Zustand bei Ausgabe", "Zurück bis")
@@ -113,6 +115,16 @@ class Sheet(Protocol):
         """Day the sheet is drawn."""
         ...
 
+    @property
+    def color(self) -> tuple[float, float, float]:
+        """Primary colour of the print design of the group, black without one."""
+        ...
+
+    @property
+    def heading_font(self) -> bytes | None:
+        """Heading font of the print design as TrueType, ``None`` without one."""
+        ...
+
 
 @dataclass(frozen=True)
 class TableRow:
@@ -138,12 +150,19 @@ def format_day(value: date | None) -> str:
 class Writer:
     """Keeps the current page and position while a sheet is drawn top to bottom."""
 
-    def __init__(self, document: pymupdf.Document) -> None:
+    def __init__(self, document: pymupdf.Document, sheet: Sheet | None = None) -> None:
         """Starts the first page.
 
         :param document: Empty PDF document.
+        :param sheet: The sheet, for the print design of the group (heading font and primary
+            colour); without one the sheet is plain black Inter.
         """
         self.document = document
+        self.color = sheet.color if sheet is not None else BLACK
+        font = sheet.heading_font if sheet is not None else None
+        # Heading font of the group, dropped when PyMuPDF cannot open or embed it
+        self.heading_measure = heading_measure(font) if font is not None else None
+        self.heading_font = font if self.heading_measure is not None else None
         self.page = self._new_page()
         self.y = MARGIN
 
@@ -155,6 +174,10 @@ class Writer:
         page = self.document.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
         for weight, name in FONT_NAMES.items():
             page.insert_font(fontname=name, fontbuffer=font_buffer(weight))
+        # PyMuPDF rejects a few fonts that fontTools accepted; the title uses Inter then
+        if self.heading_font is not None and not embed_heading_font(page, self.heading_font):
+            self.heading_font = None
+            self.heading_measure = None
         return page
 
     @property
@@ -201,6 +224,48 @@ class Writer:
                 (x, self.y), fitted, fontname=FONT_NAMES[weight], fontsize=size, color=color
             )
 
+    def heading(self, x: float, text: str, size: float, width: float) -> None:
+        """Writes a block heading on the current baseline: bold Inter in the primary colour.
+
+        :param x: Left edge in points.
+        :param text: The text.
+        :param size: Font size in points.
+        :param width: Available width in points.
+        """
+        self.text(x, text, "bold", size, width, self.color)
+
+    def display(
+        self,
+        text: str,
+        size: float,
+        width: float,
+        color: tuple[float, float, float],
+        underline: bool = False,
+    ) -> None:
+        """Writes a line of the head in the heading font of the group, at the left margin.
+
+        Without a usable heading font the line is bold Inter.
+
+        :param text: The text, shortened with "…" to the width.
+        :param size: Font size in points.
+        :param width: Available width in points.
+        :param color: RGB from 0 to 1.
+        :param underline: Whether a thin line in the same colour runs under the text.
+        """
+        if self.heading_measure is not None:
+            fitted = fit_heading(self.heading_measure, text, size, width)
+            length = self.heading_measure.text_length(fitted, fontsize=size)
+            self.page.insert_text(
+                (MARGIN, self.y), fitted, fontname=HEADING_FONT, fontsize=size, color=color
+            )
+        else:
+            fitted = fit_text(text, "bold", size, width)
+            length = measuring_font("bold").text_length(fitted, fontsize=size)
+            self.text(MARGIN, fitted, "bold", size, width, color)
+        if underline:
+            line_y = self.y + size * 0.3
+            self.page.draw_line((MARGIN, line_y), (MARGIN + length, line_y), color=color, width=1.0)
+
     def rule(self, color: tuple[float, float, float] = RULE) -> None:
         """Draws a thin line across the content at the current position.
 
@@ -216,7 +281,7 @@ def render_slip(slip: Slip) -> bytes:
     :return: The PDF file.
     """
     document = pymupdf.open()
-    writer = Writer(document)
+    writer = Writer(document, slip)
     draw_head(writer, slip)
     _draw_facts(writer, slip)
     _draw_list(writer, slip)
@@ -231,26 +296,31 @@ def render_slip(slip: Slip) -> bytes:
 
 
 def draw_head(writer: Writer, sheet: Sheet) -> None:
-    """Draws logo, group name and heading.
+    """Draws the head like the letterhead of a group: logo at the top right, name and heading left.
+
+    Name and heading use the heading font of the group, the heading also its primary colour and a
+    line below, like the categories of the table of contents of a setlist. Both stop short of the
+    logo.
 
     :param writer: Position on the page.
     :param sheet: The slip, the receipt or another sheet.
     """
-    text_x = MARGIN
+    reserve = 0.0
     if sheet.logo is not None:
         image = pymupdf.Pixmap(sheet.logo)
-        width = min(LOGO_HEIGHT * image.width / max(image.height, 1), 45 * PT_PER_MM)
-        box = pymupdf.Rect(MARGIN, MARGIN, MARGIN + width, MARGIN + LOGO_HEIGHT)
+        width = min(LOGO_HEIGHT * image.width / max(image.height, 1), LOGO_MAX_WIDTH)
+        right = PAGE_WIDTH - MARGIN
+        box = pymupdf.Rect(right - width, MARGIN, right, MARGIN + LOGO_HEIGHT)
         writer.page.insert_image(box, stream=sheet.logo, keep_proportion=True)
-        text_x = MARGIN + width + 5 * PT_PER_MM
-        writer.y = MARGIN + LOGO_HEIGHT / 2 + SIZES["group"] / 3
-    else:
-        writer.y = MARGIN + SIZES["group"]
-    writer.text(text_x, sheet.group_name, "bold", SIZES["group"], PAGE_WIDTH - MARGIN - text_x)
+        reserve = width + 6 * PT_PER_MM
+    text_width = CONTENT_WIDTH - reserve
+    writer.y = MARGIN + SIZES["group"]
+    writer.display(sheet.group_name, SIZES["group"], text_width, BLACK)
+    writer.y += 6 * PT_PER_MM + SIZES["title"]
+    writer.display(sheet.title, SIZES["title"], text_width, writer.color, underline=True)
     writer.y = max(writer.y, MARGIN + (LOGO_HEIGHT if sheet.logo is not None else 0))
-    writer.y += 10 * PT_PER_MM + SIZES["title"]
-    writer.text(MARGIN, sheet.title, "bold", SIZES["title"], CONTENT_WIDTH)
-    writer.y += 8 * PT_PER_MM
+    # Room below the line under the heading
+    writer.y += 9.5 * PT_PER_MM
 
 
 def _draw_facts(writer: Writer, slip: Slip) -> None:
@@ -413,7 +483,7 @@ def draw_notes(writer: Writer, sheet: Sheet) -> None:
     writer.y += 6 * PT_PER_MM
     writer.ensure(SIZES["text"] * 3)
     writer.y += SIZES["text"]
-    writer.text(MARGIN, "Notiz", "bold", SIZES["text"], CONTENT_WIDTH)
+    writer.heading(MARGIN, "Notiz", SIZES["text"], CONTENT_WIDTH)
     for note in sheet.notes:
         for line in wrap_text(note, "regular", SIZES["text"], CONTENT_WIDTH, 6):
             writer.ensure(SIZES["text"] * 1.4)
@@ -548,7 +618,7 @@ def draw_terms(writer: Writer, all_terms: Sequence[SlipTerms]) -> None:
         first = _keep_height(parts, wrapped, 0) if parts else 0.0
         writer.ensure(SIZES["text"] + size * TITLE_GAP + first)
         writer.y += SIZES["text"]
-        writer.text(MARGIN, _terms_heading(terms, several), "bold", SIZES["text"], CONTENT_WIDTH)
+        writer.heading(MARGIN, _terms_heading(terms, several), SIZES["text"], CONTENT_WIDTH)
         writer.y += size * TITLE_GAP
         for index, (kind, _content) in enumerate(parts):
             if kind == "gap":
@@ -649,7 +719,7 @@ def draw_signature_block(
     writer.y += 10 * PT_PER_MM
     writer.ensure(height)
     writer.y += SIZES["text"]
-    writer.text(MARGIN, heading, "bold", SIZES["text"], CONTENT_WIDTH)
+    writer.heading(MARGIN, heading, SIZES["text"], CONTENT_WIDTH)
     for line in sentence:
         writer.y += SIZES["text"] * SENTENCE_LEADING
         writer.text(MARGIN, line, "regular", SIZES["text"], CONTENT_WIDTH)
@@ -683,7 +753,7 @@ def _draw_return(writer: Writer, slip: Slip) -> None:
     text_x = MARGIN + QR_EDGE + 6 * PT_PER_MM
     text_width = CONTENT_WIDTH - QR_EDGE - 6 * PT_PER_MM
     writer.y = top + 4 * PT_PER_MM + SIZES["text"]
-    writer.text(text_x, RETURN_HEADING, "bold", SIZES["text"], text_width)
+    writer.heading(text_x, RETURN_HEADING, SIZES["text"], text_width)
     for line in wrap_text(RETURN_TEXT, "regular", SIZES["text"], text_width, 6):
         writer.y += SIZES["text"] * 1.4
         writer.text(text_x, line, "regular", SIZES["text"], text_width)

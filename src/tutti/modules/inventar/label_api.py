@@ -21,7 +21,7 @@ from tutti.modules.inventar.access import ApiInventoryWriteAccess
 from tutti.modules.inventar.labels import LabelSelection, item_labels, selected_items
 from tutti.modules.inventar.sharing import ItemFilters
 from tutti.modules.inventar.sizes import has_sizes
-from tutti.modules.inventar.types import TYPES_BY_KEY
+from tutti.modules.inventar.types import TYPES_BY_KEY, has_field
 from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory/labels", tags=["inventar"])
@@ -39,13 +39,14 @@ class ItemLabelInput(BaseModel):
         "other groups are left out",
     )
     area: str | None = Field(
-        None, max_length=32, description="Key of the area (instrument, uniform, …), empty for all"
+        None, max_length=32, description="Key of the area (instrument, clothing, …), empty for all"
     )
     query: str = Field("", max_length=200, description="Search term of the item list")
     category_id: uuid.UUID | None = None
     condition: ItemCondition | None = None
     location: str = Field("", max_length=200)
     size: str = Field("", max_length=100, description="Only in areas with sizes")
+    cut: str = Field("", max_length=100, description="Only in areas with cuts (#493)")
     name: str = Field("", max_length=200, description="Exact name, whatever the case")
     status: Literal["issued", "available", "repair", "retired", "all"] | None = Field(
         None, description="Like the item list; empty gives the items in use"
@@ -94,6 +95,7 @@ def item_label_pdf(
             condition=data.condition,
             location=data.location.strip(),
             size=data.size.strip() if area and has_sizes(area) else "",
+            cut=data.cut.strip() if area and has_field(area, "cut") else "",
             name=data.name.strip(),
             status=data.status or "",
         ),

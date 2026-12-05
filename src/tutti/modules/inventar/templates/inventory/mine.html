@@ -54,7 +54,7 @@
   <li>
     <a href="/g/{{ ctx.group.slug }}/inventory/mine/{{ entry.item.id }}">
       <span class="nw-grow">
-        <strong>{{ entry.item.name }}</strong>
+        <strong>{% if entry.quantity > 1 %}{{ entry.quantity }} {{ entry.item.unit or "Stück" }} · {% endif %}{{ entry.item.name }}</strong>
         <small>{{ entry.item.number }} · {{ entry.area_label }}{% if entry.item.category %} · {{ entry.item.category.name }}{% endif %}</small>
       </span>
       <span class="nw-list-badges">

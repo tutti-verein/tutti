@@ -2,7 +2,8 @@
 {# "Ausgeliehen": open (or returned) loans of the group over all modules, with filters on top.
    Table from desktop width on (six columns with buttons are too wide for a tablet), a list below. Plain GET form, no JavaScript needed.
    Next to a member recipient of a kind members confirm (#421, ``LoanKind.confirmable``) a badge tells whether they did.
-   Returned loans carry a button for the receipt of their return (#423).
+   Returned loans carry a button for the receipt of their return (#423), units written off as lost a badge instead.
+   Loans of several units of a stock read "2 × K-001 Krawatte" (#483).
    Each recipient's name leads to the page of the person (#433), the head to the overview "Nach Person". #}
 {% extends "group_base.html" %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/loans" %}
@@ -10,7 +11,7 @@
 {% set query = filter_query ~ ("&overdue=1" if overdue else "") ~ ("&returned=1" if returned else "") %}
 
 {% macro object_cell(row) -%}
-{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">(gelöscht)</span>{% endif %}
+{% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">(gelöscht)</span>{% endif %}
 {%- endmacro %}
 
 {# Name of the recipient as a link to their page (#433): a member by membership, anyone else
@@ -33,8 +34,10 @@
 </div>
 {%- endmacro %}
 
+{# Units of a stock written off as lost (#483) have no receipt #}
 {% macro receipt_button(row) -%}
-<a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Rücknahmebeleg</a>
+{% if row.loan.written_off %}<span class="nw-badge nw-badge-warn">als verloren ausgebucht</span>{% else %}
+<a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Rücknahmebeleg</a>{% endif %}
 {%- endmacro %}
 
 {% block content %}

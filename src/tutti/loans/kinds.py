@@ -10,8 +10,12 @@ can use it.
 import uuid
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from tutti.access import GroupContext
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,28 @@ class LoanObject:
 
     label: str
     path: str
+
+
+@dataclass(frozen=True)
+class Stock:
+    """An object that goes out in parts, as its module counts it (#483).
+
+    :param quantity: Number of units the group owns, issued ones included.
+    :param unit: German unit (``Stück``, ``Paar``).
+    """
+
+    quantity: int
+    unit: str
+
+
+def counted_label(quantity: int, label: str) -> str:
+    """Names a loan of several units in lists and on printed lines.
+
+    :param quantity: Units of the loan.
+    :param label: How the object is shown (``K-001 Krawatte``).
+    :return: ``2 × K-001 Krawatte``, the label alone for one unit.
+    """
+    return f"{quantity} × {label}" if quantity > 1 else label
 
 
 @dataclass(frozen=True)
@@ -74,7 +100,7 @@ class LoanKind:
     :param slip_title: Heading of the printed slip (#340), ``Leihschein`` or ``Ausgabeschein``.
     :param slip_details: Returns a short line per object for the slip (#422), printed small below
         its label: what identifies the very piece handed over, such as maker, model and serial
-        number of an instrument or the size of a uniform part. Called with the lending group and
+        number of an instrument or the size of a clothing part. Called with the lending group and
         the ids of the objects on the slip, companions included; only data the lending group may
         see anyway, never purchase data. An id missing from the result or an empty text gives no
         line. Without it the slip shows the labels only (scores).
@@ -96,6 +122,18 @@ class LoanKind:
         several objects at once (#435): called with the lending group, the text and the most
         results, returns how each found object is shown, best first. Only objects ``describe``
         finds as well. Without it the page takes only objects chosen in a list.
+    :param stocks: Returns the objects among some ids that are stocks (40 ties, #483) with their
+        number of units and unit; a single object is missing from the result. With ``lock`` the
+        rows of the objects are locked, so two issues at once cannot both count the same free
+        units. Called with the ids and ``lock``. A stock goes out in parts, several open loans at
+        once, each with a quantity. Without it every object is single.
+    :param write_off: Lowers the stock of an object by a number of lost units (#483,
+        ``service.write_off_loan``); raises ``ValueError`` with a German message when that is not
+        possible. Called with the object id and the number. Without it nothing is written off.
+    :param may_write_off: Tells whether the user may write units of an object off, which changes
+        the object itself and so needs more than the right to lend it (#483; inventory: change
+        the item, with level ``write`` for a shared one). Called with the group context and the
+        object id. Without it the right to lend is enough.
     """
 
     key: str
@@ -123,6 +161,11 @@ class LoanKind:
     own_permission: str | None = None
     plural: str = ""
     search: Callable[[Session, uuid.UUID, str, int], Mapping[uuid.UUID, LoanObject]] | None = None
+    stocks: Callable[[Session, Collection[uuid.UUID], bool], Mapping[uuid.UUID, Stock]] | None = (
+        None
+    )
+    write_off: Callable[[Session, uuid.UUID, int], None] | None = None
+    may_write_off: "Callable[[Session, GroupContext, uuid.UUID], bool] | None" = None
 
     def counted(self, count: int) -> str:
         """Writes a number of objects of this kind in German.

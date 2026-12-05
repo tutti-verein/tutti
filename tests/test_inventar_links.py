@@ -203,21 +203,22 @@ def test_item_target_describes_path_number_name_and_label_lines(
     ensure_default_categories(db_session, group)
     category = db_session.scalars(
         select(InventoryCategory).where(
-            InventoryCategory.group_id == group.id, InventoryCategory.area == "uniform"
+            InventoryCategory.group_id == group.id, InventoryCategory.area == "clothing"
         )
     ).first()
     assert category is not None
     jacket = create_item(
         db_session,
         group,
-        "uniform",
+        "clothing",
         ItemValues(name="Jacke", number="UN-7", category_id=category.id, details={"size": "52"}),
+        extend_lists=True,
     )
     db_session.commit()
 
     target = resolve_items(db_session, group.id, [jacket.id])[jacket.id]
 
-    assert target.path == f"/inventory/uniforms/{jacket.id}"
+    assert target.path == f"/inventory/clothing/{jacket.id}"
     assert target.api_path == f"/inventory/items/{jacket.id}"
     assert target.number == "UN-7"
     assert target.label == "Jacke"
@@ -468,10 +469,10 @@ def test_label_page_lists_only_own_items_of_the_area_and_not_shared_ones(
     youth: Group,
     keeper: User,
 ) -> None:
-    """The area filter selects own instruments; uniforms and items shared by a partner are
+    """The area filter selects own instruments; clothing and items shared by a partner are
     left out."""
     make_inventory_item(db_session, group, "Eigene Tuba", number="IN-1")
-    make_inventory_item(db_session, group, "Eigene Jacke", area="uniform", number="UN-1")
+    make_inventory_item(db_session, group, "Eigene Jacke", area="clothing", number="UN-1")
     make_inventory_item(db_session, youth, "Geteiltes Horn", number="JU-1")
     set_grant(db_session, youth, group.id, ShareLevel.READ)
     db_session.commit()

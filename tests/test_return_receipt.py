@@ -146,14 +146,14 @@ def test_receipt_after_a_single_return_has_every_fact_and_both_states(
             "object_id": str(score_set.id),
             "recipient": "Frieda Muster",
             "contact": "frieda@example.org",
-            "condition": "leicht abgegriffen",
+            "condition": "used",
             "note": "Für das Sommerfest",
         },
     )
     loan = db_session.scalars(select(Loan)).one()
     back = client.post(
         f"{WEB}/loans/{loan.id}/return",
-        data={"condition": "Posaune 3 fehlt", "note": "Rest vollständig"},
+        data={"condition": "needs_repair", "note": "Rest vollständig"},
         follow_redirects=False,
     )
     assert back.status_code == 303
@@ -175,8 +175,8 @@ def test_receipt_after_a_single_return_has_every_fact_and_both_states(
         "Zurückgenommen von Iris Beispiel",
         "Vollständig zurück ja",
         "A-12 Böhmischer Traum",
-        "leicht abgegriffen",
-        "Posaune 3 fehlt",
+        "Gebraucht",
+        "Reparaturbedürftig",
         "Für das Sommerfest",
         "Rest vollständig",
     ):
@@ -196,7 +196,7 @@ def test_receipt_of_a_handover_lists_what_came_back_together_and_what_is_still_o
             "returned_on": yesterday.isoformat(),
             "row": [str(entry.id) for entry in loans],
             "take": [str(loans[0].id), str(loans[2].id)],
-            "condition": ["gut", "", "Kratzer"],
+            "condition": ["gut", "", "defective"],
         },
         follow_redirects=False,
     )
@@ -208,7 +208,7 @@ def test_receipt_of_a_handover_lists_what_came_back_together_and_what_is_still_o
 
     assert "1. Titel Eins" in first
     assert "2. Titel Drei" in first
-    assert "Kratzer" in first
+    assert "Defekt" in first
     assert "Vollständig zurück nein, 1 Objekt noch nicht zurück" in first
     assert f"{OPEN_HEADING} (Stand {today().strftime('%d.%m.%Y')})" in first
     assert first.index("Titel Zwei") > first.index(OPEN_HEADING)
@@ -231,7 +231,7 @@ def test_later_return_of_the_rest_gets_its_own_complete_receipt(
             "condition": ["", ""],
         },
     )
-    client.post(f"{WEB}/loans/{loans[1].id}/return", data={"condition": "vollständig"})
+    client.post(f"{WEB}/loans/{loans[1].id}/return", data={"condition": "good"})
 
     later = flat(pdf_text(client.get(receipt_url(loans[1])).content))
     earlier = flat(pdf_text(client.get(receipt_url(loans[0])).content))
@@ -277,13 +277,13 @@ def test_inventory_receipt_shows_the_facts_below_each_item(
         data={"kind": ITEM_KIND, "object_id": str(horn.id), "recipient": "Frieda Muster"},
     )
     loan = db_session.scalars(select(Loan)).one()
-    client.post(f"{WEB}/loans/{loan.id}/return", data={"condition": "Ventil schwergängig"})
+    client.post(f"{WEB}/loans/{loan.id}/return", data={"condition": "needs_repair"})
 
     text = flat(pdf_text(client.get(receipt_url(loan)).content))
 
     assert "Tenorhorn" in text
     assert "Musterklang TH-300 · Seriennr. MK-48213" in text
-    assert "Ventil schwergängig" in text
+    assert "Reparaturbedürftig" in text
 
 
 # --- lines to sign (#420) --------------------------------------------------------------------

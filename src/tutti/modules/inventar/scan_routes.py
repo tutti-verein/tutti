@@ -8,6 +8,10 @@ hidden fields of the form, every scan sends the form and gets it back with one m
 swaps only the form, so the camera keeps running). The camera lives in
 ``static/js/inventory-scan.js``; without a camera the input takes the inventory number by hand.
 
+A stock (#483) shows its free units of the total and takes a quantity per row (``line_quantity``,
+sent for every row so the lists stay aligned, empty for single items); taking back offers the units
+of the open loan.
+
 Confirming writes through ``batch.py``, all or nothing. Everything needs ``inventar.ausgeben``.
 The router comes before the item routes, whose ``/{type_path}`` would catch ``/scan`` otherwise.
 """
@@ -28,7 +32,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
 from tutti.loans.kinds import LoanKind
-from tutti.loans.routes import aligned, parse_day
+from tutti.loans.routes import aligned, parse_day, parse_quantity
 from tutti.loans.service import LoanError, loan_kind_for
 from tutti.models import ItemCondition, Loan
 from tutti.modules.inventar.access import InventoryIssueAccess
@@ -45,7 +49,7 @@ from tutti.modules.inventar.batch import (
     issue_batch,
     return_batch,
 )
-from tutti.modules.inventar.loans import label_of, open_item_loans, path_of
+from tutti.modules.inventar.loans import free_of, label_of, open_item_loans, path_of
 from tutti.modules.inventar.service import CONDITION_LABELS, ITEM_LOAN_KIND
 from tutti.modules.inventar.sharing import VisibleItem, items_by_id
 from tutti.templating import templates
@@ -71,6 +75,8 @@ class ScanForm(BaseModel):
     item: list[str] = Field(default_factory=list, max_length=MAX_BATCH + 1)
     condition: list[str] = Field(default_factory=list, max_length=MAX_BATCH + 1)
     line_note: list[str] = Field(default_factory=list, max_length=MAX_BATCH + 1)
+    # One per row in both modes (#483), empty for single items
+    line_quantity: list[str] = Field(default_factory=list, max_length=MAX_BATCH + 1)
     # Any QR code may come in (a vCard, a payment code); a refusal of the whole form would lose
     # the list, so long texts are taken and answered as unknown
     code: str = Field("", max_length=8000)
@@ -96,6 +102,9 @@ class ScanRow:
     :param condition: State chosen for the return, as the value of ``ItemCondition`` or empty.
     :param note: Note for the return.
     :param error: Why it cannot go out or come back, after a failed confirmation.
+    :param quantity: Units typed for a stock, as text, empty for the default (#483).
+    :param units: For a stock the most units the row can take (free units to issue, units of
+        the loan to take back), ``None`` for a single item.
     """
 
     visible: VisibleItem
@@ -105,6 +114,8 @@ class ScanRow:
     condition: str
     note: str
     error: str | None
+    quantity: str = ""
+    units: int | None = None
 
 
 def _open_item_loan(db: Session, ctx: GroupContext, loan_id: uuid.UUID | None) -> uuid.UUID | None:
@@ -165,6 +176,17 @@ def _line_values(form: ScanForm) -> dict[str, tuple[str, str]]:
     }
 
 
+def _line_quantities(form: ScanForm) -> dict[str, str]:
+    """Pairs every sent item with the quantity typed for it (#483).
+
+    :param form: The sent form.
+    :return: Quantity per item id as text, empty when none was typed.
+    """
+    return {
+        value: aligned(form.line_quantity, index).strip() for index, value in enumerate(form.item)
+    }
+
+
 def _condition(value: str) -> ItemCondition | None:
     """Reads a state for the return.
 
@@ -184,6 +206,7 @@ def _rows(
     ids: list[uuid.UUID],
     lines: dict[str, tuple[str, str]],
     errors: dict[uuid.UUID, str],
+    quantities: dict[str, str] | None = None,
 ) -> list[ScanRow]:
     """Builds the rows of the list; items the group no longer sees drop out.
 
@@ -193,26 +216,37 @@ def _rows(
     :param ids: Scanned items in their order.
     :param lines: State and note per item id as text.
     :param errors: Reasons per item after a failed confirmation.
+    :param quantities: Quantity typed per item id, for stocks (#483).
     :return: The rows.
     """
     seen = items_by_id(db, ctx.group, ids)
-    loans = open_item_loans(db, list(seen)) if mode == RETURN_MODE else {}
+    loans = open_item_loans(db, list(seen))
+    quantities = quantities or {}
     rows = []
     for item_id in ids:
         visible = seen.get(item_id)
         if visible is None:
             continue
-        loan = loans.get(item_id)
+        item_loans = loans.get(item_id, [])
+        own = [loan for loan in item_loans if loan.group_id == ctx.group.id]
+        # Taking back by scan works with one open loan of this group (batch.problem_of)
+        loan = own[0] if mode == RETURN_MODE and len(own) == 1 else None
+        if mode == RETURN_MODE:
+            units = loan.quantity if loan is not None and loan.stock else None
+        else:
+            units = free_of(visible.item, item_loans) if visible.item.quantity != 1 else None
         condition, note = lines.get(str(item_id), ("", ""))
         rows.append(
             ScanRow(
                 visible=visible,
                 label=label_of(visible.item),
                 path=path_of(visible.item),
-                loan=loan if loan is not None and loan.group_id == ctx.group.id else None,
+                loan=loan,
                 condition=condition,
                 note=note,
                 error=errors.get(item_id),
+                quantity=quantities.get(str(item_id), ""),
+                units=units,
             )
         )
     return rows
@@ -253,7 +287,9 @@ def render_scan(
             "ctx": ctx,
             "scan_mode": mode,
             "form": form,
-            "rows": _rows(db, ctx, mode, ids, _line_values(form), problems or {}),
+            "rows": _rows(
+                db, ctx, mode, ids, _line_values(form), problems or {}, _line_quantities(form)
+            ),
             "conditions": CONDITION_LABELS,
             "message": message,
             "error": error,
@@ -433,8 +469,10 @@ def _confirm(
     :param ids: The scanned items.
     :param mode: ``issue`` or ``return``.
     :return: What the batch did.
-    :raises LoanError: For a date that cannot be read or a missing recipient.
+    :raises LoanError: For a date or quantity that cannot be read or a missing recipient.
     """
+    typed = _line_quantities(form)
+    quantities = {item_id: parse_quantity(typed.get(str(item_id), "")) for item_id in ids}
     if mode == ISSUE_MODE:
         if not form.recipient.strip():
             raise LoanError(NO_RECIPIENT)
@@ -450,6 +488,7 @@ def _confirm(
             condition=form.issue_condition,
             note=form.note,
             with_parts=form.with_parts,
+            quantities={item_id: units for item_id, units in quantities.items() if units},
         )
     lines = _line_values(form)
     return return_batch(
@@ -461,6 +500,7 @@ def _confirm(
                 item_id,
                 _condition(lines.get(str(item_id), ("", ""))[0]),
                 lines.get(str(item_id), ("", ""))[1] or None,
+                quantities[item_id],
             )
             for item_id in ids
         ],

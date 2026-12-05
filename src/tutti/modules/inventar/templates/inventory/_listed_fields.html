@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Listed extra fields of the item form (size, colour, #485): a select of the values of the chosen category, with "Andere…" and a
+   text field where other values are allowed. Part of inventory/form.html and the answer of the route …/{type_path}/fields, which
+   htmx swaps in when the category changes. Context: listed (forms.ListedFields, its area and category lead the link
+   to the tab of the area on "Kategorien", #489), errors, ctx. Without JavaScript the text field is
+   always visible and wins when filled; static/js/inventory-tags.js shows it only while "Andere…" is chosen. In the answer of the
+   route (`oob`, inventory/_category_fields.html) it is swapped out of band next to the inspection fields (#488). #}
+<div class="col-12" id="listed-fields"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <div class="row g-3">
+    {% for choice in listed.fields %}
+    {% set message = errors.get(choice.name) if errors else none %}
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="{{ choice.name }}">{{ choice.label }}</label>
+      <select class="form-select{{ ' is-invalid' if message }}" id="{{ choice.name }}" name="{{ choice.name }}"
+              {% if choice.free %}data-other-field="{{ choice.name }}-other-box"{% endif %}
+              {% if message or choice.hint %}aria-describedby="{% if message %}{{ choice.name }}-error {% endif %}{% if choice.hint %}{{ choice.name }}-hint{% endif %}"{% endif %}>
+        <option value="">– keine –</option>
+        {% for value, text in choice.options %}
+        <option value="{{ value }}" {{ "selected" if value == choice.selected }}>{{ text }}</option>
+        {% endfor %}
+        {% if choice.free %}<option value="__other__" {{ "selected" if choice.selected == "__other__" }}>Andere…</option>{% endif %}
+      </select>
+      {% if message %}<div class="invalid-feedback" id="{{ choice.name }}-error">{{ message }}</div>{% endif %}
+      {% if choice.free %}
+      <div class="nw-other-value" id="{{ choice.name }}-other-box">
+        <label class="form-label nw-muted" for="{{ choice.name }}_other">{{ choice.label }}: anderer Wert</label>
+        <input class="form-control" id="{{ choice.name }}_other" name="{{ choice.name }}_other" value="{{ choice.other }}" maxlength="{{ choice.field.max_length }}" autocomplete="off">
+      </div>
+      {% endif %}
+      {% if choice.hint %}
+      <p class="form-text" id="{{ choice.name }}-hint">{{ choice.hint }}{% if choice.manage %} <a href="{% if listed.category_id %}/g/{{ ctx.group.slug }}/inventory/categories/{{ listed.category_id }}{% else %}/g/{{ ctx.group.slug }}/inventory/categories?area={{ listed.area }}{% endif %}">{{ choice.field.plural or "Werte" }} unter Kategorien anlegen</a>{% endif %}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>

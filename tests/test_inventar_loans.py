@@ -355,17 +355,17 @@ def test_item_can_be_issued_again_after_the_return(
 # --- checks of the kind --------------------------------------------------------------------
 
 
-def test_web_refuses_an_entry_with_a_quantity_with_422(
+def test_web_refuses_more_units_than_are_free_with_422(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """An entry of 20 chairs is no single item: the form answers 422 "Nur Einzelstücke"."""
+    """21 of 20 chairs do not go out: the form answers 422 with the free units (#483)."""
     chairs = make_inventory_item(db_session, group, "Stühle", area="event", quantity=20)
     log_in(client, keeper, settings)
 
-    response = client.post(f"{WEB}/loans", data=issue_form(chairs))
+    response = client.post(f"{WEB}/loans", data=issue_form(chairs, quantity="21"))
 
     assert response.status_code == 422
-    assert "Nur Einzelstücke" in response.text
+    assert "nur noch 20" in response.text
     assert db_session.scalar(select(func.count()).select_from(Loan)) == 0
 
 
@@ -396,21 +396,23 @@ def test_api_refuses_quantity_and_retired_item_with_422(
     keeper: User,
     item: InventoryItem,
 ) -> None:
-    """The API answers 422 for an entry with a quantity and for a retired item."""
+    """The API answers 422 for more units than are free and for a retired item."""
     chairs = make_inventory_item(db_session, group, "Stühle", area="event", quantity=20)
     item.retired_on = today()
     db_session.commit()
     headers = auth(idp, keeper)
 
     by_quantity = client.post(
-        f"{API}/items/{chairs.id}/loans", json={"recipient": "Frieda Muster"}, headers=headers
+        f"{API}/items/{chairs.id}/loans",
+        json={"recipient": "Frieda Muster", "quantity": 21},
+        headers=headers,
     )
     retired = client.post(
         f"{API}/items/{item.id}/loans", json={"recipient": "Frieda Muster"}, headers=headers
     )
 
     assert by_quantity.status_code == 422
-    assert "Einzelstücke" in by_quantity.json()["detail"]
+    assert "nur noch 20" in by_quantity.json()["detail"]
     assert retired.status_code == 422
 
 

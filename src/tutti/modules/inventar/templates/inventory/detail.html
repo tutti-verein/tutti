@@ -6,14 +6,16 @@
    ``just_created`` offers the label right after creating the item) follows the set section for
    everyone who sees the item. Photos and documents
    (#203, section ``anhaenge``) follow it; the receipt is linked in the purchase facts. Maintenance (#212): badges "In
-   Reparatur" and "Prüfung fällig/überfällig" in the head for everyone, next check and interval in
-   the facts, section "Wartung und Reparaturen" (``records``) only with ``may_maintain``. Sets
+   Reparatur" and "Prüfung fällig/überfällig" in the head for everyone, kind of inspection, last and next check and interval in
+   the facts only while the category inspects (``checks_on``, #488), section "Wartung und Reparaturen" (``records``) only with ``may_maintain``. Sets
    (#211): section "Satz" after the issue section, shows the main item (``set_parent``) or the
    parts (``set_parts``); ``can_manage_set`` adds leave/remove buttons and the add form
-   (``part_number``, ``part_error``). #}
+   (``part_number``, ``part_error``). A stock (#483, ``is_stock``) shows "8 von 40 ausgegeben" in the head and
+   its open loans in ``stock_section`` (_stock.html) instead of the issue section of a single item. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "_loan.html" import loan_badge, loan_section with context %}
+{% from "inventory/_stock.html" import stock_badge, stock_section with context %}
 {% from "_link.html" import link_section with context %}
 {% block content %}
 {% set retired = item.retired_on is not none %}
@@ -27,7 +29,7 @@
       {% if item.condition %}<span class="nw-badge nw-badge-accent">{{ condition_labels[item.condition] }}</span>{% endif %}
       {% if retired %}<span class="nw-badge nw-badge-warn">Ausgesondert seit {{ item.retired_on|date_de }}{% if item.retired_reason %}: {{ item.retired_reason }}{% endif %}</span>{% endif %}
       {% if visible.shared %}<span class="nw-badge nw-badge-accent">Von {{ visible.owner_name }}</span>{% endif %}
-      {% if loan %}{{ loan_badge(loan, show_name=can_lend, word="ausgegeben") }}{% endif %}
+      {% if is_stock %}{{ stock_badge(item, stock_loans|map(attribute="loan")|list) }}{% elif loan %}{{ loan_badge(loan, show_name=can_lend, word="ausgegeben") }}{% endif %}
       {% if check.in_repair %}<span class="nw-badge nw-badge-warn">In Reparatur</span>{% endif %}
       {% set due = check.due() %}
       {% if due == "overdue" %}<span class="nw-badge nw-badge-warn">Prüfung überfällig</span>{% elif due == "due" %}<span class="nw-badge nw-badge-accent">Prüfung fällig</span>{% endif %}
@@ -44,6 +46,16 @@
       <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Wieder aufnehmen</button>
     </form>
     {% endif %}
+    {% if not retired %}
+    {% if loan %}
+    <span class="nw-retire-blocked">
+      <button type="button" class="btn btn-outline-danger" disabled aria-describedby="retire-blocked-hint"><i class="bi bi-archive" aria-hidden="true"></i> Aussondern…</button>
+      <small class="nw-muted" id="retire-blocked-hint">{% if lent_elsewhere %}Erst zurückgeben lassen{% else %}Erst zurücknehmen{% endif %}</small>
+    </span>
+    {% else %}
+    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#retire-modal"><i class="bi bi-archive" aria-hidden="true"></i> Aussondern…</button>
+    {% endif %}
+    {% endif %}
     {% endif %}
     {% if can_delete %}
     <form method="post" action="{{ item_path }}/delete" data-confirm="„{{ item.name }}“ wirklich löschen? Nur für Fehleingaben, sonst aussondern.">
@@ -56,7 +68,7 @@
 </div>
 
 <dl class="nw-facts">
-  {% set quantity_text = (item.quantity ~ " " ~ item.unit) if (item.quantity > 1 or item.unit != "Stück") else "" %}
+  {% set quantity_text = (item.quantity ~ " " ~ item.unit) if (item.quantity != 1 or item.unit != "Stück") else "" %}
   {% set replacement = (format_cost(item.replacement_value) ~ " €") if item.replacement_value is not none else "" %}
   {% set facts = [
     ("Inventarnummer", item.number),
@@ -71,16 +83,19 @@
   {% endfor %}
   {% for field in area.fields %}
   {% set value = (item.details or {}).get(field.key) %}
-  {% if value %}<div><dt>{{ item.category.size_label if field.key == "size" and item.category and item.category.size_label else field.label }}</dt><dd>{{ value }}</dd></div>{% endif %}
+  {% if value %}<div><dt>{{ field.label }}</dt><dd>{{ value }}</dd></div>{% endif %}
   {% endfor %}
   {% if quantity_text %}<div><dt>Menge</dt><dd>{{ quantity_text }}</dd></div>{% endif %}
   {% if item.condition %}<div><dt>Zustand</dt><dd>{{ condition_labels[item.condition] }}</dd></div>{% endif %}
   {% if item.location %}<div><dt>Standort</dt><dd>{{ item.location }}</dd></div>{% endif %}
-  {% if item.last_checked_on %}<div><dt>Letzte Prüfung</dt><dd>{{ item.last_checked_on|date_de }}</dd></div>{% endif %}
+  {% if checks_on %}
+  {% if item.check_kind %}<div><dt>Prüfart</dt><dd>{{ item.check_kind }}</dd></div>{% endif %}
+  {% if item.last_checked_on %}<div><dt>Zuletzt geprüft</dt><dd>{{ item.last_checked_on|date_de }}</dd></div>{% endif %}
   {% if check.never_checked %}<div><dt>Nächste Prüfung</dt><dd>noch nie geprüft</dd></div>
   {% elif check.next_check_on %}<div><dt>Nächste Prüfung</dt><dd>{{ check.next_check_on|date_de }}</dd></div>{% endif %}
-  {% if item.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ item.check_interval_months }} Monate</dd></div>
-  {% elif item.category and item.category.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ item.category.check_interval_months }} Monate (Kategorie)</dd></div>{% endif %}
+  {% if item.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ months_label(item.check_interval_months) }}</dd></div>
+  {% elif item.category.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ months_label(item.category.check_interval_months) }} (Kategorie)</dd></div>{% endif %}
+  {% endif %}
   {% if replacement %}<div><dt>Wiederbeschaffungswert</dt><dd>{{ replacement }}</dd></div>{% endif %}
 </dl>
 
@@ -99,7 +114,11 @@
 </section>
 {% endif %}
 
+{% if is_stock %}
+{{ stock_section(ctx, item, loan_kind, stock_loans, stock_out, stock_free, can_issue_stock) }}
+{% else %}
 {{ loan_section(ctx, loan, loan_kind, item.id, can_lend, label="Ausgabe", action="Ausgeben", word="ausgegeben", idle="Nicht ausgegeben.", slip="Ausgabeschein", confirmable=True, last_return=last_return) }}
+{% endif %}
 {% if loan and lent_elsewhere %}
 <p class="nw-muted">{% if lending_group %}Ausgegeben durch {{ lending_group.name }}. Nur diese Gruppe kann ihn zurücknehmen.{% else %}Von einer anderen Gruppe ausgegeben.{% endif %}</p>
 {% endif %}
@@ -325,7 +344,7 @@
     {% for record in records %}
     <li class="nw-maint-item">
       <div class="nw-maint-head">
-        <strong>{{ kind_labels[record.kind] }}</strong>
+        <strong>{{ kind_labels[record.kind] }}{% if record.check_kind %} · {{ record.check_kind }}{% endif %}</strong>
         {% if record.report_kind %}<span class="nw-badge nw-badge-danger">{{ report_labels[record.report_kind] }} gemeldet</span>{% endif %}
         <span class="nw-badge {{ 'nw-badge-accent' if record.status.value in ('open', 'in_progress') else ('nw-badge-muted' if record.status.value == 'deferred' else '') }}">{{ status_labels[record.status] }}</span>
         <a class="nw-maint-edit" href="{{ item_path }}/maintenance/{{ record.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten<span class="visually-hidden">: {{ record.description }}</span></a>
@@ -355,27 +374,34 @@
 <div id="verlauf" hx-get="{{ item_path }}/history" hx-trigger="load" hx-swap="outerHTML"></div>
 {% endif %}
 
-{% if not retired %}
-<section class="nw-section" id="aussondern" aria-labelledby="retire-heading">
-  <details class="nw-card nw-inv-retire">
-    <summary id="retire-heading">Aussondern</summary>
-    <form method="post" action="{{ item_path }}/retire" class="mt-3">
+{% if not retired and not loan %}
+{# Retire dialog (#482), opened by the button in the action bar; plain Bootstrap data attributes, no inline script #}
+<div class="modal fade" id="retire-modal" tabindex="-1" aria-labelledby="retire-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ item_path }}/retire">
       {% include "_csrf.html" %}
-      <p class="nw-muted">Ausgesonderte Gegenstände bleiben mit ihrem Verlauf erhalten und lassen sich wieder aufnehmen.</p>
-      <div class="row g-3">
-        <div class="col-sm-4">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="retire-title">Aussondern</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">Ausgesonderte Gegenstände bleiben mit ihrem Verlauf erhalten und lassen sich wieder aufnehmen.</p>
+        <div class="mb-3">
           <label class="form-label" for="retired_on">Ausgesondert am</label>
           <input class="form-control" type="date" id="retired_on" name="retired_on" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
         </div>
-        <div class="col-sm-8">
+        <div>
           <label class="form-label" for="reason">Grund</label>
           <input class="form-control" id="reason" name="reason" maxlength="200" placeholder="z. B. defekt, verkauft, verloren">
         </div>
       </div>
-      <button class="btn btn-outline-danger mt-3">Aussondern</button>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
+        <button type="submit" class="btn btn-danger">Aussondern</button>
+      </div>
     </form>
-  </details>
-</section>
+  </div>
+</div>
 {% endif %}
 {% endif %}
 {% endblock %}

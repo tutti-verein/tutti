@@ -787,14 +787,19 @@ def test_mcp_needs_its_audience(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_mcp_with_entra_needs_the_scope_of_the_exposed_api(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Entra issues tokens for Graph without an api:// scope, so the start refuses."""
+    """Entra issues tokens for Graph without a scope of the exposed API, so the start refuses."""
     tenant = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0"
     monkeypatch.setenv("OIDC_PROVIDER", "entra")
     monkeypatch.setenv("OIDC_ISSUER", tenant)
     monkeypatch.setenv("OIDC_API_SCOPES", "api://tutti/access_as_user")
 
-    with pytest.raises(McpConfigError, match="MCP_OIDC_SCOPES"):
+    with pytest.raises(McpConfigError, match="MCP_OIDC_SCOPES") as refused:
         mcp_settings()
+    # The example must be one that clients sending resource (RFC 8707) accept (#462)
+    assert "https://<host>/mcp/access" in str(refused.value)
+    assert "api://<client-id>" not in str(refused.value)
+    monkeypatch.setenv("MCP_OIDC_SCOPES", "https://tutti.example.org/mcp/access")
+    assert mcp_settings().oidc_api_scopes == ["https://tutti.example.org/mcp/access"]
     monkeypatch.setenv("MCP_OIDC_SCOPES", f"api://{MCP_AUDIENCE}/mcp")
     assert mcp_settings().oidc_api_scopes == [f"api://{MCP_AUDIENCE}/mcp"]
 

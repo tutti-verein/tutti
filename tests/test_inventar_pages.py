@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_inventory_item, make_user
+from tests.factories import add_member, list_values, make_group, make_inventory_item, make_user
 from tests.helpers import log_in
 from tutti.config import Settings
 from tutti.loans.service import record_loan
@@ -115,9 +115,9 @@ def form(**values: str) -> dict[str, str]:
 def test_list_shows_the_items_of_the_area_only(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """The list of instruments shows instruments, not the uniforms of the group."""
+    """The list of instruments shows instruments, not the clothing of the group."""
     make_inventory_item(db_session, group, "Flügelhorn")
-    make_inventory_item(db_session, group, "Jacke", area="uniform")
+    make_inventory_item(db_session, group, "Jacke", area="clothing")
 
     response = client.get(LIST)
 
@@ -223,6 +223,8 @@ def test_create_item_takes_the_next_number_and_shows_its_page(
 ) -> None:
     """An empty number becomes the next one of the area, the redirect leads to the new item
     and offers its label (#217)."""
+    list_values(db_session, group, manufacturer="Blechwerk")
+
     response = client.post(
         LIST, data=form(manufacturer="Blechwerk", detail_tuning="B"), follow_redirects=False
     )
@@ -241,6 +243,7 @@ def test_form_shows_the_error_at_the_field_and_keeps_the_values(
 ) -> None:
     """A taken number is refused with 400; the other values stay in the form."""
     make_inventory_item(db_session, group, "Tuba", number="IN-0001")
+    list_values(db_session, group, manufacturer="Blechwerk")
 
     response = client.post(LIST, data=form(number="in-0001", manufacturer="Blechwerk"))
 
@@ -274,11 +277,30 @@ def test_new_form_gives_the_group_its_default_categories(
     ).first()
 
 
+def test_new_form_locks_the_sections_until_name_and_category(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A new item marks the sections after the first block for the lock script (#514).
+
+    Editing an item locks nothing.
+    """
+    response = client.get(f"{LIST}/new")
+
+    assert "data-lock-until-category" in response.text
+    assert response.text.count("data-locked-section") == 4
+    assert "js/inventory-form-lock.js" in response.text
+
+    item = make_inventory_item(db_session, group, "Tuba")
+    edit = client.get(f"{LIST}/{item.id}/edit")
+    assert "data-lock-until-category" not in edit.text
+
+
 def test_edit_changes_the_item(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
     """The form saves new values, the number stays when it is sent unchanged."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, location="Probenraum")
 
     response = client.post(
         f"{LIST}/{item.id}/edit",
@@ -295,10 +317,69 @@ def test_item_of_another_area_is_not_found_under_this_one(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
     """A uniform is no instrument: its id under ``/instruments`` answers 404."""
-    jacket = make_inventory_item(db_session, group, "Jacke", area="uniform")
+    jacket = make_inventory_item(db_session, group, "Jacke", area="clothing")
 
     assert client.get(f"{LIST}/{jacket.id}").status_code == 404
+    assert client.get(f"{BASE}/clothing/{jacket.id}").status_code == 200
+
+
+def test_former_path_of_clothing_redirects_permanently_with_the_query(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """``/uniforms`` (before #494) answers 308 to ``/clothing``, rest of path and query kept."""
+    jacket = make_inventory_item(db_session, group, "Jacke", area="clothing")
+
+    listing = client.get(f"{BASE}/uniforms?size=52&status=available", follow_redirects=False)
+    detail = client.get(f"{BASE}/uniforms/{jacket.id}/edit", follow_redirects=False)
+
+    assert listing.status_code == 308
+    assert listing.headers["location"] == f"{BASE}/clothing?size=52&status=available"
+    assert detail.status_code == 308
+    assert detail.headers["location"] == f"{BASE}/clothing/{jacket.id}/edit"
     assert client.get(f"{BASE}/uniforms/{jacket.id}").status_code == 200
+
+
+def test_former_path_keeps_the_method_of_a_form_sent_from_an_old_page(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A form posted to the former path is redirected with 308, so it arrives as POST."""
+    response = client.post(f"{BASE}/uniforms", data=form(name="Poloshirt"), follow_redirects=False)
+
+    assert response.status_code == 308
+    assert response.headers["location"] == f"{BASE}/clothing"
+    client.post(f"{BASE}/uniforms", data=form(name="Poloshirt"))
+    created = db_session.scalars(select(InventoryItem).where(InventoryItem.name == "Poloshirt"))
+    assert [item.area for item in created] == ["clothing"]
+
+
+def test_former_path_answers_404_to_a_non_member(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The redirect comes after the group access: a stranger learns nothing from it."""
+    log_in(client, make_user(db_session, "Fremd"), settings)
+
+    item = uuid.uuid4()
+    attachment = uuid.uuid4()
+    paths = [
+        f"{BASE}/uniforms",
+        f"{BASE}/uniforms/{item}",
+        # Routes that name the area before the group access must not redirect either
+        f"{BASE}/uniforms/{item}/attachments/{attachment}/file",
+        f"{BASE}/uniforms/{item}/attachments/{attachment}/preview",
+    ]
+
+    for path in paths:
+        assert client.get(path, follow_redirects=False).status_code == 404, path
+
+
+def test_former_path_redirect_encodes_the_path(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Encoded characters in the path stay encoded in ``Location`` (no 500, no "?" smuggled in)."""
+    response = client.get(f"{BASE}/uniforms/%E2%82%AC%3Fx", follow_redirects=False)
+
+    assert response.status_code == 308
+    assert response.headers["location"] == f"{BASE}/clothing/%E2%82%AC%3Fx"
 
 
 def test_item_of_another_group_answers_404(
@@ -396,6 +477,85 @@ def test_retire_refuses_a_day_in_the_future(
     assert response.status_code == 400
 
 
+def test_detail_offers_the_retire_dialog_with_the_write_permission(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The action bar has the button and the dialog posts to the retire route (#482)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+
+    page = client.get(f"{LIST}/{item.id}").text
+
+    assert 'data-bs-target="#retire-modal"' in page
+    assert f'action="{LIST}/{item.id}/retire"' in page
+    assert 'id="aussondern"' not in page
+
+
+def test_detail_hides_the_retire_button_without_write_permission_or_when_retired(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Readers and retired items get neither button nor dialog."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    gone = make_inventory_item(db_session, group, "Alte Tuba", number="IN-9999")
+    gone.retired_on = date(2026, 1, 1)
+    db_session.commit()
+    log_in(client, member_with(db_session, group, ["inventar.lesen"], "Lea"), settings)
+    assert "retire-modal" not in client.get(f"{LIST}/{item.id}").text
+
+    log_in(
+        client,
+        member_with(db_session, group, ["inventar.schreiben", "inventar.lesen"], "Wal"),
+        settings,
+    )
+    assert "retire-modal" not in client.get(f"{LIST}/{gone.id}").text
+
+
+def test_detail_disables_the_retire_button_while_the_item_is_issued(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """An open loan turns the button into a disabled one with the reason, no dialog."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    record_loan(
+        db_session,
+        group_id=group.id,
+        kind=ITEM_KIND,
+        object_id=item.id,
+        recipient="Erika Muster",
+        membership_id=None,
+        issued_on=date(2026, 1, 1),
+    )
+    db_session.commit()
+
+    page = client.get(f"{LIST}/{item.id}").text
+
+    assert "Erst zurücknehmen" in page
+    assert 'disabled aria-describedby="retire-blocked-hint"' in page
+    assert "retire-modal" not in page
+
+
+@pytest.mark.parametrize(
+    ("level", "offered"),
+    [(ShareLevel.READ, False), (ShareLevel.ISSUE, False), (ShareLevel.WRITE, True)],
+)
+def test_detail_of_a_shared_item_offers_retiring_only_with_the_level_write(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    level: ShareLevel,
+    offered: bool,
+) -> None:
+    """The partner group sees the retire button and dialog only with level write (#482)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    youth, _ = shared_editor(client, settings, db_session, group)
+    set_grant(db_session, group, youth.id, level)
+    db_session.commit()
+
+    page = client.get(f"/g/jugend/inventory/instruments/{item.id}").text
+
+    assert ('data-bs-target="#retire-modal"' in page) is offered
+    assert ('id="retire-modal"' in page) is offered
+
+
 def test_delete_removes_the_item(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
@@ -438,6 +598,8 @@ def test_shared_item_at_level_write_can_be_edited_but_not_deleted(
     """Level write allows changes; deleting stays with the primary group."""
     youth = youth_group(db_session, group)
     item = make_inventory_item(db_session, group, "Tuba")
+    # The lists of the owner apply to a shared item (#490)
+    list_values(db_session, group, location="Jugendraum")
     set_grant(db_session, group, youth.id, ShareLevel.WRITE)
     db_session.commit()
     user = make_user(db_session, "Jana")
@@ -463,7 +625,7 @@ def test_shared_item_at_level_write_can_be_edited_but_not_deleted(
 def test_categories_page_adds_renames_and_deletes(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """A category can be added, renamed and, while empty, deleted."""
+    """A category is added, renamed, deleted: saving leads to its page, deleting to its tab."""
     page = client.get(f"{BASE}/categories")
     assert page.status_code == 200
     assert "Blechblasinstrument" in page.text
@@ -477,6 +639,7 @@ def test_categories_page_adds_renames_and_deletes(
         select(InventoryCategory).where(InventoryCategory.name == "Leihinstrumente")
     ).one()
     assert added.status_code == 303
+    assert added.headers["location"] == f"{BASE}/categories/{category.id}"
     assert category.number_prefix == "LI"
 
     renamed = client.post(
@@ -486,11 +649,225 @@ def test_categories_page_adds_renames_and_deletes(
     )
     db_session.refresh(category)
     assert renamed.status_code == 303
+    assert renamed.headers["location"] == f"{BASE}/categories/{category.id}"
     assert category.name == "Schülerinstrumente"
 
     deleted = client.post(f"{BASE}/categories/{category.id}/delete", follow_redirects=False)
     assert deleted.status_code == 303
+    assert deleted.headers["location"] == f"{BASE}/categories?area=instrument"
     assert db_session.get(InventoryCategory, category.id) is None
+
+
+def _current_tab(html: str) -> str | None:
+    """Reads the area of the tab marked as the current page on "Kategorien".
+
+    :param html: The rendered page.
+    :return: Key of the area in the link with ``aria-current``, ``None`` without one.
+    """
+    found = re.search(r'href="[^"]*/categories\?area=([a-z_]+)" aria-current="page"', html)
+    return found.group(1) if found else None
+
+
+def test_categories_page_shows_one_area_per_tab(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Each tab shows the categories of its area only, without a query the first area (#489)."""
+    first = client.get(f"{BASE}/categories")
+    technology = client.get(f"{BASE}/categories?area=technology")
+
+    assert first.status_code == technology.status_code == 200
+    assert _current_tab(first.text) == "instrument"
+    assert "Blechblasinstrument" in first.text
+    assert "Beschallung" not in first.text
+    assert _current_tab(technology.text) == "technology"
+    assert "Beschallung" in technology.text
+    assert "Blechblasinstrument" not in technology.text
+    # Every area has its tab, "Neue Kategorie" leads to the form of the area shown
+    for key in ("instrument", "clothing", "office", "technology", "event", "other"):
+        assert f"/categories?area={key}" in technology.text
+    assert f'href="{BASE}/categories/new?area=technology"' in technology.text
+
+
+def test_categories_page_with_an_unknown_area_is_404(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """An unknown area in the query answers 404 like the page "Größen"."""
+    assert client.get(f"{BASE}/categories?area=nothing").status_code == 404
+
+
+def test_changing_a_category_returns_to_its_page(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Saving a category leads to its page, which names the area (#509)."""
+    ensure_default_categories(db_session, group)
+    db_session.commit()
+    light = db_session.scalars(
+        select(InventoryCategory).where(
+            InventoryCategory.group_id == group.id, InventoryCategory.name == "Licht"
+        )
+    ).one()
+
+    response = client.post(
+        f"{BASE}/categories/{light.id}",
+        data={"name": "Lichttechnik", "prefix": "TE"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{BASE}/categories/{light.id}"
+
+
+def test_errors_show_on_the_page_of_the_category(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A refused change, deletion or new category renders its form page with the error (#509)."""
+    ensure_default_categories(db_session, group)
+    light = db_session.scalars(
+        select(InventoryCategory).where(
+            InventoryCategory.group_id == group.id, InventoryCategory.name == "Licht"
+        )
+    ).one()
+    item = make_inventory_item(db_session, group, "Scheinwerfer", area="technology")
+    item.category_id = light.id
+    db_session.commit()
+
+    renamed = client.post(
+        f"{BASE}/categories/{light.id}", data={"name": "beschallung", "prefix": "TE"}
+    )
+    deleted = client.post(f"{BASE}/categories/{light.id}/delete")
+    added = client.post(
+        f"{BASE}/categories", data={"area": "event", "name": "bestuhlung", "prefix": ""}
+    )
+
+    assert renamed.status_code == deleted.status_code == added.status_code == 400
+    assert "gibt es schon" in renamed.text
+    assert 'value="beschallung"' in renamed.text
+    assert f'action="{BASE}/categories/{light.id}"' in renamed.text
+    assert "noch ein Gegenstand" in deleted.text
+    assert f'action="{BASE}/categories/{light.id}"' in deleted.text
+    assert "gibt es schon" in added.text
+    assert 'name="area" value="event"' in added.text
+    assert 'value="bestuhlung"' in added.text
+    assert "Blechblasinstrument" not in renamed.text + deleted.text + added.text
+
+
+def test_unknown_area_of_a_new_category_shows_the_first_tab(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A new category with an unknown area is refused above the list of the first area."""
+    ensure_default_categories(db_session, group)
+    db_session.commit()
+
+    response = client.post(
+        f"{BASE}/categories", data={"area": "nothing", "name": "x", "prefix": ""}
+    )
+
+    assert response.status_code == 400
+    assert _current_tab(response.text) == "instrument"
+    assert "Bitte einen Bereich wählen." in response.text
+
+
+def test_categories_list_shows_name_prefix_and_number_of_items(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The list is a table with a link to the page of each category and the makers below (#509)."""
+    ensure_default_categories(db_session, group)
+    light = db_session.scalars(
+        select(InventoryCategory).where(
+            InventoryCategory.group_id == group.id, InventoryCategory.name == "Licht"
+        )
+    ).one()
+    for name in ("Scheinwerfer", "Dimmer"):
+        make_inventory_item(db_session, group, name, area="technology").category_id = light.id
+    db_session.commit()
+
+    page = " ".join(client.get(f"{BASE}/categories?area=technology").text.split())
+
+    row = f'<a href="{BASE}/categories/{light.id}">Licht</a></td>'
+    assert f'{row} <td>{light.number_prefix}</td> <td class="text-end">2</td>' in page
+    assert f'href="{BASE}/categories/new?area=technology"' in page
+    assert "Hersteller und Modelle" in page
+    # The forms moved to the page of the category
+    assert 'name="opt_check_kinds"' not in page
+    assert 'name="prefix"' not in page
+
+
+def test_category_page_shows_the_form_with_back_link_and_delete(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A category page has the form, a link back to its tab, and delete only when empty (#509)."""
+    ensure_default_categories(db_session, group)
+    light = db_session.scalars(
+        select(InventoryCategory).where(
+            InventoryCategory.group_id == group.id, InventoryCategory.name == "Licht"
+        )
+    ).one()
+    db_session.commit()
+
+    page = client.get(f"{BASE}/categories/{light.id}").text
+
+    assert 'value="Licht"' in page
+    assert f'action="{BASE}/categories/{light.id}"' in page
+    assert f'href="{BASE}/categories?area=technology"' in page
+    assert f'action="{BASE}/categories/{light.id}/delete"' in page
+    assert 'name="checks_sent"' in page
+
+    make_inventory_item(db_session, group, "Scheinwerfer", area="technology").category_id = light.id
+    db_session.commit()
+    busy = client.get(f"{BASE}/categories/{light.id}").text
+
+    assert "Löschen erst möglich" in busy
+    assert "/delete" not in busy
+
+
+def test_category_page_highlights_save_only_after_a_change(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The save button starts as outline and is marked for save-highlight.js (#510)."""
+    ensure_default_categories(db_session, group)
+    light = db_session.scalars(
+        select(InventoryCategory).where(
+            InventoryCategory.group_id == group.id, InventoryCategory.name == "Licht"
+        )
+    ).one()
+    db_session.commit()
+
+    page = client.get(f"{BASE}/categories/{light.id}").text
+
+    assert "data-highlight-save" in page
+    assert 'class="btn btn-outline-secondary" data-save-button' in page
+    assert "js/save-highlight.js" in page
+
+
+def test_new_category_page_is_the_form_of_the_area(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """``/categories/new`` shows the empty form of the area; an unknown area is a 404 (#509)."""
+    page = client.get(f"{BASE}/categories/new?area=technology").text
+
+    assert 'name="area" value="technology"' in page
+    assert f'action="{BASE}/categories"' in page
+    assert f'href="{BASE}/categories?area=technology"' in page
+    assert client.get(f"{BASE}/categories/new?area=nothing").status_code == 404
+
+
+def test_category_pages_of_other_groups_and_readers_are_refused(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A foreign or unknown category id is a 404, a reader gets 403 (#509)."""
+    other = make_group(db_session, "fremd", account=group.account)
+    foreign = InventoryCategory(
+        group_id=other.id, area="instrument", name="Fremd", number_prefix="FR"
+    )
+    own = InventoryCategory(group_id=group.id, area="instrument", name="Eigen", number_prefix="EI")
+    db_session.add_all([foreign, own])
+    db_session.commit()
+
+    assert client.get(f"{BASE}/categories/{foreign.id}").status_code == 404
+    assert client.get(f"{BASE}/categories/{uuid.uuid4()}").status_code == 404
+    log_in(client, member_with(db_session, group, ["inventar.lesen"], "Lea"), settings)
+    assert client.get(f"{BASE}/categories/new").status_code == 403
+    assert client.get(f"{BASE}/categories/{own.id}").status_code == 403
 
 
 def test_category_in_use_is_not_deleted(
@@ -542,7 +919,7 @@ def test_seed_gives_the_demo_groups_inventory(db_session: Session, settings: Set
     seed(db_session, settings)
 
     areas = set(db_session.scalars(select(InventoryItem.area)))
-    assert {"instrument", "uniform", "event"} <= areas
+    assert {"instrument", "clothing", "event"} <= areas
     assert db_session.scalars(select(InventoryCategory)).first() is not None
 
 

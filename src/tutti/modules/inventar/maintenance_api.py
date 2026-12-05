@@ -59,6 +59,11 @@ class MaintenanceOut(BaseModel):
     id: uuid.UUID
     item_id: uuid.UUID
     kind: MaintenanceKind = Field(description="`maintenance`, `repair` or `inspection`")
+    check_kind: str | None = Field(
+        None,
+        description="Kind of inspection of an `inspection`, one of the `check_kinds` of the "
+        "category of the item (#488); empty for other kinds",
+    )
     status: MaintenanceStatus = Field(description="`open`, `in_progress`, `done` or `deferred`")
     description: str = Field(description="Damage or work")
     reported_on: date
@@ -106,6 +111,12 @@ class MaintenanceInput(BaseModel):
     cost: Decimal | None = Field(None, ge=0, le=Decimal("99999999.99"), decimal_places=2)
     next_due_on: date | None = None
     note: str | None = Field(None, max_length=5000)
+    check_kind: str | None = Field(
+        None,
+        max_length=100,
+        description="Kind of inspection, only for `inspection`: one of the `check_kinds` of the "
+        "category of the item (#488), dropped for other kinds",
+    )
 
 
 class MaintenancePatch(BaseModel):
@@ -122,6 +133,12 @@ class MaintenancePatch(BaseModel):
     cost: Decimal | None = Field(None, ge=0, le=Decimal("99999999.99"), decimal_places=2)
     next_due_on: date | None = None
     note: str | None = Field(None, max_length=5000)
+    check_kind: str | None = Field(
+        None,
+        max_length=100,
+        description="Kind of inspection, only for `inspection`: one of the `check_kinds` of the "
+        "category of the item (#488), dropped for other kinds",
+    )
 
 
 class DueItemOut(BaseModel):
@@ -151,6 +168,7 @@ def record_out(record: InventoryMaintenance) -> MaintenanceOut:
         id=record.id,
         item_id=record.item_id,
         kind=record.kind,
+        check_kind=record.check_kind,
         status=record.status,
         description=record.description,
         reported_on=record.reported_on,
@@ -255,7 +273,7 @@ def list_due(ctx: ApiInventoryWriteAccess, db: DbSession) -> DueListOut:
                 item=item_out(
                     ctx,
                     own[entry.item.id],
-                    loans.get(entry.item.id),
+                    loans.get(entry.item.id, []),
                     entry.state,
                     parts.get(entry.item.id),
                     parents.get(entry.item.id),

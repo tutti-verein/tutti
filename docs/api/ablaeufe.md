@@ -174,12 +174,12 @@ Nur mit `inventar.schreiben`, Modul `inventar`, nur für eigene Gegenstände in 
 
 Eine offene Inventur lässt sich mit `DELETE …/counts/{count_id}` verwerfen.
 
-## Uniform in passender Größe ausgeben
+## Bekleidung in passender Größe ausgeben
 
 Nur mit `inventar.ausgeben` (die Zahlen `free` und `issued` fehlen sonst), Modul `inventar`.
 
-1. **Bestand zeigen:** `GET /g/{slug}/inventory/sizes?area=uniform` liefert je Kategorie, Bezeichnung und Größe `total`, `free`, `issued` und `in_repair`. Die Größen der Kategorie (`size_options`) bestimmen die Reihenfolge.
-2. **Gegenstände wählen:** `GET …/inventory/items?area=uniform&name=Uniformjacke&size=52&status=available` listet die nicht ausgegebenen Stücke dieses Teils in dieser Größe (`category_id` engt auf die Kategorie ein). `status=available` heißt nur „nicht ausgegeben“: Stücke in Reparatur (`ItemOut.in_repair`) stehen mit in der Liste, die App wählt besser ein anderes. Nur lesend freigegebene (`permissions` ohne `inventar.ausgeben`) und Bestände (Menge über 1) stehen ebenfalls darin, lassen sich aber nicht ausgeben.
+1. **Bestand zeigen:** `GET /g/{slug}/inventory/sizes?area=clothing` liefert je Kategorie, Bezeichnung und Größe `total`, `free`, `issued` und `in_repair`. Die Größen der Kategorie (`size_options`) bestimmen die Reihenfolge.
+2. **Gegenstände wählen:** `GET …/inventory/items?area=clothing&name=Uniformjacke&size=52&status=available` listet die nicht ausgegebenen Stücke dieses Teils in dieser Größe (`category_id` engt auf die Kategorie ein). `status=available` heißt nur „nicht ausgegeben“: Stücke in Reparatur (`ItemOut.in_repair`) stehen mit in der Liste, die App wählt besser ein anderes. Nur lesend freigegebene (`permissions` ohne `inventar.ausgeben`) und Bestände (Menge über 1) stehen ebenfalls darin, lassen sich aber nicht ausgeben.
 3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` für das gewählte Stück, siehe [Inventar: Ausgabe](endpunkte.md#inventar-ausgabe). Bei `422` zeigt die App den deutschen `detail`, bei `409` ist das Stück inzwischen ausgegeben, die App lädt die Liste neu.
 
 ## Satz ausgeben und zurücknehmen
@@ -219,6 +219,18 @@ Der Inventarwart gibt am Ausgabetermin viele Gegenstände an einen Empfänger au
 4. **Liste führen:** Die App zeigt jeden Treffer mit `ItemOut` (Nummer, Name, `issued`, `quantity`, `retired_on`) und weist Unmögliches schon beim Scannen ab (schon ausgegeben beim Ausgeben, nicht ausgegeben beim Zurücknehmen). Ein zweimal gescannter Gegenstand steht nur einmal in der Liste.
 5. **Absenden:** `POST /g/{slug}/inventory/loans/batch` mit `action` `issue` (und `recipient`, optional `due_on`) oder `return` (je Gegenstand `condition` und `note`). Mit `with_parts: true` gehen die Teile von Sätzen mit (siehe [Satz ausgeben und zurücknehmen](#satz-ausgeben-und-zurücknehmen)).
 6. **Ergebnis:** `201` heißt, alles ist gespeichert: `loans` hat die Ausleihen in der Reihenfolge der Liste (ein mit seinem Hauptgegenstand ausgegebenes Teil steht in `parts`), `skipped` nennt nicht ausgegebene Teile. Bei `422` ist nichts gespeichert: `detail.problems` nennt je Gegenstand (`item_id`, `label`, `error`) den Grund, die App markiert diese Zeilen, der Nutzer entfernt sie oder behebt die Ursache und sendet erneut. Ein `422` ohne `problems` ist ein Fehler der Eingabe (zum Beispiel fehlender Empfänger). Die Liste liegt bis zum Erfolg nur in der App, einen Entwurf auf dem Server gibt es nicht.
+
+## Bestand teilweise ausgeben
+
+Ein Bestand ist ein Gegenstand mit `quantity` über 1 (zum Beispiel zehn Krawatten), Modul `inventar`, Recht `inventar.ausgeben`. Er geht in Teilen an mehrere Empfänger zugleich aus.
+
+1. **Frei erkennen:** `ItemOut.free_quantity` nennt die freien Einheiten über alle Gruppen, `issued_quantity` die draußen, `loans` die offenen Ausgaben der eigenen Gruppe, je mit `quantity`. `loan` ist bei Beständen immer `null`.
+2. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` mit `quantity` (Standard 1), mehrere auf einmal mit `quantity` je Zeile in `…/inventory/loans/batch` oder `…/loans/batch`. Jede Ausgabe ist eine eigene Ausleihe (`LoanOut.stock` = `true`). Der Server prüft die Menge unter einer Zeilensperre: `422` „Es sind nur noch N <Einheit> frei.“ bei zu viel, `409` „Alle Einheiten sind schon ausgegeben.“, wenn nichts mehr frei ist. Die App zeigt den Text und lässt die Menge ändern.
+3. **Teilweise zurücknehmen:** `POST …/inventory/loans/{item_loan_id}/return` (oder `…/loans/{loan_id}/return`) mit `quantity`. Die Antwort ist die neue, geschlossene Ausleihe mit den zurückgekommenen Einheiten, die Ausleihe unter der Id aus dem Pfad bleibt mit der Restmenge offen. Ohne `quantity` kommen alle Einheiten der Ausleihe zurück.
+4. **Als verloren ausbuchen:** `POST …/inventory/loans/{item_loan_id}/write-off` (oder `…/loans/{loan_id}/write-off`) mit `quantity` und `note`. Die Einheiten schließen als `written_off` = `true`, die Menge des Gegenstands sinkt (mindestens eine Einheit bleibt, sonst `422`). Der Rest bleibt offen. Danach stimmt `free_quantity` wieder.
+5. **Menge ändern:** `PATCH …/inventory/items/{item_id}` lehnt eine `quantity` unter den ausgegebenen Einheiten mit `422` am Feld `quantity` ab. Verlorene Einheiten bucht Schritt 4 aus, nicht die Mengenänderung.
+
+Bestände sind nie Teil eines Satzes. Ein Einzelstück nimmt nur Menge 1 (`422` sonst).
 
 ## Mehrere Objekte auf einmal ausgeben
 

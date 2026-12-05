@@ -1,8 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# List of stocktakings (#241, render_list in count_routes.py): form to start one, open counts with
-   progress, finished counts with their result. #}
+   progress, finished counts with their result. The location filter is a select of the location list (#490). #}
 {% extends "group_base.html" %}
-{% from "_suggest.html" import suggest_attrs, suggest_list %}
 
 {# One count as a list row linking to its page #}
 {% macro count_row(count) -%}
@@ -56,10 +55,15 @@
         {% if errors.get("area") %}<div class="invalid-feedback">{{ errors["area"] }}</div>{% endif %}
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="count-location">Standort <span class="nw-muted">(optional)</span></label>
-        <input class="form-control {{ 'is-invalid' if errors.get('location') }}" id="count-location" name="location" maxlength="200" value="{{ values.location or '' }}" {{ suggest_attrs(ctx, "inventar.location", "count-location") }}>
-        {{ suggest_list("count-location") }}
+        <label class="form-label" for="location">Standort <span class="nw-muted">(optional)</span></label>
+        <select class="form-select {{ 'is-invalid' if errors.get('location') }}" id="location" name="location">
+          <option value="">Alle Standorte</option>
+          {% for place, text in location_options %}
+          <option value="{{ place }}" {{ "selected" if place == location_selected }}>{{ text }}</option>
+          {% endfor %}
+        </select>
         {% if errors.get("location") %}<div class="invalid-feedback">{{ errors["location"] }}</div>{% endif %}
+        {% if not locations %}<p class="form-text">Noch kein Standort angelegt. <a href="/g/{{ ctx.group.slug }}/inventory/locations">Standorte anlegen</a></p>{% endif %}
       </div>
       <div class="col-12">
         <label class="form-label" for="count-note">Bemerkung <span class="nw-muted">(optional)</span></label>

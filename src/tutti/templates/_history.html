@@ -67,13 +67,15 @@
       {% elif entry.event in ("set_joined", "set_left", "part_added", "part_removed") %}
       <p>{{ data.item or "" }}</p>
       {% elif entry.event == "loaned" %}
-      <p>{% if data.recipient_name %}An {{ data.recipient_name }}{% else %}Seit {{ data.issued_on|history_value }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.due_on %}, zurück bis {{ data.due_on|history_value }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}</p>
+      <p>{% if data.quantity %}{{ data.quantity }} {{ "Einheit" if data.quantity == 1 else "Einheiten" }} · {% endif %}{% if data.recipient_name %}An {{ data.recipient_name }}{% else %}Seit {{ data.issued_on|history_value }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.due_on %}, zurück bis {{ data.due_on|history_value }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition|condition_label }}{% endif %}</p>
       {% elif entry.event == "extended" %}
       <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}zurück bis {{ data.due_on[0]|history_value }} → {{ data.due_on[1]|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
       {% elif entry.event == "confirmed" %}
       <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{% if data.terms %}Empfang und Leihbedingungen ({{ data.terms }}) in der App bestätigt{% else %}Empfang in der App bestätigt{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
+      {% elif entry.event == "written_off" %}
+      <p>{{ data.quantity }} {{ "Einheit" if data.quantity == 1 else "Einheiten" }}{% if data.recipient_name %} bei {{ data.recipient_name }}{% endif %} am {{ data.returned_on|history_value }}{% if data.remaining %} · noch ausgegeben: {{ data.remaining }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
       {% elif entry.event == "returned" %}
-      <p>{% if data.recipient_name %}Von {{ data.recipient_name }} am{% else %}Am{% endif %} {{ data.returned_on|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}</p>
+      <p>{% if data.quantity %}{{ data.quantity }} {{ "Einheit" if data.quantity == 1 else "Einheiten" }} · {% endif %}{% if data.recipient_name %}Von {{ data.recipient_name }} am{% else %}Am{% endif %} {{ data.returned_on|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition|condition_label }}{% endif %}{% if data.remaining %} · noch ausgegeben: {{ data.remaining }}{% endif %}</p>
       {% endif %}
       {% if entry.note %}<p class="nw-muted">{{ entry.note }}</p>{% endif %}
     </li>

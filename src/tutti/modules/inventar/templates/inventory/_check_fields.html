@@ -1,0 +1,43 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Inspection fields of the item form (#488): kind of inspection and interval from the lists of the chosen category, and "Zuletzt
+   geprüft". Part of inventory/form.html and of the answer of the route …/{type_path}/fields (inventory/_category_fields.html),
+   which htmx swaps in when the category changes. Context: checks (forms.CheckFields), errors. A category that does not inspect
+   shows nothing; hidden fields then send the values the item had, so saving keeps them. #}
+<div class="col-12 {{ 'd-none' if not checks.enabled }}" id="check-fields">
+  {% if checks.enabled %}
+  <div class="row g-3">
+    {% set kind_error = errors.get("check_kind") if errors else none %}
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="check_kind">Prüfart</label>
+      <select class="form-select{{ ' is-invalid' if kind_error }}" id="check_kind" name="check_kind"{% if kind_error %} aria-describedby="check_kind-error"{% endif %}>
+        <option value="">– keine –</option>
+        {% for value, text in checks.kinds %}
+        <option value="{{ value }}" {{ "selected" if value == checks.kind }}>{{ text }}</option>
+        {% endfor %}
+      </select>
+      {% if kind_error %}<div class="invalid-feedback" id="check_kind-error">{{ kind_error }}</div>{% endif %}
+    </div>
+    {% set interval_error = errors.get("check_interval_months") if errors else none %}
+    <div class="col-sm-6 col-md-3">
+      <label class="form-label" for="check_interval_months">Prüfintervall</label>
+      <select class="form-select{{ ' is-invalid' if interval_error }}" id="check_interval_months" name="check_interval_months"{% if interval_error %} aria-describedby="check_interval_months-error"{% endif %}>
+        <option value="">{{ checks.default_label }}</option>
+        {% for value, text in checks.intervals %}
+        <option value="{{ value }}" {{ "selected" if value == checks.interval }}>{{ text }}</option>
+        {% endfor %}
+      </select>
+      {% if interval_error %}<div class="invalid-feedback" id="check_interval_months-error">{{ interval_error }}</div>{% endif %}
+    </div>
+    {% set day_error = errors.get("last_checked_on") if errors else none %}
+    <div class="col-sm-6 col-md-3">
+      <label class="form-label" for="last_checked_on">Zuletzt geprüft</label>
+      <input class="form-control{{ ' is-invalid' if day_error }}" type="date" id="last_checked_on" name="last_checked_on" value="{{ checks.last_checked_on }}"{% if day_error %} aria-describedby="last_checked_on-error"{% endif %}>
+      {% if day_error %}<div class="invalid-feedback" id="last_checked_on-error">{{ day_error }}</div>{% endif %}
+    </div>
+  </div>
+  {% else %}
+  <input type="hidden" name="check_kind" value="{{ checks.kind }}">
+  <input type="hidden" name="check_interval_months" value="{{ checks.interval }}">
+  <input type="hidden" name="last_checked_on" value="{{ checks.last_checked_on }}">
+  {% endif %}
+</div>

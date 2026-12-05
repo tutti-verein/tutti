@@ -38,9 +38,19 @@ from tutti.models import (
 )
 from tutti.modules.inventar.access import ISSUE, WRITE, ApiInventoryWriteAccess
 from tutti.modules.inventar.attachments import attachments_of, may_see_documents
+from tutti.modules.inventar.checks import intervals_of, kinds_of
+from tutti.modules.inventar.field_values import (
+    SIZE_KEY,
+    UNIT_KEY,
+    check_value_options,
+    listed_fields,
+    options_of,
+    set_free_fields,
+    set_options,
+)
 from tutti.modules.inventar.links import ITEM_LINK_KIND
-from tutti.modules.inventar.loans import label_of, open_item_loans
-from tutti.modules.inventar.maintenance import CheckState, check_states
+from tutti.modules.inventar.loans import issued_units, label_of, open_item_loans
+from tutti.modules.inventar.maintenance import CheckState, check_states, checks_enabled
 from tutti.modules.inventar.service import (
     InventoryConflict,
     InventoryError,
@@ -98,13 +108,23 @@ class ItemFieldOut(BaseModel):
     key: str = Field(description="Key in `details`, e.g. `tuning`")
     label: str = Field(description="German label, e.g. `Stimmung`")
     max_length: int
+    listed: bool = Field(
+        description="Whether each category lists values for the field (#485): `size_options` "
+        "for `size`, `value_options` for the others; other values only when the category "
+        "names the field in `free_fields`"
+    )
+    default_options: list[str] = Field(
+        description="Values a new category lists for the field when it is created without "
+        '`value_options`, e.g. `["Herren", "Damen", "Unisex", "Kinder"]` for `cut` (#493); '
+        "empty for none"
+    )
 
 
 class AreaOut(BaseModel):
     """An area of the inventory with its extra fields."""
 
     key: str = Field(
-        description="`instrument`, `uniform`, `office`, `technology`, `event` or `other`"
+        description="`instrument`, `clothing`, `office`, `technology`, `event` or `other`"
     )
     label: str = Field(description="German name, e.g. `Instrumente`")
     prefix: str = Field(description="Prefix of inventory numbers of items without a category")
@@ -120,13 +140,28 @@ class CategoryOut(BaseModel):
     number_prefix: str = Field(description="Prefix of the inventory numbers, e.g. `BL`")
     position: int
     check_interval_months: int | None = Field(
-        description="Months between two inspections of its items, empty for none (#212)"
+        description="Default months between two inspections of its items, empty for none "
+        "(#212); one of `check_intervals` (#488)"
     )
-    size_label: str | None = Field(
-        description="What the sizes of its items measure, e.g. `Konfektionsgröße` (#211)"
+    check_kinds: list[str] = Field(
+        description="Kinds of inspection its items may get, e.g. `Elektroprüfung (DGUV V3)` "
+        "(#488); with `check_intervals` empty as well its items are not inspected"
+    )
+    check_intervals: list[int] = Field(
+        description="Intervals in months its items may get, ascending (#488)"
     )
     size_options: list[str] = Field(
-        description="Sizes its items come in, in this order; suggested, not enforced (#211)"
+        description="Sizes its items come in, in this order (#211); without `size` in "
+        "`free_fields` an item may only get one of them (#485)"
+    )
+    value_options: dict[str, list[str]] = Field(
+        description='Values of the other listed fields by key, e.g. `{"colour": '
+        '["Schwarz"]}`; without the key in `free_fields` an item may only get one of them (#485). '
+        'Under `unit` the units of its items besides the implicit "Stück" (#527)'
+    )
+    free_fields: list[str] = Field(
+        description="Keys of the listed fields whose items may carry a value outside the list, "
+        'e.g. `["size"]` (#485); `unit` for other units (#527)'
     )
     fields: list[ItemFieldOut] = Field(description="Extra fields of the area of the category")
 
@@ -147,36 +182,80 @@ class CategoryInput(BaseModel):
         None, max_length=10, description="Prefix of the numbers; the prefix of the area if empty"
     )
     check_interval_months: int | None = Field(
-        None, ge=1, le=120, description="Months between two inspections of its items"
+        None,
+        ge=1,
+        le=120,
+        description="Default months between two inspections of its items; added to "
+        "`check_intervals` when that is left out, otherwise it must be one of them (#488)",
     )
-    size_label: str | None = Field(
-        None, max_length=50, description="What the sizes measure; only areas with sizes (#211)"
+    check_kinds: list[str] = Field(
+        default_factory=list, max_length=60, description="Kinds of inspection (#488)"
+    )
+    check_intervals: list[int] = Field(
+        default_factory=list,
+        max_length=60,
+        description="Intervals in months its items may get, 1 to 120 (#488)",
     )
     size_options: list[str] = Field(
         default_factory=list,
         max_length=60,
         description="Sizes in their order; only areas with sizes (#211)",
     )
+    value_options: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Values of the other listed fields by key (#485), see `ItemFieldOut.listed`; "
+        "a listed field left out has no list. Without `value_options` the category starts with "
+        '`ItemFieldOut.default_options` (#493). `unit` lists units besides "Stück", which is '
+        "always allowed and dropped from the list (#527)",
+    )
+    free_fields: list[str] = Field(
+        default_factory=list,
+        max_length=10,
+        description="Keys of listed fields that allow values outside the list (#485), `unit` "
+        "for other units (#527)",
+    )
 
 
 class CategoryPatch(BaseModel):
     """Changes to a category; fields left out stay.
 
-    ``null`` keeps name and prefix, both are required values, and clears the interval, the size
-    label and the sizes. Existing inventory numbers stay as they are when the prefix changes,
-    items keep their sizes when the list of sizes changes.
+    ``null`` keeps name and prefix, both are required values, and clears the interval, the
+    kinds and intervals of inspection, the size label, the sizes, the lists of values and
+    ``free_fields``. Existing inventory numbers stay as they are when the prefix changes, items
+    keep their sizes, values, kinds and intervals when the lists change.
     """
 
     name: str | None = Field(None, max_length=100)
     number_prefix: str | None = Field(None, max_length=10)
     check_interval_months: int | None = Field(
-        None, ge=1, le=120, description="Months between two inspections of its items"
+        None,
+        ge=1,
+        le=120,
+        description="Default months between two inspections of its items; added to "
+        "`check_intervals` when that is left out, otherwise it must be one of them (#488)",
     )
-    size_label: str | None = Field(
-        None, max_length=50, description="What the sizes measure; only areas with sizes (#211)"
+    check_kinds: list[str] | None = Field(
+        None, max_length=60, description="Kinds of inspection (#488); replaces the stored ones"
+    )
+    check_intervals: list[int] | None = Field(
+        None,
+        max_length=60,
+        description="Intervals in months (#488); replaces the stored ones, a default no longer "
+        "listed is cleared when `check_interval_months` is left out",
     )
     size_options: list[str] | None = Field(
         None, max_length=60, description="Sizes in their order; only areas with sizes (#211)"
+    )
+    value_options: dict[str, list[str]] | None = Field(
+        None,
+        description="Values of the other listed fields by key (#485); a key left out loses "
+        'its list, except `unit` (units besides "Stück", #527), which stays when left out',
+    )
+    free_fields: list[str] | None = Field(
+        None,
+        max_length=10,
+        description="Keys of listed fields that allow values outside the list (#485), `unit` "
+        "for other units (#527); replaces the stored keys",
     )
 
 
@@ -201,7 +280,12 @@ class ItemPurchaseInput(BaseModel):
     """Purchase data of an item; replaces all four fields, the receipt stays."""
 
     purchase_date: date | None = None
-    purchase_shop: str | None = Field(None, max_length=200)
+    purchase_shop: str | None = Field(
+        None,
+        max_length=200,
+        description="Shop from the shop list of the group (`/shops`); another value is 422 "
+        "unless the item had it before (#490)",
+    )
     invoice_number: str | None = Field(None, max_length=200)
     purchase_cost: Decimal | None = Field(None, ge=0, le=Decimal("99999999.99"), decimal_places=2)
 
@@ -302,11 +386,23 @@ class ItemOut(BaseModel):
     check_interval_months: int | None = Field(
         description="Months between two inspections; empty takes the one of the category (#212)"
     )
+    check_kind: str | None = Field(
+        None, description="Kind of inspection, one of the category's `check_kinds` (#488)"
+    )
+    checks_enabled: bool = Field(
+        False,
+        description="Whether its category inspects its items (#488): it lists kinds or "
+        "intervals of inspection; without, `next_check_on` is empty and `never_checked` false",
+    )
     next_check_on: date | None = Field(
         description="Next inspection: agreed in the last finished service or inspection, else "
-        "the last inspection plus the interval; empty without either"
+        "the last inspection plus the interval; empty without either and when its category "
+        "does not inspect (#488)"
     )
-    never_checked: bool = Field(description="Whether it has an interval but no inspection yet")
+    never_checked: bool = Field(
+        description="Whether it has an interval but no inspection yet; false when its category "
+        "does not inspect (#488)"
+    )
     in_repair: bool = Field(description="Whether a repair of it is open or in progress (#212)")
     replacement_value: Decimal | None = Field(description="Euros with two decimals")
     details: dict[str, Any] = Field(description="Extra fields of the area by key")
@@ -324,11 +420,26 @@ class ItemOut(BaseModel):
         description="Inventory permissions of the member on this item, grant included"
     )
     purchase: ItemPurchaseOut | None = Field(description="Only for members who may change the item")
-    issued: bool = Field(description="Whether the item is issued, by this or another group (#209)")
-    issued_until: date | None = Field(description="Planned return of an issued item, if any")
+    issued: bool = Field(
+        description="Whether the item is issued, by this or another group (#209); for a stock "
+        "whether at least one unit is out (#483)"
+    )
+    issued_until: date | None = Field(
+        description="Planned return of an issued item, if any; for a stock the earliest"
+    )
+    issued_quantity: int = Field(
+        description="Units out over every group; 0 or 1 for a single item (#483)"
+    )
+    free_quantity: int = Field(
+        description="Units still free to issue: quantity minus units out, never below 0 (#483)"
+    )
     loan: LoanOut | None = Field(
-        description="The open loan, only for members who may issue the item and only when this "
-        "group issued it"
+        description="The open loan of a single item, only for members who may issue the item and "
+        "only when this group issued it; empty for a stock, see loans"
+    )
+    loans: list[LoanOut] = Field(
+        description="Every open loan this group made of the item, several for a stock (#483), "
+        "only for members who may issue it"
     )
     parent_id: uuid.UUID | None = Field(
         description="Main item of the set this item is a part of (#211); empty for none and "
@@ -371,16 +482,44 @@ class ItemInput(BaseModel):
         None, max_length=32, description="Empty takes the next number of the category's prefix"
     )
     category_id: uuid.UUID | None = None
-    manufacturer: str | None = Field(None, max_length=200)
-    model: str | None = Field(None, max_length=200)
+    manufacturer: str | None = Field(
+        None,
+        max_length=200,
+        description="Maker from the list of its area (`…/inventory/value-lists`); another value "
+        "is 422 unless the item had it before (#490)",
+    )
+    model: str | None = Field(
+        None,
+        max_length=200,
+        description="Model from the list of its maker, which needs a maker; another value is "
+        "422 unless the item had this maker and model before (#490)",
+    )
     serial_number: str | None = Field(None, max_length=100)
-    quantity: int = Field(1, ge=1, le=1_000_000)
-    unit: str | None = Field(None, max_length=20)
+    quantity: int = Field(1, ge=0, le=1_000_000)
+    unit: str | None = Field(
+        None,
+        max_length=20,
+        description='Unit; empty is "Stück", which every category allows. Another unit must be '
+        "in `value_options.unit` of the category unless it names `unit` in `free_fields`, "
+        'otherwise 422 at `unit`; without category only "Stück" (#527)',
+    )
     condition: ItemCondition | None = None
-    location: str | None = Field(None, max_length=200)
+    location: str | None = Field(
+        None,
+        max_length=200,
+        description="Location from the list of the group (`…/inventory/value-lists`); another "
+        "value is 422 unless the item had it before (#490)",
+    )
     last_checked_on: date | None = None
     check_interval_months: int | None = Field(
-        None, ge=1, le=120, description="Months between two inspections, before the category's"
+        None,
+        ge=1,
+        le=120,
+        description="Months between two inspections, before the category's; one of the "
+        "category's `check_intervals` (#488)",
+    )
+    check_kind: str | None = Field(
+        None, max_length=100, description="Kind of inspection, one of the category's (#488)"
     )
     replacement_value: Decimal | None = Field(
         None, ge=0, le=Decimal("99999999.99"), decimal_places=2
@@ -403,16 +542,44 @@ class ItemPatch(BaseModel):
     name: str | None = Field(None, max_length=200)
     number: str | None = Field(None, max_length=32)
     category_id: uuid.UUID | None = None
-    manufacturer: str | None = Field(None, max_length=200)
-    model: str | None = Field(None, max_length=200)
+    manufacturer: str | None = Field(
+        None,
+        max_length=200,
+        description="Maker from the list of its area (`…/inventory/value-lists`); another value "
+        "is 422 unless the item had it before (#490)",
+    )
+    model: str | None = Field(
+        None,
+        max_length=200,
+        description="Model from the list of its maker, which needs a maker; another value is "
+        "422 unless the item had this maker and model before (#490)",
+    )
     serial_number: str | None = Field(None, max_length=100)
-    quantity: int | None = Field(None, ge=1, le=1_000_000)
-    unit: str | None = Field(None, max_length=20)
+    quantity: int | None = Field(None, ge=0, le=1_000_000)
+    unit: str | None = Field(
+        None,
+        max_length=20,
+        description='Unit from `value_options.unit` of the category or "Stück"; another is 422 '
+        "at `unit` unless the category names `unit` in `free_fields` or the item had this "
+        "unit before (#527)",
+    )
     condition: ItemCondition | None = None
-    location: str | None = Field(None, max_length=200)
+    location: str | None = Field(
+        None,
+        max_length=200,
+        description="Location from the list of the group (`…/inventory/value-lists`); another "
+        "value is 422 unless the item had it before (#490)",
+    )
     last_checked_on: date | None = None
     check_interval_months: int | None = Field(
-        None, ge=1, le=120, description="Months between two inspections, before the category's"
+        None,
+        ge=1,
+        le=120,
+        description="Months between two inspections, before the category's; one of the "
+        "category's `check_intervals` (#488)",
+    )
+    check_kind: str | None = Field(
+        None, max_length=100, description="Kind of inspection, one of the category's (#488)"
     )
     replacement_value: Decimal | None = Field(
         None, ge=0, le=Decimal("99999999.99"), decimal_places=2
@@ -445,9 +612,33 @@ def field_out(area: ItemType) -> list[ItemFieldOut]:
     :return: Its fields in form order.
     """
     return [
-        ItemFieldOut(key=field.key, label=field.label, max_length=field.max_length)
+        ItemFieldOut(
+            key=field.key,
+            label=field.label,
+            max_length=field.max_length,
+            listed=field.listed,
+            default_options=list(field.default_options),
+        )
         for field in area.fields
     ]
+
+
+def set_value_options(category: InventoryCategory, data: dict[str, list[str]]) -> None:
+    """Replaces the lists of the listed fields other than the size of a category (#485).
+
+    :param category: The category.
+    :param data: Lists by field key; a listed field left out loses its list, except the units
+        (``unit``, #527), which stay when the key is left out.
+    :raises InventoryError: for a key without list in the area, a value that is too long or too
+        many values (the API answers 422).
+    """
+    checked = check_value_options(category.area, data)
+    for item_field in listed_fields(category.area):
+        # The units are replaced only when sent (#527), so older clients keep them
+        if item_field.key == UNIT_KEY and UNIT_KEY not in data:
+            continue
+        if item_field.key != SIZE_KEY:
+            set_options(category, item_field.key, checked.get(item_field.key, []))
 
 
 def category_out(category: InventoryCategory) -> CategoryOut:
@@ -463,8 +654,15 @@ def category_out(category: InventoryCategory) -> CategoryOut:
         number_prefix=category.number_prefix,
         position=category.position,
         check_interval_months=category.check_interval_months,
-        size_label=category.size_label,
+        check_kinds=kinds_of(category),
+        check_intervals=intervals_of(category),
         size_options=list(category.size_options or []),
+        value_options={
+            key: options_of(category, key)
+            for key in (category.value_options or {})
+            if options_of(category, key)
+        },
+        free_fields=list(category.free_fields or []),
         fields=field_out(TYPES_BY_KEY[category.area]),
     )
 
@@ -472,7 +670,7 @@ def category_out(category: InventoryCategory) -> CategoryOut:
 def item_out(
     ctx: GroupContext,
     visible: VisibleItem,
-    loan: Loan | None = None,
+    loans: Sequence[Loan] = (),
     state: CheckState | None = None,
     part_ids: list[uuid.UUID] | None = None,
     parent_id: uuid.UUID | None = None,
@@ -483,7 +681,8 @@ def item_out(
 
     :param ctx: Group context of the request.
     :param visible: The item as the group sees it.
-    :param loan: Its open loan (``open_item_loans``), ``None`` when it is not issued.
+    :param loans: Its open loans of every group (``open_item_loans``), empty when it is not
+        issued, several for a stock (#483).
     :param state: Next inspection and repair (``maintenance.check_states``), ``None`` for none.
     :param part_ids: Parts the group sees (``sets.visible_part_ids``), ``None`` for none.
     :param parent_id: Main item if the group sees it (``sets.visible_parent_ids``).
@@ -494,11 +693,13 @@ def item_out(
     item = visible.item
     state = state or CheckState()
     allowed = allowed_permissions(visible, ctx.permissions)
-    shown_loan = (
+    shown = [
         loan_out(loan, label_of(item))
-        if loan is not None and ISSUE in allowed and loan.group_id == ctx.group.id
-        else None
-    )
+        for loan in loans
+        if ISSUE in allowed and loan.group_id == ctx.group.id
+    ]
+    stock = item.quantity != 1 or any(loan.stock for loan in loans)
+    out = issued_units(loans)
     purchase = None
     if WRITE in allowed:
         # The receipt is the document marked as invoice (#203)
@@ -529,6 +730,8 @@ def item_out(
         location=item.location,
         last_checked_on=item.last_checked_on,
         check_interval_months=item.check_interval_months,
+        check_kind=item.check_kind,
+        checks_enabled=checks_enabled(item.category),
         next_check_on=state.next_check_on,
         never_checked=state.never_checked,
         in_repair=state.in_repair,
@@ -544,9 +747,12 @@ def item_out(
         share_level=visible.level.value if visible.level is not None else None,
         permissions=sorted(allowed),
         purchase=purchase,
-        issued=loan is not None,
-        issued_until=loan.due_on if loan is not None else None,
-        loan=shown_loan,
+        issued=bool(loans),
+        issued_until=min((loan.due_on for loan in loans if loan.due_on), default=None),
+        issued_quantity=out,
+        free_quantity=max(item.quantity - out, 0),
+        loan=shown[0] if shown and not stock else None,
+        loans=shown,
         parent_id=parent_id,
         part_ids=part_ids or [],
         short_code=short_code,
@@ -584,7 +790,7 @@ def item_out_of(
     :return: Response model, see ``item_out``.
     """
     item_id = visible.item.id
-    loan = open_item_loans(db, [item_id]).get(item_id)
+    loans = open_item_loans(db, [item_id]).get(item_id, [])
     parts = visible_part_ids(db, ctx.group, [item_id]).get(item_id)
     parent = visible_parent_ids(db, ctx.group, [visible.item]).get(item_id)
     code = item_codes(db, ctx.group, [visible], create=create_code).get(item_id)
@@ -592,7 +798,7 @@ def item_out_of(
     return item_out(
         ctx,
         visible,
-        loan,
+        loans,
         check_states(db, [visible.item]).get(item_id),
         parts,
         parent,
@@ -725,6 +931,7 @@ def list_items(
     condition: ItemCondition | None = None,
     location: Annotated[str, Query(max_length=200)] = "",
     size: Annotated[str, Query(max_length=100)] = "",
+    cut: Annotated[str, Query(max_length=100)] = "",
     name: Annotated[str, Query(max_length=200)] = "",
     origin: Annotated[str, Query(max_length=16)] = "",
     status_filter: Annotated[str, Query(alias="status", max_length=16)] = "",
@@ -742,6 +949,7 @@ def list_items(
     :param condition: Only items in this condition.
     :param location: Only items kept there, whatever the case.
     :param size: Only items of this size (extra field ``size``), whatever the case (#211).
+    :param cut: Only items of this cut (extra field ``cut``), whatever the case (#493).
     :param name: Only items with exactly this name, whatever the case and runs of spaces.
     :param origin: ``own`` or ``shared``; empty for both.
     :param status_filter: Empty for items in use, ``issued`` or ``available`` for those of them
@@ -768,6 +976,7 @@ def list_items(
         condition=condition,
         location=location.strip(),
         size=size.strip(),
+        cut=cut.strip(),
         name=name.strip(),
         origin=origin,
         status=status_filter,
@@ -787,7 +996,7 @@ def list_items(
             item_out(
                 ctx,
                 visible,
-                loans.get(visible.item.id),
+                loans.get(visible.item.id, []),
                 states.get(visible.item.id),
                 parts.get(visible.item.id),
                 parents.get(visible.item.id),
@@ -867,6 +1076,7 @@ def post_item(data: ItemInput, ctx: ApiInventoryWriteAccess, db: DbSession) -> I
             location=data.location,
             last_checked_on=data.last_checked_on,
             check_interval_months=data.check_interval_months,
+            check_kind=data.check_kind,
             replacement_value=data.replacement_value,
             details=dict(data.details),
             instrument_id=data.instrument_id,
@@ -931,6 +1141,7 @@ def patch_item(
             location=pick("location", item.location),
             last_checked_on=last_checked_on,
             check_interval_months=pick("check_interval_months", item.check_interval_months),
+            check_kind=pick("check_kind", item.check_kind),
             replacement_value=pick("replacement_value", item.replacement_value),
             details=dict(pick("details", item.details) or {}),
             instrument_id=pick("instrument_id", item.instrument_id),
@@ -1058,9 +1269,22 @@ def post_category(data: CategoryInput, ctx: ApiInventoryWriteAccess, db: DbSessi
     area = area_or_422(data.area)
     try:
         category = create_category(
-            db, ctx.group, area.key, data.name, data.number_prefix, data.check_interval_months
+            db,
+            ctx.group,
+            area.key,
+            data.name,
+            data.number_prefix,
+            data.check_interval_months,
+            check_kinds=data.check_kinds,
+            check_intervals=data.check_intervals,
+            # Clients before #488 send only the default, it becomes the list
+            learn_default="check_intervals" not in data.model_fields_set,
         )
-        set_sizes(category, data.size_label, data.size_options)
+        set_sizes(category, data.size_options)
+        # Without value_options the category keeps the default lists of its area (#493)
+        if "value_options" in data.model_fields_set:
+            set_value_options(category, data.value_options)
+        set_free_fields(category, data.free_fields)
         db.flush()
     except InventoryError as error:
         db.rollback()
@@ -1083,23 +1307,41 @@ def patch_category(
     :raises HTTPException: 409 for a name in use, 422 for a wrong prefix or sizes in an area
         without sizes.
     """
+    sent = data.model_fields_set
+    default = (
+        data.check_interval_months
+        if "check_interval_months" in sent
+        else category.check_interval_months
+    )
+    if (
+        "check_intervals" in sent
+        and "check_interval_months" not in sent
+        and default not in (data.check_intervals or [])
+    ):
+        # The kept default left the new list
+        default = None
     try:
         update_category(
             db,
             category,
             data.name if data.name is not None else category.name,
             data.number_prefix if data.number_prefix is not None else category.number_prefix,
-            data.check_interval_months
-            if "check_interval_months" in data.model_fields_set
-            else category.check_interval_months,
+            default,
+            check_kinds=(data.check_kinds or []) if "check_kinds" in sent else None,
+            check_intervals=(data.check_intervals or []) if "check_intervals" in sent else None,
+            # Clients before #488 send only the default, it joins the list
+            learn_default="check_intervals" not in sent,
         )
         set_sizes(
             category,
-            data.size_label if "size_label" in data.model_fields_set else category.size_label,
             (data.size_options or [])
             if "size_options" in data.model_fields_set
             else list(category.size_options or []),
         )
+        if "value_options" in data.model_fields_set:
+            set_value_options(category, data.value_options or {})
+        if "free_fields" in data.model_fields_set:
+            set_free_fields(category, data.free_fields or [])
         db.flush()
     except InventoryError as error:
         db.rollback()

@@ -15,16 +15,31 @@ from dataclasses import dataclass
 class ItemField:
     """An extra field of one area, stored in ``InventoryItem.details`` under its key.
 
+    A field with ``listed`` has a list of values per category (#485, ``field_values.py``): the
+    item form offers them in a select, they are kept like tags on the page "Kategorien".
+    The list is closed: a value outside it may only be entered when the category allows it for
+    the field (``InventoryCategory.free_fields``), then the form offers "Andere…" with a text
+    field; otherwise the service refuses it. Fields without a list stay free text with
+    suggestions.
+
     :param key: Stable key in ``details`` and in the API.
     :param label: German label in forms, lists and the import.
     :param max_length: Longest accepted text.
     :param suggest: Whether the input suggests values used before in the group.
+    :param listed: Whether each category keeps a list of values for the field.
+    :param plural: German plural for the list, e.g. ``Größen`` in "Andere Größen erlauben";
+        only for listed fields.
+    :param default_options: Values a new category of the area lists for the field (#493), e.g.
+        the cuts of a uniform jacket; only for listed fields, empty for none.
     """
 
     key: str
     label: str
     max_length: int = 100
     suggest: bool = True
+    listed: bool = False
+    plural: str = ""
+    default_options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -53,6 +68,8 @@ class ItemType:
     :param categories: Categories a group starts with.
     :param former_keys: Keys the area had before; account exports written then still import.
     :param former_fields: Extra fields it had before; an import folds their values into the note.
+    :param former_paths: Path segments the area had before; the pages redirect them to ``path``
+        (#494), so bookmarks and links in mails keep working.
     """
 
     key: str
@@ -65,7 +82,12 @@ class ItemType:
     categories: tuple[DefaultCategory, ...] = ()
     former_keys: tuple[str, ...] = ()
     former_fields: tuple[ItemField, ...] = ()
+    former_paths: tuple[str, ...] = ()
 
+
+# Cuts every new clothing category lists until the group changes its list (#493); migration 0063
+# wrote the same values into the categories that existed then
+CUT_OPTIONS = ("Herren", "Damen", "Unisex", "Kinder")
 
 ITEM_TYPES = (
     ItemType(
@@ -83,18 +105,30 @@ ITEM_TYPES = (
             DefaultCategory("Instrumentenzubehör", "ZU"),
         ),
     ),
+    # Was "Uniformen" (uniform, path uniforms) until #494: polos, shirts, trousers and helmets
+    # joined, so the area holds all clothing of the club (decided 03.12.2026); migration 0064
+    # moved the existing items, the categories keep their names
     ItemType(
-        "uniform",
-        "uniforms",
-        "Uniformen",
+        "clothing",
+        "clothing",
+        "Bekleidung",
         "person-badge",
-        "Uniformteile wie Jacken, Hosen, Westen, Hüte und Krawatten",
+        "Uniformen, Polos, Shirts, Hosen, Westen, Hüte, Helme und Krawatten",
         "U",
         fields=(
-            ItemField("size", "Größe", max_length=20),
-            ItemField("colour", "Farbe / Ausführung"),
+            # Sizes and colours only from the lists of the category, others when it allows
+            # them (#485, decided 03.12.2026)
+            ItemField("size", "Größe", max_length=20, listed=True, plural="Größen"),
+            ItemField("colour", "Farbe / Ausführung", listed=True, plural="Farben"),
+            # The cut of a part, a closed list like size and colour; new categories start with
+            # CUT_OPTIONS (#493, decided 03.12.2026)
+            ItemField(
+                "cut", "Schnitt", listed=True, plural="Schnitte", default_options=CUT_OPTIONS
+            ),
         ),
         categories=(DefaultCategory("Uniform", "U"),),
+        former_keys=("uniform",),
+        former_paths=("uniforms",),
     ),
     # Was "Noten & Zubehör" (sheet_music) until #466: the score archive is the module Noten, the
     # area now holds what secretary and treasurer use; migration 0058 moved the existing items
@@ -152,10 +186,37 @@ ITEM_TYPES = (
 TYPES_BY_PATH = {item_type.path: item_type for item_type in ITEM_TYPES}
 # Area by key, for items, categories and the API
 TYPES_BY_KEY = {item_type.key: item_type for item_type in ITEM_TYPES}
+# Area by a path segment it had before, for the redirect of old links (#494)
+TYPES_BY_FORMER_PATH = {
+    path: item_type for item_type in ITEM_TYPES for path in item_type.former_paths
+}
+
+
+def default_lists(area: str) -> dict[str, list[str]]:
+    """Lists the values a new category of an area starts with, per listed field (#493).
+
+    :param area: Key of the area.
+    :return: Values by field key, only fields with ``default_options``; empty for an unknown area.
+    """
+    item_type = TYPES_BY_KEY.get(area)
+    if item_type is None:
+        return {}
+    return {f.key: list(f.default_options) for f in item_type.fields if f.default_options}
+
+
+def has_field(area: str, key: str) -> bool:
+    """Tells whether the items of an area carry an extra field.
+
+    :param area: Key of the area.
+    :param key: Key of the field, e.g. ``cut``.
+    :return: ``True`` when the area has the field.
+    """
+    item_type = TYPES_BY_KEY.get(area)
+    return item_type is not None and any(f.key == key for f in item_type.fields)
 
 
 def current_key(key: str) -> str:
-    """Maps a former key of an area to the key it has today (#466).
+    """Maps a former key of an area to the key it has today (#466, #494).
 
     :param key: Key as stored somewhere older, e.g. in an account export.
     :return: Today's key; an unknown key comes back unchanged.

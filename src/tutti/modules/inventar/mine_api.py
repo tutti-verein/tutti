@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from tutti.conditions import Condition
 from tutti.db import DbSession
 from tutti.loans.people import Recipient
 from tutti.loans.service import TermsChangedError, own_loan_kinds
@@ -90,10 +91,18 @@ class MyItemOut(BaseModel):
     details: list[MyItemDetailOut] = Field(
         description="Filled extra fields of the area, in the order of the area"
     )
+    quantity: int = Field(
+        description="Units the member has of the item; above 1 only for a stock (#483), summed "
+        "over every handover; issued_on, due_on and condition_out are those of the loan due first"
+    )
+    unit: str = Field(description="Unit of the quantity, e.g. Stück")
     issued_on: date
     due_on: date | None = Field(description="Planned return, empty when none was agreed")
     overdue: bool = Field(description="The planned return lies before today")
-    condition_out: str | None = Field(description="Condition when it was issued, as entered")
+    condition_out: Condition | None = Field(
+        description="Condition when it was issued, a key of the list (new, very_good, good, used, "
+        "needs_repair, defective); empty without one"
+    )
     confirmed_at: datetime | None = Field(
         description="When the member confirmed receipt and loan terms in the app, empty before"
     )
@@ -167,6 +176,8 @@ def my_item_out(entry: MyItem) -> MyItemOut:
         model=item.model,
         serial_number=item.serial_number,
         details=[MyItemDetailOut(label=label, value=value) for label, value in entry.details],
+        quantity=entry.quantity,
+        unit=item.unit,
         issued_on=entry.loan.issued_on,
         due_on=entry.loan.due_on,
         overdue=entry.overdue,

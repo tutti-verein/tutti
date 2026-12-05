@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """JSON route of the stock per part and size below ``/api/v1/g/{slug}/inventory`` (#211).
 
-The same service as the page "Größen" (``sizes.size_overview``): items in use the group sees,
-own and shared, per category, part and size. Every reader sees the stock; how many pieces are
-free and issued only those who may issue, how many are in repair those who may issue or write.
+The service ``sizes.size_overview`` (the web page "Größen" is gone since #491): items in use
+the group sees, own and shared, per category, part and size. Every reader sees the stock; how
+many pieces are free and issued only those who may issue, how many are in repair those who may
+issue or write.
 Free pieces leave out those in repair anyway, and the list of the area shows repairs to every
 reader.
 """
@@ -47,7 +48,6 @@ class SizeGroupOut(BaseModel):
 
     category_id: uuid.UUID | None = Field(description="Empty for items without category")
     category_name: str | None
-    size_label: str | None = Field(description="What the sizes of the category measure")
     shared: bool = Field(description="The category belongs to a group that shares its items")
     rows: list[SizeRowOut] = Field(
         description="By name, then sizes in the order of the category, others after them"
@@ -65,13 +65,13 @@ class SizesOut(BaseModel):
 def get_sizes(
     ctx: ApiGroupAccess,
     db: DbSession,
-    area: Annotated[str, Query(max_length=32)] = "uniform",
+    area: Annotated[str, Query(max_length=32)] = "clothing",
 ) -> SizesOut:
     """Counts the items in use the group sees per category, part and size.
 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
-    :param area: An area whose items carry a size, ``uniform`` by default.
+    :param area: An area whose items carry a size, ``clothing`` by default.
     :return: The stock; free and issued pieces only with ``inventar.ausgeben``, pieces in
         repair with that or ``inventar.schreiben``.
     :raises HTTPException: 422 for an area without sizes.
@@ -88,7 +88,6 @@ def get_sizes(
             SizeGroupOut(
                 category_id=group.category_id,
                 category_name=group.name,
-                size_label=group.size_label,
                 shared=group.shared,
                 rows=[
                     SizeRowOut(

@@ -42,7 +42,6 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("part", sa.String(length=200), nullable=True),
-        sa.Column("since", sa.Date(), nullable=True),
         sa.Column("cache_key", sa.String(length=64), nullable=False),
         sa.Column(
             "status",

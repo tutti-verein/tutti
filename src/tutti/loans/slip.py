@@ -39,12 +39,14 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.conditions import condition_label
 from tutti.filestore import FileStore
-from tutti.loans.kinds import LoanKind
+from tutti.loans.kinds import LoanKind, counted_label
 from tutti.loans.service import loan_in_group
 from tutti.loans.slip_settings import slip_settings
 from tutti.loans.terms import slip_terms
 from tutti.models import Group, Loan, User
+from tutti.print_design import BLACK, heading_font_ttf, hex_to_rgb
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +76,7 @@ class SlipLine:
     """One object on the slip.
 
     :param label: How the kind shows it (``A-12 Böhmischer Traum``), a placeholder once deleted.
-    :param condition: State at issue as entered, empty without one.
+    :param condition: German label of the state at issue, empty without one.
     :param due_on: Planned return of this object.
     :param details: Short line below the label from ``LoanKind.slip_details`` (maker, model and
         serial number, size), empty for none.
@@ -124,6 +126,10 @@ class Slip:
         with ``signatures``.
     :param objects: Plural of the objects of the kind (``Gegenstände``, ``Notensätze``), for the
         confirmation.
+    :param color: Primary colour of the print design (``Group.print_primary_color``) for the
+        title and the block headings, black without one.
+    :param heading_font: Heading font of the print design as TrueType for the title, ``None``
+        without one; then Inter is used.
     """
 
     title: str
@@ -142,6 +148,8 @@ class Slip:
     signatures: bool = False
     guardian_line: bool = False
     objects: str = DEFAULT_PLURAL
+    color: tuple[float, float, float] = BLACK
+    heading_font: bytes | None = None
 
     @property
     def confirmation(self) -> str:
@@ -264,7 +272,8 @@ def object_lines(
     :param ctx: Group context of the lending group.
     :param kind: Kind of the loans.
     :param loans: The loans, all of that kind.
-    :return: Label (a placeholder once the object is deleted) and details (``LoanKind.
+    :return: Label (a placeholder once the object is deleted, ``2 × …`` for several units of a
+        stock, #483) and details (``LoanKind.
         slip_details``, empty for none) per loan, in the order of ``loans``.
     """
     object_ids = [entry.object_id for entry in loans]
@@ -272,9 +281,12 @@ def object_lines(
     details = kind.slip_details(db, ctx.group.id, object_ids) if kind.slip_details else {}
     return [
         (
-            shown[entry.object_id].label
-            if entry.object_id in shown
-            else f"{kind.label} (gelöscht)",
+            counted_label(
+                entry.quantity,
+                shown[entry.object_id].label
+                if entry.object_id in shown
+                else f"{kind.label} (gelöscht)",
+            ),
             details.get(entry.object_id, "").strip(),
         )
         for entry in loans
@@ -389,13 +401,18 @@ def build_slip(
         title=kind.slip_title,
         group_name=ctx.group.name,
         logo=logo_png(store, ctx.group),
+        color=hex_to_rgb(ctx.group.print_primary_color),
+        heading_font=heading_font_ttf(store, ctx.group),
         recipient=loan.recipient_name,
         contact=loan.recipient_contact or "",
         issued_on=loan.issued_on,
         issued_by=user_name(db, loan.issued_by_id),
         lines=tuple(
             SlipLine(
-                label=label, condition=entry.condition_out or "", due_on=entry.due_on, details=extra
+                label=label,
+                condition=condition_label(entry.condition_out),
+                due_on=entry.due_on,
+                details=extra,
             )
             for entry, (label, extra) in zip(loans, object_lines(db, ctx, kind, loans), strict=True)
         ),

@@ -167,17 +167,17 @@ def test_list_offers_every_area_as_a_tab(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
     """The list names all areas as tabs and marks its own, the sidebar has one entry (#466)."""
-    page = client.get("/g/beispiel/inventory/uniforms").text
+    page = client.get("/g/beispiel/inventory/clothing").text
 
     tabs = page.split('aria-label="Bereiche"', 1)[1].split("</nav>", 1)[0]
-    paths = ("instruments", "uniforms", "office-supplies", "technology", "event-equipment", "other")
+    paths = ("instruments", "clothing", "office-supplies", "technology", "event-equipment", "other")
     for path in paths:
         assert f'href="/g/beispiel/inventory/{path}"' in tabs
     assert tabs.count('aria-current="page"') == 1
-    assert 'href="/g/beispiel/inventory/uniforms" aria-current="page"' in tabs
+    assert 'href="/g/beispiel/inventory/clothing" aria-current="page"' in tabs
     # The sidebar leads to the areas through "Bestand" only, not one entry per area
     assert '<span class="nw-side-label">Bestand</span>' in page
-    assert '<span class="nw-side-label">Uniformen</span>' not in page
+    assert '<span class="nw-side-label">Bekleidung</span>' not in page
 
 
 def test_expected_order_covers_every_sort() -> None:

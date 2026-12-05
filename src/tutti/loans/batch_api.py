@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.conditions import ConditionInput
 from tutti.db import DbSession
 from tutti.loans.api import LoanOut, loan_out
 from tutti.loans.kinds import LoanKind
@@ -35,7 +36,16 @@ class LoanManyLineInput(BaseModel):
     """One object of an issue of several objects."""
 
     object_id: uuid.UUID
-    condition: str | None = Field(None, max_length=200, description="State at issue")
+    condition: ConditionInput = Field(
+        None,
+        description="Condition at issue: key (good) or German label (Gut) of the list, case "
+        "ignored; any other value is refused with 422",
+    )
+    quantity: int = Field(
+        1,
+        ge=1,
+        description="Units of a stock to issue, at most its free units; single objects take only 1",
+    )
 
 
 class LoanManyInput(BaseModel):
@@ -144,7 +154,7 @@ def post_loans_many(ctx: ApiGroupAccess, db: DbSession, data: LoanManyInput) -> 
             db,
             ctx,
             kind,
-            [IssueLine(line.object_id, line.condition) for line in data.items],
+            [IssueLine(line.object_id, line.condition, line.quantity) for line in data.items],
             recipient=data.recipient,
             membership_id=data.membership_id,
             contact=data.contact,

@@ -20,7 +20,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
-from tests.factories import add_member, make_group, make_inventory_item, make_user
+from tests.factories import (
+    add_member,
+    inspect_item,
+    list_values,
+    make_group,
+    make_inventory_item,
+    make_user,
+)
 from tests.helpers import count_queries, log_in
 from tests.test_inventar_pages import member_with
 from tutti.clock import today
@@ -450,6 +457,7 @@ def test_interval_of_the_item_gives_next_check_day(db_session: Session, group: G
     """The next check is the last one plus the interval of the item."""
     item = make_inventory_item(db_session, group, "Tuba")
     item.check_interval_months = 6
+    inspect_item(db_session, item)
     item.last_checked_on = date(2026, 1, 15)
     db_session.commit()
 
@@ -471,6 +479,7 @@ def test_interval_of_the_category_is_used_and_the_item_wins(
 
     from_category = check_states(db_session, [item])[item.id].next_check_on
     item.check_interval_months = 3
+    inspect_item(db_session, item)
     db_session.commit()
     from_item = check_states(db_session, [item])[item.id].next_check_on
 
@@ -482,6 +491,7 @@ def test_never_checked_item_with_interval_is_due(db_session: Session, group: Gro
     """An item with an interval but no inspection is ``never_checked`` and due."""
     item = make_inventory_item(db_session, group, "Tuba")
     item.check_interval_months = 12
+    inspect_item(db_session, item)
     db_session.commit()
 
     state = check_states(db_session, [item])[item.id]
@@ -515,6 +525,7 @@ def test_agreed_next_due_day_wins_over_the_interval(db_session: Session, group: 
     """The ``next_due_on`` of the latest finished inspection replaces interval arithmetic."""
     item = make_inventory_item(db_session, group, "Tuba")
     item.check_interval_months = 12
+    inspect_item(db_session, item)
     db_session.commit()
     agreed = today() + timedelta(days=100)
 
@@ -534,6 +545,7 @@ def test_agreed_day_is_ignored_when_last_check_was_set_by_hand_later(
     """A later ``last_checked_on`` entered by hand brings back the interval."""
     item = make_inventory_item(db_session, group, "Tuba")
     item.check_interval_months = 12
+    inspect_item(db_session, item)
     db_session.commit()
     create_record(
         db_session,
@@ -793,12 +805,15 @@ def test_api_due_list_contains_overdue_due_and_in_repair_items(
     """The due list holds overdue, due and in-repair own items, in that order, not others."""
     overdue = make_inventory_item(db_session, group, "Tuba")
     overdue.check_interval_months = 1
+    inspect_item(db_session, overdue)
     overdue.last_checked_on = today() - timedelta(days=90)
     soon = make_inventory_item(db_session, group, "Horn")
     soon.check_interval_months = 1
+    inspect_item(db_session, soon)
     soon.last_checked_on = today() - timedelta(days=20)
     fine = make_inventory_item(db_session, group, "Posaune")
     fine.check_interval_months = 6
+    inspect_item(db_session, fine)
     fine.last_checked_on = today()
     broken = make_inventory_item(db_session, group, "Flöte")
     db_session.commit()
@@ -824,6 +839,7 @@ def test_api_item_shows_repair_and_check_fields(
     """``ItemOut`` carries ``in_repair``, ``next_check_on``, ``never_checked`` and the interval."""
     item = make_inventory_item(db_session, group, "Tuba")
     item.check_interval_months = 12
+    inspect_item(db_session, item)
     db_session.commit()
     add_repair(db_session, item, MaintenanceStatus.IN_PROGRESS)
 
@@ -840,6 +856,8 @@ def test_api_patch_item_sets_and_keeps_the_interval(
 ) -> None:
     """PATCH sets ``check_interval_months``; a PATCH without it keeps the value."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, location="Probenraum")
+    inspect_item(db_session, item, intervals=(6,))
     headers = auth(idp, keeper)
 
     first = client.patch(
@@ -1059,14 +1077,17 @@ def make_check_items(db: Session, group: Group) -> None:
     """
     overdue = make_inventory_item(db, group, "Tuba")
     overdue.check_interval_months = 12
+    inspect_item(db, overdue)
     overdue.last_checked_on = add_months(today(), -14)
     due = make_inventory_item(db, group, "Horn")
     due.check_interval_months = 12
+    inspect_item(db, due)
     due.last_checked_on = add_months(today(), -12) + timedelta(days=10)
     broken = make_inventory_item(db, group, "Posaune")
     add_repair(db, broken, MaintenanceStatus.OPEN)
     retired = make_inventory_item(db, group, "Alte Trompete")
     retired.check_interval_months = 12
+    inspect_item(db, retired)
     retired.last_checked_on = add_months(today(), -20)
     retired.retired_on = today()
     db.commit()
@@ -1079,6 +1100,7 @@ def test_stat_snapshot_counts_checks_and_repairs_of_own_items_in_use(
     make_check_items(db_session, group)
     shared = make_inventory_item(db_session, youth, "Klarinette")
     shared.check_interval_months = 12
+    inspect_item(db_session, shared)
     shared.last_checked_on = add_months(today(), -20)
     add_repair(db_session, shared, MaintenanceStatus.OPEN)
     set_grant(db_session, youth, group.id, ShareLevel.READ)

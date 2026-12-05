@@ -18,6 +18,7 @@ from typing import BinaryIO, Protocol
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store, staging_path
+from tutti.value_lists import ShopCheck, ValueListError
 
 CHUNK_BYTES = 1024 * 1024
 
@@ -165,6 +166,7 @@ def parse_purchase(
     purchase_shop: str | None,
     invoice_number: str | None,
     purchase_cost: str | Decimal | None,
+    shops: ShopCheck | None = None,
 ) -> PurchaseValues:
     """Checks purchase data from a form or the API.
 
@@ -172,8 +174,11 @@ def parse_purchase(
     :param purchase_shop: Shop or dealer.
     :param invoice_number: Number of the invoice.
     :param purchase_cost: Amount as text or decimal.
-    :return: The checked values.
-    :raises PurchaseError: For a wrong date or amount, a date in the future or too long texts.
+    :param shops: Check of the shop against the shop list of the group (``shop_checker``, #490);
+        without it the shop is only trimmed (the inventory service checks it itself).
+    :return: The checked values; the shop spelled as the list spells it.
+    :raises PurchaseError: For a wrong date or amount, a date in the future, too long texts or a
+        shop outside the list.
     """
     day = purchase_date if isinstance(purchase_date, date) else parse_day(purchase_date)
     if day is not None and day > today():
@@ -182,9 +187,15 @@ def parse_purchase(
         cost = parse_cost(str(purchase_cost))
     else:
         cost = parse_cost(purchase_cost or "")
+    shop = _text(purchase_shop, "Der Shop")
+    if shops is not None:
+        try:
+            shop = shops(shop)
+        except ValueListError as error:
+            raise PurchaseError(str(error)) from error
     return PurchaseValues(
         purchase_date=day,
-        purchase_shop=_text(purchase_shop, "Der Shop"),
+        purchase_shop=shop,
         invoice_number=_text(invoice_number, "Die Rechnungsnummer"),
         purchase_cost=cost,
     )

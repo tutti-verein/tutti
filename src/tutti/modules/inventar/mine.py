@@ -48,16 +48,37 @@ MAX_CONFIRM = 200
 class MyItem:
     """One item issued to the member, with the loan that issued it.
 
+    Units of a stock that went to the member in several handovers (#483) are one entry: ``loan``
+    is the one due first, ``others`` holds the rest.
+
     :param item: The item.
-    :param loan: The open loan to the member.
+    :param loan: The open loan to the member, the first due of several.
     :param terms: Label and text of the loan terms of its area that apply now, ``None`` without.
     :param reports: Damage and loss the member reported about it (#425), the newest first.
+    :param others: Further open loans of the same stock to the member.
     """
 
     item: InventoryItem
     loan: Loan
     terms: tuple[str, str] | None = None
     reports: tuple[MyReport, ...] = ()
+    others: tuple[Loan, ...] = ()
+
+    @property
+    def loans(self) -> tuple[Loan, ...]:
+        """Lists every open loan of the item to the member.
+
+        :return: ``loan`` first, then ``others``.
+        """
+        return (self.loan, *self.others)
+
+    @property
+    def quantity(self) -> int:
+        """Counts the units the member has of the item (#483).
+
+        :return: The sum over the open loans, 1 for a single item.
+        """
+        return sum(loan.quantity for loan in self.loans)
 
     @property
     def open_report(self) -> MyReport | None:
@@ -71,9 +92,9 @@ class MyItem:
     def confirmed(self) -> bool:
         """Tells whether the member confirmed receipt and loan terms (#421).
 
-        :return: ``True`` once confirmed.
+        :return: ``True`` once every open loan of the item is confirmed.
         """
-        return self.loan.confirmed_at is not None
+        return all(loan.confirmed_at is not None for loan in self.loans)
 
     @property
     def terms_digest(self) -> str:
@@ -151,16 +172,26 @@ def my_items(db: Session, ctx: GroupContext) -> list[MyItem]:
         .where(*_open_loans_to_member(ctx))
         .options(selectinload(InventoryItem.category))
     ).all()
-    ids = [item.id for _loan, item in rows]
+    ids = list(dict.fromkeys(item.id for _loan, item in rows))
     terms = terms_by_object(db, ctx.group, LOAN_KIND, ids)
     reports = reports_by_item(db, ctx.membership.id, ids)
-    return sorted(
-        (
-            MyItem(item, loan, terms.get(item.id), tuple(reports.get(item.id, ())))
-            for loan, item in rows
-        ),
-        key=_sort_key,
-    )
+    # Several loans of one stock to the member are one entry, the loan due first leads (#483)
+    by_item: dict[uuid.UUID, tuple[InventoryItem, list[Loan]]] = {}
+    for loan, item in rows:
+        by_item.setdefault(item.id, (item, []))[1].append(loan)
+    entries = []
+    for item, loans in by_item.values():
+        loans.sort(key=lambda loan: (loan.due_on or date.max, loan.issued_on, loan.created_at))
+        entries.append(
+            MyItem(
+                item,
+                loans[0],
+                terms.get(item.id),
+                tuple(reports.get(item.id, ())),
+                tuple(loans[1:]),
+            )
+        )
+    return sorted(entries, key=_sort_key)
 
 
 def unconfirmed_terms(entries: Sequence[MyItem]) -> list[tuple[str, str]]:
@@ -198,8 +229,10 @@ def confirm_items(
         entry = entries.get(item_id)
         if entry is None:
             raise LookupError(item_id)
-        # The terms come from my_items, loaded once for all items of the request
-        confirm_loan(db, ctx, LOAN_KIND, entry.loan, digest=digest, terms=entry.terms)
+        # The terms come from my_items, loaded once for all items of the request; every loan
+        # of a stock the member got in several handovers is confirmed with it (#483)
+        for loan in entry.loans:
+            confirm_loan(db, ctx, LOAN_KIND, loan, digest=digest, terms=entry.terms)
         confirmed.append(entry)
     return confirmed
 
@@ -229,8 +262,11 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
     """
     if not ctx.can(OWN) or not ctx.is_member:
         return []
-    # Only counted: the start page is opened often, also by those who look after the inventory
-    count = db.scalar(select(func.count()).select_from(Loan).where(*_open_loans_to_member(ctx)))
+    # Only counted: the start page is opened often, also by those who look after the inventory;
+    # items, not loans, so a stock the member got twice counts once (#483)
+    count = db.scalar(
+        select(func.count(func.distinct(Loan.object_id))).where(*_open_loans_to_member(ctx))
+    )
     if not count:
         return []
     return [OverviewTile(f"Meine Ausrüstung ({count})", MINE_PATH, permission=OWN)]

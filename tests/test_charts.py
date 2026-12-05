@@ -18,7 +18,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_inventory_item, make_score_set, make_user
+from tests.factories import (
+    add_member,
+    inspect_item,
+    make_group,
+    make_inventory_item,
+    make_score_set,
+    make_user,
+)
 from tests.helpers import log_in
 from tests.test_module_overview import member_with, member_with_permissions
 from tutti.access import GroupContext
@@ -729,6 +736,7 @@ def test_inventar_checks_due_counts_an_item_in_the_period_of_its_next_check(
     """An item checked 25 days ago with a 1 month interval falls due in its computed period."""
     item = make_inventory_item(db_session, group, "Tuba")
     item.check_interval_months = 1
+    inspect_item(db_session, item)
     item.last_checked_on = today() - timedelta(days=25)
     db_session.commit()
     expected = due_slot(add_months(item.last_checked_on, 1), today())
@@ -751,6 +759,7 @@ def test_inventar_checks_due_names_never_checked_items_in_the_note(
     for name in ("Tuba", "Horn"):
         item = make_inventory_item(db_session, group, name)
         item.check_interval_months = 12
+        inspect_item(db_session, item)
     db_session.commit()
 
     chart = chart_of(
@@ -768,12 +777,14 @@ def test_inventar_checks_due_ignores_retired_shared_and_intervalless_items(
     """Retired items, shared ones and items without an interval are not in the chart."""
     retired = make_inventory_item(db_session, group, "Tuba")
     retired.check_interval_months = 1
+    inspect_item(db_session, retired)
     retired.last_checked_on = today() - timedelta(days=25)
     retired.retired_on = today()
     make_inventory_item(db_session, group, "Horn")
     other = make_group(db_session, "musterhausen", "Brassband Musterhausen")
     shared = make_inventory_item(db_session, other, "Pauke")
     shared.check_interval_months = 1
+    inspect_item(db_session, shared)
     set_grant(db_session, other, group.id, ShareLevel.WRITE)
     db_session.commit()
 

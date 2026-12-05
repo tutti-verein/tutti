@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from tutti.access import GroupAccess, GroupContext, MemberAccess
 from tutti.clock import today
@@ -68,8 +68,10 @@ from tutti.musical_keys import MAJOR_KEY_CHOICES, MINOR_KEY_CHOICES, unlisted_ke
 from tutti.parts import MAX_TUNING_LENGTH, PartError, clean_tuning
 from tutti.purchase import PurchaseError, apply_purchase, format_cost, parse_purchase
 from tutti.quotas.reconcile import refresh_storage
+from tutti.shops_routes import shops_path
 from tutti.storage import score_set_key
 from tutti.templating import templates
+from tutti.value_lists import shop_checker, shop_choice
 
 router = APIRouter(prefix="/g/{slug}")
 
@@ -140,17 +142,23 @@ def apply_piece_fields(piece: Piece, form: ScoreSetForm) -> None:
     piece.musical_key = parse_musical_key(form.musical_key, code_only=True)
 
 
-def apply_score_set_fields(score_set: ScoreSet, form: ScoreSetForm) -> None:
+def apply_score_set_fields(db: Session, score_set: ScoreSet, form: ScoreSetForm) -> None:
     """Copies the score set fields of the form onto a score set.
 
+    :param db: Database session, for the shop list (#490).
     :param score_set: Score set to update.
     :param form: Submitted form.
-    :raises PurchaseError: When the purchase data are wrong.
+    :raises PurchaseError: When the purchase data are wrong or the shop is not in the shop list
+        of the group (the shop the score set already has stays allowed).
     """
     apply_purchase(
         score_set,
         parse_purchase(
-            form.purchase_date, form.purchase_shop, form.invoice_number, form.purchase_cost
+            form.purchase_date,
+            form.purchase_shop,
+            form.invoice_number,
+            form.purchase_cost,
+            shop_checker(db, score_set.group_id, previous=score_set.purchase_shop),
         ),
     )
     score_set.archive_number = blank_to_none(form.archive_number)
@@ -192,6 +200,7 @@ def form_values(piece: Piece, score_set: ScoreSet) -> ScoreSetForm:
 def render_form(
     request: Request,
     ctx: GroupContext,
+    db: Session,
     values: ScoreSetForm,
     *,
     score_set: ScoreSet | None = None,
@@ -202,6 +211,7 @@ def render_form(
 
     :param request: Current request.
     :param ctx: Group context of the request.
+    :param db: Database session, for the shop list (#490).
     :param values: Values to show in the form.
     :param score_set: Score set being edited, ``None`` for a new one.
     :param chosen_piece: Existing piece the new score set refers to.
@@ -220,6 +230,7 @@ def render_form(
             "major_keys": MAJOR_KEY_CHOICES,
             "minor_keys": MINOR_KEY_CHOICES,
             "unlisted_key": unlisted_key(values.musical_key),
+            "shop": shop_choice(db, ctx.group.id, values.purchase_shop, manage_url=shops_path(ctx)),
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
     )
@@ -341,7 +352,7 @@ def new_score_set_form(
     :return: Rendered form.
     """
     chosen_piece = piece_for_group(db, ctx.group, piece_id)
-    return render_form(request, ctx, ScoreSetForm(), chosen_piece=chosen_piece)
+    return render_form(request, ctx, db, ScoreSetForm(), chosen_piece=chosen_piece)
 
 
 @router.post("/scores", response_model=None)
@@ -364,30 +375,30 @@ def create_score_set(
     if form.piece_id and chosen_piece is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     if chosen_piece is None and not form.title.strip():
-        return render_form(request, ctx, form, error=TITLE_REQUIRED)
+        return render_form(request, ctx, db, form, error=TITLE_REQUIRED)
 
     piece = chosen_piece or new_piece(ctx.group)
     try:
         if chosen_piece is None:
             apply_piece_fields(piece, form)
     except InvalidDurationError:
-        return render_form(request, ctx, form, error=INVALID_DURATION)
+        return render_form(request, ctx, db, form, error=INVALID_DURATION)
     except InvalidMusicalFieldError as error:
-        return render_form(request, ctx, form, error=str(error))
+        return render_form(request, ctx, db, form, error=str(error))
 
     score_set = ScoreSet(group_id=ctx.group.id, piece=piece)
     try:
-        apply_score_set_fields(score_set, form)
+        apply_score_set_fields(db, score_set, form)
     except PurchaseError as error:
         db.rollback()
-        return render_form(request, ctx, form, chosen_piece=chosen_piece, error=str(error))
+        return render_form(request, ctx, db, form, chosen_piece=chosen_piece, error=str(error))
     db.add(score_set)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         return render_form(
-            request, ctx, form, chosen_piece=chosen_piece, error=ARCHIVE_NUMBER_TAKEN
+            request, ctx, db, form, chosen_piece=chosen_piece, error=ARCHIVE_NUMBER_TAKEN
         )
     flash(request, "Notensatz angelegt.")
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
@@ -445,7 +456,7 @@ def score_set_detail(
 
 @router.get("/scores/{score_set_id}/edit", response_class=HTMLResponse)
 def edit_score_set_form(
-    request: Request, ctx: WriteAccess, score_set: GroupScoreSet
+    request: Request, ctx: WriteAccess, score_set: GroupScoreSet, db: DbSession
 ) -> HTMLResponse:
     """Shows the form filled with the current values.
 
@@ -454,7 +465,9 @@ def edit_score_set_form(
     :param score_set: Score set from the path, already checked against the group.
     :return: Rendered form.
     """
-    return render_form(request, ctx, form_values(score_set.piece, score_set), score_set=score_set)
+    return render_form(
+        request, ctx, db, form_values(score_set.piece, score_set), score_set=score_set
+    )
 
 
 @router.post("/scores/{score_set_id}/edit", response_model=None)
@@ -475,27 +488,27 @@ def update_score_set(
     :return: Redirect to the score set, or the form with an error.
     """
     if not form.title.strip():
-        return render_form(request, ctx, form, score_set=score_set, error=TITLE_REQUIRED)
+        return render_form(request, ctx, db, form, score_set=score_set, error=TITLE_REQUIRED)
     try:
         # Reaching this point proves that this group owns a score set of the piece
         apply_piece_fields(piece_for_editing(db, ctx.group, score_set), form)
     except InvalidDurationError:
         db.rollback()
-        return render_form(request, ctx, form, score_set=score_set, error=INVALID_DURATION)
+        return render_form(request, ctx, db, form, score_set=score_set, error=INVALID_DURATION)
     except InvalidMusicalFieldError as error:
         db.rollback()
-        return render_form(request, ctx, form, score_set=score_set, error=str(error))
+        return render_form(request, ctx, db, form, score_set=score_set, error=str(error))
 
     try:
-        apply_score_set_fields(score_set, form)
+        apply_score_set_fields(db, score_set, form)
     except PurchaseError as error:
         db.rollback()
-        return render_form(request, ctx, form, score_set=score_set, error=str(error))
+        return render_form(request, ctx, db, form, score_set=score_set, error=str(error))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        return render_form(request, ctx, form, score_set=score_set, error=ARCHIVE_NUMBER_TAKEN)
+        return render_form(request, ctx, db, form, score_set=score_set, error=ARCHIVE_NUMBER_TAKEN)
     refresh_status(db, score_set)
     flash(request, "Änderungen gespeichert.")
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)

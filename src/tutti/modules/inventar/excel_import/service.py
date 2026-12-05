@@ -40,6 +40,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.conditions import Condition, map_condition
 from tutti.loans.service import record_loan, resolve_recipient
 from tutti.models import (
     Group,
@@ -53,6 +54,16 @@ from tutti.models import (
     Membership,
     RecipientKind,
     User,
+)
+from tutti.modules.inventar.checks import MAX_KIND_LENGTH
+from tutti.modules.inventar.field_values import (
+    MAX_OPTIONS,
+    UNIT_KEY,
+    find_option,
+    is_default_unit,
+    listed_fields,
+    options_of,
+    with_unit,
 )
 from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.maintenance import (
@@ -80,6 +91,16 @@ from tutti.modules.inventar.service import (
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, ItemType
 from tutti.purchase import MAX_COST, PurchaseError, PurchaseValues, parse_cost, parse_purchase
 from tutti.table_import import Sheet, normalize_header
+from tutti.value_lists import (
+    LOCATION,
+    MANUFACTURER,
+    MODEL,
+    SHOP,
+    find_value,
+    model_scope,
+    read_list,
+    read_scopes,
+)
 
 # --- fields and names ------------------------------------------------------------------------
 
@@ -97,6 +118,8 @@ ITEM_FIELDS: dict[str, str] = {
     "condition": "Zustand",
     "location": "Standort",
     "last_checked_on": "Letzte Prüfung",
+    # Kind of inspection (#488); a kind its category does not list joins the list
+    "check_kind": "Prüfart",
     "replacement_value": "Wiederbeschaffungswert",
     "purchase_date": "Anschaffungsdatum",
     "purchase_cost": "Anschaffungswert",
@@ -165,6 +188,7 @@ ITEM_SYNONYMS: dict[str, tuple[str, ...]] = {
     "condition": ("zustand",),
     "location": ("standort", "lagerort", "ort", "aufbewahrung"),
     "last_checked_on": ("letztepruefung", "letztewartung", "pruefung", "geprueftam"),
+    "check_kind": ("pruefart", "artderpruefung"),
     "replacement_value": ("wiederbeschaffungswert", "neuwert", "versicherungswert"),
     "purchase_date": ("anschaffungsdatum", "kaufdatum", "gekauftam", "angeschafftam"),
     "purchase_cost": ("anschaffungswert", "kaufpreis", "preis", "anschaffungspreis", "kosten"),
@@ -177,6 +201,7 @@ ITEM_SYNONYMS: dict[str, tuple[str, ...]] = {
     "details.tuning": ("stimmung",),
     "details.size": ("groesse", "konfektionsgroesse"),
     "details.colour": ("farbeausfuehrung", "farbe", "ausfuehrung"),
+    "details.cut": ("schnitt", "schnittform"),
     "details.kind": ("art",),
 }
 LOAN_SYNONYMS: dict[str, tuple[str, ...]] = {
@@ -256,9 +281,11 @@ MAINTENANCE_KINDS: dict[str, MaintenanceKind] = {
 AREA_NAMES: dict[str, str] = {
     "instrumente": "instrument",
     "instrument": "instrument",
-    "uniformen": "uniform",
-    "uniform": "uniform",
-    "kleidung": "uniform",
+    # "Uniformen" became "Bekleidung" (#494), sheets of older lists still land there
+    "uniformen": "clothing",
+    "uniform": "clothing",
+    "kleidung": "clothing",
+    "bekleidung": "clothing",
     "buero": "office",
     "bueromaterial": "office",
     "bueroartikel": "office",
@@ -498,7 +525,8 @@ class PlannedLoan:
     :param issued_on: Day of issue.
     :param due_on: Planned return.
     :param returned_on: Day of return, ``None`` for an open loan.
-    :param condition_in: State at return.
+    :param condition_in: State at return, read from the list (#492); ``None`` when the cell names
+        no condition.
     :param note: Free text.
     """
 
@@ -507,7 +535,7 @@ class PlannedLoan:
     issued_on: date
     due_on: date | None = None
     returned_on: date | None = None
-    condition_in: str | None = None
+    condition_in: Condition | None = None
     note: str | None = None
 
 
@@ -627,6 +655,30 @@ class NewCategory:
         return TYPES_BY_KEY[self.area].label
 
 
+@dataclass(frozen=True)
+class NewValue:
+    """A size or other listed value the import adds to the list of a category (#485).
+
+    :param area: Key of the area.
+    :param category: Name of the category.
+    :param field: German label of the field, e.g. "Größe".
+    :param value: The value as in the file.
+    """
+
+    area: str
+    category: str
+    field: str
+    value: str
+
+    @property
+    def area_label(self) -> str:
+        """The German name of the area.
+
+        :return: The label.
+        """
+        return TYPES_BY_KEY[self.area].label
+
+
 @dataclass
 class SheetResult:
     """A sheet with its plan and how many rows it has."""
@@ -640,8 +692,9 @@ class SheetResult:
 class InventoryReport:
     """The dry run of an import.
 
-    Holds the sheets, the items, the rows of the loan and maintenance sheets, and the categories
-    and locations the import creates.
+    Holds the sheets, the items, the rows of the loan and maintenance sheets, and the categories,
+    locations, makers, models, shops (#490) and listed values (sizes, colours, #485) the import
+    adds.
     """
 
     sheets: list[SheetResult]
@@ -650,6 +703,12 @@ class InventoryReport:
     new_categories: list[NewCategory]
     new_locations: list[str]
     maintenance: list[MaintenanceResult] = field(default_factory=list)
+    new_values: list[NewValue] = field(default_factory=list)
+    # Makers ("Instrumente: Yamaha"), models ("Instrumente · Yamaha: YTR-2330") and shops the
+    # import adds to the lists of the group (#490), as the page names them
+    new_manufacturers: list[str] = field(default_factory=list)
+    new_models: list[str] = field(default_factory=list)
+    new_shops: list[str] = field(default_factory=list)
 
     def count(self, action: str) -> int:
         """Counts the items with an action.
@@ -965,6 +1024,10 @@ class _Context:
     open_loans: dict[uuid.UUID, Loan]
     returned_loans: set[tuple[uuid.UUID, date, date, str]]
     locations: set[str]
+    # The lists of makers (by area), models (by area and maker) and shops of the group (#490)
+    makers: dict[str, list[str]] = field(default_factory=dict)
+    models: dict[str, list[str]] = field(default_factory=dict)
+    shops: list[str] = field(default_factory=list)
     # Maintenance records already in Tutti: item, day reported and work, for a second import
     records: set[tuple[uuid.UUID, date, str]] = field(default_factory=set)
     new_categories: dict[tuple[str, str], NewCategory] = field(default_factory=dict)
@@ -1006,15 +1069,8 @@ def _context(db: Session, group: Group, may_issue: bool, create_categories: bool
         if item_ids
         else []
     )
-    locations = {
-        value.casefold()
-        for value in db.scalars(
-            select(InventoryItem.location).where(
-                InventoryItem.group_id == group.id, InventoryItem.location.is_not(None)
-            )
-        )
-        if value
-    }
+    # The list of locations: the import adds the locations it does not name (#490)
+    locations = {value.casefold() for value in read_list(db, group.id, LOCATION)}
     return _Context(
         group=group,
         may_issue=may_issue,
@@ -1028,6 +1084,9 @@ def _context(db: Session, group: Group, may_issue: bool, create_categories: bool
             if loan.returned_on is not None
         },
         locations=locations,
+        makers=read_scopes(db, group.id, MANUFACTURER),
+        models=read_scopes(db, group.id, MODEL),
+        shops=read_list(db, group.id, SHOP),
         category_areas=category_areas,
         records={
             (record.item_id, record.reported_on, record.description.casefold())
@@ -1158,6 +1217,7 @@ def _values(
         read(key, lambda text, key=key: _text(text, key))
     read("quantity", _quantity)
     read("last_checked_on", lambda text: _day(text, "Letzte Prüfung"))
+    read("check_kind", _check_kind)
     read("replacement_value", lambda text: _amount(text, "Wiederbeschaffungswert"))
     if "note" in raw:
         note = raw["note"].strip()
@@ -1242,6 +1302,19 @@ def _values(
     return values
 
 
+def _check_kind(text: str) -> str | None:
+    """Reads the kind of inspection of an item (#488).
+
+    :param text: The cell.
+    :return: The kind, ``None`` when empty; the import adds it to the list of the category.
+    :raises _ValueError: When it is longer than a kind may be.
+    """
+    kind = text.strip()
+    if len(kind) > MAX_KIND_LENGTH:
+        raise _ValueError(f"Die Prüfart ist länger als {MAX_KIND_LENGTH} Zeichen.")
+    return kind or None
+
+
 def _existing_values(item: InventoryItem) -> ItemValues:
     """Reads the values of an existing item, as the form would show them.
 
@@ -1261,6 +1334,7 @@ def _existing_values(item: InventoryItem) -> ItemValues:
         location=item.location,
         last_checked_on=item.last_checked_on,
         check_interval_months=item.check_interval_months,
+        check_kind=item.check_kind,
         replacement_value=item.replacement_value,
         details=dict(item.details or {}),
         instrument_id=item.instrument_id,
@@ -1314,6 +1388,7 @@ def _changes(
         "condition": "Zustand",
         "location": "Standort",
         "last_checked_on": "Letzte Prüfung",
+        "check_kind": "Prüfart",
         "replacement_value": "Wiederbeschaffungswert",
         "note": "Bemerkungen",
     }
@@ -1517,7 +1592,8 @@ def _plan_loan_row(
     if values.get("checked_by"):
         notes.append(f"Rückgabe geprüft von {values['checked_by'].strip()}")
     note = "\n".join(n for n in notes if n) or None
-    condition = (values.get("condition_in") or "").strip()[:200] or None
+    # Only the fixed list (#492): a cell that names no condition stays empty, the row still counts
+    condition = map_condition(values.get("condition_in"))
     loan = PlannedLoan(recipient, membership_id, issued, due, returned, condition, note)
 
     if item is None:
@@ -1838,6 +1914,7 @@ def analyze(
         },
         key=str.casefold,
     )
+    new_manufacturers, new_models, new_shops = _new_list_values(ctx, items)
     return InventoryReport(
         sheets=[
             SheetResult(plan, sheet.table.headers, len(sheet.table.rows))
@@ -1848,7 +1925,94 @@ def analyze(
         new_categories=[c for key, c in ctx.new_categories.items() if key in used],
         new_locations=new_locations,
         maintenance=maintenance,
+        new_values=_new_values(ctx, items),
+        new_manufacturers=new_manufacturers,
+        new_models=new_models,
+        new_shops=new_shops,
     )
+
+
+def _new_list_values(
+    ctx: _Context, items: Sequence[ItemResult]
+) -> tuple[list[str], list[str], list[str]]:
+    """Lists the makers, models and shops the lists of the group do not have yet (#490).
+
+    The import never refuses them, it adds them to the lists (``create_item`` with
+    ``extend_lists``); the report names them. A model counts only with its maker.
+
+    :param ctx: Context of the analysis, with the lists of the group.
+    :param items: The items of the report.
+    :return: Makers, models and shops, each once whatever the case, in the order of the file.
+    """
+    makers: dict[tuple[str, str], str] = {}
+    models: dict[tuple[str, str, str], str] = {}
+    shops: dict[str, str] = {}
+    for result in items:
+        values = result.values
+        if result.action not in ("create", "update") or values is None or not result.area:
+            continue
+        label = TYPES_BY_KEY[result.area].label
+        maker = " ".join((values.manufacturer or "").split())
+        if maker and find_value(ctx.makers.get(result.area, []), maker) is None:
+            makers.setdefault((result.area, maker.casefold()), f"{label}: {maker}")
+        model = " ".join((values.model or "").split())
+        scope = model_scope(result.area, maker) if maker else ""
+        if model and maker and find_value(ctx.models.get(scope, []), model) is None:
+            models.setdefault(
+                (result.area, maker.casefold(), model.casefold()), f"{label} · {maker}: {model}"
+            )
+        shop = " ".join((values.purchase.purchase_shop or "").split())
+        if shop and find_value(ctx.shops, shop) is None:
+            shops.setdefault(shop.casefold(), shop)
+    return list(makers.values()), list(models.values()), list(shops.values())
+
+
+def _new_values(ctx: _Context, items: Sequence[ItemResult]) -> list[NewValue]:
+    """Lists the sizes and other listed values the lists of the categories do not have yet.
+
+    The import never refuses them, it adds them to the list of the category of the item (#485),
+    so an old list goes through without rework; the report names them. A list that is full
+    (``MAX_OPTIONS``) takes no more, so those values are not named; the items keep them anyway.
+
+    :param ctx: Context of the analysis, with the categories of the group and the new ones.
+    :param items: The items of the report.
+    :return: Each value once per category and field, in the order of the file.
+    """
+    by_id = {category.id: category for category in ctx.categories.values()}
+    found: dict[tuple[str, str, str, str], NewValue] = {}
+    # Values a list takes in this report, so a list that fills up names no more (like learn_values)
+    taken: dict[tuple[str, str, str], int] = {}
+    for result in items:
+        if result.action not in ("create", "update") or result.values is None or not result.area:
+            continue
+        if result.category_key is not None:
+            category = None
+            name = ctx.new_categories[result.category_key].name
+        elif result.values.category_id in by_id:
+            category = by_id[result.values.category_id]
+            name = category.name
+        else:
+            continue
+        # The unit is listed per category too (#527); "Stück" never goes into a list
+        values = with_unit(result.values.details, result.values.unit)
+        for item_field in listed_fields(result.area):
+            value = values.get(item_field.key)
+            if (
+                not value
+                or (item_field.key == UNIT_KEY and is_default_unit(value))
+                or find_option(options_of(category, item_field.key), value) is not None
+            ):
+                continue
+            key = (result.area, name.casefold(), item_field.key, value.casefold())
+            if key in found or len(value) > item_field.max_length:
+                continue
+            list_key = key[:3]
+            size = taken.get(list_key, len(options_of(category, item_field.key)))
+            if size >= MAX_OPTIONS:
+                continue
+            taken[list_key] = size + 1
+            found[key] = NewValue(result.area, name, item_field.label, value)
+    return list(found.values())
 
 
 # --- writing ---------------------------------------------------------------------------------
@@ -1922,14 +2086,15 @@ def apply_import(
             if result.category_key is not None:
                 values = replace(values, category_id=created_categories[result.category_key])
             if result.action == "create":
-                item = create_item(db, group, result.area, values, counted=False)
+                # Sizes and colours the lists lack are added to them, never refused (#485)
+                item = create_item(db, group, result.area, values, counted=False, extend_lists=True)
                 created += 1
             else:
                 item = db.get(InventoryItem, result.item_id)
                 if item is None or item.group_id != group.id:
                     raise ImportConflictError
                 if result.action == "update":
-                    update_item(db, item, values)
+                    update_item(db, item, values, extend_lists=True)
                     updated += 1
             if result.retire and item.retired_on is None:
                 retire_item(db, item, today(), RETIRED_REASON, counted=False)

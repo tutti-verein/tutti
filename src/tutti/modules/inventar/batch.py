@@ -8,13 +8,17 @@ then write one loan per item through the loans of the core, all or nothing: the 
 when one item fails, so a batch never goes out half. With ``with_parts`` the parts of a set go
 along with their main item (#211); a part scanned as well is not issued twice.
 
+A stock (#483) goes out with a quantity per line, at most its free units; it comes back by scan
+only while this group has one open loan of it, with all units or the quantity of the line (several
+recipients are taken back one by one in the list of loans).
+
 Taking back records the state per item on the loan. Who may also change the item (permission
 ``inventar.schreiben`` and, for a shared item, a grant at the level "write") gives the item that
 condition as well, like a stocktaking does for what it saw.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -33,8 +37,7 @@ from tutti.loans.service import (
 from tutti.models import InventoryItem, ItemCondition, Loan
 from tutti.modules.inventar.access import ISSUE, WRITE
 from tutti.modules.inventar.links import scanned_item
-from tutti.modules.inventar.loans import check_item, label_of, open_item_loans
-from tutti.modules.inventar.service import CONDITION_LABELS
+from tutti.modules.inventar.loans import check_item, free_of, item_stocks, label_of, open_item_loans
 from tutti.modules.inventar.sharing import (
     VisibleItem,
     allowed_permissions,
@@ -56,6 +59,8 @@ ALREADY_ISSUED = "Ist schon ausgegeben."
 NOT_ISSUED_HERE = "Ist nicht von eurer Gruppe ausgegeben."
 NO_ISSUE_RIGHT = "Diesen Gegenstand darfst du nicht ausgeben."
 TOO_MANY = f"Höchstens {MAX_BATCH} Gegenstände auf einmal."
+ALL_UNITS_OUT = "Alle Einheiten sind schon ausgegeben."
+SEVERAL_OUT = "Ist an mehrere Empfänger ausgegeben, bitte unter „Ausleihe“ einzeln zurücknehmen."
 NOT_WITH_SET = "Ging nicht mit seinem Satz aus."
 
 
@@ -80,11 +85,13 @@ class ReturnLine:
     :param item_id: The item.
     :param condition: State at the return, ``None`` to leave it open.
     :param note: Free text for the loan, e.g. a missing part.
+    :param quantity: Units of a stock that come back, ``None`` for all (#483).
     """
 
     item_id: uuid.UUID
     condition: ItemCondition | None = None
     note: str | None = None
+    quantity: int | None = None
 
 
 @dataclass
@@ -138,10 +145,16 @@ def problem_of(db: Session, ctx: GroupContext, visible: VisibleItem, mode: str) 
     """
     if ISSUE not in allowed_permissions(visible, ctx.permissions):
         return NO_ISSUE_RIGHT
-    loan = open_item_loans(db, [visible.item.id]).get(visible.item.id)
+    loans = open_item_loans(db, [visible.item.id]).get(visible.item.id, [])
     if mode == RETURN_MODE:
-        return None if loan is not None and loan.group_id == ctx.group.id else NOT_ISSUED_HERE
-    if loan is not None:
+        own = [loan for loan in loans if loan.group_id == ctx.group.id]
+        if not own:
+            return NOT_ISSUED_HERE
+        return SEVERAL_OUT if len(own) > 1 else None
+    if visible.item.quantity != 1:
+        if free_of(visible.item, loans) == 0:
+            return ALL_UNITS_OUT
+    elif loans:
         return ALREADY_ISSUED
     return check_item(db, ctx.group.id, visible.item.id)
 
@@ -192,6 +205,7 @@ def issue_batch(
     condition: str | None = None,
     note: str | None = None,
     with_parts: bool = False,
+    quantities: Mapping[uuid.UUID, int] | None = None,
 ) -> BatchResult:
     """Issues several items to one recipient, one loan each.
 
@@ -203,16 +217,22 @@ def issue_batch(
     :param contact: How to reach a recipient without account.
     :param issued_on: Day of issue, today by default.
     :param due_on: Planned return, optional.
-    :param condition: State at issue, for every item.
+    :param condition: State at issue for every item, key or German label of a condition.
     :param note: Free text for every loan.
     :param with_parts: Issue the parts of sets along with their main items.
+    :param quantities: Units per item for stocks (#483); an item missing goes out with 1.
     :return: Loans, parts, skipped parts and problems.
     """
     result = BatchResult()
+    quantities = quantities or {}
     if len(item_ids) > MAX_BATCH:
         result.problems.append(Problem(item_ids[MAX_BATCH], "", TOO_MANY))
         return result
     items = _ordered(db, ctx, item_ids, result)
+    if items:
+        # Lock the items up front in the order of their ids (``item_stocks``), so two scans of
+        # the same stocks in another order cannot deadlock
+        item_stocks(db, [visible.item.id for visible in items], True)
     along = _with_main_item(items) if with_parts else set()
     for visible in items:
         reason = problem_of(db, ctx, visible, ISSUE_MODE)
@@ -231,6 +251,7 @@ def issue_batch(
                         due_on=due_on,
                         condition=condition,
                         note=note,
+                        quantity=quantities.get(visible.item.id, 1),
                     )
             except LoanError as error:
                 reason = str(error)
@@ -280,7 +301,16 @@ def return_batch(
         return result
     by_id = {line.item_id: line for line in lines}
     items = _ordered(db, ctx, [line.item_id for line in lines], result)
-    loans = _locked(db, open_item_loans(db, [visible.item.id for visible in items]))
+    found = open_item_loans(db, [visible.item.id for visible in items])
+    # Only items this group issued once: a stock out to several recipients is a problem below
+    loans = _locked(
+        db,
+        {
+            item_id: own[0]
+            for item_id, item_loans in found.items()
+            if len(own := [loan for loan in item_loans if loan.group_id == ctx.group.id]) == 1
+        },
+    )
     for visible in items:
         line = by_id[visible.item.id]
         reason = problem_of(db, ctx, visible, RETURN_MODE)
@@ -290,18 +320,20 @@ def return_batch(
             loan = loans[visible.item.id]
             try:
                 with db.begin_nested():
-                    return_loan(
+                    back = return_loan(
                         db,
                         ctx,
                         loan,
                         returned_on=returned_on,
-                        condition=CONDITION_LABELS[line.condition] if line.condition else None,
+                        condition=line.condition,
                         note=line.note,
+                        quantity=line.quantity,
                     )
             except LoanError as error:
                 reason = str(error)
             else:
-                result.loans.append(loan)
+                # The returned part, after a partial return of a stock not the loan still open
+                result.loans.append(back)
                 _note_condition(ctx, visible, line.condition)
         if reason is not None:
             result.problems.append(Problem(visible.item.id, label_of(visible.item), reason))

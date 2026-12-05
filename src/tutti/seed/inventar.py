@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Demo data of the inventory: items of every area, maintenance, stocktaking, photos and loans.
 
-``seed_inventory`` lays the base (categories, invented items, a repair, an inspection, a
-stocktaking under way), ``seed_inventory_extras`` adds what needs members and the file store:
-photos and an invoice as attachments, purchase data, a uniform set of jacket and trousers and
-items issued to members, among them jacket, trousers and cap in one handover (#435).
-``seed_returned_handover`` adds a handover of an instrument and a uniform jacket of which only the
-instrument is back, for the receipt of a return (#423). ``seed_share`` lets the second group see the
-sound equipment of the first one. ``seed_damage_report`` lets the member with the clarinet report
-damage with a photo under "Meine Ausrüstung" (#425), still open, so the page "Wartung" lists it.
+``seed_inventory`` lays the base (categories, invented items, a repair, an inspection, a stocktaking
+under way), ``seed_inventory_extras`` adds what needs members and the file store: photos and an
+invoice as attachments, purchase data, a uniform set of jacket and trousers and items issued to
+members, among them jacket, trousers and cap in one handover (#435). ``seed_returned_handover`` adds
+a handover of an instrument and a uniform jacket of which only the instrument is back, for the
+receipt of a return (#423). ``seed_stock_loans`` issues parts of the stock of 20 ties to two
+members, one of whom brought one tie back already (#483). ``seed_share`` lets the second group see
+the sound equipment of the first one. ``seed_damage_report`` lets the member with the clarinet
+report damage with a photo under "Meine Ausrüstung" (#425), still open, so the page "Wartung" lists
+it.
 """
 
 import random
@@ -37,13 +39,16 @@ from tutti.models import (
     User,
 )
 from tutti.modules.inventar.attachments import add_attachment
+from tutti.modules.inventar.checks import set_checks
 from tutti.modules.inventar.counts import EntryValues, check_entry, start_count
 from tutti.modules.inventar.damage import report
+from tutti.modules.inventar.field_values import UNIT_KEY, set_free_fields, set_options
 from tutti.modules.inventar.maintenance import MaintenanceValues, create_record
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
     ItemValues,
     categories,
+    create_category,
     create_item,
     ensure_default_categories,
 )
@@ -52,6 +57,16 @@ from tutti.modules.inventar.sharing import set_grant
 from tutti.modules.inventar.sizes import set_sizes
 from tutti.purchase import PurchaseValues, apply_purchase
 from tutti.seed.samples import photo_jpeg, receipt_pdf
+from tutti.value_lists import (
+    LOCATION,
+    MODEL,
+    SHOP,
+    extend_list,
+    model_scope,
+    read_list,
+    set_list,
+    set_manufacturers,
+)
 
 # Invented inventory: area, category, name, maker, condition, location, extra fields, quantity
 INVENTORY = [
@@ -87,43 +102,43 @@ INVENTORY = [
     ),
     ("instrument", "Schlagwerk", "Große Trommel", None, "used", "Schlagzeugraum", {}, 1),
     (
-        "uniform",
+        "clothing",
         "Uniform",
         "Uniformjacke",
         "Trachten Beispiel",
         "good",
         "Uniformlager",
-        {"size": "52", "colour": "Dunkelblau"},
+        {"size": "52", "colour": "Dunkelblau", "cut": "Herren"},
         1,
     ),
     (
-        "uniform",
+        "clothing",
         "Uniform",
         "Uniformhose",
         "Trachten Beispiel",
         "new",
         "Uniformlager",
-        {"size": "50", "colour": "Schwarz"},
+        {"size": "50", "colour": "Schwarz", "cut": "Damen"},
         1,
     ),
     (
-        "uniform",
+        "clothing",
         "Uniform",
         "Uniformjacke",
         "Trachten Beispiel",
         "very_good",
         "Uniformlager",
-        {"size": "52", "colour": "Dunkelblau"},
+        {"size": "52", "colour": "Dunkelblau", "cut": "Herren"},
         1,
     ),
     (
-        "uniform",
+        "clothing",
         "Uniform",
         "Uniformjacke",
         "Trachten Beispiel",
         "good",
         "Uniformlager",
-        {"size": "48", "colour": "Dunkelblau"},
+        {"size": "48", "colour": "Dunkelblau", "cut": "Damen"},
         1,
     ),
     (
@@ -150,22 +165,89 @@ INVENTORY = [
     ("other", "Zubehör", "Notenständer", None, "good", "Probenraum", {}, 40),
     # Last, so the numbers of the items above stay; the third part of the uniform handover (#435)
     (
-        "uniform",
-        "Uniform",
+        "clothing",
+        "Kopfbedeckung",
         "Uniformmütze",
         "Trachten Beispiel",
         "new",
         "Uniformlager",
-        {"colour": "Dunkelblau"},
+        {"size": "57", "colour": "Dunkelblau", "cut": "Unisex"},
         1,
     ),
+    # A stock that goes out in parts (#483), after the cap for the same reason
+    ("clothing", "Uniform", "Krawatte", None, "new", "Uniformlager", {"colour": "Dunkelblau"}, 20),
+    # Clothing holds more than the uniform since #494: polo shirts of the club in their own
+    # category, a stock in one size; last, so the numbers above stay
+    (
+        "clothing",
+        "Vereinskleidung",
+        "Poloshirt",
+        None,
+        "new",
+        "Uniformlager",
+        {"size": "L", "colour": "Rot", "cut": "Unisex"},
+        12,
+    ),
+    # A stock counted in metres (#527); last, so the numbers above stay
+    ("technology", "Beschallung", "Lautsprecherkabel", None, "good", "Technikraum", {}, 50),
 ]
+
+# Units of the items above other than "Stück" (#527), by name
+UNITS = {"Lautsprecherkabel": "Meter"}
+
+# Makers per area (#490): those of the items above and one more per area that no item has yet, so
+# the lists on "Kategorien" show more than the items use
+MAKERS = {
+    "instrument": ["Blechwerk Beispiel", "Holzklang Muster", "Schlagwerk Beispiel"],
+    "clothing": ["Trachten Beispiel", "Hutmacher Muster"],
+    "office": ["Bürotechnik Beispiel"],
+    "technology": ["Tonwerk Muster", "Lichtwerk Beispiel"],
+}
+
+# Models per area and maker (#490); the models of the items are among them
+MODELS = {
+    ("instrument", "Blechwerk Beispiel"): ["TH-300", "TH-400", "TU-100"],
+    ("instrument", "Holzklang Muster"): ["KL-20", "KL-30"],
+    ("clothing", "Trachten Beispiel"): ["Festjacke 2024", "Festhose 2024"],
+    ("technology", "Tonwerk Muster"): ["AL-12", "AL-15"],
+}
+
+# Locations of the group (#490): those of the items above, one that no item has yet and the garage
+# of the tent sets, which leaves the list again after the items exist (an item keeps an old value
+# outside the list, the form shows it as "(nicht in der Liste)")
+LOCATIONS = [*dict.fromkeys(row[5] for row in INVENTORY), "Dachboden"]
+LEFT_OUT_LOCATION = "Garage"
+
+# Shops and dealers of the group (#490), for the purchase data of items and score sets
+SHOPS = ["Musikhaus Muster", "Instrumentenbau Beispiel", "Notenversand Muster"]
+# Kinds of inspection of the technology categories that are inspected (#488); uniforms and the
+# other areas are not inspected, so their items never show inspection fields
+ELECTRICAL_CHECK = "Elektroprüfung (DGUV V3)"
+CHECKED_TECHNOLOGY = ("Beschallung", "Licht")
 
 # Invented model and serial number of some instruments, printed below them on the slip (#422)
 IDENTIFIERS = {
     "Tenorhorn": ("TH-300", "BW-48213"),
     "Klarinette": ("KL-20", "HM-20417"),
 }
+
+
+def seed_value_lists(db: Session, group: Group) -> None:
+    """Gives a demo group its lists of makers, models, locations and shops (#490).
+
+    The items created afterwards add what these lack (``extend_lists``), so only the extra values
+    that no item uses yet need to be named here. Shops already on the list (the score sets add
+    theirs) stay.
+
+    :param db: Open database session, the caller commits.
+    :param group: The new demo group.
+    """
+    for area, makers in MAKERS.items():
+        set_manufacturers(db, group.id, area, makers)
+    for (area, maker), models in MODELS.items():
+        set_list(db, group.id, MODEL, model_scope(area, maker), models)
+    set_list(db, group.id, LOCATION, "", LOCATIONS)
+    extend_list(db, group.id, SHOP, "", SHOPS)
 
 
 def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozenset()) -> None:
@@ -175,17 +257,43 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     list "Fällig" has something to show; the clarinet had a paid service this year, so the costs
     of the year are not empty. A stocktaking of the instruments is under way (#241): the
     first one is missing, the last one is still to be checked. The category "Uniform" lists its
-    sizes, so the page "Größen" (#211) has jackets in two sizes and one of them twice. Tenor
-    horn and clarinet carry model and serial number (``IDENTIFIERS``), so the slip of the issued
-    clarinet shows them, the issued uniform set its sizes (#422).
+    sizes, so the size filter (#211) has jackets in two sizes and one of them twice; its sizes
+    are a closed list with colours, the second category "Kopfbedeckung" also takes other sizes
+    (#485), the third "Vereinskleidung" holds a stock of polo shirts, since the area is
+    "Bekleidung" and no longer only the uniform (#494). Uniform parts carry a cut from the
+    default list of their category (#493), jackets for men and women, so the filter "Schnitt"
+    has a choice. Sound and light inspect their items (#488): electrical and visual inspection
+    every 12 or 24 months, 12 by default; no other category inspects. Tenor horn and clarinet
+    carry model and serial number (``IDENTIFIERS``), so the slip of the issued clarinet shows
+    them, the issued uniform set its sizes (#422). Units are a list per category too (#527):
+    "Beschallung" counts in "Meter" or "Rolle" with a cable stock in metres, uniforms in "Paar".
 
     :param db: Open database session, the caller commits.
     :param group: The new demo group.
     :param without: Names of items the group does not own, it borrows them from a partner.
     """
     ensure_default_categories(db, group)
-    for category in categories(db, group, "uniform"):
-        set_sizes(category, "Konfektionsgröße", ["44", "46", "48", "50", "52", "54", "56"])
+    seed_value_lists(db, group)
+    for category in categories(db, group, "technology"):
+        if category.name in CHECKED_TECHNOLOGY:
+            set_checks(category, [ELECTRICAL_CHECK, "Sichtprüfung"], [12, 24], 12)
+        # Cables come by the metre or on a roll (#527); "Stück" is always there
+        if category.name == "Beschallung":
+            set_options(category, UNIT_KEY, ["Meter", "Rolle"])
+    for category in categories(db, group, "clothing"):
+        set_sizes(category, ["44", "46", "48", "50", "52", "54", "56"])
+        set_options(category, "colour", ["Dunkelblau", "Schwarz"])
+        # Gloves and socks come in pairs (#527)
+        set_options(category, UNIT_KEY, ["Paar"])
+    # Head sizes vary, so this category also takes sizes outside its list (#485)
+    hats = create_category(db, group, "clothing", "Kopfbedeckung", "U")
+    set_sizes(hats, ["55", "56", "57", "58", "59"])
+    set_free_fields(hats, ["size"])
+    set_options(hats, "colour", ["Dunkelblau"])
+    # Polo shirts and the like in letter sizes (#494)
+    shirts = create_category(db, group, "clothing", "Vereinskleidung", "VK")
+    set_sizes(shirts, ["S", "M", "L", "XL", "XXL"])
+    set_options(shirts, "colour", ["Rot", "Weiß"])
     by_name = {(c.area, c.name): c.id for c in categories(db, group)}
     created = {}
     for area, category, name, maker, condition, location, details, quantity in INVENTORY:
@@ -197,6 +305,7 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
             group,
             area,
             counted=False,
+            extend_lists=True,
             values=ItemValues(
                 name=name,
                 category_id=by_name.get((area, category)),
@@ -207,7 +316,7 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
                 location=location,
                 details=details,
                 quantity=quantity,
-                unit="Stück",
+                unit=UNITS.get(name, "Stück"),
             ),
         )
     now = today()
@@ -240,7 +349,7 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     )
     speakers = created.get("Aktivlautsprecher")
     if speakers is not None:
-        speakers.check_interval_months = 12
+        speakers.check_kind = ELECTRICAL_CHECK
         create_record(
             db,
             speakers,
@@ -253,8 +362,12 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
                 result="Bestanden",
                 provider="Elektro Beispiel",
                 cost=Decimal("85.00"),
+                check_kind=ELECTRICAL_CHECK,
             ),
         )
+    # The tent sets keep a location that is no longer on the list (#490)
+    kept = [place for place in read_list(db, group.id, LOCATION) if place != LEFT_OUT_LOCATION]
+    set_list(db, group.id, LOCATION, "", kept)
     count = start_count(db, group, None, "instrument", None, "Inventur vor dem Jahreskonzert")
     for index, entry in enumerate(count.entries[:-1]):
         counted = 0 if index == 0 else entry.expected_quantity
@@ -287,7 +400,11 @@ def item_named(db: Session, group: Group, name: str) -> InventoryItem | None:
 
 
 # State of each uniform part at its issue (#435)
-UNIFORM_STATES = {"Uniformjacke": "gut", "Uniformhose": "neu", "Uniformmütze": "neu, mit Kordel"}
+UNIFORM_STATES = {
+    "Uniformjacke": ItemCondition.GOOD,
+    "Uniformhose": ItemCondition.NEW,
+    "Uniformmütze": ItemCondition.VERY_GOOD,
+}
 
 
 def seed_inventory_extras(
@@ -404,8 +521,8 @@ RETURNED_HANDOVER = (("Tuba", 0), ("Uniformjacke", 1))
 # Days since the tuba came back, before the repair was reported (10 days ago)
 RETURNED_DAYS_AGO = 12
 RETURNED_STATES = {
-    "Tuba": ("gut, mit Koffer und Mundstück", "Ventil klemmt, zur Reparatur"),
-    "Uniformjacke": ("sehr gut", None),
+    "Tuba": (ItemCondition.GOOD, ItemCondition.NEEDS_REPAIR),
+    "Uniformjacke": (ItemCondition.VERY_GOOD, None),
 }
 
 
@@ -465,6 +582,52 @@ def seed_returned_handover(
             user_id=keeper.id,
         )
         loan.condition_out = condition_out
+
+
+# Ties out by member (index into the members) and units; the first one had 3 and brought one back
+TIE_LOANS = ((1, 3, 1), (2, 1, 0))
+# Days since the ties went out, apart from the other handovers of the same members
+TIES_DAYS_AGO = 14
+TIES_DUE_IN_DAYS = 90
+
+
+def seed_stock_loans(db: Session, group: Group, members: list[tuple[Membership, User]]) -> None:
+    """Issues parts of the stock of ties to two members, one tie of them is back (#483).
+
+    The detail page of the ties shows "3 von 20 ausgegeben" with two open loans, the list of
+    returned loans the tie that came back, and stocktaking expects the 17 that are not out.
+
+    :param db: Database session, the caller commits.
+    :param group: The demo group, after ``seed_inventory``.
+    :param members: Members of the group; with fewer than three nothing is recorded.
+    """
+    ties = item_named(db, group, "Krawatte")
+    if ties is None or len(members) < 3:
+        return
+    keeper = members[0][1]
+    issued_on = today() - timedelta(days=TIES_DAYS_AGO)
+    for index, units, back in TIE_LOANS:
+        membership, user = members[index]
+        parts = (
+            [(units - back, None), (back, today() - timedelta(days=3))] if back else [(units, None)]
+        )
+        for quantity, returned_on in parts:
+            record_loan(
+                db,
+                group_id=group.id,
+                kind=ITEM_LOAN_KIND,
+                object_id=ties.id,
+                recipient=user.display_name,
+                membership_id=membership.id,
+                issued_on=issued_on,
+                # Until after the season, so the chart of what falls due stays in the future
+                due_on=today() + timedelta(days=TIES_DUE_IN_DAYS),
+                returned_on=returned_on,
+                condition_in=ItemCondition.GOOD if returned_on else None,
+                user_id=keeper.id,
+                quantity=quantity,
+                stock=True,
+            )
 
 
 def seed_share(db: Session, owner: Group, recipient: Group) -> None:

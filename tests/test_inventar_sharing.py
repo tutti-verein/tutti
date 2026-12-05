@@ -469,10 +469,10 @@ def test_move_item_refuses_a_number_the_target_group_uses_ignoring_case(db_sessi
 def test_move_item_refuses_a_category_of_another_area(db_session, group, youth):
     """A category of the new group must belong to the area of the item."""
     item = make_inventory_item(db_session, group, "Tuba", area="instrument")
-    uniforms = create_category(db_session, youth, "uniform", "Jacken")
+    clothing = create_category(db_session, youth, "clothing", "Jacken")
 
     with pytest.raises(InventoryError):
-        move_item(db_session, group, item, youth, uniforms.id)
+        move_item(db_session, group, item, youth, clothing.id)
     assert item.group_id == group.id
 
 

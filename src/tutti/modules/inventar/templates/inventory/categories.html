@@ -1,8 +1,14 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Category management of the inventory: per area the categories with inline edit and delete, plus a form to add one (#201).
-   Each category carries an optional inspection interval in months (#212), used by items without an interval of their own. #}
+{# Category list of the inventory (#201, #509): per area a table of its categories (name, prefix, number of items) in the
+   style of the item list; the name leads to the page of the category (category.html), "Neue Kategorie" to the form that adds one.
+   One area at a time, chosen with tabs like the list of items (#489); `area` is the area shown, `area_tabs` holds every area
+   with the path of its tab, `base` the path of the pages, `new_path` the one of the form that adds a category.
+   Below the table: the lists of makers and models of the area (#490, macro value_chips from _value_chips.html). #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Kategorien & Größen{% endblock %}
+{% from "_value_chips.html" import value_chips %}
+{% block admin_title %}Kategorien{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/save-highlight.js') }}" defer></script>{% endblock %}
 
 {# Error box shown inside the row or form named by error_at #}
 {% macro error_box(at) -%}
@@ -12,110 +18,77 @@
 {%- endmacro %}
 
 {% block admin_content %}
-{% set base = "/g/" ~ ctx.group.slug ~ "/inventory/categories" %}
 <div class="nw-page-head">
   <div>
-    <h1>Kategorien &amp; Größen</h1>
+    <h1>Kategorien</h1>
     <p>Kategorien unterteilen die Bereiche des Inventars. Das Kürzel steht am Anfang neuer Inventarnummern (zum Beispiel IN-0001). Nummern, die schon vergeben sind, bleiben bei einer Änderung des Kürzels unverändert.</p>
+  </div>
+  <div class="nw-actions">
+    <a href="{{ new_path }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neue Kategorie</a>
   </div>
 </div>
 
-{% for item_type in item_types %}
-{% set categories = by_area.get(item_type.key, []) %}
-<section class="nw-section" aria-labelledby="area-{{ item_type.key }}">
-  <h2 id="area-{{ item_type.key }}"><i class="bi bi-{{ item_type.icon }}" aria-hidden="true"></i> {{ item_type.label }}</h2>
-  {% if categories %}
-  <ul class="nw-list">
-    {% for category in categories %}
-    {% set own = error_at == category.id | string %}
-    {% set count = counts.get(category.id, 0) %}
-    <li class="nw-row nw-category">
-      <form method="post" action="{{ base }}/{{ category.id }}" class="nw-cat-form">
-        {% include "_csrf.html" %}
-        <div class="nw-cat-name">
-          <label class="form-label" for="cat-name-{{ category.id }}">Name</label>
-          <input class="form-control {{ 'is-invalid' if own }}" id="cat-name-{{ category.id }}" name="name" maxlength="100" required value="{{ form.get('name', '') if own and form else category.name }}">
-        </div>
-        <div class="nw-cat-prefix">
-          <label class="form-label" for="cat-prefix-{{ category.id }}">Kürzel</label>
-          <input class="form-control {{ 'is-invalid' if own }}" id="cat-prefix-{{ category.id }}" name="prefix" maxlength="10" required value="{{ form.get('prefix', '') if own and form else category.number_prefix }}">
-        </div>
-        <div class="nw-cat-prefix">
-          <label class="form-label" for="cat-interval-{{ category.id }}">Prüfung (Monate)</label>
-          <input class="form-control {{ 'is-invalid' if own }}" id="cat-interval-{{ category.id }}" name="interval" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="z. B. 12" value="{{ form.get('interval', '') if own and form else (category.check_interval_months if category.check_interval_months is not none else '') }}">
-        </div>
-        {% if item_type.key in size_areas %}
-        {# Tells the route that the size fields were sent, so empty ones clear the sizes #}
-        <input type="hidden" name="sizes_sent" value="1">
-        <div class="nw-cat-sizes">
-          <label class="form-label" for="cat-size-label-{{ category.id }}">Größenangabe</label>
-          <input class="form-control {{ 'is-invalid' if own }}" id="cat-size-label-{{ category.id }}" name="size_label" maxlength="50" placeholder="z. B. Konfektionsgröße" value="{{ form.get('size_label', '') if own and form else (category.size_label or '') }}">
-        </div>
-        <div class="nw-cat-sizes">
-          <label class="form-label" for="cat-sizes-{{ category.id }}">Größen</label>
-          <input class="form-control {{ 'is-invalid' if own }}" id="cat-sizes-{{ category.id }}" name="sizes" aria-describedby="cat-sizes-help-{{ category.id }}" placeholder="z. B. 44, 46, 48, 50, 52" value="{{ form.get('sizes', '') if own and form else ((category.size_options or []) | join(', ')) }}">
-          {# Hint only for screen readers here: a visible one would push the field out of line with the others #}
-          <span class="visually-hidden" id="cat-sizes-help-{{ category.id }}">Durch Komma getrennt, in dieser Reihenfolge. Andere Größen bleiben trotzdem möglich.</span>
-        </div>
-        {% endif %}
-        <button class="btn btn-outline-secondary"><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
-        {{ error_box(category.id | string) }}
-      </form>
-      <div class="nw-cat-side">
-        <small class="nw-muted">{{ count }} {{ "Gegenstand" if count == 1 else "Gegenstände" }}</small>
-        {% if item_type.key in size_areas and (category.size_label or category.size_options) %}
-        <small class="nw-muted">{% if category.size_label %}{{ category.size_label }}{% endif %}{% if category.size_options %}: {{ category.size_options | join(", ") }}{% endif %}</small>
-        {% endif %}
-        {% if count == 0 %}
-        <form method="post" action="{{ base }}/{{ category.id }}/delete" data-confirm="Kategorie „{{ category.name }}“ löschen?">
-          {% include "_csrf.html" %}
-          <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
-        </form>
-        {% else %}
-        <small class="nw-muted">Löschen erst möglich, wenn keine Gegenstände mehr darin sind.</small>
-        {% endif %}
-      </div>
-    </li>
+<nav aria-label="Bereiche">
+  <ul class="nw-area-tabs">
+    {% for t, tab_path in area_tabs %}
+    <li><a href="{{ tab_path }}"{% if t.key == area.key %} aria-current="page"{% endif %}><i class="bi bi-{{ t.icon }}" aria-hidden="true"></i> {{ t.label }}</a></li>
     {% endfor %}
   </ul>
+</nav>
+
+{% set item_type = area %}
+<section class="nw-section" aria-labelledby="area-{{ item_type.key }}">
+  <h2 id="area-{{ item_type.key }}"><i class="bi bi-{{ item_type.icon }}" aria-hidden="true"></i> {{ item_type.label }}</h2>
+  {{ error_box("list") }}
+  {% if categories %}
+  <div class="nw-table">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Kürzel</th>
+          <th scope="col" class="text-end">Gegenstände</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for category in categories %}
+        <tr>
+          <td><a href="{{ base }}/{{ category.id }}">{{ category.name }}</a></td>
+          <td>{{ category.number_prefix }}</td>
+          <td class="text-end">{{ counts.get(category.id, 0) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
   {% else %}
   <p class="nw-muted">Noch keine Kategorie in diesem Bereich.</p>
   {% endif %}
+</section>
 
-  {% set new_at = "new-" ~ item_type.key %}
-  {% set refused = error_at == new_at and form %}
-  <form method="post" action="{{ base }}" class="nw-card nw-cat-form nw-cat-add">
+{# Makers of the area and the models of each maker (#490): the lists the item form chooses from #}
+<section class="nw-section" id="makers" aria-labelledby="makers-heading">
+  <h2 id="makers-heading">Hersteller und Modelle</h2>
+  <p class="nw-muted">Beim Gegenstand wählst du Hersteller und Modell aus diesen Listen. Gegenstände behalten ihre Werte, auch wenn du sie hier entfernst. Entfernst du einen Hersteller, entfällt auch seine Modellliste.</p>
+  <form method="post" action="{{ makers_action }}" class="nw-card nw-cat-form" data-highlight-save>
     {% include "_csrf.html" %}
     <input type="hidden" name="area" value="{{ item_type.key }}">
-    <div class="nw-cat-name">
-      <label class="form-label" for="new-name-{{ item_type.key }}">Neue Kategorie</label>
-      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-name-{{ item_type.key }}" name="name" maxlength="100" required value="{{ form.get('name', '') if refused }}">
-    </div>
-    <div class="nw-cat-prefix">
-      <label class="form-label" for="new-prefix-{{ item_type.key }}">Kürzel</label>
-      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-prefix-{{ item_type.key }}" name="prefix" maxlength="10" placeholder="{{ item_type.prefix }}" value="{{ form.get('prefix', '') if refused }}">
-    </div>
-    <div class="nw-cat-prefix">
-      <label class="form-label" for="new-interval-{{ item_type.key }}">Prüfung (Monate)</label>
-      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-interval-{{ item_type.key }}" name="interval" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" placeholder="z. B. 12" value="{{ form.get('interval', '') if refused }}">
-    </div>
-    {% if item_type.key in size_areas %}
-    <div class="nw-cat-sizes">
-      <label class="form-label" for="new-size-label-{{ item_type.key }}">Größenangabe</label>
-      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-size-label-{{ item_type.key }}" name="size_label" maxlength="50" placeholder="z. B. Konfektionsgröße" value="{{ form.get('size_label', '') if refused }}">
-    </div>
-    <div class="nw-cat-sizes">
-      <label class="form-label" for="new-sizes-{{ item_type.key }}">Größen</label>
-      <input class="form-control {{ 'is-invalid' if error_at == new_at }}" id="new-sizes-{{ item_type.key }}" name="sizes" aria-describedby="new-sizes-help-{{ item_type.key }}" placeholder="z. B. 44, 46, 48, 50, 52" value="{{ form.get('sizes', '') if refused }}">
-    </div>
-    {% endif %}
-    <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
-    {% if item_type.key in size_areas %}
-    {# Hint on its own line below the fields, so the fields stay in line #}
-    <div class="form-text nw-cat-hint" id="new-sizes-help-{{ item_type.key }}">Größen durch Komma getrennt, in dieser Reihenfolge. Andere Größen bleiben trotzdem möglich.</div>
-    {% endif %}
-    {{ error_box(new_at) }}
+    <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
+    {{ value_chips("manufacturer", "Hersteller", makers, "makers", max_length, true, error_at == "makers", "z. B. Yamaha") }}
+    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+    {{ error_box("makers") }}
   </form>
+  {% for maker in makers %}
+  {% set at = "models-" ~ loop.index %}
+  <form method="post" action="{{ makers_action }}/models" class="nw-card nw-cat-form" id="{{ at }}" data-highlight-save>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="area" value="{{ item_type.key }}">
+    <input type="hidden" name="manufacturer" value="{{ maker }}">
+    <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
+    {{ value_chips("model", "Modelle von " ~ maker, models[maker], at, max_length, true, error_at == at, "z. B. YTR-2330") }}
+    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+    {{ error_box(at) }}
+  </form>
+  {% endfor %}
 </section>
-{% endfor %}
 {% endblock %}

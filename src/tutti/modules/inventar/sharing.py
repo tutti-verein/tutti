@@ -44,6 +44,7 @@ from tutti.modules.inventar.service import (
     categories,
     category_in_group,
 )
+from tutti.modules.inventar.types import CUT_OPTIONS
 
 MODULE_KEY = "inventar"
 # Kind of the grants in the history (``object_events``)
@@ -99,11 +100,12 @@ class ItemFilters:
     :param condition: Only items in this condition.
     :param location: Only items kept there, whatever the case.
     :param size: Only items of this size (extra field ``size``, #211), whatever the case.
-    :param name: Only items with exactly this name, whatever the case and runs of spaces (the
-        links of the page "Größen", #211).
+    :param cut: Only items of this cut (extra field ``cut``, #493), whatever the case.
+    :param name: Only items with exactly this name, whatever the case and runs of spaces (#211).
     :param origin: ``own``, ``shared`` or empty for both.
-    :param status: Empty for items in use, ``issued`` or ``available`` for those of them with or
-        without an open loan (whichever group issued them), ``repair`` for those with an open
+    :param status: Empty for items in use, ``issued`` or ``available`` for those of them with at
+        least one unit out or free (whichever group issued them; a stock partly out is both,
+        #483), ``repair`` for those with an open
         repair, ``retired`` or ``all``.
     :param sort: One of ``SORTS``.
     :param page: Page, starting at 1.
@@ -115,6 +117,7 @@ class ItemFilters:
     condition: ItemCondition | None = None
     location: str = ""
     size: str = ""
+    cut: str = ""
     name: str = ""
     origin: str = ""
     status: str = ""
@@ -397,14 +400,18 @@ def _filtered(query: Select, group: Group, filters: ItemFilters) -> Select:
     elif filters.status != "all":
         query = query.where(InventoryItem.retired_on.is_(None))
     if filters.status in {"issued", "available"}:
-        issued = exists(
-            select(Loan.id).where(
+        # Units out over every group; a stock is issued with one unit out and available while
+        # one unit is still free (#483), a single item is one or the other
+        out = (
+            select(func.coalesce(func.sum(Loan.quantity), 0))
+            .where(
                 Loan.kind == ITEM_LOAN_KIND,
                 Loan.object_id == InventoryItem.id,
                 Loan.returned_on.is_(None),
             )
+            .scalar_subquery()
         )
-        query = query.where(issued if filters.status == "issued" else ~issued)
+        query = query.where(out > 0 if filters.status == "issued" else out < InventoryItem.quantity)
     if filters.status == "repair":
         query = query.where(
             exists(
@@ -438,9 +445,10 @@ def _filtered(query: Select, group: Group, filters: ItemFilters) -> Select:
         query = query.where(InventoryItem.condition == filters.condition)
     if filters.location:
         query = query.where(func.lower(InventoryItem.location) == filters.location.lower())
-    if filters.size:
-        size = func.lower(func.trim(InventoryItem.details["size"].astext))
-        query = query.where(size == filters.size.strip().lower())
+    for key, wanted in (("size", filters.size), ("cut", filters.cut)):
+        if wanted:
+            value = func.lower(func.trim(InventoryItem.details[key].astext))
+            query = query.where(value == wanted.strip().lower())
     if filters.name.strip():
         name = func.lower(func.regexp_replace(func.trim(InventoryItem.name), r"\s+", " ", "g"))
         query = query.where(name == " ".join(filters.name.lower().split()))
@@ -538,6 +546,25 @@ def filter_options(db: Session, group: Group, area: str) -> tuple[list[CategoryO
     return categories, list(locations)
 
 
+def detail_values(db: Session, group: Group, area: str, key: str) -> list[str]:
+    """Collects the values of an extra field of the items a group sees in an area, for a filter.
+
+    :param db: Database session.
+    :param group: The group looking.
+    :param area: Key of the area.
+    :param key: Key of the extra field, e.g. ``size`` or ``cut`` (#493).
+    :return: Each value once whatever the case, retired items included, unsorted.
+    """
+    value = func.trim(InventoryItem.details[key].astext)
+    return list(
+        db.scalars(
+            select(func.min(value))
+            .where(_visible_condition(group), InventoryItem.area == area, value != "")
+            .group_by(func.lower(value))
+        )
+    )
+
+
 def size_values(db: Session, group: Group, area: str) -> list[str]:
     """Collects the sizes of the items a group sees in an area, for the size filter (#211).
 
@@ -547,13 +574,22 @@ def size_values(db: Session, group: Group, area: str) -> list[str]:
     :return: Each size once whatever the case, retired items included, unsorted; the caller
         sorts with ``sizes.natural_key``.
     """
-    size = func.trim(InventoryItem.details["size"].astext)
-    return list(
-        db.scalars(
-            select(func.min(size))
-            .where(_visible_condition(group), InventoryItem.area == area, size != "")
-            .group_by(func.lower(size))
-        )
+    return detail_values(db, group, area, "size")
+
+
+def cut_values(db: Session, group: Group, area: str) -> list[str]:
+    """Collects the cuts of the items a group sees in an area, for the cut filter (#493).
+
+    :param db: Database session.
+    :param group: The group looking.
+    :param area: Key of the area.
+    :return: Each cut once whatever the case, the default cuts in their order first (Herren,
+        Damen, Unisex, Kinder), then the others alphabetically.
+    """
+    order = {value.lower(): index for index, value in enumerate(CUT_OPTIONS)}
+    return sorted(
+        detail_values(db, group, area, "cut"),
+        key=lambda value: (order.get(value.lower(), len(order)), value.lower()),
     )
 
 

@@ -10,7 +10,7 @@ made, own and shared items alike, for those who may issue; the same counts go in
 snapshot (``stat_snapshot``), issues and returns per day are counted by the loans of the core.
 Due and overdue inspections, items in repair and the maintenance costs of the year (#212) count
 only own items, for those who may write; the first three go into the snapshot as well. So do
-open counts, counts finished this year and the items they did not find (#241). Free uniform
+open counts, counts finished this year and the items they did not find (#241). Free clothing
 parts (#211, neither issued nor in repair, a stock with its quantity) are for those who may issue:
 on the start page all the group sees, in the snapshot its own ones.
 
@@ -38,12 +38,12 @@ from tutti.models import Group, InventoryItem, InventoryMaintenance, ItemConditi
 from tutti.modules.inventar.access import ISSUE, WRITE
 from tutti.modules.inventar.attachments import covers_of, receipts_of
 from tutti.modules.inventar.counts import count_figures
-from tutti.modules.inventar.loans import open_item_loans
+from tutti.modules.inventar.loans import free_of, open_item_loans
 from tutti.modules.inventar.maintenance import CheckState, check_states, costs_of_year
 from tutti.modules.inventar.service import ADDED_METRIC, ITEM_LOAN_KIND, RETIRED_METRIC
 from tutti.modules.inventar.sharing import VisibleItem, visible_items
 from tutti.modules.inventar.sizes import free_parts
-from tutti.modules.inventar.types import ITEM_TYPES
+from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
 from tutti.stats.charts import OverviewChart, cost_chart, due_chart, month_starts
 from tutti.stats.figures import OverviewFigure, StatFigure
 
@@ -58,8 +58,8 @@ STAT_FIGURES: tuple[StatFigure, ...] = (
     StatFigure("inventar.counts_open", "Inventuren offen"),
     StatFigure("inventar.counts_finished_year", "Inventuren abgeschlossen (Jahr)"),
     StatFigure("inventar.count_missing", "Bei der Inventur nicht gefunden"),
-    # Uniform parts in sizes (#211)
-    StatFigure("inventar.sizes_free", "Uniformteile frei"),
+    # Clothing parts in sizes (#211)
+    StatFigure("inventar.sizes_free", "Bekleidungsteile frei"),
     # Opened short links (#217)
     *link_figures("inventar"),
     # Stock for the statistics (#207): own items in use, by area and by state
@@ -91,8 +91,8 @@ MAINTENANCE_PATH = "/inventory/maintenance"
 MAINTENANCE_DAY = func.coalesce(InventoryMaintenance.done_on, InventoryMaintenance.reported_on)
 # Where the figures of stocktaking lead
 COUNTS_PATH = "/inventory/counts"
-# Where the free uniform parts lead (#211)
-SIZES_PATH = "/inventory/sizes"
+# Where the free clothing parts lead: the list of clothing, only pieces not issued (#211, #491)
+FREE_PARTS_PATH = f"/inventory/{TYPES_BY_KEY['clothing'].path}?status=available"
 
 # Conditions that need someone to act: shown as "reparaturbedürftig oder defekt"
 NEEDS_ATTENTION = {ItemCondition.NEEDS_REPAIR, ItemCondition.DEFECTIVE}
@@ -168,7 +168,10 @@ def _stock(
     """
     own = [visible.item for visible in everything if not visible.shared]
     in_use = [item for item in own if item.retired_on is None]
-    issued = set(open_item_loans(db, [item.id for item in in_use]))
+    # Entries, not units: a stock counts as issued with one unit out and as available while one
+    # unit is free (#483), like the status filter of the lists
+    loans = open_item_loans(db, [item.id for item in in_use])
+    issued = set(loans)
     in_repair = {item_id for item_id, state in states.items() if state.in_repair}
     areas = Counter(item.area for item in in_use)
     values: dict[str, Decimal] = {area.key: Decimal(0) for area in ITEM_TYPES}
@@ -178,7 +181,9 @@ def _stock(
         "inventar.items_total": len(in_use),
         **{f"inventar.items_{area.key}": areas[area.key] for area in ITEM_TYPES},
         "inventar.items_available": sum(
-            1 for item in in_use if item.id not in issued and item.id not in in_repair
+            1
+            for item in in_use
+            if free_of(item, loans.get(item.id, [])) > 0 and item.id not in in_repair
         ),
         "inventar.items_issued": len(issued),
         "inventar.items_retired_total": len(own) - len(in_use),
@@ -201,7 +206,7 @@ def stat_snapshot(db: Session, group: Group) -> dict[str, int]:
 
     :param db: Database session.
     :param group: The group.
-    :return: Issued and overdue items, inspections, repairs, counts, free uniform parts and the
+    :return: Issued and overdue items, inspections, repairs, counts, free clothing parts and the
         stock (``stock_figures``) by key.
     """
     everything = visible_items(db, group, include_retired=True)
@@ -287,7 +292,7 @@ def _issue_figures(db: Session, group: Group, in_use: list[VisibleItem]) -> list
     :param db: Database session.
     :param group: The group.
     :param in_use: Items in use the group sees, own and shared ones.
-    :return: Issued and overdue items and free uniform parts.
+    :return: Issued and overdue items and free clothing parts.
     """
     loans = loan_snapshot(db, group, "inventar", [ITEM_LOAN_KIND])
     return [
@@ -307,10 +312,10 @@ def _issue_figures(db: Session, group: Group, in_use: list[VisibleItem]) -> list
         ),
         OverviewFigure(
             "inventar.sizes_free",
-            "Uniformteile frei",
+            "Bekleidungsteile frei",
             free_parts(db, group, shared=None, items=in_use),
             permission=ISSUE,
-            path=SIZES_PATH,
+            path=FREE_PARTS_PATH,
         ),
     ]
 

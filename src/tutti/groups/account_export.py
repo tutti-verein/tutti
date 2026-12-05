@@ -8,7 +8,9 @@ loans, short links and the data of the modules included (``tutti-account-export`
 for people (``metadata/*.csv``). The loan terms of a group (#419) travel under the optional key
 ``loan_terms`` without a new version: an older import ignores it, a newer one reads exports
 without it as a group without terms. The lines to sign on the slip (#420) travel the same way
-under ``slip`` (``signatures``, ``guardian_line``). A module adds its part through
+under ``slip`` (``signatures``, ``guardian_line``). The lists of makers, models, locations and
+shops (#490) travel under ``value_lists``; the import reads them before the objects, which then
+add what the lists miss. A module adds its part through
 ``ModuleSpec.account_transfer`` (``groups/transfer_kinds.py``), the inventory for instance in
 ``tutti.modules.inventar.transfer``.
 Members appear by display name and roles only, never with IdP data such as subject or email. The
@@ -49,6 +51,7 @@ from tutti.models import (
     ScoreSet,
     Setlist,
     User,
+    ValueList,
 )
 from tutti.models.base import utc_now
 from tutti.modules import MODULES
@@ -394,6 +397,7 @@ def _group_data(
         "loans": _loan_data(db, group),
         "links": _link_data(db, group),
         "loan_terms": _terms_data(db, group),
+        "value_lists": _value_list_data(db, group),
         "modules": _module_data(db, group, archive, store, group_dir),
     }
 
@@ -524,6 +528,10 @@ def _loan_data(db: Session, group: Group) -> list[dict[str, Any]]:
             "condition_out": loan.condition_out,
             "condition_in": loan.condition_in,
             "note": loan.note,
+            # Part of a stock (#483): units, whether the object counts in units, lost units
+            "quantity": loan.quantity,
+            "stock": loan.stock,
+            "written_off": loan.written_off,
             # Confirmation by the recipient member in the app (#421), with the text confirmed
             "confirmed_at": jsonable(loan.confirmed_at),
             "confirmed_terms": loan.confirmed_terms,
@@ -543,6 +551,23 @@ def _link_data(db: Session, group: Group) -> list[dict[str, Any]]:
         select(ObjectLink).where(ObjectLink.group_id == group.id).order_by(ObjectLink.created_at)
     )
     return [{"kind": link.kind, "object": str(link.object_id), "code": link.code} for link in links]
+
+
+def _value_list_data(db: Session, group: Group) -> list[dict[str, Any]]:
+    """Describes the lists of makers, models, locations and shops of a group (#490).
+
+    :param db: Database session.
+    :param group: The group.
+    :return: JSON-compatible lists: kind, scope and the values in their order.
+    """
+    rows = db.scalars(
+        select(ValueList)
+        .where(ValueList.group_id == group.id)
+        .order_by(ValueList.kind, ValueList.scope)
+    )
+    return [
+        {"kind": row.kind, "scope": row.scope, "values": list(row.values or [])} for row in rows
+    ]
 
 
 def _terms_data(db: Session, group: Group) -> list[dict[str, Any]]:

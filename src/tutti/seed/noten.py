@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.conditions import Condition
 from tutti.config import Settings
 from tutti.filestore import FileStore
 from tutti.groups.accounts import default_account
@@ -63,6 +64,7 @@ from tutti.purchase import (
 from tutti.seed.members import instrument_named
 from tutti.seed.samples import part_pdf, receipt_pdf
 from tutti.storage import receipt_prefix, score_file_key
+from tutti.value_lists import SHOP, extend_list
 
 # Contact of the friendly band the polka is lent to, invented like the band (#433)
 BAND_CONTACT = "Anna Beispiel, jugend@musterdorf.example"
@@ -296,6 +298,8 @@ def seed_scores(
         score_set.status = lineup_status(score_set) or score_set.status
 
     marsch, _, third, ouverture, fifth = score_sets
+    # The shops of the purchases are on the shop list of the group (#490)
+    extend_list(db, group.id, SHOP, "", ["Musikverlag Beispiel", "Notenversand Muster"])
     apply_purchase(
         marsch,
         PurchaseValues(
@@ -558,5 +562,6 @@ def seed_score_loans(
             issued_on=now - timedelta(days=45),
             due_on=now - timedelta(days=15),
             returned_on=now - timedelta(days=17),
-            condition_in="Vollständig zurück",
+            condition_in=Condition.GOOD,
+            note="Vollständig zurück",
         )

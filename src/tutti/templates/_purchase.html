@@ -1,15 +1,16 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Macros for purchase data (tutti.purchase), shared by score sets and inventory items so both
    look and check the same.
-   purchase_fields: fieldset for a form; values carries purchase_date, purchase_shop,
-     invoice_number and purchase_cost as text, shop_field is the key of the suggest field,
-     receipt_hint=false leaves out the hint on uploading the receipt.
+   purchase_fields: fieldset for a form; values carries purchase_date, invoice_number and
+     purchase_cost as text, shop is the select of the shop list of the group (value_lists.ValueChoice
+     from shop_choice, #490), error the message of the shop, receipt_hint=false leaves out the hint
+     on uploading the receipt.
    purchase_section: block on the page of an object with the data and the receipt.
    Import with context ({% from "_purchase.html" import ... with context %}), the forms need the
    request for their CSRF field. #}
-{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% from "_value_select.html" import value_select %}
 
-{% macro purchase_fields(ctx, values, shop_field, receipt_hint=true) -%}
+{% macro purchase_fields(ctx, values, shop, receipt_hint=true, error=none) -%}
 <fieldset class="nw-card">
   <legend>Kauf</legend>
   <div class="row g-3">
@@ -22,9 +23,7 @@
       <input class="form-control" id="purchase_cost" name="purchase_cost" inputmode="decimal" maxlength="20" placeholder="z. B. 49,90" value="{{ values.purchase_cost }}">
     </div>
     <div class="col-sm-6">
-      <label class="form-label" for="purchase_shop">Shop oder Händler</label>
-      <input class="form-control" id="purchase_shop" name="purchase_shop" maxlength="200" value="{{ values.purchase_shop }}" {{ suggest_attrs(ctx, shop_field, "purchase_shop") }}>
-      {{ suggest_list("purchase_shop") }}
+      {{ value_select("purchase_shop", shop.label, shop.options, shop.selected, error, shop.hint, shop.manage_url, shop.manage_label) }}
     </div>
     <div class="col-sm-6">
       <label class="form-label" for="invoice_number">Rechnungsnummer</label>

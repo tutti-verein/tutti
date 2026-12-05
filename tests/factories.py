@@ -3,6 +3,7 @@
 
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.groups.accounts import default_account
@@ -16,6 +17,7 @@ from tutti.groups.roles import (
 from tutti.models import (
     Account,
     Group,
+    InventoryCategory,
     InventoryItem,
     Membership,
     Piece,
@@ -218,6 +220,8 @@ def make_inventory_item(
 ) -> InventoryItem:
     """Creates an inventory item through the service, so numbers and checks apply.
 
+    Like a seed it never refuses a size or colour outside a list (``extend_lists``, #485).
+
     :param db: Database session, committed at the end.
     :param group: Primary group of the item.
     :param name: Name of the item.
@@ -234,6 +238,101 @@ def make_inventory_item(
         group,
         area,
         ItemValues(name=name, number=number, quantity=quantity, details=details or {}),
+        extend_lists=True,
     )
     db.commit()
     return item
+
+
+def list_values(
+    db: Session,
+    group: Group,
+    *,
+    area: str = "instrument",
+    manufacturer: str | None = None,
+    model: str | None = None,
+    location: str | None = None,
+    shop: str | None = None,
+) -> None:
+    """Puts values on the lists of makers, models, locations and shops of a group (#490).
+
+    Forms and the API refuse values outside these lists, so a test that sends a maker, location
+    or shop names it here first.
+
+    :param db: Database session, committed at the end.
+    :param group: The group whose lists grow.
+    :param area: Key of the area the maker and model belong to.
+    :param manufacturer: Maker to add.
+    :param model: Model to add under the maker (needs ``manufacturer``).
+    :param location: Location to add.
+    :param shop: Shop to add.
+    """
+    from tutti.value_lists import (
+        LOCATION,
+        MANUFACTURER,
+        MODEL,
+        SHOP,
+        extend_list,
+        model_scope,
+    )
+
+    if manufacturer:
+        extend_list(db, group.id, MANUFACTURER, area, [manufacturer])
+        if model:
+            extend_list(db, group.id, MODEL, model_scope(area, manufacturer), [model])
+    if location:
+        extend_list(db, group.id, LOCATION, "", [location])
+    if shop:
+        extend_list(db, group.id, SHOP, "", [shop])
+    db.commit()
+
+
+def inspect_item(
+    db: Session,
+    item: InventoryItem,
+    *,
+    intervals: tuple[int, ...] = (1, 3, 6, 12, 24),
+    kinds: tuple[str, ...] = (),
+    default: int | None = None,
+) -> InventoryCategory:
+    """Puts an item into a category that inspects its items (#488), so intervals apply to it.
+
+    An item without category gets the category "Geprüft" of its group and area (created once);
+    the lists of the category gain the intervals and kinds given and the interval of the item.
+
+    :param db: Database session, committed at the end.
+    :param item: The item.
+    :param intervals: Intervals in months the category lists.
+    :param kinds: Kinds of inspection the category lists.
+    :param default: Default interval of the category, ``None`` keeps it.
+    :return: The category of the item.
+    """
+    category = item.category
+    if category is None:
+        category = db.scalar(
+            select(InventoryCategory).where(
+                InventoryCategory.group_id == item.group_id,
+                InventoryCategory.area == item.area,
+                InventoryCategory.name == "Geprüft",
+            )
+        )
+    if category is None:
+        category = InventoryCategory(
+            id=uuid.uuid4(),
+            group_id=item.group_id,
+            area=item.area,
+            name="Geprüft",
+            number_prefix="GP",
+        )
+        db.add(category)
+    listed = set(category.check_intervals or []) | set(intervals)
+    if item.check_interval_months is not None:
+        listed.add(item.check_interval_months)
+    if default is not None:
+        listed.add(default)
+        category.check_interval_months = default
+    category.check_intervals = sorted(listed)
+    category.check_kinds = [*(category.check_kinds or []), *kinds]
+    item.category = category
+    db.commit()
+    return category

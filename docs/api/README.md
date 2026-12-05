@@ -125,6 +125,8 @@ Der Pfad trägt die Version (`/api/v1`). **Innerhalb einer Version kommen nur Er
 
 Alles, was bestehende Clients bricht (Feld entfernen oder umbenennen, Typ ändern, ein neuer Pflichtparameter, eine geänderte Bedeutung), bekommt einen neuen Pfad `/api/v2`. `v1` bleibt dann eine Übergangszeit bestehen.
 
+Ausnahme in der Alpha-Phase, vom Betreiber des Projekts freigegeben: Seit #492 nehmen die Felder `condition` der Ausleihen nur noch Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung an (sonst `422`), `condition_out` und `condition_in` liefern den Wert statt Freitext, und die Aufzählung heißt im Schema `Condition` statt `ItemCondition` (gleiche Werte).
+
 ## Für die Pflege dieser Dokumentation
 
 Wer die API ändert, ändert im selben Schritt:

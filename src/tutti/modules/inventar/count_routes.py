@@ -21,7 +21,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.models import InventoryCount, InventoryCountEntry, InventoryItem, ItemCondition, User
-from tutti.modules.inventar.access import InventoryWriteAccess
+from tutti.modules.inventar.access import ISSUE, InventoryWriteAccess
 from tutti.modules.inventar.counts import (
     ENTRY_FILTERS,
     SCAN_ADDED,
@@ -49,9 +49,11 @@ from tutti.modules.inventar.counts import (
     summary,
 )
 from tutti.modules.inventar.item_routes import item_path
+from tutti.modules.inventar.loans import issued_units, open_item_loans
 from tutti.modules.inventar.service import CONDITION_LABELS, InventoryError
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
 from tutti.templating import templates
+from tutti.value_lists import LOCATION, read_list, select_options, selected_value
 
 router = APIRouter(prefix="/g/{slug}/inventory/counts", tags=["inventar"])
 
@@ -175,6 +177,8 @@ def render_list(
     :return: The page, status 400 with errors.
     """
     counts = counts_of(db, ctx.group)
+    form_values = values or StartForm()
+    locations = read_list(db, ctx.group.id, LOCATION)
     return templates.TemplateResponse(
         request,
         "inventory/counts.html",
@@ -187,7 +191,12 @@ def render_list(
             "paths": {count.id: count_path(ctx, count) for count in counts},
             "finished_on": {count.id: finished_on(count) for count in counts},
             "areas": ITEM_TYPES,
-            "values": values or StartForm(),
+            # The location filter chooses from the list of the group (#490)
+            "locations": locations,
+            # A value outside the list stays selectable after a form error, spelled by the list
+            "location_options": select_options(locations, form_values.location),
+            "location_selected": selected_value(locations, form_values.location),
+            "values": form_values,
             "errors": errors or {},
         },
         status_code=status.HTTP_400_BAD_REQUEST if errors else status.HTTP_200_OK,
@@ -233,6 +242,7 @@ def render_count(
             "states": {entry.id: entry_state(entry) for entry in count.entries},
             "deviations": {entry.id: deviation(entry) for entry in count.entries},
             "item_paths": _item_links(ctx, db, count),
+            "issued_out": issued_out(ctx, db, count),
             "missing": missing_entries(db, count) if not is_open(count) else [],
             "focus_scan": focus_scan,
             "names": names,
@@ -246,6 +256,38 @@ def render_count(
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
     )
+
+
+def issued_out(
+    ctx: InventoryWriteAccess, db: DbSession, count: InventoryCount
+) -> dict[uuid.UUID, str]:
+    """Says beside each stock how many units are out and with whom, as now (#483).
+
+    The target of a stock is what should lie in the store; the units out are shown beside it.
+    Recipients only with ``inventar.ausgeben`` and only for loans of this group, as in the lists.
+
+    :param ctx: Group context.
+    :param db: Database session of the request.
+    :param count: The count.
+    :return: Text by entry id (``3 ausgegeben: Anna Beispiel 2, Ben Muster 1``), only for stocks
+        with units out.
+    """
+    by_item = {
+        entry.item_id: entry.id
+        for entry in count.entries
+        if entry.item_id is not None and not entry.single
+    }
+    names = ctx.can(ISSUE)
+    found: dict[uuid.UUID, str] = {}
+    for item_id, loans in open_item_loans(db, list(by_item)).items():
+        text = f"{issued_units(loans)} ausgegeben"
+        shown = [
+            f"{loan.recipient_name} {loan.quantity}"
+            for loan in loans
+            if names and loan.group_id == ctx.group.id
+        ]
+        found[by_item[item_id]] = f"{text}: {', '.join(shown)}" if shown else text
+    return found
 
 
 def _item_links(

@@ -1,0 +1,14 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Select field for the condition of a loan at issue or return (#492): only the fixed list of the core #}
+{# (tutti.conditions, template global condition_choices), the empty option keeps the condition optional. #}
+{# The form sends the key; ``value`` is the key sent before, so a form shown again keeps the choice. #}
+{# Usage: {% from "_condition.html" import condition_select %}{{ condition_select("condition", "condition", values.get("condition")) }} #}
+{% macro condition_select(id, name, value="", empty="—", class="", describedby="") -%}
+<select class="form-select{% if class %} {{ class }}{% endif %}" id="{{ id }}" name="{{ name }}"
+        {%- if describedby %} aria-describedby="{{ describedby }}"{% endif %}>
+  <option value="">{{ empty }}</option>
+  {%- for key, label in condition_choices() %}
+  <option value="{{ key }}"{% if key == value %} selected{% endif %}>{{ label }}</option>
+  {%- endfor %}
+</select>
+{%- endmacro %}

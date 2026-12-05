@@ -1,10 +1,14 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Form of a loan in three modes: issue (new loan), extend (change the due date), return (take back).
    Rendered by render_form in loans/routes.py; ``target`` may be None when the object is gone.
-   ``companions`` are the parts of a set (#211) that go out or come back with the object. #}
+   ``companions`` are the parts of a set (#211) that go out or come back with the object.
+   Stocks (#483): ``free`` (service.FreeUnits) adds the field "Menge" with "frei: X von Y <Einheit>" to issue and
+   blocks the button without a free unit; a loan with several units gets "Menge zurück" (``unit``), and with
+   ``can_write_off`` a second form below writes lost units off (``write_off_error``). #}
 {% extends "group_base.html" %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% from "_back.html" import back_link %}
+{% from "_condition.html" import condition_select %}
 {% block content %}
 {% set slug = ctx.group.slug %}
 {% set back_url = "/g/" ~ slug ~ target.path if target else "/g/" ~ slug ~ "/loans" %}
@@ -31,9 +35,17 @@
 
   <div class="nw-card">
     {% if form_mode != "issue" %}
-    <p class="fw-semibold">Bei {{ loan.recipient_name }} seit {{ loan.issued_on|date_de }}</p>
+    <p class="fw-semibold">{% if loan.quantity > 1 %}{{ loan.quantity }} {{ unit or "Einheiten" }} {% endif %}bei {{ loan.recipient_name }} seit {{ loan.issued_on|date_de }}</p>
     {% endif %}
     <div class="row g-3">
+      {% if form_mode == "issue" and free %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="quantity">Menge</label>
+        <input class="form-control" type="number" inputmode="numeric" id="quantity" name="quantity" min="1"{% if free.free %} max="{{ free.free }}"{% endif %}
+               value="{{ values.get('quantity', '1') }}" required aria-describedby="quantity-help">
+        <div class="form-text" id="quantity-help">frei: {{ free.free }} von {{ free.stock.quantity }} {{ free.stock.unit }}</div>
+      </div>
+      {% endif %}
       {% if form_mode == "issue" %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="recipient">Empfänger</label>
@@ -57,9 +69,9 @@
         <label class="form-label" for="due_on">Zurück bis (optional)</label>
         <input class="form-control" type="date" id="due_on" name="due_on" value="{{ values.get('due_on', '') }}">
       </div>
-      <div class="col-12">
-        <label class="form-label" for="condition">Zustand (optional)</label>
-        <input class="form-control" id="condition" name="condition" value="{{ values.get('condition', '') }}" maxlength="200">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="condition">Zustand bei Ausgabe (optional)</label>
+        {{ condition_select("condition", "condition", values.get("condition", "")) }}
       </div>
       {% elif form_mode == "extend" %}
       <div class="col-12 col-md-6">
@@ -68,13 +80,21 @@
         <div class="form-text" id="due-help">Leer lassen, wenn kein Datum feststeht.</div>
       </div>
       {% else %}
+      {% if loan.quantity > 1 %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="quantity">Menge zurück</label>
+        <input class="form-control" type="number" inputmode="numeric" id="quantity" name="quantity" min="1" max="{{ loan.quantity }}"
+               value="{{ values.get('quantity', loan.quantity) }}" required aria-describedby="quantity-help">
+        <div class="form-text" id="quantity-help">Ausgegeben: {{ loan.quantity }} {{ unit or "Einheiten" }}. Der Rest bleibt ausgegeben.</div>
+      </div>
+      {% endif %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="returned_on">Zurück am</label>
         <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ values.get('returned_on', '') }}">
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="condition">Zustand (optional)</label>
-        <input class="form-control" id="condition" name="condition" value="{{ values.get('condition', '') }}" maxlength="200">
+        <label class="form-label" for="condition">Zustand bei Rückgabe (optional)</label>
+        {{ condition_select("condition", "condition", values.get("condition", "")) }}
       </div>
       {% endif %}
       {% if companions and form_mode != "extend" %}
@@ -103,11 +123,52 @@
     </div>
   </div>
 
+  {% if form_mode == "issue" and free and not free.free %}
+  <p class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i>
+    {%- if free.stock.quantity == 0 %} Der Bestand ist leer. Trag erst wieder eine Menge ein.
+    {%- else %} Alle {{ free.stock.quantity }} {{ free.stock.unit }} sind {{ kind.done }}. Erst nach einer Rückgabe lässt sich wieder etwas {{ kind.verb }}.{% endif %}</p>
+  {% endif %}
   <div class="nw-actions">
+    {% if not (form_mode == "issue" and free and not free.free) %}
     <button class="btn btn-primary">
       {%- if form_mode == "issue" %}{{ kind.verb|capitalize }}{% elif form_mode == "extend" %}Speichern{% else %}Zurücknehmen{% endif -%}
     </button>
+    {% endif %}
     <a class="btn btn-outline-secondary" href="{{ back_url }}">Abbrechen</a>
   </div>
 </form>
+
+{% if form_mode == "return" and can_write_off %}
+{# Lost units of a stock (#483): closes them on the loan and lowers the stock #}
+<section class="nw-section" id="verloren" aria-labelledby="write-off-heading">
+  <h2 id="write-off-heading" class="h5">Als verloren ausbuchen</h2>
+  {% if write_off_error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ write_off_error }}</p>{% endif %}
+  <form method="post" class="nw-form" action="/g/{{ slug }}/loans/{{ loan.id }}/write-off">
+    {% include "_csrf.html" %}
+    <div class="nw-card">
+      <p>Was nicht mehr zurückkommt, wird hier abgeschlossen und vom Bestand abgezogen. Der Verlauf des Gegenstands hält es fest.</p>
+      <div class="row g-3">
+        <div class="col-12 col-md-6">
+          <label class="form-label" for="lost_quantity">Menge verloren</label>
+          <input class="form-control" type="number" inputmode="numeric" id="lost_quantity" name="lost_quantity" min="1" max="{{ loan.quantity }}"
+                 value="{{ values.get('lost_quantity', loan.quantity) }}" required>
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="lost_note">Notiz (optional)</label>
+          <textarea class="form-control" id="lost_note" name="lost_note" rows="2" maxlength="2000" placeholder="z. B. beim Umzug verloren gegangen">{{ values.get('lost_note', '') }}</textarea>
+        </div>
+        <div class="col-12">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="confirm" name="confirm" value="1" required>
+            <label class="form-check-label" for="confirm">Ich bestätige, dass diese Einheiten verloren sind.</label>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Als verloren ausbuchen</button>
+    </div>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

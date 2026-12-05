@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.conditions import map_condition
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.account_export import EXPORT_FORMAT, LEGACY_EXPORT_FORMATS, READABLE_VERSIONS
@@ -36,6 +37,7 @@ from tutti.groups.service import slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
 from tutti.history.service import suspended
 from tutti.links.service import normalise_code
+from tutti.loans.kinds import Stock
 from tutti.loans.slip_settings import store_slip_settings
 from tutti.loans.terms import MAX_LENGTH as TERMS_MAX_LENGTH
 from tutti.loans.terms import TermsError, clean_text
@@ -85,6 +87,15 @@ from tutti.purchase import (
 )
 from tutti.quotas.reconcile import refresh_storage
 from tutti.storage import receipt_key, score_file_key
+from tutti.value_lists import (
+    KINDS,
+    MANUFACTURER,
+    MAX_SCOPE_LENGTH,
+    MODEL,
+    ValueListError,
+    set_list,
+    shop_checker,
+)
 
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_FILE_BYTES = 200 * 1024 * 1024
@@ -334,6 +345,8 @@ def _import(
                     roles=[roles[BOARD_KEY], roles[Role.EDITOR]],
                 )
             )
+        # Before any object: score sets and items add to the lists what these miss (#490)
+        _import_value_lists(db, group, group_data.get("value_lists"), notes)
         set_ids: dict[str, uuid.UUID] = {}
         for set_data in group_data.get("score_sets", []):
             score_set = _import_score_set(
@@ -364,12 +377,14 @@ def _import(
     created_objects = dict(objects)
     # Open loans and codes are unique across the account, not only within a group
     open_objects: set[tuple[str, uuid.UUID]] = set()
+    # Units of stocks out so far, across all groups of the account (#483)
+    open_units: dict[tuple[str, uuid.UUID], int] = {}
     linked: set[tuple[str, uuid.UUID]] = set()
     for group, group_data in imported:
         _import_history(db, group, group_data.get("history", []), objects)
     for group, group_data in imported:
         loans = group_data.get("loans", [])
-        _import_loans(db, group, loans, created_objects, notes, open_objects)
+        _import_loans(db, group, loans, created_objects, notes, open_objects, open_units)
         _import_links(db, group, group_data.get("links", []), created_objects, notes, linked)
         _import_terms(db, group, group_data.get("loan_terms"), notes)
     db.flush()
@@ -666,6 +681,7 @@ def _import_purchase(
             data.get("purchase_shop"),
             data.get("invoice_number"),
             str(data["purchase_cost"]) if data.get("purchase_cost") is not None else None,
+            shop_checker(db, group.id, extend=True),
         )
     except PurchaseError as error:
         notes.append(
@@ -774,12 +790,18 @@ def _import_loans(
     objects: Objects,
     notes: list[str],
     open_objects: set[tuple[str, uuid.UUID]],
+    open_units: dict[tuple[str, uuid.UUID], int],
 ) -> None:
     """Takes over the loans of objects that came with the import.
 
     Members are not taken over, so every recipient becomes a name without account. A confirmation
     by the member (#421) stays with its time and text: it tells what was confirmed back then. Its
     text comes only with its time; a broken time fails the import like a broken date of a loan.
+    Loans of a stock (#483, ``stock``) keep their quantity and may be open several times at once;
+    archives before #483 have neither field and give single loans of one unit. Like a form, the
+    import does not trust the archive: a loan counts as one of a stock only when the module of its
+    kind says the new object is a stock (``LoanKind.stocks``), and open units beyond the quantity
+    of the stock are skipped with a note.
 
     :param db: Database session.
     :param group: Group the loans belong to.
@@ -788,7 +810,10 @@ def _import_loans(
     :param notes: Collects what could not be taken over.
     :param open_objects: Objects with an open loan so far, across all groups of the account;
         extended here, since an object of one group may be lent by another.
+    :param open_units: Units of stocks out so far by kind and object, across all groups of the
+        account; extended here.
     """
+    stocks = _stocks_of(db, loans, objects)
     for data in loans:
         kind = str(data.get("kind") or "")[:64]
         object_id = objects.get((kind, str(data.get("object"))))
@@ -798,7 +823,18 @@ def _import_loans(
         due = data.get("due_on")
         returned = data.get("returned_on")
         confirmed_at = _confirmed_at(data.get("confirmed_at"))
-        if returned is None:
+        found = stocks.get((kind, object_id))
+        stock = found is not None
+        quantity = _quantity(data.get("quantity")) if stock else 1
+        if returned is None and found is not None:
+            out = open_units.get((kind, object_id), 0)
+            if out + quantity > found.quantity:
+                notes.append(
+                    "Eine offene Ausgabe mit mehr Einheiten als der Bestand wurde übersprungen."
+                )
+                continue
+            open_units[(kind, object_id)] = out + quantity
+        elif returned is None:
             if (kind, object_id) in open_objects:
                 notes.append("Eine zweite offene Ausleihe desselben Eintrags wurde übersprungen.")
                 continue
@@ -814,9 +850,13 @@ def _import_loans(
                 issued_on=date.fromisoformat(issued) if issued else today(),
                 due_on=date.fromisoformat(due) if due else None,
                 returned_on=date.fromisoformat(returned) if returned else None,
-                condition_out=_optional_text(data.get("condition_out"), 2000),
-                condition_in=_optional_text(data.get("condition_in"), 2000),
+                # Exports from before #492 carry free text: what names no condition stays empty
+                condition_out=map_condition(data.get("condition_out")),
+                condition_in=map_condition(data.get("condition_in")),
                 note=_optional_text(data.get("note"), 2000),
+                quantity=quantity,
+                stock=stock,
+                written_off=data.get("written_off") is True and returned is not None,
                 confirmed_at=confirmed_at,
                 # A text without the time of its confirmation was never confirmed
                 confirmed_terms=(
@@ -826,6 +866,46 @@ def _import_loans(
                 ),
             )
         )
+
+
+def _stocks_of(
+    db: Session, loans: list[dict[str, Any]], objects: Objects
+) -> dict[tuple[str, uuid.UUID], Stock]:
+    """Asks the modules which objects of some imported loans are stocks (#483).
+
+    :param db: Database session; the new objects are flushed first, so the modules find them.
+    :param loans: Loans as written by the export.
+    :param objects: New ids by kind and id in the export.
+    :return: Stock by kind and new object id; single objects and kinds without stocks are missing.
+    """
+    wanted: dict[str, set[uuid.UUID]] = {}
+    for data in loans:
+        kind = str(data.get("kind") or "")[:64]
+        object_id = objects.get((kind, str(data.get("object"))))
+        if object_id is not None:
+            wanted.setdefault(kind, set()).add(object_id)
+    if not wanted:
+        return {}
+    db.flush()
+    found: dict[tuple[str, uuid.UUID], Stock] = {}
+    for module in MODULES:
+        for loan_kind in module.loan_kinds:
+            ids = wanted.get(loan_kind.key)
+            if ids and loan_kind.stocks is not None:
+                for object_id, stock in loan_kind.stocks(db, ids, False).items():
+                    found[(loan_kind.key, object_id)] = stock
+    return found
+
+
+def _quantity(value: Any) -> int:
+    """Reads the units of a loan of a stock; anything but a positive whole number is one unit.
+
+    :param value: Value from ``export.json``.
+    :return: The units, at least 1 and at most what the column holds.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 1
+    return min(max(value, 1), 2**31 - 1)
 
 
 def _confirmed_at(value: Any) -> datetime | None:
@@ -901,6 +981,64 @@ def _import_slip_settings(group: Group, data: object) -> None:
         signatures=values.get("signatures") is True,
         guardian_line=values.get("guardian_line") is True,
     )
+
+
+def _import_value_lists(db: Session, group: Group, lists: object, notes: list[str]) -> None:
+    """Takes over the lists of makers, models, locations and shops of a group (#490).
+
+    Checked like the pages do; a list of an unknown kind, with wrong values or too many values is
+    left out with a note, the objects then add their values to the lists. A former key of an
+    area in the scope of makers and models counts as today's key.
+
+    :param db: Database session.
+    :param group: Group the lists belong to.
+    :param lists: Value of ``value_lists`` in the export, missing in exports before #490.
+    :param notes: Collects what could not be taken over.
+    """
+    if not isinstance(lists, list):
+        return
+    for data in lists:
+        if not isinstance(data, dict):
+            continue
+        kind = data.get("kind")
+        scope = data.get("scope")
+        values = data.get("values")
+        if (
+            kind not in KINDS
+            or not isinstance(scope, str)
+            or not isinstance(values, list)
+            or not all(isinstance(value, str) for value in values)
+        ):
+            notes.append("Eine Liste von Herstellern, Modellen, Standorten oder Shops fehlt.")
+            continue
+        if kind in (MANUFACTURER, MODEL):
+            scope = _module_list_scope(kind, scope)
+        if scope is None or len(scope) > MAX_SCOPE_LENGTH:
+            notes.append(f"Liste {KINDS[kind].plural} übersprungen: unbekannter Bereich.")
+            continue
+        try:
+            set_list(db, group.id, kind, scope, values)
+        except ValueListError as error:
+            notes.append(f"Liste {KINDS[kind].plural} übersprungen: {error}")
+
+
+def _module_list_scope(kind: str, scope: str) -> str | None:
+    """Lets the modules map the scope of a maker or model list to today's scope (#490).
+
+    The scope names an area of a module, which the core does not know; a module with such
+    lists says in ``AccountTransfer.list_scope`` whether the scope is its own.
+
+    :param kind: Kind of the list.
+    :param scope: Scope as the export has it.
+    :return: Today's scope, ``None`` when no module takes it.
+    """
+    for module in MODULES:
+        if module.account_transfer is None or module.account_transfer.list_scope is None:
+            continue
+        mapped = module.account_transfer.list_scope(kind, scope)
+        if mapped is not None:
+            return mapped
+    return None
 
 
 def _import_terms(db: Session, group: Group, terms: object, notes: list[str]) -> None:

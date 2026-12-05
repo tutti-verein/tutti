@@ -3,7 +3,7 @@
 
 The scopes come from the modules (``LoanKind.terms_scopes``): the scores have one, the inventory
 one per area. Each scope names the permission that may change its text, so the Notenwart keeps the
-terms of the scores and the Inventarwart those of instruments and uniforms; the board holds every
+terms of the scores and the Inventarwart those of instruments and clothing; the board holds every
 permission. Every member may read the texts, they concern whoever borrows something.
 
 The text is plain: blank lines separate paragraphs, single line breaks stay, a line starting with

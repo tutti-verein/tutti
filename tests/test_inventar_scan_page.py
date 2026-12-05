@@ -345,6 +345,30 @@ def test_confirm_issue_redirects_and_writes_the_loans(
     assert {loan.recipient_name for loan in written} == {"Frieda Muster"}
 
 
+def test_issue_condition_is_a_select_and_the_chosen_key_is_stored(
+    client: TestClient, db_session: Session, keeper: User, items: list[InventoryItem]
+) -> None:
+    """The state at issue is chosen from the list (#492) and kept on the page and the loans."""
+    page = client.post(
+        SCAN,
+        data={
+            "code": items[1].number,
+            "step": "add",
+            "mode": "issue",
+            "item": [str(items[0].id)],
+            "issue_condition": "good",
+        },
+    )
+    response = client.post(
+        SCAN, data=confirm_data(items, issue_condition="good"), follow_redirects=False
+    )
+
+    assert '<select class="form-select" id="issue_condition" name="issue_condition">' in page.text
+    assert '<option value="good" selected>Gut</option>' in page.text
+    assert response.status_code == 303
+    assert {loan.condition_out for loan in loans(db_session)} == {ItemCondition.GOOD}
+
+
 def test_confirm_issue_by_htmx_answers_with_an_hx_redirect(
     client: TestClient, db_session: Session, keeper: User, items: list[InventoryItem]
 ) -> None:
@@ -432,7 +456,7 @@ def test_confirm_return_closes_loans_with_state_and_note_per_row(
     by_item = {loan.object_id: loan for loan in loans(db_session)}
     assert all(loan.returned_on is not None for loan in by_item.values())
     first = by_item[items[0].id]
-    assert first.condition_in == "Gebraucht"
+    assert first.condition_in == ItemCondition.USED
     assert "Mundstück fehlt" in (first.note or "")
     assert by_item[items[1].id].condition_in is None
     assert items[0].condition == ItemCondition.USED
@@ -495,9 +519,9 @@ def test_return_drop_of_the_middle_row_keeps_state_and_note_of_the_others(
 
     assert response.status_code == 303
     by_item = {loan.object_id: loan for loan in loans(db_session)}
-    assert by_item[three[0].id].condition_in == "Gebraucht"
+    assert by_item[three[0].id].condition_in == ItemCondition.USED
     assert by_item[three[0].id].note == "a"
-    assert by_item[three[2].id].condition_in == "Gut"
+    assert by_item[three[2].id].condition_in == ItemCondition.GOOD
     assert by_item[three[2].id].note == "c"
     assert by_item[three[1].id].returned_on is None
     assert three[0].condition == ItemCondition.USED

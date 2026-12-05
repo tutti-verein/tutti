@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
-from tests.factories import add_member, make_group, make_inventory_item, make_user
+from tests.factories import add_member, inspect_item, make_group, make_inventory_item, make_user
 from tests.helpers import count_queries
 from tests.test_inventar_loans import put_loan
 from tutti.clock import today
@@ -507,6 +507,7 @@ def test_finish_keeps_last_checked_on_of_item_with_interval(
     """An item with its own inspection interval is not inspected by a count."""
     item = make_inventory_item(db_session, group, "Tuba", number="I-1")
     item.check_interval_months = 12
+    inspect_item(db_session, item)
     db_session.commit()
 
     finished_count(db_session, group, **{"I-1": 1})
@@ -525,6 +526,7 @@ def test_finish_keeps_last_checked_on_of_item_with_category_interval(
         name="Blech",
         number_prefix="B",
         check_interval_months=6,
+        check_intervals=[6],
     )
     db_session.add(category)
     item = make_inventory_item(db_session, group, "Tuba", number="I-1")
@@ -540,6 +542,34 @@ def test_finish_keeps_last_checked_on_of_item_with_category_interval(
 
     assert item.last_checked_on == old
     assert item.condition == ItemCondition.USED
+
+
+def test_finish_keeps_last_checked_on_of_inspected_item_without_interval(
+    db_session: Session, group: Group
+) -> None:
+    """A category with kinds of inspection but no interval still inspects its items (#488)."""
+    item = make_inventory_item(db_session, group, "Verstärker", number="I-1")
+    inspect_item(db_session, item, intervals=(), kinds=("Elektroprüfung",))
+    assert item.check_interval_months is None
+    assert item.category.check_intervals == []
+
+    finished_count(db_session, group, **{"I-1": 1})
+
+    assert item.last_checked_on is None
+
+
+def test_finish_sets_last_checked_on_of_item_whose_category_does_not_inspect(
+    db_session: Session, group: Group
+) -> None:
+    """An old interval of an item outside inspection does not stop the count (#488)."""
+    item = make_inventory_item(db_session, group, "Tuba", number="I-1")
+    # An interval from before #488, left on an item without category
+    item.check_interval_months = 12
+    db_session.commit()
+
+    finished_count(db_session, group, **{"I-1": 1})
+
+    assert item.last_checked_on == today()
 
 
 def test_finish_does_not_move_last_checked_on_back(db_session: Session, group: Group) -> None:

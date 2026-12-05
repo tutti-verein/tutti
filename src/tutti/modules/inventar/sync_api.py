@@ -124,7 +124,7 @@ def list_inventory_changes(
             item_out(
                 ctx,
                 v,
-                loans.get(v.item.id),
+                loans.get(v.item.id, []),
                 states.get(v.item.id),
                 parts.get(v.item.id),
                 parents.get(v.item.id),

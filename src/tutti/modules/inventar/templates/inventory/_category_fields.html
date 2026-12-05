@@ -1,0 +1,6 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Answer of the route …/{type_path}/fields (item_routes.listed_fields_route): the inspection fields of the chosen category
+   (#488, target #check-fields) and, swapped out of band, the listed extra fields of the area (#485, #listed-fields) and the unit (#527, #unit-field). #}
+{% include "inventory/_check_fields.html" %}
+{% if listed.fields %}{% set oob = true %}{% include "inventory/_listed_fields.html" %}{% endif %}
+{% if listed.unit %}{% set oob = true %}{% include "inventory/_unit_field.html" %}{% endif %}

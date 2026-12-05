@@ -19,7 +19,7 @@
 {%- endmacro %}
 
 {% macro object_cell(row) -%}
-{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">{{ row.kind.label }} (gelöscht)</span>{% endif %}
+{% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">{{ row.kind.label }} (gelöscht)</span>{% endif %}
 {%- endmacro %}
 
 {% macro due_cell(row) -%}
@@ -91,7 +91,7 @@
           <td>{{ object_cell(row) }}</td>
           <td>{{ row.loan.issued_on|date_de }}</td>
           <td>{{ due_cell(row) }}</td>
-          <td>{{ row.loan.condition_out or "" }}</td>
+          <td>{{ row.loan.condition_out|condition_label }}</td>
           {% if section.kind.confirmable %}<td>{{ confirmed_badge(row) }}</td>{% endif %}
           <td>{{ actions(row) }}</td>
         </tr>
@@ -106,7 +106,7 @@
         <span class="nw-grow">
           <strong>{{ object_cell(row) }}</strong>
           <small>Seit {{ row.loan.issued_on|date_de }} · zurück bis {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}</small>
-          {% if row.loan.condition_out %}<small>Zustand bei Ausgabe: {{ row.loan.condition_out }}</small>{% endif %}
+          {% if row.loan.condition_out %}<small>Zustand bei Ausgabe: {{ row.loan.condition_out|condition_label }}</small>{% endif %}
           {% if row.overdue or section.kind.confirmable %}
           <span class="d-flex flex-wrap gap-1 mt-1">
             {% if row.overdue %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}

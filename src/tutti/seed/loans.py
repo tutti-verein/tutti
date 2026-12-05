@@ -46,7 +46,7 @@ INSTRUMENT_TERMS = "\n\n".join(
     )
 )
 
-UNIFORM_TERMS = "\n\n".join(
+CLOTHING_TERMS = "\n\n".join(
     (
         "# Tragen und Pflegen\n"
         "Die Uniform wird nur bei Auftritten der Stadtkapelle getragen. Jacke und Hose bitte nur"
@@ -57,7 +57,7 @@ UNIFORM_TERMS = "\n\n".join(
     )
 )
 
-TERMS = {"inventar.instrument": INSTRUMENT_TERMS, "inventar.uniform": UNIFORM_TERMS}
+TERMS = {"inventar.instrument": INSTRUMENT_TERMS, "inventar.clothing": CLOTHING_TERMS}
 
 # Items of the inventory seed whose issue the member has confirmed in the app; the others wait
 CONFIRMED_ITEMS = ("Uniformjacke", "Uniformhose")
@@ -69,7 +69,7 @@ ROLE_ACTOR = Actor(None, "Vorstand (Demo)")
 
 
 def seed_loan_terms(db: Session, group: Group) -> None:
-    """Stores the demo loan terms of instruments and uniforms for a group.
+    """Stores the demo loan terms of instruments and clothing for a group.
 
     :param db: Database session, the caller commits.
     :param group: The demo group.

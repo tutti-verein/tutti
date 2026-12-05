@@ -14,9 +14,6 @@
     <p>{{ area.description }}</p>
   </div>
   <div class="nw-actions">
-    {% if has_sizes %}
-    <a href="/g/{{ ctx.group.slug }}/inventory/sizes" class="btn btn-outline-secondary"><i class="bi bi-rulers" aria-hidden="true"></i> Größen</a>
-    {% endif %}
     {% if can_write %}
     <a href="{{ list_path }}/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neu</a>
     {% endif %}
@@ -35,7 +32,7 @@
       hx-get="{{ list_path }}" hx-params="not area,id" hx-target="#inventory-results" hx-push-url="true"
       hx-trigger="input changed delay:300ms from:input[name=q], change from:select">
   {% if filters.name %}
-  {# Exact name from a link of the page "Größen"; stays while the other filters change #}
+  {# Exact name (filter `name`, #211); stays while the other filters change #}
   <input type="hidden" name="name" value="{{ filters.name }}">
   <p class="nw-muted">Nur „{{ filters.name }}“ · <a href="{{ list_path }}">alle anzeigen</a></p>
   {% endif %}
@@ -82,6 +79,17 @@
         <option value="">Alle</option>
         {% for value in sizes %}
         <option {{ "selected" if value == filters.size }}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% if cuts %}
+    <div class="col-6 col-md-6 col-lg-3">
+      <label class="form-label" for="cut">Schnitt</label>
+      <select class="form-select" id="cut" name="cut">
+        <option value="">Alle</option>
+        {% for value in cuts %}
+        <option {{ "selected" if value == filters.cut }}>{{ value }}</option>
         {% endfor %}
       </select>
     </div>

@@ -58,6 +58,7 @@ ITEM_FIELDS: dict[str, str] = {
     "location": "Standort",
     "last_checked_on": "Zuletzt geprüft",
     "check_interval_months": "Prüfintervall (Monate)",
+    "check_kind": "Prüfart",
     "replacement_value": "Wiederbeschaffungswert",
     "note": "Bemerkung",
     "purchase_date": "Kaufdatum",

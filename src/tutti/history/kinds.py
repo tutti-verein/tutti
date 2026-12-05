@@ -18,6 +18,8 @@ CORE_EVENTS: dict[str, str] = {
     "loaned": "Ausgeliehen",
     "extended": "Verlängert",
     "returned": "Zurückgegeben",
+    # Lost units of a stock, closed on the loan and taken off the stock (#483)
+    "written_off": "Als verloren ausgebucht",
     # The recipient member confirmed receipt and loan terms in the app (#421)
     "confirmed": "Empfang bestätigt",
 }

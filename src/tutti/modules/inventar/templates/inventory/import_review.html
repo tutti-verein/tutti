@@ -105,10 +105,27 @@
     {% for category in report.new_categories %}<li>{{ category.area_label }}: {{ category.name }} <span class="nw-muted">(Kürzel {{ category.prefix }})</span></li>{% endfor %}
   </ul>
   {% endif %}
+  {% if report.new_values %}
+  <h3 class="h6">Neue Werte in Kategorien</h3>
+  <p class="nw-muted">Diese Größen und Farben stehen noch nicht in der Liste ihrer Kategorie. Der Import fügt sie dort hinzu.</p>
+  <ul>
+    {% for new in report.new_values %}<li>{{ new.area_label }} · {{ new.category }}: {{ new.field }} „{{ new.value }}“</li>{% endfor %}
+  </ul>
+  {% endif %}
   {% if report.new_locations %}
   <h3 class="h6">Neue Standorte</h3>
+  <p class="nw-muted">Der Import fügt sie der Liste der Standorte hinzu.</p>
   <ul>
     {% for location in report.new_locations %}<li>{{ location }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if report.new_manufacturers or report.new_models or report.new_shops %}
+  <h3 class="h6">Neue Hersteller, Modelle und Shops</h3>
+  <p class="nw-muted">Diese Werte stehen noch nicht in den Listen der Gruppe. Der Import fügt sie dort hinzu.</p>
+  <ul>
+    {% for name in report.new_manufacturers %}<li>Hersteller {{ name }}</li>{% endfor %}
+    {% for name in report.new_models %}<li>Modell {{ name }}</li>{% endfor %}
+    {% for name in report.new_shops %}<li>Shop {{ name }}</li>{% endfor %}
   </ul>
   {% endif %}
 

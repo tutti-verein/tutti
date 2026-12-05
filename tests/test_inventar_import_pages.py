@@ -225,7 +225,7 @@ def test_an_upload_shows_the_review_page_and_writes_nothing(client, db_session, 
         assert name in text
     assert select_of(text, "role_0") == "skip"
     assert select_of(text, "role_1") == "items"
-    assert select_of(text, "role_2") == "area:uniform"
+    assert select_of(text, "role_2") == "area:clothing"
     assert select_of(text, "role_3") == "loans"
     assert select_of(text, "map_1_0") == "number"
     assert select_of(text, "map_1_2") == "name"
@@ -281,13 +281,13 @@ def test_check_guesses_the_columns_again_for_a_changed_role(client, group, keepe
     fields = form_of(review(client).text, "/check")
     assert fields["role_0"] == "skip"
     assert 'name="map_0_0"' not in review(client).text
-    fields["role_0"] = "area:uniform"
+    fields["role_0"] = "area:clothing"
     fields["prev_role_0"] = "skip"
 
     again = client.post(f"{BASE}/check", data=fields)
 
     assert again.status_code == 200
-    assert select_of(again.text, "role_0") == "area:uniform"
+    assert select_of(again.text, "role_0") == "area:clothing"
     assert 'name="map_0_0"' in again.text
 
 

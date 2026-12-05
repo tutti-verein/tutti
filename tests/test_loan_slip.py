@@ -41,7 +41,7 @@ from tutti.filestore import file_store
 from tutti.loans import routes as loan_routes
 from tutti.loans import slip as slip_module
 from tutti.loans import slip_render
-from tutti.loans.service import MAX_NAME_LENGTH, LoanError, loan_in_group, return_loan
+from tutti.loans.service import LoanError, loan_in_group, return_loan
 from tutti.loans.slip import (
     LOGO_MAX_PIXELS,
     MAX_LINES,
@@ -227,7 +227,7 @@ def test_score_slip_is_a_pdf_with_every_fact_of_the_loan(
             "object_id": str(score_set.id),
             "recipient": "Frieda Muster",
             "contact": "frieda@example.org",
-            "condition": "leicht abgegriffen",
+            "condition": "used",
             "note": "Posaune 3 fehlt",
         },
     )
@@ -248,7 +248,7 @@ def test_score_slip_is_a_pdf_with_every_fact_of_the_loan(
         "Frieda Muster",
         "frieda@example.org",
         "Böhmischer Traum",
-        "leicht abgegriffen",
+        "Gebraucht",
         "Posaune 3 fehlt",
     ):
         assert expected in text
@@ -930,7 +930,7 @@ def test_taking_back_two_of_three_gives_each_its_own_state_and_the_note(
             "note": "Alles abgegeben",
             "row": [str(entry.id) for entry in loans],
             "take": [str(loans[0].id), str(loans[2].id)],
-            "condition": ["gut", "ungeprüft", "Kratzer"],
+            "condition": ["gut", "new", "defective"],
         },
         follow_redirects=False,
     )
@@ -943,7 +943,7 @@ def test_taking_back_two_of_three_gives_each_its_own_state_and_the_note(
         db_session.refresh(entry)
     first, second, third = loans
     assert (first.returned_on, third.returned_on) == (date.fromisoformat(day),) * 2
-    assert (first.condition_in, third.condition_in) == ("gut", "Kratzer")
+    assert (first.condition_in, third.condition_in) == ("good", "defective")
     assert "Alles abgegeben" in (first.note or "")
     assert "Alles abgegeben" in (third.note or "")
     assert second.returned_on is None
@@ -1028,14 +1028,14 @@ def test_nothing_ticked_answers_422_and_keeps_the_entries(
         handover_url(loans[0]),
         data={
             "row": [str(entry.id) for entry in loans],
-            "condition": ["Delle", ""],
+            "condition": ["needs_repair", ""],
             "note": "Vermerk",
         },
     )
 
     assert response.status_code == 422
     assert "Wähle mindestens eine Zeile." in response.text
-    assert "Delle" in response.text
+    assert '<option value="needs_repair" selected>Reparaturbedürftig</option>' in response.text
     assert "Vermerk" in response.text
     for entry in loans:
         db_session.refresh(entry)
@@ -1134,7 +1134,7 @@ def test_locked_loan_is_reloaded_after_a_return_committed_elsewhere(
 def test_failing_second_row_rolls_back_the_first_return_of_the_handover(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """A too long state on the second ticked row answers 422 and takes back neither loan.
+    """An unknown state on the second ticked row answers 422 and takes back neither loan.
 
     The first row is valid and gets returned inside the transaction; the error of the second
     must roll it back with its "returned" event and the ``loans_returned`` figure.
@@ -1146,12 +1146,12 @@ def test_failing_second_row_rolls_back_the_first_return_of_the_handover(
         data={
             "row": [str(entry.id) for entry in loans],
             "take": [str(entry.id) for entry in loans],
-            "condition": ["gut", "x" * (MAX_NAME_LENGTH + 1)],
+            "condition": ["gut", "Kratzer"],
         },
     )
 
     assert response.status_code == 422
-    assert "ist zu lang" in response.text
+    assert "Unbekannter Zustand" in response.text
     for entry in loans:
         db_session.refresh(entry)
         assert entry.returned_on is None
@@ -1215,13 +1215,12 @@ def test_inventory_slip_shows_maker_serial_number_and_size_below_the_label(
     horn.purchase_shop = "Musikhaus Beispielstadt"
     case = add_part(db_session, horn, make_inventory_item(db_session, group, "Tenorhorn Koffer"))
     case.manufacturer = "Koffermacher Muster"
-    jackets = create_category(db_session, group, "uniform", "Jacken")
-    jackets.size_label = "Konfektionsgröße"
+    jackets = create_category(db_session, group, "clothing", "Jacken")
     jacket = make_inventory_item(
-        db_session, group, "Uniformjacke", area="uniform", details={"size": "50"}
+        db_session, group, "Uniformjacke", area="clothing", details={"size": "50"}
     )
     jacket.category_id = jackets.id
-    tie = make_inventory_item(db_session, group, "Krawatte", area="uniform", details={"size": "M"})
+    tie = make_inventory_item(db_session, group, "Krawatte", area="clothing", details={"size": "M"})
     db_session.commit()
     for item, extra in ((horn, {"with_parts": "true"}), (jacket, {}), (tie, {})):
         client.post(
@@ -1241,7 +1240,7 @@ def test_inventory_slip_shows_maker_serial_number_and_size_below_the_label(
     assert small_spans(response.content) == [
         "Musterklang TH-300 · Seriennr. MK-48213",
         "Koffermacher Muster",
-        "Konfektionsgröße 50",
+        "Größe 50",
         "Größe M",
     ]
     assert "Musikhaus Beispielstadt" not in pdf_text(response.content)
@@ -1315,17 +1314,16 @@ def test_long_facts_are_wrapped_shortened_and_stay_on_a4_over_several_pages() ->
 def test_partner_group_slip_shows_the_facts_of_shared_items_but_no_purchase_data(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """A partner group issuing shared items gets maker, serial number and the owner's size label."""
+    """A partner group issuing shared items gets maker, serial number and size."""
     youth = make_group(db_session, "jugend", "Jugendkapelle Beispielstadt", account=group.account)
     youth.enabled_modules = [*youth.enabled_modules, "inventar"]
     horn = make_inventory_item(db_session, group, "Tenorhorn")
     horn.manufacturer, horn.model, horn.serial_number = "Musterklang", "TH-300", "MK-48213"
     horn.purchase_shop, horn.invoice_number = "Musikhaus Beispielstadt", "MB-2026-17"
     horn.purchase_cost = Decimal("2450.00")
-    hats = create_category(db_session, group, "uniform", "Hüte")
-    hats.size_label = "Kopfumfang"
+    hats = create_category(db_session, group, "clothing", "Hüte")
     hat = make_inventory_item(
-        db_session, group, "Uniformhut", area="uniform", details={"size": "58"}
+        db_session, group, "Uniformhut", area="clothing", details={"size": "58"}
     )
     hat.category_id = hats.id
     set_grant(db_session, group, youth.id, ShareLevel.ISSUE)
@@ -1348,7 +1346,7 @@ def test_partner_group_slip_shows_the_facts_of_shared_items_but_no_purchase_data
     assert response.status_code == 200
     assert small_spans(response.content) == [
         "Musterklang TH-300 · Seriennr. MK-48213",
-        "Kopfumfang 58",
+        "Größe 58",
     ]
     text = flat(pdf_text(response.content))
     for purchase in ("Musikhaus Beispielstadt", "MB-2026-17", "2450", "2.450"):

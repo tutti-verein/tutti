@@ -184,15 +184,15 @@ def test_total_counts_own_items_in_use_and_an_entry_with_a_quantity_once(
 def test_every_area_has_a_figure_even_without_items(db_session: Session, group: Group) -> None:
     """Expects one items_<area> key per area, 0 for empty ones, counting the right area."""
     make_inventory_item(db_session, group, "Tuba")
-    make_inventory_item(db_session, group, "Jacke", area="uniform")
-    make_inventory_item(db_session, group, "Jacke 2", area="uniform")
+    make_inventory_item(db_session, group, "Jacke", area="clothing")
+    make_inventory_item(db_session, group, "Jacke 2", area="clothing")
 
     figures = stock_figures(db_session, group)
 
     for area in ITEM_TYPES:
         assert f"inventar.items_{area.key}" in figures
     assert figures["inventar.items_instrument"] == 1
-    assert figures["inventar.items_uniform"] == 2
+    assert figures["inventar.items_clothing"] == 2
     assert figures["inventar.items_technology"] == 0
 
 
@@ -337,7 +337,7 @@ def test_values_are_summed_by_area_in_rounded_whole_euros_without_retired_items(
     """Expects purchase prices and replacement values rounded, retired items left out."""
     priced(db_session, group, "Tuba", "1200.60", replacement="2000.20")
     priced(db_session, group, "Horn", "300.20", replacement="400.30")
-    priced(db_session, group, "Jacke", "80.70", area="uniform")
+    priced(db_session, group, "Jacke", "80.70", area="clothing")
     priced(db_session, group, "Ohne Preis", None)
     gone = priced(db_session, group, "Verkauft", "5000", replacement="6000")
     retire_item(db_session, gone, today(), "verkauft")
@@ -346,7 +346,7 @@ def test_values_are_summed_by_area_in_rounded_whole_euros_without_retired_items(
     figures = stock_figures(db_session, group)
 
     assert figures["inventar.value_instrument"] == 1501
-    assert figures["inventar.value_uniform"] == 81
+    assert figures["inventar.value_clothing"] == 81
     assert figures["inventar.value_technology"] == 0
     assert figures["inventar.value_purchase"] == 1582
     # 2000.20 + 400.30 = 2400.50, which rounds up on an invoice
@@ -357,12 +357,12 @@ def test_purchase_prices_are_rounded_half_up_to_whole_euros(
     db_session: Session, group: Group
 ) -> None:
     """Expects 0.50 euro to count as 1 and 2.49 euros as 2, not banker's rounding."""
-    priced(db_session, group, "Halber Euro", "0.50", area="uniform")
+    priced(db_session, group, "Halber Euro", "0.50", area="clothing")
     priced(db_session, group, "Knapp zwei", "2.49", area="technology")
 
     figures = stock_figures(db_session, group)
 
-    assert figures["inventar.value_uniform"] == 1
+    assert figures["inventar.value_clothing"] == 1
     assert figures["inventar.value_technology"] == 2
     assert figures["inventar.value_purchase"] == 3
 

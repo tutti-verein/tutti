@@ -9,7 +9,7 @@ of every area, some of them issued to members, so lists, sizes and the offline s
 inventory carry load as well. Part of the score sets and items have purchase data within the
 last year, issued items a due day and some items a paid repair, so the charts of the start pages
 and the statistics (#373) count real rows. Half of the groups keep loan terms (#419) for scores,
-instruments and uniforms, so the slips and the page of the terms carry text, and some groups print
+instruments and clothing, so the slips and the page of the terms carry text, and some groups print
 lines to sign on their slips (#420), part of them with the guardian line. The Inventarwart has a
 few items of their own issued, and part of all issues to members are confirmed in the app (#421),
 so "Meine Ausrüstung" shows both states and Locust has something to confirm. Members reported
@@ -84,6 +84,7 @@ from tutti.models import (
     User,
 )
 from tutti.modules import MODULES
+from tutti.modules.inventar.checks import set_checks
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.maintenance import MaintenanceValues, Report, create_record
 from tutti.modules.inventar.service import (
@@ -94,10 +95,12 @@ from tutti.modules.inventar.service import (
     ensure_default_categories,
     item_type,
 )
+from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.noten.setlists.ordering import piece_key
 from tutti.musical_keys import KEY_CHOICES, MusicalKey
+from tutti.purchase import PurchaseValues
 from tutti.quotas.reconcile import reconcile_all
-from tutti.seed.loans import INSTRUMENT_TERMS, UNIFORM_TERMS
+from tutti.seed.loans import CLOTHING_TERMS, INSTRUMENT_TERMS
 from tutti.seed.samples import forscore_backup, forscore_export, part_pdf
 from tutti.storage import score_file_key
 
@@ -134,20 +137,32 @@ COMPOSERS = ["Anna Beispiel", "Bert Muster", "Clara Probe", "Dora Klang", "Emil 
 GENRES = ["Marsch", "Polka", "Walzer", "Konzert", "Choral", "Unterhaltung"]
 
 # Inventory: area, share of the items, invented names, extra fields, whether one item counts
-# several things; the shares follow a typical club (many instruments and uniform parts)
+# several things; the shares follow a typical club (many instruments and clothing parts)
 INVENTORY_AREAS = [
     ("instrument", 40, ["Trompete", "Tenorhorn", "Tuba", "Klarinette", "Posaune", "Querflöte"], {}),
-    ("uniform", 35, ["Uniformjacke", "Uniformhose", "Weste", "Hut"], {}),
+    # Clothing holds more than the uniform since #494: polo shirts and helmets as well
+    ("clothing", 35, ["Uniformjacke", "Uniformhose", "Weste", "Hut", "Poloshirt", "Helm"], {}),
     ("office", 5, ["Drucker", "Laminiergerät", "Ordner"], {"kind": "Bürogerät"}),
     ("technology", 10, ["Aktivlautsprecher", "Mischpult", "Mikrofon", "Notenpultleuchte"], {}),
     ("event", 5, ["Festzeltgarnitur", "Pavillon", "Kabeltrommel"], {}),
     ("other", 5, ["Notenständer", "Instrumentenkoffer", "Reinigungsset"], {}),
 ]
+# Kinds of inspection of the technology categories (#488); the other areas are not inspected
+CHECK_KINDS = ["Elektroprüfung (DGUV V3)", "Sichtprüfung"]
+# Units of the stocks in turn (#527); those other than "Stück" land in the lists of the categories
+UNITS_IN_TURN = ["Stück", "Meter", "Stück", "Rolle"]
+# Days since the last inspection of technology items, by item: some overdue, some due, some fine
+CHECKED_DAYS_AGO = [30, 200, 340, 380, 500, 720, 800]
 TUNINGS = ["B", "Es", "F", "C"]
 SIZES = ["44", "46", "48", "50", "52", "54", "56"]
+# Cuts of the clothing parts, the default list of every clothing category (#493)
+CUTS = list(CUT_OPTIONS)
 MAKERS = ["Blechwerk Beispiel", "Holzklang Muster", "Trachten Beispiel", "Tonwerk Muster", None]
+# Models and shops the items choose from; the lists of the group grow with them (#490)
+MODELS = ["M-100", "M-200", "M-300"]
+SHOPS = ["Musikhaus Muster", "Instrumentenbau Beispiel", "Fachhandel Lasttest"]
 CONDITIONS = [ItemCondition.NEW, ItemCondition.VERY_GOOD, ItemCondition.GOOD, ItemCondition.USED]
-# Share of the single instruments and uniform parts that are issued to a member
+# Share of the single instruments and clothing parts that are issued to a member
 ISSUED_SHARE = 0.25
 # Share of score sets and items with purchase data, spread over the last year (charts, #373)
 PURCHASE_SHARE = 0.4
@@ -160,7 +175,7 @@ TERMS_SHARE = 0.5
 LOAN_TERMS = {
     "noten": "# Leihe\nNotensätze bitte vollständig und ohne Eintragungen mit Kuli zurückgeben.",
     "inventar.instrument": INSTRUMENT_TERMS,
-    "inventar.uniform": UNIFORM_TERMS,
+    "inventar.clothing": CLOTHING_TERMS,
 }
 # Share of the groups whose slips have lines to sign (#420), and of those the share with the
 # guardian line
@@ -208,8 +223,10 @@ class SeedSize:
     :ivar repertoire: Pieces of the repertoire folder of each group (#408), 0 for none.
     :ivar returns: Returned handovers of two single items per group (#423), 0 for none; fewer
         when the group has not that many single items that are not issued.
-    :ivar reserved: Uniform parts per group, on top of ``items``, that only Locust issues, several
+    :ivar reserved: Clothing parts per group, on top of ``items``, that only Locust issues, several
         at once, and takes back again (#435); 0 for none.
+    :ivar stocks: Stocks of ``STOCK_UNITS`` ties per group, on top of ``items``, partly out to
+        members, of which Locust issues and takes back single units (#483); 0 for none.
     """
 
     groups: int = 300
@@ -222,6 +239,7 @@ class SeedSize:
     repertoire: int = 60
     returns: int = 5
     reserved: int = 3
+    stocks: int = 2
 
 
 class SeedError(Exception):
@@ -287,7 +305,10 @@ def seed_inventory(
     """Fills the inventory of a group with items of every area and issues some to members.
 
     Items go through the service like in the app, so history, sync entries and change numbers
-    are there; the issues are written as loans that already happened (``record_loan``).
+    are there; the issues are written as loans that already happened (``record_loan``). The
+    technology categories inspect their items every 12 or 24 months (#488), so the page
+    "Wartung" and the figures of due inspections have work; the days of the last inspection
+    follow the position of the item, not the random numbers, so the rest of the data stays.
 
     :param db: Database session, the caller commits.
     :param group: The new group.
@@ -296,6 +317,8 @@ def seed_inventory(
     :param rng: Random numbers of this group.
     """
     ensure_default_categories(db, group)
+    for category in categories(db, group, "technology"):
+        set_checks(category, CHECK_KINDS, [12, 24], 12)
     total_share = sum(share for _, share, _, _ in INVENTORY_AREAS)
     issued_since = date(2026, 9, 1)
     amounts = [max(1, count * share // total_share) for _, share, _, _ in INVENTORY_AREAS]
@@ -303,27 +326,39 @@ def seed_inventory(
     amounts[0] += max(0, count - sum(amounts))
     for (area, _, names, details), amount in zip(INVENTORY_AREAS, amounts, strict=True):
         area_categories = categories(db, group, area)
-        single = area in ("instrument", "uniform")
-        for _ in range(amount):
+        single = area in ("instrument", "clothing")
+        checked = area == "technology"
+        for index in range(amount):
             extra = dict(details)
             if area == "instrument":
                 extra["tuning"] = rng.choice(TUNINGS)
-            elif area == "uniform":
+            elif area == "clothing":
                 extra["size"] = rng.choice(SIZES)
+                extra["cut"] = rng.choice(CUTS)
             item = create_item(
                 db,
                 group,
                 area,
                 counted=False,
+                # Sizes and colours outside a list are added to it, never refused (#485)
+                extend_lists=True,
                 values=ItemValues(
                     name=rng.choice(names),
                     category_id=rng.choice(area_categories).id if area_categories else None,
-                    manufacturer=rng.choice(MAKERS),
+                    manufacturer=(maker := rng.choice(MAKERS)),
+                    model=rng.choice(MODELS) if maker else None,
+                    purchase=PurchaseValues(purchase_shop=rng.choice(SHOPS)),
                     condition=rng.choice(CONDITIONS),
                     location=f"Lager {rng.randint(1, 4)}",
                     details=extra,
                     quantity=1 if single else rng.choice([1, 2, 10, 20]),
-                    unit="Stück",
+                    # By position, not by random number, so the rest of the data stays
+                    unit="Stück" if single else UNITS_IN_TURN[index % len(UNITS_IN_TURN)],
+                    check_kind=CHECK_KINDS[index % len(CHECK_KINDS)] if checked else None,
+                    last_checked_on=today()
+                    - timedelta(days=CHECKED_DAYS_AGO[index % len(CHECKED_DAYS_AGO)])
+                    if checked
+                    else None,
                 ),
             )
             if single and rng.random() < ISSUED_SHARE:
@@ -497,6 +532,9 @@ def seed_group(
     # After everything else and without random numbers, so no other data changes (#435)
     if size.items and size.reserved:
         seed_reserved(db, group, size.reserved)
+    # After the reserved parts and without random numbers, for the same reason (#483)
+    if size.items and size.stocks:
+        seed_stocks(db, group, size.stocks, members)
     db.commit()
 
 
@@ -557,7 +595,7 @@ def seed_confirmations(
             select(InventoryItem.id)
             .where(
                 InventoryItem.group_id == group.id,
-                InventoryItem.area.in_(("instrument", "uniform")),
+                InventoryItem.area.in_(("instrument", "clothing")),
                 InventoryItem.id.not_in(lent),
             )
             .order_by(InventoryItem.number)
@@ -619,7 +657,7 @@ def seed_returns(
             select(InventoryItem.id)
             .where(
                 InventoryItem.group_id == group.id,
-                InventoryItem.area.in_(("instrument", "uniform")),
+                InventoryItem.area.in_(("instrument", "clothing")),
                 InventoryItem.id.not_in(issued),
             )
             .order_by(InventoryItem.number)
@@ -642,10 +680,10 @@ def seed_returns(
                 issued_on=issued_on,
                 due_on=returned_on,
                 returned_on=returned_on,
-                condition_in="Kratzer am Gehäuse" if position == 0 else None,
+                condition_in=ItemCondition.USED if position == 0 else None,
                 user_id=keeper.id,
             )
-            loan.condition_out = "gut"
+            loan.condition_out = ItemCondition.GOOD
 
 
 def seed_outside_loans(db: Session, group: Group, members: list[tuple[Membership, User]]) -> None:
@@ -665,7 +703,7 @@ def seed_outside_loans(db: Session, group: Group, members: list[tuple[Membership
             select(InventoryItem.id)
             .where(
                 InventoryItem.group_id == group.id,
-                InventoryItem.area.in_(("instrument", "uniform")),
+                InventoryItem.area.in_(("instrument", "clothing")),
                 InventoryItem.id.not_in(lent),
             )
             .order_by(InventoryItem.number.desc())
@@ -731,12 +769,12 @@ def seed_repertoire(
     db.add(folder)
 
 
-# Name of the uniform parts only Locust issues, several at once (#435)
+# Name of the clothing parts only Locust issues, several at once (#435)
 RESERVED_NAME = "Reserveweste"
 
 
 def seed_reserved(db: Session, group: Group, count: int) -> None:
-    """Creates the uniform parts that only Locust issues and takes back (#435).
+    """Creates the clothing parts that only Locust issues and takes back (#435).
 
     Items of their own, so the issue of several at once changes none of the loans the other
     users read, and the rest of the seed stays as it was.
@@ -749,14 +787,83 @@ def seed_reserved(db: Session, group: Group, count: int) -> None:
         create_item(
             db,
             group,
-            "uniform",
+            "clothing",
             counted=False,
-            values=ItemValues(name=RESERVED_NAME, unit="Stück", details={"size": SIZES[0]}),
+            # Sizes outside a list are added to it, never refused (#485)
+            extend_lists=True,
+            values=ItemValues(
+                name=RESERVED_NAME, unit="Stück", details={"size": SIZES[0], "cut": CUTS[0]}
+            ),
         )
 
 
+STOCK_NAME = "Lasttest-Krawatte"
+# Units of every stock, and the units each of the first members has out of it
+STOCK_UNITS = 50
+STOCK_LOANS = (3, 2, 1)
+
+
+def seed_stocks(
+    db: Session, group: Group, count: int, members: list[tuple[Membership, User]]
+) -> None:
+    """Creates stocks of ties that are partly out to members, several loans each (#483).
+
+    The free units stay far above what Locust issues at once, so its issues do not fail.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after everything else.
+    :param count: How many stocks, ``SeedSize.stocks``.
+    :param members: Members with their users, the recipients of the units out.
+    """
+    issued_on = date(2026, 10, 1)
+    for _ in range(count):
+        item = create_item(
+            db,
+            group,
+            "clothing",
+            counted=False,
+            # Sizes outside a list are added to it, never refused (#485)
+            extend_lists=True,
+            values=ItemValues(
+                name=STOCK_NAME,
+                quantity=STOCK_UNITS,
+                unit="Stück",
+                details={"size": SIZES[0], "cut": "Unisex"},
+            ),
+        )
+        for (membership, user), units in zip(members, STOCK_LOANS, strict=False):
+            record_loan(
+                db,
+                group_id=group.id,
+                kind=ITEM_LOAN_KIND,
+                object_id=item.id,
+                recipient=user.display_name,
+                membership_id=membership.id,
+                issued_on=issued_on,
+                due_on=issued_on + timedelta(days=ISSUE_DAYS),
+                quantity=units,
+                stock=True,
+            )
+
+
+def stock_items(db: Session, group: Group) -> list[uuid.UUID]:
+    """Lists the stocks Locust issues single units of (#483).
+
+    :param db: Database session.
+    :param group: The group, after the whole seed.
+    :return: Ids of the stocks, by inventory number.
+    """
+    return list(
+        db.scalars(
+            select(InventoryItem.id)
+            .where(InventoryItem.group_id == group.id, InventoryItem.name == STOCK_NAME)
+            .order_by(InventoryItem.number)
+        )
+    )
+
+
 def reserved_items(db: Session, group: Group, count: int) -> list[uuid.UUID]:
-    """Lists the uniform parts only Locust issues, several at once, and takes back (#435).
+    """Lists the clothing parts only Locust issues, several at once, and takes back (#435).
 
     :param db: Database session.
     :param group: The group, after the whole seed.
@@ -830,6 +937,8 @@ def describe_data(db: Session, size: SeedSize) -> dict:
             "reserved_items": [
                 str(item_id) for item_id in reserved_items(db, group, size.reserved)
             ],
+            # Stocks partly out, Locust issues and takes back single units (#483)
+            "stock_items": [str(item_id) for item_id in stock_items(db, group)],
             # Returned item loans, each opens the receipt of its return (#423)
             "returned_loans": [
                 str(loan_id)
@@ -955,12 +1064,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repertoire", type=int, default=defaults.repertoire)
     parser.add_argument("--returns", type=int, default=defaults.returns)
     parser.add_argument("--reserved", type=int, default=defaults.reserved)
+    parser.add_argument("--stocks", type=int, default=defaults.stocks)
     args = parser.parse_args(argv)
     if min(args.groups, args.parts) < 1 or args.members < 2:
         # Member 0 runs the scores, member 1 the inventory; both have a Locust user of their own
         parser.error("--groups and --parts must be at least 1, --members at least 2")
     amounts = (args.score_sets, args.setlists, args.entries, args.items, args.repertoire)
-    if min(*amounts, args.returns, args.reserved) < 0:
+    if min(*amounts, args.returns, args.reserved, args.stocks) < 0:
         parser.error("amounts must not be negative")
     size = SeedSize(
         args.groups,
@@ -973,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
         args.repertoire,
         args.returns,
         args.reserved,
+        args.stocks,
     )
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     # The reconciliation reports every account as off, which is expected after the bulk insert

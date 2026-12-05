@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the sizes of uniform parts in the inventory: web pages and JSON API (#211).
+"""Tests for the sizes of clothing parts in the inventory: web pages and JSON API (#211).
 
-Covers the page "Größen" (rights, tenant isolation, area check), the size filter of the list,
-the size fields of the categories page and its forms, the JSON routes ``/inventory/sizes``,
+Covers that the page "Größen" is gone (#491), the size and name filters of the list, the size
+fields of the categories page and its forms, the JSON routes ``/inventory/sizes``,
 ``items?size=`` and the size fields of the category routes, and the size suggestions. Groups
 and names are invented (Beispielstadt, Musterhausen).
 """
 
-import html
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlencode
 
 import pytest
 from fastapi import FastAPI
@@ -111,20 +110,20 @@ def jacket(db: Session, group: Group, size: str, **extra: int) -> InventoryItem:
     :return: The item.
     """
     return make_inventory_item(
-        db, group, "Uniformjacke", area="uniform", details={"size": size}, **extra
+        db, group, "Uniformjacke", area="clothing", details={"size": size}, **extra
     )
 
 
-def uniform_category(db: Session, group: Group, name: str = "Jacken") -> InventoryCategory:
-    """Creates a uniform category with a label and sizes.
+def clothing_category(db: Session, group: Group, name: str = "Jacken") -> InventoryCategory:
+    """Creates a clothing category with sizes.
 
     :param db: Database session of the test.
     :param group: The group.
     :param name: Name of the category.
     :return: The category.
     """
-    created = create_category(db, group, "uniform", name)
-    set_sizes(created, "Konfektionsgröße", ["48", "50", "52"])
+    created = create_category(db, group, "clothing", name)
+    set_sizes(created, ["48", "50", "52"])
     db.commit()
     return created
 
@@ -140,110 +139,35 @@ def stored(db: Session, category: InventoryCategory) -> InventoryCategory:
     return db.get(InventoryCategory, category.id)  # type: ignore[return-value]
 
 
-# --- web: page "Größen" -------------------------------------------------------------------------
+# --- web: no page "Größen" (#491) ------------------------------------------------------------
 
 
-def test_sizes_page_shows_part_size_and_free_count_for_the_inventarwart(
+def test_sizes_page_is_gone_and_the_list_has_no_button(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """Whoever may issue sees the part, its size and how many pieces are free."""
-    jacket(db_session, group, "52", quantity=3)
-    put_loan(db_session, group, jacket(db_session, group, "52"))
+    """``/inventory/sizes`` no longer exists (#491); the list and the menu do not link to it."""
+    jacket(db_session, group, "52")
     log_in(client, keeper, settings)
 
-    response = client.get(f"{WEB}/sizes")
-
-    assert response.status_code == 200
-    assert "Uniformjacke" in response.text
-    assert "<strong>52</strong>" in response.text
-    assert "3 von 4 frei" in response.text
-    assert "1 ausgegeben" in response.text
-
-
-def test_sizes_page_shows_only_the_stock_to_a_reader_without_issue_right(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, reader: User
-) -> None:
-    """A reader sees pieces but neither "frei" nor issued counts."""
-    jacket(db_session, group, "52", quantity=3)
-    put_loan(db_session, group, jacket(db_session, group, "52"))
-    log_in(client, reader, settings)
-
-    response = client.get(f"{WEB}/sizes")
-
-    assert response.status_code == 200
-    assert "Uniformjacke" in response.text
-    assert "4 Stück" in response.text
-    assert "frei" not in response.text
-    assert "ausgegeben" not in response.text
-
-
-def test_sizes_page_is_404_for_a_non_member(
-    client: TestClient, settings: Settings, db_session: Session, group: Group
-) -> None:
-    """Someone outside the group does not learn that the page exists."""
-    outsider = make_user(db_session, "Nora Nachbar")
-    log_in(client, outsider, settings)
+    page = client.get(f"{WEB}/clothing").text
 
     assert client.get(f"{WEB}/sizes").status_code == 404
-
-
-def test_sizes_page_is_403_for_a_member_without_inventory_rights(
-    client: TestClient, settings: Settings, db_session: Session, group: Group
-) -> None:
-    """A member of the group without ``inventar.lesen`` may not open the page."""
-    nobody = member_with(db_session, group, [], "Karl Keinrecht")
-    log_in(client, nobody, settings)
-
-    assert client.get(f"{WEB}/sizes").status_code == 403
-
-
-def test_sizes_page_is_404_for_an_area_without_sizes(
-    client: TestClient, settings: Settings, group: Group, keeper: User
-) -> None:
-    """``?area=instrument`` has no sizes and answers 404."""
-    log_in(client, keeper, settings)
-
-    assert client.get(f"{WEB}/sizes", params={"area": "instrument"}).status_code == 404
-
-
-def test_sizes_page_shows_pieces_in_repair_with_issue_or_write_right_only(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, reader: User
-) -> None:
-    """Pieces in repair show with ausgeben (or schreiben), not to a plain reader."""
-    item = jacket(db_session, group, "52")
-    create_record(
-        db_session,
-        item,
-        MaintenanceValues(
-            kind=MaintenanceKind.REPAIR, status=MaintenanceStatus.OPEN, description="Naht"
-        ),
-    )
-    db_session.commit()
-    issuing = member_with(db_session, group, [READ, ISSUE], "Hans Ausgeber")
-
-    log_in(client, issuing, settings)
-    issuing_page = client.get(f"{WEB}/sizes")
-    log_in(client, reader, settings)
-    reading_page = client.get(f"{WEB}/sizes")
-
-    assert "0 von 1 frei" in issuing_page.text
-    assert "1 in Reparatur" in issuing_page.text
-    assert reading_page.status_code == 200
-    assert "in Reparatur" not in reading_page.text
+    assert f"{WEB}/sizes" not in page
+    assert "bi-rulers" not in page
 
 
 # --- web: list filter ---------------------------------------------------------------------------
 
 
-def test_uniform_list_filters_by_size_and_offers_the_size_select(
+def test_clothing_list_filters_by_size_and_offers_the_size_select(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
     """``?size=52`` lists only items of that size; the select offers the sizes in use."""
-    make_inventory_item(db_session, group, "Weste52", area="uniform", details={"size": "52"})
-    make_inventory_item(db_session, group, "Weste48", area="uniform", details={"size": "48"})
+    make_inventory_item(db_session, group, "Weste52", area="clothing", details={"size": "52"})
+    make_inventory_item(db_session, group, "Weste48", area="clothing", details={"size": "48"})
     log_in(client, keeper, settings)
 
-    response = client.get(f"{WEB}/uniforms", params={"size": "52"})
+    response = client.get(f"{WEB}/clothing", params={"size": "52"})
 
     assert response.status_code == 200
     assert "Weste52" in response.text
@@ -267,37 +191,19 @@ def test_instrument_list_has_no_size_filter(
     assert 'name="size"' not in response.text
 
 
-# --- web: links of the page "Größen" and the name filter ---------------------------------------
+# --- web: name filter ---------------------------------------------------------------------------
 
 
-def chip_links(page: str) -> list[str]:
-    """Reads the links of the size chips from the page "Größen".
-
-    :param page: HTML of the page.
-    :return: The hrefs, unescaped.
-    """
-    return [html.unescape(h) for h in re.findall(r'class="nw-size-chip" href="([^"]*)"', page)]
-
-
-def query_of(link: str) -> dict[str, list[str]]:
-    """Splits a link into its query parameters.
-
-    :param link: Path with query string.
-    :return: Parameter to values.
-    """
-    return parse_qs(urlsplit(link).query)
-
-
-def stock_for_links(db: Session, group: Group) -> InventoryCategory:
+def jacket_stock(db: Session, group: Group) -> InventoryCategory:
     """Sets up jackets: two of 52 (one issued), a children's jacket of 52 and one of 48.
 
     :param db: Database session of the test.
     :param group: The group.
     :return: The category of all four.
     """
-    jackets = uniform_category(db, group)
+    jackets = clothing_category(db, group)
     items = [
-        make_inventory_item(db, group, name, area="uniform", number=number, details={"size": size})
+        make_inventory_item(db, group, name, area="clothing", number=number, details={"size": size})
         for name, size, number in [
             ("Uniformjacke", "52", "FREI-52"),
             ("uniformjacke", "52", "AUS-52"),
@@ -312,37 +218,14 @@ def stock_for_links(db: Session, group: Group) -> InventoryCategory:
     return jackets
 
 
-def test_sizes_chip_links_the_free_pieces_to_the_inventarwart(
+def test_list_filters_combine_to_exactly_the_free_pieces_of_one_part_and_size(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """The Inventarwart chip links to the list with name, category, size and status=available."""
-    jackets = stock_for_links(db_session, group)
+    """Name, category, size and ``status=available`` show the free jacket 52 only."""
+    jackets = jacket_stock(db_session, group)
     log_in(client, keeper, settings)
-
-    links = chip_links(client.get(f"{WEB}/sizes").text)
-
-    # The merged row shows the first spelling, so the case of the name is not fixed
-    found = [link for link in links if query_of(link).get("size") == ["52"]]
-    assert len(found) == 2
-    first = query_of(found[0])
-    assert first["name"][0].lower() in {"uniformjacke", "uniformjacke kinder"}
-    assert first["category"] == [str(jackets.id)]
-    assert first["status"] == ["available"]
-    assert set(first) == {"name", "category", "size", "status"}
-    assert all(link.startswith(f"{WEB}/uniforms?") for link in links)
-
-
-def test_sizes_chip_link_lists_exactly_the_free_pieces_of_that_part_and_size(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
-) -> None:
-    """Following the chip shows the free jacket 52 only: not the issued one, Kinder or 48."""
-    stock_for_links(db_session, group)
-    log_in(client, keeper, settings)
-    links = chip_links(client.get(f"{WEB}/sizes").text)
-    link = next(
-        link
-        for link in links
-        if query_of(link)["name"][0].lower() == "uniformjacke" and query_of(link)["size"] == ["52"]
+    link = f"{WEB}/clothing?" + urlencode(
+        {"name": "uniformjacke", "category": jackets.id, "size": "52", "status": "available"}
     )
 
     response = client.get(link)
@@ -354,56 +237,16 @@ def test_sizes_chip_link_lists_exactly_the_free_pieces_of_that_part_and_size(
     assert "FREI-48" not in response.text
 
 
-def test_sizes_chip_link_has_no_status_without_issue_right(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, reader: User
-) -> None:
-    """A reader without ``inventar.ausgeben`` gets the links without status."""
-    stock_for_links(db_session, group)
-    log_in(client, reader, settings)
-
-    links = chip_links(client.get(f"{WEB}/sizes").text)
-
-    assert links
-    assert all("status" not in query_of(link) for link in links)
-    assert all("name" in query_of(link) for link in links)
-
-
-def test_sizes_chip_link_of_an_item_without_size_or_category_has_no_such_param(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
-) -> None:
-    """Items without size have no ``size`` parameter, items without category no ``category``."""
-    make_inventory_item(db_session, group, "Krawatte", area="uniform")
-    log_in(client, keeper, settings)
-
-    (link,) = chip_links(client.get(f"{WEB}/sizes").text)
-
-    assert query_of(link) == {"name": ["Krawatte"], "status": ["available"]}
-
-
-def test_sizes_page_shows_one_part_for_names_differing_in_case_and_spaces(
-    client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
-) -> None:
-    """Rows of "Uniformjacke" and "uniformjacke " share one h3."""
-    make_inventory_item(db_session, group, "Uniformjacke", area="uniform", details={"size": "50"})
-    make_inventory_item(db_session, group, "uniformjacke ", area="uniform", details={"size": "52"})
-    log_in(client, keeper, settings)
-
-    page = client.get(f"{WEB}/sizes").text
-
-    assert page.count("<h3>") == 1
-    assert len(chip_links(page)) == 2
-
-
-def test_uniform_list_filters_by_exact_name_and_shows_the_note(
+def test_clothing_list_filters_by_exact_name_and_shows_the_note(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
     """``?name=`` lists the exact name only, with the note, a link to all and a hidden input."""
-    make_inventory_item(db_session, group, "Uniformjacke", area="uniform", number="EXAKT-1")
-    make_inventory_item(db_session, group, "UNIFORMJACKE ", area="uniform", number="EXAKT-2")
-    make_inventory_item(db_session, group, "Uniformjacke Kinder", area="uniform", number="KIND-1")
+    make_inventory_item(db_session, group, "Uniformjacke", area="clothing", number="EXAKT-1")
+    make_inventory_item(db_session, group, "UNIFORMJACKE ", area="clothing", number="EXAKT-2")
+    make_inventory_item(db_session, group, "Uniformjacke Kinder", area="clothing", number="KIND-1")
     log_in(client, keeper, settings)
 
-    response = client.get(f"{WEB}/uniforms", params={"name": "uniformjacke"})
+    response = client.get(f"{WEB}/clothing", params={"name": "uniformjacke"})
 
     assert response.status_code == 200
     assert "EXAKT-1" in response.text
@@ -414,14 +257,14 @@ def test_uniform_list_filters_by_exact_name_and_shows_the_note(
     assert re.search(r'<input type="hidden" name="name" value="uniformjacke">', response.text)
 
 
-def test_uniform_list_without_name_shows_no_note(
+def test_clothing_list_without_name_shows_no_note(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
     """Without ``name`` the list has neither the note nor the hidden input."""
-    make_inventory_item(db_session, group, "Uniformjacke", area="uniform")
+    make_inventory_item(db_session, group, "Uniformjacke", area="clothing")
     log_in(client, keeper, settings)
 
-    page = client.get(f"{WEB}/uniforms").text
+    page = client.get(f"{WEB}/clothing").text
 
     assert "alle anzeigen" not in page
     assert 'type="hidden" name="name"' not in page
@@ -431,9 +274,9 @@ def test_api_items_list_filters_by_exact_name(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
 ) -> None:
     """``?name=`` returns the exact name whatever the case, not "Uniformjacke Kinder"."""
-    make_inventory_item(db_session, group, "Uniformjacke", area="uniform")
-    make_inventory_item(db_session, group, " UNIFORMJACKE", area="uniform")
-    make_inventory_item(db_session, group, "Uniformjacke Kinder", area="uniform")
+    make_inventory_item(db_session, group, "Uniformjacke", area="clothing")
+    make_inventory_item(db_session, group, " UNIFORMJACKE", area="clothing")
+    make_inventory_item(db_session, group, "Uniformjacke Kinder", area="clothing")
 
     response = client.get(
         f"{API}/items", params={"name": "uniformjacke"}, headers=auth(idp, keeper)
@@ -447,33 +290,31 @@ def test_api_items_list_filters_by_exact_name(
 # --- web: categories ----------------------------------------------------------------------------
 
 
-def test_categories_page_shows_size_fields_only_for_the_uniform_area(
+def test_categories_page_shows_size_fields_only_for_the_clothing_area(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """The new-category form of uniforms has size fields, that of instruments has none."""
+    """The new-category form of clothing has size fields, that of instruments has none."""
     log_in(client, keeper, settings)
 
-    page = client.get(f"{WEB}/categories").text
+    clothing = client.get(f"{WEB}/categories/new?area=clothing").text
+    instruments = client.get(f"{WEB}/categories/new?area=instrument").text
 
-    assert page.count('name="size_label"') >= 1
-    assert 'id="new-size-label-uniform"' in page
-    assert 'id="new-sizes-uniform"' in page
-    assert 'id="new-size-label-instrument"' not in page
-    assert 'id="new-sizes-instrument"' not in page
+    assert 'name="size_label"' not in clothing
+    assert 'id="new-clothing-new-size"' in clothing
+    assert 'id="new-instrument-new-size"' not in instruments
 
 
-def test_adding_a_category_stores_label_and_sizes(
+def test_adding_a_category_stores_sizes(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """The form stores the label and the sizes split at commas and lines in their order."""
+    """The form stores the sizes split at commas and lines in their order."""
     log_in(client, keeper, settings)
 
     response = client.post(
         f"{WEB}/categories",
         data={
-            "area": "uniform",
+            "area": "clothing",
             "name": "Westen",
-            "size_label": "Konfektionsgröße",
             "sizes": "50, 48\n52; 48",
         },
         follow_redirects=False,
@@ -481,15 +322,14 @@ def test_adding_a_category_stores_label_and_sizes(
 
     assert response.status_code == 303
     created = db_session.query(InventoryCategory).filter_by(name="Westen").one()
-    assert created.size_label == "Konfektionsgröße"
     assert created.size_options == ["50", "48", "52"]
 
 
 def test_changing_a_category_without_size_fields_keeps_the_sizes(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """A form that sends no size fields renames the category and keeps label and sizes."""
-    jackets = uniform_category(db_session, group)
+    """A form that sends no size fields renames the category and keeps the sizes."""
+    jackets = clothing_category(db_session, group)
     log_in(client, keeper, settings)
 
     response = client.post(
@@ -501,26 +341,24 @@ def test_changing_a_category_without_size_fields_keeps_the_sizes(
     assert response.status_code == 303
     again = stored(db_session, jackets)
     assert again.name == "Paradejacken"
-    assert again.size_label == "Konfektionsgröße"
     assert again.size_options == ["48", "50", "52"]
 
 
 def test_changing_a_category_with_empty_size_fields_clears_them(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """Sent but empty size fields (the form marks them with sizes_sent) clear label and sizes."""
-    jackets = uniform_category(db_session, group)
+    """Sent but empty size fields (the form marks them with sizes_sent) clear the sizes."""
+    jackets = clothing_category(db_session, group)
     log_in(client, keeper, settings)
 
     response = client.post(
         f"{WEB}/categories/{jackets.id}",
-        data={"name": "Jacken", "prefix": "U", "size_label": "", "sizes": "", "sizes_sent": "1"},
+        data={"name": "Jacken", "prefix": "U", "sizes": "", "sizes_sent": "1"},
         follow_redirects=False,
     )
 
     assert response.status_code == 303
     again = stored(db_session, jackets)
-    assert again.size_label is None
     assert not again.size_options
 
 
@@ -534,17 +372,17 @@ def test_a_too_long_size_rerenders_with_400_and_keeps_the_input(
     response = client.post(
         f"{WEB}/categories",
         data={
-            "area": "uniform",
+            "area": "clothing",
             "name": "Hüte",
-            "size_label": "Kopfumfang",
             "sizes": f"56, {too_long}",
         },
     )
 
     assert response.status_code == 400
     assert "länger als 20 Zeichen" in response.text
-    assert "Kopfumfang" in response.text
-    assert f"56, {too_long}" in response.text
+    # The sent sizes stay as chips of the refused form
+    assert f'name="opt_size" value="{too_long}"' in response.text
+    assert 'name="opt_size" value="56"' in response.text
     assert db_session.query(InventoryCategory).filter_by(name="Hüte").count() == 0
 
 
@@ -552,7 +390,7 @@ def test_categories_page_is_403_without_write_right_and_404_for_non_members(
     client: TestClient, settings: Settings, db_session: Session, group: Group, reader: User
 ) -> None:
     """Changing categories needs ``inventar.schreiben``; outsiders get 404."""
-    jackets = uniform_category(db_session, group)
+    jackets = clothing_category(db_session, group)
     log_in(client, reader, settings)
 
     denied = client.post(
@@ -562,7 +400,7 @@ def test_categories_page_is_403_without_write_right_and_404_for_non_members(
     assert stored(db_session, jackets).size_options == ["48", "50", "52"]
 
     log_in(client, make_user(db_session, "Nora Nachbar"), settings)
-    assert client.post(f"{WEB}/categories", data={"area": "uniform"}).status_code == 404
+    assert client.post(f"{WEB}/categories", data={"area": "clothing"}).status_code == 404
 
 
 # --- web: suggestions and start page ------------------------------------------------------------
@@ -572,7 +410,7 @@ def test_size_suggestions_list_the_category_sizes_first(
     client: TestClient, settings: Settings, db_session: Session, group: Group, keeper: User
 ) -> None:
     """Listed sizes come first in natural order, then sizes only used on items."""
-    uniform_category(db_session, group)
+    clothing_category(db_session, group)
     jacket(db_session, group, "XL")
     jacket(db_session, group, "52")
     log_in(client, keeper, settings)
@@ -585,19 +423,20 @@ def test_size_suggestions_list_the_category_sizes_first(
     assert text.index('value="52"') < text.index('value="XL"')
 
 
-def test_overview_figure_free_uniform_parts_needs_the_issue_right(
+def test_overview_figure_free_clothing_parts_needs_the_issue_right(
     db_session: Session, group: Group
 ) -> None:
-    """The start page figure counts free pieces, leads to the page and needs ``ausgeben``."""
+    """The start page figure counts free pieces, leads to free clothing and needs ``ausgeben``."""
     jacket(db_session, group, "52", quantity=2)
 
     figures = {figure.key: figure for figure in overview_figures(db_session, group)}
     figure = figures["inventar.sizes_free"]
 
-    assert figure.label == "Uniformteile frei"
+    assert figure.label == "Bekleidungsteile frei"
     assert figure.value == 2
     assert figure.permission == ISSUE
-    assert figure.path == "/inventory/sizes"
+    # The list of clothing with the filter "verfügbar" (#491)
+    assert figure.path == "/inventory/clothing?status=available"
 
 
 # --- api: sizes ---------------------------------------------------------------------------------
@@ -622,7 +461,7 @@ def test_api_sizes_gives_counts_to_the_inventarwart(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["area"] == "uniform"
+    assert body["area"] == "clothing"
     (row,) = body["groups"][0]["rows"]
     assert row == {
         "name": "Uniformjacke",
@@ -696,8 +535,8 @@ def test_api_items_list_filters_by_size(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
 ) -> None:
     """``?size=52`` returns only the items of that size, whatever the case of the query."""
-    make_inventory_item(db_session, group, "Weste52", area="uniform", details={"size": "52"})
-    make_inventory_item(db_session, group, "Weste48", area="uniform", details={"size": "48"})
+    make_inventory_item(db_session, group, "Weste52", area="clothing", details={"size": "52"})
+    make_inventory_item(db_session, group, "Weste48", area="clothing", details={"size": "48"})
 
     response = client.get(f"{API}/items", params={"size": "52"}, headers=auth(idp, keeper))
 
@@ -705,16 +544,15 @@ def test_api_items_list_filters_by_size(
     assert [item["name"] for item in response.json()["items"]] == ["Weste52"]
 
 
-def test_api_post_category_stores_size_label_and_options(
+def test_api_post_category_stores_size_options(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
 ) -> None:
     """POST with ``size_options`` returns them cleaned and stores them."""
     response = client.post(
         f"{API}/categories",
         json={
-            "area": "uniform",
+            "area": "clothing",
             "name": "Hosen",
-            "size_label": "Konfektionsgröße",
             "size_options": ["50", " 48 ", "50"],
         },
         headers=auth(idp, keeper),
@@ -722,7 +560,6 @@ def test_api_post_category_stores_size_label_and_options(
 
     assert response.status_code == 201
     body = response.json()
-    assert body["size_label"] == "Konfektionsgröße"
     assert body["size_options"] == ["50", "48"]
     created = db_session.query(InventoryCategory).filter_by(name="Hosen").one()
     assert created.size_options == ["50", "48"]
@@ -731,23 +568,18 @@ def test_api_post_category_stores_size_label_and_options(
 def test_api_patch_category_keeps_left_out_sizes_and_null_clears_them(
     client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """PATCH without the size fields keeps them; ``null`` clears label and sizes."""
-    jackets = uniform_category(db_session, group)
+    """PATCH without the size fields keeps them; ``null`` clears the sizes."""
+    jackets = clothing_category(db_session, group)
     url = f"{API}/categories/{jackets.id}"
 
     kept = client.patch(url, json={"name": "Paradejacken"}, headers=auth(idp, keeper))
     assert kept.status_code == 200
-    assert kept.json()["size_label"] == "Konfektionsgröße"
     assert kept.json()["size_options"] == ["48", "50", "52"]
 
-    cleared = client.patch(
-        url, json={"size_label": None, "size_options": None}, headers=auth(idp, keeper)
-    )
+    cleared = client.patch(url, json={"size_options": None}, headers=auth(idp, keeper))
     assert cleared.status_code == 200
-    assert cleared.json()["size_label"] is None
     assert cleared.json()["size_options"] == []
     again = stored(db_session, jackets)
-    assert again.size_label is None
     assert not again.size_options
 
 
@@ -771,7 +603,7 @@ def test_api_post_category_with_a_too_long_size_is_422(
     """A size over 20 characters is a validation error."""
     response = client.post(
         f"{API}/categories",
-        json={"area": "uniform", "name": "Hüte", "size_options": ["x" * 21]},
+        json={"area": "clothing", "name": "Hüte", "size_options": ["x" * 21]},
         headers=auth(idp, keeper),
     )
 

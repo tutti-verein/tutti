@@ -74,7 +74,7 @@ def anchor(scope: str) -> str:
     """Names the form of a scope on the page, the target after saving.
 
     :param scope: Key of the scope.
-    :return: ``terms-inventar-uniform`` for ``inventar.uniform``.
+    :return: ``terms-inventar-clothing`` for ``inventar.clothing``.
     """
     return "terms-" + scope.replace(".", "-")
 

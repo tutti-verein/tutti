@@ -152,6 +152,8 @@ MODULE = ModuleSpec(
         Permission(LEND, "Notensätze ausleihen und zurücknehmen"),
     ),
     read_permission="noten.lesen",
+    # The shop of a score set comes from the shop list of the group (#490)
+    shop_permission="noten.schreiben",
     nav=(
         # Start page; its tiles lead to the pages below, which have entries of their own
         NavEntry("music", "Übersicht", "grid", "/music", exact=True),

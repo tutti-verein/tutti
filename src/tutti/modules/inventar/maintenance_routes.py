@@ -8,6 +8,9 @@ item live below its page, ``/g/{slug}/inventory/{type_path}/{item_id}/maintenanc
 needs ``inventar.schreiben`` and stays with the primary group of the item, like the history: an item
 another group shares answers 404, a record of another item or group too. The router comes before
 the item routes, whose ``/{type_path}`` would catch ``/maintenance`` otherwise.
+
+An inspection names its kind from the list of the category of the item (#488, ``check_kind``);
+the form offers the select only when the category lists kinds.
 """
 
 import uuid
@@ -26,6 +29,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.models import InventoryMaintenance, MaintenanceKind, MaintenanceStatus
 from tutti.modules.inventar.access import WRITE, InventoryWriteAccess
 from tutti.modules.inventar.damage import open_reports
+from tutti.modules.inventar.field_values import find_option
 from tutti.modules.inventar.forms import form_day, form_field
 from tutti.modules.inventar.item_routes import AreaByPath, ItemByPath, item_path
 from tutti.modules.inventar.maintenance import (
@@ -40,6 +44,7 @@ from tutti.modules.inventar.maintenance import (
     delete_record,
     due_entries,
     record_in_group,
+    record_kinds,
     reporter_of,
     update_record,
 )
@@ -66,6 +71,7 @@ class MaintenanceForm(BaseModel):
     cost: str = ""
     next_due_on: str = ""
     note: str = ""
+    check_kind: str = ""
 
 
 def read_maintenance_form(form: MaintenanceForm) -> MaintenanceValues:
@@ -101,6 +107,7 @@ def read_maintenance_form(form: MaintenanceForm) -> MaintenanceValues:
         cost=cost,
         next_due_on=form_day(form.next_due_on, "next_due_on", "Nächste Prüfung"),
         note=form.note,
+        check_kind=form.check_kind,
     )
 
 
@@ -122,6 +129,7 @@ def form_of(record: InventoryMaintenance) -> MaintenanceForm:
         cost=format_cost(record.cost),
         next_due_on=record.next_due_on.isoformat() if record.next_due_on else "",
         note=record.note or "",
+        check_kind=record.check_kind or "",
     )
 
 
@@ -190,6 +198,8 @@ def render_form(
     :return: Rendered form.
     """
     field = form_field(error) if error else ""
+    kinds = record_kinds(visible.item)
+    chosen = values.check_kind.strip()
     return templates.TemplateResponse(
         request,
         "inventory/maintenance_form.html",
@@ -204,6 +214,9 @@ def render_form(
             "values": values,
             "kind_labels": KIND_LABELS,
             "status_labels": STATUS_LABELS,
+            # Kinds of inspection of the category (#488); a kind outside the list stays offered
+            "check_kinds": kinds
+            + ([chosen] if chosen and find_option(kinds, chosen) is None else []),
             "today": today(),
             "item_path": item_path(ctx, area, visible.item.id),
             "errors": {field: str(error)} if error and field else {},

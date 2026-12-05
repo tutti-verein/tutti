@@ -3,7 +3,8 @@
 
 The same rules as the pages: membership via the Bearer token, the permission comes from the kind
 of the object, foreign ids answer 404. Errors of a step answer 422 with a German ``detail``, an
-object that is lent already 409.
+object that is lent already (a stock without a free unit, #483) 409. Stocks go out and come back
+in parts (``quantity``), lost units are written off (``/write-off``).
 """
 
 import uuid
@@ -15,6 +16,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.conditions import Condition, ConditionInput
 from tutti.db import DbSession
 from tutti.loans.routes import receipt_response, require_some_kind, slip_response
 from tutti.loans.service import (
@@ -22,6 +24,7 @@ from tutti.loans.service import (
     AlreadyLentError,
     LoanError,
     LoanRow,
+    WriteOffDeniedError,
     extend_loan,
     group_loans,
     is_overdue,
@@ -30,6 +33,7 @@ from tutti.loans.service import (
     loan_kind_for,
     object_for,
     return_loan,
+    write_off_loan,
 )
 from tutti.models import Loan, RecipientKind
 
@@ -68,8 +72,13 @@ class LoanOut(BaseModel):
     due_on: date | None
     returned_on: date | None
     overdue: bool
-    condition_out: str | None
-    condition_in: str | None
+    condition_out: Condition | None = Field(
+        description="Condition at issue, a key of the list (new, very_good, good, used, "
+        "needs_repair, defective); empty without one"
+    )
+    condition_in: Condition | None = Field(
+        description="Condition at return, a key of the list like condition_out; empty without one"
+    )
     note: str | None
     confirmed_at: datetime | None = Field(
         description="When the recipient member confirmed receipt and loan terms in the app (#421), "
@@ -77,6 +86,11 @@ class LoanOut(BaseModel):
     )
     confirmed_terms: str | None = Field(
         description="Text of the loan terms the member confirmed, as it read then; empty without"
+    )
+    quantity: int = Field(description="Units that went out; 1 for a single object (#483)")
+    stock: bool = Field(description="Whether the loan is of a stock, which goes out in parts")
+    written_off: bool = Field(
+        description="Closed because the units were lost and written off the stock, not returned"
     )
 
 
@@ -100,8 +114,15 @@ class LoanInput(BaseModel):
     contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
     issued_on: date | None = Field(None, description="Today when empty")
     due_on: date | None = None
-    condition: str | None = Field(None, max_length=200)
+    condition: ConditionInput = Field(
+        None,
+        description="Condition at issue: key (good) or German label (Gut) of the list, "
+        "case ignored; any other value is refused with 422. Stored and returned as the key",
+    )
     note: str | None = Field(None, max_length=2000)
+    quantity: int = Field(
+        1, ge=1, description="Units to lend; above 1 only for a stock, at most its free units"
+    )
 
 
 class ExtendInput(BaseModel):
@@ -115,7 +136,26 @@ class ReturnInput(BaseModel):
     """Taking an object back."""
 
     returned_on: date | None = Field(None, description="Today when empty")
-    condition: str | None = Field(None, max_length=200)
+    condition: ConditionInput = Field(
+        None,
+        description="Condition at return: key (good) or German label (Gut) of the list, "
+        "case ignored; any other value is refused with 422. Stored and returned as the key",
+    )
+    note: str | None = Field(None, max_length=2000)
+    quantity: int | None = Field(
+        None,
+        ge=1,
+        description="Units that come back, all when empty; fewer leave the rest open on the loan "
+        "(#483)",
+    )
+
+
+class WriteOffInput(BaseModel):
+    """Writing lost units of a stock off (#483)."""
+
+    quantity: int | None = Field(
+        None, ge=1, description="Lost units, all units of the loan when empty"
+    )
     note: str | None = Field(None, max_length=2000)
 
 
@@ -147,6 +187,9 @@ def loan_out(loan: Loan, label: str | None) -> LoanOut:
         note=loan.note,
         confirmed_at=loan.confirmed_at,
         confirmed_terms=loan.confirmed_terms,
+        quantity=loan.quantity,
+        stock=loan.stock,
+        written_off=loan.written_off,
     )
 
 
@@ -248,6 +291,7 @@ def create_loan(ctx: ApiGroupAccess, db: DbSession, data: LoanInput) -> LoanOut:
             due_on=data.due_on,
             condition=data.condition,
             note=data.note,
+            quantity=data.quantity,
         )
     except LoanError as error:
         db.rollback()
@@ -295,19 +339,53 @@ def take_back(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: ReturnI
     :param ctx: Group context of the API request.
     :param db: Database session of the request.
     :param loan: Loan from the path, already checked against the group.
-    :param data: Day and state of the return.
-    :return: The loan.
-    :raises HTTPException: 422 when it is returned already or the day is wrong.
+    :param data: Day, state and, for a stock, the quantity of the return.
+    :return: The returned loan; after a partial return the new closed loan with the units that
+        came back, the rest stays open under the id from the path.
+    :raises HTTPException: 422 when it is returned already, the day or the quantity is wrong.
     """
     try:
-        return_loan(
-            db, ctx, loan, returned_on=data.returned_on, condition=data.condition, note=data.note
+        back = return_loan(
+            db,
+            ctx,
+            loan,
+            returned_on=data.returned_on,
+            condition=data.condition,
+            note=data.note,
+            quantity=data.quantity,
         )
     except LoanError as error:
         db.rollback()
         raise _unprocessable(error) from error
     db.commit()
-    return loan_out(loan, _label(db, ctx, loan))
+    return loan_out(back, _label(db, ctx, back))
+
+
+@router.post("/{loan_id}/write-off")
+def write_off(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: WriteOffInput) -> LoanOut:
+    """Writes lost units of a stock off: closes them and lowers the stock (#483).
+
+    :param ctx: Group context of the API request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, already checked against the group.
+    :param data: Lost units and a note.
+    :return: The closed loan; for some units the new closed loan, the rest stays open under the
+        id from the path.
+    :raises HTTPException: 403 when the user may not change the stock (``may_write_off``),
+        422 for a closed loan, a loan of a single object, a wrong quantity or more units than
+        the stock has.
+    """
+    kind = loan_kind_for(ctx, loan.kind)
+    try:
+        lost = write_off_loan(db, ctx, kind, loan, quantity=data.quantity, note=data.note)
+    except WriteOffDeniedError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+    except LoanError as error:
+        db.rollback()
+        raise _unprocessable(error) from error
+    db.commit()
+    return loan_out(lost, _label(db, ctx, lost))
 
 
 @router.get(

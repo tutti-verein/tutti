@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Select for a field that takes its value from a list the group maintains (tutti.value_lists, #490).
+   value_select: label, select and message of a field.
+     name, label: name (also the id) of the select and its label
+     options: pairs (value, text) as value_lists.select_options builds them; selected: the chosen value
+     error: message of the field or none; hint: German hint below the select or none
+     manage_url, manage_label: link in the hint to the page where the list is maintained, none for no link
+     htmx_url, htmx_target, htmx_include: let a change of the select load a part of the form again (the models of a maker)
+     empty: text of the option for no value. #}
+{% macro value_select(name, label, options, selected, error=none, hint=none, manage_url=none, manage_label="", htmx_url=none, htmx_target="", htmx_include="", empty="– keiner –") -%}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<select class="form-select{{ ' is-invalid' if error }}" id="{{ name }}" name="{{ name }}"
+        {% if error or hint %}aria-describedby="{% if error %}{{ name }}-error {% endif %}{% if hint %}{{ name }}-hint{% endif %}"{% endif %}
+        {% if htmx_url %}hx-get="{{ htmx_url }}" hx-trigger="change" hx-target="{{ htmx_target }}" hx-swap="outerHTML" hx-include="{{ htmx_include }}"{% endif %}>
+  <option value="">{{ empty }}</option>
+  {% for value, text in options %}
+  <option value="{{ value }}" {{ "selected" if value == selected }}>{{ text }}</option>
+  {% endfor %}
+</select>
+{% if error %}<div class="invalid-feedback" id="{{ name }}-error">{{ error }}</div>{% endif %}
+{% if hint %}<p class="form-text" id="{{ name }}-hint">{{ hint }}{% if manage_url %} <a href="{{ manage_url }}">{{ manage_label }}</a>{% endif %}</p>{% endif %}
+{%- endmacro %}

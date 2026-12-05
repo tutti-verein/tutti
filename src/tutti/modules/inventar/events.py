@@ -322,10 +322,11 @@ def category_on_insert(mapper, connection, target: InventoryCategory) -> None:  
 
 @event.listens_for(InventoryCategory, "after_update")
 def category_on_update(mapper, connection, target: InventoryCategory) -> None:  # noqa: ANN001
-    """Tells the group of a changed category; a new name or interval also reaches its items.
+    """Tells the group of a changed category; a new name or inspection also reaches its items.
 
     Items carry the name of their category and take its inspection interval for the next
-    inspection; groups the items are shared with see no category of their own.
+    inspection; whether they are inspected at all follows its lists of kinds and intervals
+    (#488). Groups the items are shared with see no category of their own.
 
     :param mapper: Mapper of the category (unused).
     :param connection: Connection of the flush.
@@ -335,7 +336,10 @@ def category_on_update(mapper, connection, target: InventoryCategory) -> None:  
         return
     _write_entry(connection, target.group_id, CATEGORY, target.id, deleted=False)
     state = inspect(target)
-    if any(state.attrs[key].history.has_changes() for key in ("name", "check_interval_months")):
+    if any(
+        state.attrs[key].history.has_changes()
+        for key in ("name", "check_interval_months", "check_kinds", "check_intervals")
+    ):
         items = connection.execute(
             select(InventoryItem.id).where(InventoryItem.category_id == target.id)
         ).scalars()

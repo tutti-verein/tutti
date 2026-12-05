@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Form for one maintenance record of an item (new_record_form / edit_record_form and the
    create / update / delete routes in maintenance_routes.py). A record a member reported (#425)
-   names the reporter (``reporter``) and the member's own text (``report_text``) above the form. #}
+   names the reporter (``reporter``) and the member's own text (``report_text``) above the form.
+   An inspection names its kind from the list of the item's category (#488, ``check_kinds``); the select shows only when it has kinds. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
@@ -52,6 +53,19 @@
         </select>
         {{ field_error(errors, "status") }}
       </div>
+      {% if check_kinds %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="check_kind">Prüfart</label>
+        <select class="form-select {{ invalid(errors, 'check_kind') }}" id="check_kind" name="check_kind" aria-describedby="check_kind-help">
+          <option value="">– keine –</option>
+          {% for k in check_kinds %}
+          <option value="{{ k }}" {{ "selected" if k == values.check_kind }}>{{ k }}</option>
+          {% endfor %}
+        </select>
+        <p class="form-text" id="check_kind-help">Nur bei Art Prüfung.</p>
+        {{ field_error(errors, "check_kind") }}
+      </div>
+      {% endif %}
       <div class="col-12">
         <label class="form-label" for="description">Beschreibung / Arbeit</label>
         <input class="form-control {{ invalid(errors, 'description') }}" id="description" name="description" value="{{ values.description }}" maxlength="500" required placeholder="z. B. Ventil klemmt, jährliche Elektroprüfung">

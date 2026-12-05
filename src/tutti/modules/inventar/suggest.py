@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Fields of the module "Inventar" whose input suggests values used before (#226, #201).
 
-Maker, model, storage location and shop come from the items of the group itself, the extra fields
-of the areas (``types.ItemField`` with ``suggest``) from the same rows' ``details``, companies from
-the maintenance records of the group (#212). Items other groups share stay out: the suggestions
-are what this group typed. Sizes (#211) offer the sizes its categories list before those typed.
+The extra fields of the areas (``types.ItemField`` with ``suggest``) come from the ``details`` of
+the items of the group itself, companies from the maintenance records of the group (#212). Items
+other groups share stay out: the suggestions are what this group typed. Maker, model, location
+and shop have no suggestions any more: they are chosen from lists the group maintains (#490).
+Sizes (#211) offer the sizes its categories list before those typed.
 """
 
 from collections.abc import Callable
@@ -113,10 +114,6 @@ _DETAIL_FIELDS = {
 }
 
 FIELDS = (
-    SuggestField("inventar.manufacturer", "Hersteller", WRITE, _values(InventoryItem.manufacturer)),
-    SuggestField("inventar.model", "Modell", WRITE, _values(InventoryItem.model)),
-    SuggestField("inventar.location", "Standort", WRITE, _values(InventoryItem.location)),
-    SuggestField("inventar.purchase_shop", "Shop", WRITE, _values(InventoryItem.purchase_shop)),
     *(
         SuggestField(
             f"inventar.{key}",

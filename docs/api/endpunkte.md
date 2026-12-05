@@ -36,10 +36,13 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/loans/{loan_id}` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/{loan_id}/extend` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans/{loan_id}/return` | Mitglied mit Ausleihrecht | Kern |
+| `POST /g/{slug}/loans/{loan_id}/write-off` | Mitglied mit Ausleihrecht und dem Recht, das Objekt zu ändern | Kern |
 | `GET /g/{slug}/loans/{loan_id}/slip` | Mitglied mit Ausleihrecht der Art | Kern |
 | `GET /g/{slug}/loans/{loan_id}/receipt` | Mitglied mit Ausleihrecht der Art | Kern |
 | `GET /g/{slug}/loan-terms` | Mitglied | Kern |
 | `PUT /g/{slug}/loan-terms/{scope}` | Mitglied mit Schreibrecht des Bereichs | Kern |
+| `GET /g/{slug}/shops` | Mitglied | Kern |
+| `PUT /g/{slug}/shops` | Mitglied mit Schreibrecht eines Moduls mit Kaufdaten | Kern |
 | `GET /g/{slug}/slip-settings` | Mitglied | Kern |
 | `PUT /g/{slug}/slip-settings` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/permissions` | Besitzer | Kern |
@@ -118,6 +121,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/inventory/items/{item_id}/loans` | Mitglied mit `inventar.ausgeben` | inventar |
 | `POST /g/{slug}/inventory/loans/batch` | Mitglied mit `inventar.ausgeben` | inventar |
 | `POST /g/{slug}/inventory/loans/{item_loan_id}/return` | Mitglied mit `inventar.ausgeben` | inventar |
+| `POST /g/{slug}/inventory/loans/{item_loan_id}/write-off` | Mitglied mit `inventar.ausgeben` und `inventar.schreiben` am Gegenstand | inventar |
 | `POST /g/{slug}/inventory/loans/{item_loan_id}/extend` | Mitglied mit `inventar.ausgeben` | inventar |
 | `GET /g/{slug}/inventory/mine` | Mitglied mit `inventar.eigene` (ohne `inventar.lesen`) | inventar |
 | `GET /g/{slug}/inventory/mine/statement` | Mitglied mit `inventar.eigene` (ohne `inventar.lesen`) | inventar |
@@ -128,6 +132,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/inventory/categories` | Mitglied mit `inventar.schreiben` | inventar |
 | `PATCH /g/{slug}/inventory/categories/{category_id}` | Mitglied mit `inventar.schreiben` | inventar |
 | `DELETE /g/{slug}/inventory/categories/{category_id}` | Mitglied mit `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/value-lists` | Mitglied mit `inventar.lesen` | inventar |
+| `PUT /g/{slug}/inventory/value-lists/{kind}` | Mitglied mit `inventar.schreiben` | inventar |
 | `GET /g/{slug}/inventory/shares` | Mitglied mit `inventar.freigeben` | inventar |
 | `PUT /g/{slug}/inventory/shares` | Mitglied mit `inventar.freigeben` | inventar |
 | `DELETE /g/{slug}/inventory/shares/{share_id}` | Mitglied mit `inventar.freigeben` | inventar |
@@ -276,7 +282,7 @@ Lädt den fertigen Export herunter.
 
 ### Ausleihen
 
-Module können Objekte verleihen lassen, derzeit `noten` (Art `noten.score_set`, ein Notensatz) und `inventar` (Art `inventar.item`, ein Gegenstand, nur Einzelstücke). Die Routen sind Kern und gelten für alle Module der Gruppe, die etwas verleihen. Die **Berechtigung** kommt aus der Art des Objekts, für `noten.score_set` ist es `noten.ausleihen` (Standardrolle Notenwart), für `inventar.item` `inventar.ausgeben`. Für Gegenstände gibt es zusätzlich Routen mit Pfaden des Moduls, siehe [Inventar: Ausgabe](#inventar-ausgabe). Eine Art kann die Ausgabe mit `422` ablehnen (für `inventar.item`: Gegenstand ausgesondert, Menge über 1, Freigabe der Stufe `read`). Ereignisse der Ausleihe eines freigegebenen Gegenstands stehen im Protokoll der primären Gruppe. Verleiht kein eingeschaltetes Modul der Gruppe etwas, antworten alle Routen mit `404`. Wer keine Art ausleihen darf, bekommt `403`. Ein Objekt oder eine Ausleihe einer fremden Gruppe ergibt `404`. Ein Objekt kann höchstens einmal zugleich ausgeliehen sein. Jede Ausgabe, Verlängerung und Rückgabe steht im Protokoll des Objekts (bei Notensätzen `GET …/events`, Ereignisse `loaned`, `extended`, `returned`) und erhöht bei Notensätzen und bei Gegenständen die Änderungsnummer (`change_seq`) für den [Offline-Abgleich](#get-apiv1gslugchanges).
+Module können Objekte verleihen lassen, derzeit `noten` (Art `noten.score_set`, ein Notensatz) und `inventar` (Art `inventar.item`, ein Gegenstand; ein Bestand mit `quantity` über 1 geht in Teilen aus, siehe [Inventar: Ausgabe](#inventar-ausgabe)). Die Routen sind Kern und gelten für alle Module der Gruppe, die etwas verleihen. Die **Berechtigung** kommt aus der Art des Objekts, für `noten.score_set` ist es `noten.ausleihen` (Standardrolle Notenwart), für `inventar.item` `inventar.ausgeben`. Für Gegenstände gibt es zusätzlich Routen mit Pfaden des Moduls, siehe [Inventar: Ausgabe](#inventar-ausgabe). Eine Art kann die Ausgabe mit `422` ablehnen (für `inventar.item`: Gegenstand ausgesondert, Menge über 1 bei einem Einzelstück oder über den freien Einheiten, Freigabe der Stufe `read`). Ereignisse der Ausleihe eines freigegebenen Gegenstands stehen im Protokoll der primären Gruppe. Verleiht kein eingeschaltetes Modul der Gruppe etwas, antworten alle Routen mit `404`. Wer keine Art ausleihen darf, bekommt `403`. Ein Objekt oder eine Ausleihe einer fremden Gruppe ergibt `404`. Ein Einzelstück kann höchstens einmal zugleich ausgeliehen sein, ein Bestand an mehrere Empfänger zugleich, solange Einheiten frei sind. Jede Ausgabe, Verlängerung, Rückgabe und Ausbuchung steht im Protokoll des Objekts (bei Notensätzen `GET …/events`, Ereignisse `loaned`, `extended`, `returned`, bei ausgebuchten Einheiten `written_off`) und erhöht bei Notensätzen und bei Gegenständen die Änderungsnummer (`change_seq`) für den [Offline-Abgleich](#get-apiv1gslugchanges).
 
 **Empfänger:** Passt der Name in `recipient` genau auf ein Mitglied der Gruppe (Anzeigename, Groß- und Kleinschreibung egal), ist `recipient_kind` = `member` und `recipient_membership_id` gesetzt. Sonst ist es `text`, eine Person ohne Konto, optional mit `contact`.
 
@@ -301,12 +307,12 @@ Listet die offenen Ausleihen der Gruppe (oder die zurückgegebenen) über alle A
 
 ### POST /api/v1/g/{slug}/loans
 
-Gibt ein Objekt aus.
+Gibt ein Objekt aus. Bei einem Bestand gibt `quantity` die Einheiten an (Standard 1).
 
 - **Rolle:** Mitglied mit der Berechtigung der Art (für Noten `noten.ausleihen`). **Modul:** Kern.
 - **Body:** [`LoanInput`](modelle.md#loaninput)
 - **Antwort `201`:** [`LoanOut`](modelle.md#loanout)
-- **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Objekt schon ausgeliehen ist (`detail` ist ein deutscher Text), `422` bei falschen Werten (kein Empfänger, Rückgabetermin vor der Ausgabe) oder Schema-Verstößen
+- **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Einzelstück schon ausgeliehen ist oder kein Einheit eines Bestands mehr frei ist (`detail` ist ein deutscher Text, bei Beständen „Alle Einheiten sind schon ausgegeben.“), `422` bei falschen Werten (kein Empfänger, Rückgabetermin vor der Ausgabe, `quantity` über 1 für ein Einzelstück, `quantity` über den freien Einheiten: „Es sind nur noch N <Einheit> frei.“, ein leerer Bestand mit Menge 0: „Der Bestand ist leer. Trag erst wieder eine Menge ein.“), einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstößen
 
 ### POST /api/v1/g/{slug}/loans/batch
 
@@ -317,7 +323,7 @@ Gibt mehrere Objekte einer Art an denselben Empfänger aus, zum Beispiel Gegenst
 - **`with_parts: true`:** Die Teile von Sätzen gehen mit ihrem Hauptobjekt aus (`parts` in der Antwort). Steht ein Teil auch selbst in `items`, geht es nur einmal aus, mit seinem eigenen Zustand. Nicht ausgebbare Teile stehen mit Grund in `skipped`.
 - **Übersprungen:** schon ausgegeben, ausgesondert und Ähnliches, jeweils mit deutschem Grund. Eine unbekannte ID und die ID eines Objekts einer fremden Gruppe antworten gleich: `reason` „Nicht gefunden.“, `label` „Unbekanntes Objekt“.
 - **Antwort `201`:** [`LoanManyOut`](modelle.md#loanmanyout). Mindestens ein Objekt ist ausgegeben, `skipped` kann trotzdem Einträge haben.
-- **Fehler:** `404` für ein Nicht-Mitglied und wenn kein eingeschaltetes Modul der Gruppe die Art verleiht, `403` ohne Ausleihrecht der Art. `422` mit deutschem Text in `detail` bei falschen gemeinsamen Daten (Empfänger fehlt oder ist leer, Rückgabetermin vor der Ausgabe, `membership_id` unbekannt oder einer fremden Gruppe). `422` mit `detail` = `{"message": "…", "skipped": [{"object_id", "label", "reason"}]}`, wenn kein Objekt ausgegeben werden konnte. In beiden Fällen wird nichts gespeichert. `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei keinem oder mehr als 200 Einträgen und wenn weder `recipient` noch `membership_id` gesendet wird.
+- **Fehler:** `404` für ein Nicht-Mitglied und wenn kein eingeschaltetes Modul der Gruppe die Art verleiht, `403` ohne Ausleihrecht der Art. `422` mit deutschem Text in `detail` bei falschen gemeinsamen Daten (Empfänger fehlt oder ist leer, Rückgabetermin vor der Ausgabe, `membership_id` unbekannt oder einer fremden Gruppe). `422` mit `detail` = `{"message": "…", "skipped": [{"object_id", "label", "reason"}]}`, wenn kein Objekt ausgegeben werden konnte. In beiden Fällen wird nichts gespeichert. `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei keinem oder mehr als 200 Einträgen, einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) und wenn weder `recipient` noch `membership_id` gesendet wird.
 
 ### GET /api/v1/g/{slug}/loans/people
 
@@ -389,12 +395,21 @@ Eine Ausleihe der Gruppe, offen oder zurückgegeben.
 
 ### POST /api/v1/g/{slug}/loans/{loan_id}/return
 
-Nimmt das Objekt zurück.
+Nimmt das Objekt zurück. Bei einem Bestand nimmt `quantity` nur einen Teil zurück: Der Rest bleibt als offene Ausleihe unter der Id aus dem Pfad, die Antwort ist die neue, geschlossene Ausleihe mit den zurückgekommenen Einheiten (eigene Id, `quantity` = zurückgenommene Menge). Ohne `quantity` kommen alle Einheiten der Ausleihe zurück.
 
 - **Rolle:** Mitglied mit der Berechtigung der Art. **Modul:** Kern.
 - **Body:** [`ReturnInput`](modelle.md#returninput)
 - **Antwort `200`:** [`LoanOut`](modelle.md#loanout)
-- **Fehler:** `404`, `403`, `422`, wenn die Ausleihe schon zurückgegeben ist oder `returned_on` vor der Ausgabe liegt
+- **Fehler:** `404`, `403`, `422`, wenn die Ausleihe schon zurückgegeben ist, `returned_on` vor der Ausgabe liegt oder `quantity` die ausgegebenen Einheiten der Ausleihe übersteigt („Es sind nur N Einheiten ausgegeben.“) oder bei einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung)
+
+### POST /api/v1/g/{slug}/loans/{loan_id}/write-off
+
+Bucht verlorene Einheiten eines Bestands aus (Ereignis `written_off`): Die Einheiten gelten als zurückgegeben (`written_off` = `true`), die Menge des Gegenstands sinkt um sie. Nur für Bestände.
+
+- **Rolle:** Mitglied mit der Berechtigung der Art, wie bei der Rücknahme, und nur die Gruppe, die ausgegeben hat. **Modul:** Kern.
+- **Body:** [`WriteOffInput`](modelle.md#writeoffinput). Ohne `quantity` sind es alle Einheiten der Ausleihe, bei weniger bleibt der Rest als offene Ausleihe unter der Id aus dem Pfad.
+- **Antwort `200`:** [`LoanOut`](modelle.md#loanout) der ausgebuchten, geschlossenen Ausleihe (bei einem Teil die neue Ausleihe)
+- **Fehler:** `404` (Ausleihe unbekannt oder einer fremden Gruppe, Modul aus), `403` ohne Ausleihrecht der Art oder ohne das Recht, das Objekt zu ändern (Inventar: `inventar.schreiben` am Gegenstand, bei einem freigegebenen Stufe `write`), `422` für eine schon abgeschlossene Ausleihe, ein Einzelstück („Nur Bestände lassen sich als verloren ausbuchen.“), `quantity` über den ausgegebenen Einheiten der Ausleihe oder mehr Einheiten, als der Bestand hat. Der Bestand darf dabei auf 0 sinken
 
 ### GET /api/v1/g/{slug}/loans/{loan_id}/slip
 
@@ -414,7 +429,7 @@ Zeichnet den Rücknahmebeleg einer zurückgenommenen Ausleihe. Er listet alle Au
 
 ### Leihbedingungen
 
-Jede Gruppe kann je Bereich einen eigenen Text mit Leihbedingungen hinterlegen, den der Leih- bzw. Ausgabeschein unter der Liste druckt. Die Bereiche kommen aus den eingeschalteten Modulen: `noten` (Notensätze, Recht `noten.schreiben`) und je Bereich des Inventars `inventar.<bereich>` (`inventar.instrument`, `inventar.uniform`, `inventar.office`, `inventar.technology`, `inventar.event`, `inventar.other`, Recht `inventar.schreiben`). Der Vorstand hat alle Rechte. Der Text ist schlichter Text ohne HTML: Leerzeilen trennen Absätze, einfache Zeilenumbrüche bleiben, eine Zeile, die mit `# ` beginnt, ist eine Überschrift. Ein leerer Text heißt: keine Bedingungen. Tutti liefert keinen Mustertext, den Inhalt verantwortet der Verein. Auf einem Schein stehen die Texte aller Bereiche seiner Objekte, jeder einmal; die Texte der ausleihenden Gruppe gelten, auch für freigegebene Gegenstände.
+Jede Gruppe kann je Bereich einen eigenen Text mit Leihbedingungen hinterlegen, den der Leih- bzw. Ausgabeschein unter der Liste druckt. Die Bereiche kommen aus den eingeschalteten Modulen: `noten` (Notensätze, Recht `noten.schreiben`) und je Bereich des Inventars `inventar.<bereich>` (`inventar.instrument`, `inventar.clothing`, `inventar.office`, `inventar.technology`, `inventar.event`, `inventar.other`, Recht `inventar.schreiben`). Der Vorstand hat alle Rechte. Der Text ist schlichter Text ohne HTML: Leerzeilen trennen Absätze, einfache Zeilenumbrüche bleiben, eine Zeile, die mit `# ` beginnt, ist eine Überschrift. Ein leerer Text heißt: keine Bedingungen. Tutti liefert keinen Mustertext, den Inhalt verantwortet der Verein. Auf einem Schein stehen die Texte aller Bereiche seiner Objekte, jeder einmal; die Texte der ausleihenden Gruppe gelten, auch für freigegebene Gegenstände.
 
 ### GET /api/v1/g/{slug}/loan-terms
 
@@ -428,10 +443,26 @@ Listet alle Bereiche der eingeschalteten Module mit ihrem Text, auch die ohne Te
 Ersetzt den Text eines Bereichs. Leerraum am Anfang, am Ende und am Zeilenende fällt weg, Zeilenumbrüche werden zu `\n`, mehr als eine Leerzeile wird zu einer. Ein leerer Text löscht die Bedingungen, der Schein sieht dann aus wie ohne. Ein schreibgeschütztes Konto lehnt mit `403` ab.
 
 - **Rolle:** Mitglied mit dem Recht des Bereichs (`noten.schreiben` für `noten`, `inventar.schreiben` für `inventar.<bereich>`). **Modul:** Kern, der Bereich muss zu einem eingeschalteten Modul gehören.
-- **Pfad:** `scope` Schlüssel des Bereichs, zum Beispiel `inventar.uniform`
+- **Pfad:** `scope` Schlüssel des Bereichs, zum Beispiel `inventar.clothing`
 - **Body:** [`LoanTermsIn`](modelle.md#loantermsin)
 - **Antwort `200`:** [`LoanTermsOut`](modelle.md#loantermsout) mit dem gespeicherten Text (leer und `updated_at` `null` nach dem Löschen)
 - **Fehler:** `404` für einen unbekannten Bereich oder einen Bereich eines ausgeschalteten Moduls, `403` ohne das Recht des Bereichs (auch bei zu langem Text, das Recht wird zuerst geprüft), `422`, wenn der Text nach dem Kürzen länger als 20.000 Zeichen oder schon gesendet länger als 80.000 Zeichen ist (`detail` ist ein deutscher Text)
+
+### GET /api/v1/g/{slug}/shops
+
+Liest die Shop-Liste der Gruppe (#490). Der Shop in den Kaufdaten eines Notensatzes und eines Gegenstands wird aus dieser einen Liste gewählt, sie gilt für alle Module. Die Liste ist geschlossen: Ein Shop, der nicht darin steht, wird abgelehnt (`422` bei `purchase.purchase_shop`), außer er ist der Shop, den das Objekt schon hatte (alte Werte bleiben, bis jemand sie ändert). Importe (Excel, Bestandsimport der Noten, Kontoimport) lehnen nie ab, sie tragen unbekannte Shops in die Liste ein. Wer einen Shop aus der Liste entfernt, ändert damit kein Objekt.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Antwort `200`:** [`ShopsOut`](modelle.md#shopsout), die Shops in ihrer Reihenfolge, leer ohne Liste
+
+### PUT /api/v1/g/{slug}/shops
+
+Ersetzt die Shop-Liste. Leerzeichen am Rand fallen weg, mehrfache Leerzeichen werden eins, ein Wert, der sich nur in der Groß- und Kleinschreibung unterscheidet, zählt einmal (die erste Schreibweise gilt). Eine leere Liste löscht die Liste. Ein schreibgeschütztes Konto lehnt mit `403` ab.
+
+- **Rolle:** Mitglied mit `noten.schreiben` oder `inventar.schreiben`, je nachdem, welche Module die Gruppe eingeschaltet hat. **Modul:** Kern.
+- **Body:** [`ShopsIn`](modelle.md#shopsin)
+- **Antwort `200`:** [`ShopsOut`](modelle.md#shopsout) mit der gespeicherten Liste
+- **Fehler:** `403` ohne das Recht, `422` bei einem Wert über 200 Zeichen oder mehr als 200 Shops (`detail` ist ein deutscher Text)
 
 ### Unterschriften auf dem Schein
 
@@ -495,7 +526,7 @@ In `modules` der Statistik meldet `noten` (Art `snapshot`, außer wo „zählend
 
 #### Kennzahlen des Moduls inventar
 
-In `modules` der Statistik meldet `inventar` (Art `snapshot`, außer wo „zählend“ steht, das sind Summen der letzten 30 Tage). Gezählt werden nur die eigenen Gegenstände der Gruppe, ein Eintrag mit Menge (20 Stühle) zählt als ein Gegenstand. Freigegebene Gegenstände anderer Gruppen zählen bei ihrer primären Gruppe und hier nur als `inventar.items_shared`. Importe zählen nicht als neu aufgenommen. Die Bereiche sind fest (`<bereich>` ist `instrument`, `uniform`, `office`, `technology`, `event` oder `other`), die Schlüssel enthalten keine Namen, die eine Gruppe vergeben hat. Ist das Modul ausgeschaltet, fehlt es in `modules`.
+In `modules` der Statistik meldet `inventar` (Art `snapshot`, außer wo „zählend“ steht, das sind Summen der letzten 30 Tage). Gezählt werden nur die eigenen Gegenstände der Gruppe, ein Eintrag mit Menge (20 Stühle) zählt als ein Gegenstand. Freigegebene Gegenstände anderer Gruppen zählen bei ihrer primären Gruppe und hier nur als `inventar.items_shared`. Importe zählen nicht als neu aufgenommen. Die Bereiche sind fest (`<bereich>` ist `instrument`, `clothing`, `office`, `technology`, `event` oder `other`), die Schlüssel enthalten keine Namen, die eine Gruppe vergeben hat. Ist das Modul ausgeschaltet, fehlt es in `modules`.
 
 | Schlüssel | Bedeutung |
 |---|---|
@@ -521,7 +552,7 @@ In `modules` der Statistik meldet `inventar` (Art `snapshot`, außer wo „zähl
 | `inventar.counts_open` | offene Inventuren |
 | `inventar.counts_finished_year` | im laufenden Jahr abgeschlossene Inventuren |
 | `inventar.count_missing` | Gegenstände, die die letzte Inventur des Jahres nicht gefunden hat |
-| `inventar.sizes_free` | freie Uniformteile (weder ausgegeben noch in Reparatur, Bestände mit ihrer Menge) |
+| `inventar.sizes_free` | freie Bekleidungsteile (weder ausgegeben noch in Reparatur, Bestände mit ihrer Menge) |
 | `inventar.link_opens` | Aufrufe über QR-Code (zählend) |
 
 ### GET /api/v1/accounts/{account_id}/stats
@@ -637,7 +668,7 @@ Legt einen Notensatz an, mit neuem Stück oder einem vorhandenen.
 - **Rolle:** Notenwart. **Modul:** `noten`.
 - **Body:** [`ScoreSetInput`](modelle.md#scoresetinput). Mit `piece_id` wird das vorhandene Stück verwendet und alle Stückfelder (`title`, `composer` …) werden ignoriert. Ohne `piece_id` ist `title` Pflicht. `purchase` (Kaufdaten) ist optional, ebenso `tempo_bpm`, `time_signature` und `musical_key` (nur Code).
 - **Antwort `201`:** [`ScoreSetDetail`](modelle.md#scoresetdetail)
-- **Fehler:** `404` (`piece_id` gibt es nicht), `422` (kein Titel, falsche Kaufdaten, Tempo außerhalb 1 bis 400 oder unbekannter Tonartcode), `409` (Archivnummer in der Gruppe vergeben)
+- **Fehler:** `404` (`piece_id` gibt es nicht), `422` (kein Titel, falsche Kaufdaten, ein `purchase.purchase_shop` außerhalb der Shop-Liste der Gruppe (#490), Tempo außerhalb 1 bis 400 oder unbekannter Tonartcode), `409` (Archivnummer in der Gruppe vergeben)
 
 ### POST /api/v1/g/{slug}/scores/labels
 
@@ -813,7 +844,7 @@ Findet Stücke im Katalog, damit der Notenwart ein vorhandenes verwendet statt e
 Schlägt vorhandene Werte für ein Eingabefeld vor, damit eine Schreibweise nicht in Varianten zerfällt (zum Beispiel ein Komponist in drei Schreibweisen).
 
 - **Rolle:** Mitglied mit der Berechtigung, die das Feld verlangt. Für die Felder des Moduls `noten` ist das `noten.schreiben`, nur `noten.loan_recipient` verlangt `noten.ausleihen`. **Modul:** das Modul des Feldes.
-- **Pfad:** `field` ist `<modul>.<feld>`. Derzeit: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location`, `noten.purchase_shop` (Shops früherer Käufe) und `noten.loan_recipient` (Mitglieder der Gruppe und frühere Freitext-Empfänger). Im Modul `inventar` unter anderem `inventar.maintenance_provider` (Firmen früherer Wartungen und Reparaturen, Berechtigung `inventar.schreiben`).
+- **Pfad:** `field` ist `<modul>.<feld>`. Derzeit: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location` und `noten.loan_recipient` (Mitglieder der Gruppe und frühere Freitext-Empfänger). Der Shop hat keine Vorschläge mehr, er wird aus der Shop-Liste gewählt (`GET /g/{slug}/shops`, #490). Im Modul `inventar` unter anderem `inventar.maintenance_provider` (Firmen früherer Wartungen und Reparaturen, Berechtigung `inventar.schreiben`).
 - **Query:** `q` (Text, optional, höchstens 200 Zeichen), die Eingabe bis jetzt.
 - **Antwort `200`:** Liste von [`SuggestionOut`](modelle.md#suggestionout), höchstens 10. Reihenfolge: Treffer, die mit `q` beginnen, zuerst, dann ähnliche Schreibweisen, dann häufigere. Ohne `q` kommen die meistgenutzten Werte. Komponist, Arrangeur, Verlag und Genre stammen aus den Stücken des eigenen Kontos und des Referenzkatalogs, der Lagerort aus den Notensätzen der Gruppe.
 - **Fehler:**
@@ -1132,9 +1163,17 @@ Speichert den geprüften Import als Notensatz mit Stimmen und löscht den Auftra
 
 ## Inventar: Gegenstände und Kategorien
 
-Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `uniform`, `office`, `technology`, `event`, `other`, siehe [`AreaOut`](modelle.md#areaout)), jeder mit eigenen Zusatzfeldern, die im Feld `details` eines Gegenstands stehen. Innerhalb eines Bereichs ordnen **Kategorien** die Gegenstände. Die API benutzt dieselben Dienste wie die Weboberfläche.
+Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `clothing`, `office`, `technology`, `event`, `other`, siehe [`AreaOut`](modelle.md#areaout)), jeder mit eigenen Zusatzfeldern, die im Feld `details` eines Gegenstands stehen. Innerhalb eines Bereichs ordnen **Kategorien** die Gegenstände. Die API benutzt dieselben Dienste wie die Weboberfläche.
 
 **Brechende Änderung (03.12.2026, #466):** Der Bereich `sheet_music` („Noten & Zubehör“, Pfad `sheet-music`, Zusatzfelder `kind`, `title`, `publisher`) heißt jetzt `office` („Büromaterial“, Pfad `office-supplies`, einziges Zusatzfeld `kind` „Art“, Standardkategorie „Büromaterial“ mit Präfix `BM`). Das gilt überall, wo ein Bereich vorkommt: `area` in Gegenständen und Filtern, Importrolle `area:office`, Zählungen, Export, Statistikschlüssel `inventar.items_office` und `inventar.value_office` sowie der Leihbedingungs-Bereich `inventar.office`. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`. Die Migration hat vorhandene Gegenstände umgezogen (Titel und Verlag stehen jetzt in der Bemerkung) und erzwingt einen vollständigen Offline-Abgleich. Ältere Kontoexporte lassen sich weiter importieren, der frühere Schlüssel wird auf `office` abgebildet.
+
+**Brechende Änderung (03.12.2026, #494):** Der Bereich `uniform` („Uniformen“, Pfad `uniforms`) heißt jetzt `clothing` („Bekleidung“, Pfad `clothing`), weil Polos, Shirts, Hosen und Helme dazukommen. Zusatzfelder (`size`, `colour`, `cut`), Kürzel `U` und Standardkategorie „Uniform“ bleiben. Das gilt überall, wo ein Bereich vorkommt: `area` in Gegenständen, Kategorien und Filtern (auch der Standard von `GET …/inventory/sizes`), Importrolle `area:clothing`, Zählungen, Export, Etiketten, Statistikschlüssel `inventar.items_clothing` und `inventar.value_clothing` sowie der Leihbedingungs-Bereich `inventar.clothing`. Der alte Schlüssel `uniform` wird in der API nicht mehr angenommen (`422` bzw. `404` wie jeder unbekannte Bereich). Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`. Die Migration 0064 hat alle gespeicherten Schlüssel umgezogen und erzwingt einen vollständigen Offline-Abgleich. Ältere Kontoexporte und Inventarlisten lassen sich weiter importieren, `uniform` wird auf `clothing` abgebildet. Alte Adressen der Weboberfläche unter `/g/{slug}/inventory/uniforms…` leiten mit `308` auf `…/clothing…` weiter.
+
+**Brechende Änderung (03.12.2026, #490):** Hersteller, Modell und Standort eines Gegenstands und der Shop in den Kaufdaten von Gegenständen und Notensätzen sind kein Freitext mehr. Sie werden nur noch aus Listen gewählt, die die Gruppe pflegt (`GET` und `PUT /g/{slug}/inventory/value-lists`, `GET` und `PUT /g/{slug}/shops`). Wer beim Anlegen oder Ändern einen Wert außerhalb der Liste sendet, bekommt `422` (`POST` und `PATCH …/inventory/items`, `POST` und `PUT …/scores`); ein Wert, den das Objekt schon hatte, bleibt erlaubt, bis jemand ihn ändert. Ein Modell braucht einen Hersteller aus der Liste und muss in dessen Modellliste stehen. Importe lehnen nie ab, sie tragen unbekannte Werte in die Listen ein. Die Vorschlagsfelder `inventar.manufacturer`, `inventar.model`, `inventar.location`, `inventar.purchase_shop` und `noten.purchase_shop` von `GET /g/{slug}/suggest/{field}` entfallen (`404`). Die Migration 0065 füllt die Listen aus den vorhandenen Werten (höchstens 200 je Liste, die häufigsten), sodass nach dem Update niemand ausgesperrt ist. Kontoexporte tragen die Listen unter `value_lists`, ältere Exporte lassen sich weiter importieren. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`.
+
+**Brechende Änderung (04.12.2026, #512):** Kategorien haben kein Feld `size_label` („Größenangabe“) mehr. Es fehlt in den Antworten von `GET …/inventory/sizes` und den Kategorien unter `…/inventory/items`; in Eingaben wird es ignoriert. Größen heißen überall „Größe“. Die Migration 0067 verwirft die gespeicherten Werte, ältere Kontoexporte lassen sich weiter importieren. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`.
+
+**Brechende Änderung (05.12.2026, #527):** Die Einheit eines Gegenstands (`unit`) ist kein Freitext mehr, sondern eine geschlossene Liste je Kategorie (`value_options.unit`). „Stück“ (oder leer) ist immer erlaubt. Eine andere Einheit gibt beim Anlegen und Ändern (`POST` und `PATCH …/inventory/items`) `422` am Feld `unit`, außer die Kategorie nennt `unit` in `free_fields` („Andere Einheiten erlauben“) oder der Gegenstand hatte genau diese Einheit schon. Ohne Kategorie ist nur „Stück“ möglich. Der Server speichert die Einheit in der Schreibweise der Liste (`paar` wird `Paar`). Kontoexporte tragen die Liste mit, ältere Exporte lassen sich weiter importieren. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`.
 
 Allgemeine Regeln für alle Endpunkte dieses Abschnitts:
 
@@ -1155,11 +1194,12 @@ Listet die Gegenstände, die die Gruppe sieht (eigene und freigegebene), seitenw
 | `area` | Text | Nur dieser Bereich (`AreaOut.key`). Ohne Angabe alle Bereiche |
 | `q` | Text | Suchbegriff über Inventarnummer, Bezeichnung, Seriennummer, Hersteller und Modell, höchstens 200 Zeichen |
 | `category_id` | UUID | Nur Gegenstände dieser Kategorie |
-| `condition` | [`ItemCondition`](modelle.md#itemcondition) | Nur Gegenstände in diesem Zustand |
+| `condition` | [`Condition`](modelle.md#condition) | Nur Gegenstände in diesem Zustand |
 | `location` | Text | Nur Gegenstände an diesem Standort, Groß- und Kleinschreibung zählen nicht |
 | `origin` | `own`, `shared` | Nur eigene bzw. von anderen Gruppen freigegebene. Leer oder weggelassen beide |
 | `status` | `retired`, `all`, `issued`, `available`, `repair` | Leer oder weggelassen nur Gegenstände in Benutzung, `retired` nur ausgesonderte, `all` beide, `issued` nur Gegenstände in Benutzung mit offener Ausgabe, `available` nur solche ohne offene Ausgabe (jeweils egal, welche Gruppe ausgegeben hat), `repair` nur Gegenstände in Benutzung mit offener oder laufender Reparatur (`ItemOut.in_repair`) |
-| `size` | Text | Nur Gegenstände mit dieser Größe (Zusatzfeld `size`, z. B. bei Uniformen). Genauer Vergleich, Groß- und Kleinschreibung und Leerzeichen am Rand zählen nicht. Leer oder weggelassen alle Größen |
+| `size` | Text | Nur Gegenstände mit dieser Größe (Zusatzfeld `size`, z. B. bei Bekleidung). Genauer Vergleich, Groß- und Kleinschreibung und Leerzeichen am Rand zählen nicht. Leer oder weggelassen alle Größen |
+| `cut` | Text | Nur Gegenstände mit diesem Schnitt (Zusatzfeld `cut`, bei Bekleidung, z. B. `Herren`, #493). Vergleich wie bei `size`. Leer oder weggelassen alle Schnitte |
 | `name` | Text | Nur Gegenstände mit genau dieser Bezeichnung (`SizeRowOut.name`). Groß- und Kleinschreibung und mehrfache Leerzeichen zählen nicht. Anders als `q` kein Teilstring. Leer oder weggelassen alle |
 | `sort` | `number`, `name`, `category`, `condition`, `location`, `checked` | Reihenfolge, Standard `number` |
 | `page` | Zahl ab 1 | Seite, Standard 1, höchstens 100000 |
@@ -1182,9 +1222,10 @@ Lädt die Gegenstände, die die Gruppe sieht (eigene und freigegebene), als CSV-
 | `area` | Text | Nur dieser Bereich (`AreaOut.key`). Ohne Angabe alle Bereiche |
 | `q` | Text | Suchbegriff wie bei `GET …/inventory/items`, höchstens 200 Zeichen |
 | `category` | UUID | Nur Gegenstände dieser Kategorie. Wie in der Liste geht auch `category_id` |
-| `condition` | [`ItemCondition`](modelle.md#itemcondition) | Nur Gegenstände in diesem Zustand |
+| `condition` | [`Condition`](modelle.md#condition) | Nur Gegenstände in diesem Zustand |
 | `location` | Text | Nur Gegenstände an diesem Standort |
 | `size` | Text | Nur Gegenstände mit dieser Größe. Wirkt nur mit `area` eines Bereichs mit Größen, sonst wird er ignoriert |
+| `cut` | Text | Nur Gegenstände mit diesem Schnitt (#493). Wirkt nur mit `area` eines Bereichs mit Schnitt (Bekleidung), sonst wird er ignoriert |
 | `name` | Text | Nur Gegenstände mit genau dieser Bezeichnung |
 | `origin` | `own`, `shared` | Nur eigene bzw. freigegebene |
 | `status` | `retired`, `all`, `issued`, `available`, `repair` | Wie bei `GET …/inventory/items`, leer nur Gegenstände in Benutzung |
@@ -1193,22 +1234,22 @@ Lädt die Gegenstände, die die Gruppe sieht (eigene und freigegebene), als CSV-
 `page` und `per_page` gibt es nicht, die Datei enthält alle Treffer.
 
 - **Antwort `200`:** die Datei (`text/csv; charset=utf-8` bzw. `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) mit `Content-Disposition: attachment; filename="inventar-<slug>-<bereichspfad|alle>-<YYYY-MM-DD>.<csv|xlsx>"` und `Cache-Control: private, no-store` (Kaufdaten und Namen gehören in keinen gemeinsamen Cache). Eine Zeile je Gegenstand.
-- **Spalten:** zuerst die Spalten, die der Excel-Import wiedererkennt, sodass die Datei unverändert wieder importiert werden kann: Inventarnummer, Bereich, Kategorie, Bezeichnung, Hersteller, Modell, Seriennummer, Anzahl, Einheit, Zustand, Standort, Letzte Prüfung, Wiederbeschaffungswert, Anschaffungsdatum, Anschaffungswert, Händler, Rechnungsnummer, Zugeordnet an, Ausgabedatum, Geplante Rückgabe, Bemerkungen. Danach die Zusatzfelder des Bereichs (ohne `area` die Zusatzfelder aller Bereiche, jedes einmal), zuletzt Status (`Verfügbar`, `Ausgegeben`, `In Reparatur`, `Ausgesondert`), Ausgesondert am, Grund der Aussonderung und Gehört zu (Gruppe, der ein freigegebener Gegenstand gehört).
+- **Spalten:** zuerst die Spalten, die der Excel-Import wiedererkennt, sodass die Datei unverändert wieder importiert werden kann: Inventarnummer, Bereich, Kategorie, Bezeichnung, Hersteller, Modell, Seriennummer, Anzahl, Einheit, Zustand, Standort, Letzte Prüfung, Wiederbeschaffungswert, Anschaffungsdatum, Anschaffungswert, Händler, Rechnungsnummer, Zugeordnet an, Ausgabedatum, Geplante Rückgabe, Bemerkungen. Danach die Zusatzfelder des Bereichs (ohne `area` die Zusatzfelder aller Bereiche, jedes einmal), zuletzt Status (`Verfügbar`, `Teilweise ausgegeben`, `Ausgegeben`, `In Reparatur`, `Leer` für einen Bestand mit Menge 0, `Ausgesondert`), Ausgesondert am, Grund der Aussonderung und Gehört zu (Gruppe, der ein freigegebener Gegenstand gehört).
 - **Rechte im Inhalt:** Die Datei enthält nur, was auch die Liste zeigt. Anschaffungsdatum, Anschaffungswert, Händler und Rechnungsnummer sind nur mit Schreibrecht am Gegenstand gefüllt (bei freigegebenen Gegenständen zählt die Freigabestufe). „Zugeordnet an“, Ausgabedatum und Geplante Rückgabe nur mit Ausgaberecht und nur, wenn die eigene Gruppe den Gegenstand ausgegeben hat. Sonst sind die Zellen leer.
 - **Fehler:** `403` ohne `inventar.lesen`, `404` für ein Nicht-Mitglied oder bei ausgeschaltetem Modul, `422` bei unbekanntem `format`, `area`, `category`, `condition`, `origin`, `status` oder `sort` (anders als die Weboberfläche, die unbekannte Werte ignoriert), bei ungültiger `id` und bei mehr als 20000 Gegenständen (`detail` nennt die Grenze, dann filtern), `429` über der Begrenzung „export“ (30 je 60 Sekunden und Nutzer, gemeinsam mit dem Export der Weboberfläche, `Retry-After` nennt die Sekunden).
 
 ### GET /api/v1/g/{slug}/inventory/sizes
 
-Zählt den Bestand je Kategorie, Bezeichnung und Größe, zum Beispiel für die Frage „Welche Uniformjacken sind in Größe 52 frei?“. Dieselbe Auswertung wie die Seite „Größen“ der Weboberfläche.
+Zählt den Bestand je Kategorie, Bezeichnung und Größe, zum Beispiel für die Frage „Welche Uniformjacken sind in Größe 52 frei?“. Die Weboberfläche hat dafür keine eigene Seite, sie filtert die Liste der Bekleidung nach Größe und Status.
 
 - **Rolle:** Mitglied mit `inventar.lesen`. **Modul:** `inventar` (ausgeschaltet: `404`).
 - **Query:**
 
 | Parameter | Typ | Bedeutung |
 |---|---|---|
-| `area` | Text | Bereich mit Größen, höchstens 32 Zeichen, Standard `uniform`. Bisher hat nur `uniform` Größen |
+| `area` | Text | Bereich mit Größen, höchstens 32 Zeichen, Standard `clothing`. Bisher hat nur `clothing` Größen |
 
-- **Antwort `200`:** [`SizesOut`](modelle.md#sizesout). Gezählt werden die Gegenstände in Benutzung, die die Gruppe sieht (eigene und freigegebene), ein Bestand mit seiner Menge. `free` ist, was verfügbar ist: weder ausgegeben noch in Reparatur und eigen oder mit Stufe `issue` oder `write` freigegeben (nur lesend freigegebene Stücke zählen nur in `total`). Ein Bestand (z. B. zehn Krawatten) zählt mit seiner Menge als frei, obwohl Tutti nur Einzelstücke ausgibt. Die Zahlen hängen von den Rechten ab: `free` und `issued` sind ohne `inventar.ausgeben` `null`, `in_repair` ist ohne `inventar.ausgeben` und ohne `inventar.schreiben` `null`. `total` sieht jeder Leser.
+- **Antwort `200`:** [`SizesOut`](modelle.md#sizesout). Gezählt werden die Gegenstände in Benutzung, die die Gruppe sieht (eigene und freigegebene), ein Bestand mit seiner Menge. `free` ist, was verfügbar ist: weder ausgegeben noch in Reparatur und eigen oder mit Stufe `issue` oder `write` freigegeben (nur lesend freigegebene Stücke zählen nur in `total`). Ein Bestand (z. B. zehn Krawatten) zählt mit seiner Menge als frei, bis Einheiten ausgegeben sind. Die Zahlen hängen von den Rechten ab: `free` und `issued` sind ohne `inventar.ausgeben` `null`, `in_repair` ist ohne `inventar.ausgeben` und ohne `inventar.schreiben` `null`. `total` sieht jeder Leser.
 - **Fehler:** `403` ohne `inventar.lesen`, `404` für ein Nicht-Mitglied. `422` für einen Bereich ohne Größen (auch unbekannt), `detail` „In diesem Bereich gibt es keine Größen.“
 
 ### GET /api/v1/g/{slug}/inventory/items/by-number/{inventory_number}
@@ -1246,7 +1287,7 @@ Legt einen Gegenstand in der Gruppe an. Er gehört der Gruppe des Pfads.
 - **Rolle:** Mitglied mit `inventar.schreiben`. **Modul:** `inventar`.
 - **Body:** [`ItemInput`](modelle.md#iteminput). Ohne `number` vergibt der Server die nächste freie Nummer nach dem Präfix der Kategorie (oder des Bereichs), zum Beispiel `BL-0012`.
 - **Antwort `201`:** [`ItemOut`](modelle.md#itemout)
-- **Fehler:** `409`, wenn die Inventarnummer in der Gruppe schon vergeben ist (Groß- und Kleinschreibung zählen nicht). `422` bei unbekanntem `area`, einer Kategorie, die nicht zum Bereich oder zur Gruppe passt, einem Zusatzfeld, das der Bereich nicht kennt, einer letzten Prüfung oder einem Kaufdatum in der Zukunft, einem Instrument, das es nicht gibt (nur Bereich `instrument`) oder zu langen oder ungültigen Werten.
+- **Fehler:** `422` auch für `manufacturer`, `model`, `location` oder `purchase.purchase_shop` außerhalb der Listen der Gruppe (siehe `GET …/inventory/value-lists`, #490). `409`, wenn die Inventarnummer in der Gruppe schon vergeben ist (Groß- und Kleinschreibung zählen nicht). `422` bei unbekanntem `area`, einer Kategorie, die nicht zum Bereich oder zur Gruppe passt, einem Zusatzfeld, das der Bereich nicht kennt, einer letzten Prüfung oder einem Kaufdatum in der Zukunft, einem Instrument, das es nicht gibt (nur Bereich `instrument`), einer Größe (`details.size`) außerhalb der `size_options`, einer Farbe (`details.colour`) oder einem Schnitt (`details.cut`, #493) außerhalb von `value_options.colour` bzw. `value_options.cut` der Kategorie, solange das Feld nicht in `free_fields` der Kategorie steht (ohne Kategorie ist kein Wert möglich), einer Prüfart (`check_kind`) außerhalb der `check_kinds` oder einem Prüfintervall (`check_interval_months`) außerhalb der `check_intervals` der Kategorie (ohne Kategorie ist keines möglich), einer Einheit (`unit`) außer „Stück“, die nicht in `value_options.unit` der Kategorie steht, solange `unit` nicht in `free_fields` steht (ohne Kategorie nur „Stück“, #527), oder zu langen oder ungültigen Werten. Werte einer Werteliste und Prüfarten speichert der Server in der Schreibweise der Liste (Groß- und Kleinschreibung).
 
 ### PATCH /api/v1/g/{slug}/inventory/items/{item_id}
 
@@ -1256,10 +1297,12 @@ Legt einen Gegenstand in der Gruppe an. Er gehört der Gruppe des Pfads.
 - **Body:** [`ItemPatch`](modelle.md#itempatch). Regeln:
   - Ein Feld, das fehlt, bleibt unverändert. Ein Feld mit `null` wird geleert. Das gilt nicht für `name` und `quantity`: Dort ist `null` ein Fehler (`422`).
   - `number`: Eine leere Nummer (`""` oder nur Leerzeichen) und `null` behalten die bisherige Nummer, ein vorhandener Gegenstand verliert sein Etikett nie.
-  - `unit`: `null` oder leer setzt wieder `Stück`.
+  - `unit`: `null` oder leer setzt wieder `Stück`. Sonst muss die Einheit in `value_options.unit` der Kategorie stehen, außer `unit` steht in `free_fields` oder der Gegenstand hatte genau diese Einheit schon (#527).
+  - `manufacturer`, `model`, `location` und `purchase.purchase_shop` müssen in den Listen der Gruppe stehen, sonst `422` (#490). Ein Wert, den der Gegenstand schon hatte, bleibt erlaubt, ein Modell nur zusammen mit seinem Hersteller; ändert sich der Hersteller, ist auch ein Modell seiner Liste zu senden. Bei einem freigegebenen Gegenstand gelten die Listen seiner primären Gruppe.
   - `details` ersetzt **alle** Zusatzfelder auf einmal. Was nicht im gesendeten Objekt steht, wird geleert. `null` leert alle.
   - `purchase` ersetzt **alle vier** Kaufdatenfelder (`purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`); fehlt in `purchase` ein Feld, wird es geleert. Fehlt `purchase` im Body oder ist es `null`, bleiben die Kaufdaten unverändert. Der Beleg bleibt in jedem Fall.
   - `category_id`: nur eine Kategorie desselben Bereichs, bei einem freigegebenen Gegenstand nur eine, die die Freigabe zulässt, sonst `422`. `null` entfernt die Kategorie.
+  - `check_kind` und `check_interval_months`: nur Werte aus den Listen der Kategorie (`check_kinds`, `check_intervals`), sonst `422`. Ein Wert, den der Gegenstand schon hat, bleibt erlaubt, auch wenn die Liste ihn nicht mehr enthält.
   - Der Bereich (`area`) eines Gegenstands lässt sich nicht ändern und steht nicht im Body.
   - `parent_id` (neues optionales Feld, Sätze): Id des Hauptgegenstands, in dessen Satz der Gegenstand kommt. `null` nimmt ihn aus dem Satz heraus. Ein Satz hat genau eine Ebene (ein Hauptgegenstand, darunter Teile), nur Einzelstücke (Menge 1) und nur nicht ausgesonderte Gegenstände können Hauptgegenstand oder Teil sein. Nur die primäre Gruppe ändert den Satz. Eine Menge über 1 für einen Gegenstand eines Satzes ist ein Fehler. Mit `parent_id: null` und `quantity` im selben Request wird zuerst herausgenommen, dann die Menge gesetzt.
 - **Antwort `200`:** [`ItemOut`](modelle.md#itemout)
@@ -1267,7 +1310,8 @@ Legt einen Gegenstand in der Gruppe an. Er gehört der Gruppe des Pfads.
   - `403` bei einem freigegebenen Gegenstand ohne Stufe `write` („Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand zu ändern.“) und bei einem freigegebenen Gegenstand mit `parent_id` im Body („Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern.“).
   - `404` für einen Gegenstand, den die Gruppe nicht sieht.
   - `409` bei einer Inventarnummer, die in der Gruppe des Gegenstands schon vergeben ist, und wenn der Gegenstand schon zu einem anderen Satz gehört (erst mit `parent_id: null` herausnehmen, dann den neuen Hauptgegenstand setzen).
-  - `422` bei `name` oder `quantity` mit `null`, einer Kategorie, in die die Gruppe den Gegenstand nicht verschieben darf („In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben.“), einer letzten Prüfung oder einem Kaufdatum in der Zukunft, bei `parent_id` eines Hauptgegenstands, den es in der Gruppe nicht gibt (auch einer fremden Gruppe), des Gegenstands selbst, eines Hauptgegenstands, der selbst Teil oder ausgesondert ist, eines Gegenstands, der selbst Teile hat, ausgesondert oder kein Einzelstück ist, bei `quantity` über 1 für einen Gegenstand eines Satzes und sonst ungültigen Werten.
+  - `422` am Feld `quantity` bei einer Menge unter den ausgegebenen Einheiten eines Bestands („N Stück sind ausgegeben, die Menge kann nicht darunter liegen. …“),
+  - `422` bei `name` oder `quantity` mit `null`, einer Kategorie, in die die Gruppe den Gegenstand nicht verschieben darf („In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben.“), einer letzten Prüfung oder einem Kaufdatum in der Zukunft, bei `parent_id` eines Hauptgegenstands, den es in der Gruppe nicht gibt (auch einer fremden Gruppe), des Gegenstands selbst, eines Hauptgegenstands, der selbst Teil oder ausgesondert ist, eines Gegenstands, der selbst Teile hat, ausgesondert oder kein Einzelstück ist, bei `quantity` über 1 für einen Gegenstand eines Satzes, einer neuen Größe (`details.size`), Farbe (`details.colour`) oder einem neuen Schnitt (`details.cut`) außerhalb der Liste der Kategorie, solange das Feld nicht in `free_fields` steht (ohne Kategorie ist kein neuer Wert möglich; der unveränderte bisherige Wert des Gegenstands bleibt erlaubt), einer neuen Einheit (`unit`) außer „Stück“ außerhalb von `value_options.unit` unter derselben Bedingung (#527) und sonst ungültigen Werten. Werte einer Werteliste speichert der Server in der Schreibweise der Liste.
 
 ### POST /api/v1/g/{slug}/inventory/items/{item_id}/retire
 
@@ -1385,25 +1429,25 @@ Was sich im Inventar der Gruppe seit dem letzten Abgleich geändert hat: neue un
 Liefert die Bereiche mit ihren Zusatzfeldern und die Kategorien der Gruppe. Die App braucht beides für das Formular eines Gegenstands.
 
 - **Rolle:** Mitglied mit `inventar.lesen`. **Modul:** `inventar`.
-- **Antwort `200`:** [`CategoriesOut`](modelle.md#categoriesout). Die Kategorien stehen nach Bereich und `position`. Hat die Gruppe noch keine Kategorie, legt der erste Aufruf die Standardkategorien an (wie die Weboberfläche), außer das Konto ist nur lesbar: Dann bleibt die Liste leer. Kategorien anderer Gruppen, auch freigegebene, stehen nicht darin.
+- **Antwort `200`:** [`CategoriesOut`](modelle.md#categoriesout). Die Kategorien stehen nach Bereich und `position`. Hat die Gruppe noch keine Kategorie, legt der erste Aufruf die Standardkategorien an (wie die Weboberfläche, mit den Vorgabewerten aus `ItemFieldOut.default_options`), außer das Konto ist nur lesbar: Dann bleibt die Liste leer. Kategorien anderer Gruppen, auch freigegebene, stehen nicht darin.
 
 ### POST /api/v1/g/{slug}/inventory/categories
 
 Legt eine Kategorie am Ende ihres Bereichs an.
 
 - **Rolle:** Mitglied mit `inventar.schreiben`. **Modul:** `inventar`.
-- **Body:** [`CategoryInput`](modelle.md#categoryinput)
+- **Body:** [`CategoryInput`](modelle.md#categoryinput). Ohne `value_options` beginnt die Kategorie mit den Vorgabewerten ihres Bereichs (`ItemFieldOut.default_options`, heute die Schnitte Herren, Damen, Unisex und Kinder bei Bekleidung, #493). Mit `value_options` gelten nur die gesendeten Listen, ein weggelassenes Feld hat dann keine Liste. Unter `value_options.unit` stehen die Einheiten außer „Stück“ (ein gesendetes „Stück“ verwirft der Server), `unit` in `free_fields` erlaubt andere Einheiten (#527).
 - **Antwort `201`:** [`CategoryOut`](modelle.md#categoryout)
-- **Fehler:** `409`, wenn es im Bereich schon eine Kategorie mit dem Namen gibt (Groß- und Kleinschreibung zählen nicht). `422` bei unbekanntem `area`, leerem oder zu langem Namen, Größen (`size_label`, `size_options`) in einem Bereich ohne Größen oder einem Präfix, das nicht aus Großbuchstaben und Ziffern besteht (ein Buchstabe, dann bis zu neun Großbuchstaben oder Ziffern).
+- **Fehler:** `409`, wenn es im Bereich schon eine Kategorie mit dem Namen gibt (Groß- und Kleinschreibung zählen nicht). `422` bei unbekanntem `area`, leerem oder zu langem Namen, Größen (`size_options`) in einem Bereich ohne Größen, einem unbekannten Schlüssel in `value_options` oder `free_fields`, einem zu langen Wert oder mehr als 60 Werten je Feld, einer Prüfart über 100 Zeichen, einem Prüfintervall außerhalb von 1 bis 120 Monaten, einem `check_interval_months`, das nicht in den gesendeten `check_intervals` steht, oder einem Präfix, das nicht aus Großbuchstaben und Ziffern besteht (ein Buchstabe, dann bis zu neun Großbuchstaben oder Ziffern). Ohne `check_intervals` kommt `check_interval_months` in die Liste, so legen Clients vor #488 weiter Kategorien mit Prüfintervall an.
 
 ### PATCH /api/v1/g/{slug}/inventory/categories/{category_id}
 
-Benennt eine Kategorie um oder ändert ihr Präfix. Bestehende Inventarnummern bleiben, wie sie sind.
+Benennt eine Kategorie um oder ändert ihr Präfix, ihre Prüfarten und Prüfintervalle, Größen und Wertelisten. Bestehende Inventarnummern bleiben, wie sie sind, Gegenstände behalten Prüfart, Prüfintervall und Werte, auch wenn die Listen sie nicht mehr enthalten.
 
 - **Rolle:** Mitglied mit `inventar.schreiben`. **Modul:** `inventar`.
-- **Body:** [`CategoryPatch`](modelle.md#categorypatch). Anders als bei Gegenständen bedeutet `null` hier **nicht leeren**: Ein fehlendes Feld und `null` lassen den Wert gleich. Ein Präfix lässt sich deshalb nicht leeren.
+- **Body:** [`CategoryPatch`](modelle.md#categorypatch). Anders als bei Gegenständen bedeutet `null` bei `name` und `number_prefix` **nicht leeren**: Ein fehlendes Feld und `null` lassen den Wert gleich. Ein Präfix lässt sich deshalb nicht leeren. Die übrigen Felder leert `null` (siehe [`CategoryPatch`](modelle.md#categorypatch)). Gesendete `value_options` ersetzen alle Wertelisten, nur die Einheiten (`unit`, #527) bleiben, wenn der Schlüssel fehlt; so löscht ein Client, der `unit` nicht kennt, die Einheiten nicht.
 - **Antwort `200`:** [`CategoryOut`](modelle.md#categoryout)
-- **Fehler:** `404` für eine Kategorie, die nicht zur Gruppe gehört. `409`, wenn der neue Name im Bereich schon vergeben ist. `422` bei leerem oder zu langem Namen, falschem Präfix oder Größen in einem Bereich ohne Größen.
+- **Fehler:** `404` für eine Kategorie, die nicht zur Gruppe gehört. `409`, wenn der neue Name im Bereich schon vergeben ist. `422` bei leerem oder zu langem Namen, falschem Präfix, Größen (`size_options`) in einem Bereich ohne Größen, einem unbekannten Schlüssel in `free_fields`, ungültigen `value_options` (unbekannter Schlüssel, zu langer Wert, mehr als 60 Werte), ungültigen `check_kinds` oder `check_intervals` oder einem `check_interval_months`, das zusammen mit `check_intervals` gesendet wird und nicht darin steht.
 
 ### DELETE /api/v1/g/{slug}/inventory/categories/{category_id}
 
@@ -1412,6 +1456,23 @@ Löscht eine Kategorie, die kein Gegenstand benutzt.
 - **Rolle:** Mitglied mit `inventar.schreiben`. **Modul:** `inventar`.
 - **Antwort `204`** ohne Inhalt
 - **Fehler:** `404` für eine Kategorie, die nicht zur Gruppe gehört. `409`, solange Gegenstände in der Kategorie sind, auch ausgesonderte (die Meldung nennt die Zahl, die Gegenstände sind zuerst neu zuzuordnen). Freigaben, die nur diese Kategorie betrafen, endet das Löschen und steht im Protokoll.
+
+### GET /api/v1/g/{slug}/inventory/value-lists
+
+Liest die Listen von Herstellern, Modellen und Standorten der Gruppe (#490). Hersteller und Modell, Standort und (Notensätze und Gegenstände gemeinsam, siehe `GET /g/{slug}/shops`) Shop eines Gegenstands werden nur aus diesen Listen gewählt. Hersteller gelten je Bereich, Modelle je Bereich und Hersteller, die Standorte für die ganze Gruppe. Die Listen sind geschlossen: Beim Anlegen und Ändern eines Gegenstands gibt ein Wert außerhalb der Liste `422` (Meldung nennt das Feld, siehe `ItemInput`), außer der Gegenstand hatte genau diesen Wert schon (alte Werte bleiben, bis jemand sie ändert; ein Modell bleibt nur zusammen mit seinem Hersteller). Ein Modell braucht einen Hersteller. Importe (Excel, Kontoimport) lehnen nie ab und tragen unbekannte Werte in die Listen ein. Ein Wert, der aus einer Liste entfernt wird, ändert keinen Gegenstand.
+
+- **Rolle:** Mitglied mit `inventar.lesen`. **Modul:** `inventar`.
+- **Antwort `200`:** Liste von [`ValueListOut`](modelle.md#valuelistout), nur Listen mit Werten: je Bereich die Hersteller (`manufacturer`) in der Reihenfolge der Bereiche, danach die Modelle jedes Herstellers (`model`), zuletzt die Standorte (`location`). Listen anderer Gruppen, auch freigegebener Gegenstände, stehen nicht darin.
+
+### PUT /api/v1/g/{slug}/inventory/value-lists/{kind}
+
+Ersetzt eine Liste. Werte werden bereinigt wie bei `PUT /g/{slug}/shops`. Eine leere Liste löscht sie. Entfernt eine neue Herstellerliste einen Hersteller, entfällt auch dessen Modellliste.
+
+- **Rolle:** Mitglied mit `inventar.schreiben`. **Modul:** `inventar`.
+- **Pfad:** `kind` ist `manufacturer`, `model` oder `location`. Der Shop hat einen eigenen Endpunkt (`PUT /g/{slug}/shops`).
+- **Body:** [`ValueListIn`](modelle.md#valuelistin). `area` ist Pflicht für `manufacturer` und `model`, `manufacturer` für `model` (er muss in der Herstellerliste des Bereichs stehen, die Schreibweise der Liste gilt), beide fehlen bei `location`.
+- **Antwort `200`:** [`ValueListOut`](modelle.md#valuelistout) mit der gespeicherten Liste
+- **Fehler:** `404` für ein unbekanntes `kind` (auch `shop`). `403` ohne `inventar.schreiben`. `422` bei fehlendem oder unbekanntem `area`, `area` oder `manufacturer` bei `location`, `manufacturer` bei `manufacturer`, fehlendem oder nicht gelistetem Hersteller bei `model`, einem Wert über 200 Zeichen oder mehr als 200 Werten.
 
 ---
 
@@ -1453,7 +1514,7 @@ Nimmt eine Freigabe zurück. Die empfangende Gruppe sieht die Gegenstände, die 
 Gegenstände lassen sich an ein Mitglied oder eine Person ohne Konto ausgeben (Art `inventar.item` der [Ausleihen](#ausleihen), `LoanOut`). Die Routen hier haben Pfade des Moduls, die Kernrouten `/g/{slug}/loans` gelten für diese Art ebenfalls. Regeln:
 
 - **Rechte:** Alle vier Routen verlangen `inventar.ausgeben` (Standardrolle Inventarwart), sonst `403`. Ausgeben eines freigegebenen Gegenstands braucht zusätzlich eine Freigabe der Stufe `issue` oder `write` (`403` mit deutschem `detail`, wenn die Stufe nur `read` ist). Ist das Modul `inventar` ausgeschaltet, antworten alle mit `404`, ebenso für Nicht-Mitglieder.
-- **Nur Einzelstücke:** Gegenstände mit `quantity` über 1 lassen sich nicht ausgeben (`422`, „Nur Einzelstücke …“), ebenso ausgesonderte (`422`).
+- **Bestände:** Ein Gegenstand mit `quantity` ungleich 1 (zum Beispiel Krawatten; 0 ist ein leerer Bestand) geht in Teilen an mehrere Empfänger zugleich aus, je Ausgabe eine Ausleihe mit `quantity`. Höchstens die freien Einheiten über alle Gruppen (`ItemOut.free_quantity`), geprüft unter einer Zeilensperre, damit zwei gleichzeitige Ausgaben nicht mehr als den Bestand vergeben. Mehr ist `422` („Es sind nur noch N <Einheit> frei.“), keine freie Einheit `409` („Alle Einheiten sind schon ausgegeben.“). Ein Einzelstück nimmt nur Menge 1. Bestände sind nie Teil eines Satzes. Zurücknehmen geht ganz oder in Teilen (`quantity`), verlorene Einheiten bucht `…/write-off` aus und senkt die Menge des Gegenstands. Ausgesonderte Gegenstände lassen sich nicht ausgeben (`422`). Ablauf: [Bestand teilweise ausgeben](ablaeufe.md#bestand-teilweise-ausgeben).
 - **Wem die Ausgabe gehört:** Eine Ausgabe gehört der Gruppe, die sie vorgenommen hat. Nur diese Gruppe listet sie und nimmt den Gegenstand zurück oder verlängert. Eine Gruppe, der der Gegenstand freigegeben ist, sieht an `ItemOut` nur `issued` und `issued_until`, aber kein `loan`. Eine fremde Ausgabe oder eine Ausleihe einer anderen Art (zum Beispiel ein Notensatz) ergibt `404`.
 - **Protokoll:** Ausgabe, Verlängerung und Rückgabe stehen im Verlauf der primären Gruppe, auch wenn eine andere Gruppe ausgegeben hat.
 - **Empfänger:** wie bei den [Ausleihen](#ausleihen) (`member` bei genauem Treffer auf einen Anzeigenamen, sonst `text`).
@@ -1474,16 +1535,25 @@ Gibt einen Gegenstand aus, den die Gruppe sieht (eigen oder freigegeben).
 - **Rolle:** Mitglied mit `inventar.ausgeben`, bei einem freigegebenen Gegenstand zusätzlich Stufe `issue` oder `write`. **Modul:** `inventar`.
 - **Body:** [`IssueInput`](modelle.md#issueinput). Mit `with_parts: true` gehen die Teile eines Satzes mit: Jedes Teil bekommt eine eigene Ausleihe mit Empfänger, Ausgabe und Termin der Hauptausleihe und lässt sich einzeln zurücknehmen. Teile, die die Gruppe nicht sieht, und ausgesonderte Teile gehen ohne Meldung nicht mit. Schon ausgegebene Teile (auch von einer anderen Gruppe) und Teile ohne Stufe `issue` oder `write` der Freigabe stehen mit Grund in `skipped`. Die übrigen gehen trotzdem.
 - **Antwort `201`:** [`ItemLoanOut`](modelle.md#itemloanout) mit `kind` = `inventar.item`, `parts` und `skipped` sind ohne `with_parts` leer
-- **Fehler:** `403` ohne Recht oder ohne ausreichende Freigabe, `404` für einen Gegenstand, den die Gruppe nicht sieht (auch fremde Gruppe, vor dem Lesen des Bodys), `409`, wenn der Gegenstand schon ausgegeben ist (auch von einer anderen Gruppe, `detail` „Das ist schon ausgegeben.“, bei Noten „… ausgeliehen.“), `422` für einen ausgesonderten Gegenstand, eine Menge über 1, einen Rückgabetermin vor der Ausgabe oder Schema-Verstöße
+- **Fehler:** `403` ohne Recht oder ohne ausreichende Freigabe, `404` für einen Gegenstand, den die Gruppe nicht sieht (auch fremde Gruppe, vor dem Lesen des Bodys), `409`, wenn der Gegenstand schon ausgegeben ist (auch von einer anderen Gruppe, `detail` „Das ist schon ausgegeben.“, bei Noten „… ausgeliehen.“, bei einem Bestand ohne freie Einheit „Alle Einheiten sind schon ausgegeben.“), `422` für einen ausgesonderten Gegenstand, eine Menge über 1 bei einem Einzelstück oder über den freien Einheiten eines Bestands, einen leeren Bestand (Menge 0, alle Einheiten als verloren ausgebucht), einen Rückgabetermin vor der Ausgabe, einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstöße
 
 ### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/return
 
-Nimmt einen ausgegebenen Gegenstand zurück.
+Nimmt einen ausgegebenen Gegenstand zurück. Bei einem Bestand nimmt `quantity` nur Einheiten zurück: Der Rest bleibt als offene Ausleihe unter der Id aus dem Pfad, die Antwort ist die neue, geschlossene Ausleihe mit den zurückgekommenen Einheiten.
 
 - **Rolle:** Mitglied mit `inventar.ausgeben`. **Modul:** `inventar`.
 - **Body:** [`ItemReturnInput`](modelle.md#itemreturninput). Mit `with_parts: true` nimmt der Server auch die offenen Ausleihen der Teile des Satzes zurück, die an denselben Empfänger gingen, am selben Tag wie das Hauptstück. Ein Teil, das erst nach diesem Tag ausgegeben wurde, bleibt draußen.
 - **Antwort `200`:** [`ItemLoanOut`](modelle.md#itemloanout), `parts` nennt die mit zurückgenommenen Teile, `skipped` ist leer
-- **Fehler:** `404` (Ausleihe unbekannt, einer anderen Gruppe oder einer anderen Art, noch vor der Rechteprüfung), `403` ohne `inventar.ausgeben` bei der Ausleihe eines Gegenstands, `422`, wenn die Ausleihe schon zurückgegeben ist oder `returned_on` vor der Ausgabe liegt
+- **Fehler:** `404` (Ausleihe unbekannt, einer anderen Gruppe oder einer anderen Art, noch vor der Rechteprüfung), `403` ohne `inventar.ausgeben` bei der Ausleihe eines Gegenstands, `422`, wenn die Ausleihe schon zurückgegeben ist, `returned_on` vor der Ausgabe liegt oder `quantity` die ausgegebenen Einheiten übersteigt oder bei einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung)
+
+### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/write-off
+
+Bucht verlorene Einheiten eines ausgegebenen Bestands aus (Ereignis `written_off`): Die Ausleihe (oder der Teil) wird mit `written_off` = `true` geschlossen, die Menge des Gegenstands sinkt um die verlorenen Einheiten. Nur für Bestände und nur für Ausgaben dieser Gruppe.
+
+- **Rolle:** Mitglied mit `inventar.ausgeben` und `inventar.schreiben` am Gegenstand (bei einem freigegebenen Gegenstand Stufe `write`), weil das Ausbuchen die Menge des Gegenstands ändert. **Modul:** `inventar`.
+- **Body:** [`WriteOffInput`](modelle.md#writeoffinput). Ohne `quantity` alle Einheiten der Ausleihe, bei weniger bleibt der Rest als offene Ausleihe unter der Id aus dem Pfad.
+- **Antwort `200`:** [`LoanOut`](modelle.md#loanout) der ausgebuchten, geschlossenen Ausleihe
+- **Fehler:** `404` (wie bei der Rücknahme, vor der Rechteprüfung), `403` ohne `inventar.ausgeben` oder ohne `inventar.schreiben` am Gegenstand (auch bei Stufe `issue` oder entzogener Freigabe), `422` für eine schon abgeschlossene Ausleihe, ein Einzelstück, `quantity` über den ausgegebenen Einheiten oder mehr Einheiten, als der Bestand hat. Der Bestand darf dabei auf 0 sinken
 
 ### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/extend
 
@@ -1500,11 +1570,11 @@ Gibt mehrere Gegenstände an denselben Empfänger aus oder nimmt mehrere Gegenst
 
 - **Rolle:** Mitglied mit `inventar.ausgeben`. **Modul:** `inventar`.
 - **Body:** [`LoanBatchInput`](modelle.md#loanbatchinput). `items` hat 1 bis 200 Einträge, eine doppelte `item_id` zählt einmal.
-- **Ausgabe (`action` = `issue`):** `recipient` ist Pflicht. Jeder Gegenstand bekommt eine eigene Ausleihe an denselben Empfänger mit denselben Daten (`issued_on`, `due_on`, `condition`, `note`). Die Regeln sind die einer einzelnen Ausgabe: nur Einzelstücke, nicht ausgesondert, nicht schon ausgegeben (auch nicht von einer anderen Gruppe), ein freigegebener Gegenstand nur mit Stufe `issue` oder `write`.
-- **Rücknahme (`action` = `return`):** Es kommen nur Gegenstände zurück, die diese Gruppe ausgegeben hat. `returned_on` gilt für alle. `condition` und `note` je Eintrag von `items` gelten für diesen Gegenstand: Der Zustand wird als deutsches Label (`Neu`, `Sehr gut`, `Gut`, `Gebraucht`, `Reparaturbedürftig`, `Defekt`) an der Ausleihe gespeichert. Hat der Nutzer zusätzlich `inventar.schreiben` und bei einem freigegebenen Gegenstand die Stufe `write`, wird er auch der Zustand des Gegenstands (`ItemOut.condition`), sonst nur der der Ausleihe.
+- **Ausgabe (`action` = `issue`):** `recipient` ist Pflicht. Jeder Gegenstand bekommt eine eigene Ausleihe an denselben Empfänger mit denselben Daten (`issued_on`, `due_on`, `condition`, `note`). Die Regeln sind die einer einzelnen Ausgabe: bei einem Bestand höchstens die freien Einheiten (`quantity` je Zeile, Standard 1), nicht ausgesondert, nicht schon ausgegeben (auch nicht von einer anderen Gruppe), ein freigegebener Gegenstand nur mit Stufe `issue` oder `write`.
+- **Rücknahme (`action` = `return`):** Es kommen nur Gegenstände zurück, die diese Gruppe ausgegeben hat. Bei einem Bestand nimmt `quantity` je Zeile Einheiten zurück (ohne `quantity` alle), und nur, solange die Gruppe genau eine offene Ausleihe davon hat. `returned_on` gilt für alle. `condition` und `note` je Eintrag von `items` gelten für diesen Gegenstand: Der Zustand ist ein Wert von [`Condition`](modelle.md#condition) oder seine deutsche Bedeutung und wird als Wert an der Ausleihe gespeichert (seit #492, vorher das deutsche Label). Hat der Nutzer zusätzlich `inventar.schreiben` und bei einem freigegebenen Gegenstand die Stufe `write`, wird er auch der Zustand des Gegenstands (`ItemOut.condition`), sonst nur der der Ausleihe.
 - **`with_parts: true`:** Die Teile von Sätzen gehen mit aus bzw. kommen mit zurück. Ein Teil, dessen Hauptgegenstand ebenfalls in der Liste steht, wird nicht doppelt ausgegeben. Bei der Rücknahme kommen erst alle gesendeten Gegenstände mit ihrem eigenen Zustand zurück, danach die Teile, die noch beim selben Empfänger sind. Nicht ausgebbare Teile stehen bei der Ausgabe mit Grund in `skipped`, die übrigen gehen trotzdem.
 - **Antwort `201`:** [`LoanBatchOut`](modelle.md#loanbatchout)
-- **Fehler:** `403` ohne `inventar.ausgeben`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul. `422` mit `detail` = `{"message": "…", "problems": [{"item_id", "label", "error"}]}`, wenn mindestens ein Gegenstand nicht geht, `problems` nennt alle: unbekannt oder für die Gruppe nicht sichtbar (`label` leer), schon ausgegeben, ausgesondert, Menge über 1, keine Ausgabe-Freigabe, beim Zurücknehmen nicht von dieser Gruppe ausgegeben, falsche Daten (Rückgabetermin vor der Ausgabe oder Rückgabe vor der Ausgabe). `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei fehlendem `recipient` für `issue`, keinem oder mehr als 200 Einträgen, unbekanntem `action` oder `condition` und anderen Schema-Verstößen.
+- **Fehler:** `403` ohne `inventar.ausgeben`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul. `422` mit `detail` = `{"message": "…", "problems": [{"item_id", "label", "error"}]}`, wenn mindestens ein Gegenstand nicht geht, `problems` nennt alle: unbekannt oder für die Gruppe nicht sichtbar (`label` leer), schon ausgegeben, ausgesondert, Menge über den freien Einheiten (bei Einzelstücken über 1), keine Ausgabe-Freigabe, beim Zurücknehmen nicht von dieser Gruppe ausgegeben, falsche Daten (Rückgabetermin vor der Ausgabe oder Rückgabe vor der Ausgabe). `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei fehlendem `recipient` für `issue`, keinem oder mehr als 200 Einträgen, unbekanntem `action` oder `condition` (bei Ausgabe und Rücknahme) und anderen Schema-Verstößen.
 
 ### GET /api/v1/g/{slug}/inventory/mine
 
@@ -1633,8 +1703,9 @@ Wartungen, Reparaturen und Prüfungen eines Gegenstands (Art [`MaintenanceKind`]
 - **Rechte:** `inventar.schreiben`, sonst `403`. Ist das Modul `inventar` ausgeschaltet, antworten sie mit `404`, ebenso für Nicht-Mitglieder.
 - **Nur die primäre Gruppe:** Ein Gegenstand, den eine andere Gruppe freigibt (auch mit Stufe `write`), und ein Eintrag einer anderen Gruppe antworten mit `404`, und zwar vor dem `403`. Eine Gruppe, der der Gegenstand freigegeben ist, sieht nur an `ItemOut`, ob er in Reparatur ist (`in_repair`) und wann die nächste Prüfung fällig ist (`next_check_on`).
 - **Wirkung auf den Gegenstand:** Eine abgeschlossene Wartung oder Prüfung (`status` = `done`, Art `maintenance` oder `inspection`) setzt `last_checked_on` des Gegenstands auf `done_on`, wenn das später ist als bisher. Eine offene oder laufende Reparatur (`open`, `in_progress`) setzt `in_repair` des Gegenstands.
+- **Nur geprüfte Kategorien:** Geprüft wird ein Gegenstand nur, wenn seine Kategorie Prüfarten oder Prüfintervalle hat (`ItemOut.checks_enabled`). Sonst und ohne Kategorie ist er nie fällig: `next_check_on` ist `null`, `never_checked` `false`, auch mit vereinbartem Termin, und er fehlt in der Liste „Fällig“ (außer er ist in Reparatur). Eine Prüfung (`inspection`) nennt mit `check_kind` eine Prüfart aus den `check_kinds` der Kategorie, bei anderen Arten verwirft der Server den Wert.
 - **Nächste Prüfung (`next_check_on`):** Maßgeblich ist der vereinbarte Termin `next_due_on` der jüngsten abgeschlossenen Wartung oder Prüfung, außer jemand hat danach von Hand eine spätere letzte Prüfung (`last_checked_on`) eingetragen. Sonst gilt `last_checked_on` plus Prüfintervall (`check_interval_months` des Gegenstands, sonst der Kategorie). `never_checked` ist `true`, wenn es noch keine Prüfung gibt. „Fällig“ heißt: in den nächsten 30 Tagen oder nie geprüft.
-- **Fehler `422`:** `description` leer, `reported_on` in der Zukunft, `status` = `done` ohne `done_on`, `done_on` bei einem anderen Status, `done_on` vor `reported_on`, `cost` außerhalb von 0 bis 99999999,99 oder mit mehr als zwei Nachkommastellen, zu lange Texte. `detail` ist bei vom Dienst abgelehnten Werten ein deutscher Text, sonst die Liste der Validierungsfehler.
+- **Fehler `422`:** `description` leer, `reported_on` in der Zukunft, `status` = `done` ohne `done_on`, `done_on` bei einem anderen Status, `done_on` vor `reported_on`, `cost` außerhalb von 0 bis 99999999,99 oder mit mehr als zwei Nachkommastellen, eine Prüfart (`check_kind`), die die Kategorie des Gegenstands nicht listet (ein unverändert gesendeter Wert eines Eintrags bleibt), zu lange Texte. `detail` ist bei vom Dienst abgelehnten Werten ein deutscher Text, sonst die Liste der Validierungsfehler.
 
 ### GET /api/v1/g/{slug}/inventory/maintenance
 
@@ -1715,7 +1786,7 @@ Prüft eine Arbeitsmappe mit dem vorhandenen Inventar und meldet, was `apply` tu
 | `plan` | nein | JSON-Objekt: Blattname auf `{"role": …, "columns": {Überschrift oder Spaltenindex: Feldschlüssel}}`. Fehlende Blätter oder Angaben behalten die geratene Zuordnung (aus Blattname und Überschriften). Gibt ein Blatt `columns` an, ersetzt das die geratene Spaltenzuordnung des Blatts ganz. Ändert ein Blatt nur die Rolle, werden die Spalten für die neue Rolle neu geraten wie auf der Webseite |
 | `create_categories` | nein | `true` (Standard) legt unbekannte Kategorien an, `false` lässt die Gegenstände dann ohne Kategorie |
 
-Rollen eines Blatts (`role`): `items` (Gegenstände, der Bereich steht in der Spalte „Kategorie“), `area:<key>` (Gegenstände eines Bereichs, `<key>` ist `instrument`, `uniform`, `office`, `technology`, `event` oder `other`), `loans` (Ausgaben und Rückgaben), `maintenance` (Wartung und Reparaturen) und `skip` (nicht übernehmen).
+Rollen eines Blatts (`role`): `items` (Gegenstände, der Bereich steht in der Spalte „Kategorie“), `area:<key>` (Gegenstände eines Bereichs, `<key>` ist `instrument`, `clothing`, `office`, `technology`, `event` oder `other`), `loans` (Ausgaben und Rückgaben), `maintenance` (Wartung und Reparaturen) und `skip` (nicht übernehmen).
 
 - **Verhalten:**
   - Zeilen aller Gegenstandsblätter werden über die **Inventarnummer** zu einem Gegenstand zusammengeführt. Eine leere Angabe wird aus einem anderen Blatt gefüllt, bei zwei verschiedenen Werten gibt es eine Warnung und das Blatt des Bereichs (`area:<key>`) gewinnt.

@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Draws the receipt of a return (#423) as an A4 PDF, laid out like the slip (``slip_render``).
 
-Layout from top to bottom: logo and name of the group, heading, the facts of the return (recipient,
-day of issue and of return, who took it back, whether everything is back), the list of what came
-back with the state at issue and at return, the objects of the handover still out with their
-planned return, the notes, and when the group prints lines to sign on its slips (#420) a
-confirmation with lines for whoever brings the objects back and whoever takes them. Head, list,
-notes, block to sign and footer are the drawing parts of the slip, so both sheets look alike.
+Layout from top to bottom: the letterhead in the print design of the group (``draw_head``: logo at
+the top right, name and heading in its heading font, heading in its primary colour), the facts of
+the return (recipient, day of issue and of return, who took it back, whether everything is back),
+the list of what came back with the state at issue and at return, the objects of the handover still
+out with their planned return, the notes, and when the group prints lines to sign on its slips
+(#420) a confirmation with lines for whoever brings the objects back and whoever takes them. Head,
+list, notes, block to sign and footer are the drawing parts of the slip, so both sheets look alike.
 """
 
 import pymupdf
@@ -51,7 +52,7 @@ def render_receipt(receipt: Receipt) -> bytes:
     :return: The PDF file.
     """
     document = pymupdf.open()
-    writer = Writer(document)
+    writer = Writer(document, receipt)
     draw_head(writer, receipt)
     draw_facts(writer, receipt_facts(receipt), FACTS_LABEL_WIDTH)
     draw_table(
@@ -131,7 +132,7 @@ def _draw_open(writer: Writer, receipt: Receipt) -> None:
     writer.ensure(SIZES["text"] + 2 * PT_PER_MM + table_start_height())
     writer.y += SIZES["text"]
     heading = f"{OPEN_HEADING} (Stand {format_day(receipt.created_on)})"
-    writer.text(MARGIN, heading, "bold", SIZES["text"], CONTENT_WIDTH)
+    writer.heading(MARGIN, heading, SIZES["text"], CONTENT_WIDTH)
     writer.y += 2 * PT_PER_MM
     draw_table(
         writer,

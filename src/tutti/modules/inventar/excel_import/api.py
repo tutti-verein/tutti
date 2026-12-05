@@ -122,6 +122,15 @@ class NewCategoryOut(BaseModel):
     prefix: str
 
 
+class NewValueOut(BaseModel):
+    """A size or other listed value the import adds to the list of a category (#485)."""
+
+    area: str = Field(description="Key of the area")
+    category: str = Field(description="Name of the category")
+    field: str = Field(description="German label of the field, e.g. `Größe`")
+    value: str
+
+
 class ImportOutcomeOut(BaseModel):
     """What a real run wrote."""
 
@@ -141,7 +150,20 @@ class InventoryImportResult(BaseModel):
     loans: list[LoanRowOut]
     maintenance: list[MaintenanceRowOut]
     new_categories: list[NewCategoryOut]
-    new_locations: list[str]
+    new_locations: list[str] = Field(
+        description="Locations added to the location list of the group (#490)"
+    )
+    new_manufacturers: list[str] = Field(
+        description='Makers added to the lists of their areas, as "Instrumente: Yamaha" (#490)'
+    )
+    new_models: list[str] = Field(
+        description='Models added to the lists of their makers, as "Instrumente · Yamaha: YTR"'
+        " (#490)"
+    )
+    new_shops: list[str] = Field(description="Shops added to the shop list of the group (#490)")
+    new_values: list[NewValueOut] = Field(
+        description="Sizes and colours added to the lists of their categories (#485)"
+    )
     importable: int = Field(description="Items, loans and maintenance records that `apply` writes")
     errors: int
     outcome: ImportOutcomeOut | None = Field(description="`null` for `analyze`")
@@ -289,6 +311,13 @@ def _result(report: InventoryReport, outcome: ImportOutcomeOut | None) -> Invent
             NewCategoryOut(area=c.area, name=c.name, prefix=c.prefix) for c in report.new_categories
         ],
         new_locations=report.new_locations,
+        new_manufacturers=report.new_manufacturers,
+        new_models=report.new_models,
+        new_shops=report.new_shops,
+        new_values=[
+            NewValueOut(area=v.area, category=v.category, field=v.field, value=v.value)
+            for v in report.new_values
+        ],
         importable=report.importable,
         errors=report.errors,
         outcome=outcome,

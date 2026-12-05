@@ -111,7 +111,7 @@
             "type": "array"
           },
           "key": {
-            "description": "`instrument`, `uniform`, `office`, `technology`, `event` or `other`",
+            "description": "`instrument`, `clothing`, `office`, `technology`, `event` or `other`",
             "title": "Key",
             "type": "string"
           },
@@ -338,13 +338,13 @@
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Only when taking back: state seen at the return; also becomes the state of the item for those who may change it"
+            "description": "Only when taking back: state seen at the return, key (good) or German label (Gut) of the list, any other value 422; also becomes the state of the item for those who may change it"
           },
           "item_id": {
             "format": "uuid",
@@ -363,6 +363,19 @@
             ],
             "description": "Only when taking back",
             "title": "Note"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Units of a stock (#483): to issue, 1 when empty and at most the free units; to take back, all units of the loan when empty",
+            "title": "Quantity"
           }
         },
         "required": [
@@ -385,7 +398,7 @@
           },
           "plan": {
             "default": "",
-            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:uniform`, `area:office`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
+            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:clothing`, `area:office`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
             "title": "Plan",
             "type": "string"
           }
@@ -410,7 +423,7 @@
           },
           "plan": {
             "default": "",
-            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:uniform`, `area:office`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
+            "description": "JSON object, sheet name to `{\"role\": …, \"columns\": {header or column index: field}}`; sheets left out keep the guessed plan, a new role without `columns` guesses the columns for that role. Roles: `items`, `area:instrument`, `area:clothing`, `area:office`, `area:technology`, `area:event`, `area:other`, `loans`, `maintenance`, `skip`",
             "title": "Plan",
             "type": "string"
           }
@@ -727,8 +740,35 @@
                 "type": "null"
               }
             ],
-            "description": "Months between two inspections of its items",
+            "description": "Default months between two inspections of its items; added to `check_intervals` when that is left out, otherwise it must be one of them (#488)",
             "title": "Check Interval Months"
+          },
+          "check_intervals": {
+            "description": "Intervals in months its items may get, 1 to 120 (#488)",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 60,
+            "title": "Check Intervals",
+            "type": "array"
+          },
+          "check_kinds": {
+            "description": "Kinds of inspection (#488)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "title": "Check Kinds",
+            "type": "array"
+          },
+          "free_fields": {
+            "description": "Keys of listed fields that allow values outside the list (#485), `unit` for other units (#527)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Free Fields",
+            "type": "array"
           },
           "name": {
             "maxLength": 100,
@@ -748,19 +788,6 @@
             "description": "Prefix of the numbers; the prefix of the area if empty",
             "title": "Number Prefix"
           },
-          "size_label": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the sizes measure; only areas with sizes (#211)",
-            "title": "Size Label"
-          },
           "size_options": {
             "description": "Sizes in their order; only areas with sizes (#211)",
             "items": {
@@ -769,6 +796,17 @@
             "maxItems": 60,
             "title": "Size Options",
             "type": "array"
+          },
+          "value_options": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Values of the other listed fields by key (#485), see `ItemFieldOut.listed`; a listed field left out has no list. Without `value_options` the category starts with `ItemFieldOut.default_options` (#493). `unit` lists units besides \"Stück\", which is always allowed and dropped from the list (#527)",
+            "title": "Value Options",
+            "type": "object"
           }
         },
         "required": [
@@ -795,8 +833,24 @@
                 "type": "null"
               }
             ],
-            "description": "Months between two inspections of its items, empty for none (#212)",
+            "description": "Default months between two inspections of its items, empty for none (#212); one of `check_intervals` (#488)",
             "title": "Check Interval Months"
+          },
+          "check_intervals": {
+            "description": "Intervals in months its items may get, ascending (#488)",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Check Intervals",
+            "type": "array"
+          },
+          "check_kinds": {
+            "description": "Kinds of inspection its items may get, e.g. `Elektroprüfung (DGUV V3)` (#488); with `check_intervals` empty as well its items are not inspected",
+            "items": {
+              "type": "string"
+            },
+            "title": "Check Kinds",
+            "type": "array"
           },
           "fields": {
             "description": "Extra fields of the area of the category",
@@ -804,6 +858,14 @@
               "$ref": "#/components/schemas/ItemFieldOut"
             },
             "title": "Fields",
+            "type": "array"
+          },
+          "free_fields": {
+            "description": "Keys of the listed fields whose items may carry a value outside the list, e.g. `[\"size\"]` (#485); `unit` for other units (#527)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Free Fields",
             "type": "array"
           },
           "id": {
@@ -824,25 +886,24 @@
             "title": "Position",
             "type": "integer"
           },
-          "size_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the sizes of its items measure, e.g. `Konfektionsgröße` (#211)",
-            "title": "Size Label"
-          },
           "size_options": {
-            "description": "Sizes its items come in, in this order; suggested, not enforced (#211)",
+            "description": "Sizes its items come in, in this order (#211); without `size` in `free_fields` an item may only get one of them (#485)",
             "items": {
               "type": "string"
             },
             "title": "Size Options",
             "type": "array"
+          },
+          "value_options": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Values of the other listed fields by key, e.g. `{\"colour\": [\"Schwarz\"]}`; without the key in `free_fields` an item may only get one of them (#485). Under `unit` the units of its items besides the implicit \"Stück\" (#527)",
+            "title": "Value Options",
+            "type": "object"
           }
         },
         "required": [
@@ -852,15 +913,18 @@
           "number_prefix",
           "position",
           "check_interval_months",
-          "size_label",
+          "check_kinds",
+          "check_intervals",
           "size_options",
+          "value_options",
+          "free_fields",
           "fields"
         ],
         "title": "CategoryOut",
         "type": "object"
       },
       "CategoryPatch": {
-        "description": "Changes to a category; fields left out stay.\n\n``null`` keeps name and prefix, both are required values, and clears the interval, the size\nlabel and the sizes. Existing inventory numbers stay as they are when the prefix changes,\nitems keep their sizes when the list of sizes changes.",
+        "description": "Changes to a category; fields left out stay.\n\n``null`` keeps name and prefix, both are required values, and clears the interval, the\nkinds and intervals of inspection, the size label, the sizes, the lists of values and\n``free_fields``. Existing inventory numbers stay as they are when the prefix changes, items\nkeep their sizes, values, kinds and intervals when the lists change.",
         "properties": {
           "check_interval_months": {
             "anyOf": [
@@ -873,8 +937,56 @@
                 "type": "null"
               }
             ],
-            "description": "Months between two inspections of its items",
+            "description": "Default months between two inspections of its items; added to `check_intervals` when that is left out, otherwise it must be one of them (#488)",
             "title": "Check Interval Months"
+          },
+          "check_intervals": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 60,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Intervals in months (#488); replaces the stored ones, a default no longer listed is cleared when `check_interval_months` is left out",
+            "title": "Check Intervals"
+          },
+          "check_kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 60,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kinds of inspection (#488); replaces the stored ones",
+            "title": "Check Kinds"
+          },
+          "free_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keys of listed fields that allow values outside the list (#485), `unit` for other units (#527); replaces the stored keys",
+            "title": "Free Fields"
           },
           "name": {
             "anyOf": [
@@ -900,19 +1012,6 @@
             ],
             "title": "Number Prefix"
           },
-          "size_label": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the sizes measure; only areas with sizes (#211)",
-            "title": "Size Label"
-          },
           "size_options": {
             "anyOf": [
               {
@@ -928,6 +1027,24 @@
             ],
             "description": "Sizes in their order; only areas with sizes (#211)",
             "title": "Size Options"
+          },
+          "value_options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Values of the other listed fields by key (#485); a key left out loses its list, except `unit` (units besides \"Stück\", #527), which stays when left out",
+            "title": "Value Options"
           }
         },
         "title": "CategoryPatch",
@@ -1086,6 +1203,19 @@
         ],
         "title": "CommentOut",
         "type": "object"
+      },
+      "Condition": {
+        "description": "Condition of an object, the values of the inventory template.\n\n\"Ausgemustert\" of the template is no condition: a retired item has ``retired_on``.",
+        "enum": [
+          "new",
+          "very_good",
+          "good",
+          "used",
+          "needs_repair",
+          "defective"
+        ],
+        "title": "Condition",
+        "type": "string"
       },
       "ConfirmBody": {
         "description": "What the client confirms: the piece and the parts to save.",
@@ -1387,7 +1517,7 @@
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -1494,7 +1624,7 @@
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -3477,10 +3607,43 @@
             "type": "array"
           },
           "new_locations": {
+            "description": "Locations added to the location list of the group (#490)",
             "items": {
               "type": "string"
             },
             "title": "New Locations",
+            "type": "array"
+          },
+          "new_manufacturers": {
+            "description": "Makers added to the lists of their areas, as \"Instrumente: Yamaha\" (#490)",
+            "items": {
+              "type": "string"
+            },
+            "title": "New Manufacturers",
+            "type": "array"
+          },
+          "new_models": {
+            "description": "Models added to the lists of their makers, as \"Instrumente · Yamaha: YTR\" (#490)",
+            "items": {
+              "type": "string"
+            },
+            "title": "New Models",
+            "type": "array"
+          },
+          "new_shops": {
+            "description": "Shops added to the shop list of the group (#490)",
+            "items": {
+              "type": "string"
+            },
+            "title": "New Shops",
+            "type": "array"
+          },
+          "new_values": {
+            "description": "Sizes and colours added to the lists of their categories (#485)",
+            "items": {
+              "$ref": "#/components/schemas/NewValueOut"
+            },
+            "title": "New Values",
             "type": "array"
           },
           "outcome": {
@@ -3509,6 +3672,10 @@
           "maintenance",
           "new_categories",
           "new_locations",
+          "new_manufacturers",
+          "new_models",
+          "new_shops",
+          "new_values",
           "importable",
           "errors",
           "outcome"
@@ -3522,15 +3689,13 @@
           "condition": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "State at issue",
-            "title": "Condition"
+            "description": "Condition at issue: key (good) or German label (Gut) of the list, case ignored; any other value is refused with 422. Stored and returned as the key"
           },
           "contact": {
             "anyOf": [
@@ -3583,6 +3748,13 @@
             ],
             "title": "Note"
           },
+          "quantity": {
+            "default": 1,
+            "description": "Units to issue (#483); above 1 only for a stock, at most its free units",
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          },
           "recipient": {
             "description": "Name; matches exactly one member by display name, otherwise free text",
             "maxLength": 200,
@@ -3603,22 +3775,17 @@
         "title": "IssueInput",
         "type": "object"
       },
-      "ItemCondition": {
-        "description": "Condition of an item, the values of the inventory template.\n\n\"Ausgemustert\" of the template is no condition here: a retired item has ``retired_on``.",
-        "enum": [
-          "new",
-          "very_good",
-          "good",
-          "used",
-          "needs_repair",
-          "defective"
-        ],
-        "title": "ItemCondition",
-        "type": "string"
-      },
       "ItemFieldOut": {
         "description": "An extra field of an area, stored in ``details`` of its items under ``key``.",
         "properties": {
+          "default_options": {
+            "description": "Values a new category lists for the field when it is created without `value_options`, e.g. `[\"Herren\", \"Damen\", \"Unisex\", \"Kinder\"]` for `cut` (#493); empty for none",
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Options",
+            "type": "array"
+          },
           "key": {
             "description": "Key in `details`, e.g. `tuning`",
             "title": "Key",
@@ -3629,6 +3796,11 @@
             "title": "Label",
             "type": "string"
           },
+          "listed": {
+            "description": "Whether each category lists values for the field (#485): `size_options` for `size`, `value_options` for the others; other values only when the category names the field in `free_fields`",
+            "title": "Listed",
+            "type": "boolean"
+          },
           "max_length": {
             "title": "Max Length",
             "type": "integer"
@@ -3637,7 +3809,9 @@
         "required": [
           "key",
           "label",
-          "max_length"
+          "max_length",
+          "listed",
+          "default_options"
         ],
         "title": "ItemFieldOut",
         "type": "object"
@@ -3673,13 +3847,26 @@
                 "type": "null"
               }
             ],
-            "description": "Months between two inspections, before the category's",
+            "description": "Months between two inspections, before the category's; one of the category's `check_intervals` (#488)",
             "title": "Check Interval Months"
+          },
+          "check_kind": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind of inspection, one of the category's (#488)",
+            "title": "Check Kind"
           },
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -3736,6 +3923,7 @@
                 "type": "null"
               }
             ],
+            "description": "Location from the list of the group (`…/inventory/value-lists`); another value is 422 unless the item had it before (#490)",
             "title": "Location"
           },
           "manufacturer": {
@@ -3748,6 +3936,7 @@
                 "type": "null"
               }
             ],
+            "description": "Maker from the list of its area (`…/inventory/value-lists`); another value is 422 unless the item had it before (#490)",
             "title": "Manufacturer"
           },
           "model": {
@@ -3760,6 +3949,7 @@
                 "type": "null"
               }
             ],
+            "description": "Model from the list of its maker, which needs a maker; another value is 422 unless the item had this maker and model before (#490)",
             "title": "Model"
           },
           "name": {
@@ -3805,7 +3995,7 @@
           "quantity": {
             "default": 1,
             "maximum": 1000000.0,
-            "minimum": 1.0,
+            "minimum": 0.0,
             "title": "Quantity",
             "type": "integer"
           },
@@ -3847,6 +4037,7 @@
                 "type": "null"
               }
             ],
+            "description": "Unit; empty is \"Stück\", which every category allows. Another unit must be in `value_options.unit` of the category unless it names `unit` in `free_fields`, otherwise 422 at `unit`; without category only \"Stück\" (#527)",
             "title": "Unit"
           }
         },
@@ -3870,7 +4061,7 @@
                 "type": "null"
               }
             ],
-            "description": "Key of the area (instrument, uniform, …), empty for all",
+            "description": "Key of the area (instrument, clothing, …), empty for all",
             "title": "Area"
           },
           "category_id": {
@@ -3888,12 +4079,19 @@
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "cut": {
+            "default": "",
+            "description": "Only in areas with cuts (#493)",
+            "maxLength": 100,
+            "title": "Cut",
+            "type": "string"
           },
           "item_ids": {
             "default": [],
@@ -3990,24 +4188,24 @@
           "condition_in": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition In"
+            "description": "Condition at return, a key of the list like condition_out; empty without one"
           },
           "condition_out": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition Out"
+            "description": "Condition at issue, a key of the list (new, very_good, good, used, needs_repair, defective); empty without one"
           },
           "confirmed_at": {
             "anyOf": [
@@ -4106,6 +4304,11 @@
             "title": "Parts",
             "type": "array"
           },
+          "quantity": {
+            "description": "Units that went out; 1 for a single object (#483)",
+            "title": "Quantity",
+            "type": "integer"
+          },
           "recipient_contact": {
             "anyOf": [
               {
@@ -4156,6 +4359,16 @@
             },
             "title": "Skipped",
             "type": "array"
+          },
+          "stock": {
+            "description": "Whether the loan is of a stock, which goes out in parts",
+            "title": "Stock",
+            "type": "boolean"
+          },
+          "written_off": {
+            "description": "Closed because the units were lost and written off the stock, not returned",
+            "title": "Written Off",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4176,7 +4389,10 @@
           "condition_in",
           "note",
           "confirmed_at",
-          "confirmed_terms"
+          "confirmed_terms",
+          "quantity",
+          "stock",
+          "written_off"
         ],
         "title": "ItemLoanOut",
         "type": "object"
@@ -4232,10 +4448,28 @@
             "description": "Months between two inspections; empty takes the one of the category (#212)",
             "title": "Check Interval Months"
           },
+          "check_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind of inspection, one of the category's `check_kinds` (#488)",
+            "title": "Check Kind"
+          },
+          "checks_enabled": {
+            "default": false,
+            "description": "Whether its category inspects its items (#488): it lists kinds or intervals of inspection; without, `next_check_on` is empty and `never_checked` false",
+            "title": "Checks Enabled",
+            "type": "boolean"
+          },
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -4253,6 +4487,11 @@
             "description": "Extra fields of the area by key",
             "title": "Details",
             "type": "object"
+          },
+          "free_quantity": {
+            "description": "Units still free to issue: quantity minus units out, never below 0 (#483)",
+            "title": "Free Quantity",
+            "type": "integer"
           },
           "group_id": {
             "description": "Primary group, the owner of the item",
@@ -4284,9 +4523,14 @@
             "title": "Instrument Id"
           },
           "issued": {
-            "description": "Whether the item is issued, by this or another group (#209)",
+            "description": "Whether the item is issued, by this or another group (#209); for a stock whether at least one unit is out (#483)",
             "title": "Issued",
             "type": "boolean"
+          },
+          "issued_quantity": {
+            "description": "Units out over every group; 0 or 1 for a single item (#483)",
+            "title": "Issued Quantity",
+            "type": "integer"
           },
           "issued_until": {
             "anyOf": [
@@ -4298,7 +4542,7 @@
                 "type": "null"
               }
             ],
-            "description": "Planned return of an issued item, if any",
+            "description": "Planned return of an issued item, if any; for a stock the earliest",
             "title": "Issued Until"
           },
           "last_checked_on": {
@@ -4322,7 +4566,15 @@
                 "type": "null"
               }
             ],
-            "description": "The open loan, only for members who may issue the item and only when this group issued it"
+            "description": "The open loan of a single item, only for members who may issue the item and only when this group issued it; empty for a stock, see loans"
+          },
+          "loans": {
+            "description": "Every open loan this group made of the item, several for a stock (#483), only for members who may issue it",
+            "items": {
+              "$ref": "#/components/schemas/LoanOut"
+            },
+            "title": "Loans",
+            "type": "array"
           },
           "location": {
             "anyOf": [
@@ -4362,7 +4614,7 @@
             "type": "string"
           },
           "never_checked": {
-            "description": "Whether it has an interval but no inspection yet",
+            "description": "Whether it has an interval but no inspection yet; false when its category does not inspect (#488)",
             "title": "Never Checked",
             "type": "boolean"
           },
@@ -4376,7 +4628,7 @@
                 "type": "null"
               }
             ],
-            "description": "Next inspection: agreed in the last finished service or inspection, else the last inspection plus the interval; empty without either",
+            "description": "Next inspection: agreed in the last finished service or inspection, else the last inspection plus the interval; empty without either and when its category does not inspect (#488)",
             "title": "Next Check On"
           },
           "note": {
@@ -4571,7 +4823,10 @@
           "purchase",
           "issued",
           "issued_until",
+          "issued_quantity",
+          "free_quantity",
           "loan",
+          "loans",
           "parent_id",
           "part_ids",
           "created_at",
@@ -4638,13 +4893,26 @@
                 "type": "null"
               }
             ],
-            "description": "Months between two inspections, before the category's",
+            "description": "Months between two inspections, before the category's; one of the category's `check_intervals` (#488)",
             "title": "Check Interval Months"
+          },
+          "check_kind": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind of inspection, one of the category's (#488)",
+            "title": "Check Kind"
           },
           "condition": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ItemCondition"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
@@ -4706,6 +4974,7 @@
                 "type": "null"
               }
             ],
+            "description": "Location from the list of the group (`…/inventory/value-lists`); another value is 422 unless the item had it before (#490)",
             "title": "Location"
           },
           "manufacturer": {
@@ -4718,6 +4987,7 @@
                 "type": "null"
               }
             ],
+            "description": "Maker from the list of its area (`…/inventory/value-lists`); another value is 422 unless the item had it before (#490)",
             "title": "Manufacturer"
           },
           "model": {
@@ -4730,6 +5000,7 @@
                 "type": "null"
               }
             ],
+            "description": "Model from the list of its maker, which needs a maker; another value is 422 unless the item had this maker and model before (#490)",
             "title": "Model"
           },
           "name": {
@@ -4795,7 +5066,7 @@
             "anyOf": [
               {
                 "maximum": 1000000.0,
-                "minimum": 1.0,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -4842,6 +5113,7 @@
                 "type": "null"
               }
             ],
+            "description": "Unit from `value_options.unit` of the category or \"Stück\"; another is 422 at `unit` unless the category names `unit` in `free_fields` or the item had this unit before (#527)",
             "title": "Unit"
           }
         },
@@ -4901,6 +5173,7 @@
                 "type": "null"
               }
             ],
+            "description": "Shop from the shop list of the group (`/shops`); another value is 422 unless the item had it before (#490)",
             "title": "Purchase Shop"
           }
         },
@@ -5022,14 +5295,13 @@
           "condition": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition"
+            "description": "Condition at return: key (good) or German label (Gut) of the list, case ignored; any other value is refused with 422. Stored and returned as the key"
           },
           "note": {
             "anyOf": [
@@ -5042,6 +5314,19 @@
               }
             ],
             "title": "Note"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Units that come back, all when empty; fewer leave the rest open on the loan (#483)",
+            "title": "Quantity"
           },
           "returned_on": {
             "anyOf": [
@@ -5579,15 +5864,13 @@
           "condition": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Only when issuing: state at issue, for every item",
-            "title": "Condition"
+            "description": "Only when issuing: state at issue for every item, key (good) or German label (Gut) of the list, any other value 422"
           },
           "contact": {
             "anyOf": [
@@ -5731,14 +6014,13 @@
           "condition": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition"
+            "description": "Condition at issue: key (good) or German label (Gut) of the list, case ignored; any other value is refused with 422. Stored and returned as the key"
           },
           "contact": {
             "anyOf": [
@@ -5800,6 +6082,13 @@
             "format": "uuid",
             "title": "Object Id",
             "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "description": "Units to lend; above 1 only for a stock, at most its free units",
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
           },
           "recipient": {
             "description": "Name; matches exactly one member by display name, otherwise free text",
@@ -5933,20 +6222,25 @@
           "condition": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "State at issue",
-            "title": "Condition"
+            "description": "Condition at issue: key (good) or German label (Gut) of the list, case ignored; any other value is refused with 422"
           },
           "object_id": {
             "format": "uuid",
             "title": "Object Id",
             "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "description": "Units of a stock to issue, at most its free units; single objects take only 1",
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
           }
         },
         "required": [
@@ -5997,24 +6291,24 @@
           "condition_in": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition In"
+            "description": "Condition at return, a key of the list like condition_out; empty without one"
           },
           "condition_out": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition Out"
+            "description": "Condition at issue, a key of the list (new, very_good, good, used, needs_repair, defective); empty without one"
           },
           "confirmed_at": {
             "anyOf": [
@@ -6105,6 +6399,11 @@
             "title": "Overdue",
             "type": "boolean"
           },
+          "quantity": {
+            "description": "Units that went out; 1 for a single object (#483)",
+            "title": "Quantity",
+            "type": "integer"
+          },
           "recipient_contact": {
             "anyOf": [
               {
@@ -6147,6 +6446,16 @@
               }
             ],
             "title": "Returned On"
+          },
+          "stock": {
+            "description": "Whether the loan is of a stock, which goes out in parts",
+            "title": "Stock",
+            "type": "boolean"
+          },
+          "written_off": {
+            "description": "Closed because the units were lost and written off the stock, not returned",
+            "title": "Written Off",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6167,7 +6476,10 @@
           "condition_in",
           "note",
           "confirmed_at",
-          "confirmed_terms"
+          "confirmed_terms",
+          "quantity",
+          "stock",
+          "written_off"
         ],
         "title": "LoanOut",
         "type": "object"
@@ -6381,6 +6693,19 @@
       "MaintenanceInput": {
         "description": "A new record, or all fields of a changed one.",
         "properties": {
+          "check_kind": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind of inspection, only for `inspection`: one of the `check_kinds` of the category of the item (#488), dropped for other kinds",
+            "title": "Check Kind"
+          },
           "cost": {
             "anyOf": [
               {
@@ -6517,6 +6842,18 @@
       "MaintenanceOut": {
         "description": "A service, repair or inspection of an item.",
         "properties": {
+          "check_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind of inspection of an `inspection`, one of the `check_kinds` of the category of the item (#488); empty for other kinds",
+            "title": "Check Kind"
+          },
           "cost": {
             "anyOf": [
               {
@@ -6713,6 +7050,19 @@
       "MaintenancePatch": {
         "description": "Changes to a record; fields left out stay, ``null`` clears an optional field.",
         "properties": {
+          "check_kind": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kind of inspection, only for `inspection`: one of the `check_kinds` of the category of the item (#488), dropped for other kinds",
+            "title": "Check Kind"
+          },
           "cost": {
             "anyOf": [
               {
@@ -7365,14 +7715,13 @@
           "condition_out": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Condition when it was issued, as entered",
-            "title": "Condition Out"
+            "description": "Condition when it was issued, a key of the list (new, very_good, good, used, needs_repair, defective); empty without one"
           },
           "confirmed_at": {
             "anyOf": [
@@ -7466,6 +7815,11 @@
             "title": "Overdue",
             "type": "boolean"
           },
+          "quantity": {
+            "description": "Units the member has of the item; above 1 only for a stock (#483), summed over every handover; issued_on, due_on and condition_out are those of the loan due first",
+            "title": "Quantity",
+            "type": "integer"
+          },
           "reports": {
             "description": "Damage and loss the member reported about the item, the newest first",
             "items": {
@@ -7500,6 +7854,11 @@
             "description": "SHA-256 of `terms.text` (of an empty text without terms) as 64 hex digits; send it back to confirm",
             "title": "Terms Digest",
             "type": "string"
+          },
+          "unit": {
+            "description": "Unit of the quantity, e.g. Stück",
+            "title": "Unit",
+            "type": "string"
           }
         },
         "required": [
@@ -7513,6 +7872,8 @@
           "model",
           "serial_number",
           "details",
+          "quantity",
+          "unit",
           "issued_on",
           "due_on",
           "overdue",
@@ -7633,6 +7994,38 @@
           "prefix"
         ],
         "title": "NewCategoryOut",
+        "type": "object"
+      },
+      "NewValueOut": {
+        "description": "A size or other listed value the import adds to the list of a category (#485).",
+        "properties": {
+          "area": {
+            "description": "Key of the area",
+            "title": "Area",
+            "type": "string"
+          },
+          "category": {
+            "description": "Name of the category",
+            "title": "Category",
+            "type": "string"
+          },
+          "field": {
+            "description": "German label of the field, e.g. `Größe`",
+            "title": "Field",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "area",
+          "category",
+          "field",
+          "value"
+        ],
+        "title": "NewValueOut",
         "type": "object"
       },
       "PartBody": {
@@ -8158,6 +8551,7 @@
                 "type": "null"
               }
             ],
+            "description": "Shop from the shop list of the group (`/shops`); another value is 422 unless the score set had it before (#490)",
             "title": "Purchase Shop"
           }
         },
@@ -8382,14 +8776,13 @@
           "condition": {
             "anyOf": [
               {
-                "maxLength": 200,
-                "type": "string"
+                "$ref": "#/components/schemas/Condition"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Condition"
+            "description": "Condition at return: key (good) or German label (Gut) of the list, case ignored; any other value is refused with 422. Stored and returned as the key"
           },
           "note": {
             "anyOf": [
@@ -8402,6 +8795,19 @@
               }
             ],
             "title": "Note"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Units that come back, all when empty; fewer leave the rest open on the loan (#483)",
+            "title": "Quantity"
           },
           "returned_on": {
             "anyOf": [
@@ -10153,6 +10559,49 @@
         "title": "SheetOut",
         "type": "object"
       },
+      "ShopsIn": {
+        "description": "The new shop list.",
+        "properties": {
+          "values": {
+            "description": "The shops in their order; each at most 200 characters, at most 200 values, repeated values (any case) count once; empty deletes the list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "ShopsIn",
+        "type": "object"
+      },
+      "ShopsOut": {
+        "description": "The shop list of a group.",
+        "properties": {
+          "editable": {
+            "description": "Whether the caller may replace the list",
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "values": {
+            "description": "The shops in their order, empty without a list",
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "editable"
+        ],
+        "title": "ShopsOut",
+        "type": "object"
+      },
       "SizeGroupOut": {
         "description": "Stock of one category, per part and size.",
         "properties": {
@@ -10192,24 +10641,11 @@
             "description": "The category belongs to a group that shares its items",
             "title": "Shared",
             "type": "boolean"
-          },
-          "size_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What the sizes of the category measure",
-            "title": "Size Label"
           }
         },
         "required": [
           "category_id",
           "category_name",
-          "size_label",
           "shared",
           "rows"
         ],
@@ -10954,6 +11390,100 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "ValueListIn": {
+        "description": "The new values of one list.",
+        "properties": {
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Key of the area; required for `manufacturer` and `model`",
+            "title": "Area"
+          },
+          "manufacturer": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maker of the models; required for `model`, must be on the list of makers",
+            "title": "Manufacturer"
+          },
+          "values": {
+            "description": "The values in their order; each at most 200 characters, at most 200 values, repeated values (any case) count once; empty deletes the list",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "values"
+        ],
+        "title": "ValueListIn",
+        "type": "object"
+      },
+      "ValueListOut": {
+        "description": "One list of makers, models or locations.",
+        "properties": {
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Key of the area for makers and models, empty for locations",
+            "title": "Area"
+          },
+          "kind": {
+            "description": "`manufacturer`, `model` or `location`",
+            "title": "Kind",
+            "type": "string"
+          },
+          "manufacturer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The maker of a list of models, else empty",
+            "title": "Manufacturer"
+          },
+          "values": {
+            "description": "The values in their order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "area",
+          "manufacturer",
+          "values"
+        ],
+        "title": "ValueListOut",
+        "type": "object"
+      },
       "WorkDecision": {
         "description": "Decision for one work. Leave out ``score_set_id`` to keep the automatic hit.",
         "properties": {
@@ -11080,6 +11610,38 @@
           "same_as"
         ],
         "title": "WorkOut",
+        "type": "object"
+      },
+      "WriteOffInput": {
+        "description": "Writing lost units of a stock off (#483).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Lost units, all units of the loan when empty",
+            "title": "Quantity"
+          }
+        },
+        "title": "WriteOffInput",
         "type": "object"
       }
     },
@@ -13265,6 +13827,17 @@
           },
           {
             "in": "query",
+            "name": "cut",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Cut",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "name",
             "required": false,
             "schema": {
@@ -13441,7 +14014,7 @@
     },
     "/api/v1/g/{slug}/inventory/items": {
       "get": {
-        "description": "Lists the items the group sees, own and shared, with the filters of the list page.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param area: Only this area (`AreaOut.key`), all areas when empty.\n:param q: Text searched in inventory number, name, serial number, maker and model.\n:param category_id: Only items of this category.\n:param condition: Only items in this condition.\n:param location: Only items kept there, whatever the case.\n:param size: Only items of this size (extra field ``size``), whatever the case (#211).\n:param name: Only items with exactly this name, whatever the case and runs of spaces.\n:param origin: ``own`` or ``shared``; empty for both.\n:param status_filter: Empty for items in use, ``issued`` or ``available`` for those of them\n    with or without an open loan, ``retired`` or ``all``.\n:param sort: ``number``, ``name``, ``category``, ``condition``, ``location`` or ``checked``.\n:param page: Page, starting at 1.\n:param per_page: 10, 25, 50 or 100.\n:return: One page of items.\n:raises HTTPException: 422 for an unknown area, origin, status, sort order or page size.",
+        "description": "Lists the items the group sees, own and shared, with the filters of the list page.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param area: Only this area (`AreaOut.key`), all areas when empty.\n:param q: Text searched in inventory number, name, serial number, maker and model.\n:param category_id: Only items of this category.\n:param condition: Only items in this condition.\n:param location: Only items kept there, whatever the case.\n:param size: Only items of this size (extra field ``size``), whatever the case (#211).\n:param cut: Only items of this cut (extra field ``cut``), whatever the case (#493).\n:param name: Only items with exactly this name, whatever the case and runs of spaces.\n:param origin: ``own`` or ``shared``; empty for both.\n:param status_filter: Empty for items in use, ``issued`` or ``available`` for those of them\n    with or without an open loan, ``retired`` or ``all``.\n:param sort: ``number``, ``name``, ``category``, ``condition``, ``location`` or ``checked``.\n:param page: Page, starting at 1.\n:param per_page: 10, 25, 50 or 100.\n:return: One page of items.\n:raises HTTPException: 422 for an unknown area, origin, status, sort order or page size.",
         "operationId": "list_items_api_v1_g__slug__inventory_items_get",
         "parameters": [
           {
@@ -13505,7 +14078,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/ItemCondition"
+                  "$ref": "#/components/schemas/Condition"
                 },
                 {
                   "type": "null"
@@ -13533,6 +14106,17 @@
               "default": "",
               "maxLength": 100,
               "title": "Size",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cut",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Cut",
               "type": "string"
             }
           },
@@ -14406,7 +14990,7 @@
     },
     "/api/v1/g/{slug}/inventory/items/{item_id}/loans": {
       "post": {
-        "description": "Issues a single item to a member or a person without account, with its parts if asked.\n\n:param data: Recipient, dates, state and note.\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param visible: Item from the path, own or shared.\n:return: The new loan, with the loans of the parts and those skipped.\n:raises HTTPException: 403 without ``inventar.ausgeben`` or without a grant to issue, 409\n    when the item is issued already, 422 for a retired item, an entry with a quantity or\n    wrong dates.",
+        "description": "Issues an item, or units of a stock, to a member or a person without account.\n\n:param data: Recipient, dates, state and note.\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param visible: Item from the path, own or shared.\n:return: The new loan, with the loans of the parts and those skipped.\n:raises HTTPException: 403 without ``inventar.ausgeben`` or without a grant to issue, 409\n    when the item is issued already (a stock without a free unit), 422 for a retired item, a\n    quantity above the free units (above 1 for a single item) or wrong dates.",
         "operationId": "post_item_loan_api_v1_g__slug__inventory_items__item_id__loans_post",
         "parameters": [
           {
@@ -14852,7 +15436,7 @@
     },
     "/api/v1/g/{slug}/inventory/loans/batch": {
       "post": {
-        "description": "Issues several items to one recipient or takes several items back, all or nothing.\n\n:param data: Action, items and the data of the loans.\n:param ctx: Group context with ``inventar.ausgeben``.\n:param db: Database session of the request.\n:return: The loans written.\n:raises HTTPException: 403 without ``inventar.ausgeben``, 422 with the failing items when one\n    cannot go out (unknown, issued already, retired, with a quantity, without a grant) or\n    come back (not issued by this group), or for wrong dates.",
+        "description": "Issues several items to one recipient or takes several items back, all or nothing.\n\n:param data: Action, items and the data of the loans.\n:param ctx: Group context with ``inventar.ausgeben``.\n:param db: Database session of the request.\n:return: The loans written.\n:raises HTTPException: 403 without ``inventar.ausgeben``, 422 with the failing items when one\n    cannot go out (unknown, issued already, retired, a quantity above the free units of a\n    stock or above 1 for a single item, without a grant) or come back (not issued by this\n    group, a stock out to several recipients), or for wrong dates.",
         "operationId": "post_loan_batch_api_v1_g__slug__inventory_loans_batch_post",
         "parameters": [
           {
@@ -14968,7 +15552,7 @@
     },
     "/api/v1/g/{slug}/inventory/loans/{item_loan_id}/return": {
       "post": {
-        "description": "Takes an issued item back, with the parts still out with the same recipient if asked.\n\n:param data: Day and state of the return.\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param loan: Loan from the path, made by this group.\n:return: The closed loan, with the loans of the parts taken back.\n:raises HTTPException: 422 when it is returned already or the day lies before the issue.",
+        "description": "Takes an issued item back, with the parts still out with the same recipient if asked.\n\n:param data: Day, state and, for a stock, the units of the return.\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param loan: Loan from the path, made by this group.\n:return: The closed loan, with the loans of the parts taken back; after a partial return of\n    a stock the new closed loan with the units that came back, the rest stays open under the\n    id from the path.\n:raises HTTPException: 422 when it is returned already, the day lies before the issue or the\n    quantity does not fit.",
         "operationId": "post_item_return_api_v1_g__slug__inventory_loans__item_loan_id__return_post",
         "parameters": [
           {
@@ -15024,6 +15608,69 @@
           }
         },
         "summary": "Post Item Return",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/loans/{item_loan_id}/write-off": {
+      "post": {
+        "description": "Writes lost units of a stock off: closes them on the loan and lowers the stock (#483).\n\n:param data: Lost units (all units of the loan when empty) and a note.\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param loan: Loan from the path, made by this group.\n:return: The closed loan; for some units the new closed loan, the rest stays open under the\n    id from the path.\n:raises HTTPException: 403 when the user may not change the stock (``may_write_off``),\n    422 for a closed loan, a loan of a single item, a wrong quantity or more units than the\n    stock has.",
+        "operationId": "post_item_write_off_api_v1_g__slug__inventory_loans__item_loan_id__write_off_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteOffInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Item Write Off",
         "tags": [
           "inventar"
         ]
@@ -15527,7 +16174,7 @@
     },
     "/api/v1/g/{slug}/inventory/sizes": {
       "get": {
-        "description": "Counts the items in use the group sees per category, part and size.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param area: An area whose items carry a size, ``uniform`` by default.\n:return: The stock; free and issued pieces only with ``inventar.ausgeben``, pieces in\n    repair with that or ``inventar.schreiben``.\n:raises HTTPException: 422 for an area without sizes.",
+        "description": "Counts the items in use the group sees per category, part and size.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param area: An area whose items carry a size, ``clothing`` by default.\n:return: The stock; free and issued pieces only with ``inventar.ausgeben``, pieces in\n    repair with that or ``inventar.schreiben``.\n:raises HTTPException: 422 for an area without sizes.",
         "operationId": "get_sizes_api_v1_g__slug__inventory_sizes_get",
         "parameters": [
           {
@@ -15544,7 +16191,7 @@
             "name": "area",
             "required": false,
             "schema": {
-              "default": "uniform",
+              "default": "clothing",
               "maxLength": 32,
               "title": "Area",
               "type": "string"
@@ -15574,6 +16221,116 @@
           }
         },
         "summary": "Get Sizes",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/value-lists": {
+      "get": {
+        "description": "Reads the lists of makers, models and locations of the group.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:return: One entry per list that has values.",
+        "operationId": "get_value_lists_api_v1_g__slug__inventory_value_lists_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ValueListOut"
+                  },
+                  "title": "Response Get Value Lists Api V1 G  Slug  Inventory Value Lists Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Value Lists",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/value-lists/{kind}": {
+      "put": {
+        "description": "Replaces one list; items keep their values, also those no longer listed.\n\nReplacing the makers of an area drops the model lists of makers that left it.\n\n:param ctx: Group context with ``inventar.schreiben``.\n:param db: Database session of the request.\n:param kind: `manufacturer`, `model` or `location`.\n:param body: Area and maker where the kind needs them, and the new values.\n:return: The list as stored.\n:raises HTTPException: 404 for an unknown kind, 422 for an unknown area, a missing or\n    unlisted maker, an area or maker where the kind has none, a value that is too long or too\n    many values.",
+        "operationId": "put_value_list_api_v1_g__slug__inventory_value_lists__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValueListIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValueListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Value List",
         "tags": [
           "inventar"
         ]
@@ -16383,7 +17140,7 @@
     },
     "/api/v1/g/{slug}/loans/{loan_id}/return": {
       "post": {
-        "description": "Takes an object back.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan: Loan from the path, already checked against the group.\n:param data: Day and state of the return.\n:return: The loan.\n:raises HTTPException: 422 when it is returned already or the day is wrong.",
+        "description": "Takes an object back.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan: Loan from the path, already checked against the group.\n:param data: Day, state and, for a stock, the quantity of the return.\n:return: The returned loan; after a partial return the new closed loan with the units that\n    came back, the rest stays open under the id from the path.\n:raises HTTPException: 422 when it is returned already, the day or the quantity is wrong.",
         "operationId": "take_back_api_v1_g__slug__loans__loan_id__return_post",
         "parameters": [
           {
@@ -16488,6 +17245,69 @@
           }
         },
         "summary": "Get Slip",
+        "tags": [
+          "loans"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/loans/{loan_id}/write-off": {
+      "post": {
+        "description": "Writes lost units of a stock off: closes them and lowers the stock (#483).\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param loan: Loan from the path, already checked against the group.\n:param data: Lost units and a note.\n:return: The closed loan; for some units the new closed loan, the rest stays open under the\n    id from the path.\n:raises HTTPException: 403 when the user may not change the stock (``may_write_off``),\n    422 for a closed loan, a loan of a single object, a wrong quantity or more units than\n    the stock has.",
+        "operationId": "write_off_api_v1_g__slug__loans__loan_id__write_off_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteOffInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Write Off",
         "tags": [
           "loans"
         ]
@@ -18678,6 +19498,100 @@
         "summary": "Get Setlist Toc",
         "tags": [
           "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/shops": {
+      "get": {
+        "description": "Reads the shop list of the group.\n\n:param ctx: Group context of the API request; every member may read.\n:param db: Database session of the request.\n:return: The shops in their order.",
+        "operationId": "get_shops_api_v1_g__slug__shops_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Shops",
+        "tags": [
+          "groups"
+        ]
+      },
+      "put": {
+        "description": "Replaces the shop list; objects keep their shop, also one no longer listed.\n\n:param ctx: Group context of the API request.\n:param db: Database session of the request.\n:param body: The new list.\n:return: The list as stored.\n:raises HTTPException: 403 without the right to maintain the list, 422 for a value that is\n    too long or too many values.",
+        "operationId": "put_shops_api_v1_g__slug__shops_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Shops",
+        "tags": [
+          "groups"
         ]
       }
     },

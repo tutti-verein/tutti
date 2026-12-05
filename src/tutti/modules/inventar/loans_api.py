@@ -7,7 +7,8 @@ the app works with items instead of loan kinds. The item comes from the path thr
 ``inventar.ausgeben`` and, for a shared item, a grant at the level "issue" or "write". A loan
 belongs to the group that issued the item, only that group lists it and takes the item back.
 With ``with_parts`` the parts of a set (#211) go out and come back with their main item, each
-with a loan of its own.
+with a loan of its own. A stock (#483) goes out and comes back with ``quantity``, lost units are
+written off (``/write-off``).
 """
 
 import uuid
@@ -19,13 +20,23 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.conditions import ConditionInput
 from tutti.db import DbSession
-from tutti.loans.api import ExtendInput, LoanOut, LoanPage, ReturnInput, loan_out, row_out
+from tutti.loans.api import (
+    ExtendInput,
+    LoanOut,
+    LoanPage,
+    ReturnInput,
+    WriteOffInput,
+    loan_out,
+    row_out,
+)
 from tutti.loans.kinds import LoanKind
 from tutti.loans.service import (
     PAGE_SIZE,
     AlreadyLentError,
     LoanError,
+    WriteOffDeniedError,
     extend_loan,
     group_loans,
     issue_companions,
@@ -33,6 +44,7 @@ from tutti.loans.service import (
     loan_kind_for,
     return_companions,
     return_loan,
+    write_off_loan,
 )
 from tutti.models import Loan
 from tutti.modules.inventar.access import ISSUE
@@ -55,12 +67,21 @@ class IssueInput(BaseModel):
     contact: str | None = Field(None, max_length=200, description="Only for free-text recipients")
     issued_on: date | None = Field(None, description="Today when empty")
     due_on: date | None = Field(None, description="Planned return, empty for open-ended")
-    condition: str | None = Field(None, max_length=200, description="State at issue")
+    condition: ConditionInput = Field(
+        None,
+        description="Condition at issue: key (good) or German label (Gut) of the list, case "
+        "ignored; any other value is refused with 422. Stored and returned as the key",
+    )
     note: str | None = Field(None, max_length=2000)
     with_parts: bool = Field(
         False,
         description="Issue the parts of the set too (#211), each with its own loan; parts "
         "that cannot go out are named in `skipped`",
+    )
+    quantity: int = Field(
+        1,
+        ge=1,
+        description="Units to issue (#483); above 1 only for a stock, at most its free units",
     )
 
 
@@ -207,7 +228,7 @@ def loans_out(db: DbSession, ctx: GroupContext, loans: list[Loan]) -> list[LoanO
 def post_item_loan(
     data: IssueInput, ctx: ApiGroupAccess, db: DbSession, visible: ItemByPath
 ) -> ItemLoanOut:
-    """Issues a single item to a member or a person without account, with its parts if asked.
+    """Issues an item, or units of a stock, to a member or a person without account.
 
     :param data: Recipient, dates, state and note.
     :param ctx: Group context of the request.
@@ -215,8 +236,8 @@ def post_item_loan(
     :param visible: Item from the path, own or shared.
     :return: The new loan, with the loans of the parts and those skipped.
     :raises HTTPException: 403 without ``inventar.ausgeben`` or without a grant to issue, 409
-        when the item is issued already, 422 for a retired item, an entry with a quantity or
-        wrong dates.
+        when the item is issued already (a stock without a free unit), 422 for a retired item, a
+        quantity above the free units (above 1 for a single item) or wrong dates.
     """
     kind = item_kind(ctx)
     if ISSUE not in allowed_permissions(visible, ctx.permissions):
@@ -233,6 +254,7 @@ def post_item_loan(
             due_on=data.due_on,
             condition=data.condition,
             note=data.note,
+            quantity=data.quantity,
         )
     except LoanError as error:
         db.rollback()
@@ -252,25 +274,62 @@ def post_item_return(
 ) -> ItemLoanOut:
     """Takes an issued item back, with the parts still out with the same recipient if asked.
 
-    :param data: Day and state of the return.
+    :param data: Day, state and, for a stock, the units of the return.
     :param ctx: Group context of the request.
     :param db: Database session of the request.
     :param loan: Loan from the path, made by this group.
-    :return: The closed loan, with the loans of the parts taken back.
-    :raises HTTPException: 422 when it is returned already or the day lies before the issue.
+    :return: The closed loan, with the loans of the parts taken back; after a partial return of
+        a stock the new closed loan with the units that came back, the rest stays open under the
+        id from the path.
+    :raises HTTPException: 422 when it is returned already, the day lies before the issue or the
+        quantity does not fit.
     """
     try:
-        return_loan(
-            db, ctx, loan, returned_on=data.returned_on, condition=data.condition, note=data.note
+        back = return_loan(
+            db,
+            ctx,
+            loan,
+            returned_on=data.returned_on,
+            condition=data.condition,
+            note=data.note,
+            quantity=data.quantity,
         )
     except LoanError as error:
         db.rollback()
         raise _failed(error) from error
-    parts = return_companions(db, ctx, item_kind(ctx), loan) if data.with_parts else []
+    parts = return_companions(db, ctx, item_kind(ctx), back) if data.with_parts else []
     db.commit()
     return ItemLoanOut(
-        **loan_out(loan, _label(db, ctx, loan)).model_dump(), parts=loans_out(db, ctx, parts)
+        **loan_out(back, _label(db, ctx, back)).model_dump(), parts=loans_out(db, ctx, parts)
     )
+
+
+@router.post("/loans/{item_loan_id}/write-off")
+def post_item_write_off(
+    data: WriteOffInput, ctx: ApiGroupAccess, db: DbSession, loan: ItemLoan
+) -> LoanOut:
+    """Writes lost units of a stock off: closes them on the loan and lowers the stock (#483).
+
+    :param data: Lost units (all units of the loan when empty) and a note.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan: Loan from the path, made by this group.
+    :return: The closed loan; for some units the new closed loan, the rest stays open under the
+        id from the path.
+    :raises HTTPException: 403 when the user may not change the stock (``may_write_off``),
+        422 for a closed loan, a loan of a single item, a wrong quantity or more units than the
+        stock has.
+    """
+    try:
+        lost = write_off_loan(db, ctx, item_kind(ctx), loan, quantity=data.quantity, note=data.note)
+    except WriteOffDeniedError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+    except LoanError as error:
+        db.rollback()
+        raise _failed(error) from error
+    db.commit()
+    return loan_out(lost, _label(db, ctx, lost))
 
 
 @router.post("/loans/{item_loan_id}/extend")

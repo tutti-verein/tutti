@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Draws the combined slip of a person (#434) as an A4 PDF, laid out like the loan slip.
 
-Layout from top to bottom: logo and name of the group, heading, the facts (person, contact, the
-day the list stands for, the number of objects), one section per kind with a heading and a list of
-object, day of issue, state at issue and planned return (below an object, smaller, the facts that
-identify the piece), then the loan terms of every scope involved, the lines to sign when the group
-wants them (#420) and the footers. No QR code: the sheet covers many handovers, each is taken back
-on its own page. Head, lists, terms, block to sign and footers are the drawing parts of
-``slip_render``, so the sheets look alike.
-"""
+Layout from top to bottom: the letterhead in the print design of the group (``draw_head``: logo at
+the top right, name and heading in its heading font, heading in its primary colour), the facts
+(person, contact, the day the list stands for, the number of objects), one section per kind with a
+heading and a list of object, day of issue, state at issue and planned return (below an object,
+smaller, the facts that identify the piece), then the loan terms of every scope involved, the lines
+to sign when the group wants them (#420) and the footers. No QR code: the sheet covers many
+handovers, each is taken back on its own page. Head, lists, terms, block to sign and footers are the
+drawing parts of ``slip_render``, so the sheets look alike."""
 
 import pymupdf
 
@@ -45,7 +45,7 @@ def render_statement(statement: Statement) -> bytes:
     :return: The PDF file.
     """
     document = pymupdf.open()
-    writer = Writer(document)
+    writer = Writer(document, statement)
     draw_head(writer, statement)
     draw_facts(writer, statement_facts(statement))
     for section in statement.sections:
@@ -92,7 +92,7 @@ def _draw_section(writer: Writer, section: StatementSection) -> None:
     writer.ensure(SIZES["text"] * 1.2 + 2 * PT_PER_MM + table_start_height())
     writer.y += SIZES["text"] * 1.2
     heading = f"{section.objects} ({section.count})"
-    writer.text(MARGIN, heading, "bold", SIZES["text"] * 1.2, CONTENT_WIDTH)
+    writer.heading(MARGIN, heading, SIZES["text"] * 1.2, CONTENT_WIDTH)
     writer.y += 2 * PT_PER_MM
     draw_table(
         writer,

@@ -1,8 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Result table and pager of an inventory area: table from tablet width on, a list on phones.
    Rendered on its own for htmx requests and inside inventory/list.html for full page loads.
-   Open loans (#209) come in as ``loans`` (item id -> loan); the recipient name is only shown to
-   the group that issued the item, for items in ``may_name`` (permission and grant allow issuing).
+   Open loans (#209) come in as ``loans`` (item id -> list of loans, several for a stock, #483, shown as "8 von 40
+   ausgegeben" via stock_badge); the recipient name is only shown to the group that issued the item, for items
+   in ``may_name`` (permission and grant allow issuing).
    ``repairs`` (#212) holds the ids of items with an open repair, shown as "In Reparatur" badge.
    With ``can_write`` or ``can_issue`` the table starts with a checkbox column bound to the filter
    form, so "Etiketten drucken" (#217) and "Ausgeben" (#435) take just the checked items. Labels
@@ -10,12 +11,13 @@
    (``may_name``). The cards on phones carry the same checkbox beside their link; only one of the
    two is visible, so an id is sent once (and the label and batch pages read every id once). #}
 {% from "_loan.html" import loan_badge with context %}
+{% from "inventory/_stock.html" import stock_badge with context %}
 {# Cover thumbnail (#203, ``covers``: item id -> attachment); a fixed box keeps the column stable without a cover #}
 {% macro thumb(item) %}
 {% set cover = covers.get(item.id) %}
 <span class="nw-thumb">{% if cover and cover.preview_stored_name %}<img src="{{ list_path }}/{{ item.id }}/attachments/{{ cover.id }}/preview" alt="" loading="lazy" width="40" height="40">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>
 {% endmacro %}
-{% set query = "q=" ~ (filters.query|urlencode) ~ "&category=" ~ (filters.category_id or "") ~ "&condition=" ~ (filters.condition.value if filters.condition else "") ~ "&location=" ~ ((filters.location or "")|urlencode) ~ "&size=" ~ ((filters.size or "")|urlencode) ~ "&name=" ~ ((filters.name or "")|urlencode) ~ "&origin=" ~ (filters.origin or "") ~ "&status=" ~ (filters.status or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
+{% set query = "q=" ~ (filters.query|urlencode) ~ "&category=" ~ (filters.category_id or "") ~ "&condition=" ~ (filters.condition.value if filters.condition else "") ~ "&location=" ~ ((filters.location or "")|urlencode) ~ "&size=" ~ ((filters.size or "")|urlencode) ~ "&cut=" ~ ((filters.cut or "")|urlencode) ~ "&name=" ~ ((filters.name or "")|urlencode) ~ "&origin=" ~ (filters.origin or "") ~ "&status=" ~ (filters.status or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
 {% set condition_classes = {"new": "nw-badge-ok", "very_good": "nw-badge-ok", "good": "nw-badge-ok", "used": "nw-badge-accent", "needs_repair": "nw-badge-warn"} %}
 <p class="nw-count">{{ total }} {{ "Gegenstand" if total == 1 else "Gegenstände" }}</p>
 {% if items %}
@@ -47,14 +49,17 @@
           {{ item.name }}
           {% if v.shared %}<span class="nw-badge nw-badge-accent">von {{ v.owner_name }}</span>{% endif %}
           {% if item.retired_on %}<span class="nw-badge nw-badge-warn">ausgesondert</span>{% endif %}
-          {% set loan = loans.get(item.id) %}
+          {% set item_loans = loans.get(item.id, []) %}
+          {% if item.quantity != 1 %}{{ stock_badge(item, item_loans) }}{% else %}
+          {% set loan = item_loans[0] if item_loans else none %}
           {{ loan_badge(loan, show_name=loan and item.id in may_name and loan.group_id == ctx.group.id, word="ausgegeben") }}
+          {% endif %}
           {% if item.id in repairs %}<span class="nw-badge nw-badge-warn">In Reparatur</span>{% endif %}
           {% if item.manufacturer or item.model %}<br><small class="nw-muted">{{ [item.manufacturer, item.model] | select | join(" ") }}</small>{% endif %}
         </td>
         <td>{{ item.category.name if item.category else "" }}</td>
         {% for field in area.fields %}<td class="d-none d-xl-table-cell">{{ (item.details or {}).get(field.key, "") }}</td>{% endfor %}
-        <td>{% if item.quantity > 1 %}{{ item.quantity }} {{ item.unit or "Stück" }}{% endif %}</td>
+        <td>{% if item.quantity != 1 %}{{ item.quantity }} {{ item.unit or "Stück" }}{% endif %}</td>
         <td>{% if item.condition %}<span class="nw-badge {{ condition_classes.get(item.condition.value, '') }}">{{ condition_labels[item.condition] }}</span>{% endif %}</td>
         <td>{{ item.location or "" }}</td>
       </tr>
@@ -74,17 +79,18 @@
       {{ thumb(item) }}
       <span class="nw-grow">
         <strong>{{ item.name }}</strong>
-        {# The size matters most for uniforms on the phone, where extra fields are hidden (#211) #}
-        <small>{{ item.number }}{% if (item.details or {}).get("size") %} · Größe {{ item.details["size"] }}{% endif %}{% if item.location %} · {{ item.location }}{% endif %}{% if item.quantity > 1 %} · {{ item.quantity }} {{ item.unit or "Stück" }}{% endif %}</small>
+        {# The size matters most for clothing on the phone, where extra fields are hidden (#211) #}
+        <small>{{ item.number }}{% if (item.details or {}).get("size") %} · Größe {{ item.details["size"] }}{% endif %}{% if item.location %} · {{ item.location }}{% endif %}{% if item.quantity != 1 %} · {{ item.quantity }} {{ item.unit or "Stück" }}{% endif %}</small>
       </span>
-      {% set loan = loans.get(item.id) %}
+      {% set item_loans = loans.get(item.id, []) %}
+      {% set loan = item_loans[0] if item_loans else none %}
       {% if item.condition or v.shared or item.retired_on or loan or item.id in repairs %}
       <span class="nw-list-badges">
         {% if item.condition %}<span class="nw-badge {{ condition_classes.get(item.condition.value, '') }}">{{ condition_labels[item.condition] }}</span>{% endif %}
         {% if v.shared %}<span class="nw-badge nw-badge-accent">von {{ v.owner_name }}</span>{% endif %}
         {% if item.retired_on %}<span class="nw-badge nw-badge-warn">ausgesondert</span>{% endif %}
         {# Without the name on phones: a long badge would push the name onto two lines #}
-        {{ loan_badge(loan, word="ausgegeben") }}
+        {% if item.quantity != 1 %}{{ stock_badge(item, item_loans) }}{% else %}{{ loan_badge(loan, word="ausgegeben") }}{% endif %}
         {% if item.id in repairs %}<span class="nw-badge nw-badge-warn">In Reparatur</span>{% endif %}
       </span>
       {% endif %}
@@ -95,7 +101,7 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-{{ area.icon }}" aria-hidden="true"></i>
-  {% if filters.query or filters.category_id or filters.condition or filters.location or filters.size or filters.name or filters.origin or filters.status %}
+  {% if filters.query or filters.category_id or filters.condition or filters.location or filters.size or filters.cut or filters.name or filters.origin or filters.status %}
   <strong>Keine Treffer.</strong>
   <p>Probiere einen anderen Suchbegriff oder setze die Filter zurück.</p>
   <a class="btn btn-outline-secondary" href="{{ list_path }}">Filter zurücksetzen</a>

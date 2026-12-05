@@ -28,6 +28,7 @@ from tutti.models import (
     Group,
     GroupRole,
     InventoryItem,
+    ItemCondition,
     Membership,
     Role,
     RolePermission,
@@ -122,7 +123,7 @@ def issue(
     *,
     due_on: date | None = None,
     returned_on: date | None = None,
-    condition_out: str | None = None,
+    condition_out: ItemCondition | None = None,
     free_text: str = "Erika Muster",
 ) -> None:
     """Issues an item to a member, or to a free-text recipient when no user is given.
@@ -208,14 +209,14 @@ def test_detail_shows_member_fields_and_hides_internal_ones(
 ) -> None:
     """Detail shows maker, size and condition at issue, but no price, note or location."""
     item = make_inventory_item(
-        db_session, group, "Galajacke", area="uniform", number="UN-0007", details={"size": "52"}
+        db_session, group, "Galajacke", area="clothing", number="UN-0007", details={"size": "52"}
     )
     item.manufacturer = "Tuchwerk Musterhausen"
     item.purchase_cost = Decimal("1234.56")
     item.note = "Geheime Bemerkung"
     item.location = "Kellerregal Nord"
     db_session.commit()
-    issue(db_session, group, item, holder, condition_out="leicht abgetragen")
+    issue(db_session, group, item, holder, condition_out=ItemCondition.USED)
     log_in(client, holder, settings)
 
     response = client.get(f"{MINE}/{item.id}")
@@ -227,7 +228,7 @@ def test_detail_shows_member_fields_and_hides_internal_ones(
         "Tuchwerk Musterhausen",
         "Größe",
         "52",
-        "leicht abgetragen",
+        "<dd>Gebraucht</dd>",
     ):
         assert shown in response.text
     for hidden in ("1234", "1.234", "Geheime Bemerkung", "Kellerregal Nord"):
@@ -368,22 +369,22 @@ def test_api_returns_member_fields_without_internal_ones(
 ) -> None:
     """The API lists the item with the member fields and none of price, note or location."""
     item = make_inventory_item(
-        db_session, group, "Galajacke", area="uniform", number="UN-0007", details={"size": "52"}
+        db_session, group, "Galajacke", area="clothing", number="UN-0007", details={"size": "52"}
     )
     item.purchase_cost = Decimal("99.00")
     item.note = "Geheime Bemerkung"
     item.location = "Kellerregal Nord"
     db_session.commit()
-    issue(db_session, group, item, holder, condition_out="neuwertig")
+    issue(db_session, group, item, holder, condition_out=ItemCondition.VERY_GOOD)
 
     response = client.get(API, headers=auth(idp, holder))
 
     assert response.status_code == 200
     [row] = response.json()
     assert row["item_id"] == str(item.id)
-    assert (row["number"], row["name"], row["area"]) == ("UN-0007", "Galajacke", "uniform")
+    assert (row["number"], row["name"], row["area"]) == ("UN-0007", "Galajacke", "clothing")
     assert row["details"] == [{"label": "Größe", "value": "52"}]
-    assert row["condition_out"] == "neuwertig"
+    assert row["condition_out"] == "very_good"
     assert row["due_on"] is None
     assert row["overdue"] is False
     for forbidden in ("purchase_cost", "note", "location"):

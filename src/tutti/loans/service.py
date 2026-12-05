@@ -4,8 +4,13 @@
 Every step writes an event into the history of the object (``tutti.history``) in the same
 transaction, in the group that owns the object (``history_group``): for most kinds the lending
 group, for shared inventory the primary group of the item, then without the recipient. The loan
-itself belongs to the lending group, its lists show it and only it takes the object back. An
-object has at most one open loan, the database enforces it with a partial unique index. The
+itself belongs to the lending group, its lists show it and only it takes the object back. A
+single object has at most one open loan, the database enforces it with a partial unique index.
+A stock (#483, ``LoanKind.stocks``) goes out in parts: several open loans, each with a quantity,
+counted under a lock of the object, so their sum never exceeds the stock. A part can come back
+alone (``return_loan`` with a quantity splits the loan: the open loan keeps the rest, a closed
+copy with the same issue data holds what came back), and lost units are written off the stock
+(``write_off_loan``). The
 recipient is a member of the group when the typed name matches exactly one member or the member
 was chosen by membership (#435), otherwise free text; the name is kept as it was, so a loan
 still reads right after the member left. Names of free-text recipients are removed once the
@@ -34,9 +39,10 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.conditions import Condition, ConditionError, clean_condition
 from tutti.history.actor import anonymous_actor
 from tutti.history.service import ANONYMOUS, anonymise_recipients, record_event
-from tutti.loans.kinds import LoanKind, LoanObject
+from tutti.loans.kinds import LoanKind, LoanObject, Stock
 from tutti.loans.terms import object_terms, terms_digest
 from tutti.models import Group, Loan, Membership, RecipientKind, User
 from tutti.models.base import utc_now
@@ -51,10 +57,22 @@ PAGE_SIZE = 50
 MAX_NAME_LENGTH = 200
 
 ALREADY_LENT = "Das ist schon {done}."
+ALL_OUT = "Alle Einheiten sind schon {done}."
+NOT_A_STOCK = "Nur von Beständen lässt sich mehr als eine Einheit {verb}."
+BAD_QUANTITY = "Die Menge muss mindestens 1 sein."
+CLOSED = "Die Ausleihe ist schon abgeschlossen."
+# A stock whose units were all written off as lost (#483); refilled by changing its quantity
+EMPTY_STOCK = "Der Bestand ist leer. Trag erst wieder eine Menge ein."
+# Writing off lowers the stock, the module asks for the right to change the object (#483)
+WRITE_OFF_DENIED = "Als verloren ausbuchen darf nur, wer den Bestand bearbeiten darf."
 
 
 class LoanError(ValueError):
     """A loan step that is not possible, with a German message for the form or the API."""
+
+
+class WriteOffDeniedError(LoanError):
+    """The user may lend but not write units off, which changes the object (#483, API 403)."""
 
 
 class AlreadyLentError(LoanError):
@@ -240,6 +258,8 @@ def last_return(db: Session, group_id: uuid.UUID, kind: str, object_id: uuid.UUI
             Loan.kind == kind,
             Loan.object_id == object_id,
             Loan.returned_on.is_not(None),
+            # Lost units came back to nobody, there is no receipt for them (#483)
+            Loan.written_off.is_(False),
         )
         .order_by(Loan.returned_on.desc(), Loan.created_at.desc())
         .limit(1)
@@ -270,6 +290,83 @@ def open_loans_for(
     return {loan.object_id: loan for loan in loans}
 
 
+def issued_quantities(
+    db: Session, kind: str, object_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Sums the open quantities of objects over every group that lent them (#483).
+
+    A shared item can be out with its own group and a partner group at once; both count
+    against its stock.
+
+    :param db: Database session.
+    :param kind: Kind of the objects.
+    :param object_ids: Their ids.
+    :return: Units out by object id; objects that are not lent are missing.
+    """
+    if not object_ids:
+        return {}
+    rows = db.execute(
+        select(Loan.object_id, func.sum(Loan.quantity))
+        .where(
+            Loan.kind == kind,
+            Loan.object_id.in_(list(object_ids)),
+            Loan.returned_on.is_(None),
+        )
+        .group_by(Loan.object_id)
+    )
+    return {object_id: int(total) for object_id, total in rows}
+
+
+def stock_of(
+    db: Session, kind: LoanKind, object_id: uuid.UUID, *, lock: bool = False
+) -> Stock | None:
+    """Asks the module whether an object is a stock and how many units it has (#483).
+
+    :param db: Database session.
+    :param kind: Kind of the object.
+    :param object_id: Its id.
+    :param lock: Whether the module locks the object's row, before counting free units to issue.
+    :return: The stock, ``None`` for a single object or a kind without stocks.
+    """
+    if kind.stocks is None:
+        return None
+    return kind.stocks(db, [object_id], lock).get(object_id)
+
+
+@dataclass(frozen=True)
+class FreeUnits:
+    """How many units of a stock are still free, for the form to issue (#483).
+
+    :param stock: The stock.
+    :param issued: Units out, over every group.
+    """
+
+    stock: Stock
+    issued: int
+
+    @property
+    def free(self) -> int:
+        """Counts the units left to issue.
+
+        :return: Units of the stock minus those out, never below 0.
+        """
+        return max(self.stock.quantity - self.issued, 0)
+
+
+def free_units(db: Session, kind: LoanKind, object_id: uuid.UUID) -> FreeUnits | None:
+    """Tells how many units of a stock can still go out, unlocked, for showing.
+
+    :param db: Database session.
+    :param kind: Kind of the object.
+    :param object_id: Its id.
+    :return: The free units, ``None`` for a single object.
+    """
+    stock = stock_of(db, kind, object_id)
+    if stock is None:
+        return None
+    return FreeUnits(stock, issued_quantities(db, kind.key, [object_id]).get(object_id, 0))
+
+
 def is_overdue(loan: Loan, on: date | None = None) -> bool:
     """Tells whether an open loan should have come back already.
 
@@ -292,6 +389,29 @@ def _clean(text: str | None, label: str) -> str | None:
     if len(value) > MAX_NAME_LENGTH:
         raise LoanError(f"{label} ist zu lang (höchstens {MAX_NAME_LENGTH} Zeichen).")
     return value or None
+
+
+def _condition(value: str | None) -> Condition | None:
+    """Reads the condition chosen in a form or sent to the API (#492).
+
+    :param value: Key or German label of a condition, empty for none.
+    :return: The condition, ``None`` when empty.
+    :raises LoanError: When the value names no condition of the list.
+    """
+    try:
+        return clean_condition(value)
+    except ConditionError as error:
+        raise LoanError(str(error)) from error
+
+
+def _check_quantity(quantity: int) -> None:
+    """Checks that a quantity counts at least one unit.
+
+    :param quantity: The quantity.
+    :raises LoanError: When it is below 1.
+    """
+    if quantity < 1:
+        raise LoanError(BAD_QUANTITY)
 
 
 def resolve_recipient(
@@ -320,15 +440,19 @@ def _loan_data(loan: Loan) -> dict[str, object]:
     """Collects what the history keeps about a loan.
 
     :param loan: The loan.
-    :return: Recipient, kind of recipient, contact and dates.
+    :return: Recipient, kind of recipient, contact and dates; for a loan of a stock also its
+        quantity (#483).
     """
-    return {
+    data: dict[str, object] = {
         "loan_id": loan.id,
         "recipient_name": loan.recipient_name,
         "recipient_kind": loan.recipient_kind,
         "recipient_contact": loan.recipient_contact,
         "due_on": loan.due_on,
     }
+    if loan.stock:
+        data["quantity"] = loan.quantity
+    return data
 
 
 def _record_loan_event(
@@ -352,7 +476,7 @@ def _record_loan_event(
     :param db: Database session.
     :param ctx: Group context of the lending group.
     :param loan: The loan.
-    :param event: ``loaned``, ``extended``, ``returned`` or ``confirmed``.
+    :param event: ``loaned``, ``extended``, ``returned``, ``written_off`` or ``confirmed``.
     :param data: Details of the event, recipient data included.
     :param note: Note of the event.
     :param hide_actor: Leave the actor empty when the event goes into another group's history.
@@ -436,8 +560,9 @@ def issue_loan(
     due_on: date | None = None,
     condition: str | None = None,
     note: str | None = None,
+    quantity: int = 1,
 ) -> Loan:
-    """Lends an object of the group.
+    """Lends an object of the group, or some units of a stock (#483).
 
     :param db: Database session, the caller commits.
     :param ctx: Group context; the kind was checked with ``loan_kind_for``.
@@ -449,21 +574,39 @@ def issue_loan(
     :param contact: How to reach a recipient without account.
     :param issued_on: Day of issue, today by default.
     :param due_on: Planned return, optional.
-    :param condition: State at issue.
+    :param condition: State at issue, key or German label of a condition (``tutti.conditions``).
     :param note: Free text, e.g. which parts are missing.
+    :param quantity: Units to issue; more than 1 only for a stock, at most its free units.
     :return: The new loan.
-    :raises LoanError: Without recipient, for a membership of another group, with wrong dates or
-        when the kind refuses the object (``LoanKind.check``).
-    :raises AlreadyLentError: When the object is lent already.
+    :raises LoanError: Without recipient, for a membership of another group, with wrong dates,
+        an unknown condition, when the kind refuses the object (``LoanKind.check``) or for a
+        quantity below 1, above 1 for a single object or above the free units of a stock.
+    :raises AlreadyLentError: When the object is lent already, a stock when no unit is free.
     """
     name, recipient_kind, member_id = chosen_recipient(db, ctx.group, recipient, membership_id)
+    condition_out = _condition(condition)
     refused = kind.check(db, ctx.group.id, object_id) if kind.check is not None else None
     if refused:
         raise LoanError(refused)
     issued = issued_on or today()
     _check_dates(issued, due_on)
-    if open_loan(db, ctx.group.id, kind.key, object_id) is not None:
-        raise AlreadyLentError(ALREADY_LENT.format(done=kind.done))
+    _check_quantity(quantity)
+    # Locks the row of a stock, so a second issue at once waits and then counts this loan too
+    stock = stock_of(db, kind, object_id, lock=True)
+    out = issued_quantities(db, kind.key, [object_id]).get(object_id, 0)
+    if stock is None:
+        if quantity != 1:
+            raise LoanError(NOT_A_STOCK.format(verb=kind.verb))
+        if out:
+            raise AlreadyLentError(ALREADY_LENT.format(done=kind.done))
+    else:
+        free = stock.quantity - out
+        if stock.quantity == 0:
+            raise LoanError(EMPTY_STOCK)
+        if free <= 0:
+            raise AlreadyLentError(ALL_OUT.format(done=kind.done))
+        if quantity > free:
+            raise LoanError(f"Es sind nur noch {free} {stock.unit} frei.")
     loan = Loan(
         id=uuid.uuid4(),
         group_id=ctx.group.id,
@@ -478,8 +621,10 @@ def issue_loan(
         issued_on=issued,
         issued_by_id=ctx.user.id,
         due_on=due_on,
-        condition_out=_clean(condition, "Der Zustand"),
+        condition_out=condition_out,
         note=(note or "").strip() or None,
+        quantity=quantity,
+        stock=stock is not None,
     )
     # Write what is pending first, so only the new loan runs inside the savepoint; begin_nested
     # flushes on entry, an object added before it would fail outside the savepoint
@@ -514,10 +659,12 @@ def record_loan(
     issued_on: date,
     due_on: date | None = None,
     returned_on: date | None = None,
-    condition_in: str | None = None,
+    condition_in: Condition | None = None,
     note: str | None = None,
     user_id: uuid.UUID | None = None,
     contact: str | None = None,
+    quantity: int = 1,
+    stock: bool = False,
 ) -> Loan:
     """Writes a loan that happened already, with its own dates, for imports of old lists.
 
@@ -534,11 +681,13 @@ def record_loan(
     :param issued_on: Day of issue.
     :param due_on: Planned return.
     :param returned_on: Day of return, ``None`` for a loan that is still open.
-    :param condition_in: State at return.
+    :param condition_in: State at return, already read from the list (``map_condition``).
     :param note: Free text.
     :param user_id: The user who records it, stored as the one who issued and took back.
     :param contact: How to reach a free-text recipient.
-    :return: The new loan; a second open loan of the object fails at the unique index.
+    :param quantity: Units that went out (#483), 1 for a single object.
+    :param stock: Whether the object is a stock; the caller checked the quantity against it.
+    :return: The new loan; a second open loan of a single object fails at the unique index.
     """
     loan = Loan(
         id=uuid.uuid4(),
@@ -556,6 +705,8 @@ def record_loan(
         returned_by_id=user_id if returned_on else None,
         condition_in=condition_in,
         note=note,
+        quantity=quantity,
+        stock=stock,
     )
     db.add(loan)
     record_event(
@@ -593,7 +744,7 @@ def extend_loan(
     :raises LoanError: When it is returned already or the date lies before the issue.
     """
     if loan.returned_on is not None:
-        raise LoanError("Die Ausleihe ist schon abgeschlossen.")
+        raise LoanError(CLOSED)
     _check_dates(loan.issued_on, due_on)
     before = loan.due_on
     loan.due_on = due_on
@@ -608,6 +759,61 @@ def extend_loan(
     return loan
 
 
+def _part_to_close(loan: Loan, quantity: int | None) -> tuple[Loan, int]:
+    """Picks the loan that a return or write-off of some units closes (#483).
+
+    For all units it is the loan itself. For fewer the loan is split: a new loan with the same
+    recipient, issue data, note and confirmation takes the units and is closed by the caller,
+    the open loan keeps the rest. So the receipt and the list of returned loans find what came
+    back, and the open loan still reads like the handover it came from.
+
+    :param loan: An open loan.
+    :param quantity: Units that close, ``None`` for all.
+    :return: The loan to close and the units still open afterwards.
+    :raises LoanError: For a quantity below 1 or above the units of the loan.
+    """
+    if quantity is None or quantity == loan.quantity:
+        return loan, 0
+    _check_quantity(quantity)
+    if quantity > loan.quantity:
+        raise LoanError(f"Es sind nur {loan.quantity} Einheiten ausgegeben.")
+    part = Loan(
+        id=uuid.uuid4(),
+        group_id=loan.group_id,
+        kind=loan.kind,
+        object_id=loan.object_id,
+        recipient_kind=loan.recipient_kind,
+        recipient_membership_id=loan.recipient_membership_id,
+        recipient_name=loan.recipient_name,
+        recipient_contact=loan.recipient_contact,
+        issued_on=loan.issued_on,
+        issued_by_id=loan.issued_by_id,
+        due_on=loan.due_on,
+        condition_out=loan.condition_out,
+        note=loan.note,
+        confirmed_at=loan.confirmed_at,
+        confirmed_terms=loan.confirmed_terms,
+        quantity=quantity,
+        stock=loan.stock,
+    )
+    loan.quantity -= quantity
+    return part, loan.quantity
+
+
+def _close(loan: Loan, ctx: GroupContext, back: date, note: str) -> None:
+    """Writes the end of a loan onto it.
+
+    :param loan: The loan to close.
+    :param ctx: Group context of the request.
+    :param back: Day of return.
+    :param note: Free text, appended to the note of the loan.
+    """
+    loan.returned_on = back
+    loan.returned_by_id = ctx.user.id
+    if note:
+        loan.note = f"{loan.note}\n{note}" if loan.note else note
+
+
 def return_loan(
     db: Session,
     ctx: GroupContext,
@@ -616,40 +822,112 @@ def return_loan(
     returned_on: date | None = None,
     condition: str | None = None,
     note: str | None = None,
+    quantity: int | None = None,
 ) -> Loan:
-    """Takes an object back.
+    """Takes an object back, or some units of a stock (#483).
 
     :param db: Database session, the caller commits.
     :param ctx: Group context of the request.
     :param loan: An open loan of the group.
     :param returned_on: Day of return, today by default.
-    :param condition: State at return.
+    :param condition: State at return, key or German label of a condition (``tutti.conditions``).
     :param note: Free text, appended to the note of the loan.
-    :return: The loan.
-    :raises LoanError: When it is returned already or the day lies before the issue.
+    :param quantity: Units that come back, ``None`` for all; fewer split the loan, the rest
+        stays open (``_part_to_close``).
+    :return: The returned loan: the loan itself, after a partial return the new closed part.
+    :raises LoanError: When it is returned already, the day lies before the issue, the
+        quantity does not fit or the condition is unknown.
     """
     if loan.returned_on is not None:
-        raise LoanError("Die Ausleihe ist schon abgeschlossen.")
+        raise LoanError(CLOSED)
     back = returned_on or today()
     if back < loan.issued_on:
         raise LoanError("Die Rückgabe kann nicht vor der Ausgabe liegen.")
-    loan.returned_on = back
-    loan.returned_by_id = ctx.user.id
-    loan.condition_in = _clean(condition, "Der Zustand")
+    condition_in = _condition(condition)
+    closed, remaining = _part_to_close(loan, quantity)
     text = (note or "").strip()
-    if text:
-        loan.note = f"{loan.note}\n{text}" if loan.note else text
-    _record_loan_event(
-        db,
-        ctx,
-        loan,
-        "returned",
-        {**_loan_data(loan), "returned_on": back, "condition": loan.condition_in},
-        text or None,
-    )
+    _close(closed, ctx, back, text)
+    closed.condition_in = condition_in
+    if closed is not loan:
+        db.add(closed)
+    data = {**_loan_data(closed), "returned_on": back, "condition": condition_in}
+    if remaining:
+        data["remaining"] = remaining
+    _record_loan_event(db, ctx, closed, "returned", data, text or None)
     module = loan.kind.split(".", 1)[0]
     bump(db, ctx.group.account_id, ctx.group.id, f"{module}.loans_returned")
-    return loan
+    return closed
+
+
+def write_off_loan(
+    db: Session,
+    ctx: GroupContext,
+    kind: LoanKind,
+    loan: Loan,
+    *,
+    quantity: int | None = None,
+    note: str | None = None,
+) -> Loan:
+    """Writes lost units of a stock off: closes them on the loan and lowers the stock (#483).
+
+    The module lowers the quantity of the object (``LoanKind.write_off``), its history shows
+    that change; the loan gets the event ``written_off`` with the number. Units that are still
+    out stay on the open loan.
+
+    :param db: Database session, the caller commits.
+    :param ctx: Group context of the request.
+    :param kind: Kind of the loan.
+    :param loan: An open loan of a stock, of the group.
+    :param quantity: Lost units, ``None`` for all units of the loan.
+    :param note: Why or what happened, appended to the note of the loan.
+    :return: The closed loan: the loan itself, for some units the new closed part.
+    :raises LoanError: When the loan is closed, not of a stock, the user may not write it off
+        (``may_write_off``), the quantity does not fit or the module refuses to lower the stock.
+    """
+    if loan.returned_on is not None:
+        raise LoanError(CLOSED)
+    if not loan.stock or kind.write_off is None or loan.kind != kind.key:
+        raise LoanError("Nur Bestände lassen sich als verloren ausbuchen.")
+    if not may_write_off(db, ctx, kind, loan):
+        raise WriteOffDeniedError(WRITE_OFF_DENIED)
+    lost = loan.quantity if quantity is None else quantity
+    _check_quantity(lost)
+    if lost > loan.quantity:
+        raise LoanError(f"Es sind nur {loan.quantity} Einheiten ausgegeben.")
+    try:
+        # First, so a refusal leaves the loan as it was
+        kind.write_off(db, loan.object_id, lost)
+    except ValueError as error:
+        raise LoanError(str(error)) from error
+    closed, remaining = _part_to_close(loan, lost)
+    text = (note or "").strip()
+    day = today()
+    _close(closed, ctx, day if day >= loan.issued_on else loan.issued_on, text)
+    closed.written_off = True
+    if closed is not loan:
+        db.add(closed)
+    data = {**_loan_data(closed), "returned_on": closed.returned_on}
+    if remaining:
+        data["remaining"] = remaining
+    _record_loan_event(db, ctx, closed, "written_off", data, text or None)
+    return closed
+
+
+def may_write_off(db: Session, ctx: GroupContext, kind: LoanKind, loan: Loan) -> bool:
+    """Tells whether the user may write lost units of a loan off (#483).
+
+    Writing off lowers the stock itself, so the module may ask for more than the right to lend
+    (``LoanKind.may_write_off``); the caller checked the right to lend already.
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param kind: Kind of the loan.
+    :param loan: An open loan of a stock.
+    :return: ``True`` when the kind writes off and the module allows it for this object.
+    """
+    if not loan.stock or kind.write_off is None:
+        return False
+    return kind.may_write_off is None or kind.may_write_off(db, ctx, loan.object_id)
 
 
 def may_confirm(ctx: GroupContext, loan: Loan) -> bool:

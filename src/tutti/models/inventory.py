@@ -31,22 +31,12 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from tutti.conditions import Condition
 from tutti.models.base import Base, string_enum, utc_now
 from tutti.models.group import Membership
 
-
-class ItemCondition(StrEnum):
-    """Condition of an item, the values of the inventory template.
-
-    "Ausgemustert" of the template is no condition here: a retired item has ``retired_on``.
-    """
-
-    NEW = "new"
-    VERY_GOOD = "very_good"
-    GOOD = "good"
-    USED = "used"
-    NEEDS_REPAIR = "needs_repair"
-    DEFECTIVE = "defective"
+# Condition of an item; the list lives in the core because loans of every module use it (#492)
+ItemCondition = Condition
 
 
 class InventoryCategory(Base):
@@ -74,13 +64,30 @@ class InventoryCategory(Base):
     # Prefix of new inventory numbers in this category, e.g. "IN" gives IN-0001
     number_prefix: Mapped[str] = mapped_column(String(10))
     position: Mapped[int] = mapped_column(Integer, default=0)
-    # Months between two inspections of its items (#212); an item may set its own
+    # Default months between two inspections of its items (#212); empty or one of
+    # ``check_intervals`` (#488), an item may choose another one of the list
     check_interval_months: Mapped[int | None] = mapped_column(Integer)
-    # What the size of its items measures, e.g. "Konfektionsgröße" or "Kopfumfang" (#211)
-    size_label: Mapped[str | None] = mapped_column(String(50))
-    # Sizes its items come in, in this order; suggested and used for sorting, not enforced
+    # Kinds of inspection its items may get, e.g. ["Elektroprüfung (DGUV V3)"] (#488)
+    check_kinds: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Intervals in whole months its items may get, sorted and each once (#488); with
+    # ``check_kinds`` empty as well its items are not inspected at all
+    check_intervals: Mapped[list[int]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Sizes its items come in, in this order; the item form offers only these (#485)
     size_options: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Keys of the listed fields whose items may carry a value outside the list, e.g. ["size"]
+    # (#485); a listed field not named here is a closed list
+    free_fields: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Values of the other listed extra fields by key, e.g. {"colour": ["Schwarz"]} (#485)
+    value_options: Mapped[dict[str, list[str]]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
@@ -99,7 +106,8 @@ class InventoryItem(Base):
         ),
         Index("ix_inventory_items_group_id_area", "group_id", "area"),
         Index("ix_inventory_items_group_id_change_seq", "group_id", "change_seq"),
-        CheckConstraint("quantity >= 1", name="quantity_positive"),
+        # 0 is a stock whose units were all written off as lost (#483)
+        CheckConstraint("quantity >= 0", name="quantity_not_negative"),
         CheckConstraint("purchase_cost >= 0", name="purchase_cost_not_negative"),
         CheckConstraint("replacement_value >= 0", name="replacement_value_not_negative"),
         CheckConstraint("check_interval_months >= 1", name="check_interval_positive"),
@@ -130,8 +138,11 @@ class InventoryItem(Base):
     location: Mapped[str | None] = mapped_column(String(200))
     # Last inspection or service; by hand or from a finished maintenance record (#212)
     last_checked_on: Mapped[date | None] = mapped_column(Date)
-    # Months between two inspections, before the interval of the category (#212)
+    # Months between two inspections, before the interval of the category (#212); one of the
+    # category's ``check_intervals`` (#488), an older value stays until it is changed
     check_interval_months: Mapped[int | None] = mapped_column(Integer)
+    # Kind of inspection, one of the category's ``check_kinds`` (#488)
+    check_kind: Mapped[str | None] = mapped_column(String(100))
     # Euros with cents, what a replacement would cost today (insurance)
     replacement_value: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     # Extra fields of the area (ItemType.fields), checked by the service
@@ -289,6 +300,8 @@ class InventoryMaintenance(Base):
     cost: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     # Next inspection as agreed, before the interval of item or category
     next_due_on: Mapped[date | None] = mapped_column(Date)
+    # Kind of inspection of an inspection record, one of the category's ``check_kinds`` (#488)
+    check_kind: Mapped[str | None] = mapped_column(String(100))
     note: Mapped[str | None]
     # Damage or loss a member reported (#425); empty for records of those who look after it
     report_kind: Mapped[ReportKind | None] = mapped_column(string_enum(ReportKind))

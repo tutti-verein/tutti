@@ -41,7 +41,9 @@ from tutti.models import (
     ReportKind,
     ShareLevel,
 )
-from tutti.modules.inventar import counts, damage, sets, sharing, sizes
+from tutti.modules.inventar import counts, damage, field_values, sets, sharing, sizes
+from tutti.modules.inventar.checks import set_checks
+from tutti.modules.inventar.field_values import MAX_OPTIONS
 from tutti.modules.inventar.maintenance import MaintenanceValues, create_record, reporter_of
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
@@ -50,6 +52,7 @@ from tutti.modules.inventar.service import (
     create_item,
     retire_item,
 )
+from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.purchase import parse_purchase
 
 ITEM_KIND = "inventar.item"
@@ -82,8 +85,10 @@ def build_world(db: Session) -> World:
     a = make_group(db, "stadtkapelle", "Stadtkapelle Beispielstadt", account)
     b = make_group(db, "brassband", "Brassband Musterhausen", account)
     own = create_category(db, a, "technology", "Verstärker", prefix="VS", check_interval_months=12)
-    uniform = create_category(db, a, "uniform", "Jacken")
-    sizes.set_sizes(uniform, "Konfektionsgröße", ["46", "48", "50"])
+    clothing = create_category(db, a, "clothing", "Jacken")
+    sizes.set_sizes(clothing, ["46", "48", "50"])
+    field_values.set_free_fields(clothing, ["size"])
+    field_values.set_options(clothing, "colour", ["Schwarz", "Dunkelblau"])
     posaune = db.scalars(select(Instrument).where(Instrument.name == "Posaune")).one()
     instrument = create_item(
         db,
@@ -102,6 +107,8 @@ def build_world(db: Session) -> World:
             instrument_id=posaune.id,
             purchase=parse_purchase("2020-03-15", "Musikhaus Beispiel", "R-2020-1", "999.90"),
         ),
+        # Values outside the lists join them, like in a seed (#490)
+        extend_lists=True,
     )
     case = make_inventory_item(db, a, "Etui", number="IN-0101")
     sets.add_part(db, instrument, case)
@@ -114,8 +121,8 @@ def build_world(db: Session) -> World:
     jacket = create_item(
         db,
         a,
-        "uniform",
-        ItemValues(name="Jacke", number="UN-0001", category_id=uniform.id, details={"size": "48"}),
+        "clothing",
+        ItemValues(name="Jacke", number="UN-0001", category_id=clothing.id, details={"size": "48"}),
     )
     create_record(
         db,
@@ -259,8 +266,12 @@ def test_inventory_round_trips_through_export_and_import(
         12,
     )
     assert items["UN-0001"].category_id == categories["Jacken"].id
-    assert categories["Jacken"].size_label == "Konfektionsgröße"
     assert list(categories["Jacken"].size_options) == ["46", "48", "50"]
+    assert categories["Jacken"].free_fields == ["size"]
+    assert categories["Jacken"].value_options == {
+        "colour": ["Schwarz", "Dunkelblau"],
+        "cut": list(CUT_OPTIONS),
+    }
     assert items["UN-0001"].details == {"size": "48"}
     record = db_session.scalars(
         select(InventoryMaintenance).where(InventoryMaintenance.group_id == new_a.id)
@@ -468,8 +479,8 @@ def test_entries_that_are_no_objects_do_not_abort_the_import(
     """Non-object items, a text purchase, text count entries and text size options are survived."""
     inventory = {
         "categories": [
-            {"id": "c1", "area": "uniform", "name": "Jacken", "size_options": "S"},
-            {"id": "c2", "area": "uniform", "name": "Hosen", "size_options": ["M"]},
+            {"id": "c1", "area": "clothing", "name": "Jacken", "size_options": "S"},
+            {"id": "c2", "area": "clothing", "name": "Hosen", "size_options": ["M"]},
         ],
         "items": [
             "x",
@@ -586,6 +597,33 @@ def test_second_open_loan_of_the_same_item_from_another_group_is_skipped(
     loans = db_session.scalars(select(Loan)).all()
     assert [entry.recipient_name for entry in loans] == ["Erika Beispiel"]
     assert any("zweite offene Ausleihe" in note for note in notes)
+
+
+def test_conditions_of_old_exports_are_read_from_the_list_and_free_text_is_dropped(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """Exports from before #492 carry free text: labels and keys are read, the rest stays empty."""
+    loan = {"kind": ITEM_KIND, "issued_on": "2025-03-01", "recipient_name": "Erika Beispiel"}
+    owner = {
+        "slug": "a",
+        "name": "Stadtkapelle Beispielstadt",
+        "modules": {
+            "inventar": {"items": [item_entry("OK-1", id="i1"), item_entry("OK-2", id="i2")]}
+        },
+        "loans": [
+            {**loan, "object": "i1", "condition_out": "Sehr gut", "condition_in": "defective",
+             "returned_on": "2025-04-01"},
+            {**loan, "object": "i2", "condition_out": "Kratzer am Gehäuse", "condition_in": 7},
+        ],
+    }  # fmt: skip
+
+    import_groups(db_session, settings, tmp_path, [owner])
+
+    stored = {
+        entry.returned_on is None: (entry.condition_out, entry.condition_in)
+        for entry in db_session.scalars(select(Loan))
+    }
+    assert stored == {False: ("very_good", "defective"), True: (None, None)}
 
 
 def test_second_short_link_for_the_same_item_from_another_group_is_skipped(
@@ -991,6 +1029,55 @@ def test_export_from_before_office_supplies_lands_in_the_new_area(
     assert terms_for(db_session, group) == {"inventar.office": "Pfleglich behandeln."}
 
 
+def test_export_from_before_clothing_lands_in_the_new_area(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """An export with the former area ``uniform`` imports into ``clothing`` like migration 0064.
+
+    Category, item, stocktaking and loan terms take the new key; the fields stay as they are,
+    the category keeps its name (#494).
+    """
+    category = {
+        "id": "c1",
+        "area": "uniform",
+        "name": "Uniform",
+        "number_prefix": "U",
+        "size_options": ["50", "52"],
+    }
+    item = item_entry(
+        "U-0001", "Jacke", area="uniform", category="c1", details={"size": "52", "cut": "Herren"}
+    )
+    group_entry = {
+        "slug": "neu",
+        "name": "Neu",
+        "loan_terms": [{"scope": "inventar.uniform", "text": "Nur bei Auftritten tragen."}],
+        "modules": {
+            "inventar": {
+                "categories": [category],
+                "items": [item],
+                "counts": [{"area": "uniform", "note": "Kleiderkammer"}],
+            }
+        },
+    }
+
+    account, notes = import_groups(db_session, settings, tmp_path, [group_entry])
+
+    group = db_session.scalars(select(Group).where(Group.account_id == account.id)).one()
+    stored = db_session.scalars(
+        select(InventoryItem).where(InventoryItem.group_id == group.id)
+    ).one()
+    count = db_session.scalars(
+        select(InventoryCount).where(InventoryCount.group_id == group.id)
+    ).one()
+    assert notes == []
+    assert stored.area == "clothing"
+    assert stored.details == {"size": "52", "cut": "Herren"}
+    assert stored.category is not None
+    assert (stored.category.area, stored.category.name) == ("clothing", "Uniform")
+    assert (count.area, count.note) == ("clothing", "Kleiderkammer")
+    assert terms_for(db_session, group) == {"inventar.clothing": "Nur bei Auftritten tragen."}
+
+
 def test_export_counts_and_terms_from_before_office_supplies_are_renamed(
     db_session: Session, settings: Settings, tmp_path: Path
 ) -> None:
@@ -1022,3 +1109,440 @@ def test_export_counts_and_terms_from_before_office_supplies_are_renamed(
     assert len(notes) == 1
     assert notes[0].startswith("Leihbedingungen „")
     assert notes[0].endswith("“ wurden übersprungen.")
+
+
+def test_unknown_sizes_and_colours_are_added_to_the_lists_with_a_note(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """An item with a size its category lacks arrives; the size joins the list (#485)."""
+    inventory = {
+        "categories": [
+            {
+                "id": "c1",
+                "area": "clothing",
+                "name": "Jacken",
+                "size_options": ["48", "50"],
+                "value_options": {"colour": ["Schwarz"]},
+            },
+            # Written before #485: no switch, no lists, the defaults apply
+            {"id": "c2", "area": "clothing", "name": "Hosen"},
+        ],
+        "items": [
+            item_entry(
+                "U-1",
+                "Jacke",
+                area="clothing",
+                category="c1",
+                details={"size": "58", "colour": "Rot"},
+            ),
+            item_entry("U-2", "Hose", area="clothing", category="c2", details={"size": "50"}),
+        ],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    categories = {
+        c.name: c
+        for c in db_session.scalars(
+            select(InventoryCategory).where(InventoryCategory.group_id == group.id)
+        )
+    }
+    items = {
+        item.number: item
+        for item in db_session.scalars(
+            select(InventoryItem).where(InventoryItem.group_id == group.id)
+        )
+    }
+    assert items["U-1"].details == {"size": "58", "colour": "Rot"}
+    assert categories["Jacken"].size_options == ["48", "50", "58"]
+    # The export lists no cuts (written before #493), the defaults of the area apply
+    assert categories["Jacken"].value_options == {
+        "colour": ["Schwarz", "Rot"],
+        "cut": list(CUT_OPTIONS),
+    }
+    assert categories["Hosen"].free_fields == []
+    assert categories["Hosen"].size_options == ["50"]
+    assert any("„58“" in note and "Jacken" in note for note in notes)
+
+
+def test_broken_value_lists_are_dropped_with_a_note_and_the_category_stays(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """An invalid ``value_options`` costs only the lists; category and items stay (#485)."""
+    inventory = {
+        "categories": [
+            # A key the area does not list
+            {
+                "id": "c1",
+                "area": "clothing",
+                "name": "Jacken",
+                "value_options": {"gibtsnicht": ["x"]},
+            },
+            # Not an object
+            {"id": "c2", "area": "clothing", "name": "Hosen", "value_options": ["Schwarz"]},
+            {"id": "c3", "area": "clothing", "name": "Hüte", "value_options": {"colour": ["Rot"]}},
+        ],
+        "items": [
+            item_entry("U-1", "Jacke", area="clothing", category="c1"),
+            item_entry("U-2", "Hose", area="clothing", category="c2"),
+        ],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    categories = {
+        c.name: c
+        for c in db_session.scalars(
+            select(InventoryCategory).where(InventoryCategory.group_id == group.id)
+        )
+    }
+    items = {
+        item.number: item
+        for item in db_session.scalars(
+            select(InventoryItem).where(InventoryItem.group_id == group.id)
+        )
+    }
+    assert set(categories) == {"Jacken", "Hosen", "Hüte"}
+    # Dropped lists leave the defaults of the area (#493)
+    assert categories["Jacken"].value_options == {"cut": list(CUT_OPTIONS)}
+    assert categories["Hosen"].value_options == {"cut": list(CUT_OPTIONS)}
+    assert categories["Hüte"].value_options == {"colour": ["Rot"], "cut": list(CUT_OPTIONS)}
+    assert items["U-1"].category_id == categories["Jacken"].id
+    assert items["U-2"].category_id == categories["Hosen"].id
+    dropped = [n for n in notes if "Wertelisten der Kategorie" in n and "verworfen" in n]
+    assert len(dropped) == 2
+    assert any("Jacken" in n for n in dropped)
+    assert any("Hosen" in n for n in dropped)
+    assert not any("Hüte" in n for n in notes)
+
+
+def test_broken_free_fields_are_dropped_with_a_note_and_the_category_stays(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """An unknown key in ``free_fields`` costs lists and switches, not the category (#485)."""
+    inventory = {
+        "categories": [
+            {
+                "id": "c1",
+                "area": "clothing",
+                "name": "Jacken",
+                "value_options": {"colour": ["Rot"]},
+                "free_fields": ["material"],
+            },
+            {
+                "id": "c2",
+                "area": "clothing",
+                "name": "Hüte",
+                "value_options": {"colour": ["Blau"]},
+                "free_fields": ["colour"],
+            },
+        ],
+        "items": [item_entry("U-1", "Jacke", area="clothing", category="c1")],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    categories = {
+        c.name: c
+        for c in db_session.scalars(
+            select(InventoryCategory).where(InventoryCategory.group_id == group.id)
+        )
+    }
+    item = db_session.scalars(select(InventoryItem).where(InventoryItem.group_id == group.id)).one()
+    assert set(categories) == {"Jacken", "Hüte"}
+    assert categories["Jacken"].free_fields == []
+    assert categories["Jacken"].value_options == {"cut": list(CUT_OPTIONS)}
+    assert categories["Jacken"].size_options == []
+    assert item.category_id == categories["Jacken"].id
+    assert categories["Hüte"].free_fields == ["colour"]
+    assert categories["Hüte"].value_options == {"colour": ["Blau"], "cut": list(CUT_OPTIONS)}
+    dropped = [n for n in notes if "Wertelisten der Kategorie" in n and "verworfen" in n]
+    assert len(dropped) == 1
+    assert "Jacken" in dropped[0]
+
+
+# --- kinds and intervals of inspection (#488) ---------------------------------------------------
+
+
+def test_kinds_and_intervals_of_inspection_round_trip(
+    db_session: Session, settings: Settings
+) -> None:
+    """Lists and default of a category, the kind of an item and of an inspection come back."""
+    owner = make_user(db_session, "Besitzerin")
+    account = second_account(db_session, owner, "Stadtkapelle Beispielstadt")
+    group = make_group(db_session, "stadtkapelle", "Stadtkapelle Beispielstadt", account)
+    category = create_category(db_session, group, "technology", "Beschallung", prefix="BS")
+    set_checks(category, ["Elektroprüfung (DGUV V3)", "Sichtprüfung"], [12, 24], 24)
+    item = create_item(
+        db_session,
+        group,
+        "technology",
+        ItemValues(
+            name="Lautsprecher",
+            number="BS-1",
+            category_id=category.id,
+            check_kind="Sichtprüfung",
+            check_interval_months=12,
+        ),
+    )
+    create_record(
+        db_session,
+        item,
+        MaintenanceValues(
+            kind=MaintenanceKind.INSPECTION,
+            status=MaintenanceStatus.DONE,
+            description="Prüfung bestanden",
+            reported_on=date(2025, 3, 1),
+            done_on=date(2025, 3, 2),
+            check_kind="Elektroprüfung (DGUV V3)",
+        ),
+    )
+    db_session.commit()
+    archive = exported_archive(db_session, settings, account)
+
+    new_account, notes = import_archive(db_session, settings, archive, [make_user(db_session)])
+    db_session.commit()
+
+    new_group = only_group(db_session, new_account)
+    new_category = db_session.scalars(
+        select(InventoryCategory).where(InventoryCategory.group_id == new_group.id)
+    ).one()
+    new_item = db_session.scalars(
+        select(InventoryItem).where(InventoryItem.group_id == new_group.id)
+    ).one()
+    record = db_session.scalars(
+        select(InventoryMaintenance).where(InventoryMaintenance.group_id == new_group.id)
+    ).one()
+    assert new_category.check_kinds == ["Elektroprüfung (DGUV V3)", "Sichtprüfung"]
+    assert new_category.check_intervals == [12, 24]
+    assert new_category.check_interval_months == 24
+    assert (new_item.check_kind, new_item.check_interval_months) == ("Sichtprüfung", 12)
+    assert record.check_kind == "Elektroprüfung (DGUV V3)"
+    assert not any("Prüf" in note for note in notes)
+
+
+def test_export_from_before_kinds_of_inspection_puts_the_interval_into_the_list(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """An export with only ``check_interval_months`` gets that interval as its list (#488)."""
+    inventory = {
+        "categories": [
+            {
+                "id": "c1",
+                "area": "technology",
+                "name": "Beschallung",
+                "check_interval_months": 12,
+            }
+        ],
+        "items": [item_entry("BS-1", "Box", area="technology", category="c1")],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    category = db_session.scalars(
+        select(InventoryCategory).where(InventoryCategory.group_id == group.id)
+    ).one()
+    assert category.check_intervals == [12]
+    assert category.check_interval_months == 12
+    assert category.check_kinds == []
+    assert not any("Prüf" in note for note in notes)
+
+
+def test_broken_lists_of_inspection_are_dropped_and_the_import_goes_on(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """Invalid kinds or intervals cost only the lists; category, default and items stay."""
+    inventory = {
+        "categories": [
+            # Not a list of texts
+            {
+                "id": "c1",
+                "area": "technology",
+                "name": "Beschallung",
+                "check_kinds": [{"x": 1}],
+                "check_interval_months": 12,
+            },
+            # An interval out of range
+            {"id": "c2", "area": "technology", "name": "Licht", "check_intervals": [999]},
+            # Not a list at all
+            {"id": "c3", "area": "technology", "name": "Kabel", "check_kinds": 5},
+            {
+                "id": "c4",
+                "area": "technology",
+                "name": "Strom",
+                "check_kinds": ["Sichtprüfung"],
+                "check_intervals": [6],
+            },
+        ],
+        "items": [
+            item_entry("BS-1", "Box", area="technology", category="c1"),
+            item_entry("LI-1", "Scheinwerfer", area="technology", category="c2"),
+        ],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    categories = {
+        c.name: c
+        for c in db_session.scalars(
+            select(InventoryCategory).where(InventoryCategory.group_id == group.id)
+        )
+    }
+    items = {
+        item.number: item
+        for item in db_session.scalars(
+            select(InventoryItem).where(InventoryItem.group_id == group.id)
+        )
+    }
+    assert set(categories) == {"Beschallung", "Licht", "Kabel", "Strom"}
+    assert (categories["Beschallung"].check_kinds, categories["Beschallung"].check_intervals) == (
+        [],
+        [12],
+    )
+    assert categories["Beschallung"].check_interval_months == 12
+    assert (categories["Licht"].check_kinds, categories["Licht"].check_intervals) == ([], [])
+    assert (categories["Kabel"].check_kinds, categories["Kabel"].check_intervals) == ([], [])
+    assert (categories["Strom"].check_kinds, categories["Strom"].check_intervals) == (
+        ["Sichtprüfung"],
+        [6],
+    )
+    assert items["BS-1"].category_id == categories["Beschallung"].id
+    assert items["LI-1"].category_id == categories["Licht"].id
+    dropped = [n for n in notes if "Prüfarten und -intervalle der Kategorie" in n]
+    assert len(dropped) == 3
+    assert not any("Strom" in n for n in dropped)
+
+
+def test_inspection_with_a_kind_the_category_cannot_take_keeps_its_record(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """No category or a full list: item and record keep their kind and all data (#488)."""
+    full = [f"Art {number}" for number in range(MAX_OPTIONS)]
+    inventory = {
+        "categories": [
+            {"id": "c1", "area": "technology", "name": "Voll", "check_kinds": full},
+        ],
+        "items": [
+            item_entry("OK-1", "Ohne Kategorie", id="i1", check_kind="Sichtprüfung"),
+            item_entry(
+                "TE-1",
+                "Volle Liste",
+                id="i2",
+                area="technology",
+                category="c1",
+                check_kind="Elektroprüfung",
+            ),
+        ],
+        "maintenance": [
+            maintenance_entry(
+                item,
+                kind="inspection",
+                status="done",
+                description=f"Geprüft {item}",
+                done_on="2025-01-11",
+                result="in Ordnung",
+                cost="25.00",
+                check_kind=kind,
+            )
+            for item, kind in (("i1", "Sichtprüfung"), ("i2", "Elektroprüfung"))
+        ],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    items = {
+        item.number: item
+        for item in db_session.scalars(
+            select(InventoryItem).where(InventoryItem.group_id == group.id)
+        )
+    }
+    records = {
+        record.description: record
+        for record in db_session.scalars(
+            select(InventoryMaintenance).where(InventoryMaintenance.group_id == group.id)
+        )
+    }
+    assert items["OK-1"].check_kind == "Sichtprüfung"
+    assert items["TE-1"].check_kind == "Elektroprüfung"
+    assert set(records) == {"Geprüft i1", "Geprüft i2"}
+    for description, number in (("Geprüft i1", "OK-1"), ("Geprüft i2", "TE-1")):
+        record = records[description]
+        assert record.item_id == items[number].id
+        assert record.kind == MaintenanceKind.INSPECTION
+        assert record.result == "in Ordnung"
+        assert record.cost == Decimal("25.00")
+    assert records["Geprüft i1"].check_kind == "Sichtprüfung"
+    assert records["Geprüft i2"].check_kind == "Elektroprüfung"
+    assert items["TE-1"].category.check_kinds == full
+    assert not any("Wartungseintrag" in note for note in notes)
+
+
+def test_export_with_a_size_label_from_before_512_still_imports(
+    db_session: Session, settings: Settings, tmp_path: Path
+) -> None:
+    """The category field ``size_label`` is gone (#512); an old export carrying it is accepted."""
+    inventory = {
+        "categories": [
+            {
+                "id": "c1",
+                "area": "clothing",
+                "name": "Jacken",
+                "size_label": "Konfektionsgröße",
+                "size_options": ["48", "50"],
+            }
+        ],
+        "items": [
+            item_entry("U-1", "Jacke", area="clothing", category="c1", details={"size": "50"})
+        ],
+    }
+
+    new_account, notes = import_groups(
+        db_session,
+        settings,
+        tmp_path,
+        [{"slug": "neu", "name": "Neu", "modules": {"inventar": inventory}}],
+    )
+
+    group = only_group(db_session, new_account)
+    category = db_session.scalars(
+        select(InventoryCategory).where(InventoryCategory.group_id == group.id)
+    ).one()
+    assert category.size_options == ["48", "50"]
+    assert not hasattr(category, "size_label")
+    assert not any("size_label" in note for note in notes)

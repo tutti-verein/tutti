@@ -394,6 +394,8 @@ textarea.form-control { min-height: auto; }
 .nw-badge-warn { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
 .nw-badge-danger { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
 .nw-badge-accent { background: var(--nw-accent-subtle); color: var(--nw-accent-text); }
+/* Badge with a long reason text (e.g. why a row is skipped): may wrap instead of widening the page */
+.nw-badge-wrap { white-space: normal; max-width: 100%; border-radius: 12px; overflow-wrap: anywhere; }
 /* Status and loan of an entry in a phone list: stacked on the right, the title keeps the width */
 .nw-list-badges { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 4px; }
 /* Progress of an import job; the native element needs no inline style */
@@ -1089,45 +1091,101 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 
 /* Inventory categories */
 .nw-category { flex-wrap: wrap; align-items: flex-end; gap: 12px; }
-.nw-cat-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; flex: 1 1 320px; min-width: 0; }
+/* The form takes the whole row so a long note beside it cannot narrow it; the side wraps below. */
+.nw-cat-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; flex: 1 1 100%; min-width: 0; }
+/* Cards of makers and models on the category list stand apart like the other cards (#509) */
+.nw-cat-form + .nw-cat-form { margin-top: 16px; }
 .nw-cat-name { flex: 2 1 180px; min-width: 0; }
 .nw-cat-prefix { flex: 1 1 100px; min-width: 0; max-width: 160px; }
 .nw-cat-error { flex: 1 1 100%; }
-.nw-cat-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.nw-cat-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; margin-left: auto; }
 .nw-cat-add { padding: 12px; margin-top: 12px; }
 
 /* Category fields for sizes (#211) */
 .nw-cat-sizes { flex: 2 1 220px; min-width: 0; }
 .nw-cat-hint { flex: 1 1 100%; margin-top: -4px; }
+/* Section "Prüfung" of a category (#488): kinds and intervals as chips, then the default interval */
+.nw-cat-checks { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--nw-border); }
+.nw-cat-checks-title { flex: 1 1 100%; margin: 0; font-weight: 600; }
+.nw-cat-checks-title small { font-weight: 400; }
 
-/* Size overview (#211): per category the parts, per part the sizes as wrapping chips (links, 44 px touch target) */
-.nw-size-card { padding: 16px; margin-bottom: 16px; }
-.nw-size-card h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.nw-size-part { padding: 12px 0; border-top: 1px solid var(--nw-border); }
-.nw-size-part h3 { font-size: 1rem; font-weight: 600; margin: 0 0 8px; overflow-wrap: anywhere; }
-.nw-size-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.nw-size-chip {
+/* Lists of values of a category as chips (#485): each value with ×, below a field to add more. Small badges in the
+   accent colour (#511); the × stays a full touch target through its padding box, negative margins keep the chip small */
+.nw-tags { display: flex; flex-direction: column; gap: 6px; flex-basis: 100%; }
+.nw-tag-list { display: flex; flex-wrap: wrap; gap: 16px 6px; margin: 0; padding: 0; list-style: none; }
+/* Jinja leaves whitespace in an empty list, so :empty alone never matches (gap under empty lists, #500) */
+.nw-tag-list:empty, .nw-tag-list:not(:has(li)) { display: none; }
+.nw-tag {
   display: inline-flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: var(--nw-touch);
-  min-width: var(--nw-touch);
-  padding: 4px 12px;
-  border: 1px solid var(--nw-border);
-  border-radius: 12px;
-  background: var(--nw-bg);
-  color: var(--nw-text);
-  text-decoration: none;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 1px 4px 1px 9px;
+  border: 1px solid var(--nw-accent-border);
+  border-radius: 999px;
+  background: var(--nw-accent-subtle);
+  color: var(--nw-accent-text);
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
-.nw-size-chip:hover { border-color: var(--nw-accent); color: var(--nw-text); }
-.nw-size-chip strong { font-weight: 600; }
-.nw-size-free { color: var(--bs-success-text-emphasis); font-weight: 500; }
-.nw-size-meta { font-size: 12px; color: var(--nw-text-muted); }
+.nw-tag-remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  /* Invisible padding widens the hit area (full --nw-touch wide, 36px high) without making the chip bigger; the row
+     gap of the list is larger than the overhang, so the hit areas of wrapped rows never overlap */
+  margin: -9px calc((18px - var(--nw-touch)) / 2);
+  padding: 9px calc((var(--nw-touch) - 18px) / 2);
+  box-sizing: content-box;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  background-clip: content-box;
+  color: inherit;
+  font-size: .625rem;
+}
+.nw-tag-remove:hover, .nw-tag-remove:focus-visible { background-color: var(--nw-accent-border); }
+.nw-tag-add { display: flex; gap: 8px; }
+.nw-tag-add .form-control { flex: 1 1 auto; min-width: 0; }
+.nw-tag-add .btn { flex: none; }
+.nw-cat-free { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0; }
+/* Switch row of a category (#500): the whole row is a 44 px tap target, the label is clickable too.
+   Off state: muted border and knob on a raised surface, so it stands out in light and dark; on: accent.
+   The knob is a gradient, not Bootstrap's SVG, so that it can use the tokens. */
+.nw-cat-free { gap: 0 32px; }
+.nw-cat-free .form-check { display: flex; align-items: center; gap: 12px; min-height: var(--nw-touch); margin: 0; padding: 0; }
+.nw-cat-free .form-check-input {
+  --nw-knob: var(--nw-text-muted);
+  float: none; flex: none; margin: 0;
+  width: 2.75rem; height: 1.625rem;
+  border: 2px solid var(--nw-text-muted);
+  background-color: var(--nw-bg-3);
+  background-image: radial-gradient(circle closest-side, var(--nw-knob) 0 calc(100% - 1px), transparent 100%);
+  background-size: 1.125rem 1.125rem;
+  background-position: left .15rem center;
+  background-repeat: no-repeat;
+}
+.nw-cat-free .form-check-input:checked {
+  --nw-knob: var(--nw-bg);
+  background-color: var(--nw-accent);
+  border-color: var(--nw-accent);
+  background-position: right .15rem center;
+}
+.nw-cat-free .form-check-label { flex: 1; padding: 10px 0; cursor: pointer; }
+
+/* Text field "Andere…" below the select of a listed field of the item form (#485) */
+.nw-other-value { margin-top: 8px; }
+.nw-other-value[hidden] { display: none; }
 
 /* Inventory detail */
 .nw-inv-badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .nw-inv-note { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
-.nw-inv-retire > summary { cursor: pointer; font-weight: 600; min-height: var(--nw-touch); display: flex; align-items: center; }
+/* Disabled retire button of an issued item (#482) with its reason beside it, on the line of the other actions */
+.nw-retire-blocked { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 /* Text to read behind a line at the left; on its own (a damage report, #425) it keeps its line breaks */
 .nw-terms-text { margin: 0; padding: 10px 12px; border-left: 3px solid var(--nw-border); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1332,3 +1390,11 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-copy-value { flex: 1 1 220px; min-width: 0; padding: 6px 8px; border: 1px solid var(--nw-border); border-radius: 6px; background: var(--nw-bg-3); color: var(--nw-text); overflow-wrap: anywhere; word-break: break-all; }
 .nw-copy { min-height: var(--nw-touch); white-space: nowrap; }
 .nw-copy-label { display: inline-block; min-width: 4.5em; text-align: left; }
+
+/* Save button before any change (#510, #521): outline, but with a border that stays visible on dark cards */
+.btn-outline-secondary[data-save-button] { --bs-btn-border-color: var(--nw-text-muted); --bs-btn-color: var(--nw-text); }
+
+/* Item form (#514): sections locked until name and category are set look inactive; the wrapper of the purchase
+   section adds no box of its own */
+.nw-lock-wrap { border: 0; padding: 0; margin: 0; min-width: 0; }
+.nw-form fieldset[data-locked-section]:disabled { opacity: .5; }

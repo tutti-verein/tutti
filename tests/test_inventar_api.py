@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
-from tests.factories import make_group, make_inventory_item
+from tests.factories import list_values, make_group, make_inventory_item
 from tests.test_inventar_pages import member_with
 from tests.test_inventar_statistics import counted
 from tutti.clock import today
@@ -191,6 +191,8 @@ def test_list_filters_by_origin_shared(client, db_session, group, youth, idp):
     "params",
     [
         {"area": "boats"},
+        # The key before #494 is refused like any unknown one (breaking change in the alpha)
+        {"area": "uniform"},
         {"sort": "colour"},
         {"per_page": 7},
         {"origin": "foreign"},
@@ -198,7 +200,7 @@ def test_list_filters_by_origin_shared(client, db_session, group, youth, idp):
     ],
 )
 def test_list_rejects_unknown_values_with_422(client, group, keeper, api, params):
-    """An unknown area, sort order, page size, origin or status answers 422."""
+    """An unknown or former area, sort order, page size, origin or status answers 422."""
     response = client.get(f"{BASE}/items", params=params, headers=api)
 
     assert response.status_code == 422
@@ -410,6 +412,7 @@ def test_patch_changes_only_the_sent_fields(client, db_session, group, keeper, a
     """Sending ``location`` changes it; name, number and quantity stay."""
     item = make_inventory_item(db_session, group, "Tuba", quantity=3)
     number = item.number
+    list_values(db_session, group, location="Proberaum")
 
     response = client.patch(f"{BASE}/items/{item.id}", json={"location": "Proberaum"}, headers=api)
 
@@ -428,6 +431,7 @@ def test_patch_changes_only_the_sent_fields(client, db_session, group, keeper, a
 def test_patch_with_null_clears_a_field(client, db_session, group, keeper, api):
     """``null`` clears the field, while a field left out stays."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, location="Proberaum")
     client.patch(
         f"{BASE}/items/{item.id}", json={"location": "Proberaum", "note": "Beule"}, headers=api
     )
@@ -480,6 +484,8 @@ def test_patch_of_a_write_shared_item_works_but_not_into_a_category_outside_the_
     db_session.commit()
     api_member(db_session, youth, Role.EDITOR)
     header = bearer(idp.token())
+    # The lists of the owner apply to a shared item (#490)
+    list_values(db_session, group, location="Keller")
 
     allowed = client.patch(
         f"{YOUTH_BASE}/items/{item.id}", json={"location": "Keller"}, headers=header
@@ -765,6 +771,7 @@ def test_by_number_longer_than_32_characters_answers_404(client, group, keeper, 
 def test_patch_without_purchase_keeps_the_purchase_data(client, db_session, group, keeper, api):
     """Leaving ``purchase`` out leaves all four purchase fields as they are."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, location="Keller", shop="Musikhaus Beispiel")
     client.patch(
         f"{BASE}/items/{item.id}",
         json={"purchase": {"purchase_shop": "Musikhaus Beispiel", "purchase_cost": "120.50"}},
@@ -780,6 +787,8 @@ def test_patch_without_purchase_keeps_the_purchase_data(client, db_session, grou
 def test_patch_with_purchase_replaces_all_four_fields(client, db_session, group, keeper, api):
     """Sending ``purchase`` replaces all four fields; those left out become empty."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, shop="Musikhaus Beispiel")
+    list_values(db_session, group, shop="Notenladen")
     client.patch(
         f"{BASE}/items/{item.id}",
         json={

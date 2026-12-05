@@ -160,6 +160,9 @@ class ModuleSpec:
         on, not its read permission, so every route checks a permission of its own. They come
         before the other routers of the module, whose paths would catch theirs otherwise.
     :param load_personal_api_routers: the same for the API below ``/api/v1/g/{slug}``.
+    :param shop_permission: permission that lets a member maintain the shop list of the group
+        (``/g/{slug}/admin/shops``, #490) because the module records purchases; ``None`` for a
+        module without purchase data. The list is shared by all modules.
     :param personal_tiles: tiles for the overview page that depend on the member's own data
         (e.g. "Meine Ausrüstung" only while something is issued), called when that page is
         opened; shown whether or not the member may read the module.
@@ -197,6 +200,7 @@ class ModuleSpec:
     load_personal_routers: Callable[[], list[APIRouter]] = lambda: []
     load_personal_api_routers: Callable[[], list[APIRouter]] = lambda: []
     personal_tiles: Callable[[Session, GroupContext], list[OverviewTile]] | None = None
+    shop_permission: str | None = None
 
 
 def _registered_modules() -> tuple[ModuleSpec, ...]:
@@ -670,6 +674,13 @@ INSTRUMENTS_ENTRY = NavEntry(
 LOAN_TERMS_ENTRY = NavEntry(
     "loan-terms", "Leihbedingungen", "file-earmark-text", "/admin/loan-terms"
 )
+# The shop list of the group (#490), shared by the purchase data of every module: shown to whoever
+# may maintain it (``shops_routes.may_manage_shops``), so it has no single permission and is added
+# by ``group_admin_sections`` itself
+SHOPS_ENTRY = NavEntry("shops", "Shops & Händler", "shop", "/admin/shops")
+# Its section "Einkauf", after the loan terms, so the first page of the administration stays the
+# one of the modules
+PURCHASES_SECTION = ("purchases", "Einkauf", "cart")
 # "Auswertung": figures about the group
 EVALUATION_ENTRIES = (
     NavEntry("stats", "Statistik", "bar-chart", "/admin/stats", GROUP_ADMIN),
@@ -710,6 +721,21 @@ def _links(
     ]
 
 
+def may_manage_shops(ctx: GroupContext) -> bool:
+    """Tells whether the user may maintain the shop list of the group (#490).
+
+    The list is shared by the purchase data of all modules, so it opens for whoever may write in
+    one of the modules the group has on that record purchases (``ModuleSpec.shop_permission``).
+
+    :param ctx: Group context of the request.
+    :return: ``True`` for such a user; the board holds every permission.
+    """
+    return any(
+        module.shop_permission is not None and ctx.can(module.shop_permission)
+        for module in enabled_modules(ctx.group)
+    )
+
+
 def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
     """Builds the sections of the group administration (#466).
 
@@ -717,8 +743,9 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
     :param current_path: Path of the current request, marks the active page.
     :return: "Gruppe", one section per module with pages that set it up (``admin_nav``, the
         score archive with the instruments), "Ausleihe" with the loan terms (when the group has
-        scopes of them and the page opens for the user, ``slip_settings.may_open_terms_page``)
-        and "Auswertung"; only pages the role allows, sections without one are left out.
+        scopes of them and the page opens for the user, ``slip_settings.may_open_terms_page``),
+        "Einkauf" with the shop list (#490, ``may_manage_shops``) and "Auswertung"; only pages
+        the role allows, sections without one are left out.
     """
     # Imported here: loans.terms reads the scopes from this registry
     from tutti.loans.slip_settings import may_open_terms_page
@@ -740,6 +767,7 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
             for module in modules
         ),
         (*LOANS_SECTION, (LOAN_TERMS_ENTRY,) if has_scopes and may_open_terms_page(ctx) else ()),
+        (*PURCHASES_SECTION, (SHOPS_ENTRY,) if may_manage_shops(ctx) else ()),
         ("evaluation", "Auswertung", "bar-chart", EVALUATION_ENTRIES),
     ]
     sections = []

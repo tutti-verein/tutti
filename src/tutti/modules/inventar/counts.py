@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Stocktaking ("Inventur") of the own items of a group (#241).
 
-A count covers one area and/or one location, or the whole inventory. Starting it copies the items
-in use of the primary group into entries, their quantity becomes the target ("Soll-Bestand").
-Shared items of other groups are never counted here, their primary group counts them. While the
-count is open its entries are checked off: single items are found or missing, stocks get the
-counted quantity ("Ist-Bestand"), each with a condition and a remark. Scanning or typing an
-inventory number checks the entry off, an own item that was not on the list is added with target
-0. Finishing closes the list and writes to every checked item that was found: "zuletzt geprüft"
-moves forward to the day of finishing, a condition seen replaces the stored one, and on request the
-counted quantity replaces the stored one. Every checked item gets the event ``counted`` in its
-history. Missing items can be retired afterwards, one by one or all at once.
+A count covers one area and/or one location, or the whole inventory. Starting it copies the items in
+use of the primary group into entries, their quantity becomes the target ("Soll-Bestand"); of a
+stock only what should be in the store, its quantity minus the units out (#483, ``issued_out`` shows
+those with their recipients beside the entry). Shared items of other groups are never counted here,
+their primary group counts them. While the count is open its entries are checked off: single items
+are found or missing, stocks get the counted quantity ("Ist-Bestand"), each with a condition and a
+remark. Scanning or typing an inventory number checks the entry off, an own item that was not on the
+list is added with target 0. Finishing closes the list and writes to every checked item that was
+found: "zuletzt geprüft" moves forward to the day of finishing, a condition seen replaces the stored
+one, and on request the counted quantity (plus the units out at that time) replaces the stored one.
+Every checked item gets the event ``counted`` in its history. Missing items can be retired
+afterwards, one by one or all at once.
 
 Web pages and API write only through the functions here, with ``inventar.schreiben``.
 """
@@ -25,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import to_local, today
 from tutti.history.service import record_event
+from tutti.loans.service import issued_quantities
 from tutti.models import (
     Group,
     InventoryCount,
@@ -34,7 +37,8 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.inventar.links import scanned_item
-from tutti.modules.inventar.maintenance import interval_of
+from tutti.modules.inventar.loans import item_stocks
+from tutti.modules.inventar.maintenance import checks_enabled
 from tutti.modules.inventar.service import (
     CONDITION_LABELS,
     ITEM_LOAN_KIND,
@@ -331,7 +335,11 @@ def start_count(
         note=remark,
         started_by_id=user_id,
     )
-    count.entries = [_new_entry(item, item.quantity) for item in items]
+    # A stock should hold what is not out (#483); a single item stays found or missing
+    out = issued_quantities(db, ITEM_LOAN_KIND, [item.id for item in items if item.quantity != 1])
+    count.entries = [
+        _new_entry(item, max(item.quantity - out.get(item.id, 0), 0)) for item in items
+    ]
     db.add(count)
     db.flush()
     return count
@@ -485,8 +493,8 @@ def finish_count(
     Unchecked entries change nothing. Items that left the group or were retired meanwhile are
     skipped. A found item takes the condition seen and moves "zuletzt geprüft" forward to today,
     unless it has an inspection interval (#212): a count is no inspection. With
-    ``adopt_quantities`` a stock also takes the counted quantity. Every checked item gets the
-    event ``counted`` in its history.
+    ``adopt_quantities`` a stock also takes the counted quantity plus its units out now (#483).
+    Every checked item gets the event ``counted`` in its history.
 
     :param db: Database session, the caller commits.
     :param count: An open count.
@@ -498,6 +506,12 @@ def finish_count(
     lock_count(db, count)
     _ensure_open(count)
     day = today()
+    item_ids = [entry.item_id for entry in count.entries if entry.item_id]
+    if adopt_quantities:
+        # Locks the groups and items like issue_loan does, so no unit goes out between reading
+        # the units out and writing the new quantity (#483)
+        item_stocks(db, item_ids, True)
+    out = issued_quantities(db, ITEM_LOAN_KIND, item_ids)
     for entry in count.entries:
         if entry.counted_quantity is None or entry.item_id is None:
             continue
@@ -505,16 +519,18 @@ def finish_count(
         if item is None or item.group_id != count.group_id or item.retired_on is not None:
             continue
         if entry.counted_quantity > 0:
-            # An item with an inspection interval keeps its last inspection: seeing it in a
-            # count is no safety check and must not push the next inspection back (#212)
-            if interval_of(item) is None and (
+            # An item whose category inspects it keeps its last inspection, with or without
+            # an interval: seeing it in a count is no safety check and must not count as one
+            # (#212, #488)
+            if not checks_enabled(item.category) and (
                 item.last_checked_on is None or item.last_checked_on < day
             ):
                 item.last_checked_on = day
             if entry.condition is not None:
                 item.condition = entry.condition
             if adopt_quantities and not entry.single:
-                item.quantity = entry.counted_quantity
+                # Counted is what lies in the store; units out still belong to the stock
+                item.quantity = entry.counted_quantity + out.get(item.id, 0)
         data: dict[str, str] = {"result": _result_text(entry), "scope": scope_label(count)}
         if entry.condition is not None:
             data["condition"] = CONDITION_LABELS[entry.condition]

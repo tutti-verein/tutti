@@ -1,0 +1,147 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one category of the inventory, or the form that adds one in an area (#509; the list is categories.html).
+   `category` is None for a new one; `action` the path the form posts to, `back` the tab of the area on the list,
+   `lists`, `free` and `checks` the values the chips, switches and the section "Prüfung" show (a refused form keeps its
+   values), `form` the refused values of name and prefix.
+   Each category says in the section "Prüfung" whether and how its items are inspected (#488): chips for kinds of inspection
+   (opt_check_kinds) and intervals in months (opt_check_intervals) and the select "Standard" (interval, #212) of the intervals;
+   checks_sent tells the route that the section came. Without kinds and intervals its items are not inspected.
+   Sizes and other listed values (#485) are chips: a hidden field opt_<key> per value, × submits remove_<key>, "Hinzufügen"
+   submits add_<key> with the text of new_<key> (for an existing category; the form that adds one has no round trip, the
+   buttons only work with static/js/inventory-tags.js); the buttons lead back to this page. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ category.name if category else "Neue Kategorie" }}{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/save-highlight.js') }}" defer></script>{% endblock %}
+
+{# Chips of one listed field with a field to add values.
+   prefix: start of the element ids; submit: whether the buttons send the form (rows of existing categories) or only work with
+   JavaScript (the form that adds a category, which would otherwise be created by them); invalid: mark the input as refused. #}
+{% macro tag_editor(item_field, values, prefix, submit, invalid) -%}
+{{ tags(item_field.key, "Größen" if item_field.key == "size" else item_field.label, item_field.max_length, {"size": "z. B. 44, 46, 48", "cut": "z. B. Herren", "unit": "z. B. Meter, Rolle, Paar"}.get(item_field.key, "z. B. Schwarz"), values, prefix, submit, invalid) }}
+{%- endmacro %}
+
+{# The chips themselves: key names the fields (opt_<key>, new_<key>, add_<key>, remove_<key>), label the list, max the longest value #}
+{% macro tags(key, label, max, placeholder, values, prefix, submit, invalid) -%}
+<div class="nw-cat-sizes nw-tags" data-tag-editor data-tag-name="opt_{{ key }}" data-tag-max="{{ max }}">
+  <label class="form-label" for="{{ prefix }}-new-{{ key }}">{{ label }}</label>
+  <ul class="nw-tag-list" aria-label="{{ label }} der Kategorie">
+    {% for value in values %}
+    <li class="nw-tag"><input type="hidden" name="opt_{{ key }}" value="{{ value }}"><span>{{ value }}</span>
+      <button class="nw-tag-remove" type="{{ 'submit' if submit else 'button' }}" name="remove_{{ key }}" value="{{ value }}" aria-label="„{{ value }}“ entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>
+    {% endfor %}
+  </ul>
+  <div class="nw-tag-add">
+    <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ prefix }}-new-{{ key }}" name="new_{{ key }}" maxlength="5000" autocomplete="off" placeholder="{{ placeholder }}" aria-describedby="{{ prefix }}-help-{{ key }}">
+    <button class="btn btn-outline-secondary" type="{{ 'submit' if submit else 'button' }}" name="add_{{ key }}" value="1" data-tag-add{{ '' if submit else ' hidden' }}><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+  </div>
+  {# Hint only for screen readers here: a visible one would push the field out of line with the others #}
+  <span class="visually-hidden" id="{{ prefix }}-help-{{ key }}">Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben.</span>
+</div>
+{%- endmacro %}
+
+{# Section "Prüfung" of a category form (#488): chips for kinds and intervals, and for an existing category the select of the
+   default interval from its list; `checks` comes from checks_of #}
+{% macro check_section(checks, prefix, submit, invalid, with_default) -%}
+<div class="nw-cat-checks" role="group" aria-labelledby="{{ prefix }}-checks">
+  <input type="hidden" name="checks_sent" value="1">
+  <p class="nw-cat-checks-title" id="{{ prefix }}-checks">Prüfung <small class="nw-muted">ohne Prüfart und Intervall werden die Gegenstände nicht geprüft</small></p>
+  {{ tags("check_kinds", "Prüfarten", kind_max, "z. B. Elektroprüfung, Sichtprüfung", checks.check_kinds, prefix, submit, invalid) }}
+  {{ tags("check_intervals", "Prüfintervalle (Monate)", 3, "z. B. 12, 24", checks.check_intervals, prefix, submit, invalid) }}
+  {% if with_default and checks.defaults %}
+  <div class="nw-cat-prefix">
+    <label class="form-label" for="{{ prefix }}-interval">Standard</label>
+    <select class="form-select {{ 'is-invalid' if invalid }}" id="{{ prefix }}-interval" name="interval">
+      <option value="">– keins –</option>
+      {% for value, text in checks.defaults %}
+      <option value="{{ value }}" {{ "selected" if value == checks.default }}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{# Switches for values outside the lists, one per listed field (#485); `checked` holds the keys switched on #}
+{% macro free_switches(fields, prefix, checked) -%}
+<div class="nw-cat-free">
+  {% for item_field in fields %}
+  <div class="form-check form-switch">
+    <input class="form-check-input" type="checkbox" role="switch" id="{{ prefix }}-free-{{ item_field.key }}" name="free_{{ item_field.key }}" value="1" {{ "checked" if item_field.key in checked }}>
+    <label class="form-check-label" for="{{ prefix }}-free-{{ item_field.key }}">Andere {{ item_field.plural }} erlauben</label>
+  </div>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% block admin_content %}
+{% set existing = category is not none %}
+{% set prefix = ("cat-" ~ category.id) if existing else ("new-" ~ area.key) %}
+{% set invalid = error is not none and form %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ category.name if existing else "Neue Kategorie" }}</h1>
+    <p><i class="bi bi-{{ area.icon }}" aria-hidden="true"></i> {{ area.label }}{% if existing %} · {{ count }} {{ "Gegenstand" if count == 1 else "Gegenstände" }}{% endif %}</p>
+  </div>
+  <div class="nw-actions">
+    <a href="{{ back }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zu den Kategorien</a>
+  </div>
+</div>
+
+{% if error %}
+<div class="alert alert-danger nw-cat-error" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>
+{% endif %}
+
+<form method="post" action="{{ action }}" class="nw-card nw-cat-form nw-cat-add"{% if existing %} data-highlight-save{% endif %}>
+  {% include "_csrf.html" %}
+  {% if not existing %}
+  <input type="hidden" name="area" value="{{ area.key }}">
+  {% else %}
+  {# First submit button of the form: Enter in a field saves instead of pressing the first × of a list #}
+  <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
+  {% endif %}
+  <div class="nw-cat-name">
+    <label class="form-label" for="{{ "cat-name-" ~ category.id if existing else "new-name-" ~ area.key }}">Name</label>
+    <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ "cat-name-" ~ category.id if existing else "new-name-" ~ area.key }}" name="name" maxlength="100" required value="{{ form.get('name', '') if form else (category.name if existing else '') }}">
+  </div>
+  <div class="nw-cat-prefix">
+    <label class="form-label" for="{{ "cat-prefix-" ~ category.id if existing else "new-prefix-" ~ area.key }}">Kürzel</label>
+    <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ "cat-prefix-" ~ category.id if existing else "new-prefix-" ~ area.key }}" name="prefix" maxlength="10" {{ "required" if existing }} placeholder="{{ area.prefix if not existing }}" value="{{ form.get('prefix', '') if form else (category.number_prefix if existing else '') }}">
+  </div>
+  {% if listed %}
+  {# Tells the route that the list fields were sent, so empty ones clear the lists #}
+  {% if existing %}<input type="hidden" name="sizes_sent" value="1">{% endif %}
+  {% for item_field in listed %}
+  {{ tag_editor(item_field, lists[item_field.key], prefix, existing, invalid) }}
+  {% endfor %}
+  {{ free_switches(listed, prefix, free) }}
+  {% endif %}
+  {{ check_section(checks, prefix, existing, invalid, existing) }}
+  {% if existing %}
+  {# Outline until something changes, save-highlight.js turns it into the primary button (#510); a refused form still holds unsaved changes and starts highlighted #}
+  <button class="btn {{ 'btn-primary' if form else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+  {% else %}
+  <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Kategorie anlegen</button>
+  {# Hint on its own line below the fields, so the fields stay in line #}
+  {% if listed %}
+  <div class="form-text nw-cat-hint">Werte durch Komma getrennt, in dieser Reihenfolge. Werte außerhalb der Listen gibt es nur mit dem Schalter „Andere … erlauben“ des Felds. Das Standardintervall wählst du nach dem Anlegen.</div>
+  {% else %}
+  <div class="form-text nw-cat-hint">Werte durch Komma getrennt. Das Standardintervall wählst du nach dem Anlegen.</div>
+  {% endif %}
+  {% endif %}
+</form>
+
+{% if existing %}
+<section class="nw-section" aria-labelledby="cat-delete">
+  <h2 id="cat-delete">Löschen</h2>
+  {% if count == 0 %}
+  <form method="post" action="{{ action }}/delete" data-confirm="Kategorie „{{ category.name }}“ löschen?">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Kategorie löschen</button>
+  </form>
+  {% else %}
+  <p class="nw-muted">Löschen erst möglich, wenn keine Gegenstände mehr darin sind.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

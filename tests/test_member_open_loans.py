@@ -191,7 +191,7 @@ def test_summary_counts_kinds_and_hides_objects_the_viewer_may_not_see(
 ) -> None:
     """Kinds without the permission keep only the number; the phrase names every kind."""
     first = make_inventory_item(db_session, group, "Tenorhorn", number="IN-0012")
-    second = make_inventory_item(db_session, group, "Uniformjacke", area="uniform", number="U-1")
+    second = make_inventory_item(db_session, group, "Uniformjacke", area="clothing", number="U-1")
     lend(db_session, group, SCORE_KIND, score_set.id, holder, due_on=today())
     lend(db_session, group, ITEM_KIND, first.id, holder)
     lend(db_session, group, ITEM_KIND, second.id, holder)

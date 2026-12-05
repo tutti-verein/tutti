@@ -118,6 +118,7 @@ from tutti.quotas.usage import QuotaExceededError, ensure_room
 from tutti.ratelimit import enforce
 from tutti.stats.daily import count_download
 from tutti.storage import RejectedUploadError, score_file_key, score_set_key, store_pdf
+from tutti.value_lists import shop_checker
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["noten"])
 
@@ -201,7 +202,12 @@ class PurchaseInput(BaseModel):
     """Purchase data of a score set; replaces all four fields, the receipt stays."""
 
     purchase_date: date | None = None
-    purchase_shop: str | None = Field(None, max_length=200)
+    purchase_shop: str | None = Field(
+        None,
+        max_length=200,
+        description="Shop from the shop list of the group (`/shops`); another value is 422 "
+        "unless the score set had it before (#490)",
+    )
     invoice_number: str | None = Field(None, max_length=200)
     purchase_cost: Decimal | None = Field(None, ge=0, le=Decimal("99999999.99"), decimal_places=2)
 
@@ -806,18 +812,24 @@ def apply_piece_fields(piece: Piece, data: ScoreSetInput) -> None:
             setattr(piece, name, getattr(data, name))
 
 
-def apply_score_set_fields(score_set: ScoreSet, data: ScoreSetInput) -> None:
+def apply_score_set_fields(db: Session, score_set: ScoreSet, data: ScoreSetInput) -> None:
     """Copies the score set fields of the request onto a score set.
 
+    :param db: Database session, for the shop list (#490).
     :param score_set: Score set to update.
     :param data: Request body; purchase data only when given.
-    :raises HTTPException: 422 for wrong purchase data.
+    :raises HTTPException: 422 for wrong purchase data or a shop that is not in the shop list of
+        the group (the shop the score set already has stays allowed).
     """
     if data.purchase is not None:
         given = data.purchase
         try:
             values = parse_purchase(
-                given.purchase_date, given.purchase_shop, given.invoice_number, given.purchase_cost
+                given.purchase_date,
+                given.purchase_shop,
+                given.invoice_number,
+                given.purchase_cost,
+                shop_checker(db, score_set.group_id, previous=score_set.purchase_shop),
             )
         except PurchaseError as error:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
@@ -977,7 +989,7 @@ def create_score_set(ctx: ApiWriteAccess, db: DbSession, data: ScoreSetInput) ->
     if chosen_piece is None:
         apply_piece_fields(piece, data)
     score_set = ScoreSet(group_id=ctx.group.id, piece=piece)
-    apply_score_set_fields(score_set, data)
+    apply_score_set_fields(db, score_set, data)
     db.add(score_set)
     try:
         db.commit()
@@ -1004,7 +1016,7 @@ def update_score_set(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, TITLE_REQUIRED)
     # Reaching this point proves that this group owns a score set of the piece
     apply_piece_fields(piece_for_editing(db, ctx.group, score_set), data)
-    apply_score_set_fields(score_set, data)
+    apply_score_set_fields(db, score_set, data)
     try:
         db.commit()
     except IntegrityError as error:

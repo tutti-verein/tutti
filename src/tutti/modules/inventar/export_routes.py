@@ -29,7 +29,7 @@ from tutti.modules.inventar.export import (
 )
 from tutti.modules.inventar.sharing import ORIGINS, SORTS, STATUSES, ItemFilters
 from tutti.modules.inventar.sizes import has_sizes
-from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType
+from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType, has_field
 from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/g/{slug}/inventory/export", tags=["inventar"])
@@ -61,6 +61,7 @@ class ExportQuery:
         condition: Annotated[str, Query(max_length=32)] = "",
         location: Annotated[str, Query(max_length=200)] = "",
         size: Annotated[str, Query(max_length=100)] = "",
+        cut: Annotated[str, Query(max_length=100)] = "",
         name: Annotated[str, Query(max_length=200)] = "",
         origin: Annotated[str, Query(max_length=16)] = "",
         status_filter: Annotated[str, Query(alias="status", max_length=32)] = "",
@@ -77,6 +78,7 @@ class ExportQuery:
         :param condition: Condition, unknown values are ignored.
         :param location: Storage location.
         :param size: Size, only in areas with sizes.
+        :param cut: Cut, only in areas with cuts (#493).
         :param name: Exact name.
         :param origin: ``own`` or ``shared``, other values give both.
         :param status_filter: Status filter of the list (``status``), unknown values give the items
@@ -106,6 +108,7 @@ class ExportQuery:
             condition=ItemCondition(condition) if condition in ItemCondition else None,
             location=location.strip(),
             size=size.strip() if self.area is not None and has_sizes(self.area.key) else "",
+            cut=cut.strip() if self.area is not None and has_field(self.area.key, "cut") else "",
             name=name.strip(),
             origin=origin if origin in ORIGINS else "",
             status=status_filter if status_filter in STATUSES else "",

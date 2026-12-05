@@ -62,6 +62,8 @@ from tutti.modules.importer.forscore import NO_PDF_PREFIX, PENDING_PREFIX
 from tutti.modules.inventar.attachment_storage import file_key
 from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOAN_KIND
 from tutti.modules.inventar.loans import slip_details
+from tutti.modules.inventar.service import categories
+from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.noten.folder import jobs
 from tutti.modules.noten.forscore_sync.service import MISSING_PREFIX
 from tutti.modules.noten.setlists.service import setlist_rows
@@ -71,7 +73,8 @@ from tutti.seed import seed
 from tutti.seed.forscore import NOT_IN_STOCK
 from tutti.seed.forscore import SETLIST as SYNC_SETLIST
 from tutti.seed.importer import FORSCORE_SETLIST
-from tutti.seed.loans import EQUIPMENT_ROLE, UNIFORM_TERMS
+from tutti.seed.inventar import CHECKED_TECHNOLOGY, ELECTRICAL_CHECK
+from tutti.seed.loans import CLOTHING_TERMS, EQUIPMENT_ROLE
 from tutti.seed.members import MEMBERS
 from tutti.storage import receipt_key, score_file_key
 
@@ -240,7 +243,10 @@ def test_seed_records_overdue_returned_and_issued_loans(
 def test_seeded_issued_items_show_their_facts_on_the_slip(
     db_session: Session, settings: Settings
 ) -> None:
-    """The issued clarinet has maker, model and serial number, the uniform set its sizes (#422)."""
+    """The issued clarinet has maker, model and serial number, the uniform set sizes and cuts.
+
+    Sizes since #422, cuts since #493.
+    """
     seed(db_session, settings)
 
     for group in db_session.scalars(select(Group)):
@@ -251,9 +257,56 @@ def test_seeded_issued_items_show_their_facts_on_the_slip(
 
         assert [found[item_id] for item_id in ids] == [
             "Holzklang Muster KL-20 · Seriennr. HM-20417",
-            "Trachten Beispiel · Konfektionsgröße 52",
-            "Trachten Beispiel · Konfektionsgröße 50",
+            "Trachten Beispiel · Größe 52 · Schnitt Herren",
+            "Trachten Beispiel · Größe 50 · Schnitt Damen",
         ]
+
+
+def test_seed_gives_the_clothing_categories_value_lists(
+    db_session: Session, settings: Settings
+) -> None:
+    """Uniforms list sizes and colours as a closed list, head wear also takes other sizes (#485)."""
+    seed(db_session, settings)
+
+    for group in db_session.scalars(select(Group)):
+        found = {c.name: c for c in categories(db_session, group, "clothing")}
+
+        assert found["Uniform"].free_fields == []
+        assert found["Uniform"].value_options["colour"] == ["Dunkelblau", "Schwarz"]
+        # Both categories list the default cuts, the parts carry them (#493)
+        assert found["Uniform"].value_options["cut"] == list(CUT_OPTIONS)
+        assert found["Kopfbedeckung"].value_options["cut"] == list(CUT_OPTIONS)
+        cuts = {item.details.get("cut") for item in items_named(db_session, group, "Uniformjacke")}
+        assert cuts == {"Herren", "Damen"}
+        assert found["Kopfbedeckung"].free_fields == ["size"]
+        assert found["Kopfbedeckung"].size_options == ["55", "56", "57", "58", "59"]
+        assert items_named(db_session, group, "Uniformmütze")[0].details["size"] == "57"
+        assert items_named(db_session, group, "Uniformmütze")[0].details["cut"] == "Unisex"
+        # Clothing is more than the uniform (#494): a stock of polo shirts in its own category
+        assert found["Vereinskleidung"].size_options == ["S", "M", "L", "XL", "XXL"]
+        (polo,) = items_named(db_session, group, "Poloshirt")
+        assert (polo.area, polo.quantity, polo.details["size"]) == ("clothing", 12, "L")
+        assert polo.category_id == found["Vereinskleidung"].id
+
+
+def test_seed_gives_sound_and_light_kinds_and_intervals_of_inspection(
+    db_session: Session, settings: Settings
+) -> None:
+    """Beschallung and Licht inspect their items (#488), the clothing categories do not."""
+    seed(db_session, settings)
+
+    for group in db_session.scalars(select(Group)):
+        technology = {c.name: c for c in categories(db_session, group, "technology")}
+        for name in CHECKED_TECHNOLOGY:
+            assert technology[name].check_kinds == [ELECTRICAL_CHECK, "Sichtprüfung"]
+            assert technology[name].check_intervals == [12, 24]
+            assert technology[name].check_interval_months == 12
+        clothing = categories(db_session, group, "clothing")
+        assert clothing
+        for category in clothing:
+            assert not category.check_kinds
+            assert not category.check_intervals
+            assert category.check_interval_months is None
 
 
 def test_seed_has_a_half_returned_handover_for_the_receipt(
@@ -337,7 +390,7 @@ def test_seed_fills_the_overview_by_person(
     assert client.get("/g/beispielstadt/loans/people").status_code == 200
 
 
-def test_seed_gives_beispielstadt_loan_terms_for_instruments_and_uniforms(
+def test_seed_gives_beispielstadt_loan_terms_for_instruments_and_clothing(
     db_session: Session, settings: Settings
 ) -> None:
     """Beispielstadt has invented terms with headings, the issued items' slips print them (#419)."""
@@ -345,7 +398,7 @@ def test_seed_gives_beispielstadt_loan_terms_for_instruments_and_uniforms(
 
     groups = {group.slug: group for group in db_session.scalars(select(Group))}
     terms = terms_for(db_session, groups["beispielstadt"])
-    assert sorted(terms) == ["inventar.instrument", "inventar.uniform"]
+    assert sorted(terms) == ["inventar.clothing", "inventar.instrument"]
     for text in terms.values():
         assert text.startswith("# ")
         assert "\n\n# " in text
@@ -354,7 +407,7 @@ def test_seed_gives_beispielstadt_loan_terms_for_instruments_and_uniforms(
     ids = [items_named(db_session, group, name)[0].id for name in ("Klarinette", "Uniformjacke")]
     assert [label for label, _text in slip_terms(db_session, group, ITEM_LOAN_KIND, ids)] == [
         "Instrumente",
-        "Uniformen",
+        "Bekleidung",
     ]
 
 
@@ -365,7 +418,7 @@ def test_seed_confirms_the_uniform_set_and_leaves_the_clarinet_open(
     seed(db_session, settings)
 
     groups = {group.slug: group for group in db_session.scalars(select(Group))}
-    for slug, terms in (("beispielstadt", UNIFORM_TERMS.strip()), ("musterhausen", None)):
+    for slug, terms in (("beispielstadt", CLOTHING_TERMS.strip()), ("musterhausen", None)):
         group = groups[slug]
         loans = {
             loan.object_id: loan
@@ -870,3 +923,18 @@ def test_seed_gives_the_first_member_an_expired_and_a_failed_folder_export(
         assert not jobs.cache_file(settings, group.id, done.format, done.cache_key).is_file()
         assert jobs.export_ready(settings, done) is False
         assert failed.message
+
+
+def test_seed_issues_parts_of_the_stock_of_ties(db_session: Session, settings: Settings) -> None:
+    """20 ties: 2 and 1 out to two members, one more came back already (#483)."""
+    seed(db_session, settings)
+
+    for group in db_session.scalars(select(Group)):
+        ties = items_named(db_session, group, "Krawatte")[0]
+        loans = db_session.scalars(select(Loan).where(Loan.object_id == ties.id)).all()
+
+        assert ties.quantity == 20
+        assert all(loan.stock for loan in loans)
+        assert sorted(loan.quantity for loan in loans if loan.returned_on is None) == [1, 2]
+        assert [loan.quantity for loan in loans if loan.returned_on is not None] == [1]
+        assert len({loan.recipient_membership_id for loan in loans}) == 2

@@ -11,7 +11,8 @@ object that cannot go out here (lent already, retired, no grant, not found) is s
 the others still go, as with the parts of a set (``issue_companions``). Only the shared data
 (recipient, dates) fail the whole issue, before anything is written. With ``with_parts`` the
 parts of a set go along with their main object; a part chosen as well goes with it once, with the
-state entered for it, and on its own when its main object stays.
+state entered for it, and on its own when its main object stays. A stock (#483) goes out with the
+quantity of its row, at most its free units; ``free_by_object`` tells the page how many are free.
 
 The core keeps this apart from ``service.py``: the step builds on ``issue_loan`` and needs
 nothing else of it.
@@ -27,8 +28,9 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
-from tutti.loans.kinds import LoanKind, LoanObject
+from tutti.loans.kinds import LoanKind, LoanObject, Stock
 from tutti.loans.service import (
+    ALL_OUT,
     ALREADY_LENT,
     LoanError,
     _check_dates,
@@ -36,6 +38,7 @@ from tutti.loans.service import (
     chosen_recipient,
     companions_of,
     issue_loan,
+    issued_quantities,
 )
 from tutti.models import Loan
 
@@ -89,11 +92,14 @@ class IssueLine:
     """One object to issue, with its own state.
 
     :param object_id: The object.
-    :param condition: State at issue, ``None`` when nothing was entered.
+    :param condition: State at issue, key or German label of a condition (``tutti.conditions``),
+        ``None`` when nothing was entered; an unknown one skips the object.
+    :param quantity: Units of a stock to issue; a single object takes only 1.
     """
 
     object_id: uuid.UUID
     condition: str | None = None
+    quantity: int = 1
 
 
 @dataclass(frozen=True)
@@ -125,13 +131,49 @@ class ManyResult:
     skipped: list[SkippedLine] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class FreeStock:
+    """Units of a stock that can still go out, for the field "Menge" of a row (#483).
+
+    :param free: Units not out with any group.
+    :param total: All units of the stock.
+    :param unit: Its unit, e.g. "Stück".
+    """
+
+    free: int
+    total: int
+    unit: str
+
+
+def free_by_object(
+    db: Session, kind: LoanKind, object_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, FreeStock]:
+    """Tells for every stock among the objects how many of its units are free, unlocked.
+
+    :param db: Database session.
+    :param kind: Kind of the objects.
+    :param object_ids: Objects the group sees.
+    :return: Free units by id, only for stocks; empty for kinds without stocks.
+    """
+    if not object_ids or kind.stocks is None:
+        return {}
+    stocks: dict[uuid.UUID, Stock] = dict(kind.stocks(db, list(object_ids), False))
+    out = issued_quantities(db, kind.key, list(stocks))
+    return {
+        object_id: FreeStock(
+            max(stock.quantity - out.get(object_id, 0), 0), stock.quantity, stock.unit
+        )
+        for object_id, stock in stocks.items()
+    }
+
+
 def blocked_reasons(
     db: Session, ctx: GroupContext, kind: LoanKind, object_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, str]:
     """Tells in advance which objects will be skipped, for the rows of the page.
 
-    The ids must be objects the group sees (``describe``); for those the open loan of any group
-    counts, as in the lists of a shared item.
+    The ids must be objects the group sees (``describe``); for those the open loans of any group
+    count, as in the lists of a shared item. A stock is blocked only when no unit is free.
 
     :param db: Database session.
     :param ctx: Group context of the request.
@@ -141,18 +183,21 @@ def blocked_reasons(
     """
     if not object_ids:
         return {}
+    stocks = free_by_object(db, kind, object_ids)
     lent = set(
         db.scalars(
             select(Loan.object_id).where(
                 Loan.kind == kind.key,
-                Loan.object_id.in_(list(object_ids)),
+                Loan.object_id.in_([i for i in object_ids if i not in stocks]),
                 Loan.returned_on.is_(None),
             )
         )
     )
     reasons: dict[uuid.UUID, str] = {}
     for object_id in object_ids:
-        if object_id in lent:
+        if object_id in stocks and stocks[object_id].free <= 0:
+            reasons[object_id] = ALL_OUT.format(done=kind.done)
+        elif object_id in lent:
             reasons[object_id] = ALREADY_LENT.format(done=kind.done)
         elif kind.check is not None and (refused := kind.check(db, ctx.group.id, object_id)):
             reasons[object_id] = refused
@@ -216,8 +261,9 @@ def issue_many(
         own, so a refused one leaves the others as they are.
     :param ctx: Group context; the kind was checked with ``loan_kind_for``.
     :param kind: Kind of the objects.
-    :param lines: Objects with their state, in the order to issue them; an object sent twice
-        counts once, with its first state.
+    :param lines: Objects with their state and quantity, in the order to issue them; an object
+        sent twice counts once, with its first state and quantity. Parts that go along with
+        their main object always take one unit.
     :param recipient: Name of the recipient, a member or free text; ignored with a membership.
     :param membership_id: The member who gets everything, chosen on the page of a person.
     :param contact: How to reach a recipient without account.
@@ -239,9 +285,12 @@ def issue_many(
     at_field("contact", lambda: _clean(contact, "Der Kontakt"))
     day = issued_on or today()
     at_field("due_on", lambda: _check_dates(day, due_on))
-    conditions = {}
+    conditions: dict[uuid.UUID, str | None] = {}
+    quantities: dict[uuid.UUID, int] = {}
     for line in lines:
-        conditions.setdefault(line.object_id, line.condition)
+        if line.object_id not in conditions:
+            conditions[line.object_id] = line.condition
+            quantities[line.object_id] = line.quantity
     ids = list(conditions)
     shown = kind.describe(db, ctx.group.id, ids)
     result = ManyResult()
@@ -250,16 +299,23 @@ def issue_many(
             result.skipped.append(SkippedLine(object_id, NOT_FOUND_LABEL, NOT_FOUND))
     known = [object_id for object_id in ids if object_id in shown]
     sets = _along(db, ctx, kind, known) if with_parts else {}
+    if kind.stocks is not None and known:
+        # Lock every chosen object up front in the order of the ids: each line locks its own row
+        # again, and two handovers of the same stocks in another order would deadlock otherwise
+        kind.stocks(db, known, True)
     # Chosen parts whose main object is chosen too go out with it, once
     with_main = {part for parts in sets.values() for part in parts if part in shown}
     done: set[uuid.UUID] = set()
 
-    def issue(object_id: uuid.UUID, label: str, condition: str | None) -> Loan | None:
+    def issue(
+        object_id: uuid.UUID, label: str, condition: str | None, quantity: int = 1
+    ) -> Loan | None:
         """Issues one object in a savepoint and notes it as skipped when refused.
 
         :param object_id: The object.
         :param label: How it is shown, for the message.
         :param condition: Its state at issue.
+        :param quantity: Units of a stock.
         :return: The loan, ``None`` when it was skipped.
         """
         done.add(object_id)
@@ -277,6 +333,7 @@ def issue_many(
                     due_on=due_on,
                     condition=condition,
                     note=note,
+                    quantity=quantity,
                 )
         except LoanError as error:
             result.skipped.append(SkippedLine(object_id, label, str(error)))
@@ -285,7 +342,9 @@ def issue_many(
     for object_id in known:
         if object_id in with_main or object_id in done:
             continue
-        loan = issue(object_id, shown[object_id].label, conditions[object_id])
+        loan = issue(
+            object_id, shown[object_id].label, conditions[object_id], quantities[object_id]
+        )
         if loan is None:
             continue
         result.loans.append(loan)
@@ -299,7 +358,9 @@ def issue_many(
     # A chosen part whose main object stayed goes out on its own; it can, as in the usual form
     for object_id in known:
         if object_id not in done:
-            loan = issue(object_id, shown[object_id].label, conditions[object_id])
+            loan = issue(
+                object_id, shown[object_id].label, conditions[object_id], quantities[object_id]
+            )
             if loan is not None:
                 result.loans.append(loan)
     return result

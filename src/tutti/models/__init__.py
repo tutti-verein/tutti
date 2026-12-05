@@ -78,6 +78,7 @@ from tutti.models.setlist import (
 )
 from tutti.models.sync import SyncDeletion
 from tutti.models.user import User
+from tutti.models.value_list import ValueList
 
 __all__ = [
     "ASSIGNABLE_ROLES",
@@ -144,5 +145,6 @@ __all__ = [
     "SetlistStatus",
     "SyncDeletion",
     "User",
+    "ValueList",
     "membership_roles",
 ]

@@ -14,22 +14,28 @@ split, going on with "(Fortsetzung)". A title is never left alone at the bottom 
 """
 
 import hashlib
-import io
 import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
-from functools import lru_cache
 
 import pymupdf
-from fontTools.ttLib import TTFont
 
 from tutti.filestore import FileStore
 from tutti.labels.render import FONT_NAMES, PT_PER_MM, fit_text, font_buffer, measuring_font
 from tutti.loans.slip import logo_png
 from tutti.models import Group, Setlist, SetlistEntryKind
 from tutti.modules.noten.setlists.service import setlist_rows
+from tutti.print_design import (
+    BLACK,
+    HEADING_FONT,
+    embed_heading_font,
+    fit_heading,
+    heading_font_ttf,
+    heading_measure,
+    hex_to_rgb,
+)
 from tutti.stats.charts import MONTH_LONG
 
 logger = logging.getLogger(__name__)
@@ -50,12 +56,10 @@ TEXT_PADDING = 2.2 * PT_PER_MM
 SECTION_TITLE_HEIGHT = 8.5 * PT_PER_MM
 SECTION_GAP = 4 * PT_PER_MM
 SIZES = {"title": 22.0, "subtitle": 11.0, "section": 13.0, "row": 10.5, "small": 8.5}
-BLACK = (0, 0, 0)
 GREY = (0.4, 0.4, 0.4)
 RULE = (0.62, 0.62, 0.62)
 # Every second line is shaded, so the eye stays on the line across the box
 SHADE = (0.95, 0.95, 0.95)
-HEADING_FONT = "nw-heading"
 CONTINUED = " (Fortsetzung)"
 # Raised when the layout changes, so cached folders and exports get the new table
 LAYOUT_VERSION = 1
@@ -162,42 +166,6 @@ def toc_sections(setlist: Setlist) -> tuple[TocSection, ...]:
     return tuple(sections)
 
 
-def hex_to_rgb(value: str) -> tuple[float, float, float]:
-    """Converts a colour like ``#1c1917`` for PyMuPDF.
-
-    :param value: Colour as stored in the print design of a group.
-    :return: RGB from 0 to 1, black when the value is no colour.
-    """
-    try:
-        return tuple(int(value[i : i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
-    except (ValueError, IndexError, TypeError):
-        return BLACK
-
-
-def heading_font_ttf(store: FileStore, group: Group) -> bytes | None:
-    """Reads the heading font of a group and unpacks it to TrueType or OpenType for PyMuPDF.
-
-    :param store: Storage of the instance.
-    :param group: The group.
-    :return: The font, ``None`` without one or when it cannot be read; then Inter is used.
-    """
-    if group.print_heading_font_path is None:
-        return None
-    # Imported here, groups.routes pulls in the web layer
-    from tutti.groups.routes import group_asset_key
-
-    try:
-        with store.local_path(group_asset_key(group, group.print_heading_font_path)) as path:
-            font = TTFont(path)
-            font.flavor = None
-            buffer = io.BytesIO()
-            font.save(buffer)
-    except Exception:  # fontTools raises many kinds of errors for broken files
-        logger.warning("Heading font of group %s not readable for a table of contents", group.id)
-        return None
-    return buffer.getvalue()
-
-
 def build_toc(store: FileStore, group: Group, setlist: Setlist, as_of: date) -> Toc:
     """Collects the content of the table of contents of a setlist.
 
@@ -217,20 +185,6 @@ def build_toc(store: FileStore, group: Group, setlist: Setlist, as_of: date) -> 
     )
 
 
-@lru_cache(maxsize=8)
-def _heading_measure(buffer: bytes) -> pymupdf.Font | None:
-    """Opens the heading font of a group for measuring text widths, cached per font.
-
-    :param buffer: The font file.
-    :return: The PyMuPDF font, ``None`` when PyMuPDF rejects a font that fontTools accepted.
-    """
-    try:
-        return pymupdf.Font(fontbuffer=buffer)
-    except Exception:  # PyMuPDF raises its own error classes (FzErrorLibrary) besides ValueError
-        logger.warning("Heading font could not be opened for a table of contents")
-        return None
-
-
 class _Renderer:
     """Draws the table page by page, column by column."""
 
@@ -245,7 +199,7 @@ class _Renderer:
         self.document = pymupdf.open()
         # Heading font of the group, dropped when PyMuPDF cannot open or embed it
         self.heading = (
-            _heading_measure(assets.heading_font) if assets.heading_font is not None else None
+            heading_measure(assets.heading_font) if assets.heading_font is not None else None
         )
         self.heading_font = assets.heading_font if self.heading is not None else None
         self.column = 0
@@ -258,14 +212,10 @@ class _Renderer:
         self.page = self.document.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
         for weight, name in FONT_NAMES.items():
             self.page.insert_font(fontname=name, fontbuffer=font_buffer(weight))
-        if self.heading_font is not None:
-            try:
-                self.page.insert_font(fontname=HEADING_FONT, fontbuffer=self.heading_font)
-            except Exception:  # PyMuPDF raises its own error classes besides ValueError
-                # PyMuPDF rejects a few fonts that fontTools accepted; the headings use Inter then
-                logger.warning("Heading font could not be embedded in a table of contents")
-                self.heading_font = None
-                self.heading = None
+        # PyMuPDF rejects a few fonts that fontTools accepted; the headings use Inter then
+        if self.heading_font is not None and not embed_heading_font(self.page, self.heading_font):
+            self.heading_font = None
+            self.heading = None
         self.top = self._draw_head() if self.document.page_count == 1 else MARGIN
         self.column = 0
         self.y = self.top
@@ -305,11 +255,7 @@ class _Renderer:
         :return: Width of the written text in points.
         """
         if self.heading is not None:
-            fitted = text
-            if self.heading.text_length(text, fontsize=size) > width:
-                while fitted and self.heading.text_length(fitted + "…", fontsize=size) > width:
-                    fitted = fitted[:-1]
-                fitted = fitted.rstrip() + "…"
+            fitted = fit_heading(self.heading, text, size, width)
             length = self.heading.text_length(fitted, fontsize=size)
             fontname = HEADING_FONT
         else:

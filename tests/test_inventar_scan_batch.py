@@ -337,7 +337,7 @@ def test_batch_rolls_back_everything_when_one_item_is_issued_already(
 
 
 @pytest.mark.parametrize("reason", ["retired", "quantity"])
-def test_batch_refuses_a_retired_item_and_a_stock_item_without_writing(
+def test_batch_refuses_a_retired_item_and_too_many_units_without_writing(
     client: TestClient,
     db_session: Session,
     group: Group,
@@ -346,19 +346,18 @@ def test_batch_refuses_a_retired_item_and_a_stock_item_without_writing(
     items: list[InventoryItem],
     reason: str,
 ) -> None:
-    """A retired item or one with a quantity above 1 is the only problem, nothing is written."""
+    """A retired item or more units of a stock than are free is the only problem (#483)."""
+    body = issue_body(items[0].id, items[1].id, items[2].id)
     if reason == "retired":
         bad = items[1]
         retire_item(db_session, bad, today(), "verkauft")
         db_session.commit()
     else:
         bad = make_inventory_item(db_session, group, "Notenpulte", quantity=5)
+        body = issue_body(items[0].id, bad.id, items[2].id)
+        body["items"][1]["quantity"] = 6  # type: ignore[index]
 
-    response = client.post(
-        BATCH,
-        json=issue_body(items[0].id, bad.id, items[2].id),
-        headers=auth(idp, keeper),
-    )
+    response = client.post(BATCH, json=body, headers=auth(idp, keeper))
 
     assert response.status_code == 422
     problems = response.json()["detail"]["problems"]
@@ -411,7 +410,7 @@ def test_batch_return_closes_loans_and_gives_items_the_condition_for_writers(
     keeper: User,
     items: list[InventoryItem],
 ) -> None:
-    """Loans are closed with the German label per item and the items take the condition."""
+    """Loans are closed with the key per item (#492) and the items take the condition."""
     for item in items:
         put_loan(db_session, group, item)
 
@@ -423,8 +422,8 @@ def test_batch_return_closes_loans_and_gives_items_the_condition_for_writers(
 
     assert response.status_code == 201
     assert [loan["condition_in"] for loan in response.json()["loans"]] == [
-        "Gebraucht",
-        "Defekt",
+        "used",
+        "defective",
         None,
     ]
     db_session.expire_all()
@@ -432,6 +431,36 @@ def test_batch_return_closes_loans_and_gives_items_the_condition_for_writers(
     assert items[0].condition == ItemCondition.USED
     assert items[1].condition == ItemCondition.DEFECTIVE
     assert items[2].condition is None
+
+
+def test_batch_takes_german_labels_and_refuses_unknown_conditions_with_422(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    idp: FakeIdp,
+    keeper: User,
+    items: list[InventoryItem],
+) -> None:
+    """Issue and return take the label of a condition (#492); free text answers 422."""
+    put_loan(db_session, group, items[0])
+    headers = auth(idp, keeper)
+
+    refused_issue = client.post(
+        BATCH, json={**issue_body(items[1].id), "condition": "wie neu"}, headers=headers
+    )
+    refused_return = client.post(BATCH, json=return_body((items[0].id, "Delle")), headers=headers)
+    issued = client.post(
+        BATCH, json={**issue_body(items[1].id), "condition": "Sehr gut"}, headers=headers
+    )
+    returned = client.post(
+        BATCH, json=return_body((items[0].id, "Reparaturbedürftig")), headers=headers
+    )
+
+    assert (refused_issue.status_code, refused_return.status_code) == (422, 422)
+    assert issued.status_code == 201
+    assert issued.json()["loans"][0]["condition_out"] == "very_good"
+    assert returned.status_code == 201
+    assert returned.json()["loans"][0]["condition_in"] == "needs_repair"
 
 
 def test_batch_return_by_issuer_records_condition_on_loan_but_not_on_item(
@@ -452,7 +481,7 @@ def test_batch_return_by_issuer_records_condition_on_loan_but_not_on_item(
     )
 
     assert response.status_code == 201
-    assert response.json()["loans"][0]["condition_in"] == "Gebraucht"
+    assert response.json()["loans"][0]["condition_in"] == "used"
     db_session.expire_all()
     assert items[0].condition == ItemCondition.GOOD
 
@@ -772,7 +801,7 @@ def test_batch_return_by_partner_sets_the_item_condition_only_at_level_write(
     )
 
     assert response.status_code == 201
-    assert response.json()["loans"][0]["condition_in"] == "Defekt"
+    assert response.json()["loans"][0]["condition_in"] == "defective"
     db_session.expire_all()
     assert items[0].condition == (
         ItemCondition.DEFECTIVE if takes_condition else ItemCondition.GOOD

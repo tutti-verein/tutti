@@ -62,6 +62,17 @@ from tutti.modules.inventar.attachments import (
     set_cover,
     set_maintenance,
 )
+from tutti.modules.inventar.checks import MAX_KIND_LENGTH, learn_checks, set_checks
+from tutti.modules.inventar.field_values import (
+    SIZE_KEY,
+    check_free_fields,
+    check_value_options,
+    find_option,
+    listed_fields,
+    missing_values,
+    options_of,
+    with_unit,
+)
 from tutti.modules.inventar.service import (
     CONDITION_LABELS,
     ITEM_LOAN_KIND,
@@ -75,8 +86,13 @@ from tutti.modules.inventar.service import (
     item_type,
 )
 from tutti.modules.inventar.sharing import SHARE_HISTORY_KIND
-from tutti.modules.inventar.sizes import check_label, check_options, has_sizes
-from tutti.modules.inventar.types import TYPES_BY_KEY, current_key, fold_former_details
+from tutti.modules.inventar.sizes import check_options, has_sizes
+from tutti.modules.inventar.types import (
+    TYPES_BY_KEY,
+    ItemField,
+    current_key,
+    fold_former_details,
+)
 from tutti.purchase import PurchaseError, parse_purchase
 
 
@@ -130,8 +146,18 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
                 "number_prefix": category.number_prefix,
                 "position": category.position,
                 "check_interval_months": category.check_interval_months,
-                "size_label": category.size_label,
+                # Since #488; older exports have neither, the import lists their interval
+                "check_kinds": list(category.check_kinds or []),
+                "check_intervals": list(category.check_intervals or []),
                 "size_options": list(category.size_options or []),
+                # Since #485; older exports have neither, the import takes the defaults. Every
+                # listed field is named, an empty list too, so the import does not put the
+                # defaults of the area (#493) back into a list the group emptied
+                "value_options": {
+                    **{f.key: [] for f in listed_fields(category.area) if f.key != SIZE_KEY},
+                    **(category.value_options or {}),
+                },
+                "free_fields": list(category.free_fields or []),
             }
             for category in categories
         ],
@@ -152,6 +178,7 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
                 "location": item.location,
                 "last_checked_on": jsonable(item.last_checked_on),
                 "check_interval_months": item.check_interval_months,
+                "check_kind": item.check_kind,
                 "replacement_value": jsonable(item.replacement_value),
                 "details": dict(item.details or {}),
                 "instrument": instruments.get(item.instrument_id) if item.instrument_id else None,
@@ -183,6 +210,7 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
                 "cost": jsonable(record.cost),
                 "next_due_on": jsonable(record.next_due_on),
                 "note": record.note,
+                "check_kind": record.check_kind,
                 "report": record.report_kind.value if record.report_kind else None,
                 "report_text": record.report_text,
             }
@@ -390,11 +418,47 @@ def _import_categories(
                     check_interval_months=_count(entry.get("check_interval_months")),
                 )
                 if has_sizes(category.area):
-                    category.size_label = check_label(_text(entry.get("size_label"), 1000))
+                    # Exports before #512 carry a "size_label"; it is ignored
                     options = entry.get("size_options") or []
                     if not isinstance(options, list):
                         raise TypeError(options)
                     category.size_options = check_options(category.area, [str(o) for o in options])
+                try:
+                    lists = check_value_options(category.area, entry.get("value_options") or {})
+                    free = check_free_fields(category.area, entry.get("free_fields") or [])
+                except BROKEN as error:
+                    # Broken lists cost only the lists (closed, with the defaults of the area
+                    # from create_category), the category and its items stay
+                    notes.append(
+                        f"Wertelisten der Kategorie „{name[:100]}“ verworfen: {_reason(error)}"
+                    )
+                else:
+                    # A list the export names replaces the default of the area, also an empty
+                    # one; a field it does not name (an export from before the field, #493)
+                    # keeps the default
+                    named = entry.get("value_options") or {}
+                    kept = {
+                        key: values
+                        for key, values in (category.value_options or {}).items()
+                        if key not in named
+                    }
+                    category.value_options = {**kept, **lists}
+                    category.free_fields = free
+                try:
+                    set_checks(
+                        category,
+                        entry.get("check_kinds") or [],
+                        entry.get("check_intervals") or [],
+                        category.check_interval_months,
+                        learn_default=True,
+                    )
+                except BROKEN as error:
+                    # Broken lists cost only the lists, as with the values; the default stays
+                    notes.append(
+                        f"Prüfarten und -intervalle der Kategorie „{name[:100]}“ verworfen: "
+                        f"{_reason(error)}"
+                    )
+                    set_checks(category, [], [], category.check_interval_months, learn_default=True)
                 category.position = position
                 db.flush()
         except BROKEN as error:
@@ -427,12 +491,19 @@ def _import_items(
         number = str(entry.get("number") or "")[:32]
         try:
             with db.begin_nested():
-                item, unknown_instrument = _create_item(db, group, entry, categories, instruments)
+                item, unknown_instrument, added = _create_item(
+                    db, group, entry, categories, instruments
+                )
         except BROKEN as error:
             notes.append(f"Gegenstand {number or 'ohne Nummer'} übersprungen: {_reason(error)}")
             continue
         if unknown_instrument:
             notes.append(f"Instrument „{unknown_instrument[:100]}“ gibt es hier nicht ({number}).")
+        for item_field, value, category_name in added:
+            notes.append(
+                f"{item_field.label} „{value[:30]}“ zur Liste der Kategorie „{category_name}“ "
+                f"hinzugefügt ({number})."
+            )
         if entry.get("id") is not None:
             found[str(entry["id"])] = item
     return found
@@ -444,18 +515,20 @@ def _create_item(
     entry: dict[str, Any],
     categories: dict[str, uuid.UUID],
     instruments: dict[str, uuid.UUID],
-) -> tuple[InventoryItem, str | None]:
+) -> tuple[InventoryItem, str | None, list[tuple[ItemField, str, str]]]:
     """Checks one item of the archive and creates it.
 
     Every value is read before ``create_item`` writes, the caller's savepoint takes back what
-    a later check refuses.
+    a later check refuses. A size or colour the list of its category does not have is added to
+    the list (#485), never refused.
 
     :param db: Database session.
     :param group: The new group.
     :param entry: The item as written by the export.
     :param categories: New category ids by the id in the export.
     :param instruments: Instruments of this installation by name.
-    :return: The new item and the name of an instrument this installation does not know.
+    :return: The new item, the name of an instrument this installation does not know, and the
+        values added to lists of the category (field, value, name of the category).
     :raises InventoryError: for a value the inventory cannot take.
     :raises PurchaseError: for wrong purchase data.
     :raises LookupError: for an unknown area.
@@ -474,17 +547,28 @@ def _create_item(
     created_at = _moment(entry.get("created_at"))
     quantity = _count(entry.get("quantity")) or 1
     number = str(entry.get("number") or "")[:32]
+    category_id = _ref(categories, entry.get("category"))
+    category = db.get(InventoryCategory, category_id) if category_id is not None else None
+    added = [
+        (item_field, value, category.name)
+        # The unit is listed per category too (#527)
+        for item_field, value in missing_values(
+            category, area.key, with_unit(details, _text(entry.get("unit"), MAX_LENGTHS["unit"]))
+        )
+        if category is not None
+    ]
     item = create_item(
         db,
         group,
         area.key,
         # Moving an account is no new acquisition (#207)
         counted=False,
+        extend_lists=True,
         values=ItemValues(
             name=str(entry.get("name") or ""),
             # The number stays, so printed labels keep fitting; only a missing one is new
             number=number or None,
-            category_id=_ref(categories, entry.get("category")),
+            category_id=category_id,
             manufacturer=_text(entry.get("manufacturer"), MAX_LENGTHS["manufacturer"]),
             model=_text(entry.get("model"), MAX_LENGTHS["model"]),
             serial_number=_text(entry.get("serial_number"), MAX_LENGTHS["serial_number"]),
@@ -494,6 +578,7 @@ def _create_item(
             location=_text(entry.get("location"), MAX_LENGTHS["location"]),
             last_checked_on=_day(entry.get("last_checked_on")),
             check_interval_months=_count(entry.get("check_interval_months")),
+            check_kind=_text(entry.get("check_kind"), MAX_KIND_LENGTH),
             replacement_value=_decimal(entry.get("replacement_value")),
             details=details,
             # Only instruments point to the list; an unknown name is left out with a note
@@ -513,7 +598,13 @@ def _create_item(
     if created_at is not None:
         item.created_at = created_at
     db.flush()
-    return item, instrument if instrument and item.instrument_id is None else None
+    # A full list takes no more values; only what really landed in it is named
+    added = [
+        (f, v, name)
+        for f, v, name in added
+        if find_option(options_of(category, f.key), v) is not None
+    ]
+    return item, instrument if instrument and item.instrument_id is None else None, added
 
 
 def _link_sets(
@@ -578,12 +669,20 @@ def _import_maintenance(
             continue
         record = InventoryMaintenance(group_id=group.id, item_id=item.id)
         try:
+            kind = MaintenanceKind(str(entry.get("kind")))
+            check_kind = _text(entry.get("check_kind"), MAX_KIND_LENGTH)
+            if kind == MaintenanceKind.INSPECTION:
+                # Like the items, the import teaches the category a kind it does not list (#488).
+                # A kind the list cannot take (no category, full list) stays as an old value:
+                # imports never refuse a value, so the record keeps its kind and all its data
+                check_kind, _ = learn_checks(item.category, check_kind, None)
+                record.check_kind = check_kind
             # The checks of the form, without ``create_record``: it would add history and move
             # the last inspection, which the item already brings from the export
             maintenance._apply(  # noqa: SLF001
                 record,
                 maintenance.MaintenanceValues(
-                    kind=MaintenanceKind(str(entry.get("kind"))),
+                    kind=kind,
                     status=MaintenanceStatus(str(entry.get("status"))),
                     description=str(entry.get("description") or ""),
                     reported_on=_day(entry.get("reported_on")),
@@ -594,7 +693,9 @@ def _import_maintenance(
                     cost=_decimal(entry.get("cost")),
                     next_due_on=_day(entry.get("next_due_on")),
                     note=_text(entry.get("note"), MAX_NOTE_LENGTH),
+                    check_kind=check_kind,
                 ),
+                item.category,
             )
         except BROKEN:
             skipped += 1
@@ -876,6 +977,20 @@ def import_files(
         notes.append(f"{skipped} Foto(s) oder Dokument(e) von Gegenständen übersprungen.")
 
 
+def list_scope(kind: str, scope: str) -> str | None:
+    """Maps the scope of a maker or model list of an export to today's area key (#490).
+
+    :param kind: Kind of the list, ``manufacturer`` or ``model``.
+    :param scope: ``<area>`` or ``<area>/<maker>``; the area may be a former key.
+    :return: The scope with today's area key, ``None`` for an area the inventory does not have.
+    """
+    area, _, rest = scope.partition("/")
+    area = current_key(area)
+    if area not in TYPES_BY_KEY:
+        return None
+    return area + (f"/{rest}" if rest else "")
+
+
 ACCOUNT_TRANSFER = AccountTransfer(
     export_group=export_group,
     import_group=import_group,
@@ -883,4 +998,5 @@ ACCOUNT_TRANSFER = AccountTransfer(
     csv=CsvTable(name="inventar.csv", columns=CSV_COLUMNS, rows=csv_rows),
     export_files=export_files,
     import_files=import_files,
+    list_scope=list_scope,
 )

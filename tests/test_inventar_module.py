@@ -184,7 +184,7 @@ def test_seed_switches_inventar_on_for_the_demo_groups(
     ("path", "label"),
     [
         ("instruments", "Instrumente"),
-        ("uniforms", "Uniformen"),
+        ("clothing", "Bekleidung"),
         ("office-supplies", "Büromaterial"),
         ("technology", "Technik"),
         ("event-equipment", "Fest &amp; Mobiliar"),

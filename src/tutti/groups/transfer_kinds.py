@@ -98,6 +98,9 @@ class AccountTransfer:
         the module's part (to note the paths in) and an ``ArchiveWriter``; ``None`` for none.
     :param import_files: Stores the files after ``import_group``: gets session, settings, the
         imported group, the objects, an ``ArchiveReader`` and the notes; ``None`` for none.
+    :param list_scope: Maps the scope of a maker or model list of an export (#490) to today's
+        scope, e.g. a former area key to its current key; returns ``None`` for a scope that does
+        not belong to the module. ``None`` for a module without such lists.
     """
 
     export_group: Callable[[Session, Group], dict[str, Any]]
@@ -108,3 +111,4 @@ class AccountTransfer:
     import_files: (
         Callable[[Session, Settings, ImportedGroup, Objects, ArchiveReader, list[str]], None] | None
     ) = None
+    list_scope: Callable[[str, str], str | None] | None = None

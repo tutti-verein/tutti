@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
-from tests.factories import add_member, make_group, make_inventory_item, make_user
+from tests.factories import add_member, list_values, make_group, make_inventory_item, make_user
 from tests.helpers import log_in
 from tests.test_inventar_pages import member_with
 from tutti.config import Settings
@@ -182,6 +182,7 @@ def test_changing_location_and_condition_records_updated_and_unchanged_save_noth
 ) -> None:
     """Location and condition show old and new value (condition in German); a repeat is silent."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, location="Probenraum")
 
     update_item(
         db_session,
@@ -255,6 +256,7 @@ def test_moving_an_item_records_moved_and_takes_the_history_along(
 ) -> None:
     """``moved`` is recorded and all earlier events belong to the new group afterwards."""
     item = make_inventory_item(db_session, group, "Tuba")
+    list_values(db_session, group, location="Probenraum")
     update_item(db_session, item, values_of(item, location="Probenraum"))
     db_session.commit()
 

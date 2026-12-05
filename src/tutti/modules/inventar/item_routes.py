@@ -7,12 +7,14 @@ Paths are ``/g/{slug}/inventory/{type_path}`` for the list of an area and
 their owner, and an item of another group, or of another area than the path, is not found (404).
 What a member may do with a shared item is the level of the grant and their own permissions
 (``sharing.allowed_permissions``); deleting stays with the primary group, so do the sets of
-main item and parts (#211, ``sets.py``).
+main item and parts (#211, ``sets.py``). A former path segment of an area (``uniforms`` before
+#494) answers with a permanent redirect to the same page under today's segment.
 """
 
 import uuid
 from datetime import date
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
@@ -32,9 +34,11 @@ from tutti.models import (
     AttachmentKind,
     Group,
     Instrument,
+    InventoryCategory,
     InventoryItem,
     InventoryMaintenance,
     ItemCondition,
+    Loan,
 )
 from tutti.modules.inventar.access import ISSUE, WRITE, InventoryWriteAccess
 from tutti.modules.inventar.attachments import (
@@ -43,14 +47,33 @@ from tutti.modules.inventar.attachments import (
     covers_of,
     may_see_documents,
 )
-from tutti.modules.inventar.forms import ItemForm, form_field, form_of, read_form
+from tutti.modules.inventar.checks import months_label
+from tutti.modules.inventar.forms import (
+    ItemForm,
+    ListedFields,
+    MakerChoices,
+    check_choices,
+    form_field,
+    form_of,
+    listed_choices,
+    location_choice,
+    maker_choices,
+    read_form,
+)
 from tutti.modules.inventar.links import ITEM_LINK_KIND
-from tutti.modules.inventar.loans import may_issue, open_item_loans, path_of
+from tutti.modules.inventar.loans import (
+    free_of,
+    issued_units,
+    may_issue,
+    open_item_loans,
+    path_of,
+)
 from tutti.modules.inventar.maintenance import (
     KIND_LABELS,
     REPORT_LABELS,
     STATUS_LABELS,
     check_states,
+    checks_enabled,
     records_of,
     repair_items,
     reporter_of,
@@ -84,6 +107,7 @@ from tutti.modules.inventar.sharing import (
     VisibleItem,
     allowed_permissions,
     categories_for_item,
+    cut_values,
     filter_options,
     item_for_group,
     items_by_id,
@@ -93,8 +117,16 @@ from tutti.modules.inventar.sharing import (
     size_values,
 )
 from tutti.modules.inventar.sizes import has_sizes, natural_key
-from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_PATH, ItemType
+from tutti.modules.inventar.types import (
+    ITEM_TYPES,
+    TYPES_BY_FORMER_PATH,
+    TYPES_BY_PATH,
+    ItemType,
+    has_field,
+)
+from tutti.shops_routes import shops_path
 from tutti.templating import templates
+from tutti.value_lists import shop_choice
 
 router = APIRouter(prefix="/g/{slug}/inventory", tags=["inventar"])
 
@@ -102,17 +134,57 @@ ONLY_PRIMARY_GROUP = "Nur die Gruppe, der der Gegenstand gehört, kann ihn lösc
 NO_WRITE_GRANT = "Diesen Gegenstand darfst du nur ansehen."
 
 
-def get_area(type_path: str) -> ItemType:
+# Text of the redirect from a former path of an area; browsers follow it without showing it
+AREA_MOVED = "Dieser Bereich ist umgezogen."
+
+
+def moved_location(request: Request, type_path: str, area: ItemType) -> str:
+    """Builds the address of the same page under today's path segment of an area (#494).
+
+    :param request: Request to a former path, e.g. ``/g/x/inventory/uniforms/1?size=52``.
+    :param type_path: The former path segment in it.
+    :param area: The area that segment belongs to today.
+    :return: The path with today's segment and the same query, e.g.
+        ``/g/x/inventory/clothing/1?size=52``.
+    """
+    # The path as the client sent it (still encoded), so nothing decoded reaches the Location
+    # header; without it (some test servers) the decoded path is encoded again
+    old = f"/inventory/{type_path}"
+    raw = request.scope.get("raw_path")
+    path = raw.decode("latin-1") if raw else ""
+    if old not in path:
+        # A segment the client encoded itself, e.g. "unifor%6Ds"
+        path = quote(request.url.path, safe="/")
+    start = path.index(old)
+    moved = f"{path[:start]}/inventory/{area.path}{path[start + len(old) :]}"
+    query = request.scope.get("query_string", b"").decode("latin-1")
+    return f"{moved}?{quote(query, safe='=&%+')}" if query else moved
+
+
+def get_area(_ctx: GroupAccess, type_path: str, request: Request) -> ItemType:
     """Finds the area of the path.
 
+    Depends on the group access itself, so a non-member gets 404 and never the redirect, whatever
+    order a route lists its parameters in (FastAPI caches the access for the request).
+
+    :param _ctx: Group context of the request, only checked here.
     :param type_path: Path segment of the area, e.g. ``instruments``.
+    :param request: Current request, for the redirect of a former segment.
     :return: The area.
-    :raises HTTPException: 404 for an unknown area.
+    :raises HTTPException: 308 to today's path for a former segment of an area (keeps method
+        and body, so a form sent from an old page still arrives), 404 for an unknown area.
     """
     area = TYPES_BY_PATH.get(type_path)
-    if area is None:
-        raise not_found()
-    return area
+    if area is not None:
+        return area
+    moved = TYPES_BY_FORMER_PATH.get(type_path)
+    if moved is not None:
+        raise HTTPException(
+            status.HTTP_308_PERMANENT_REDIRECT,
+            AREA_MOVED,
+            headers={"Location": moved_location(request, type_path, moved)},
+        )
+    raise not_found()
 
 
 AreaByPath = Annotated[ItemType, Depends(get_area)]
@@ -207,6 +279,7 @@ def item_list(
     condition: str = "",
     location: str = "",
     size: Annotated[str, Query(max_length=100)] = "",
+    cut: Annotated[str, Query(max_length=100)] = "",
     name: Annotated[str, Query(max_length=200)] = "",
     origin: str = "",
     status_filter: Annotated[str, Query(alias="status")] = "",
@@ -225,7 +298,8 @@ def item_list(
     :param condition: Condition (``ItemCondition``); unknown values are ignored.
     :param location: Storage location.
     :param size: Size (extra field ``size``, only areas with sizes, #211).
-    :param name: Exact name, whatever the case (links of the page "Größen", #211).
+    :param cut: Cut (extra field ``cut``, only areas with cuts, #493).
+    :param name: Exact name, whatever the case (#211).
     :param origin: ``own`` or ``shared``; other values show both.
     :param status_filter: ``issued`` or ``available`` (in use with or without an open loan),
         ``repair`` (open repair), ``retired`` or ``all``; other values show the items in use.
@@ -241,6 +315,7 @@ def item_list(
         condition=ItemCondition(condition) if condition in ItemCondition else None,
         location=location.strip(),
         size=size.strip() if has_sizes(area.key) else "",
+        cut=cut.strip() if has_field(area.key, "cut") else "",
         name=name.strip(),
         origin=origin if origin in ORIGINS else "",
         status=status_filter if status_filter in STATUSES else "",
@@ -249,6 +324,7 @@ def item_list(
         per_page=page_size,
     )
     found, total = search_items(db, ctx.group, area.key, filters)
+    # Open loans of the page by item, several for a stock (#483)
     loans = open_item_loans(db, [visible.item.id for visible in found])
     page_count = max(1, -(-total // filters.per_page))
     context = {
@@ -290,8 +366,8 @@ def item_list(
         "sizes": sorted(size_values(db, ctx.group, area.key), key=natural_key)
         if has_sizes(area.key)
         else [],
-        # Whether the page "Größen" covers the area
-        "has_sizes": has_sizes(area.key),
+        # Cuts for the filter, only in areas whose items carry one (#493)
+        "cuts": cut_values(db, ctx.group, area.key) if has_field(area.key, "cut") else [],
         "sorts": SORTS,
         "statuses": STATUSES,
         "origins": ORIGINS,
@@ -299,6 +375,130 @@ def item_list(
         "has_received": bool(received_grants(db, ctx.group)),
     }
     return templates.TemplateResponse(request, "inventory/list.html", context)
+
+
+# Fields of the item form that follow the category besides the extra fields (#488)
+CHECK_FIELDS = frozenset({"check_kind", "check_interval_months", "last_checked_on"})
+
+
+def form_categories(
+    db: DbSession, ctx: GroupContext, area: ItemType, visible: VisibleItem | None
+) -> tuple[list[InventoryCategory], bool]:
+    """Lists the categories the item form offers.
+
+    :param db: Database session of the request.
+    :param ctx: Group context of a member who may write.
+    :param area: Area of the item.
+    :param visible: The item being changed, ``None`` for a new one.
+    :return: The categories, and whether "no category" is offered too.
+    """
+    if visible is None:
+        return categories(db, ctx.group, area.key), True
+    # A shared item keeps the categories of its owner the grant covers
+    return categories_for_item(db, ctx.group, visible)
+
+
+def chosen_category(
+    choices: list[InventoryCategory], uncategorised: bool, values: dict[str, object]
+) -> InventoryCategory | None:
+    """Finds the category the item form shows as chosen.
+
+    :param choices: Categories the form offers.
+    :param uncategorised: Whether "no category" is offered.
+    :param values: Values of the form, with ``category_id``.
+    :return: The chosen category; a category the form does not offer counts as none.
+    """
+    wanted = str(values.get("category_id") or "")
+    category = next((c for c in choices if str(c.id) == wanted), None)
+    if category is None and not uncategorised and choices:
+        # The browser shows the first category when none is chosen
+        category = choices[0]
+    return category
+
+
+def form_listed(
+    ctx: GroupContext,
+    area: ItemType,
+    choices: list[InventoryCategory],
+    uncategorised: bool,
+    values: dict[str, object],
+    visible: VisibleItem | None,
+) -> ListedFields:
+    """Builds the selects of the listed fields (size, colour, #485) for the chosen category.
+
+    :param ctx: Group context of the request.
+    :param area: Area of the item.
+    :param choices: Categories the form offers.
+    :param uncategorised: Whether "no category" is offered.
+    :param values: Values of the form, ``category_id`` and the extra fields.
+    :param visible: The item being changed, ``None`` for a new one.
+    :return: The selects.
+    """
+    category = chosen_category(choices, uncategorised, values)
+    return listed_choices(
+        area,
+        category,
+        values,
+        dict(visible.item.details or {}) if visible is not None else {},
+        own_category=category is not None and category.group_id == ctx.group.id,
+        previous_unit=visible.item.unit if visible is not None else None,
+    )
+
+
+def list_group(ctx: GroupContext, visible: VisibleItem | None) -> uuid.UUID:
+    """Names the group whose lists (makers, models, locations, shops, #490) the form offers.
+
+    The service checks an item against the lists of its primary group, so the form of a shared
+    item offers those of the owner and a new item those of the group of the user.
+
+    :param ctx: Group context of the request.
+    :param visible: The item being changed, ``None`` for a new one.
+    :return: Id of the group.
+    """
+    return visible.item.group_id if visible is not None else ctx.group.id
+
+
+def shops_url(ctx: GroupContext, visible: VisibleItem | None) -> str | None:
+    """Gives the page "Shops & Händler" for the hint of the shop select.
+
+    :param ctx: Group context of the request.
+    :param visible: The item being changed, ``None`` for a new one.
+    :return: The path, ``None`` for the shop list of another group or without the right to
+        maintain it.
+    """
+    own = visible is None or visible.item.group_id == ctx.group.id
+    return shops_path(ctx) if own else None
+
+
+def form_makers(
+    db: DbSession,
+    ctx: GroupContext,
+    area: ItemType,
+    values: dict[str, object],
+    visible: VisibleItem | None,
+    *,
+    drop_foreign_model: bool = False,
+) -> MakerChoices:
+    """Builds the selects of maker and model for the item form.
+
+    :param db: Database session of the request.
+    :param ctx: Group context of a member who may write.
+    :param area: Area of the item.
+    :param values: Values of the form.
+    :param visible: The item being changed, ``None`` for a new one.
+    :param drop_foreign_model: Drop a model the chosen maker does not list (maker just changed).
+    :return: The selects; the hints link to the lists only for the own lists.
+    """
+    return maker_choices(
+        db,
+        list_group(ctx, visible),
+        ctx.group.slug,
+        area,
+        values,
+        visible.item if visible is not None else None,
+        manage=visible is None or visible.item.group_id == ctx.group.id,
+        drop_foreign_model=drop_foreign_model,
+    )
 
 
 def render_form(
@@ -322,16 +522,21 @@ def render_form(
     :param error: Error to show at its field, or above the form.
     :return: Rendered form.
     """
-    if visible is None:
-        choices, uncategorised = categories(db, ctx.group, area.key), True
-    else:
-        choices, uncategorised = categories_for_item(db, ctx.group, visible)
+    choices, uncategorised = form_categories(db, ctx, area, visible)
     instruments = (
         db.scalars(select(Instrument).order_by(Instrument.sort_order)).all()
         if area.key == "instrument"
         else []
     )
     field = form_field(error) if error else ""
+    checks = check_choices(
+        chosen_category(choices, uncategorised, values.model_dump()),
+        values.model_dump(),
+        visible.item if visible is not None else None,
+    )
+    if field in CHECK_FIELDS and not checks.enabled:
+        # The inspection fields are hidden for this category: the message goes above the form
+        field = ""
     return templates.TemplateResponse(
         request,
         "inventory/form.html",
@@ -348,6 +553,27 @@ def render_form(
             "errors": {field: str(error)} if error and field else {},
             "error": str(error) if error and not field else None,
             "list_path": area_path(ctx, area),
+            "listed": form_listed(ctx, area, choices, uncategorised, values.model_dump(), visible),
+            "makers": form_makers(db, ctx, area, values.model_dump(), visible),
+            "location": location_choice(
+                db,
+                list_group(ctx, visible),
+                ctx.group.slug,
+                values.model_dump().get("location"),
+                manage=visible is None or visible.item.group_id == ctx.group.id,
+            ),
+            "shop": shop_choice(
+                db,
+                list_group(ctx, visible),
+                values.model_dump().get("purchase_shop"),
+                manage_url=shops_url(ctx, visible),
+            ),
+            # Inspection fields of the chosen category (#488), swapped with the listed fields
+            "checks": checks,
+            "fields_url": f"{area_path(ctx, area)}/fields"
+            + (f"?item_id={visible.item.id}" if visible is not None else ""),
+            "models_url": f"{area_path(ctx, area)}/models"
+            + (f"?item_id={visible.item.id}" if visible is not None else ""),
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
     )
@@ -370,6 +596,110 @@ def new_item_form(
     if may_store(ctx.group) and ensure_default_categories(db, ctx.group):
         db.commit()
     return render_form(request, ctx, db, area, ItemForm())
+
+
+@router.get("/{type_path}/fields", response_class=HTMLResponse)
+def listed_fields_route(
+    request: Request,
+    ctx: InventoryWriteAccess,
+    db: DbSession,
+    area: AreaByPath,
+    category_id: str = "",
+    item_id: str = "",
+) -> HTMLResponse:
+    """Renders the fields of the item form that follow the category (htmx, #485, #488).
+
+    The answer is the part with the inspection fields (``#check-fields``), with the listed fields
+    of the area (``#listed-fields``) and the unit (``#unit-field``, #527) swapped out of band. The
+    values typed so far come along as ``detail_<key>``, ``detail_<key>_other``, ``unit``,
+    ``unit_other``, ``check_kind``, ``check_interval_months`` and ``last_checked_on`` and stay.
+    A category the form does not offer counts as none, so nothing of another group shows.
+
+    :param request: Current request, with the values of the fields in the query.
+    :param ctx: Group context with ``inventar.schreiben``.
+    :param db: Database session of the request.
+    :param area: Area from the path.
+    :param category_id: The chosen category, empty for none.
+    :param item_id: The item being changed, empty for a new one.
+    :return: The part ``inventory/_category_fields.html``.
+    :raises HTTPException: 404 for an item the group does not see or of another area, 403 for a
+        shared item without a grant to write.
+    """
+    visible = None
+    wanted = _uuid_or_none(item_id)
+    if item_id and wanted is None:
+        raise not_found()
+    if wanted is not None:
+        visible = get_item(wanted, area, ctx, db)
+        require_write(ctx, visible)
+    choices, uncategorised = form_categories(db, ctx, area, visible)
+    values: dict[str, object] = {
+        key: value
+        for key, value in request.query_params.items()
+        if key.startswith("detail_") or key in CHECK_FIELDS or key in ("unit", "unit_other")
+    }
+    values["category_id"] = category_id
+    return templates.TemplateResponse(
+        request,
+        "inventory/_category_fields.html",
+        {
+            "ctx": ctx,
+            "listed": form_listed(ctx, area, choices, uncategorised, values, visible),
+            "checks": check_choices(
+                chosen_category(choices, uncategorised, values),
+                values,
+                visible.item if visible is not None else None,
+            ),
+            "errors": {},
+        },
+    )
+
+
+@router.get("/{type_path}/models", response_class=HTMLResponse)
+def maker_fields_route(
+    request: Request,
+    ctx: InventoryWriteAccess,
+    db: DbSession,
+    area: AreaByPath,
+    manufacturer: Annotated[str, Query(max_length=400)] = "",
+    model: Annotated[str, Query(max_length=400)] = "",
+    item_id: str = "",
+) -> HTMLResponse:
+    """Renders the selects of maker and model for another maker (htmx, #490).
+
+    The models are those the lists of the group name for the chosen maker. A model the new maker
+    does not list is dropped, unless it is the pair the item being changed already has.
+
+    :param request: Current request.
+    :param ctx: Group context with ``inventar.schreiben``.
+    :param db: Database session of the request.
+    :param area: Area from the path.
+    :param manufacturer: The chosen maker, empty for none.
+    :param model: The model chosen so far.
+    :param item_id: The item being changed, empty for a new one.
+    :return: The part ``inventory/_maker_fields.html``.
+    :raises HTTPException: 404 for an item the group does not see or of another area, 403 for a
+        shared item without a grant to write.
+    """
+    visible = None
+    wanted = _uuid_or_none(item_id)
+    if item_id and wanted is None:
+        raise not_found()
+    if wanted is not None:
+        visible = get_item(wanted, area, ctx, db)
+        require_write(ctx, visible)
+    values: dict[str, object] = {"manufacturer": manufacturer, "model": model}
+    return templates.TemplateResponse(
+        request,
+        "inventory/_maker_fields.html",
+        {
+            "ctx": ctx,
+            "makers": form_makers(db, ctx, area, values, visible, drop_foreign_model=True),
+            "models_url": f"{area_path(ctx, area)}/models"
+            + (f"?item_id={visible.item.id}" if visible is not None else ""),
+            "errors": {},
+        },
+    )
 
 
 @router.post("/{type_path}", response_model=None)
@@ -421,7 +751,10 @@ def set_context(db: DbSession, ctx: GroupContext, visible: VisibleItem) -> dict[
     parts = parts_of(db, item)
     seen = items_by_id(db, ctx.group, [part.id for part in parts])
     shown = [part for part in parts if part.id in seen]
-    loans = open_item_loans(db, [part.id for part in shown])
+    # Parts are single items (sets.py), each with at most one open loan
+    loans = {
+        item_id: found[0] for item_id, found in open_item_loans(db, [p.id for p in shown]).items()
+    }
     return {
         "set_parent": {"item": parent, "path": path_of(parent)} if parent is not None else None,
         "set_parts": [
@@ -437,6 +770,42 @@ def set_context(db: DbSession, ctx: GroupContext, visible: VisibleItem) -> dict[
         ],
         "can_manage_set": WRITE in allowed_permissions(visible, ctx.permissions)
         and not visible.shared,
+    }
+
+
+def stock_context(
+    db: DbSession,
+    ctx: GroupContext,
+    visible: VisibleItem,
+    item_loans: list[Loan],
+    is_stock: bool,
+) -> dict[str, object]:
+    """Collects what the detail page shows of a stock that goes out in parts (#483).
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param visible: The item as the group sees it.
+    :param item_loans: Its open loans, of every group (``open_item_loans``).
+    :param is_stock: Whether the page shows the item as a stock.
+    :return: ``is_stock``; for a stock also ``stock_out`` and ``stock_free`` (units out and
+        free), ``stock_loans`` (each open loan with ``mine``: of this group and with the
+        permission to issue the item, then the name, the return and the write-off are shown)
+        and ``can_issue_stock`` (permission, grant, state and a free unit).
+    """
+    if not is_stock:
+        return {"is_stock": False}
+    item = visible.item
+    names = ISSUE in allowed_permissions(visible, ctx.permissions)
+    free = free_of(item, item_loans)
+    return {
+        "is_stock": True,
+        "stock_out": issued_units(item_loans),
+        "stock_free": free,
+        "stock_loans": [
+            {"loan": found, "mine": names and found.group_id == ctx.group.id}
+            for found in item_loans
+        ],
+        "can_issue_stock": free > 0 and may_issue(db, ctx, visible),
     }
 
 
@@ -476,7 +845,11 @@ def render_detail(
     )
     db.commit()
     allowed = allowed_permissions(visible, ctx.permissions)
-    loan = open_item_loans(db, [item.id]).get(item.id)
+    item_loans = open_item_loans(db, [item.id]).get(item.id, [])
+    # A stock goes out in parts (#483) and gets its own section; a stock written down to one
+    # unit keeps it while units of it are still out
+    is_stock = item.quantity != 1 or any(found.stock for found in item_loans)
+    loan = None if is_stock or not item_loans else item_loans[0]
     # Only the group that issued an item takes it back; another group sees that it is issued
     lent_here = loan is None or loan.group_id == ctx.group.id
     # Maintenance records stay with the primary group, like the history (#212)
@@ -499,6 +872,9 @@ def render_detail(
             "show_history": ctx.can(WRITE) and not visible.shared,
             # Next inspection and repair for everyone, the records for the primary group (#212)
             "check": check_states(db, [item])[item.id],
+            # Inspection facts only while the category inspects (#488)
+            "checks_on": checks_enabled(item.category),
+            "months_label": months_label,
             "may_maintain": may_maintain,
             "records": records,
             # Who reported damage or loss under "Meine Ausrüstung" (#425)
@@ -512,8 +888,9 @@ def render_detail(
             "loan": loan,
             # The receipt of the last return of this group (#423), for who may issue
             "last_return": last_return(db, ctx.group.id, ITEM_LOAN_KIND, item.id)
-            if loan is None and ISSUE in allowed
+            if not item_loans and ISSUE in allowed
             else None,
+            **stock_context(db, ctx, visible, item_loans, is_stock),
             "loan_kind": ITEM_LOAN_KIND,
             # Issue or take back here: permission, level of the grant, single item not retired
             "can_lend": ISSUE in allowed

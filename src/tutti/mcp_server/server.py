@@ -315,7 +315,9 @@ def mcp_settings() -> Settings:
     if base.oidc_provider == "entra" and not names_api:
         raise McpConfigError(
             "With Entra MCP_OIDC_SCOPES needs the scope of the exposed API, "
-            "e.g. api://<client-id>/mcp; otherwise Entra issues tokens for Graph"
+            "e.g. https://<host>/mcp/access with the server address as Application ID URI; "
+            "otherwise Entra issues tokens for Graph. Clients such as Claude send that address "
+            "as resource, so an api:// URI fails with AADSTS9010010"
         )
     issuer = base.mcp_oidc_issuer.strip()
     try:

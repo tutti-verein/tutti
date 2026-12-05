@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Shop list of the group (#490, shops_routes.py): the shops and dealers purchase data of inventory items and score sets
+   choose from. One list for all modules; chips like the lists of the categories. Context: ctx, shops (values), error,
+   action, max_length. #}
+{% extends "admin/group_base.html" %}
+{% from "_value_chips.html" import value_chips %}
+{% block admin_title %}Shops &amp; Händler{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/save-highlight.js') }}" defer></script>{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>Shops &amp; Händler</h1>
+    <p>Bei den Kaufdaten von Notensätzen und Gegenständen wählst du den Shop aus dieser Liste. Gegenstände und Notensätze behalten ihren Shop, auch wenn du ihn hier entfernst.</p>
+  </div>
+</div>
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+<form method="post" action="{{ action }}" class="nw-card nw-cat-form" data-highlight-save>
+  {% include "_csrf.html" %}
+  {# First submit button of the form: Enter in a field saves instead of pressing the first × of the list #}
+  <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
+  {{ value_chips("shop", "Shops", shops, "shops", max_length, true, error is not none, "z. B. Musikhaus Muster") }}
+  {# Outline until something changes, then primary (save-highlight.js, #521); a refused form starts highlighted #}
+  <button class="btn {{ 'btn-primary' if error is not none else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+</form>
+{% endblock %}

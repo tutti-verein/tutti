@@ -1,0 +1,18 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Maker and model of the item form (#490): two selects of the lists the group maintains. The models are those of the chosen maker;
+   a change of the maker asks the route …/{type_path}/models for the part again (htmx), which is also what this file renders.
+   Without JavaScript the form still works: the model select lists the models of the stored or chosen maker and the server checks
+   the pair on saving. Context: makers (forms.MakerChoices), models_url, errors. #}
+{% from "_value_select.html" import value_select %}
+<div class="col-12" id="maker-fields">
+  <div class="row g-3">
+    {% set maker = makers.manufacturer %}
+    {% set model = makers.model %}
+    <div class="col-12 col-md-6">
+      {{ value_select("manufacturer", maker.label, maker.options, maker.selected, errors.get("manufacturer") if errors, maker.hint, maker.manage_url, maker.manage_label, models_url, "#maker-fields", "#maker-fields") }}
+    </div>
+    <div class="col-12 col-md-6">
+      {{ value_select("model", model.label, model.options, model.selected, errors.get("model") if errors, model.hint, model.manage_url, model.manage_label) }}
+    </div>
+  </div>
+</div>

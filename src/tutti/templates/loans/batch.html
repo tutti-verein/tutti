@@ -1,7 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Issue several objects of one loan kind to one recipient (#435, render_batch in loans/batch_routes.py).
    Everything lives in one form: shared data (recipient, dates, note), the search and one row per chosen
-   object (hidden ``object_id`` followed by its ``condition``, in order). The server keeps no state.
+   object (hidden ``object_id`` followed by its ``condition`` and ``quantity``, in order; the quantity is
+   a number field for a stock with its free units, ``row.stock``, and hidden and empty for a single
+   object, #483). The server keeps no state.
    htmx swaps only #batch-pick (results and rows) so the search field keeps its focus while typing;
    without JavaScript every button posts the whole page. The first submit button is a hidden "search"
    default, so Enter in any field searches instead of saving; no field is HTML-required for the same
@@ -12,6 +14,7 @@
 {% extends "group_base.html" %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% from "_back.html" import back_link %}
+{% from "_condition.html" import condition_select %}
 
 {# htmx attributes shared by the search field and the add/remove buttons #}
 {% macro pick_attrs(slug) -%}
@@ -142,7 +145,7 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
         <li class="nw-row">
           <span class="nw-grow">
             {{ found.label }}
-            {% if result_id not in row_ids and result_id in blocked %}<small><span class="nw-badge nw-badge-warn">{{ blocked[result_id] }}</span></small>{% endif %}
+            {% if result_id not in row_ids and result_id in blocked %}<small><span class="nw-badge nw-badge-warn nw-badge-wrap">{{ blocked[result_id] }}</span></small>{% endif %}
           </span>
           {% if result_id in row_ids %}
           <span class="nw-muted">in der Liste</span>
@@ -167,14 +170,23 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
           <input type="hidden" name="object_id" value="{{ row.id }}">
           <span class="nw-grow">
             <a href="/g/{{ slug }}{{ row.target.path }}">{{ row.target.label }}</a>
-            {% if row.id in skipped %}<small><span class="nw-badge nw-badge-danger">Nicht {{ kind.done }}: {{ skipped[row.id] }}</span></small>
-            {% elif row.id in blocked %}<small><span class="nw-badge nw-badge-warn">Wird übersprungen: {{ blocked[row.id] }}</span></small>{% endif %}
+            {% if row.id in skipped %}<small><span class="nw-badge nw-badge-danger nw-badge-wrap">Nicht {{ kind.done }}: {{ skipped[row.id] }}</span></small>
+            {% elif row.id in blocked %}<small><span class="nw-badge nw-badge-warn nw-badge-wrap">Wird übersprungen: {{ blocked[row.id] }}</span></small>{% endif %}
           </span>
           <button type="submit" class="btn btn-sm btn-outline-secondary" name="drop" value="{{ row.id }}" aria-label="{{ row.target.label }} entfernen" {{ pick_attrs(slug) }}><i class="bi bi-x-lg" aria-hidden="true"></i></button>
           <div class="w-100">
             <label class="visually-hidden" for="condition-{{ loop.index }}">Zustand bei Ausgabe von {{ row.target.label }}</label>
-            <input class="form-control" id="condition-{{ loop.index }}" name="condition" maxlength="200" value="{{ row.condition }}" placeholder="Zustand bei Ausgabe (optional)">
+            {{ condition_select("condition-" ~ loop.index, "condition", row.condition, empty="Zustand bei Ausgabe (optional)") }}
           </div>
+          {% if row.stock %}
+          <div class="w-100">
+            <label class="form-label" for="quantity-{{ loop.index }}">Menge</label>
+            <input class="form-control" type="number" id="quantity-{{ loop.index }}" name="quantity" min="1" max="{{ [row.stock.free, 1]|max }}" step="1" value="{{ row.quantity }}" aria-describedby="quantity-help-{{ loop.index }}">
+            <div class="form-text" id="quantity-help-{{ loop.index }}">frei: {{ row.stock.free }} von {{ row.stock.total }} {{ row.stock.unit }}</div>
+          </div>
+          {% else %}
+          <input type="hidden" name="quantity" value="">
+          {% endif %}
         </li>
         {% endfor %}
       </ul>

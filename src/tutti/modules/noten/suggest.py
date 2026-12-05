@@ -56,20 +56,6 @@ def _storage_locations(db: Session, ctx: GroupContext, text: str, limit: int) ->
     )
 
 
-def _purchase_shops(db: Session, ctx: GroupContext, text: str, limit: int) -> list[Suggestion]:
-    """Finds shops the group bought score sets from.
-
-    :param db: Database session.
-    :param ctx: Group context of the request.
-    :param text: Text typed so far.
-    :param limit: Most suggestions.
-    :return: The suggestions.
-    """
-    return distinct_values(
-        db, ScoreSet.purchase_shop, [ScoreSet.group_id == ctx.group.id], text, limit
-    )
-
-
 def _loan_recipients(db: Session, ctx: GroupContext, text: str, limit: int) -> list[Suggestion]:
     """Finds members of the group and earlier recipients of loans.
 
@@ -88,6 +74,5 @@ FIELDS = (
     SuggestField("noten.publisher", "Verlag", WRITE, _piece_values(Piece.publisher)),
     SuggestField("noten.genre", "Genre", WRITE, _piece_values(Piece.genre)),
     SuggestField("noten.storage_location", "Lagerort", WRITE, _storage_locations),
-    SuggestField("noten.purchase_shop", "Shop", WRITE, _purchase_shops),
     SuggestField("noten.loan_recipient", "Empfänger", LEND, _loan_recipients),
 )

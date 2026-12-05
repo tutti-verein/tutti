@@ -386,7 +386,7 @@ def test_inventar_counts_items_per_area_and_keeps_retired_ones_out(
     """Retired items leave "Gegenstände" and the area counts but show up as "ausgesondert"."""
     make_inventory_item(db_session, group, "Tuba", area="instrument")
     old = make_inventory_item(db_session, group, "Alte Flöte", area="instrument")
-    make_inventory_item(db_session, group, "Jacke", area="uniform")
+    make_inventory_item(db_session, group, "Jacke", area="clothing")
     retire_item(db_session, old, date(2026, 11, 1), "verkauft")
     db_session.commit()
 
@@ -394,7 +394,7 @@ def test_inventar_counts_items_per_area_and_keeps_retired_ones_out(
     values = values_of(inventar_stats.overview_figures(db_session, group))
 
     assert counts["instrument"] == 1
-    assert counts["uniform"] == 1
+    assert counts["clothing"] == 1
     assert counts["technology"] == 0
     assert values["inventar.items"] == 2
     assert values["inventar.retired"] == 1
@@ -512,7 +512,7 @@ def test_area_tile_badge_shows_the_item_count(
     """The badge on the tile of an area holds the number of items in use of that area."""
     make_inventory_item(db_session, group, "Tuba", area="instrument")
     make_inventory_item(db_session, group, "Horn", area="instrument")
-    make_inventory_item(db_session, group, "Jacke", area="uniform")
+    make_inventory_item(db_session, group, "Jacke", area="clothing")
     log_in(client, member_with(db_session, group, Role.EDITOR), settings)
 
     html = client.get(INVENTORY).text
@@ -526,7 +526,7 @@ def test_area_tile_badge_shows_the_item_count(
         return found.group(1)
 
     assert badge("instruments") == "2"
-    assert badge("uniforms") == "1"
+    assert badge("clothing") == "1"
     assert badge("technology") == "0"
 
 

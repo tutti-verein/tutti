@@ -493,7 +493,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         group: GroupArg = None,
         query: Annotated[str, Field(description="Words of name, number, maker, model")] = "",
         area: Annotated[
-            Literal["instrument", "uniform", "office", "technology", "event", "other"] | None,
+            Literal["instrument", "clothing", "office", "technology", "event", "other"] | None,
             Field(description="Only this area"),
         ] = None,
         status: Annotated[
@@ -504,10 +504,13 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             ),
         ] = None,
         location: Annotated[str | None, Field(description="Exact location")] = None,
-        size: Annotated[str | None, Field(description="Exact size (uniforms)")] = None,
+        size: Annotated[str | None, Field(description="Exact size (clothing)")] = None,
+        cut: Annotated[
+            str | None, Field(description="Exact cut, e.g. Herren or Damen (clothing)")
+        ] = None,
         page: Annotated[int, Field(ge=1)] = 1,
     ) -> Any:
-        """Search the inventory (instruments, uniforms, technology, ...) of a group, including
+        """Search the inventory (instruments, clothing, technology, ...) of a group, including
         items other groups share with it. Returns one page with the total."""
         params = {
             "q": query,
@@ -515,6 +518,7 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             "status": status,
             "location": location,
             "size": size,
+            "cut": cut,
             "page": page,
         }
         return await call(ctx, group, "GET", "/inventory/items", params)

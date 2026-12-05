@@ -19,6 +19,7 @@ from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.conditions import Condition
 from tutti.config import Settings
 from tutti.history.service import ANONYMOUS
 from tutti.loans import service as loan_service
@@ -313,6 +314,165 @@ def test_return_date_before_issue_is_refused_with_422(
     assert response.status_code == 422
     assert "Rückgabe kann nicht vor der Ausgabe liegen" in response.text
     assert db_session.scalars(select(Loan)).first() is None
+
+
+# --- conditions only from the list (#492) ------------------------------------------------------
+
+
+def test_issue_and_return_forms_offer_the_conditions_as_a_select(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    editor: User,
+    score_set: ScoreSet,
+) -> None:
+    """Both forms show a select with an empty option and the labels of the list, no text field."""
+    other = make_score_set(db_session, group, "Egerländer")
+    loan = lend(db_session, group, other)
+    log_in(client, editor, settings)
+
+    issue = client.get(f"{WEB}/loans/new", params={"kind": KIND, "object_id": score_set.id})
+    back = client.get(f"{WEB}/loans/{loan.id}/return")
+
+    for page in (issue.text, back.text):
+        assert '<select class="form-select" id="condition" name="condition">' in page
+        assert '<option value="">—</option>' in page
+        assert '<option value="needs_repair">Reparaturbedürftig</option>' in page
+        assert '<input class="form-control" id="condition"' not in page
+
+
+def test_lending_with_a_label_stores_the_key_and_pages_show_the_label(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    editor: User,
+    score_set: ScoreSet,
+) -> None:
+    """A chosen condition is stored as key, the event carries the key, the page the label."""
+    log_in(client, editor, settings)
+
+    response = client.post(
+        f"{WEB}/loans",
+        data={
+            "kind": KIND,
+            "object_id": str(score_set.id),
+            "recipient": "Frieda Muster",
+            "condition": "Sehr gut",
+        },
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    loan = db_session.scalars(select(Loan).where(Loan.object_id == score_set.id)).one()
+    assert loan.condition_out == Condition.VERY_GOOD
+    [event] = events_of(db_session, score_set, "loaned")
+    assert event.data["condition"] == "very_good"
+    page = client.get(f"{WEB}/scores/{score_set.id}").text
+    assert "<dd>Sehr gut</dd>" in page
+    assert "very_good" not in page
+
+
+def test_unknown_condition_is_refused_at_the_form_and_stores_nothing(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    editor: User,
+    score_set: ScoreSet,
+) -> None:
+    """Free text is no condition: issue and return answer 422 with the message, nothing changes."""
+    other = make_score_set(db_session, group, "Egerländer")
+    loan = lend(db_session, group, other)
+    log_in(client, editor, settings)
+
+    issued = client.post(
+        f"{WEB}/loans",
+        data={
+            "kind": KIND,
+            "object_id": str(score_set.id),
+            "recipient": "Frieda Muster",
+            "condition": "leicht abgegriffen",
+        },
+    )
+    returned = client.post(f"{WEB}/loans/{loan.id}/return", data={"condition": "Kratzer"})
+
+    assert issued.status_code == 422
+    assert "Unbekannter Zustand" in issued.text
+    assert returned.status_code == 422
+    assert "Unbekannter Zustand" in returned.text
+    db_session.expire_all()
+    assert db_session.scalars(select(Loan).where(Loan.object_id == score_set.id)).first() is None
+    assert db_session.get(Loan, loan.id).returned_on is None
+
+
+def test_returning_with_a_key_stores_it_and_the_history_shows_the_label(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,
+    editor: User,
+    score_set: ScoreSet,
+) -> None:
+    """The return keeps the key, the history of the score set reads "Zustand: Defekt"."""
+    loan = lend(db_session, group, score_set)
+    log_in(client, editor, settings)
+
+    response = client.post(
+        f"{WEB}/loans/{loan.id}/return", data={"condition": "defective"}, follow_redirects=False
+    )
+
+    assert response.status_code == 303
+    db_session.refresh(loan)
+    assert loan.condition_in == Condition.DEFECTIVE
+    history = client.get(f"{WEB}/scores/{score_set.id}/history").text
+    assert "Zustand: Defekt" in history
+
+
+def test_api_takes_key_or_label_returns_the_key_and_refuses_others_with_422(
+    client: TestClient,
+    idp: FakeIdp,
+    db_session: Session,
+    group: Group,
+    editor: User,
+    score_set: ScoreSet,
+) -> None:
+    """Issue with a label, return with a key; unknown values answer 422 and change nothing."""
+    headers = auth(idp, editor)
+    refused = client.post(
+        f"{API}/loans",
+        json={
+            "kind": KIND,
+            "object_id": str(score_set.id),
+            "recipient": "Frieda Muster",
+            "condition": "neuwertig",
+        },
+        headers=headers,
+    )
+    created = client.post(
+        f"{API}/loans",
+        json={
+            "kind": KIND,
+            "object_id": str(score_set.id),
+            "recipient": "Frieda Muster",
+            "condition": "Gut",
+        },
+        headers=headers,
+    )
+    loan_id = created.json()["id"]
+    refused_return = client.post(
+        f"{API}/loans/{loan_id}/return", json={"condition": "Delle"}, headers=headers
+    )
+    returned = client.post(
+        f"{API}/loans/{loan_id}/return", json={"condition": "used"}, headers=headers
+    )
+
+    assert refused.status_code == 422
+    assert created.status_code == 201
+    assert created.json()["condition_out"] == "good"
+    assert refused_return.status_code == 422
+    assert returned.status_code == 200
+    assert (returned.json()["condition_out"], returned.json()["condition_in"]) == ("good", "used")
 
 
 def test_extending_changes_the_return_date_and_logs_it(
@@ -804,16 +964,16 @@ def test_record_loan_with_a_return_date_also_logs_returned(
         membership_id=None,
         issued_on=date(2025, 3, 1),
         returned_on=date(2025, 3, 20),
-        condition_in="gut",
+        condition_in=Condition.GOOD,
     )
     db_session.commit()
 
     stored = db_session.get(Loan, loan.id)
-    assert (stored.returned_on, stored.condition_in) == (date(2025, 3, 20), "gut")
+    assert (stored.returned_on, stored.condition_in) == (date(2025, 3, 20), Condition.GOOD)
     assert len(events_of(db_session, score_set, "loaned")) == 1
     returned = events_of(db_session, score_set, "returned")
     assert len(returned) == 1
-    assert returned[0].data["condition"] == "gut"
+    assert returned[0].data["condition"] == "good"
     assert loan_service.open_loan(db_session, group.id, KIND, score_set.id) is None
 
 

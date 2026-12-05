@@ -574,7 +574,7 @@ Ersetzt alle vier Felder, der Beleg bleibt.
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `purchase_date` | Datum? | nein | Kaufdatum |
-| `purchase_shop` | Text? | nein | Shop, höchstens 200 Zeichen |
+| `purchase_shop` | Text? | nein | Shop aus der Shop-Liste der Gruppe (`GET /g/{slug}/shops`), höchstens 200 Zeichen. Ein anderer Wert gibt `422`, außer das Objekt hatte ihn schon (#490) |
 | `invoice_number` | Text? | nein | Rechnungsnummer, höchstens 200 Zeichen |
 | `purchase_cost` | Zahl? | nein | Preis in Euro, 0 bis 99999999,99, höchstens zwei Nachkommastellen |
 
@@ -590,7 +590,7 @@ Ein Eintrag im Protokoll eines Notensatzes (Art `noten.score_set`) oder im Verla
 | `occurred_at` | Zeitpunkt | wann |
 | `actor_id` | UUID? | wer, `null`, wenn der Benutzer nicht mehr existiert oder einer anderen Gruppe angehört (`confirmed` durch ein Mitglied der ausgebenden Partnergruppe) |
 | `actor_name` | Text? | Name zur Zeit des Eintrags, bleibt bestehen; `null` in denselben Fällen wie `actor_id` außer einem gelöschten Benutzer |
-| `data` | Objekt | Einzelheiten: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). `confirmed` hat die Daten der Ausleihe plus `terms` (Bezeichnung des Bereichs der Leihbedingungen oder `null`), ohne Ausleihrecht nur Daten und `terms`. Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen) |
+| `data` | Objekt | Einzelheiten: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht; `condition` ist ein Wert von [Condition](#condition), bei Ereignissen vor #492 der damals eingetragene Text). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). `confirmed` hat die Daten der Ausleihe plus `terms` (Bezeichnung des Bereichs der Leihbedingungen oder `null`), ohne Ausleihrecht nur Daten und `terms`. Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen) |
 | `note` | Text? | Notiz, bei `correction` der Text |
 
 ### EventPageOut
@@ -644,11 +644,14 @@ Eine Ausleihe.
 | `due_on` | Datum? | geplante Rückgabe |
 | `returned_on` | Datum? | Rückgabe, `null` solange offen |
 | `overdue` | Wahrheitswert | offen und Termin überschritten |
-| `condition_out` | Text? | Zustand bei der Ausgabe |
-| `condition_in` | Text? | Zustand bei der Rückgabe |
+| `condition_out` | [Condition](#condition)? | Zustand bei der Ausgabe, `null` ohne Angabe |
+| `condition_in` | [Condition](#condition)? | Zustand bei der Rückgabe, `null` ohne Angabe |
 | `note` | Text? | Notiz |
 | `confirmed_at` | Zeitpunkt? | Bestätigung des Empfangs durch das Mitglied in der App, `null` vorher und bei Arten, die Mitglieder nicht bestätigen (zum Beispiel Noten). Neues optionales Feld |
 | `confirmed_terms` | Text? | Text der Leihbedingungen, wie das Mitglied sie bestätigt hat. Neues optionales Feld |
+| `quantity` | Zahl | ausgegebene Einheiten, 1 bei einem Einzelstück. Neues Feld |
+| `stock` | Wahrheitswert | Ausleihe eines Bestands, der in Teilen ausgeht und zurückkommt. Neues Feld |
+| `written_off` | Wahrheitswert | geschlossen, weil die Einheiten verloren und vom Bestand abgebucht wurden (`…/write-off`), nicht zurückgegeben. Neues Feld |
 
 ### LoanPage
 
@@ -717,6 +720,23 @@ Anfrage von `PUT /g/{slug}/loan-terms/{scope}`.
 |---|---|---|---|
 | `text` | Text | ja | schlichter Text, nach dem Kürzen höchstens 20.000 Zeichen (gesendet höchstens 80.000, sonst `422` nach der Prüfung des Rechts). Leer löscht die Bedingungen |
 
+### ShopsOut
+
+Die Shop-Liste einer Gruppe, Antwort von `GET /g/{slug}/shops` und `PUT /g/{slug}/shops`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `values` | Text[] | die Shops in ihrer Reihenfolge, leer ohne Liste |
+| `editable` | Wahrheitswert | ob der Aufrufer die Liste ersetzen darf (Schreibrecht eines Moduls mit Kaufdaten) |
+
+### ShopsIn
+
+Anfrage von `PUT /g/{slug}/shops`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `values` | Text[] | ja | die Shops in ihrer Reihenfolge, je höchstens 200 Zeichen, höchstens 200 Werte; mehrfache Werte (auch in anderer Groß- und Kleinschreibung) zählen einmal, leer löscht die Liste |
+
 ### SlipSettingsOut
 
 Die Unterschriftszeilen auf dem Schein einer Gruppe, Antwort von `GET /g/{slug}/slip-settings` und `PUT /g/{slug}/slip-settings`.
@@ -749,8 +769,9 @@ Anfrage von `POST /g/{slug}/loans`.
 | `contact` | Text? | nein | Kontakt, höchstens 200 Zeichen, nur für Freitext-Empfänger |
 | `issued_on` | Datum? | nein | Standard heute |
 | `due_on` | Datum? | nein | geplante Rückgabe, nicht vor der Ausgabe |
-| `condition` | Text? | nein | Zustand, höchstens 200 Zeichen |
+| `condition` | [Condition](#condition)? | nein | Zustand bei der Ausgabe: Wert oder deutsche Bedeutung (`Gut`), anderes `422` |
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
+| `quantity` | Zahl | nein | Einheiten, mindestens 1, Standard 1. Über 1 nur für einen Bestand, höchstens dessen freie Einheiten. Neues optionales Feld |
 
 ### LoanManyInput
 
@@ -777,7 +798,8 @@ Ein Objekt in `LoanManyInput.items`.
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `object_id` | UUID | ja | das Objekt |
-| `condition` | Text? | nein | Zustand bei der Ausgabe für dieses Objekt, höchstens 200 Zeichen |
+| `condition` | [Condition](#condition)? | nein | Zustand bei der Ausgabe für dieses Objekt: Wert oder deutsche Bedeutung (`Gut`), anderes `422` |
+| `quantity` | Zahl | nein | Einheiten eines Bestands, mindestens 1, Standard 1, höchstens die freien Einheiten; Einzelstücke nehmen nur 1. Neues optionales Feld |
 
 ### LoanManyOut
 
@@ -811,9 +833,10 @@ Anfrage von `POST /g/{slug}/inventory/items/{item_id}/loans`. Der Gegenstand ste
 | `contact` | Text? | nein | Kontakt, höchstens 200 Zeichen, nur für Freitext-Empfänger |
 | `issued_on` | Datum? | nein | Standard heute |
 | `due_on` | Datum? | nein | geplante Rückgabe, nicht vor der Ausgabe |
-| `condition` | Text? | nein | Zustand bei der Ausgabe, höchstens 200 Zeichen |
+| `condition` | [Condition](#condition)? | nein | Zustand bei der Ausgabe: Wert oder deutsche Bedeutung (`Gut`), anderes `422` |
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
 | `with_parts` | Wahrheitswert | nein | Standard `false`. `true` gibt die Teile des Satzes mit aus, jedes mit eigener Ausleihe. Neues optionales Feld |
+| `quantity` | Zahl | nein | Einheiten, mindestens 1, Standard 1. Über 1 nur für einen Bestand, höchstens dessen freie Einheiten. Neues optionales Feld |
 
 ### ExtendInput
 
@@ -827,8 +850,18 @@ Anfrage von `POST /g/{slug}/inventory/items/{item_id}/loans`. Der Gegenstand ste
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `returned_on` | Datum? | nein | Standard heute, nicht vor der Ausgabe |
-| `condition` | Text? | nein | Zustand, höchstens 200 Zeichen |
+| `condition` | [Condition](#condition)? | nein | Zustand bei der Rückgabe: Wert oder deutsche Bedeutung (`Gut`), anderes `422` |
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
+| `quantity` | Zahl? | nein | nur für Bestände: Einheiten, die zurückkommen, mindestens 1, höchstens die ausgegebenen der Ausleihe. Leer heißt alle. Bei weniger bleibt der Rest als offene Ausleihe unter der alten Id, die Antwort ist die neue, geschlossene Ausleihe. Neues optionales Feld |
+
+### WriteOffInput
+
+Anfrage von `POST /g/{slug}/loans/{loan_id}/write-off` und `POST /g/{slug}/inventory/loans/{item_loan_id}/write-off`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `quantity` | Zahl? | nein | verlorene Einheiten, mindestens 1, höchstens die ausgegebenen der Ausleihe. Leer heißt alle Einheiten der Ausleihe |
+| `note` | Text? | nein | Was passiert ist, höchstens 2000 Zeichen, wird an die Notiz der Ausleihe angehängt |
 
 ### ItemReturnInput
 
@@ -859,7 +892,7 @@ Anfrage von `POST /g/{slug}/inventory/loans/batch`.
 | `contact` | Text? | nein | Kontakt, höchstens 200 Zeichen, nur für Freitext-Empfänger |
 | `issued_on` | Datum? | nein | nur bei `issue`, Standard heute |
 | `due_on` | Datum? | nein | nur bei `issue`, geplante Rückgabe, nicht vor der Ausgabe |
-| `condition` | Text? | nein | nur bei `issue`, Zustand bei der Ausgabe für alle Gegenstände, höchstens 200 Zeichen |
+| `condition` | [Condition](#condition)? | nein | nur bei `issue`, Zustand bei der Ausgabe für alle Gegenstände: Wert oder deutsche Bedeutung (`Gut`), anderes `422` |
 | `note` | Text? | nein | nur bei `issue`, Notiz für alle Ausleihen, höchstens 2000 Zeichen |
 | `returned_on` | Datum? | nein | nur bei `return`, Standard heute |
 | `with_parts` | Wahrheitswert | nein | Standard `false`. `true` gibt die Teile von Sätzen mit aus bzw. nimmt sie mit zurück |
@@ -871,8 +904,9 @@ Ein Gegenstand in `LoanBatchInput.items`.
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `item_id` | UUID | ja | der Gegenstand |
-| `condition` | Text? | nein | nur bei `return`: gesehener Zustand, einer der Werte von [ItemCondition](#itemcondition) (`new`, `very_good`, `good`, `used`, `needs_repair`, `defective`). Die Ausleihe speichert das deutsche Label, der Gegenstand bekommt den Zustand nur mit `inventar.schreiben` (und bei Freigaben der Stufe `write`) |
+| `condition` | [Condition](#condition)? | nein | nur bei `return`: gesehener Zustand, Wert oder deutsche Bedeutung (`Gut`), anderes `422`. Die Ausleihe speichert den Wert, der Gegenstand bekommt den Zustand nur mit `inventar.schreiben` (und bei Freigaben der Stufe `write`) |
 | `note` | Text? | nein | nur bei `return`: Notiz zu diesem Gegenstand, höchstens 2000 Zeichen |
+| `quantity` | Zahl? | nein | nur für Bestände, mindestens 1: bei `issue` die auszugebenden Einheiten (leer heißt 1, höchstens die freien), bei `return` die zurückkommenden (leer heißt alle). Neues optionales Feld |
 
 ### LoanBatchOut
 
@@ -1529,9 +1563,9 @@ Body von `PUT /g/{slug}/inventory/shares`.
 | `level` | [ShareLevel](#sharelevel) | ja | Stufe der Freigabe |
 | `category_id` | UUID? | nein | Eine Kategorie dieser Gruppe; ohne Angabe oder `null` der ganze Bestand |
 
-### ItemCondition
+### Condition
 
-Zustand eines Gegenstands. „Ausgemustert“ gehört nicht dazu, ein ausgesonderter Gegenstand hat `retired_on`.
+Zustand eines Objekts: eines Gegenstands und jeder Ausleihe bei Ausgabe und Rückgabe (Inventar und Noten, #492). „Ausgemustert“ gehört nicht dazu, ein ausgesonderter Gegenstand hat `retired_on`. Antworten enthalten immer den Wert (Schlüssel). Die Felder `condition` der Ausleihen (`LoanInput`, `ReturnInput`, `IssueInput`, `LoanManyLineInput`, `LoanBatchInput`, `BatchLineInput`) nehmen statt des Werts auch die deutsche Bedeutung an (Groß- und Kleinschreibung, Leerzeichen, `_`, `-` und `.` egal, Umlaute auch ausgeschrieben, zum Beispiel `Gut`, `sehr gut` oder `reparaturbeduerftig`); jeder andere Text antwortet mit `422`.
 
 | Wert | Bedeutung |
 |---|---|
@@ -1551,6 +1585,8 @@ Ein Zusatzfeld eines Bereichs. Sein Wert steht in `details` eines Gegenstands un
 | `key` | Text | Schlüssel in `details`, zum Beispiel `tuning` |
 | `label` | Text | Deutsche Beschriftung, zum Beispiel `Stimmung` |
 | `max_length` | Zahl | Höchste Länge des Werts in Zeichen |
+| `listed` | Wahrheitswert | Das Feld hat je Kategorie eine geschlossene Werteliste (`CategoryOut.value_options`, bei `size` `size_options`). Ein anderer Wert ist nur erlaubt, wenn die Kategorie den Schlüssel in `free_fields` nennt. Neues optionales Feld |
+| `default_options` | Liste von Text | Werte, mit denen eine neue Kategorie die Liste des Felds beginnt, wenn sie ohne `value_options` angelegt wird, zum Beispiel `["Herren", "Damen", "Unisex", "Kinder"]` für `cut` (#493). Leer ohne Vorgabe. Neues optionales Feld |
 
 ### AreaOut
 
@@ -1558,7 +1594,7 @@ Ein Bereich des Inventars mit seinen Zusatzfeldern. Die Bereiche sind fest.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `key` | Text | `instrument`, `uniform`, `office`, `technology`, `event` oder `other` |
+| `key` | Text | `instrument`, `clothing` (bis #494 `uniform`), `office`, `technology`, `event` oder `other` |
 | `label` | Text | Deutscher Name, zum Beispiel `Instrumente` |
 | `prefix` | Text | Präfix der Inventarnummern von Gegenständen ohne Kategorie |
 | `fields` | Liste von [ItemFieldOut](#itemfieldout) | Zusatzfelder des Bereichs in der Reihenfolge des Formulars |
@@ -1575,9 +1611,12 @@ Eine Kategorie der Gruppe in einem Bereich.
 | `number_prefix` | Text | Präfix der Inventarnummern, zum Beispiel `BL` |
 | `position` | Zahl | Reihenfolge im Bereich |
 | `fields` | Liste von [ItemFieldOut](#itemfieldout) | Zusatzfelder des Bereichs der Kategorie |
-| `check_interval_months` | Zahl? | Prüfintervall der Kategorie in Monaten (1 bis 120), `null` ohne |
-| `size_label` | Text? | Was die Größen messen, zum Beispiel `Konfektionsgröße`, `null` ohne |
-| `size_options` | Liste von Text | Größen der Kategorie in ihrer Reihenfolge, leer ohne. Vorschläge und Sortierung, Gegenstände werden nicht dagegen geprüft |
+| `check_interval_months` | Zahl? | Standard-Prüfintervall der Kategorie in Monaten (1 bis 120), einer der Werte aus `check_intervals`, `null` ohne |
+| `check_kinds` | Liste von Text | Prüfarten der Kategorie in ihrer Reihenfolge, zum Beispiel `Elektroprüfung (DGUV V3)`, leer ohne. Geschlossene Liste für `ItemOut.check_kind` und `MaintenanceOut.check_kind`. Neues optionales Feld |
+| `check_intervals` | Liste von Zahl | Prüfintervalle in Monaten (1 bis 120), aufsteigend, leer ohne. Geschlossene Liste für `ItemOut.check_interval_months`. Hat die Kategorie weder Prüfarten noch Prüfintervalle, werden ihre Gegenstände nicht geprüft (`ItemOut.checks_enabled` ist `false`). Neues optionales Feld |
+| `size_options` | Liste von Text | Größen der Kategorie in ihrer Reihenfolge, leer ohne. Geschlossene Liste: Eine andere Größe lehnt der Server bei Gegenständen mit `422` ab, außer `size` steht in `free_fields` |
+| `free_fields` | Liste von Text | Schlüssel der Felder mit Werteliste (`size`, `colour`, `cut`, `unit`; `unit` heißt „Andere Einheiten erlauben“, #527), bei denen ein Wert außerhalb der Liste erlaubt ist, leer ohne. Neues optionales Feld |
+| `value_options` | Objekt | Feldschlüssel (zum Beispiel `colour`) auf Liste von Texten: Werte, die die Kategorie für dieses Feld erlaubt (geschlossene Liste: Eine andere Farbe lehnt der Server bei Gegenständen mit `422` ab, außer `colour` steht in `free_fields`; ebenso der Schnitt unter `cut`, #493). Unter `unit` stehen die Einheiten außer „Stück“, das immer erlaubt ist (#527). Leer ohne. Die Größen stehen weiter in `size_options`. Neues optionales Feld |
 
 ### CategoriesOut
 
@@ -1597,21 +1636,27 @@ Body von `POST /g/{slug}/inventory/categories`.
 | `area` | Text | ja | Schlüssel des Bereichs, unbekannt gibt `422` |
 | `name` | Text | ja | Name, höchstens 100 Zeichen, im Bereich eindeutig (sonst `409`) |
 | `number_prefix` | Text? | nein | Präfix der Inventarnummern, höchstens 10 Zeichen: Großbuchstabe, dann Großbuchstaben oder Ziffern. Leer oder `null` nimmt das Präfix des Bereichs |
-| `check_interval_months` | Zahl? | nein | Prüfintervall in Monaten, 1 bis 120, `null` ohne Intervall |
-| `size_label` | Text? | nein | Was die Größen messen, höchstens 50 Zeichen. Nur in Bereichen mit Größen (`uniform`), sonst `422` |
+| `check_interval_months` | Zahl? | nein | Standard-Prüfintervall in Monaten, 1 bis 120, `null` ohne. Fehlt `check_intervals`, kommt der Wert in die Liste (Clients vor #488); sonst muss er in `check_intervals` stehen, sonst `422` |
+| `check_kinds` | Liste von Text | nein | Standard `[]`. Prüfarten, höchstens 60 mit je höchstens 100 Zeichen, doppelte (Groß- und Kleinschreibung zählen nicht) fallen weg |
+| `check_intervals` | Liste von Zahl | nein | Standard `[]`. Prüfintervalle in Monaten, höchstens 60, je 1 bis 120 (sonst `422`), doppelte fallen weg |
 | `size_options` | Liste von Text | nein | Größen in ihrer Reihenfolge, höchstens 60 Einträge mit je höchstens 20 Zeichen. Doppelte (Groß- und Kleinschreibung zählen nicht) fallen weg, die Reihenfolge bleibt. Nur in Bereichen mit Größen, sonst `422` |
+| `free_fields` | Liste von Text | nein | Standard `[]` (alle Listen geschlossen). Schlüssel von Feldern mit Werteliste, die Werte außerhalb der Liste erlauben, höchstens 10. Ein Schlüssel, den der Bereich nicht als Feld mit Werteliste kennt (zum Beispiel `size` in einem Bereich ohne Größen), gibt `422` |
+| `value_options` | Objekt | nein | Feldschlüssel auf Liste von Texten, höchstens 60 Werte je Feld. Weggelassen beginnt die Kategorie mit `ItemFieldOut.default_options` (bei Bekleidung die Schnitte, #493), gesendet gelten nur diese Listen. Ein Schlüssel, den der Bereich nicht als Feld mit Werteliste kennt, ein zu langer Wert oder zu viele Werte geben `422`. `unit` ist in jedem Bereich erlaubt, ein gesendetes „Stück“ wird verworfen (#527) |
 
 ### CategoryPatch
 
-Body von `PATCH /g/{slug}/inventory/categories/{category_id}`. Alle Felder sind optional. Bei `name` und `number_prefix` lassen ein fehlendes Feld **und** `null` den Wert unverändert, sie lassen sich nicht leeren. Bei `check_interval_months` behält ein fehlendes Feld den Wert, `null` löscht das Intervall. Bestehende Inventarnummern ändern sich nicht.
+Body von `PATCH /g/{slug}/inventory/categories/{category_id}`. Alle Felder sind optional. Bei `name` und `number_prefix` lassen ein fehlendes Feld **und** `null` den Wert unverändert, sie lassen sich nicht leeren. Bei `check_interval_months`, `check_kinds` und `check_intervals` behält ein fehlendes Feld den Wert, `null` löscht ihn bzw. leert die Liste. Bestehende Inventarnummern ändern sich nicht, Gegenstände behalten Prüfart und Prüfintervall, auch wenn sie nicht mehr in der Liste stehen.
 
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `name` | Text? | nein | Neuer Name, höchstens 100 Zeichen, im Bereich eindeutig (sonst `409`) |
 | `number_prefix` | Text? | nein | Neues Präfix, Regeln wie bei [CategoryInput](#categoryinput) |
-| `check_interval_months` | Zahl? | nein | Prüfintervall in Monaten, 1 bis 120. Fehlt das Feld, bleibt es, `null` löscht es |
-| `size_label` | Text? | nein | Wie bei [CategoryInput](#categoryinput). Fehlt das Feld, bleibt es, `null` löscht es |
+| `check_interval_months` | Zahl? | nein | Standard-Prüfintervall in Monaten, 1 bis 120. Fehlt das Feld, bleibt es, `null` löscht es. Ohne `check_intervals` im Body kommt ein neuer Wert in die Liste, sonst muss er darin stehen (`422`). Fällt das bisherige Standardintervall mit einem neuen `check_intervals` aus der Liste und fehlt `check_interval_months`, wird es geleert |
+| `check_kinds` | Liste von Text? | nein | Wie bei [CategoryInput](#categoryinput), ersetzt die Liste. Fehlt das Feld, bleibt sie, `null` leert sie |
+| `check_intervals` | Liste von Zahl? | nein | Wie bei [CategoryInput](#categoryinput), ersetzt die Liste. Fehlt das Feld, bleibt sie, `null` leert sie |
 | `size_options` | Liste von Text? | nein | Wie bei [CategoryInput](#categoryinput). Fehlt das Feld, bleibt es, `null` löscht die Liste. Gegenstände behalten ihre Größen |
+| `free_fields` | Liste von Text? | nein | Wie bei [CategoryInput](#categoryinput). Ersetzt die gespeicherten Schlüssel. Fehlt das Feld, bleibt es, `null` leert die Liste (alle Listen geschlossen) |
+| `value_options` | Objekt? | nein | Wie bei [CategoryInput](#categoryinput). Fehlt das Feld, bleibt es, `null` leert alle Listen außer der Größe (`size_options`) und den Einheiten. Gesendet ersetzt es die Listen, die Einheiten nur, wenn der Schlüssel `unit` dabei ist (#527) |
 
 ### SizesOut
 
@@ -1630,7 +1675,6 @@ Bestand einer Kategorie je Bezeichnung und Größe.
 |---|---|---|
 | `category_id` | UUID? | Id der Kategorie, `null` für Gegenstände ohne Kategorie |
 | `category_name` | Text? | Name der Kategorie |
-| `size_label` | Text? | Was die Größen der Kategorie messen |
 | `shared` | Wahrheitswert | Die Kategorie gehört einer Gruppe, die ihre Gegenstände freigibt |
 | `rows` | Liste von [SizeRowOut](#sizerowout) | Nach Bezeichnung, dann Größen in der Reihenfolge der Kategorie (`size_options`), andere danach |
 
@@ -1669,7 +1713,7 @@ Kaufdaten in `ItemInput` und `ItemPatch`. Ersetzt alle vier Felder, ein weggelas
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `purchase_date` | Datum? | nein | Kaufdatum |
-| `purchase_shop` | Text? | nein | Shop, höchstens 200 Zeichen |
+| `purchase_shop` | Text? | nein | Shop aus der Shop-Liste der Gruppe (`GET /g/{slug}/shops`), höchstens 200 Zeichen. Ein anderer Wert gibt `422`, außer das Objekt hatte ihn schon (#490) |
 | `invoice_number` | Text? | nein | Rechnungsnummer, höchstens 200 Zeichen |
 | `purchase_cost` | Zahl? | nein | Preis in Euro, 0 bis 99999999,99, höchstens zwei Nachkommastellen |
 
@@ -1688,14 +1732,16 @@ Ein Gegenstand, so wie die Gruppe des Mitglieds ihn sieht, eigen oder freigegebe
 | `manufacturer` | Text? | Hersteller |
 | `model` | Text? | Modell |
 | `serial_number` | Text? | Seriennummer |
-| `quantity` | Zahl | Menge, mindestens 1 |
+| `quantity` | Zahl | Menge, 0 bei einem leeren Bestand (alle Einheiten als verloren ausgebucht, #483), sonst mindestens 1 |
 | `unit` | Text | Einheit der Menge, Standard `Stück` |
-| `condition` | [ItemCondition](#itemcondition)? | Zustand, `null` wenn unbekannt |
+| `condition` | [Condition](#condition)? | Zustand, `null` wenn unbekannt |
 | `location` | Text? | Standort |
 | `last_checked_on` | Datum? | Letzte Prüfung, von Hand eingetragen oder durch eine abgeschlossene Wartung oder Prüfung gesetzt |
-| `check_interval_months` | Zahl? | Prüfintervall des Gegenstands in Monaten, `null` ohne (dann gilt das der Kategorie) |
-| `next_check_on` | Datum? | nächste Prüfung (vereinbarter Termin oder `last_checked_on` plus Intervall), `null` ohne Termin oder Intervall |
-| `never_checked` | Wahrheitswert | `true`, wenn der Gegenstand (oder seine Kategorie) ein Prüfintervall hat, aber noch keine Prüfung (`last_checked_on` leer, kein vereinbarter Termin) |
+| `check_interval_months` | Zahl? | Prüfintervall des Gegenstands in Monaten, `null` ohne (dann gilt das Standardintervall der Kategorie) |
+| `check_kind` | Text? | Prüfart, eine der `check_kinds` der Kategorie, `null` ohne. Neues optionales Feld |
+| `checks_enabled` | Wahrheitswert | `true`, wenn die Kategorie Prüfarten oder Prüfintervalle hat und der Gegenstand damit geprüft wird. Ohne Kategorie oder bei `false` sind `next_check_on` immer `null` und `never_checked` immer `false`. Neues optionales Feld |
+| `next_check_on` | Datum? | nächste Prüfung (vereinbarter Termin oder `last_checked_on` plus Intervall), `null` ohne Termin oder Intervall und wenn `checks_enabled` `false` ist |
+| `never_checked` | Wahrheitswert | `true`, wenn der Gegenstand (oder seine Kategorie) ein Prüfintervall hat, aber noch keine Prüfung (`last_checked_on` leer, kein vereinbarter Termin); immer `false`, wenn `checks_enabled` `false` ist |
 | `in_repair` | Wahrheitswert | `true` bei einer offenen oder laufenden Reparatur, auch bei freigegebenen Gegenständen |
 | `replacement_value` | Zahl? | Wiederbeschaffungswert in Euro mit zwei Nachkommastellen |
 | `details` | Objekt | Zusatzfelder des Bereichs, Schlüssel aus `AreaOut.fields[].key`, Werte Text |
@@ -1709,9 +1755,12 @@ Ein Gegenstand, so wie die Gruppe des Mitglieds ihn sieht, eigen oder freigegebe
 | `share_level` | [ShareLevel](#sharelevel)? | Stufe der Freigabe, `null` bei eigenen Gegenständen |
 | `permissions` | Liste von Text | Inventar-Berechtigungen des Mitglieds an genau diesem Gegenstand, bei freigegebenen die Schnittmenge mit der Stufe, sortiert |
 | `purchase` | [ItemPurchaseOut](#itempurchaseout)? | Kaufdaten, nur mit `inventar.schreiben` in `permissions`, sonst `null` |
-| `issued` | Wahrheitswert | `true`, wenn der Gegenstand ausgegeben ist, auch wenn eine andere Gruppe ausgegeben hat |
-| `issued_until` | Datum? | geplante Rückgabe der offenen Ausgabe, `null` ohne Ausgabe oder ohne Termin |
-| `loan` | [LoanOut](#loanout)? | offene Ausgabe, nur mit `inventar.ausgeben` in `permissions` und nur, wenn die Gruppe des Mitglieds ausgegeben hat, sonst `null` |
+| `issued` | Wahrheitswert | `true`, wenn der Gegenstand ausgegeben ist, auch wenn eine andere Gruppe ausgegeben hat; bei einem Bestand, wenn mindestens eine Einheit draußen ist |
+| `issued_until` | Datum? | geplante Rückgabe der offenen Ausgabe, `null` ohne Ausgabe oder ohne Termin; bei einem Bestand der früheste Termin |
+| `issued_quantity` | Zahl | ausgegebene Einheiten über alle Gruppen, bei einem Einzelstück 0 oder 1. Neues Feld |
+| `free_quantity` | Zahl | noch freie Einheiten: `quantity` minus `issued_quantity`, nie unter 0. Neues Feld |
+| `loan` | [LoanOut](#loanout)? | offene Ausgabe eines Einzelstücks, nur mit `inventar.ausgeben` in `permissions` und nur, wenn die Gruppe des Mitglieds ausgegeben hat, sonst `null`; bei Beständen immer `null`, dort steht `loans` |
+| `loans` | Liste von [LoanOut](#loanout) | alle offenen Ausgaben, die die Gruppe des Mitglieds von diesem Gegenstand gemacht hat (bei Beständen mehrere), nur mit `inventar.ausgeben` in `permissions`, sonst leer. Neues Feld |
 | `parent_id` | UUID? | Hauptgegenstand des Satzes, zu dem dieser Gegenstand als Teil gehört, `null` ohne Satz und wenn die Gruppe den Hauptgegenstand nicht sieht (Freigabe nur für das Teil). Neues optionales Feld |
 | `part_ids` | Liste von UUID | Teile des Satzes, dessen Hauptgegenstand dieser ist, soweit die Gruppe sie sieht, nach Inventarnummer; leer ohne Teile. Neues optionales Feld |
 | `short_code` | Text? | Code des Kurzlinks (QR-Code), die Adresse folgt aus `short_link_url` von `GET /server`. Nur eigene Gegenstände haben ihn: der Abruf des einzelnen Gegenstands legt ihn an, andere Antworten zeigen ihn, sobald er existiert; sonst und bei freigegebenen `null`. Neues optionales Feld |
@@ -1805,15 +1854,16 @@ Body von `POST /g/{slug}/inventory/items`.
 | `name` | Text | ja | Bezeichnung, höchstens 200 Zeichen |
 | `number` | Text? | nein | Inventarnummer, höchstens 32 Zeichen. Leer oder weggelassen vergibt der Server die nächste Nummer nach dem Präfix der Kategorie. Vergeben gibt `409` |
 | `category_id` | UUID? | nein | Kategorie derselben Gruppe im selben Bereich |
-| `manufacturer` | Text? | nein | Höchstens 200 Zeichen |
-| `model` | Text? | nein | Höchstens 200 Zeichen |
+| `manufacturer` | Text? | nein | Hersteller aus der Liste seines Bereichs (`GET …/inventory/value-lists`), höchstens 200 Zeichen. Ein anderer Wert gibt `422` (#490) |
+| `model` | Text? | nein | Modell aus der Liste seines Herstellers, braucht einen Hersteller, höchstens 200 Zeichen. Ein anderer Wert gibt `422` (#490) |
 | `serial_number` | Text? | nein | Höchstens 100 Zeichen |
-| `quantity` | Zahl | nein | 1 bis 1000000, Standard 1 |
-| `unit` | Text? | nein | Höchstens 20 Zeichen, leer gibt `Stück` |
-| `condition` | [ItemCondition](#itemcondition)? | nein | Zustand |
-| `location` | Text? | nein | Standort, höchstens 200 Zeichen |
+| `quantity` | Zahl | nein | 0 bis 1000000, Standard 1; 0 ist ein leerer Bestand (#483) |
+| `unit` | Text? | nein | Höchstens 20 Zeichen, leer gibt `Stück`. Sonst ein Wert aus `value_options.unit` der Kategorie (gespeichert in deren Schreibweise), außer `unit` steht in `free_fields`; ohne Kategorie nur `Stück`, sonst `422` (#527) |
+| `condition` | [Condition](#condition)? | nein | Zustand |
+| `location` | Text? | nein | Standort aus der Liste der Gruppe, höchstens 200 Zeichen. Ein anderer Wert gibt `422` (#490) |
 | `last_checked_on` | Datum? | nein | Letzte Prüfung, nicht in der Zukunft |
-| `check_interval_months` | Zahl? | nein | Prüfintervall in Monaten, 1 bis 120 |
+| `check_interval_months` | Zahl? | nein | Prüfintervall in Monaten, eines der `check_intervals` der Kategorie, sonst `422`; leer gilt das Standardintervall der Kategorie |
+| `check_kind` | Text? | nein | Prüfart, höchstens 100 Zeichen, eine der `check_kinds` der Kategorie (Schreibweise der Liste), sonst `422` |
 | `replacement_value` | Zahl? | nein | Euro, 0 bis 99999999,99, höchstens zwei Nachkommastellen |
 | `details` | Objekt | nein | Zusatzfelder des Bereichs (Schlüssel aus `AreaOut.fields`, Wert Text oder `null`), Standard `{}`. Ein unbekannter Schlüssel gibt `422` |
 | `instrument_id` | UUID? | nein | Instrument der Instrumentenliste, nur im Bereich `instrument` |
@@ -1829,15 +1879,16 @@ Body von `PATCH /g/{slug}/inventory/items/{item_id}`. Alle Felder sind optional.
 | `name` | Text? | nein | Bezeichnung, höchstens 200 Zeichen |
 | `number` | Text? | nein | Inventarnummer, höchstens 32 Zeichen, vergeben gibt `409` |
 | `category_id` | UUID? | nein | Neue Kategorie, `null` entfernt sie. Bei einem freigegebenen Gegenstand nur, wenn die Freigabe ihn weiter abdeckt, sonst `422` |
-| `manufacturer` | Text? | nein | Hersteller |
-| `model` | Text? | nein | Modell |
+| `manufacturer` | Text? | nein | Hersteller, aus der Liste des Bereichs; ein anderer Wert gibt `422`, außer der Gegenstand hatte ihn schon (#490) |
+| `model` | Text? | nein | Modell, aus der Liste des Herstellers; ein anderer Wert gibt `422`, außer der Gegenstand hatte Hersteller und Modell schon (#490) |
 | `serial_number` | Text? | nein | Seriennummer |
-| `quantity` | Zahl? | nein | Menge, 1 bis 1000000 |
-| `unit` | Text? | nein | Einheit |
-| `condition` | [ItemCondition](#itemcondition)? | nein | Zustand |
-| `location` | Text? | nein | Standort |
+| `quantity` | Zahl? | nein | Menge, 0 bis 1000000 (0 ist ein leerer Bestand, #483) |
+| `unit` | Text? | nein | Einheit, Regeln wie bei [ItemInput](#iteminput); die bisherige Einheit des Gegenstands bleibt erlaubt (#527) |
+| `condition` | [Condition](#condition)? | nein | Zustand |
+| `location` | Text? | nein | Standort, aus der Liste der Gruppe; ein anderer Wert gibt `422`, außer der Gegenstand hatte ihn schon (#490) |
 | `last_checked_on` | Datum? | nein | Letzte Prüfung, nicht in der Zukunft |
-| `check_interval_months` | Zahl? | nein | Prüfintervall in Monaten, 1 bis 120, `null` löscht es |
+| `check_interval_months` | Zahl? | nein | Prüfintervall in Monaten, eines der `check_intervals` der Kategorie, `null` löscht es. Ein unverändert gesendeter Wert, der nicht mehr in der Liste steht, bleibt; ein anderer gibt `422` |
+| `check_kind` | Text? | nein | Prüfart aus den `check_kinds` der Kategorie, `null` löscht sie. Ein unverändert gesendeter Wert außerhalb der Liste bleibt, ein anderer gibt `422` |
 | `replacement_value` | Zahl? | nein | Wiederbeschaffungswert in Euro |
 | `details` | Objekt? | nein | Ersetzt **alle** Zusatzfelder, nicht gesendete werden geleert, `null` leert alle |
 | `instrument_id` | UUID? | nein | Instrument, nur im Bereich `instrument` |
@@ -1884,6 +1935,7 @@ Ein Wartungs-, Reparatur- oder Prüfeintrag eines Gegenstands.
 | `id` | UUID | Id des Eintrags |
 | `item_id` | UUID | Gegenstand |
 | `kind` | [MaintenanceKind](#maintenancekind) | Art |
+| `check_kind` | Text? | Prüfart einer Prüfung (`inspection`), eine der `check_kinds` der Kategorie des Gegenstands, sonst `null`. Neues optionales Feld |
 | `status` | [MaintenanceStatus](#maintenancestatus) | Stand |
 | `description` | Text | Schaden oder Arbeit |
 | `reported_on` | Datum | Tag der Meldung |
@@ -1927,6 +1979,7 @@ Body von `POST /g/{slug}/inventory/items/{item_id}/maintenance`.
 | `cost` | Zahl? | nein | Euro, 0 bis 99999999,99, höchstens zwei Nachkommastellen |
 | `next_due_on` | Datum? | nein | Vereinbarter Termin der nächsten Prüfung |
 | `note` | Text? | nein | Höchstens 5000 Zeichen |
+| `check_kind` | Text? | nein | Prüfart, höchstens 100 Zeichen, nur bei `inspection` (bei anderen Arten verworfen): eine der `check_kinds` der Kategorie des Gegenstands, sonst `422` |
 
 ### MaintenancePatch
 
@@ -1945,6 +1998,7 @@ Body von `PATCH /g/{slug}/inventory/maintenance/{maintenance_id}`. Alle Felder o
 | `cost` | Zahl? | nein | Kosten in Euro |
 | `next_due_on` | Datum? | nein | Vereinbarter Termin der nächsten Prüfung |
 | `note` | Text? | nein | Bemerkung |
+| `check_kind` | Text? | nein | Prüfart, Regeln wie bei [MaintenanceInput](#maintenanceinput); ein unverändert gesendeter Wert außerhalb der Liste bleibt |
 
 ### DueItemOut
 
@@ -1974,7 +2028,11 @@ Antwort von `POST /g/{slug}/inventory/import/analyze` und `…/apply`.
 | `loans` | [`LoanRowOut`](#loanrowout)[] | je Zeile des Ausleihblatts (Rolle `loans`) |
 | `maintenance` | [`MaintenanceRowOut`](#maintenancerowout)[] | je Zeile des Wartungsblatts (Rolle `maintenance`) |
 | `new_categories` | [`NewCategoryOut`](#newcategoryout)[] | Kategorien, die angelegt werden |
-| `new_locations` | Text[] | Standorte, die neu entstehen |
+| `new_locations` | Text[] | Standorte, die der Liste der Standorte hinzukommen |
+| `new_manufacturers` | Text[] | Hersteller, die der Liste ihres Bereichs hinzukommen, als `Instrumente: Yamaha`. Neues Feld (#490) |
+| `new_models` | Text[] | Modelle, die der Liste ihres Herstellers hinzukommen, als `Instrumente · Yamaha: YTR-2330`. Neues Feld (#490) |
+| `new_shops` | Text[] | Shops, die der Shop-Liste hinzukommen. Neues Feld (#490) |
+| `new_values` | [`NewValueOut`](#newvalueout)[] | Größen, Farben und Schnitte, die der Import der Liste ihrer Kategorie hinzufügt. Der Import lehnt sie nie ab. Neues optionales Feld |
 | `importable` | Zahl | neue und zu aktualisierende Gegenstände plus Ausleihen und Wartungseinträge unveränderter Gegenstände |
 | `errors` | Zahl | Gegenstände, Ausleih- und Wartungszeilen mit Fehler |
 | `outcome` | [`ImportOutcomeOut`](#importoutcomeout)? | geschriebene Mengen, `null` bei `analyze` |
@@ -1984,13 +2042,13 @@ Antwort von `POST /g/{slug}/inventory/import/analyze` und `…/apply`.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `name` | Text | Blattname (bei CSV der Dateiname) |
-| `role` | Text | `items`, `area:<key>` (`instrument`, `uniform`, `office`, `technology`, `event`, `other`), `loans`, `maintenance` (Wartung und Reparaturen) oder `skip` |
+| `role` | Text | `items`, `area:<key>` (`instrument`, `clothing`, `office`, `technology`, `event`, `other`), `loans`, `maintenance` (Wartung und Reparaturen) oder `skip` |
 | `headers` | Text[] | Überschriften der ersten Zeile |
 | `columns` | Objekt | Spaltenindex (als Text, ab 0) auf Feldschlüssel, nicht zugeordnete Spalten fehlen |
 | `rows` | Zahl | Zeilen ohne Überschrift |
 | `note` | Text? | Grund, warum das Blatt übersprungen wird |
 
-Feldschlüssel der Gegenstandsblätter: `number`, `area`, `category`, `name`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition`, `location`, `last_checked_on`, `replacement_value`, `purchase_date`, `purchase_cost`, `purchase_shop`, `invoice_number`, `assigned_to`, `issued_on`, `due_on`, `note` und die Zusatzfelder der Bereiche als `details.<key>` (`tuning`, `size`, `colour`, `kind`). Ausleihblatt: `number`, `recipient`, `issued_on`, `due_on`, `returned_on`, `checked_by`, `condition_in`, `note`. Wartungsblatt: `number`, `reference`, `kind`, `description`, `reported_on`, `provider`, `cost`, `status`, `done_on`, `next_due_on`, `note`.
+Feldschlüssel der Gegenstandsblätter: `number`, `area`, `category`, `name`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition`, `location`, `last_checked_on`, `replacement_value`, `purchase_date`, `purchase_cost`, `purchase_shop`, `invoice_number`, `assigned_to`, `issued_on`, `due_on`, `note` und die Zusatzfelder der Bereiche als `details.<key>` (`tuning`, `size`, `colour`, `cut`, `kind`). Ausleihblatt: `number`, `recipient`, `issued_on`, `due_on`, `returned_on`, `checked_by`, `condition_in`, `note`. Wartungsblatt: `number`, `reference`, `kind`, `description`, `reported_on`, `provider`, `cost`, `status`, `done_on`, `next_due_on`, `note`.
 
 ### ItemRowOut
 
@@ -2064,6 +2122,36 @@ Ein Wartungseintrag, den der Import für einen Gegenstand anlegt.
 | `name` | Text | Name wie in der Datei |
 | `prefix` | Text | Präfix der Inventarnummern, aus der Nummer abgeleitet |
 
+### NewValueOut
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `area` | Text | Schlüssel des Bereichs |
+| `category` | Text | Name der Kategorie |
+| `field` | Text | Feldschlüssel, zum Beispiel `size` oder `colour` |
+| `value` | Text | Wert, der der Liste neu hinzukommt |
+
+### ValueListOut
+
+Eine Liste von Herstellern, Modellen oder Standorten, Antwort von `GET /g/{slug}/inventory/value-lists` (als Liste) und `PUT …/value-lists/{kind}`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `manufacturer`, `model` oder `location` |
+| `area` | Text? | Schlüssel des Bereichs bei Herstellern und Modellen, sonst `null` |
+| `manufacturer` | Text? | der Hersteller bei einer Liste von Modellen, sonst `null` |
+| `values` | Text[] | die Werte in ihrer Reihenfolge |
+
+### ValueListIn
+
+Anfrage von `PUT /g/{slug}/inventory/value-lists/{kind}`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `area` | Text? | bei `manufacturer` und `model` | Schlüssel des Bereichs; bei `location` weglassen |
+| `manufacturer` | Text? | bei `model` | Hersteller, der in der Herstellerliste des Bereichs stehen muss (Groß- und Kleinschreibung zählen nicht, die Schreibweise der Liste gilt) |
+| `values` | Text[] | ja | die Werte in ihrer Reihenfolge, je höchstens 200 Zeichen, höchstens 200 Werte; mehrfache Werte zählen einmal, leer löscht die Liste |
+
 ### ImportOutcomeOut
 
 | Feld | Typ | Bedeutung |
@@ -2091,10 +2179,12 @@ Ein Gegenstand, der an das anfragende Mitglied ausgegeben ist. Element der Antwo
 | `model` | Text oder `null` | Modell |
 | `serial_number` | Text oder `null` | Seriennummer |
 | `details` | Liste von [MyItemDetailOut](#myitemdetailout) | ausgefüllte Zusatzfelder des Bereichs, in der Reihenfolge des Bereichs, leer ohne Angaben |
+| `quantity` | Zahl | Einheiten, die das Mitglied vom Gegenstand hat, über alle Übergaben summiert; über 1 nur bei Beständen. `issued_on`, `due_on` und `condition_out` sind die der Ausleihe mit dem frühesten Termin. Neues Feld |
+| `unit` | Text | Einheit der Menge, zum Beispiel „Stück“. Neues Feld |
 | `issued_on` | Datum | Tag der Ausgabe |
 | `due_on` | Datum oder `null` | vereinbarte Rückgabe, `null` ohne Vereinbarung |
 | `overdue` | Wahrheitswert | `true`, wenn `due_on` vor heute liegt (Ortszeit der Instanz) |
-| `condition_out` | Text oder `null` | Zustand bei der Ausgabe, wie eingetragen |
+| `condition_out` | [Condition](#condition) oder `null` | Zustand bei der Ausgabe |
 | `confirmed_at` | Zeitpunkt oder `null` | wann das Mitglied Empfang und Leihbedingungen bestätigt hat, `null` vorher |
 | `confirmed_terms` | Text oder `null` | bestätigter Text der Leihbedingungen, wie damals; leer vor der Bestätigung und ohne Bedingungen |
 | `terms` | [MyItemTermsOut](#myitemtermsout) oder `null` | Leihbedingungen des Bereichs, die jetzt gelten, `null`, wenn die Gruppe keine führt |
@@ -2207,7 +2297,7 @@ Ein Gegenstand einer Inventur.
 | `expected_quantity` | Zahl | Soll-Menge, 0 für einen zunächst nicht gelisteten Gegenstand |
 | `counted_quantity` | Zahl? | `null`, bis der Eintrag abgehakt ist, 0 für fehlt |
 | `state` | Text | `open` (offen), `found` (gefunden), `missing` (fehlt), `deviation` (Menge weicht ab) |
-| `condition` | [ItemCondition](#itemcondition)? | gesehener Zustand, wird beim Abschließen bei allen gefundenen Gegenständen geschrieben; bei fehlenden und offenen Einträgen `null` |
+| `condition` | [Condition](#condition)? | gesehener Zustand, wird beim Abschließen bei allen gefundenen Gegenständen geschrieben; bei fehlenden und offenen Einträgen `null` |
 | `note` | Text? | Bemerkung |
 | `checked_at` | Zeitpunkt? | wann abgehakt |
 | `checked_by_id` | UUID? | wer abgehakt hat |
@@ -2229,7 +2319,7 @@ Body von `PATCH …/counts/{count_id}/entries/{count_entry_id}`. Nur gesendete F
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `counted_quantity` | Zahl? | nein | gezählte Menge, mindestens 0; 0 heißt fehlt, `null` nimmt das Abhaken zurück; Einzelstücke nur 0 oder 1 (sonst `422`) |
-| `condition` | [ItemCondition](#itemcondition)? | nein | gesehener Zustand; nur für gefundene Einträge, sonst `422`. Ein fehlender oder nicht abgehakter Eintrag hat keinen Zustand |
+| `condition` | [Condition](#condition)? | nein | gesehener Zustand; nur für gefundene Einträge, sonst `422`. Ein fehlender oder nicht abgehakter Eintrag hat keinen Zustand |
 | `note` | Text? | nein | Bemerkung, höchstens 5000 Zeichen |
 
 ### ItemLabelInput
@@ -2241,12 +2331,13 @@ Body von `POST /g/{slug}/inventory/labels`. Alle Felder sind optional.
 | `layout` | Text | Schlüssel aus `GET /labels/layouts`, Standard `default` der Liste |
 | `start` | Zahl 1 bis 100 | Position des ersten Etiketts auf dem Bogen, Standard 1; höchstens `per_page` des Formats |
 | `item_ids` | Liste von UUID | Gewählte Gegenstände, höchstens 1000. Sind sie angegeben, gelten Bereich, Filter und Nummernbereich nicht. Freigegebene und fremde Gegenstände bleiben weg |
-| `area` | Text? | Schlüssel des Bereichs (Instrument, Uniform, …), leer für alle; unbekannt ergibt `422` |
+| `area` | Text? | Schlüssel des Bereichs (`instrument`, `clothing`, …), leer für alle; unbekannt ergibt `422` |
 | `query` | Text | Suchbegriff der Gegenstandsliste, bis 200 Zeichen |
 | `category_id` | UUID? | Nur diese Kategorie |
-| `condition` | [ItemCondition](#itemcondition)? | Nur dieser Zustand |
+| `condition` | [Condition](#condition)? | Nur dieser Zustand |
 | `location` | Text | Nur dieser Ort, bis 200 Zeichen |
 | `size` | Text | Nur diese Größe, nur in Bereichen mit Größen, bis 100 Zeichen |
+| `cut` | Text | Nur dieser Schnitt (#493), nur in Bereichen mit Schnitt (Bekleidung), bis 100 Zeichen |
 | `name` | Text | Genauer Name, Groß- und Kleinschreibung zählen nicht, bis 200 Zeichen |
 | `status` | `issued`, `available`, `repair`, `retired`, `all` | wie die Gegenstandsliste; leer gibt die Gegenstände in Benutzung |
 | `number_from` | Text | Erste Inventarnummer, einschließlich; gilt nur für die Filter, bis 64 Zeichen |

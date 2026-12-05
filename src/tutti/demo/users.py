@@ -72,7 +72,7 @@ DEMO_USERS = (
         "inventarwart",
         "Ina Inventarwart",
         "Inventarwart",
-        "Pflegt das Inventar: Instrumente, Uniformen und Ausrüstung.",
+        "Pflegt das Inventar: Instrumente, Bekleidung und Ausrüstung.",
         Role.MEMBER,
         ("inventar",),
         ("Schlagwerk", None, None),

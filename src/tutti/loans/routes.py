@@ -6,7 +6,9 @@ back an object of any module, the printed slip of a handover (#340) and the rece
 Every route needs membership; which permission it needs comes from the kind of the object (a
 module announces it in ``ModuleSpec.loan_kinds``). Objects and loans are looked up within the
 group of the path, a foreign id answers 404. Objects with companions (the parts of a set, #211)
-go out and come back together when the box ``with_parts`` is ticked.
+go out and come back together when the box ``with_parts`` is ticked. A stock (#483) goes out and
+comes back with a quantity (field ``quantity``); the form shows its free units, and the return
+form offers to write lost units off (``/write-off``).
 """
 
 import uuid
@@ -26,19 +28,25 @@ from tutti.loans.receipt import ReceiptError, build_receipt, receipt_filename
 from tutti.loans.receipt_render import render_receipt
 from tutti.loans.service import (
     PAGE_SIZE,
+    WRITE_OFF_DENIED,
+    FreeUnits,
     LoanError,
     companion_loans,
     companions_of,
     extend_loan,
+    free_units,
     group_loans,
     issue_companions,
     issue_loan,
     loan_in_group,
     loan_kind_for,
     loan_kinds,
+    may_write_off,
     object_for,
     return_companions,
     return_loan,
+    stock_of,
+    write_off_loan,
 )
 from tutti.loans.slip import MAX_LINES, SlipError, build_slip, open_handover, slip_filename
 from tutti.loans.slip_render import render_slip
@@ -55,6 +63,7 @@ RECEIPT_HINT = "Den Rücknahmebeleg gibt es unter „Zurückgegeben“."
 ShortText = Annotated[str, Form(max_length=200)]
 LongText = Annotated[str, Form(max_length=2000)]
 DateText = Annotated[str, Form(max_length=20)]
+NumberText = Annotated[str, Form(max_length=10)]
 
 
 def parse_day(value: str) -> date | None:
@@ -71,6 +80,33 @@ def parse_day(value: str) -> date | None:
         return date.fromisoformat(text)
     except ValueError as error:
         raise LoanError(INVALID_DATE) from error
+
+
+def quantity_or_one(value: str) -> int:
+    """Reads the quantity of an issue from a form field; empty means one unit (#483).
+
+    :param value: A whole number or empty.
+    :return: The number as entered, also 0 or below (``issue_loan`` refuses it), 1 when empty.
+    :raises LoanError: When it is no whole number.
+    """
+    quantity = parse_quantity(value)
+    return 1 if quantity is None else quantity
+
+
+def parse_quantity(value: str) -> int | None:
+    """Reads a quantity from a form field (#483).
+
+    :param value: A whole number or empty.
+    :return: The number, ``None`` when empty.
+    :raises LoanError: When it is no whole number.
+    """
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return int(text)
+    except ValueError as error:
+        raise LoanError("Die Menge muss eine ganze Zahl sein.") from error
 
 
 def aligned(values: list[str], index: int) -> str:
@@ -180,6 +216,10 @@ def render_form(
     object_id: uuid.UUID | None = None,
     error: str | None = None,
     companions: list[LoanObject] | None = None,
+    free: FreeUnits | None = None,
+    unit: str = "",
+    write_off_error: str | None = None,
+    can_write_off: bool = False,
 ) -> HTMLResponse:
     """Renders the form to lend, extend or take back.
 
@@ -193,6 +233,12 @@ def render_form(
     :param object_id: Id of the object, for issue.
     :param error: Message at the form, 422 when given.
     :param companions: Objects that go out (issue) or come back (return) with it, if any.
+    :param free: Units of a stock and how many are free, for issue (#483); ``None`` for a single
+        object.
+    :param unit: Unit of a stock, for the return of a loan with several units.
+    :param write_off_error: Message at the section to write lost units off, 422 when given.
+    :param can_write_off: Whether the return form offers "Als verloren ausbuchen"
+        (``service.may_write_off``).
     :return: Rendered form.
     """
     return templates.TemplateResponse(
@@ -208,9 +254,28 @@ def render_form(
             "object_id": object_id,
             "error": error,
             "companions": companions or [],
+            "free": free,
+            "unit": unit,
+            "write_off_error": write_off_error,
+            # Lost units of a stock are written off on the return form (#483)
+            "can_write_off": can_write_off,
         },
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT if error else status.HTTP_200_OK,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
+        if error or write_off_error
+        else status.HTTP_200_OK,
     )
+
+
+def stock_unit(db: DbSession, kind: LoanKind, loan: Loan) -> str:
+    """Names the unit of the stock of a loan, for the return form (#483).
+
+    :param db: Database session.
+    :param kind: Kind of the loan.
+    :param loan: The loan.
+    :return: The unit of the stock, ``Einheiten`` when the object is no stock (any more).
+    """
+    stock = stock_of(db, kind, loan.object_id) if loan.stock else None
+    return stock.unit if stock is not None else "Einheiten"
 
 
 @router.get("/new", response_class=HTMLResponse)
@@ -238,9 +303,10 @@ def new_loan_form(
         mode="issue",
         kind=loan_kind,
         target=target,
-        values={"issued_on": today().isoformat(), "with_parts": "1"},
+        values={"issued_on": today().isoformat(), "with_parts": "1", "quantity": "1"},
         object_id=object_id,
         companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
+        free=free_units(db, loan_kind, object_id),
     )
 
 
@@ -258,6 +324,7 @@ def create_loan(
     condition: ShortText = "",
     note: LongText = "",
     with_parts: Annotated[bool, Form()] = False,
+    quantity: NumberText = "",
 ) -> Response:
     """Lends an object, with its companions when asked.
 
@@ -273,6 +340,7 @@ def create_loan(
     :param condition: State at issue.
     :param note: Free text.
     :param with_parts: Whether the companions (parts of a set) go out too.
+    :param quantity: Units of a stock (#483), 1 when empty.
     :return: Redirect to the object, or the form with an error.
     """
     loan_kind = loan_kind_for(ctx, kind)
@@ -285,6 +353,7 @@ def create_loan(
         "condition": condition,
         "note": note,
         "with_parts": "1" if with_parts else "",
+        "quantity": quantity,
     }
     try:
         loan = issue_loan(
@@ -298,6 +367,7 @@ def create_loan(
             due_on=parse_day(due_on),
             condition=condition,
             note=note,
+            quantity=quantity_or_one(quantity),
         )
     except LoanError as error:
         db.rollback()
@@ -311,10 +381,13 @@ def create_loan(
             object_id=object_id,
             error=str(error),
             companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
+            free=free_units(db, loan_kind, object_id),
         )
     parts, skipped = issue_companions(db, ctx, loan_kind, loan) if with_parts else ([], [])
     db.commit()
     message = f"{loan_kind.done.capitalize()} an {recipient.strip()}"
+    if loan.quantity > 1:
+        message = f"{loan.quantity} Einheiten {loan_kind.done} an {recipient.strip()}"
     if parts:
         message += f", mit {len(parts)} {'Teil' if len(parts) == 1 else 'Teilen'}"
     message += "."
@@ -420,6 +493,7 @@ def render_handover(
     values: dict[str, str],
     taken: set[uuid.UUID] | None = None,
     conditions: dict[uuid.UUID, str] | None = None,
+    quantities: dict[uuid.UUID, str] | None = None,
     error: str | None = None,
 ) -> HTMLResponse:
     """Renders the page that takes back what is left of a handover (#340).
@@ -432,6 +506,7 @@ def render_handover(
     :param values: ``returned_on`` and ``note``.
     :param taken: Ticked loans, all open ones when left out.
     :param conditions: State at return per loan, as entered.
+    :param quantities: Units to take back per loan of a stock, as entered (#483).
     :param error: Message at the form, 422 when given.
     :return: Rendered page.
     """
@@ -447,6 +522,7 @@ def render_handover(
             else f"{kind.label} (gelöscht)",
             "taken": entry.id in ticked,
             "condition": (conditions or {}).get(entry.id, ""),
+            "quantity": (quantities or {}).get(entry.id, str(entry.quantity)),
         }
         for entry in open_loans
     ]
@@ -506,12 +582,13 @@ def take_back_handover(
     row: Annotated[list[uuid.UUID], Form(max_length=MAX_LINES)] = [],  # noqa: B006
     take: Annotated[list[uuid.UUID], Form(max_length=MAX_LINES)] = [],  # noqa: B006
     condition: Annotated[list[str], Form(max_length=MAX_LINES)] = [],  # noqa: B006
+    quantity: Annotated[list[str], Form(max_length=MAX_LINES)] = [],  # noqa: B006
 ) -> Response:
     """Takes back the ticked objects of a handover, each with its own state.
 
-    Every row of the page sends its loan as ``row`` and its state as ``condition`` in the same
-    order, a ticked row also as ``take``. Only loans still open in this handover count, any
-    other id is ignored.
+    Every row of the page sends its loan as ``row``, its state as ``condition`` and its units as
+    ``quantity`` (#483, all units when empty) in the same order, a ticked row also as ``take``.
+    Only loans still open in this handover count, any other id is ignored.
 
     :param request: Current request.
     :param ctx: Group context of the request.
@@ -522,6 +599,7 @@ def take_back_handover(
     :param row: Loans of the rows, in page order.
     :param take: Ticked loans.
     :param condition: State at return per row, in the order of ``row``.
+    :param quantity: Units that come back per row, in the order of ``row``.
     :return: Redirect to the list of loans, or the page with an error.
     :raises HTTPException: 404 for loans of other groups, 403 without the permission of the kind.
     :raises RequestValidationError: 422 when ``row``, ``take`` or ``condition`` has more than
@@ -529,6 +607,7 @@ def take_back_handover(
     """
     loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
     conditions = dict(zip(row, condition, strict=False))
+    quantities = dict(zip(row, quantity, strict=False))
     values = {"returned_on": returned_on, "note": note}
     chosen = [entry for entry in open_handover(db, ctx, loan) if entry.id in set(take)]
     if not chosen:
@@ -541,6 +620,7 @@ def take_back_handover(
             values=values,
             taken=set(take),
             conditions=conditions,
+            quantities=quantities,
             error="Wähle mindestens eine Zeile.",
         )
     try:
@@ -549,7 +629,13 @@ def take_back_handover(
             # Locked one by one, like the single return, so a parallel return cannot pass twice
             locked, _kind = loan_in_group(db, ctx, entry.id)
             return_loan(
-                db, ctx, locked, returned_on=day, condition=conditions.get(entry.id), note=note
+                db,
+                ctx,
+                locked,
+                returned_on=day,
+                condition=conditions.get(entry.id),
+                note=note,
+                quantity=parse_quantity(quantities.get(entry.id, "")),
             )
     except LoanError as error:
         db.rollback()
@@ -562,6 +648,7 @@ def take_back_handover(
             values=values,
             taken=set(take),
             conditions=conditions,
+            quantities=quantities,
             error=str(error),
         )
     db.commit()
@@ -667,9 +754,15 @@ def return_form(
         mode="return",
         kind=kind,
         target=target,
-        values={"returned_on": today().isoformat(), "with_parts": "1"},
+        values={
+            "returned_on": today().isoformat(),
+            "with_parts": "1",
+            "quantity": str(loan.quantity),
+        },
         loan=loan,
         companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
+        unit=stock_unit(db, kind, loan),
+        can_write_off=may_write_off(db, ctx, kind, loan),
     )
 
 
@@ -683,6 +776,7 @@ def take_back(
     condition: ShortText = "",
     note: LongText = "",
     with_parts: Annotated[bool, Form()] = False,
+    quantity: NumberText = "",
 ) -> Response:
     """Takes an object back, with the companions that went to the same recipient when asked.
 
@@ -694,12 +788,19 @@ def take_back(
     :param condition: State at return.
     :param note: Free text.
     :param with_parts: Whether the companions (parts of a set) come back too.
+    :param quantity: Units of a stock that come back (#483), all when empty.
     :return: Redirect to the object, or the form with an error.
     """
     loan, kind, target = _open_loan(db, ctx, loan_id)
     try:
-        return_loan(
-            db, ctx, loan, returned_on=parse_day(returned_on), condition=condition, note=note
+        back = return_loan(
+            db,
+            ctx,
+            loan,
+            returned_on=parse_day(returned_on),
+            condition=condition,
+            note=note,
+            quantity=parse_quantity(quantity),
         )
     except LoanError as error:
         db.rollback()
@@ -714,16 +815,78 @@ def take_back(
                 "condition": condition,
                 "note": note,
                 "with_parts": "1" if with_parts else "",
+                "quantity": quantity,
             },
             loan=loan,
             error=str(error),
             companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
+            unit=stock_unit(db, kind, loan),
+            can_write_off=may_write_off(db, ctx, kind, loan),
         )
-    parts = return_companions(db, ctx, kind, loan) if with_parts else []
+    parts = return_companions(db, ctx, kind, back) if with_parts else []
     db.commit()
     if parts:
         word = "Teil" if len(parts) == 1 else "Teilen"
         flash(request, f"Zurückgenommen, mit {len(parts)} {word}.")
+    elif loan.returned_on is None:
+        flash(request, f"{back.quantity} zurückgenommen, {loan.quantity} noch ausgegeben.")
     else:
         flash(request, "Zurückgenommen.")
+    return back_to(ctx, target)
+
+
+@router.post("/{loan_id}/write-off", response_model=None)
+def write_off(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    loan_id: uuid.UUID,
+    lost_quantity: NumberText = "",
+    lost_note: LongText = "",
+    confirm: Annotated[bool, Form()] = False,
+) -> Response:
+    """Writes lost units of a stock off: closes them on the loan and lowers the stock (#483).
+
+    :param request: Current request.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param loan_id: Id of the loan.
+    :param lost_quantity: Lost units, all units of the loan when empty.
+    :param lost_note: What happened.
+    :param confirm: The box that confirms the write-off; nothing happens without it.
+    :return: Redirect to the object, or the return form with the error at the section.
+    :raises HTTPException: As ``loan_in_group``; 409 when the loan is returned already, 403 when
+        the user may lend but not change the stock (``may_write_off``), like the API.
+    """
+    loan, kind, target = _open_loan(db, ctx, loan_id)
+    if loan.stock and not may_write_off(db, ctx, kind, loan):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, WRITE_OFF_DENIED)
+    try:
+        if not confirm:
+            raise LoanError("Bitte bestätigen, dass die Einheiten verloren sind.")
+        lost = write_off_loan(
+            db, ctx, kind, loan, quantity=parse_quantity(lost_quantity), note=lost_note
+        )
+    except LoanError as error:
+        db.rollback()
+        return render_form(
+            request,
+            ctx,
+            mode="return",
+            kind=kind,
+            target=target,
+            values={
+                "returned_on": today().isoformat(),
+                "quantity": str(loan.quantity),
+                "lost_quantity": lost_quantity,
+                "lost_note": lost_note,
+            },
+            loan=loan,
+            companions=[shown for _loan, shown in companion_loans(db, ctx, kind, loan)],
+            unit=stock_unit(db, kind, loan),
+            can_write_off=may_write_off(db, ctx, kind, loan),
+            write_off_error=str(error),
+        )
+    db.commit()
+    flash(request, f"{lost.quantity} als verloren ausgebucht.")
     return back_to(ctx, target)

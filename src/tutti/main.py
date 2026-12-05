@@ -69,6 +69,8 @@ from tutti.ratelimit import parse_limits
 from tutti.schema import schema_problem
 from tutti.security_headers import SecurityHeadersMiddleware
 from tutti.shared_state import connect
+from tutti.shops_api import router as api_shops_router
+from tutti.shops_routes import router as shops_router
 from tutti.suggest.routes import api_router as api_suggest_router
 from tutti.suggest.routes import router as suggest_router
 from tutti.templating import STATIC_DIR
@@ -199,6 +201,8 @@ ALL_ROUTERS = [
     loans_router,
     api_loans_router,
     loan_terms_router,
+    shops_router,
+    api_shops_router,
     api_loan_terms_router,
     api_slip_settings_router,
     links_router,

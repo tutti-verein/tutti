@@ -12,9 +12,10 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from tests.factories import make_group, make_inventory_item
+from tests.factories import list_values, make_group, make_inventory_item
 from tutti.loans.service import record_loan
 from tutti.models import Group, Instrument, InventoryItem
+from tutti.modules.inventar.field_values import set_options
 from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.service import (
     InventoryConflict,
@@ -133,8 +134,8 @@ def test_category_of_another_group_is_refused(db_session, group, other_group):
 
 
 def test_category_of_another_area_is_refused(db_session, group):
-    """A uniform category cannot hold an instrument."""
-    category = create_category(db_session, group, "uniform", "Jacken")
+    """A clothing category cannot hold an instrument."""
+    category = create_category(db_session, group, "clothing", "Jacken")
     with pytest.raises(InventoryError):
         create_item(
             db_session, group, "instrument", ItemValues(name="Tuba", category_id=category.id)
@@ -142,7 +143,7 @@ def test_category_of_another_area_is_refused(db_session, group):
 
 
 def test_instrument_id_is_only_allowed_for_instruments(db_session, group):
-    """Instruments may point to the global list, uniforms may not."""
+    """Instruments may point to the global list, clothing may not."""
     instrument = Instrument(name=f"Testtuba {uuid.uuid4()}", sort_order=999)
     db_session.add(instrument)
     db_session.flush()
@@ -152,7 +153,7 @@ def test_instrument_id_is_only_allowed_for_instruments(db_session, group):
     assert item.instrument_id == instrument.id
     with pytest.raises(InventoryError):
         create_item(
-            db_session, group, "uniform", ItemValues(name="Jacke", instrument_id=instrument.id)
+            db_session, group, "clothing", ItemValues(name="Jacke", instrument_id=instrument.id)
         )
 
 
@@ -161,13 +162,18 @@ def test_instrument_id_is_only_allowed_for_instruments(db_session, group):
 
 def test_details_are_trimmed_and_empty_ones_dropped(db_session, group):
     """Known fields are stored trimmed, empty values fall away."""
+    # Colours come from the list of the category (#485), so the item needs one listing "Blau"
+    jackets = create_category(db_session, group, "clothing", "Jacken")
+    set_options(jackets, "colour", ["Blau"])
     item = create_item(
         db_session,
         group,
-        "uniform",
-        ItemValues(name="Jacke", details={"size": "  52 ", "colour": "   "}),
+        "clothing",
+        ItemValues(
+            name="Jacke", category_id=jackets.id, details={"size": "   ", "colour": "  Blau "}
+        ),
     )
-    assert item.details == {"size": "52"}
+    assert item.details == {"colour": "Blau"}
 
 
 def test_details_of_instrument_accept_tuning(db_session, group):
@@ -181,7 +187,7 @@ def test_details_of_instrument_accept_tuning(db_session, group):
 @pytest.mark.parametrize(
     "details",
     [
-        {"size": "52"},  # a field of uniforms, not of instruments
+        {"size": "52"},  # a field of clothing, not of instruments
         {"tuning": 440},  # no text
         {"tuning": "x" * 21},  # longer than the 20 characters of the field
     ],
@@ -196,11 +202,16 @@ def test_invalid_details_are_refused(db_session, group, details):
 # --- quantity, value, unit -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("quantity", [0, -3])
-def test_quantity_below_one_is_refused(db_session, group, quantity):
-    """The quantity must be at least 1."""
+def test_negative_quantity_is_refused(db_session, group):
+    """The quantity must not be negative."""
     with pytest.raises(InventoryError):
-        create_item(db_session, group, "event", ItemValues(name="Stuhl", quantity=quantity))
+        create_item(db_session, group, "event", ItemValues(name="Stuhl", quantity=-3))
+
+
+def test_quantity_zero_is_an_empty_stock(db_session, group):
+    """A stock may be empty (#483, decision of 03.12.2026): 0 is a valid quantity."""
+    item = create_item(db_session, group, "event", ItemValues(name="Stuhl", quantity=0))
+    assert item.quantity == 0
 
 
 def test_negative_replacement_value_is_refused(db_session, group):
@@ -220,10 +231,10 @@ def test_empty_unit_becomes_stueck(db_session, group):
     assert item.unit == "Stück"
 
 
-def test_database_rejects_quantity_zero(db_session, group):
-    """The check constraint keeps quantity 0 out even when the service is bypassed."""
+def test_database_rejects_a_negative_quantity(db_session, group):
+    """The check constraint keeps negative quantities out even when the service is bypassed."""
     db_session.add(
-        InventoryItem(group_id=group.id, area="event", number="FE-9", name="Stuhl", quantity=0)
+        InventoryItem(group_id=group.id, area="event", number="FE-9", name="Stuhl", quantity=-1)
     )
     with pytest.raises(IntegrityError):
         db_session.flush()
@@ -235,6 +246,7 @@ def test_database_rejects_quantity_zero(db_session, group):
 def test_update_item_changes_values_and_keeps_its_own_number(db_session, group):
     """An update writes new values; the item's own number is not "taken"."""
     item = make_inventory_item(db_session, group, "Tuba", number="IN-0001")
+    list_values(db_session, group, location="Probenraum")
     update_item(
         db_session, item, ItemValues(name="Bass-Tuba", number="IN-0001", location="Probenraum")
     )
@@ -291,7 +303,7 @@ def test_items_are_sorted_by_number_and_filtered_by_area(db_session, group, othe
     """The list is sorted by number whatever the case, limited to area and group."""
     make_inventory_item(db_session, group, "B", number="IN-0002")
     make_inventory_item(db_session, group, "A", number="in-0001")
-    make_inventory_item(db_session, group, "J", area="uniform", number="U-0001")
+    make_inventory_item(db_session, group, "J", area="clothing", number="U-0001")
     make_inventory_item(db_session, other_group, "X", number="IN-0000")
     assert [i.name for i in items(db_session, group)] == ["A", "B", "J"]
     assert [i.name for i in items(db_session, group, "instrument")] == ["A", "B"]
@@ -324,7 +336,7 @@ def test_create_category_name_is_unique_per_area_ignoring_case(db_session, group
     create_category(db_session, group, "instrument", "Blech")
     with pytest.raises(InventoryError):
         create_category(db_session, group, "instrument", "BLECH")
-    assert create_category(db_session, group, "uniform", "Blech").area == "uniform"
+    assert create_category(db_session, group, "clothing", "Blech").area == "clothing"
 
 
 def test_create_category_checks_prefix_and_appends(db_session, group):

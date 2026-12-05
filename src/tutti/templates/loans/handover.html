@@ -1,9 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Takes back what is left of a handover (#340): the QR code on a printed slip leads here.
    Rendered by render_handover in loans/routes.py. One card per open loan (stacked on every width, so
-   nothing overflows on a phone): tick box ``take``, hidden ``row`` and one ``condition`` per row, in order. #}
+   nothing overflows on a phone): tick box ``take``, hidden ``row``, one ``condition`` and one ``quantity`` per
+   row, in order; ``quantity`` is a field for a loan of several units of a stock (#483), hidden and empty (all)
+   otherwise. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "_condition.html" import condition_select %}
 {% block content %}
 {% set slug = ctx.group.slug %}
 {{ back_link("/g/" ~ slug ~ "/loans", "Ausleihe") }}
@@ -23,26 +26,33 @@
   {% set overdue = row.loan.due_on and row.loan.due_on < today_date() %}
   <div class="nw-card">
     <input type="hidden" name="row" value="{{ row.loan.id }}">
+    {% if row.loan.quantity == 1 %}<input type="hidden" name="quantity" value="">{% endif %}
     <div class="row g-3 align-items-start">
       <div class="col-12">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="take-{{ loop.index }}" name="take"
                  value="{{ row.loan.id }}" {% if row.taken %}checked{% endif %}>
           <label class="form-check-label fw-semibold" for="take-{{ loop.index }}">
-            {{ row.label }}
+            {% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{{ row.label }}
           </label>
           {% if row.target %}<a class="ms-2" href="/g/{{ slug }}{{ row.target.path }}">Ansehen</a>{% endif %}
         </div>
         <p class="form-text mb-0">
-          {% if row.loan.condition_out %}Zustand bei Ausgabe: {{ row.loan.condition_out }} · {% endif %}
+          {% if row.loan.condition_out %}Zustand bei Ausgabe: {{ row.loan.condition_out|condition_label }} · {% endif %}
           Zurück bis: {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}
           {% if overdue %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
         </p>
       </div>
+      {% if row.loan.quantity > 1 %}
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="quantity-{{ loop.index }}">Menge zurück</label>
+        <input class="form-control" type="number" inputmode="numeric" id="quantity-{{ loop.index }}" name="quantity"
+               min="1" max="{{ row.loan.quantity }}" value="{{ row.quantity }}">
+      </div>
+      {% endif %}
       <div class="col-12">
         <label class="form-label" for="condition-{{ loop.index }}">Zustand bei Rückgabe (optional)</label>
-        <input class="form-control" id="condition-{{ loop.index }}" name="condition"
-               value="{{ row.condition }}" maxlength="200">
+        {{ condition_select("condition-" ~ loop.index, "condition", row.condition) }}
       </div>
     </div>
   </div>

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the sizes of uniform parts in the inventory, service level (#211).
+"""Tests for the sizes of clothing parts in the inventory, service level (#211).
 
 Covers ``tutti.modules.inventar.sizes`` (parsing and checking of sizes, ``set_sizes``, the sort
 order, ``size_overview`` and ``free_parts``), the size filter and ``size_values`` of
@@ -32,7 +32,6 @@ from tutti.modules.inventar.sharing import (
     visible_items,
 )
 from tutti.modules.inventar.sizes import (
-    check_label,
     check_options,
     free_parts,
     has_sizes,
@@ -74,7 +73,7 @@ def youth(db_session: Session, group: Group) -> Group:
     return created
 
 
-def uniform(
+def clothing(
     db: Session,
     group: Group,
     name: str,
@@ -83,7 +82,7 @@ def uniform(
     category: InventoryCategory | None = None,
     quantity: int = 1,
 ) -> InventoryItem:
-    """Creates a uniform item with a size, optionally in a category.
+    """Creates a clothing item with a size, optionally in a category.
 
     :param db: Database session, committed at the end.
     :param group: Primary group of the item.
@@ -97,7 +96,7 @@ def uniform(
         db,
         group,
         name,
-        area="uniform",
+        area="clothing",
         quantity=quantity,
         details={"size": size} if size else None,
     )
@@ -108,7 +107,7 @@ def uniform(
     return item
 
 
-def category(db: Session, group: Group, name: str, area: str = "uniform") -> InventoryCategory:
+def category(db: Session, group: Group, name: str, area: str = "clothing") -> InventoryCategory:
     """Creates a category of an area.
 
     :param db: Database session, committed at the end.
@@ -143,9 +142,9 @@ def repair(db: Session, item: InventoryItem) -> None:
 # --- parsing and checking -----------------------------------------------------------------------
 
 
-def test_has_sizes_is_true_only_for_uniforms() -> None:
+def test_has_sizes_is_true_only_for_clothing() -> None:
     """Only the area with the extra field ``size`` has sizes."""
-    assert has_sizes("uniform")
+    assert has_sizes("clothing")
     assert not has_sizes("instrument")
     assert not has_sizes("unknown")
 
@@ -158,76 +157,59 @@ def test_parse_options_splits_at_commas_semicolons_and_lines() -> None:
 
 def test_check_options_trims_and_drops_duplicates_keeping_the_first() -> None:
     """A repeated size, whatever the case, keeps its first place and spelling."""
-    assert check_options("uniform", [" S ", "m", "s", "M", "", "L"]) == ["S", "m", "L"]
+    assert check_options("clothing", [" S ", "m", "s", "M", "", "L"]) == ["S", "m", "L"]
 
 
 def test_check_options_refuses_a_too_long_size() -> None:
     """A size longer than the extra field allows raises an error at ``size_options``."""
     with pytest.raises(InventoryError) as error:
-        check_options("uniform", ["x" * 21])
+        check_options("clothing", ["x" * 21])
 
     assert error.value.field == "size_options"
-    assert check_options("uniform", ["x" * 20]) == ["x" * 20]
+    assert check_options("clothing", ["x" * 20]) == ["x" * 20]
 
 
 def test_check_options_refuses_more_than_sixty_sizes() -> None:
     """Sixty sizes are fine, sixty-one raise an error at ``size_options``."""
-    assert len(check_options("uniform", [str(n) for n in range(60)])) == 60
+    assert len(check_options("clothing", [str(n) for n in range(60)])) == 60
     with pytest.raises(InventoryError) as error:
-        check_options("uniform", [str(n) for n in range(61)])
+        check_options("clothing", [str(n) for n in range(61)])
 
     assert error.value.field == "size_options"
 
 
-def test_check_label_trims_and_refuses_more_than_fifty_characters() -> None:
-    """The label is trimmed, empty becomes ``None``, 51 characters raise an error."""
-    assert check_label("  Kopfumfang ") == "Kopfumfang"
-    assert check_label("   ") is None
-    assert check_label(None) is None
-    assert check_label("k" * 50) == "k" * 50
-    with pytest.raises(InventoryError) as error:
-        check_label("k" * 51)
-
-    assert error.value.field == "size_label"
-
-
-def test_set_sizes_stores_label_and_options(db_session: Session, group: Group) -> None:
-    """On a uniform category the label and the cleaned sizes are stored."""
+def test_set_sizes_stores_options(db_session: Session, group: Group) -> None:
+    """On a clothing category the cleaned sizes are stored."""
     jackets = category(db_session, group, "Jacken")
 
-    set_sizes(jackets, " Konfektionsgröße ", [" 48 ", "50", "48"])
+    set_sizes(jackets, [" 48 ", "50", "48"])
     db_session.commit()
     db_session.refresh(jackets)
 
-    assert jackets.size_label == "Konfektionsgröße"
     assert jackets.size_options == ["48", "50"]
 
 
-def test_set_sizes_on_an_instrument_category_raises_with_a_label_or_sizes(
+def test_set_sizes_on_an_instrument_category_raises_with_sizes(
     db_session: Session, group: Group
 ) -> None:
-    """An area without sizes refuses a label and sizes, each on its own."""
+    """An area without sizes refuses sizes."""
     brass = category(db_session, group, "Blech", area="instrument")
 
     with pytest.raises(InventoryError):
-        set_sizes(brass, "Größe", [])
-    with pytest.raises(InventoryError):
-        set_sizes(brass, None, ["M"])
+        set_sizes(brass, ["M"])
 
-    assert brass.size_label is None
     assert not brass.size_options
 
 
 def test_set_sizes_on_an_instrument_category_does_nothing_when_empty(
     db_session: Session, group: Group
 ) -> None:
-    """Empty label and sizes leave a category of an area without sizes untouched."""
+    """Empty sizes leave a category of an area without sizes untouched."""
     brass = category(db_session, group, "Blech", area="instrument")
 
-    result = set_sizes(brass, "  ", [" ", ""])
+    result = set_sizes(brass, [" ", ""])
 
     assert result is brass
-    assert brass.size_label is None
     assert not brass.size_options
 
 
@@ -258,11 +240,11 @@ def test_overview_groups_by_category_name_and_puts_no_category_last(
     """Categories are sorted by name, items without category form the last group."""
     trousers = category(db_session, group, "Hosen")
     jackets = category(db_session, group, "Jacken")
-    uniform(db_session, group, "Hose", "50", category=trousers)
-    uniform(db_session, group, "Jacke", "50", category=jackets)
-    uniform(db_session, group, "Krawatte", None)
+    clothing(db_session, group, "Hose", "50", category=trousers)
+    clothing(db_session, group, "Jacke", "50", category=jackets)
+    clothing(db_session, group, "Krawatte", None)
 
-    overview = size_overview(db_session, group, "uniform")
+    overview = size_overview(db_session, group, "clothing")
 
     assert [g.name for g in overview] == ["Hosen", "Jacken", None]
     assert overview[2].category_id is None
@@ -274,15 +256,15 @@ def test_overview_orders_rows_by_name_then_by_listed_size(
 ) -> None:
     """Rows are sorted by name; the sizes of a part follow the order of the category."""
     jackets = category(db_session, group, "Jacken")
-    set_sizes(jackets, "Konfektionsgröße", ["52", "48", "50"])
+    set_sizes(jackets, ["52", "48", "50"])
     db_session.commit()
-    uniform(db_session, group, "Jacke", "50", category=jackets)
-    uniform(db_session, group, "Jacke", "54", category=jackets)
-    uniform(db_session, group, "Jacke", "48", category=jackets)
-    uniform(db_session, group, "Jacke", "52", category=jackets)
-    uniform(db_session, group, "Anorak", "50", category=jackets)
+    clothing(db_session, group, "Jacke", "50", category=jackets)
+    clothing(db_session, group, "Jacke", "54", category=jackets)
+    clothing(db_session, group, "Jacke", "48", category=jackets)
+    clothing(db_session, group, "Jacke", "52", category=jackets)
+    clothing(db_session, group, "Anorak", "50", category=jackets)
 
-    rows = size_overview(db_session, group, "uniform")[0].rows
+    rows = size_overview(db_session, group, "clothing")[0].rows
 
     assert [(r.name, r.size) for r in rows] == [
         ("Anorak", "50"),
@@ -291,7 +273,6 @@ def test_overview_orders_rows_by_name_then_by_listed_size(
         ("Jacke", "50"),
         ("Jacke", "54"),
     ]
-    assert size_overview(db_session, group, "uniform")[0].size_label == "Konfektionsgröße"
 
 
 def test_overview_counts_stock_issued_and_repair_items_and_ignores_retired_ones(
@@ -299,30 +280,30 @@ def test_overview_counts_stock_issued_and_repair_items_and_ignores_retired_ones(
 ) -> None:
     """Totals use the quantity; issued and repaired items are not free; retired ones vanish."""
     jackets = category(db_session, group, "Jacken")
-    uniform(db_session, group, "Jacke", "50", category=jackets, quantity=5)
-    loaned = uniform(db_session, group, "Jacke", "50", category=jackets)
-    repaired = uniform(db_session, group, "Jacke", "50", category=jackets)
-    gone = uniform(db_session, group, "Jacke", "50", category=jackets)
+    clothing(db_session, group, "Jacke", "50", category=jackets, quantity=5)
+    loaned = clothing(db_session, group, "Jacke", "50", category=jackets)
+    repaired = clothing(db_session, group, "Jacke", "50", category=jackets)
+    gone = clothing(db_session, group, "Jacke", "50", category=jackets)
     put_loan(db_session, group, loaned)
     repair(db_session, repaired)
     retire_item(db_session, gone, today(), "ausgesondert")
     db_session.commit()
 
-    (row,) = size_overview(db_session, group, "uniform")[0].rows
+    (row,) = size_overview(db_session, group, "clothing")[0].rows
 
     assert (row.total, row.free, row.issued, row.in_repair) == (7, 5, 1, 1)
-    assert size_overview(db_session, group, "uniform")[0].total == 7
-    assert size_overview(db_session, group, "uniform")[0].free == 5
+    assert size_overview(db_session, group, "clothing")[0].total == 7
+    assert size_overview(db_session, group, "clothing")[0].free == 5
 
 
 def test_overview_counts_an_item_with_a_returned_loan_as_free(
     db_session: Session, group: Group
 ) -> None:
     """A closed loan does not keep an item from being free."""
-    item = uniform(db_session, group, "Jacke", "50")
+    item = clothing(db_session, group, "Jacke", "50")
     put_loan(db_session, group, item, returned_on=today())
 
-    (row,) = size_overview(db_session, group, "uniform")[0].rows
+    (row,) = size_overview(db_session, group, "clothing")[0].rows
 
     assert (row.total, row.free, row.issued) == (1, 1, 0)
 
@@ -331,11 +312,11 @@ def test_overview_merges_names_that_differ_only_in_case_and_spaces(
     db_session: Session, group: Group
 ) -> None:
     """The same name in another case or with extra spaces is one row, the first spelling shows."""
-    uniform(db_session, group, "Uniformjacke", "50")
-    uniform(db_session, group, "uniformjacke ", "50")
-    uniform(db_session, group, "Uniformjacke", " 50")
+    clothing(db_session, group, "Uniformjacke", "50")
+    clothing(db_session, group, "uniformjacke ", "50")
+    clothing(db_session, group, "Uniformjacke", " 50")
 
-    rows = size_overview(db_session, group, "uniform")[0].rows
+    rows = size_overview(db_session, group, "clothing")[0].rows
 
     assert len(rows) == 1
     assert rows[0].name == "Uniformjacke"
@@ -346,10 +327,10 @@ def test_overview_keeps_items_without_size_in_their_own_row_last(
     db_session: Session, group: Group
 ) -> None:
     """Items without a size make a row with ``size`` ``None`` after the sized ones."""
-    uniform(db_session, group, "Hut", None)
-    uniform(db_session, group, "Hut", "58")
+    clothing(db_session, group, "Hut", None)
+    clothing(db_session, group, "Hut", "58")
 
-    rows = size_overview(db_session, group, "uniform")[0].rows
+    rows = size_overview(db_session, group, "clothing")[0].rows
 
     assert [r.size for r in rows] == ["58", None]
 
@@ -360,27 +341,27 @@ def test_overview_shows_a_shared_item_of_another_group_with_a_shared_category(
     """Items shared by another group of the account appear in a category marked ``shared``."""
     own = category(db_session, group, "Jacken")
     foreign = category(db_session, youth, "Jugendjacken")
-    uniform(db_session, group, "Jacke", "50", category=own)
-    uniform(db_session, youth, "Jacke", "40", category=foreign)
+    clothing(db_session, group, "Jacke", "50", category=own)
+    clothing(db_session, youth, "Jacke", "40", category=foreign)
     set_grant(db_session, youth, group.id, ShareLevel.READ)
     db_session.commit()
 
-    overview = size_overview(db_session, group, "uniform")
+    overview = size_overview(db_session, group, "clothing")
 
     assert [(g.name, g.shared) for g in overview] == [("Jacken", False), ("Jugendjacken", True)]
     assert [(r.size, r.total) for r in overview[1].rows] == [("40", 1)]
     # The group that owns the item does not see the other group's items
-    assert [g.name for g in size_overview(db_session, youth, "uniform")] == ["Jugendjacken"]
+    assert [g.name for g in size_overview(db_session, youth, "clothing")] == ["Jugendjacken"]
 
 
 def test_free_parts_counts_own_items_only_or_all_the_group_could_issue(
     db_session: Session, group: Group, youth: Group
 ) -> None:
     """``shared=False`` counts own free pieces, ``shared=None`` adds shared ones at issue level."""
-    uniform(db_session, group, "Jacke", "50", quantity=3)
-    loaned = uniform(db_session, group, "Hose", "50")
+    clothing(db_session, group, "Jacke", "50", quantity=3)
+    loaned = clothing(db_session, group, "Hose", "50")
     put_loan(db_session, group, loaned)
-    uniform(db_session, youth, "Jacke", "40", quantity=4)
+    clothing(db_session, youth, "Jacke", "40", quantity=4)
     make_inventory_item(db_session, group, "Tuba")
     set_grant(db_session, youth, group.id, ShareLevel.ISSUE)
     db_session.commit()
@@ -394,11 +375,11 @@ def test_items_shared_at_read_level_count_in_total_but_not_as_free(
 ) -> None:
     """A group that may only read a shared item cannot issue it, so it is not free for it."""
     foreign = category(db_session, youth, "Jugendjacken")
-    uniform(db_session, youth, "Jacke", "40", quantity=4, category=foreign)
+    clothing(db_session, youth, "Jacke", "40", quantity=4, category=foreign)
     set_grant(db_session, youth, group.id, ShareLevel.READ)
     db_session.commit()
 
-    (shared,) = size_overview(db_session, group, "uniform")
+    (shared,) = size_overview(db_session, group, "clothing")
     assert shared.shared
     assert (shared.total, shared.free) == (4, 0)
     assert free_parts(db_session, group, shared=None) == 0
@@ -409,14 +390,14 @@ def test_items_shared_at_read_level_count_in_total_but_not_as_free(
 
 def test_size_filter_matches_ignoring_case_and_spaces(db_session: Session, group: Group) -> None:
     """``ItemFilters(size=...)`` finds items of that size whatever the case or spaces."""
-    uniform(db_session, group, "Jacke", " xl ")
-    uniform(db_session, group, "Weste", "XL")
-    uniform(db_session, group, "Hose", "52")
-    uniform(db_session, group, "Hut", "52 ")
-    uniform(db_session, group, "Krawatte", None)
+    clothing(db_session, group, "Jacke", " xl ")
+    clothing(db_session, group, "Weste", "XL")
+    clothing(db_session, group, "Hose", "52")
+    clothing(db_session, group, "Hut", "52 ")
+    clothing(db_session, group, "Krawatte", None)
 
-    found, total = search_items(db_session, group, "uniform", ItemFilters(size="XL "))
-    found52, total52 = search_items(db_session, group, "uniform", ItemFilters(size="52"))
+    found, total = search_items(db_session, group, "clothing", ItemFilters(size="XL "))
+    found52, total52 = search_items(db_session, group, "clothing", ItemFilters(size="52"))
 
     assert sorted(v.item.name for v in found) == ["Jacke", "Weste"]
     assert total == 2
@@ -428,15 +409,15 @@ def test_name_filter_matches_exactly_ignoring_case_and_runs_of_spaces(
     db_session: Session, group: Group
 ) -> None:
     """``ItemFilters(name=...)`` finds the exact name whatever case and spaces, not a longer one."""
-    uniform(db_session, group, "Uniformjacke", "52")
-    uniform(db_session, group, " UNIFORMJACKE ", "50")
-    uniform(db_session, group, "  uniform   JACKE ", "48")
-    uniform(db_session, group, "Uniformjacke Kinder", "52")
-    uniform(db_session, group, "Uniformweste", "52")
+    clothing(db_session, group, "Uniformjacke", "52")
+    clothing(db_session, group, " UNIFORMJACKE ", "50")
+    clothing(db_session, group, "  uniform   JACKE ", "48")
+    clothing(db_session, group, "Uniformjacke Kinder", "52")
+    clothing(db_session, group, "Uniformweste", "52")
 
-    plain, total = search_items(db_session, group, "uniform", ItemFilters(name="uniformjacke"))
-    spaced, _ = search_items(db_session, group, "uniform", ItemFilters(name="Uniform  Jacke"))
-    kids, _ = search_items(db_session, group, "uniform", ItemFilters(name=" UNIFORMJACKE  kinder"))
+    plain, total = search_items(db_session, group, "clothing", ItemFilters(name="uniformjacke"))
+    spaced, _ = search_items(db_session, group, "clothing", ItemFilters(name="Uniform  Jacke"))
+    kids, _ = search_items(db_session, group, "clothing", ItemFilters(name=" UNIFORMJACKE  kinder"))
 
     assert sorted(v.item.name.strip() for v in plain) == ["UNIFORMJACKE", "Uniformjacke"]
     assert total == 2
@@ -448,11 +429,11 @@ def test_name_filter_is_exact_while_q_is_a_substring_search(
     db_session: Session, group: Group
 ) -> None:
     """Unlike ``name``, the free search ``q`` finds "Uniformjacke Kinder" for "Uniformjacke"."""
-    uniform(db_session, group, "Uniformjacke", "52")
-    uniform(db_session, group, "Uniformjacke Kinder", "52")
+    clothing(db_session, group, "Uniformjacke", "52")
+    clothing(db_session, group, "Uniformjacke Kinder", "52")
 
-    by_q, _ = search_items(db_session, group, "uniform", ItemFilters(query="Uniformjacke"))
-    by_name, _ = search_items(db_session, group, "uniform", ItemFilters(name="Uniformjacke"))
+    by_q, _ = search_items(db_session, group, "clothing", ItemFilters(query="Uniformjacke"))
+    by_name, _ = search_items(db_session, group, "clothing", ItemFilters(name="Uniformjacke"))
 
     assert len(by_q) == 2
     assert [v.item.name for v in by_name] == ["Uniformjacke"]
@@ -462,12 +443,12 @@ def test_size_group_parts_joins_rows_whose_names_differ_only_in_case_and_spaces(
     db_session: Session, group: Group
 ) -> None:
     """``SizeGroup.parts`` gives one part per name, with the rows of its sizes together."""
-    uniform(db_session, group, "Uniformjacke", "50")
-    uniform(db_session, group, "uniform  jacke", "52")
-    uniform(db_session, group, "Uniform Jacke", "48")
-    uniform(db_session, group, "Uniformweste", "50")
+    clothing(db_session, group, "Uniformjacke", "50")
+    clothing(db_session, group, "uniform  jacke", "52")
+    clothing(db_session, group, "Uniform Jacke", "48")
+    clothing(db_session, group, "Uniformweste", "50")
 
-    parts = size_overview(db_session, group, "uniform")[0].parts
+    parts = size_overview(db_session, group, "clothing")[0].parts
 
     assert [sorted(row.size or "" for row in part) for part in parts] == [
         ["48", "52"],
@@ -478,25 +459,25 @@ def test_size_group_parts_joins_rows_whose_names_differ_only_in_case_and_spaces(
 
 def test_size_values_lists_each_size_once_ignoring_case(db_session: Session, group: Group) -> None:
     """Distinct sizes of the area, case-insensitive, retired items included, none for empty."""
-    uniform(db_session, group, "Jacke", "XL")
-    uniform(db_session, group, "Weste", "xl")
-    old = uniform(db_session, group, "Hose", "52")
-    uniform(db_session, group, "Krawatte", None)
+    clothing(db_session, group, "Jacke", "XL")
+    clothing(db_session, group, "Weste", "xl")
+    old = clothing(db_session, group, "Hose", "52")
+    clothing(db_session, group, "Krawatte", None)
     retire_item(db_session, old, today(), None)
     db_session.commit()
 
-    values = size_values(db_session, group, "uniform")
+    values = size_values(db_session, group, "clothing")
 
     assert sorted(v.lower() for v in values) == ["52", "xl"]
 
 
-def test_stat_snapshot_contains_free_uniform_parts_of_the_group_only(
+def test_stat_snapshot_contains_free_clothing_parts_of_the_group_only(
     db_session: Session, group: Group, youth: Group
 ) -> None:
     """The statistics figure counts own free pieces and leaves shared items out."""
-    uniform(db_session, group, "Jacke", "50", quantity=2)
-    put_loan(db_session, group, uniform(db_session, group, "Hose", "50"))
-    uniform(db_session, youth, "Jacke", "40", quantity=9)
+    clothing(db_session, group, "Jacke", "50", quantity=2)
+    put_loan(db_session, group, clothing(db_session, group, "Hose", "50"))
+    clothing(db_session, youth, "Jacke", "40", quantity=9)
     set_grant(db_session, youth, group.id, ShareLevel.READ)
     db_session.commit()
 
@@ -511,11 +492,11 @@ def test_free_parts_with_preloaded_items_equals_loading_them_itself(
     db_session: Session, group: Group, youth: Group, shared: bool | None, expected: int
 ) -> None:
     """Passing ``visible_items`` (retired ones included) gives the same count as without."""
-    uniform(db_session, group, "Jacke", "50", quantity=3)
-    put_loan(db_session, group, uniform(db_session, group, "Hose", "50"))
-    repair(db_session, uniform(db_session, group, "Weste", "50"))
-    retire_item(db_session, uniform(db_session, group, "Alte Jacke", "50"), today(), None)
-    uniform(db_session, youth, "Jacke", "40", quantity=4)
+    clothing(db_session, group, "Jacke", "50", quantity=3)
+    put_loan(db_session, group, clothing(db_session, group, "Hose", "50"))
+    repair(db_session, clothing(db_session, group, "Weste", "50"))
+    retire_item(db_session, clothing(db_session, group, "Alte Jacke", "50"), today(), None)
+    clothing(db_session, youth, "Jacke", "40", quantity=4)
     make_inventory_item(db_session, group, "Tuba")
     set_grant(db_session, youth, group.id, ShareLevel.ISSUE)
     db_session.commit()
@@ -529,8 +510,8 @@ def test_free_parts_with_preloaded_items_sends_only_two_queries(
     db_session: Session, group: Group
 ) -> None:
     """With items handed in, one query asks for loans and one for repairs."""
-    uniform(db_session, group, "Jacke", "50")
-    uniform(db_session, group, "Hose", "52")
+    clothing(db_session, group, "Jacke", "50")
+    clothing(db_session, group, "Hose", "52")
     everything = visible_items(db_session, group, include_retired=True)
 
     with count_queries(db_session.get_bind()) as statements:

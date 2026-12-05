@@ -125,7 +125,14 @@ def add_item(
     :return: The item.
     """
     category_id = category_of(db, group, area, category).id if category else None
-    item = create_item(db, group, area, ItemValues(name=name, category_id=category_id, **values))
+    # Sizes the category does not list join its list, like test data of a seed (#485)
+    item = create_item(
+        db,
+        group,
+        area,
+        ItemValues(name=name, category_id=category_id, **values),
+        extend_lists=True,
+    )
     db.commit()
     return item
 
@@ -315,7 +322,7 @@ def test_xlsx_has_header_typed_cells_and_formula_stays_text(client, db_session, 
 def test_area_limits_rows_and_detail_columns(client, db_session, group, keeper):
     """``area=instrument`` exports only instruments with their extra fields, no area exports all."""
     add_item(db_session, group, "Tuba", details={"tuning": "Es"})
-    add_item(db_session, group, "Jacke", area="uniform", details={"size": "52"})
+    add_item(db_session, group, "Jacke", area="clothing", details={"size": "52"})
 
     only = client.get(EXPORT, params={"format": "csv", "area": "instrument"})
     everything = client.get(EXPORT, params={"format": "csv"})
@@ -543,11 +550,11 @@ def fill_inventory(db: Session, group: Group) -> None:
         db,
         group,
         "Jacke",
-        area="uniform",
+        area="clothing",
         category="Uniform",
         condition=ItemCondition.USED,
         location="Kleiderkammer",
-        details={"size": "52", "colour": "Blau"},
+        details={"size": "52", "colour": "Blau", "cut": "Damen"},
     )
     add_item(db, group, "Notenständer", area="other", category="Zubehör", quantity=25, unit="Stück")
     add_item(db, group, "Mischpult", area="technology", category="Beschallung", location="Bühne")

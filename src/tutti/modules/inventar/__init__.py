@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Module "Inventar": instruments, uniforms, equipment and everything else a club owns.
+"""Module "Inventar": instruments, clothing, equipment and everything else a club owns.
 
 Only the description lives here; the routes are imported when the app asks for them. The module
 is meant for the people who look after the inventory (Zeug- und Uniformwarte, Vorstand), plain
@@ -43,22 +43,21 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.inventar.history_routes import router as history_router
     from tutti.modules.inventar.item_routes import router as item_router
     from tutti.modules.inventar.label_routes import router as label_router
+    from tutti.modules.inventar.list_routes import router as list_router
     from tutti.modules.inventar.maintenance_routes import router as maintenance_router
     from tutti.modules.inventar.routes import router
     from tutti.modules.inventar.scan_routes import router as scan_router
-    from tutti.modules.inventar.sizes_routes import router as sizes_router
 
-    # Fixed paths (start page, shares, categories, import, export, maintenance, counts, sizes,
-    # labels)
+    # Fixed paths (start page, shares, categories, import, export, maintenance, counts, labels)
     # before the item routes, whose ``/{type_path}`` would catch them otherwise
     return [
         router,
         category_router,
+        list_router,
         import_router,
         export_router,
         maintenance_router,
         count_router,
-        sizes_router,
         history_router,
         label_router,
         scan_router,
@@ -72,8 +71,8 @@ def _load_api_routers() -> list[APIRouter]:
 
     :return: routers below ``/api/v1/g/{slug}/inventory``: grants, items, categories, the
         history of items, the import, issuing items, maintenance (#212), counts (#241), the
-        stock per size (#211), labels (#217), the export (#205), the offline sync (#208) and the
-        attachments (#203)
+        stock per size (#211), labels (#217), the lists of makers, models and locations (#490),
+        the export (#205), the offline sync (#208) and the attachments (#203)
     """
     from tutti.modules.inventar.api import router
     from tutti.modules.inventar.attachments_api import router as attachments_router
@@ -84,6 +83,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.inventar.history_api import router as history_router
     from tutti.modules.inventar.items_api import router as items_router
     from tutti.modules.inventar.label_api import router as label_router
+    from tutti.modules.inventar.lists_api import router as lists_router
     from tutti.modules.inventar.loans_api import router as loans_router
     from tutti.modules.inventar.maintenance_api import router as maintenance_router
     from tutti.modules.inventar.sizes_api import router as sizes_router
@@ -101,6 +101,7 @@ def _load_api_routers() -> list[APIRouter]:
         counts_router,
         sizes_router,
         label_router,
+        lists_router,
         export_router,
         sync_router,
     ]
@@ -130,7 +131,7 @@ MODULE = ModuleSpec(
     key="inventar",
     label="Inventar",
     description=(
-        "Inventar des Vereins: Instrumente, Uniformen, Büromaterial, Technik, Fest & Mobiliar."
+        "Inventar des Vereins: Instrumente, Bekleidung, Büromaterial, Technik, Fest & Mobiliar."
     ),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
@@ -160,6 +161,8 @@ MODULE = ModuleSpec(
         ),
     ),
     read_permission=READ,
+    # The shop of an item comes from the shop list of the group (#490)
+    shop_permission=WRITE,
     # Start page plus one entry "Bestand" for all areas (#466): it opens the first area, the list
     # of each area offers the others as tabs; the start page is only active on its own path
     nav=(
@@ -171,8 +174,6 @@ MODULE = ModuleSpec(
             f"/inventory/{ITEM_TYPES[0].path}",
             also_active=tuple(f"/inventory/{item_type.path}" for item_type in ITEM_TYPES),
         ),
-        # Stock of uniform parts per size (#211)
-        NavEntry("inventory-sizes", "Größen", "rulers", "/inventory/sizes"),
         # Issuing and taking back several items by scan (#219)
         NavEntry(
             "inventory-scan", "Ausgabe per Scan", "upc-scan", "/inventory/scan", permission=ISSUE
@@ -201,9 +202,16 @@ MODULE = ModuleSpec(
     admin_nav=(
         NavEntry(
             "inventory-categories",
-            "Kategorien & Größen",
+            "Kategorien",
             "tags",
             "/inventory/categories",
+            permission=WRITE,
+        ),
+        NavEntry(
+            "inventory-locations",
+            "Standorte",
+            "geo-alt",
+            "/inventory/locations",
             permission=WRITE,
         ),
         NavEntry("inventory-shares", "Freigaben", "share", "/inventory/shares", permission=SHARE),

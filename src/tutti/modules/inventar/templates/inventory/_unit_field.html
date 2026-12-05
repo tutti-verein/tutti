@@ -1,0 +1,29 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Unit of the item form (#527): a select with "Stück" first, then the units of the chosen category, "Andere…" with a text
+   field where the category allows other units, and a unit of the item outside the list as "(nicht in der Liste)". Part of the
+   section "Bestand" of inventory/form.html and, swapped out of band (`oob`), of the answer of the route …/{type_path}/fields
+   (inventory/_category_fields.html), so it follows the category. Context: listed (forms.ListedFields with `unit`), errors, ctx.
+   Without JavaScript the text field is always visible and wins when filled. #}
+{% set choice = listed.unit %}
+{% set message = errors.get("unit") if errors else none %}
+<div class="col-6 col-md-3" id="unit-field"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <label class="form-label" for="unit">{{ choice.label }}</label>
+  <select class="form-select{{ ' is-invalid' if message }}" id="unit" name="unit"
+          {% if choice.free %}data-other-field="unit-other-box"{% endif %}
+          {% if message or choice.hint %}aria-describedby="{% if message %}unit-error {% endif %}{% if choice.hint %}unit-hint{% endif %}"{% endif %}>
+    {% for value, text in choice.options %}
+    <option value="{{ value }}" {{ "selected" if value == choice.selected }}>{{ text }}</option>
+    {% endfor %}
+    {% if choice.free %}<option value="__other__" {{ "selected" if choice.selected == "__other__" }}>Andere…</option>{% endif %}
+  </select>
+  {% if message %}<div class="invalid-feedback" id="unit-error">{{ message }}</div>{% endif %}
+  {% if choice.free %}
+  <div class="nw-other-value" id="unit-other-box">
+    <label class="form-label nw-muted" for="unit_other">{{ choice.label }}: andere</label>
+    <input class="form-control" id="unit_other" name="unit_other" value="{{ choice.other }}" maxlength="{{ choice.field.max_length }}" autocomplete="off">
+  </div>
+  {% endif %}
+  {% if choice.hint %}
+  <p class="form-text" id="unit-hint">{{ choice.hint }}{% if choice.manage %} <a href="{% if listed.category_id %}/g/{{ ctx.group.slug }}/inventory/categories/{{ listed.category_id }}{% else %}/g/{{ ctx.group.slug }}/inventory/categories?area={{ listed.area }}{% endif %}">Einheiten unter Kategorien anlegen</a>{% endif %}</p>
+  {% endif %}
+</div>

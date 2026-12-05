@@ -42,7 +42,7 @@
       {% endif %}
       <div><dt>Seit</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
       <div><dt>Zurück bis</dt><dd>{{ loan.due_on|date_de if loan.due_on else "offen" }}</dd></div>
-      {% if can_lend and loan.condition_out %}<div><dt>Zustand</dt><dd>{{ loan.condition_out }}</dd></div>{% endif %}
+      {% if can_lend and loan.condition_out %}<div><dt>Zustand</dt><dd>{{ loan.condition_out|condition_label }}</dd></div>{% endif %}
       {% if can_lend and loan.note %}<div><dt>Notiz</dt><dd>{{ loan.note }}</dd></div>{% endif %}
       {% if can_lend and (loan.confirmed_at or (confirmable and loan.recipient_kind.value == "member")) %}
       <div><dt>Bestätigt</dt><dd>{% if loan.confirmed_at %}am {{ loan.confirmed_at|datetime_de }}, {{ "mit Leihbedingungen" if loan.confirmed_terms else "ohne Leihbedingungen" }}{% else %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> noch nicht bestätigt</span>{% endif %}</dd></div>

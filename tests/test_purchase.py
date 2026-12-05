@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
-from tests.factories import add_member, make_group, make_score_set, make_user
+from tests.factories import add_member, list_values, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tests.test_accounts import second_account
 from tests.test_quotas import account_with
@@ -265,6 +265,7 @@ def test_form_saves_purchase_data(
     client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
 ) -> None:
     """The edit form stores date, shop, invoice number and cost on the score set."""
+    list_values(db_session, db_session.get(Group, score_set.group_id), shop="Notenhaus Beispiel")
     log_in(client, editor, settings)
 
     response = client.post(
