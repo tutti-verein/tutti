@@ -10,6 +10,9 @@ decided on 26.11.2026 (#200).
 
 from dataclasses import dataclass
 
+from tutti.i18n import _l
+from tutti.modules.inventar.german import german
+
 
 @dataclass(frozen=True)
 class ItemField:
@@ -93,11 +96,11 @@ ITEM_TYPES = (
     ItemType(
         "instrument",
         "instruments",
-        "Instrumente",
+        _l("Instrumente"),
         "music-note-beamed",
-        "Instrumente des Vereins mit Zubehör und Koffern",
+        _l("Instrumente des Vereins mit Zubehör und Koffern"),
         "IN",
-        fields=(ItemField("tuning", "Stimmung", max_length=20),),
+        fields=(ItemField("tuning", _l("Stimmung"), max_length=20),),
         categories=(
             DefaultCategory("Blechblasinstrument", "IN"),
             DefaultCategory("Holzblasinstrument", "IN"),
@@ -111,19 +114,23 @@ ITEM_TYPES = (
     ItemType(
         "clothing",
         "clothing",
-        "Bekleidung",
+        _l("Bekleidung"),
         "person-badge",
-        "Uniformen, Polos, Shirts, Hosen, Westen, Hüte, Helme und Krawatten",
+        _l("Uniformen, Polos, Shirts, Hosen, Westen, Hüte, Helme und Krawatten"),
         "U",
         fields=(
             # Sizes and colours only from the lists of the category, others when it allows
             # them (#485, decided 03.12.2026)
-            ItemField("size", "Größe", max_length=20, listed=True, plural="Größen"),
-            ItemField("colour", "Farbe / Ausführung", listed=True, plural="Farben"),
+            ItemField("size", _l("Größe"), max_length=20, listed=True, plural=_l("Größen")),
+            ItemField("colour", _l("Farbe / Ausführung"), listed=True, plural=_l("Farben")),
             # The cut of a part, a closed list like size and colour; new categories start with
             # CUT_OPTIONS (#493, decided 03.12.2026)
             ItemField(
-                "cut", "Schnitt", listed=True, plural="Schnitte", default_options=CUT_OPTIONS
+                "cut",
+                _l("Schnitt"),
+                listed=True,
+                plural=_l("Schnitte"),
+                default_options=CUT_OPTIONS,
             ),
         ),
         categories=(DefaultCategory("Uniform", "U"),),
@@ -135,24 +142,24 @@ ITEM_TYPES = (
     ItemType(
         "office",
         "office-supplies",
-        "Büromaterial",
+        _l("Büromaterial"),
         "printer",
-        "Drucker, Laminiergerät, Stempel, Ordner und anderes für Schriftführung und Kasse",
+        _l("Drucker, Laminiergerät, Stempel, Ordner und anderes für Schriftführung und Kasse"),
         "BM",
-        fields=(ItemField("kind", "Art"),),
+        fields=(ItemField("kind", _l("Art")),),
         categories=(DefaultCategory("Büromaterial", "BM"),),
         former_keys=("sheet_music",),
         former_fields=(
-            ItemField("title", "Titel / Bezeichnung"),
-            ItemField("publisher", "Komponist / Verlag"),
+            ItemField("title", _l("Titel / Bezeichnung")),
+            ItemField("publisher", _l("Komponist / Verlag")),
         ),
     ),
     ItemType(
         "technology",
         "technology",
-        "Technik",
+        _l("Technik"),
         "lightning-charge",
-        "Licht, Ton, Kabel, Strom und EDV",
+        _l("Licht, Ton, Kabel, Strom und EDV"),
         "TE",
         categories=(
             DefaultCategory("Beschallung", "TE"),
@@ -163,9 +170,9 @@ ITEM_TYPES = (
     ItemType(
         "event",
         "event-equipment",
-        "Fest & Mobiliar",
+        _l("Fest & Mobiliar"),
         "house-door",
-        "Zelte, Festausstattung, Tische und Stühle",
+        _l("Zelte, Festausstattung, Tische und Stühle"),
         "FE",
         categories=(
             DefaultCategory("Zelt & Ausstattung", "FE"),
@@ -175,9 +182,9 @@ ITEM_TYPES = (
     ItemType(
         "other",
         "other",
-        "Sonstiges",
+        _l("Sonstiges"),
         "box",
-        "Notenständer und alles, was in keinen anderen Bereich passt",
+        _l("Notenständer und alles, was in keinen anderen Bereich passt"),
         "SO",
         categories=(DefaultCategory("Zubehör", "ZU"),),
     ),
@@ -238,7 +245,7 @@ def fold_former_details(
     :return: The details without former fields and the note with a line ``Label: value`` per
         non-empty former field.
     """
-    former = {item_field.key: item_field.label for item_field in area.former_fields}
+    former = {item_field.key: german(item_field.label) for item_field in area.former_fields}
     lines = [note] if note else []
     kept: dict[str, object] = {}
     for key, value in details.items():

@@ -1,0 +1,126 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# List to bring of a project (#544, bring_routes.show_bring_list): a section per day of the shift plan with its
+   categories (cakes, salads) and their figures: needed, pledged firmly, unsure apart, missing or surplus and, when
+   the project has a previous one (#448), last year's need and firm pledges of the category with the same name on the
+   same day. A row of sums closes each day; a click on a category leads to its pledges. With organisation.helfer a
+   form adds a category to a day. Days come from the shift plan; without days the page points there. Context:
+   project, bring (BringList), last_year (LastYear or none), can_helpers, can_shifts, values, errors, project_url,
+   base, org_base and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "organisation/_bring_macros.html" import balance %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(project_url, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Mitbringliste") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  {% if bring.views %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/print"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Alle Tage drucken") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if last_year %}
+<p class="nw-muted"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Vorjahr zum Vergleich:") }} <a href="{{ org_base }}/projects/{{ last_year.project.id }}/bring-list">{{ last_year.project.name }}</a></p>
+{% endif %}
+
+{% if not bring.days %}
+<div class="nw-empty">
+  <i class="bi bi-basket" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Tage.") }}</strong>
+  <p>{{ _("Die Mitbringliste nutzt die Tage des Schichtplans.") }} {% if can_shifts %}{{ _("Lege dort zuerst die Tage an.") }}{% else %}{{ _("Sobald die Organisatoren Tage im Schichtplan anlegen, kannst du hier Kuchen und Salate planen.") }}{% endif %}</p>
+  {% if can_shifts %}<a class="btn btn-primary" href="{{ project_url }}/shifts/setup">{{ _("Tage anlegen") }}</a>{% endif %}
+</div>
+{% else %}
+{% for day_list in bring.days %}
+{% set figures = day_list.figures %}
+<section class="nw-section" id="tag-{{ day_list.day.id }}" aria-labelledby="day-{{ day_list.day.id }}-heading">
+  <div class="nw-section-head">
+    <h2 id="day-{{ day_list.day.id }}-heading">{{ day_list.day.day|date_de }} <small class="nw-muted">{{ day_kind_labels[day_list.day.kind.value] }}{% if day_list.day.title %} · {{ day_list.day.title }}{% endif %}</small></h2>
+    {% if day_list.views %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/print?day={{ day_list.day.day.isoformat() }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Liste für die Theke") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if day_list.views %}
+  <div class="nw-table">
+    <table class="table mb-0 nw-bring-figures">
+      <thead>
+        <tr>
+          <th scope="col">{{ _("Kategorie") }}</th>
+          <th scope="col">{{ _("Bedarf") }}</th>
+          <th scope="col">{{ _("Zugesagt") }}</th>
+          <th scope="col">{{ _("Unsicher") }}</th>
+          <th scope="col">{{ _("Stand") }}</th>
+          {% if last_year %}<th scope="col">{{ _("Vorjahr") }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for view in day_list.views %}
+        {% set before = last_year.matches.get(view.category.id) if last_year else none %}
+        <tr>
+          <td><a href="{{ org_base }}/bring-categories/{{ view.category.id }}">{{ view.category.name }}</a></td>
+          <td class="nw-num">{{ view.figures.needed or "–" }}</td>
+          <td class="nw-num">{{ view.figures.firm }}</td>
+          <td class="nw-num">{{ view.figures.tentative }}</td>
+          <td class="nw-num">{{ balance(view.figures) }}</td>
+          {% if last_year %}<td class="nw-num">{% if before %}{{ before.figures.firm }} / {{ before.figures.needed or "–" }}{% else %}<span class="nw-muted">–</span>{% endif %}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">{{ _("Summe") }}</th>
+          <td class="nw-num">{{ figures.needed }}</td>
+          <td class="nw-num">{{ figures.firm }}</td>
+          <td class="nw-num">{{ figures.tentative }}</td>
+          <td class="nw-num">{{ balance(figures) }}</td>
+          {% if last_year %}<td></td>{% endif %}
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% if last_year %}<p class="nw-muted small mt-1">{{ _("Vorjahr: fest zugesagt / Bedarf der gleichnamigen Kategorie am selben Tag.") }}</p>{% endif %}
+  {% else %}
+  <p class="nw-muted">{{ _("Für diesen Tag ist noch nichts geplant.") }}</p>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if can_helpers %}
+<form class="nw-card mt-3" method="post" action="{{ org_base }}/projects/{{ project.id }}/bring-categories" id="kategorie">
+  {% include "_csrf.html" %}
+  <fieldset>
+    <legend class="fs-6 fw-semibold">{{ _("Kategorie hinzufügen") }}</legend>
+    <div class="nw-shift-setup-row">
+      <div>
+        <label class="form-label" for="new-day">{{ _("Tag") }}</label>
+        <select class="form-select{{ invalid('day_id') }}" id="new-day" name="day_id" required>
+          {% for day_list in bring.days %}<option value="{{ day_list.day.id }}"{% if values.day_id == day_list.day.id|string %} selected{% endif %}>{{ day_list.day.day|date_de }} · {{ day_kind_labels[day_list.day.kind.value] }}</option>{% endfor %}
+        </select>
+        {{ feedback("day_id") }}
+      </div>
+      <div>
+        <label class="form-label" for="new-name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="new-name" name="name" value="{{ values.name }}" maxlength="200" required list="category-names" placeholder="{{ _('z. B. Kuchen, Salat') }}">
+        <datalist id="category-names">{% for value in category_suggestions %}<option value="{{ value }}">{% endfor %}</datalist>
+        {{ feedback("name") }}
+      </div>
+      <div>
+        <label class="form-label" for="new-needed">{{ _("Bedarf (Stück)") }}</label>
+        <input class="form-control{{ invalid('needed') }}" type="number" min="0" max="{{ max_needed }}" id="new-needed" name="needed" value="{{ values.needed }}">
+        {{ feedback("needed") }}
+      </div>
+      <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kategorie") }}</button></div>
+    </div>
+  </fieldset>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

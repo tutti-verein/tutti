@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from tutti.forscore import PART_ABBREVIATIONS, split_part
 from tutti.forscore.fields import MAX_NAME_LENGTH, piece_values, text
+from tutti.i18n import N_, _
 from tutti.models import (
     Group,
     Instrument,
@@ -52,18 +53,19 @@ from tutti.models import (
 )
 from tutti.modules.noten.catalog.service import piece_for_editing
 from tutti.modules.noten.forscore_sync.source import Source, SyncFileError
+from tutti.modules.noten.setlists.hints import MISSING_PREFIX, UNMATCHED_PREFIX
 from tutti.musical_keys import MusicalKey
 
 # Fields of the piece forScore may fill, in the order of the edit form, with their German label
 FIELDS: dict[str, str] = {
-    "arranger": "Arrangeur",
-    "genre": "Genre",
-    "duration_seconds": "Dauer",
-    "difficulty": "Schwierigkeit",
-    "musical_key": "Tonart",
-    "time_signature": "Taktart",
-    "tempo_bpm": "Tempo",
-    "tags": "Stichwörter",
+    "arranger": N_("Arrangeur"),
+    "genre": N_("Genre"),
+    "duration_seconds": N_("Dauer"),
+    "difficulty": N_("Schwierigkeit"),
+    "musical_key": N_("Tonart"),
+    "time_signature": N_("Taktart"),
+    "tempo_bpm": N_("Tempo"),
+    "tags": N_("Stichwörter"),
 }
 
 # Similarity (0 to 100) of the titles from which a score set is offered, and from which it is
@@ -81,10 +83,6 @@ MAX_CANDIDATES = 5
 PERSON_FIELDS = frozenset({"arranger"})
 _PERSON_SEPARATOR = re.compile(r"\s*(?:[,;/&]|\bund\b|\band\b)\s*", re.IGNORECASE)
 
-# Hint line of a draft setlist for a piece that is not in the stock
-MISSING_PREFIX = "Nicht im Bestand: "
-# Hint line of a work with candidates that nobody chose: probably in the stock, but not sure
-UNMATCHED_PREFIX = "Nicht zugeordnet: "
 MAX_HINT_LENGTH = 600
 
 WorkStatus = Literal["matched", "uncertain", "missing"]
@@ -144,7 +142,7 @@ class Candidate:
         if self.composer:
             label += f" ({self.composer})"
         if self.archive_number:
-            label += f", Nr. {self.archive_number}"
+            label += ", " + _("Nr. {number}").format(number=self.archive_number)
         return label
 
 
@@ -392,11 +390,17 @@ def check_selection(source: Source, selection: Selection) -> Selection:
     :raises SyncFileError: For a library or setlist the file does not have or that does not fit.
     """
     if selection.library is not None and selection.library not in source.libraries:
-        raise SyncFileError(f"Die Bibliothek „{selection.library}“ gibt es in der Datei nicht.")
+        raise SyncFileError(
+            _("Die Bibliothek „{library}“ gibt es in der Datei nicht.").format(
+                library=selection.library
+            )
+        )
     offered = set(offered_setlists(source, selection.library))
     for index in selection.setlists:
         if index not in offered:
-            raise SyncFileError(f"Die Setlist {index} gibt es in dieser Bibliothek nicht.")
+            raise SyncFileError(
+                _("Die Setlist {index} gibt es in dieser Bibliothek nicht.").format(index=index)
+            )
     return Selection(selection.library, tuple(sorted(set(selection.setlists))))
 
 
@@ -575,7 +579,7 @@ def _find_candidates(db: Session, group: Group, works: Iterable[Work]) -> dict[u
             score_cutoff=CANDIDATE_SIMILARITY,
         )
         candidates = []
-        for _, score, index in hits:
+        for _id, score, index in hits:
             item = score_sets[index]
             similarity = round(max(score, fuzz.ratio(query, titles[index])))
             if work.composer and item.piece.composer:
@@ -620,7 +624,9 @@ def _decide(
         return
     score_set = score_sets.get(work.score_set_id)
     if score_set is None:
-        raise SyncFileError(f"Der Notensatz für „{work.title}“ gehört nicht zu dieser Gruppe.")
+        raise SyncFileError(
+            _("Der Notensatz für „{title}“ gehört nicht zu dieser Gruppe.").format(title=work.title)
+        )
     if work.match is None:
         # Chosen by a client outside the offered candidates; shown like one
         work.candidates.append(
@@ -700,7 +706,7 @@ def _changes(
                 new = sorted({*current, *new}, key=str.casefold)
         changes.append(
             FieldChange(
-                name, label, display(name, current), display(name, values[name]), new, action
+                name, _(label), display(name, current), display(name, values[name]), new, action
             )
         )
     return changes
@@ -757,7 +763,7 @@ def display(name: str, value: Any) -> str:
         minutes, seconds = divmod(int(value), 60)
         return f"{minutes}:{seconds:02d}"
     if name == "tempo_bpm":
-        return f"{value} BPM"
+        return _("{bpm} BPM").format(bpm=value)
     if name == "musical_key":
         try:
             return MusicalKey.from_code(value).german
@@ -790,6 +796,7 @@ def _plan_lines(
         if work.score_set_id is not None:
             plan.append(PlanLine(SetlistEntryKind.PIECE, work.title, work.score_set_id, key))
         else:
+            # German like every hint line, the pages translate it (setlists.hints, #581)
             prefix = UNMATCHED_PREFIX if work.candidates else MISSING_PREFIX
             hint = f"{prefix}{work.title}"[:MAX_HINT_LENGTH]
             plan.append(PlanLine(SetlistEntryKind.HEADING, hint, None, key))

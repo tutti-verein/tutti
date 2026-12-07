@@ -3,23 +3,23 @@
    ``sheets_json`` carries the parsed sheets to the next step, the file itself is never stored. Sheets with the role "skip"
    show no column selects; ``prev_role_<i>`` tells the next check that a changed role needs a new guess of the columns. #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Import prüfen{% endblock %}
+{% block admin_title %}{{ _("Import prüfen") }}{% endblock %}
 {% from "_back.html" import back_link %}
 
 {# Badge for the action of an item #}
 {% macro action_badge(action) -%}
-  {%- if action == "create" -%}<span class="nw-badge nw-badge-accent">neu</span>
-  {%- elif action == "update" -%}<span class="nw-badge nw-badge-warn">geändert</span>
-  {%- elif action == "error" -%}<span class="nw-badge nw-badge-danger">Fehler</span>
-  {%- else -%}<span class="nw-badge">unverändert</span>{%- endif -%}
+  {%- if action == "create" -%}<span class="nw-badge nw-badge-accent">{{ _("neu") }}</span>
+  {%- elif action == "update" -%}<span class="nw-badge nw-badge-warn">{{ _("geändert") }}</span>
+  {%- elif action == "error" -%}<span class="nw-badge nw-badge-danger">{{ _("Fehler") }}</span>
+  {%- else -%}<span class="nw-badge">{{ _("unverändert") }}</span>{%- endif -%}
 {%- endmacro %}
 
 {% block admin_content %}
-{{ back_link(base, "Import") }}
+{{ back_link(base, _("Import")) }}
 <div class="nw-page-head">
   <div>
-    <h1>Import prüfen</h1>
-    <p>{{ sheets | length }} {{ "Blatt" if sheets | length == 1 else "Blätter" }}</p>
+    <h1>{{ _("Import prüfen") }}</h1>
+    <p>{{ ngettext("%(num)s Blatt", "%(num)s Blätter", sheets | length) }}</p>
   </div>
 </div>
 {% if error %}
@@ -33,8 +33,8 @@
   {% set i = loop.index0 %}
   {% set plan = report.sheets[i].plan %}
   <section class="nw-card nw-section" aria-labelledby="sheet-{{ i }}">
-    <h2 id="sheet-{{ i }}">{{ sheet.name }} <small class="nw-muted">({{ sheet.table.rows | length }} Zeilen)</small></h2>
-    <label class="form-label" for="role_{{ i }}">Was ist in diesem Blatt?</label>
+    <h2 id="sheet-{{ i }}">{{ sheet.name }} <small class="nw-muted">({{ ngettext("%(num)s Zeile", "%(num)s Zeilen", sheet.table.rows | length) }})</small></h2>
+    <label class="form-label" for="role_{{ i }}">{{ _("Was ist in diesem Blatt?") }}</label>
     <select class="form-select" id="role_{{ i }}" name="role_{{ i }}">
       {% for key, label in roles %}
       <option value="{{ key }}"{% if plan.role == key %} selected{% endif %}>{{ label }}</option>
@@ -44,17 +44,17 @@
     {% if plan.note %}<p class="form-text">{{ plan.note }}</p>{% endif %}
 
     {% if plan.role == "skip" %}
-    <p class="form-text">Rolle wählen und neu prüfen, dann werden die Spalten zugeordnet.</p>
+    <p class="form-text">{{ _("Rolle wählen und neu prüfen, dann werden die Spalten zugeordnet.") }}</p>
     {% else %}
     {% set fields = fields_for(plan.role) %}
-    <h3 class="h6 mt-3">Spalten zuordnen</h3>
+    <h3 class="h6 mt-3">{{ _("Spalten zuordnen") }}</h3>
     <div class="row g-3">
       {% for header in sheet.table.headers %}
       {% set c = loop.index0 %}
       <div class="col-12 col-md-6 col-xl-4">
-        <label class="form-label" for="map_{{ i }}_{{ c }}">{{ header or "(Spalte " ~ loop.index ~ ")" }}</label>
+        <label class="form-label" for="map_{{ i }}_{{ c }}">{{ header or _("(Spalte %(number)s)", number=loop.index) }}</label>
         <select class="form-select" id="map_{{ i }}_{{ c }}" name="map_{{ i }}_{{ c }}">
-          <option value="">– nicht übernehmen –</option>
+          <option value="">{{ _("– nicht übernehmen –") }}</option>
           {% for key, label in fields.items() %}
           <option value="{{ key }}"{% if plan.columns.get(c) == key %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
@@ -64,7 +64,7 @@
     </div>
     {% if sheet.table.rows %}
     <details class="mt-3">
-      <summary>Vorschau der ersten {{ [preview_rows, sheet.table.rows | length] | min }} Zeilen</summary>
+      <summary>{{ ngettext("Vorschau der ersten %(num)s Zeile", "Vorschau der ersten %(num)s Zeilen", [preview_rows, sheet.table.rows | length] | min) }}</summary>
       <div class="table-responsive mt-2">
         <table class="table">
           <thead><tr>{% for header in sheet.table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
@@ -81,51 +81,51 @@
 
   <div class="form-check nw-section">
     <input class="form-check-input" type="checkbox" id="create_categories" name="create_categories" value="1"{% if create_categories %} checked{% endif %}>
-    <label class="form-check-label" for="create_categories">Unbekannte Kategorien anlegen</label>
+    <label class="form-check-label" for="create_categories">{{ _("Unbekannte Kategorien anlegen") }}</label>
   </div>
-  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Neu prüfen</button>
+  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
 </form>
 
 <section class="nw-section" aria-labelledby="report-heading">
-  <h2 id="report-heading">Prüfbericht</h2>
+  <h2 id="report-heading">{{ _("Prüfbericht") }}</h2>
   <p>
-    <span class="nw-badge{% if report.count('create') %} nw-badge-accent{% endif %}">{{ report.count("create") }} neu</span>
-    <span class="nw-badge{% if report.count('update') %} nw-badge-warn{% endif %}">{{ report.count("update") }} geändert</span>
-    <span class="nw-badge">{{ report.count("unchanged") }} unverändert</span>
-    <span class="nw-badge{% if report.count('error') %} nw-badge-danger{% endif %}">{{ report.count("error") }} mit Fehler</span>
-    <span class="nw-badge">{{ report.retired }} ausgesondert</span>
-    <span class="nw-badge">{{ report.open_loans }} offene Ausgaben</span>
-    <span class="nw-badge">{{ report.returned_loans }} Rückgaben</span>
-    {% if report.maintenance %}<span class="nw-badge">{{ report.maintenance_records }} Wartungseinträge</span>{% endif %}
+    <span class="nw-badge{% if report.count('create') %} nw-badge-accent{% endif %}">{{ _("%(count)s neu", count=report.count("create")) }}</span>
+    <span class="nw-badge{% if report.count('update') %} nw-badge-warn{% endif %}">{{ _("%(count)s geändert", count=report.count("update")) }}</span>
+    <span class="nw-badge">{{ _("%(count)s unverändert", count=report.count("unchanged")) }}</span>
+    <span class="nw-badge{% if report.count('error') %} nw-badge-danger{% endif %}">{{ _("%(count)s mit Fehler", count=report.count("error")) }}</span>
+    <span class="nw-badge">{{ _("%(count)s ausgesondert", count=report.retired) }}</span>
+    <span class="nw-badge">{{ _("%(count)s offene Ausgaben", count=report.open_loans) }}</span>
+    <span class="nw-badge">{{ _("%(count)s Rückgaben", count=report.returned_loans) }}</span>
+    {% if report.maintenance %}<span class="nw-badge">{{ _("%(count)s Wartungseinträge", count=report.maintenance_records) }}</span>{% endif %}
   </p>
 
   {% if report.new_categories %}
-  <h3 class="h6">Neue Kategorien</h3>
+  <h3 class="h6">{{ _("Neue Kategorien") }}</h3>
   <ul>
-    {% for category in report.new_categories %}<li>{{ category.area_label }}: {{ category.name }} <span class="nw-muted">(Kürzel {{ category.prefix }})</span></li>{% endfor %}
+    {% for category in report.new_categories %}<li>{{ category.area_label }}: {{ category.name }} <span class="nw-muted">({{ _("Kürzel %(prefix)s", prefix=category.prefix) }})</span></li>{% endfor %}
   </ul>
   {% endif %}
   {% if report.new_values %}
-  <h3 class="h6">Neue Werte in Kategorien</h3>
-  <p class="nw-muted">Diese Größen und Farben stehen noch nicht in der Liste ihrer Kategorie. Der Import fügt sie dort hinzu.</p>
+  <h3 class="h6">{{ _("Neue Werte in Kategorien") }}</h3>
+  <p class="nw-muted">{{ _("Diese Größen und Farben stehen noch nicht in der Liste ihrer Kategorie. Der Import fügt sie dort hinzu.") }}</p>
   <ul>
     {% for new in report.new_values %}<li>{{ new.area_label }} · {{ new.category }}: {{ new.field }} „{{ new.value }}“</li>{% endfor %}
   </ul>
   {% endif %}
   {% if report.new_locations %}
-  <h3 class="h6">Neue Standorte</h3>
-  <p class="nw-muted">Der Import fügt sie der Liste der Standorte hinzu.</p>
+  <h3 class="h6">{{ _("Neue Standorte") }}</h3>
+  <p class="nw-muted">{{ _("Der Import fügt sie der Liste der Standorte hinzu.") }}</p>
   <ul>
     {% for location in report.new_locations %}<li>{{ location }}</li>{% endfor %}
   </ul>
   {% endif %}
   {% if report.new_manufacturers or report.new_models or report.new_shops %}
-  <h3 class="h6">Neue Hersteller, Modelle und Shops</h3>
-  <p class="nw-muted">Diese Werte stehen noch nicht in den Listen der Gruppe. Der Import fügt sie dort hinzu.</p>
+  <h3 class="h6">{{ _("Neue Hersteller, Modelle und Shops") }}</h3>
+  <p class="nw-muted">{{ _("Diese Werte stehen noch nicht in den Listen der Gruppe. Der Import fügt sie dort hinzu.") }}</p>
   <ul>
-    {% for name in report.new_manufacturers %}<li>Hersteller {{ name }}</li>{% endfor %}
-    {% for name in report.new_models %}<li>Modell {{ name }}</li>{% endfor %}
-    {% for name in report.new_shops %}<li>Shop {{ name }}</li>{% endfor %}
+    {% for name in report.new_manufacturers %}<li>{{ _("Hersteller %(name)s", name=name) }}</li>{% endfor %}
+    {% for name in report.new_models %}<li>{{ _("Modell %(name)s", name=name) }}</li>{% endfor %}
+    {% for name in report.new_shops %}<li>{{ _("Shop %(name)s", name=name) }}</li>{% endfor %}
   </ul>
   {% endif %}
 
@@ -140,17 +140,17 @@
     <li>
       <div class="nw-row">
         <span class="nw-grow">
-          <strong>{{ entry.number or "ohne Nummer" }}: {{ entry.name or "(ohne Bezeichnung)" }}</strong>
+          <strong>{{ entry.number or _("ohne Nummer") }}: {{ entry.name or _("(ohne Bezeichnung)") }}</strong>
           <small>{{ entry.area_label }}{% if entry.area_label %} · {% endif %}{{ entry.sources | map("string") | join("; ") }}</small>
           {% for message in entry.errors %}<small class="text-danger-emphasis"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ message }}</small>{% endfor %}
           {% for message in entry.warnings %}<small><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ message }}</small>{% endfor %}
-          {% for label, change in entry.changes.items() %}<small>{{ label }}: {{ change[0] or "leer" }} → {{ change[1] or "leer" }}</small>{% endfor %}
-          {% if entry.retire %}<small>wird ausgesondert</small>{% endif %}
+          {% for label, change in entry.changes.items() %}<small>{{ label }}: {{ change[0] or _("leer") }} → {{ change[1] or _("leer") }}</small>{% endfor %}
+          {% if entry.retire %}<small>{{ _("wird ausgesondert") }}</small>{% endif %}
           {% for loan in entry.loans %}
-          <small>{% if loan.returned_on %}{{ loan.recipient }}: ausgegeben am {{ loan.issued_on.strftime("%d.%m.%Y") }}, zurückgegeben am {{ loan.returned_on.strftime("%d.%m.%Y") }}{% else %}ausgegeben an {{ loan.recipient }} seit {{ loan.issued_on.strftime("%d.%m.%Y") }}{% endif %}</small>
+          <small>{% if loan.returned_on %}{{ _("%(recipient)s: ausgegeben am %(issued)s, zurückgegeben am %(returned)s", recipient=loan.recipient, issued=loan.issued_on|date_de, returned=loan.returned_on|date_de) }}{% else %}{{ _("ausgegeben an %(recipient)s seit %(issued)s", recipient=loan.recipient, issued=loan.issued_on|date_de) }}{% endif %}</small>
           {% endfor %}
           {% for record in entry.maintenance %}
-          <small><i class="bi bi-tools" aria-hidden="true"></i> {{ kind_labels[record.kind] }} vom {{ record.reported_on.strftime("%d.%m.%Y") }}: {{ record.description }} ({{ status_labels[record.status] }})</small>
+          <small><i class="bi bi-tools" aria-hidden="true"></i> {{ _("%(kind)s vom %(day)s: %(description)s (%(status)s)", kind=kind_labels[record.kind], day=record.reported_on|date_de, description=record.description, status=status_labels[record.status]) }}</small>
           {% endfor %}
         </span>
         {{ action_badge(entry.action) }}
@@ -158,21 +158,21 @@
     </li>
   {% if loop.last %}</ul>{% endif %}
   {% endfor %}
-  {% if not failed and not noted %}<p class="nw-muted">Keine Hinweise.</p>{% endif %}
+  {% if not failed and not noted %}<p class="nw-muted">{{ _("Keine Hinweise.") }}</p>{% endif %}
 
   {% set loan_problems = report.loans | rejectattr("action", "equalto", "create") | list %}
   {% if loan_problems %}
-  <h3 class="h6 mt-4">Zeilen der Ausgaben, die nicht übernommen werden</h3>
+  <h3 class="h6 mt-4">{{ _("Zeilen der Ausgaben, die nicht übernommen werden") }}</h3>
   <ul class="nw-list">
     {% for loan in loan_problems %}
     <li>
       <div class="nw-row">
         <span class="nw-grow">
-          <strong>{{ loan.number or "ohne Nummer" }}{% if loan.recipient %}: {{ loan.recipient }}{% endif %}</strong>
+          <strong>{{ loan.number or _("ohne Nummer") }}{% if loan.recipient %}: {{ loan.recipient }}{% endif %}</strong>
           <small>{{ loan.source }}</small>
           {% for message in loan.messages %}<small{% if loan.action == "error" %} class="text-danger-emphasis"{% endif %}>{{ message }}</small>{% endfor %}
         </span>
-        <span class="nw-badge{% if loan.action == 'error' %} nw-badge-danger{% endif %}">{{ "Fehler" if loan.action == "error" else "übersprungen" }}</span>
+        <span class="nw-badge{% if loan.action == 'error' %} nw-badge-danger{% endif %}">{{ _("Fehler") if loan.action == "error" else _("übersprungen") }}</span>
       </div>
     </li>
     {% endfor %}
@@ -181,17 +181,17 @@
 
   {% set maintenance_problems = report.maintenance | rejectattr("action", "equalto", "create") | list %}
   {% if maintenance_problems %}
-  <h3 class="h6 mt-4">Zeilen der Wartung, die nicht übernommen werden</h3>
+  <h3 class="h6 mt-4">{{ _("Zeilen der Wartung, die nicht übernommen werden") }}</h3>
   <ul class="nw-list">
     {% for row in maintenance_problems %}
     <li>
       <div class="nw-row">
         <span class="nw-grow">
-          <strong>{{ row.number or "ohne Nummer" }}{% if row.description %}: {{ row.description }}{% endif %}</strong>
+          <strong>{{ row.number or _("ohne Nummer") }}{% if row.description %}: {{ row.description }}{% endif %}</strong>
           <small>{{ row.source }}</small>
           {% for message in row.messages %}<small{% if row.action == "error" %} class="text-danger-emphasis"{% endif %}>{{ message }}</small>{% endfor %}
         </span>
-        <span class="nw-badge{% if row.action == 'error' %} nw-badge-danger{% endif %}">{{ "Fehler" if row.action == "error" else "übersprungen" }}</span>
+        <span class="nw-badge{% if row.action == 'error' %} nw-badge-danger{% endif %}">{{ _("Fehler") if row.action == "error" else _("übersprungen") }}</span>
       </div>
     </li>
     {% endfor %}
@@ -208,12 +208,12 @@
     {% for c, key in result.plan.columns.items() %}<input type="hidden" name="map_{{ i }}_{{ c }}" value="{{ key }}">{% endfor %}
     {% endfor %}
     {% if create_categories %}<input type="hidden" name="create_categories" value="1">{% endif %}
-    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ report.importable }} {{ "Eintrag" if report.importable == 1 else "Einträge" }} übernehmen</button>
-    {% if report.errors %}<p class="form-text">Einträge mit Fehlern werden nicht übernommen.</p>{% endif %}
+    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Eintrag übernehmen", "%(num)s Einträge übernehmen", report.importable) }}</button>
+    {% if report.errors %}<p class="form-text">{{ _("Einträge mit Fehlern werden nicht übernommen.") }}</p>{% endif %}
   </form>
   {% else %}
-  <p class="alert alert-warning nw-section">Aus dieser Zuordnung entsteht nichts. Prüfe die Rollen, die Spalten und die Hinweise oben.</p>
+  <p class="alert alert-warning nw-section">{{ _("Aus dieser Zuordnung entsteht nichts. Prüfe die Rollen, die Spalten und die Hinweise oben.") }}</p>
   {% endif %}
 </section>
-<p><a href="{{ base }}">Andere Datei wählen</a></p>
+<p><a href="{{ base }}">{{ _("Andere Datei wählen") }}</a></p>
 {% endblock %}

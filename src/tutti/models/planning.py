@@ -1,0 +1,1312 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Planning of projects and events (module "Organisation", #442): projects, work packages, tasks,
+milestones, the dependencies between them and checklists (#447).
+
+A project is an event (concert, festival, trip) or a project without an event day. It has one
+level of work packages; a task belongs to a package or directly to the project. Responsible
+people are, as with loans, either a membership of the group or a free-text name for helpers
+without an account; the name is kept as it was so a plan still reads right after a member left.
+Exactly one person is responsible for a task (decision of 05.12.2026).
+
+Dates are days (``date``). Tasks and milestones may carry a time of day besides the day, always
+on a quarter of an hour (decision of 05.12.2026: opening and shift changes need it); times are
+local wall-clock times of the group, like everything shown in the app (``clock.py``). A CHECK in
+the database keeps them on the grid, the service checks it first with a German message.
+
+A checklist (#447) hangs at a project, optionally at one of its work packages (decision of
+05.12.2026: not at single tasks), and holds items ticked off on the day itself, e.g. a packing list
+or the run of the event day. An item may name a responsible person like a task and a time of day
+on the same quarter-hour grid.
+
+Notes, documents and contacts (#449): a note (title, plain text, day, author) hangs at a project,
+optionally at one of its work packages. Documents and photos hang at a project, optionally at one
+of its tasks; their files lie in the file store below the group (``storage.planning_file_key``)
+and count towards the storage quota. Contacts (suppliers, authorities, artists) belong to the
+whole group and are linked to projects with a role; deleting a contact keeps its links without
+it, so an old plan still shows that somebody delivered the drinks, but no longer who.
+
+Templates (#448): a template holds packages, tasks, milestones, their dependencies and checklists
+of a recurring event with days as offsets to the anchor day (the first event day, or the first
+day of a project without one), times of day stay as they are. Responsible people are a function
+in free text ("Kassier"), never a person; a project made from a template keeps the function next
+to the person (``assignee_role``), so the next project can suggest the same person again. A
+project is not tied to its template, it only remembers where it came from
+(``origin_template_id``, ``origin_project_id``). Parts added later (shifts #541, requests #542,
+lists #544) keep their share of a template in ``planning_templates.extras``.
+
+Helpers (#542): the card index of a group (``planning_people``) holds everybody who helps or is
+asked at events, members and people without an account alike, with phone, email, circle
+("Aktiv", "Passiv", "Extern" from a value list of the group), where one knows them from and a
+note. A person may be linked to a membership; the pages then show the member's display name. A
+request (``planning_requests``) records per project and person whom one asked, who asked, the
+answer and how many shifts were promised. Deleting a person anonymises their requests: the row
+stays for the figures of old projects, person, note and wishes go. ``planning_settings`` holds
+settings of the module per group, so far the number of years after which the card index
+suggests deleting people nobody asked any more.
+
+Shift plan (#541): a project has days (set-up, event, tear-down) and areas ("Kasse", "Spülen");
+a shift belongs to an area on a day, starts on a quarter of an hour and ends on one, on the next
+day when the end lies before the start, or "bis Schluss" without a time. People of the card index
+or placeholders of a group (a friendly club, without names) fill its places, possibly with a
+time of their own or "vorläufig". Responsible people, first and last per area and day (or for the
+whole event) are roles of a day. A shift carries a version, so two people filling the plan at
+once do not overwrite each other.
+
+List to bring (#544): per project and day of the shift plan categories such as "Kuchen" or "Salat"
+with the number needed, and the pledges of people (of the card index or a name in free text) with
+sort, number, a hint ("glutenfrei", "für Kinder") and the mark "unsicher" (the "?" of the old
+spreadsheet). Deleting a person of the card index anonymises their pledges: they keep counting.
+
+Links to other modules (#453): a reservation (``planning_reservations``) keeps an object of a
+reservable loan kind (an inventory item) for a period of a project, with the units of a stock;
+the core refuses to issue it to others then (``tutti.loans.reservations``). A reference
+(``planning_references``) names an object of another module the project uses, so far the
+setlists of the score archive. Both store only kind and id, no foreign key into another module:
+an object that is gone shows as such.
+
+Every table carries ``group_id``, so every row is loaded restricted to the group of the request.
+``change_seq`` numbers changes for the offline sync of the app (#451, mapper events in
+``modules/organisation/events.py``); a deleted object of a kind the app keeps offline leaves a
+``PlanningSyncDeletion`` with a number of its own, dropped after 90 days. Rows are written through
+``modules/organisation/service.py`` only.
+"""
+
+import uuid
+from datetime import date, datetime, time
+from enum import StrEnum
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Time,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from tutti.models.base import Base, string_enum, utc_now
+from tutti.models.inventory import AttachmentKind
+
+
+def quarter_hour_check(column: str) -> CheckConstraint:
+    """Builds the CHECK that keeps a time column on a quarter of an hour.
+
+    :param column: Name of the ``time`` column.
+    :return: Constraint named ``<column>_quarter_hour``; an empty value passes.
+    """
+    return CheckConstraint(
+        f"{column} IS NULL OR (extract(minute FROM {column})::int % 15 = 0 "
+        f"AND extract(second FROM {column}) = 0)",
+        name=f"{column}_quarter_hour",
+    )
+
+
+class ProjectKind(StrEnum):
+    """Whether a project leads up to an event day or is a project without one."""
+
+    EVENT = "event"
+    PROJECT = "project"
+
+
+class ProjectStatus(StrEnum):
+    """Where a project stands."""
+
+    DRAFT = "draft"
+    PLANNING = "planning"
+    RUNNING = "running"
+    DONE = "done"
+    CANCELLED = "cancelled"
+
+
+class TaskStatus(StrEnum):
+    """Where a task stands; ``dropped`` is a task that is no longer needed."""
+
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+    DROPPED = "dropped"
+
+
+class TaskPriority(StrEnum):
+    """How urgent a task is."""
+
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+
+
+class PlanningProject(Base):
+    """A project or an event of a group."""
+
+    __tablename__ = "planning_projects"
+    __table_args__ = (
+        Index("ix_planning_projects_group_id_status", "group_id", "status"),
+        Index("ix_planning_projects_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint(
+            "ends_on IS NULL OR starts_on IS NULL OR ends_on >= starts_on", name="period"
+        ),
+        CheckConstraint(
+            "event_ends_on IS NULL OR event_starts_on IS NULL OR event_ends_on >= event_starts_on",
+            name="event_period",
+        ),
+        CheckConstraint("origin_project_id <> id", name="origin_not_self"),
+        CheckConstraint(
+            "(closed_on IS NOT NULL) = (status IN ('done', 'cancelled'))", name="closed_on_status"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[ProjectKind] = mapped_column(string_enum(ProjectKind))
+    description: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(200))
+    # Period of the planning (from the first preparation to the follow-up)
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    # Day or days of the event itself; empty for a project without one
+    event_starts_on: Mapped[date | None] = mapped_column(Date)
+    event_ends_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[ProjectStatus] = mapped_column(
+        string_enum(ProjectStatus), default=ProjectStatus.DRAFT, server_default="draft"
+    )
+    # Day the project was finished or cancelled (#443); set exactly for those two statuses
+    closed_on: Mapped[date | None] = mapped_column(Date)
+    # Project lead: a membership or a free-text name, the name is always filled
+    lead_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    lead_name: Mapped[str | None] = mapped_column(String(200))
+    # Function of the lead as the template names it (#448), e.g. "Vorsitz"
+    lead_role: Mapped[str | None] = mapped_column(String(200))
+    # The project this one follows (#448): copied from it, or the last project of the same template
+    origin_project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="SET NULL")
+    )
+    # Template this project was made from (#448); only the origin, changes do not flow back
+    origin_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="SET NULL"), index=True
+    )
+    # Review after the event (#449): what went well, what to change next time. Plain text with
+    # headings like the loan terms, shown again when the project is planned for next time (#448)
+    review: Mapped[str | None] = mapped_column(Text)
+    review_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_updated_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    # Change number in the group for the offline sync of the app (#451), set by mapper events
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningPackage(Base):
+    """A work package of a project; one level, tasks hang below it."""
+
+    __tablename__ = "planning_packages"
+    __table_args__ = (
+        Index("ix_planning_packages_project_id_position", "project_id", "position"),
+        Index("ix_planning_packages_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint(
+            "ends_on IS NULL OR starts_on IS NULL OR ends_on >= starts_on", name="period"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    assignee_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    assignee_name: Mapped[str | None] = mapped_column(String(200))
+    # Function of the responsible person as the template names it (#448)
+    assignee_role: Mapped[str | None] = mapped_column(String(200))
+    # Set by hand; when empty the service computes the period from the tasks of the package
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningTask(Base):
+    """A task of a project, optionally inside a work package."""
+
+    __tablename__ = "planning_tasks"
+    __table_args__ = (
+        Index("ix_planning_tasks_project_id", "project_id"),
+        Index("ix_planning_tasks_group_id_due_on", "group_id", "due_on"),
+        Index("ix_planning_tasks_assignee_membership_id", "assignee_membership_id"),
+        Index("ix_planning_tasks_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint(
+            "due_on IS NULL OR starts_on IS NULL OR due_on >= starts_on", name="period"
+        ),
+        CheckConstraint("start_time IS NULL OR starts_on IS NOT NULL", name="start_time_needs_day"),
+        CheckConstraint("due_time IS NULL OR due_on IS NOT NULL", name="due_time_needs_day"),
+        quarter_hour_check("start_time"),
+        quarter_hour_check("due_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    # Deleting a package keeps its tasks in the project, the service decides before
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_packages.id", ondelete="SET NULL"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Exactly one responsible person: a membership or a free-text name
+    assignee_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    assignee_name: Mapped[str | None] = mapped_column(String(200))
+    # Function of the responsible person as the template names it (#448)
+    assignee_role: Mapped[str | None] = mapped_column(String(200))
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    # Local time of day on a quarter of an hour, only with a day
+    start_time: Mapped[time | None] = mapped_column(Time)
+    due_on: Mapped[date | None] = mapped_column(Date)
+    due_time: Mapped[time | None] = mapped_column(Time)
+    status: Mapped[TaskStatus] = mapped_column(
+        string_enum(TaskStatus), default=TaskStatus.OPEN, server_default="open"
+    )
+    priority: Mapped[TaskPriority] = mapped_column(
+        string_enum(TaskPriority), default=TaskPriority.NORMAL, server_default="normal"
+    )
+    # When the task was done and by whom; cleared when it is reopened
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningMilestone(Base):
+    """A milestone of a project, optionally tied to a work package."""
+
+    __tablename__ = "planning_milestones"
+    __table_args__ = (
+        Index("ix_planning_milestones_project_id_due_on", "project_id", "due_on"),
+        Index("ix_planning_milestones_group_id_change_seq", "group_id", "change_seq"),
+        quarter_hour_check("due_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_packages.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    due_on: Mapped[date] = mapped_column(Date)
+    # Local time of day on a quarter of an hour, e.g. the opening of a festival
+    due_time: Mapped[time | None] = mapped_column(Time)
+    reached_on: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningDependency(Base):
+    """Task or milestone B waits until task A is done or milestone A is reached (#445).
+
+    Exactly one successor column (``task_id`` or ``milestone_id``) and exactly one predecessor
+    column are filled; both ends belong to the same project, which the service checks along with
+    cycles.
+    """
+
+    __tablename__ = "planning_dependencies"
+    __table_args__ = (
+        CheckConstraint(
+            "(predecessor_task_id IS NULL) <> (predecessor_milestone_id IS NULL)",
+            name="one_predecessor",
+        ),
+        CheckConstraint("(task_id IS NULL) <> (milestone_id IS NULL)", name="one_successor"),
+        CheckConstraint("predecessor_task_id <> task_id", name="not_self"),
+        CheckConstraint("predecessor_milestone_id <> milestone_id", name="milestone_not_self"),
+        Index(
+            "uq_planning_dependencies_task_id_predecessor_task_id",
+            "task_id",
+            "predecessor_task_id",
+            unique=True,
+            postgresql_where=text("predecessor_task_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_planning_dependencies_task_id_predecessor_milestone_id",
+            "task_id",
+            "predecessor_milestone_id",
+            unique=True,
+            postgresql_where=text("predecessor_milestone_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_planning_dependencies_milestone_id_predecessor_task_id",
+            "milestone_id",
+            "predecessor_task_id",
+            unique=True,
+            postgresql_where=text("predecessor_task_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_planning_dependencies_milestone_id_predecessor_milestone_id",
+            "milestone_id",
+            "predecessor_milestone_id",
+            unique=True,
+            postgresql_where=text("predecessor_milestone_id IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    # The waiting end: a task or (#445) a milestone
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_tasks.id", ondelete="CASCADE"), index=True
+    )
+    milestone_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_milestones.id", ondelete="CASCADE"), index=True
+    )
+    predecessor_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_tasks.id", ondelete="CASCADE"), index=True
+    )
+    predecessor_milestone_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_milestones.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PlanningChecklist(Base):
+    """A checklist of a project, optionally of one of its work packages (#447)."""
+
+    __tablename__ = "planning_checklists"
+    __table_args__ = (
+        Index("ix_planning_checklists_project_id_position", "project_id", "position"),
+        Index("ix_planning_checklists_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    # Deleting a package keeps its checklists in the project, like its tasks
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_packages.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningChecklistItem(Base):
+    """One item of a checklist, ticked off with time and person (#447)."""
+
+    __tablename__ = "planning_checklist_items"
+    __table_args__ = (
+        Index("ix_planning_checklist_items_checklist_id_position", "checklist_id", "position"),
+        Index("ix_planning_checklist_items_group_id_change_seq", "group_id", "change_seq"),
+        Index("ix_planning_checklist_items_assignee_membership_id", "assignee_membership_id"),
+        quarter_hour_check("at_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    checklist_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_checklists.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Optional responsible person: a membership or a free-text name, as with tasks
+    assignee_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    assignee_name: Mapped[str | None] = mapped_column(String(200))
+    # Function of the responsible person as the template names it (#448)
+    assignee_role: Mapped[str | None] = mapped_column(String(200))
+    # Local time of day on a quarter of an hour, for the run of the event day
+    at_time: Mapped[time | None] = mapped_column(Time)
+    # When the item was ticked off and by whom; cleared when it is unticked or the list is reset
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningNote(Base):
+    """A note of a project, optionally of one of its work packages (#449).
+
+    The text is plain: blank lines separate paragraphs, a line starting with ``# `` is a heading,
+    the same rules as the loan terms (``loans.terms.terms_blocks``).
+    """
+
+    __tablename__ = "planning_notes"
+    __table_args__ = (
+        Index("ix_planning_notes_project_id_noted_on", "project_id", "noted_on"),
+        Index("ix_planning_notes_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    # Deleting a package keeps its notes in the project, like its tasks
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_packages.id", ondelete="SET NULL"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str | None] = mapped_column(Text)
+    # Day the note is about, e.g. the meeting; today unless entered
+    noted_on: Mapped[date] = mapped_column(Date)
+    # Author as account and as name; the name stays when the account goes
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    author_name: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningAttachment(Base):
+    """A document or photo of a project in the file store, optionally of one of its tasks (#449).
+
+    Built like the attachments of inventory items (#203): photos are written again without
+    metadata, every file gets a JPEG preview, file and preview count towards the storage quota
+    (``quotas/events.py``). Deleting a task keeps its documents in the project.
+    """
+
+    __tablename__ = "planning_attachments"
+    __table_args__ = (
+        Index("ix_planning_attachments_project_id_created_at", "project_id", "created_at"),
+        Index("ix_planning_attachments_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint("size_bytes >= 0", name="size_not_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_tasks.id", ondelete="SET NULL"), index=True
+    )
+    kind: Mapped[AttachmentKind] = mapped_column(string_enum(AttachmentKind))
+    title: Mapped[str | None] = mapped_column(String(200))
+    # Name of the upload, offered again on download
+    filename: Mapped[str] = mapped_column(String(255))
+    # Generated names in the file store, see storage.planning_file_key
+    stored_name: Mapped[str] = mapped_column(String(64))
+    preview_stored_name: Mapped[str | None] = mapped_column(String(64))
+    content_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    preview_size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+    # Checksum of the stored bytes, lets the app and the account export skip known files
+    sha256: Mapped[str] = mapped_column(String(64))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningContact(Base):
+    """A contact of the group: supplier, authority, artist, drinks trade (#449).
+
+    Kept once for the whole group and linked to projects with a role. Phone, email and note are
+    personal data of third parties, only ``organisation.helfer`` sees them.
+    """
+
+    __tablename__ = "planning_contacts"
+    __table_args__ = (
+        Index("ix_planning_contacts_group_id_name", "group_id", "name"),
+        Index("ix_planning_contacts_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    company: Mapped[str | None] = mapped_column(String(200))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    email: Mapped[str | None] = mapped_column(String(254))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningContactLink(Base):
+    """A contact in a project with its role there, e.g. "Liefert Getränke" (#449).
+
+    Deleting the contact empties ``contact_id`` and keeps the role: the link is anonymised.
+    """
+
+    __tablename__ = "planning_contact_links"
+    __table_args__ = (
+        Index("ix_planning_contact_links_project_id", "project_id"),
+        Index("ix_planning_contact_links_contact_id", "contact_id"),
+        Index("ix_planning_contact_links_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_contacts.id", ondelete="SET NULL")
+    )
+    role: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+# --- Templates (#448) -------------------------------------------------------------------------
+
+
+def offset_period_check() -> CheckConstraint:
+    """Builds the CHECK that keeps the last offset of a template entry not before its first.
+
+    :return: Constraint named ``offset_period``; an empty offset passes.
+    """
+    return CheckConstraint(
+        "ends_offset IS NULL OR starts_offset IS NULL OR ends_offset >= starts_offset",
+        name="offset_period",
+    )
+
+
+class PlanningTemplate(Base):
+    """A template of a recurring event or project of a group (#448).
+
+    Offsets count days from the anchor day: the first event day, or the first day of a project
+    without one. ``-42`` is six weeks before, ``2`` two days after.
+    """
+
+    __tablename__ = "planning_templates"
+    __table_args__ = (
+        Index("ix_planning_templates_group_id_name", "group_id", "name"),
+        offset_period_check(),
+        CheckConstraint("event_days IS NULL OR event_days >= 1", name="event_days_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[ProjectKind] = mapped_column(string_enum(ProjectKind))
+    description: Mapped[str | None] = mapped_column(Text)
+    location: Mapped[str | None] = mapped_column(String(200))
+    # Number of event days, 1 for a one-day event; empty for a project without an event
+    event_days: Mapped[int | None] = mapped_column(Integer)
+    # Period of the planning around the anchor day
+    starts_offset: Mapped[int | None] = mapped_column(Integer)
+    ends_offset: Mapped[int | None] = mapped_column(Integer)
+    # Function of the project lead in free text, e.g. "Vorsitz"
+    lead_role: Mapped[str | None] = mapped_column(String(200))
+    # Project the template was last saved from, the first "Vorjahr" of projects made from it
+    source_project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="SET NULL", use_alter=True)
+    )
+    # Relative data of parts added later (#541, #542, #544), by the key of the part
+    extras: Mapped[dict[str, object]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class PlanningTemplatePackage(Base):
+    """A work package of a template, with the function responsible for it (#448)."""
+
+    __tablename__ = "planning_template_packages"
+    __table_args__ = (
+        Index("ix_planning_template_packages_template_id_position", "template_id", "position"),
+        offset_period_check(),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    assignee_role: Mapped[str | None] = mapped_column(String(200))
+    starts_offset: Mapped[int | None] = mapped_column(Integer)
+    ends_offset: Mapped[int | None] = mapped_column(Integer)
+
+
+class PlanningTemplateTask(Base):
+    """A task of a template, optionally inside one of its work packages (#448)."""
+
+    __tablename__ = "planning_template_tasks"
+    __table_args__ = (
+        Index("ix_planning_template_tasks_template_id_position", "template_id", "position"),
+        offset_period_check(),
+        CheckConstraint(
+            "start_time IS NULL OR starts_offset IS NOT NULL", name="start_time_needs_day"
+        ),
+        CheckConstraint("due_time IS NULL OR ends_offset IS NOT NULL", name="due_time_needs_day"),
+        quarter_hour_check("start_time"),
+        quarter_hour_check("due_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="CASCADE")
+    )
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_packages.id", ondelete="SET NULL"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    assignee_role: Mapped[str | None] = mapped_column(String(200))
+    # First day and due day as offsets to the anchor day, times of day as in a project
+    starts_offset: Mapped[int | None] = mapped_column(Integer)
+    start_time: Mapped[time | None] = mapped_column(Time)
+    ends_offset: Mapped[int | None] = mapped_column(Integer)
+    due_time: Mapped[time | None] = mapped_column(Time)
+    priority: Mapped[TaskPriority] = mapped_column(
+        string_enum(TaskPriority), default=TaskPriority.NORMAL, server_default="normal"
+    )
+
+
+class PlanningTemplateMilestone(Base):
+    """A milestone of a template (#448)."""
+
+    __tablename__ = "planning_template_milestones"
+    __table_args__ = (
+        Index("ix_planning_template_milestones_template_id", "template_id"),
+        quarter_hour_check("due_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="CASCADE")
+    )
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_packages.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    due_offset: Mapped[int] = mapped_column(Integer)
+    due_time: Mapped[time | None] = mapped_column(Time)
+
+
+class PlanningTemplateDependency(Base):
+    """Task or milestone B of a template waits for task or milestone A of it (#448).
+
+    Both ends belong to the same template, which the service checks along with cycles.
+    """
+
+    __tablename__ = "planning_template_dependencies"
+    __table_args__ = (
+        CheckConstraint(
+            "(predecessor_task_id IS NULL) <> (predecessor_milestone_id IS NULL)",
+            name="one_predecessor",
+        ),
+        CheckConstraint("(task_id IS NULL) <> (milestone_id IS NULL)", name="one_successor"),
+        Index("ix_planning_template_dependencies_template_id", "template_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="CASCADE")
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_tasks.id", ondelete="CASCADE")
+    )
+    milestone_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_milestones.id", ondelete="CASCADE")
+    )
+    predecessor_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_tasks.id", ondelete="CASCADE")
+    )
+    predecessor_milestone_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_milestones.id", ondelete="CASCADE")
+    )
+
+
+class PlanningTemplateChecklist(Base):
+    """A checklist of a template, optionally of one of its work packages (#448)."""
+
+    __tablename__ = "planning_template_checklists"
+    __table_args__ = (
+        Index("ix_planning_template_checklists_template_id_position", "template_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="CASCADE")
+    )
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_template_packages.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+
+
+class PlanningTemplateChecklistItem(Base):
+    """One item of a checklist of a template, without ticks (#448)."""
+
+    __tablename__ = "planning_template_checklist_items"
+    __table_args__ = (
+        Index(
+            "ix_planning_template_checklist_items_checklist_id_position", "checklist_id", "position"
+        ),
+        quarter_hour_check("at_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    checklist_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_template_checklists.id", ondelete="CASCADE")
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    assignee_role: Mapped[str | None] = mapped_column(String(200))
+    at_time: Mapped[time | None] = mapped_column(Time)
+
+
+# --- Helpers and requests (#542) --------------------------------------------------------------
+
+
+class RequestStatus(StrEnum):
+    """What came of asking a person to help at a project; ``open`` means nobody asked yet."""
+
+    OPEN = "open"
+    ASKED = "asked"
+    YES = "yes"
+    NO = "no"
+
+
+class PlanningPerson(Base):
+    """A person of the card index of helpers of a group (#542).
+
+    Phone, email and note are personal data of people often without an account: only
+    ``organisation.helfer`` sees them. With ``membership_id`` the person is a member of the group;
+    the names are kept as they were when linked, the pages show the current display name.
+    """
+
+    __tablename__ = "planning_people"
+    __table_args__ = (
+        Index("ix_planning_people_group_id_last_name", "group_id", "last_name"),
+        Index("ix_planning_people_group_id_change_seq", "group_id", "change_seq"),
+        # A member is in the card index at most once
+        UniqueConstraint("group_id", "membership_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    # The only name when a person has just one
+    last_name: Mapped[str] = mapped_column(String(100))
+    phone: Mapped[str | None] = mapped_column(String(50))
+    email: Mapped[str | None] = mapped_column(String(254))
+    # Circle from the value list of the group (``value_lists`` kind ``circle``), e.g. "Passiv"
+    circle: Mapped[str | None] = mapped_column(String(200))
+    # Where one knows the person from, e.g. "Feuerwehr" or "Mutter von Lena"
+    affiliation: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(Text)
+    membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    # Archived people stay in old projects but are no longer offered for new requests
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningRequest(Base):
+    """A person asked to help at a project, with the answer (#542).
+
+    ``person_id`` is empty once the person was deleted: the request then only counts.
+    """
+
+    __tablename__ = "planning_requests"
+    __table_args__ = (
+        Index("ix_planning_requests_project_id_status", "project_id", "status"),
+        Index("ix_planning_requests_person_id", "person_id"),
+        Index("ix_planning_requests_group_id_change_seq", "group_id", "change_seq"),
+        # A person is asked once per project; anonymised rows (no person) do not collide
+        UniqueConstraint("project_id", "person_id"),
+        CheckConstraint("shifts IS NULL OR (shifts >= 0 AND shifts <= 99)", name="shifts_range"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_people.id", ondelete="SET NULL")
+    )
+    status: Mapped[RequestStatus] = mapped_column(
+        string_enum(RequestStatus), default=RequestStatus.OPEN, server_default="open"
+    )
+    # Who asked: a membership, the name kept so the list still reads right after they left
+    requested_by_membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    requested_by_name: Mapped[str | None] = mapped_column(String(200))
+    requested_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(Text)
+    # Number of shifts the person promised
+    shifts: Mapped[int | None] = mapped_column(Integer)
+    # Days or areas the person would like, as they said it
+    wishes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningSettings(Base):
+    """Settings of the organisation module for one group (#542); a missing row means defaults."""
+
+    __tablename__ = "planning_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "helper_retention_years >= 1 AND helper_retention_years <= 20",
+            name="helper_retention_years_range",
+        ),
+    )
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Years without a request after which the card index suggests deleting a person
+    helper_retention_years: Mapped[int] = mapped_column(
+        Integer, default=3, server_default=text("3")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class ShiftDayKind(StrEnum):
+    """What happens on a day of the shift plan (#541)."""
+
+    SETUP = "setup"
+    EVENT = "event"
+    TEARDOWN = "teardown"
+
+
+class ShiftRoleKind(StrEnum):
+    """A duty of a day besides the shifts (#541): responsible for an area, first or last there.
+
+    ``first`` opens up, ``last`` leaves last and locks up; without an area they hold for the
+    whole event (e.g. a member of the board).
+    """
+
+    LEAD = "lead"
+    FIRST = "first"
+    LAST = "last"
+
+
+class PlanningShiftDay(Base):
+    """A day of the shift plan of a project (#541): set-up, event day or tear-down.
+
+    Set-up and tear-down days lie before and after the event; a title says what happens
+    ("Schilder aufstellen"). A project has each day at most once.
+    """
+
+    __tablename__ = "planning_shift_days"
+    __table_args__ = (
+        UniqueConstraint("project_id", "day"),
+        Index("ix_planning_shift_days_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    day: Mapped[date] = mapped_column(Date)
+    kind: Mapped[ShiftDayKind] = mapped_column(
+        string_enum(ShiftDayKind), default=ShiftDayKind.EVENT, server_default="event"
+    )
+    title: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningShiftArea(Base):
+    """An area of the shift plan (#541), e.g. "Kasse", "Getränke" or a special duty "Spülen".
+
+    An area holds on every day it has shifts. ``color`` is one of the keys of
+    ``shifts.AREA_COLORS``, drawn with the colour tokens of the app, never a free colour.
+    """
+
+    __tablename__ = "planning_shift_areas"
+    __table_args__ = (
+        UniqueConstraint("project_id", "name"),
+        Index("ix_planning_shift_areas_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    color: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningShift(Base):
+    """A shift of an area on a day of the shift plan (#541) with the number of helpers needed.
+
+    Start and end lie on a quarter of an hour; an end at or before the start lies on the next
+    day. ``until_close`` is "bis Schluss", an end without a time (decision of 05.12.2026).
+    ``version`` counts every change of the shift and its assignments: whoever assigns sends the
+    version they saw, so two people filling the plan at once do not overwrite each other.
+    """
+
+    __tablename__ = "planning_shifts"
+    __table_args__ = (
+        Index("ix_planning_shifts_day_id_area_id", "day_id", "area_id"),
+        Index("ix_planning_shifts_project_id", "project_id"),
+        Index("ix_planning_shifts_group_id_change_seq", "group_id", "change_seq"),
+        quarter_hour_check("starts_at"),
+        quarter_hour_check("ends_at"),
+        CheckConstraint("needed >= 1 AND needed <= 99", name="needed_range"),
+        CheckConstraint("until_close = (ends_at IS NULL)", name="end_or_until_close"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    area_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_shift_areas.id", ondelete="CASCADE")
+    )
+    day_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_shift_days.id", ondelete="CASCADE")
+    )
+    starts_at: Mapped[time] = mapped_column(Time)
+    ends_at: Mapped[time | None] = mapped_column(Time)
+    until_close: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    needed: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # What the shift is when it is more than its area, e.g. "Nachtwache"
+    label: Mapped[str | None] = mapped_column(String(200))
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningShiftAssignment(Base):
+    """A place of a shift filled (#541): a person of the card index or a placeholder.
+
+    A person may have a time of their own inside the shift and be "vorläufig" (the "?" behind a
+    name in the old spreadsheet). A placeholder stands for a group without names, e.g. a friendly
+    club, with the number of places it fills. Deleting the person anonymises the row: neither
+    person nor placeholder, it still fills its place.
+    """
+
+    __tablename__ = "planning_shift_assignments"
+    __table_args__ = (
+        Index("ix_planning_shift_assignments_person_id", "person_id"),
+        Index("ix_planning_shift_assignments_group_id_change_seq", "group_id", "change_seq"),
+        # A person is in a shift at most once; anonymised rows and placeholders do not collide
+        UniqueConstraint("shift_id", "person_id"),
+        quarter_hour_check("starts_at"),
+        quarter_hour_check("ends_at"),
+        CheckConstraint("places >= 1 AND places <= 99", name="places_range"),
+        CheckConstraint("person_id IS NULL OR placeholder IS NULL", name="person_or_placeholder"),
+        CheckConstraint("places = 1 OR placeholder IS NOT NULL", name="places_of_placeholder"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    shift_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_shifts.id", ondelete="CASCADE")
+    )
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_people.id", ondelete="SET NULL")
+    )
+    # Name of a group filling places without names, e.g. "Brassband Musterhausen"
+    placeholder: Mapped[str | None] = mapped_column(String(200))
+    places: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # Time of the person's own inside the shift, both empty for the whole shift
+    starts_at: Mapped[time | None] = mapped_column(Time)
+    ends_at: Mapped[time | None] = mapped_column(Time)
+    tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningShiftRole(Base):
+    """A duty of a day of the shift plan (#541): responsible for an area, first or last.
+
+    The person is one of the card index or a member of the group, or nobody yet: ``role`` names
+    the function in free text ("Thekenchef", "Vorstand"), the part templates keep. Without an
+    area a first or last holds for the whole event; a responsible person always has an area.
+    """
+
+    __tablename__ = "planning_shift_roles"
+    __table_args__ = (
+        Index("ix_planning_shift_roles_day_id", "day_id"),
+        Index("ix_planning_shift_roles_person_id", "person_id"),
+        Index("ix_planning_shift_roles_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint("kind <> 'lead' OR area_id IS NOT NULL", name="lead_has_area"),
+        CheckConstraint("person_id IS NULL OR membership_id IS NULL", name="one_person"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    day_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_shift_days.id", ondelete="CASCADE")
+    )
+    area_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_shift_areas.id", ondelete="CASCADE")
+    )
+    kind: Mapped[ShiftRoleKind] = mapped_column(
+        string_enum(ShiftRoleKind), default=ShiftRoleKind.LEAD, server_default="lead"
+    )
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_people.id", ondelete="SET NULL")
+    )
+    membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("memberships.id", ondelete="SET NULL")
+    )
+    role: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningBringCategory(Base):
+    """A category of the list to bring on a day of a project (#544), e.g. "Kuchen" or "Salat".
+
+    ``needed`` is the number of pieces (cakes, bowls) the day needs; 0 means "no target", the
+    pledges still count. A day has each name at most once.
+    """
+
+    __tablename__ = "planning_bring_categories"
+    __table_args__ = (
+        UniqueConstraint("day_id", "name"),
+        Index("ix_planning_bring_categories_project_id", "project_id"),
+        Index("ix_planning_bring_categories_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint("needed >= 0 AND needed <= 999", name="needed_range"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    day_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_shift_days.id", ondelete="CASCADE")
+    )
+    name: Mapped[str] = mapped_column(String(200))
+    needed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningBringPledge(Base):
+    """A pledge of the list to bring (#544): who brings what and how many.
+
+    The person is one of the card index or a name in free text (somebody not in the index);
+    both empty means the person was deleted from the card index, the pledge still counts.
+    ``tentative`` is "unsicher", counted apart from the firm pledges.
+    """
+
+    __tablename__ = "planning_bring_pledges"
+    __table_args__ = (
+        Index("ix_planning_bring_pledges_category_id", "category_id"),
+        Index("ix_planning_bring_pledges_person_id", "person_id"),
+        Index("ix_planning_bring_pledges_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint("quantity >= 1 AND quantity <= 99", name="quantity_range"),
+        CheckConstraint("person_id IS NULL OR name IS NULL", name="person_or_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_bring_categories.id", ondelete="CASCADE")
+    )
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_people.id", ondelete="SET NULL")
+    )
+    # Name of somebody not in the card index
+    name: Mapped[str | None] = mapped_column(String(200))
+    # What is brought, e.g. "Käsekuchen" or "Nudelsalat"
+    variety: Mapped[str | None] = mapped_column(String(200))
+    quantity: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    # Hint for the counter, e.g. "glutenfrei", "laktosefrei" or "für Kinder"
+    hint: Mapped[str | None] = mapped_column(String(200))
+    tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningReservation(Base):
+    """An object of another module reserved for a period of a project (#453), e.g. a tent.
+
+    ``kind`` is the loan kind of the object (``inventar.item``), ``object_id`` its id in that
+    module, without a foreign key (modules do not reach into each other's tables). ``quantity``
+    is 1 for a single object, the units needed for a stock.
+    """
+
+    __tablename__ = "planning_reservations"
+    __table_args__ = (
+        Index("ix_planning_reservations_project_id", "project_id"),
+        Index("ix_planning_reservations_kind_object_id", "kind", "object_id"),
+        Index("ix_planning_reservations_group_id_change_seq", "group_id", "change_seq"),
+        CheckConstraint("quantity >= 1 AND quantity <= 9999", name="quantity_range"),
+        CheckConstraint("ends_on >= starts_on", name="period_order"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(String(64))
+    object_id: Mapped[uuid.UUID]
+    quantity: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningReference(Base):
+    """An object of another module a project uses (#453), so far a setlist of the score archive.
+
+    Like a reservation it stores kind (``noten.setlist``) and id only; a project names each
+    object once.
+    """
+
+    __tablename__ = "planning_references"
+    __table_args__ = (
+        UniqueConstraint("project_id", "kind", "object_id"),
+        Index("ix_planning_references_kind_object_id", "kind", "object_id"),
+        Index("ix_planning_references_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(String(64))
+    object_id: Mapped[uuid.UUID]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
+class PlanningSyncDeletion(Base):
+    """A planning object deleted for the offline sync of the app (#451), with its change number.
+
+    Kinds are those the sync delivers (``modules/organisation/sync.py``): ``project``, ``package``,
+    ``task``, ``milestone``, ``checklist``, ``checklist_item``, ``note`` and ``document``. Rows
+    that go with the database cascade of their parent (the tasks of a deleted project, the items
+    of a deleted checklist) leave no record: the app drops the contents of a deleted parent itself.
+    Records expire after ``sync.CHANGES_RETENTION`` and raise ``groups.change_floor``.
+    """
+
+    __tablename__ = "planning_sync_deletions"
+    __table_args__ = (
+        Index("ix_planning_sync_deletions_group_id_change_seq", "group_id", "change_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(32))
+    # No foreign key: the record outlives the deleted row to report it
+    object_id: Mapped[uuid.UUID]
+    change_seq: Mapped[int] = mapped_column(BigInteger)
+    deleted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )

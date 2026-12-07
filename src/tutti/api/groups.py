@@ -29,6 +29,7 @@ from tutti.api.schemas import (
     UsageOut,
 )
 from tutti.db import DbSession
+from tutti.display_text import shown
 from tutti.groups.role_admin import (
     Actor,
     RoleError,
@@ -148,9 +149,9 @@ def list_permissions(ctx: ApiRolesAdminAccess) -> list[PermissionOut]:
     :param ctx: Group context of an owner.
     :return: Core permissions and those of the modules the group has switched on.
     """
-    module_keys = {module.label: module.key for module in MODULES}
+    module_keys = {shown(module.label): module.key for module in MODULES}
     return [
-        PermissionOut(key=p.key, label=p.label, module=module_keys.get(label))
+        PermissionOut(key=p.key, label=str(p.label), module=module_keys.get(label))
         for label, permissions in permission_sections(ctx.group)
         for p in permissions
     ]

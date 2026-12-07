@@ -1,0 +1,69 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Start page of the organisation module (#441, #443, #450): the current figures, the member's own open tasks
+   (``my_tasks``, only with organisation.eigene and a membership), the next projects that are not over yet as cards
+   with progress and next milestone, all of them as a Gantt chart, one row each (#446), and the charts of due and
+   finished tasks. #}
+{% from "organisation/_gantt.html" import gantt_chart %}
+{% from "_overview_figures.html" import overview_figures %}
+{% from "_chart.html" import charts as draw_charts %}
+{% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/gantt.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% set slug = ctx.group.slug %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Organisation") }}</h1>
+    <p>{{ _("Projekte und Veranstaltungen von %(group_name)s", group_name=ctx.group.name) }}</p>
+  </div>
+  <a href="{{ list_path }}" class="btn btn-outline-secondary"><i class="bi bi-calendar-event" aria-hidden="true"></i> {{ _("Alle Projekte") }}</a>
+</div>
+
+{{ overview_figures(figures, slug) }}
+
+{% if my_tasks %}
+<section class="nw-section" aria-labelledby="mine-heading">
+  <h2 class="h5" id="mine-heading">{{ _("Meine offenen Aufgaben") }}</h2>
+  <ul class="nw-list">
+    {% for entry in my_tasks %}
+    <li>
+      <a href="{{ mine_path }}#aufgaben">
+        <i class="bi bi-check2-square nw-milestone-icon" aria-hidden="true"></i>
+        <div class="nw-grow">
+          <strong>{{ entry.task.title }}</strong>
+          <small class="d-block nw-muted">{{ entry.project.name }}{% if entry.task.due_on %} {{ _("· fällig %(due_on)s", due_on=entry.task.due_on|date_de) }}{% if entry.task.due_time %}{{ _(", %(v)s Uhr", v=entry.task.due_time.strftime("%H:%M")) }}{% endif %}{% endif %}</small>
+        </div>
+        {% if entry.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="mt-2 mb-0"><a href="{{ mine_path }}">{% if my_tasks_more %}{{ ngettext("%(num)s weitere Aufgabe und alles unter Meine Aufgaben", "%(num)s weitere Aufgaben und alles unter Meine Aufgaben", my_tasks_more) }}{% else %}{{ _("Zu Meine Aufgaben") }}{% endif %}</a></p>
+</section>
+{% endif %}
+
+{% if rows %}
+<section class="nw-section" aria-labelledby="coming-heading">
+  <h2 class="h5" id="coming-heading">{{ _("Laufend und geplant") }}</h2>
+  <div class="d-grid gap-3">
+    {% for row in rows %}
+    {% include "organisation/_project_card.html" %}
+    {% endfor %}
+  </div>
+  {% if more %}
+  <p class="mt-3"><a href="{{ list_path }}">{{ ngettext("%(num)s weiteres Projekt anzeigen", "%(num)s weitere Projekte anzeigen", more) }}</a></p>
+  {% endif %}
+</section>
+{% else %}
+<div class="nw-empty"><i class="bi bi-calendar-event" aria-hidden="true"></i><strong>{{ _("Keine laufenden Projekte.") }}</strong>{% set closed_url = list_path ~ "?show=closed" %}<p>{% trans url=closed_url %}Hier erscheinen Projekte und Veranstaltungen, die noch nicht abgeschlossen sind. Abgeschlossene stehen in der <a href="{{ url }}">Projektliste</a>.{% endtrans %}</p></div>
+{% endif %}
+
+{% if overview_chart %}
+<section class="nw-section" aria-labelledby="overview-heading">
+  <h2 class="h5" id="overview-heading">{{ _("Zeitplan der Projekte") }}</h2>
+  {{ gantt_chart(overview_chart, overview.rows, overview_href, overview_legend, _("Projekte")) }}
+</section>
+{% endif %}
+
+{{ draw_charts(charts, slug) }}
+{% endblock %}

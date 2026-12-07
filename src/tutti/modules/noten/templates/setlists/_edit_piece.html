@@ -5,20 +5,20 @@
 {% from "_loan.html" import loan_badge with context %}
 <li class="nw-entry" data-entry>
   <div class="nw-row">
-    <span data-drag-handle class="nw-drag" title="Ziehen zum Sortieren" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>
+    <span data-drag-handle class="nw-drag" title="{{ _("Ziehen zum Sortieren") }}" aria-hidden="true"><i class="bi bi-grip-vertical"></i></span>
     <input type="hidden" name="entry_kind" value="piece">
     <input type="hidden" name="entry_value" value="{{ score_set_id }}" data-entry-value>
     <span class="nw-grow">
       <strong><span data-entry-number></span><span data-entry-title>{{ title }}</span></strong>
       <small data-entry-subtitle>{{ subtitle }}</small>
       {% if score_set_id and loans and score_set_id in loans %}
-      <span class="d-block mt-1">{{ loan_badge(loans.get(score_set_id)) }}{% if late_loans and score_set_id in late_loans %} <span class="nw-badge nw-badge-warn">nicht zurück bis zum Termin</span>{% endif %}</span>
+      <span class="d-block mt-1">{{ loan_badge(loans.get(score_set_id)) }}{% if late_loans and score_set_id in late_loans %} <span class="nw-badge nw-badge-warn">{{ _("nicht zurück bis zum Termin") }}</span>{% endif %}</span>
       {% endif %}
     </span>
     <span class="nw-move">
-      <button class="btn btn-sm btn-outline-secondary" type="button" data-move="up" aria-label="Nach oben"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
-      <button class="btn btn-sm btn-outline-secondary" type="button" data-move="down" aria-label="Nach unten"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-move="up" aria-label="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      <button class="btn btn-sm btn-outline-secondary" type="button" data-move="down" aria-label="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
     </span>
-    <button class="btn btn-sm btn-outline-danger" type="button" data-remove aria-label="Entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    <button class="btn btn-sm btn-outline-danger" type="button" data-remove aria-label="{{ _("Entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
   </div>
 </li>

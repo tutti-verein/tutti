@@ -2,6 +2,7 @@
 """Factories that create committed model objects with sensible test defaults."""
 
 import uuid
+from datetime import date, time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -21,6 +22,8 @@ from tutti.models import (
     InventoryItem,
     Membership,
     Piece,
+    PlanningProject,
+    PlanningTask,
     Role,
     ScoreSet,
     ScoreSetStatus,
@@ -336,3 +339,78 @@ def inspect_item(
     item.category = category
     db.commit()
     return category
+
+
+def make_project(
+    db: Session,
+    group: Group,
+    name: str = "Sommerfest",
+    *,
+    kind: str = "event",
+    event_starts_on: date | None = None,
+    status: str = "planning",
+) -> PlanningProject:
+    """Creates a planning project through the service (#442), so checks and history apply.
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the project.
+    :param name: Name of the project.
+    :param kind: ``event`` or ``project``.
+    :param event_starts_on: Day of the event, only for an event.
+    :param status: Status of the project.
+    :return: The new project.
+    """
+    from tutti.models import ProjectKind, ProjectStatus
+    from tutti.modules.organisation.service import ProjectValues, create_project
+
+    project = create_project(
+        db,
+        group,
+        ProjectValues(
+            name=name,
+            kind=ProjectKind(kind),
+            event_starts_on=event_starts_on,
+            status=ProjectStatus(status),
+        ),
+    )
+    db.commit()
+    return project
+
+
+def make_task(
+    db: Session,
+    project: PlanningProject,
+    title: str = "Getränke bestellen",
+    *,
+    assignee_membership_id: uuid.UUID | None = None,
+    assignee_name: str | None = None,
+    due_on: date | None = None,
+    due_time: time | None = None,
+) -> PlanningTask:
+    """Creates an open task of a project through the service (#442).
+
+    :param db: Database session, committed at the end.
+    :param project: The project.
+    :param title: Title of the task.
+    :param assignee_membership_id: Responsible member, or none.
+    :param assignee_name: Responsible person without an account, or none.
+    :param due_on: Due day.
+    :param due_time: Due time of day on a quarter of an hour.
+    :return: The new task.
+    """
+    from tutti.modules.organisation.service import Person, TaskValues, create_task
+
+    group = db.get(Group, project.group_id)
+    task = create_task(
+        db,
+        group,
+        project,
+        TaskValues(
+            title=title,
+            assignee=Person(membership_id=assignee_membership_id, name=assignee_name),
+            due_on=due_on,
+            due_time=due_time,
+        ),
+    )
+    db.commit()
+    return task

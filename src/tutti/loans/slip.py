@@ -41,6 +41,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import condition_label
 from tutti.filestore import FileStore
+from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind, counted_label
 from tutti.loans.service import loan_in_group
 from tutti.loans.slip_settings import slip_settings
@@ -64,7 +65,7 @@ LOGO_PARSERS = ("PNG", "JPEG", "WEBP")
 LOGO_MAX_PIXELS = 25_000_000
 # Plural of the objects for the sentence above the signature lines when a kind has no
 # ``LoanKind.plural``
-DEFAULT_PLURAL = "Sachen"
+DEFAULT_PLURAL = N_("Sachen")
 
 
 class SlipError(ValueError):
@@ -186,13 +187,13 @@ def confirmation_sentence(objects: str, *, with_terms: bool) -> str:
     :return: The sentence.
     """
     if with_terms:
-        return (
-            f"Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} "
+        return _(
+            "Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} "
             "erhalten und die Leihbedingungen zur Kenntnis genommen zu haben."
-        )
-    return (
-        f"Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} erhalten zu haben."
-    )
+        ).format(objects=objects)
+    return _(
+        "Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} erhalten zu haben."
+    ).format(objects=objects)
 
 
 def same_handover(ctx: GroupContext, loan: Loan) -> Select[tuple[Loan]]:
@@ -285,7 +286,7 @@ def object_lines(
                 entry.quantity,
                 shown[entry.object_id].label
                 if entry.object_id in shown
-                else f"{kind.label} (gelöscht)",
+                else _("{kind} (gelöscht)").format(kind=kind.label),
             ),
             details.get(entry.object_id, "").strip(),
         )
@@ -389,7 +390,7 @@ def build_slip(
     # Not locked: nothing is written, and a return meanwhile must not wait for the drawing
     loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
     if loan.returned_on is not None:
-        raise SlipError("Die Ausleihe ist schon abgeschlossen.")
+        raise SlipError(_("Die Ausleihe ist schon abgeschlossen."))
     loans, more = handover_loans(db, ctx, loan)
     # The terms cover the whole handover, also the loans beyond MAX_LINES the slip only counts
     scope_ids = [entry.object_id for entry in loans]
@@ -398,7 +399,7 @@ def build_slip(
         scope_ids = list(db.scalars(query))
     signing = slip_settings(ctx.group)
     return Slip(
-        title=kind.slip_title,
+        title=str(kind.slip_title),
         group_name=ctx.group.name,
         logo=logo_png(store, ctx.group),
         color=hex_to_rgb(ctx.group.print_primary_color),
@@ -426,7 +427,7 @@ def build_slip(
         signatures=signing.signatures,
         # The guardian line only adds to the lines to sign, never stands alone
         guardian_line=signing.effective_guardian_line,
-        objects=kind.plural or DEFAULT_PLURAL,
+        objects=_(str(kind.plural or DEFAULT_PLURAL)),
     )
 
 

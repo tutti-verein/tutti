@@ -1,0 +1,1608 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the organisation module, part 1: projects, tasks, milestones, schedule, notes,
+# contacts, documents and "My tasks" (#559). One file per area keeps parallel changes apart;
+# tutti.i18n merges all files of a language.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Organisation"
+msgstr "Organization"
+
+msgid "Projekte und Veranstaltungen planen: Arbeitspakete, Aufgaben, Meilensteine, Checklisten, Notizen, Dokumente, Kontakte, Helfer, Schichtpläne und Mitbringlisten, mit Material aus dem Inventar und Setlists aus den Noten."
+msgstr "Plan projects and events: work packages, tasks, milestones, checklists, notes, documents, contacts, helpers, shift plans and bring lists, with equipment from the inventory and setlists from the sheet music."
+
+msgid "Projekte, Zeitpläne und Checklisten ansehen"
+msgstr "View projects, schedules and checklists"
+
+msgid "Projekte, Arbeitspakete, Aufgaben, Meilensteine und Checklisten anlegen und ändern"
+msgstr "Create and change projects, work packages, tasks, milestones and checklists"
+
+msgid "Vorlagen für wiederkehrende Veranstaltungen pflegen"
+msgstr "Maintain templates for recurring events"
+
+msgid "Eigene Aufgaben und Checklistenpunkte sehen und abhaken (Meine Aufgaben)"
+msgstr "See and tick off your own tasks and checklist items (My tasks)"
+
+msgid "Helferkartei, Helfer-Anfragen und Kontakte pflegen, mit Telefonnummern, E-Mail-Adressen und Notizen"
+msgstr "Maintain the helper directory, helper requests and contacts, with phone numbers, email addresses and notes"
+
+msgid "Schichtplan einrichten und Helfer in Schichten einteilen"
+msgstr "Set up the shift plan and assign helpers to shifts"
+
+msgid "Übersicht"
+msgstr "Overview"
+
+msgid "Projekte"
+msgstr "Projects"
+
+msgid "Offene Aufgaben"
+msgstr "Open tasks"
+
+msgid "Kontakte"
+msgstr "Contacts"
+
+msgid "Helfer"
+msgstr "Helpers"
+
+msgid "Vorlagen"
+msgstr "Templates"
+
+msgid "Meine Aufgaben"
+msgstr "My tasks"
+
+msgid "Im Projekt gibt es noch nichts, worauf gewartet werden kann."
+msgstr "There is nothing in the project yet that can be waited for."
+
+msgid "Nur Aufgaben und Meilensteine dieses Projekts. Termine verschieben sich nicht von selbst, beginnt etwas zu früh, erscheint ein Hinweis."
+msgstr "Only tasks and milestones of this project. Dates do not move by themselves; if something starts too early, a notice appears."
+
+msgid "Wartet auf"
+msgstr "Waits for"
+
+msgid "Zeitachse, seitlich verschiebbar"
+msgstr "Timeline, scrollable sideways"
+
+msgid "Legende"
+msgstr "Legend"
+
+msgid "bis %(event_ends_on)s"
+msgstr "until %(event_ends_on)s"
+
+msgid "Termin offen"
+msgstr "Date open"
+
+msgid "%(starts_on)s bis %(ends_on)s"
+msgstr "%(starts_on)s to %(ends_on)s"
+
+msgid "ab %(starts_on)s"
+msgstr "from %(starts_on)s"
+
+msgid "bis %(ends_on)s"
+msgstr "until %(ends_on)s"
+
+msgid "Zeitraum offen"
+msgstr "Period open"
+
+msgid "%(v)s am %(closed_on)s"
+msgstr "%(v)s on %(closed_on)s"
+
+msgid "Fortschritt: %(percent)s Prozent"
+msgstr "Progress: %(percent)s percent"
+
+msgid "Nächster Meilenstein: <strong>%(name)s</strong>, %(day)s"
+msgstr "Next milestone: <strong>%(name)s</strong>, %(day)s"
+
+msgid ", %(time)s Uhr"
+msgstr ", %(time)s"
+
+msgid "Noch keine Dokumente oder Fotos."
+msgstr "No documents or photos yet."
+
+msgid "Lade etwa Genehmigung, Vertrag, Lageplan, Angebot, Plakat oder Fotos vom Tag hoch."
+msgstr "Upload permits, contracts, site plans, quotes, posters or photos from the day."
+
+msgid "Dateien hinzufügen"
+msgstr "Add files"
+
+msgid "PDF oder Bild. Fotos werden ohne Standort und Kameradaten gespeichert."
+msgstr "PDF or image. Photos are stored without location and camera data."
+
+msgid "%(v)s verwalten"
+msgstr "Manage %(v)s"
+
+msgid "Verwalten"
+msgstr "Manage"
+
+msgid "Titel (optional, nur bei einer Datei)"
+msgstr "Title (optional, for a single file only)"
+
+msgid "Aufgabe (optional)"
+msgstr "Task (optional)"
+
+msgid "Hochladen"
+msgstr "Upload"
+
+msgid "Alle Kontakte"
+msgstr "All contacts"
+
+msgid "Rolle von %(row_name)s ändern oder entfernen"
+msgstr "Change or remove the role of %(row_name)s"
+
+msgid "Rolle im Projekt"
+msgstr "Role in the project"
+
+msgid "Aus dem Projekt entfernen"
+msgstr "Remove from the project"
+
+msgid "Noch keine Kontakte."
+msgstr "No contacts yet."
+
+msgid "Verknüpfe Lieferanten, Behörden oder Künstler mit ihrer Rolle, etwa „Liefert Getränke“."
+msgstr "Link suppliers, authorities or artists with their role, such as “Supplies drinks”."
+
+msgid "– keine –"
+msgstr "– none –"
+
+msgid "Kontakt"
+msgstr "Contact"
+
+msgid "– wählen –"
+msgstr "– choose –"
+
+msgid "z. B. Liefert Getränke"
+msgstr "e.g. Supplies drinks"
+
+msgid "Verknüpfen"
+msgstr "Link"
+
+msgid "Die Gruppe hat noch keine Kontakte."
+msgstr "The group has no contacts yet."
+
+msgid "Kontakt anlegen"
+msgstr "Create contact"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "„%(v)s“ löschen?"
+msgstr "Delete “%(v)s”?"
+
+msgid "Notizen"
+msgstr "Notes"
+
+msgid "Noch keine Notizen."
+msgstr "No notes yet."
+
+msgid "Halte Besprechungsergebnisse und Absprachen fest, damit sie beim nächsten Mal nicht fehlen."
+msgstr "Record meeting results and agreements so they are not missing next time."
+
+msgid "Dokumente und Fotos"
+msgstr "Documents and photos"
+
+msgid "Dokumente"
+msgstr "Documents"
+
+msgid "%(size)s MB"
+msgstr "%(size)s MB"
+
+msgid "%(size)s KB"
+msgstr "%(size)s KB"
+
+msgid "Öffnen"
+msgstr "Open"
+
+msgid "%(v)s (neuer Tab)"
+msgstr "%(v)s (new tab)"
+
+msgid "Herunterladen"
+msgstr "Download"
+
+msgid "Fotos"
+msgstr "Photos"
+
+msgid "(neuer Tab)"
+msgstr "(new tab)"
+
+msgid "„%(title)s“ wieder öffnen"
+msgstr "Reopen “%(title)s”"
+
+msgid "„%(title)s“ als erledigt abhaken"
+msgstr "Tick off “%(title)s” as done"
+
+msgid "Abhaken"
+msgstr "Tick off"
+
+msgid "fällig %(due_on)s"
+msgstr "due %(due_on)s"
+
+msgid "· ab %(starts_on)s, %(v)s Uhr"
+msgstr "· from %(starts_on)s, %(v)s"
+
+msgid "niemand zuständig"
+msgstr "nobody responsible"
+
+msgid "Priorität hoch"
+msgstr "High priority"
+
+msgid "Beginnt, bevor %(late)s fertig ist"
+msgstr "Starts before %(late)s is finished"
+
+msgid "beginnt vor „%(late)s“"
+msgstr "starts before “%(late)s”"
+
+msgid "„%(title)s“ bearbeiten"
+msgstr "Edit “%(title)s”"
+
+msgid "%(num)s Notiz"
+msgid_plural "%(num)s Notizen"
+msgstr[0] "%(num)s note"
+msgstr[1] "%(num)s notes"
+
+msgid "Status und Notiz"
+msgstr "Status and note"
+
+msgid "Reihenfolge"
+msgstr "Order"
+
+msgid "Setzen"
+msgstr "Set"
+
+msgid "Wie weit bist du, was fehlt noch?"
+msgstr "How far along are you, what is still missing?"
+
+msgid "Diesen Filter gibt es nicht."
+msgstr "There is no such filter."
+
+msgid "Das Feld {field} braucht einen Wert."
+msgstr "The field {field} needs a value."
+
+msgid "Telefon, E-Mail und Notizen sehen nur Personen, die Kontakte pflegen."
+msgstr "Phone, email and notes are visible only to people who maintain contacts."
+
+msgid "Noch in keinem Projekt verknüpft."
+msgstr "Not linked to any project yet."
+
+msgid "Kontakt bearbeiten"
+msgstr "Edit contact"
+
+msgid "Neuer Kontakt"
+msgstr "New contact"
+
+msgid "z. B. Erika Beispiel"
+msgstr "e.g. Erika Example"
+
+msgid "Firma oder Behörde"
+msgstr "Company or authority"
+
+msgid "z. B. Getränke Muster"
+msgstr "e.g. Example Drinks"
+
+msgid "Telefon"
+msgstr "Phone"
+
+msgid "E-Mail"
+msgstr "Email"
+
+msgid "Zum Beispiel Öffnungszeiten oder was beim letzten Mal vereinbart wurde. Nur für Personen sichtbar, die Kontakte pflegen."
+msgstr "For example opening hours or what was agreed last time. Visible only to people who maintain contacts."
+
+msgid "Kontakt löschen"
+msgstr "Delete contact"
+
+msgid "Kontakt „%(contact_name)s“ löschen? Die Rollen in den Projekten bleiben ohne Namen stehen."
+msgstr "Delete contact “%(contact_name)s”? The roles in the projects stay without a name."
+
+msgid "Die Projekte behalten die Rolle, etwa „Liefert Getränke“, aber nicht mehr, wer es war."
+msgstr "The projects keep the role, such as “Supplies drinks”, but no longer who it was."
+
+msgid "Kontakt „{name}“ angelegt."
+msgstr "Contact “{name}” created."
+
+msgid "Kontakt gespeichert."
+msgstr "Contact saved."
+
+msgid "Kontakt „{name}“ gelöscht."
+msgstr "Contact “{name}” deleted."
+
+msgid "Bitte einen Kontakt der Liste wählen."
+msgstr "Please choose a contact from the list."
+
+msgid "Kontakt verknüpft."
+msgstr "Contact linked."
+
+msgid "Rolle gespeichert."
+msgstr "Role saved."
+
+msgid "Kontakt aus dem Projekt entfernt."
+msgstr "Contact removed from the project."
+
+msgid "Lieferanten, Behörden, Künstler und Partner der Gruppe, einmal gepflegt und in den Projekten mit ihrer Rolle verknüpft."
+msgstr "Suppliers, authorities, artists and partners of the group, maintained once and linked in the projects with their role."
+
+msgid "Suche"
+msgstr "Search"
+
+msgid "Name oder Firma"
+msgstr "Name or company"
+
+msgid "Suchen"
+msgstr "Search"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "in %(num)s Projekt"
+msgid_plural "in %(num)s Projekten"
+msgstr[0] "in %(num)s project"
+msgstr[1] "in %(num)s projects"
+
+msgid "noch in keinem Projekt"
+msgstr "not in any project yet"
+
+msgid "Kein Kontakt passt zur Suche."
+msgstr "No contact matches the search."
+
+msgid "Lege Lieferanten, Behörden oder Künstler einmal an und verknüpfe sie in den Projekten."
+msgstr "Create suppliers, authorities or artists once and link them in the projects."
+
+msgid "{label} darf höchstens {limit} Zeichen lang sein."
+msgstr "{label} must be at most {limit} characters long."
+
+msgid "Der Name"
+msgstr "The name"
+
+msgid "{label} fehlt."
+msgstr "{label} is missing."
+
+msgid "Die Telefonnummer"
+msgstr "The phone number"
+
+msgid "Bitte eine Telefonnummer aus Ziffern eingeben."
+msgstr "Please enter a phone number made of digits."
+
+msgid "Die E-Mail-Adresse"
+msgstr "The email address"
+
+msgid "Bitte eine gültige E-Mail-Adresse eingeben."
+msgstr "Please enter a valid email address."
+
+msgid "Die Firma"
+msgstr "The company"
+
+msgid "Die Notiz"
+msgstr "The note"
+
+msgid "Bitte einen Kontakt wählen."
+msgstr "Please choose a contact."
+
+msgid "Diesen Kontakt gibt es in der Gruppe nicht."
+msgstr "This contact does not exist in the group."
+
+msgid "Die Rolle"
+msgstr "The role"
+
+msgid "Kontakte lassen sich nur innerhalb der Gruppe übernehmen."
+msgstr "Contacts can only be taken over within the group."
+
+msgid "Kontakt gelöscht"
+msgstr "Contact deleted"
+
+msgid "Bitte eine Datei auswählen."
+msgstr "Please choose a file."
+
+msgid "Bitte höchstens {limit} Dateien auf einmal hochladen."
+msgstr "Please upload at most {limit} files at once."
+
+msgid "{kind} gespeichert."
+msgstr "{kind} saved."
+
+msgid "{count} Dateien gespeichert."
+msgstr "{count} files saved."
+
+msgid "{kind} gelöscht."
+msgstr "{kind} deleted."
+
+msgid "Bitte eine Aufgabe der Liste wählen."
+msgstr "Please choose a task from the list."
+
+msgid "Der Titel darf höchstens {limit} Zeichen haben."
+msgstr "The title may have at most {limit} characters."
+
+msgid "Diese Aufgabe gehört nicht zum Projekt."
+msgstr "This task does not belong to the project."
+
+msgid "Ein Projekt hat höchstens {limit} Dokumente und Fotos."
+msgstr "A project can have at most {limit} documents and photos."
+
+msgid "Foto"
+msgstr "Photo"
+
+msgid "Dokument"
+msgstr "Document"
+
+msgid "Die Datei ist zu groß (höchstens {size} MB)."
+msgstr "The file is too large (at most {size} MB)."
+
+msgid "KW {week}"
+msgstr "Wk {week}"
+
+msgid "ohne Termin"
+msgstr "no date"
+
+msgid "Beginnt vor dem Ende von: {names}"
+msgstr "Starts before the end of: {names}"
+
+msgid "Heute"
+msgstr "Today"
+
+msgid "Zeitplan"
+msgstr "Schedule"
+
+msgid "Projekt mit Fortschritt der Aufgaben"
+msgstr "Project with progress of its tasks"
+
+msgid "Veranstaltungstag"
+msgstr "Event day"
+
+msgid "Erledigt"
+msgstr "Done"
+
+msgid "In Arbeit"
+msgstr "In progress"
+
+msgid "Offen"
+msgstr "Open"
+
+msgid "Überfällig"
+msgstr "Overdue"
+
+msgid "Entfällt"
+msgstr "Dropped"
+
+msgid "Arbeitspaket mit Fortschritt"
+msgstr "Work package with progress"
+
+msgid "Meilenstein"
+msgstr "Milestone"
+
+msgid "Meilenstein erreicht"
+msgstr "Milestone reached"
+
+msgid "Abhängigkeit"
+msgstr "Dependency"
+
+msgid "Abhängigkeit verletzt"
+msgstr "Dependency violated"
+
+msgid "Veranstaltung"
+msgstr "Event"
+
+msgid "Projekt"
+msgstr "Project"
+
+msgid "Aufgabe"
+msgstr "Task"
+
+msgid "Helfer-Anfrage"
+msgstr "Helper request"
+
+msgid "Alle Projekte"
+msgstr "All projects"
+
+msgid "Meine offenen Aufgaben"
+msgstr "My open tasks"
+
+msgid "%(num)s weitere Aufgabe und alles unter Meine Aufgaben"
+msgid_plural "%(num)s weitere Aufgaben und alles unter Meine Aufgaben"
+msgstr[0] "%(num)s more task and everything under My tasks"
+msgstr[1] "%(num)s more tasks and everything under My tasks"
+
+msgid "Zu Meine Aufgaben"
+msgstr "Go to My tasks"
+
+msgid "%(num)s weiteres Projekt anzeigen"
+msgid_plural "%(num)s weitere Projekte anzeigen"
+msgstr[0] "Show %(num)s more project"
+msgstr[1] "Show %(num)s more projects"
+
+msgid "Keine laufenden Projekte."
+msgstr "No running projects."
+
+msgid "Hier erscheinen Projekte und Veranstaltungen, die noch nicht abgeschlossen sind. Abgeschlossene stehen in der <a href=\"%(url)s\">Projektliste</a>."
+msgstr "Projects and events that are not finished yet appear here. Finished ones are in the <a href=\"%(url)s\">project list</a>."
+
+msgid "Zeitplan der Projekte"
+msgstr "Schedule of the projects"
+
+msgid "Meilenstein bearbeiten"
+msgstr "Edit milestone"
+
+msgid "Neuer Meilenstein"
+msgstr "New milestone"
+
+msgid "z. B. Genehmigung liegt vor"
+msgstr "e.g. Permit received"
+
+msgid "Uhrzeit optional, in Schritten von 15 Minuten."
+msgstr "Time is optional, in steps of 15 minutes."
+
+msgid "Meilenstein löschen"
+msgstr "Delete milestone"
+
+msgid "Meilenstein „%(milestone_name)s“ wirklich löschen? Aufgaben, die darauf warten, warten danach nicht mehr."
+msgstr "Really delete milestone “%(milestone_name)s”? Tasks waiting for it will no longer wait."
+
+msgid "Aufgaben und Meilensteine, die darauf warten, verlieren diese Abhängigkeit."
+msgstr "Tasks and milestones waiting for it lose this dependency."
+
+msgid "Meilenstein „{name}“ angelegt."
+msgstr "Milestone “{name}” created."
+
+msgid "Meilenstein gespeichert."
+msgstr "Milestone saved."
+
+msgid "Meilenstein „{name}“ als erreicht markiert."
+msgstr "Milestone “{name}” marked as reached."
+
+msgid "Meilenstein „{name}“ wieder offen."
+msgstr "Milestone “{name}” reopened."
+
+msgid "Meilenstein „{name}“ gelöscht."
+msgstr "Milestone “{name}” deleted."
+
+msgid "Bitte ein Arbeitspaket der Liste wählen."
+msgstr "Please choose a work package from the list."
+
+msgid "Bitte nur Einträge der Liste wählen."
+msgstr "Please choose entries from the list only."
+
+msgid "Erreicht"
+msgstr "Reached"
+
+msgid "Was dir in den Projekten von %(group_name)s zugewiesen ist."
+msgstr "What is assigned to you in the projects of %(group_name)s."
+
+msgid "Diese Aufgabe entfällt, das ändern nur die Organisatoren."
+msgstr "This task is dropped; only the organizers can change that."
+
+msgid "Das Projekt ist abgeschlossen, die Aufgabe ändert sich nicht mehr."
+msgstr "The project is finished, the task no longer changes."
+
+msgid "Dir ist gerade keine offene Aufgabe zugewiesen."
+msgstr "No open task is assigned to you right now."
+
+msgid "Kürzlich erledigt"
+msgstr "Recently done"
+
+msgid "In den letzten {days} Tagen nichts erledigt."
+msgstr "Nothing done in the last {days} days."
+
+msgid "Das Projekt ist abgeschlossen, die Liste ändert sich nicht mehr."
+msgstr "The project is finished, the list no longer changes."
+
+msgid "Checklistenpunkte"
+msgstr "Checklist items"
+
+msgid "Dir ist gerade kein Punkt einer Checkliste zugewiesen."
+msgstr "No checklist item is assigned to you right now."
+
+msgid "Schichten"
+msgstr "Shifts"
+
+msgid "Du bist gerade in keiner Schicht eingeteilt."
+msgstr "You are not assigned to any shift right now."
+
+msgid "Meine Aufgaben ({count})"
+msgstr "My tasks ({count})"
+
+msgid "Diesen Status setzen die Organisatoren."
+msgstr "The organizers set this status."
+
+msgid "Status: {status}."
+msgstr "Status: {status}."
+
+msgid "Notiz gespeichert."
+msgstr "Note saved."
+
+msgid "Notiz bearbeiten"
+msgstr "Edit note"
+
+msgid "· geschrieben von %(author_name)s"
+msgstr "· written by %(author_name)s"
+
+msgid "z. B. Besprechung mit dem Getränkehandel"
+msgstr "e.g. Meeting with the beverage wholesaler"
+
+msgid "Datum"
+msgstr "Date"
+
+msgid "Text"
+msgstr "Text"
+
+msgid "Leerzeile = neuer Absatz. Eine Zeile mit „# “ am Anfang wird zur Überschrift."
+msgstr "Blank line = new paragraph. A line starting with “# ” becomes a heading."
+
+msgid "Anlegen"
+msgstr "Create"
+
+msgid "Notiz löschen"
+msgstr "Delete note"
+
+msgid "Notiz „%(title)s“ wirklich löschen?"
+msgstr "Really delete note “%(title)s”?"
+
+msgid "Notiz „{title}“ gespeichert."
+msgstr "Note “{title}” saved."
+
+msgid "Notiz „{title}“ gelöscht."
+msgstr "Note “{title}” deleted."
+
+msgid "Rückblick gespeichert."
+msgstr "Review saved."
+
+msgid "Rückblick entfernt."
+msgstr "Review removed."
+
+msgid "Dieses Arbeitspaket gehört nicht zum Projekt."
+msgstr "This work package does not belong to the project."
+
+msgid "Der Titel"
+msgstr "The title"
+
+msgid "Der Text"
+msgstr "The text"
+
+msgid "Der Rückblick"
+msgstr "The review"
+
+msgid "Arbeitspaket bearbeiten"
+msgstr "Edit work package"
+
+msgid "Neues Arbeitspaket"
+msgstr "New work package"
+
+msgid "Ende"
+msgstr "End"
+
+msgid "Leer: der Zeitraum ergibt sich aus den Aufgaben des Pakets."
+msgstr "Empty: the period follows from the tasks of the package."
+
+msgid ", %(v)s Uhr"
+msgstr ", %(v)s"
+
+msgid "· erreicht am %(reached_on)s"
+msgstr "· reached on %(reached_on)s"
+
+msgid "fest"
+msgstr "firm"
+
+msgid "Liegt vor dem Ende von %(late)s"
+msgstr "Lies before the end of %(late)s"
+
+msgid "liegt vor „%(late)s“"
+msgstr "lies before “%(late)s”"
+
+msgid "wartet auf"
+msgstr "waits for"
+
+msgid "„%(name)s“ wieder öffnen"
+msgstr "Reopen “%(name)s”"
+
+msgid "„%(name)s“ als erreicht markieren"
+msgstr "Mark “%(name)s” as reached"
+
+msgid "Wieder öffnen"
+msgstr "Reopen"
+
+msgid "„%(entry_name)s“ bearbeiten"
+msgstr "Edit “%(entry_name)s”"
+
+msgid "%(num)s offene Aufgabe %(when)s"
+msgid_plural "%(num)s offene Aufgaben %(when)s"
+msgstr[0] "%(num)s open task %(when)s"
+msgstr[1] "%(num)s open tasks %(when)s"
+
+msgid "bis dahin"
+msgstr "until then"
+
+msgid "davor"
+msgstr "before it"
+
+msgid "· fällig %(due_on)s"
+msgstr "· due %(due_on)s"
+
+msgid "· überfällig"
+msgstr "· overdue"
+
+msgid "Noch keine Meilensteine."
+msgstr "No milestones yet."
+
+msgid "Halte feste Termine fest, etwa Anmeldeschluss, Genehmigung oder Druck."
+msgstr "Record fixed dates, such as registration deadline, permit or printing."
+
+msgid "Person"
+msgstr "Person"
+
+msgid "nur überfällige"
+msgstr "overdue only"
+
+msgid "Filtern"
+msgstr "Filter"
+
+msgid "Filter zurücksetzen"
+msgstr "Reset filters"
+
+msgid "Filter zeigt %(shown)s von %(total)s Aufgaben"
+msgstr "Filter shows %(shown)s of %(total)s tasks"
+
+msgid "Ohne Arbeitspaket"
+msgstr "Without work package"
+
+msgid "Arbeitspaket „%(package_name)s“ bearbeiten oder verschieben"
+msgstr "Edit or move work package “%(package_name)s”"
+
+msgid "Checkliste"
+msgstr "Checklist"
+
+msgid "Nach oben"
+msgstr "Move up"
+
+msgid "Nach unten"
+msgstr "Move down"
+
+msgid "Arbeitspaket „%(package_name)s“ löschen? Seine Aufgaben bleiben im Projekt."
+msgstr "Delete work package “%(package_name)s”? Its tasks stay in the project."
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "%(v)s: %(done)s von %(total)s erledigt"
+msgstr "%(v)s: %(done)s of %(total)s done"
+
+msgid "%(done)s von %(total)s erledigt"
+msgstr "%(done)s of %(total)s done"
+
+msgid "Noch keine Aufgaben in diesem Paket."
+msgstr "No tasks in this package yet."
+
+msgid "Keine Aufgabe passt zum Filter."
+msgstr "No task matches the filter."
+
+msgid "Noch keine Aufgaben."
+msgstr "No tasks yet."
+
+msgid "Gliedere das Projekt in Arbeitspakete und verteile die Aufgaben."
+msgstr "Break the project into work packages and distribute the tasks."
+
+msgid "Checklisten"
+msgstr "Checklists"
+
+msgid "Bearbeiten"
+msgstr "Edit"
+
+msgid "%(checked)s von %(total)s abgehakt"
+msgstr "%(checked)s of %(total)s ticked"
+
+msgid "noch keine Punkte"
+msgstr "no items yet"
+
+msgid "Nächstes Mal planen"
+msgstr "Plan next time"
+
+msgid "Kopieren"
+msgstr "Copy"
+
+msgid "Noch keine Checklisten."
+msgstr "No checklists yet."
+
+msgid "Lege etwa eine Packliste oder den Ablauf am Veranstaltungstag an und hake sie vor Ort am Handy ab."
+msgstr "Create a packing list or the schedule for the event day, for example, and tick it off on site on your phone."
+
+msgid "Verschieben"
+msgstr "Shift"
+
+msgid "Helfer-Anfragen"
+msgstr "Helper requests"
+
+msgid "%(yes)s Zusagen"
+msgstr "%(yes)s confirmed"
+
+msgid "(%(shifts)s Schichten)"
+msgstr "(%(shifts)s shifts)"
+
+msgid ", %(asked)s angefragt, %(no)s Absagen, %(open)s noch nicht gefragt"
+msgstr ", %(asked)s asked, %(no)s declined, %(open)s not asked yet"
+
+msgid "Noch niemand angefragt. Setze Personen aus der Helferkartei auf die Liste oder übernimm das Vorjahr."
+msgstr "Nobody asked yet. Put people from the helper directory on the list or take over last year."
+
+msgid "Schichtplan"
+msgstr "Shift plan"
+
+msgid "Schichtplan öffnen"
+msgstr "Open shift plan"
+
+msgid "Schichtplan anlegen"
+msgstr "Create shift plan"
+
+msgid "Benötigt"
+msgstr "Needed"
+
+msgid "Besetzt"
+msgstr "Filled"
+
+msgid "Vorläufig"
+msgstr "Tentative"
+
+msgid "Platzhalter"
+msgstr "Placeholders"
+
+msgid "Als Vorlage speichern"
+msgstr "Save as template"
+
+msgid "Je Tag"
+msgstr "By day"
+
+msgid "Tag"
+msgstr "Day"
+
+msgid "Je Bereich"
+msgstr "By area"
+
+msgid "Bereich"
+msgstr "Area"
+
+msgid "Platzh."
+msgstr "Placeh."
+
+msgid "Noch kein Schichtplan. Lege die Tage und Bereiche an und teile Helfer aus der Kartei ein."
+msgstr "No shift plan yet. Create the days and areas and assign helpers from the directory."
+
+msgid "Mitbringliste"
+msgstr "Bring list"
+
+msgid "Mitbringliste öffnen"
+msgstr "Open bring list"
+
+msgid "Mitbringliste anlegen"
+msgstr "Create bring list"
+
+msgid "Kategorie"
+msgstr "Category"
+
+msgid "Bedarf"
+msgstr "Need"
+
+msgid "Zugesagt"
+msgstr "Pledged"
+
+msgid "Unsicher"
+msgstr "Unsure"
+
+msgid "Stand"
+msgstr "Status"
+
+msgid "Summe"
+msgstr "Total"
+
+msgid "Noch keine Mitbringliste. Lege je Tag Kategorien wie Kuchen oder Salat mit dem Bedarf an und trage die Zusagen ein."
+msgstr "No bring list yet. Create categories such as cake or salad with the quantity needed for each day and enter the pledges."
+
+msgid "Material aus dem Inventar"
+msgstr "Equipment from the inventory"
+
+msgid "Vormerken"
+msgstr "Reserve"
+
+msgid "Checkliste „Material“"
+msgstr "Checklist “Equipment”"
+
+msgid "am %(starts_on)s"
+msgstr "on %(starts_on)s"
+
+msgid "Vormerkung von %(label)s ändern"
+msgstr "Change the reservation of %(label)s"
+
+msgid "Vorgemerkte Gegenstände gehen im Zeitraum nicht an andere hinaus."
+msgstr "Reserved items are not issued to others during the period."
+
+msgid "Noch nichts vorgemerkt."
+msgstr "Nothing reserved yet."
+
+msgid "Merke Zelt, Bänke oder Verstärker für die Tage der Veranstaltung vor; im Zeitraum gehen sie dann nicht an andere hinaus."
+msgstr "Reserve the tent, benches or amplifiers for the days of the event; they are then not issued to others during that period."
+
+msgid "Setlists"
+msgstr "Setlists"
+
+msgid "Setlist verknüpfen"
+msgstr "Link setlist"
+
+msgid "Nicht mehr vorhanden"
+msgstr "No longer available"
+
+msgid "Verknüpfung entfernen? Die Setlist bleibt."
+msgstr "Remove the link? The setlist stays."
+
+msgid "Verknüpfung entfernen"
+msgstr "Remove link"
+
+msgid "Noch keine Setlist."
+msgstr "No setlist yet."
+
+msgid "Verknüpfe das Programm des Konzerts, dann führt ein Klick zur Setlist und zur Mappe."
+msgstr "Link the program of the concert, then one click leads to the setlist and the folder."
+
+msgid "Zeitplan als Gantt-Diagramm"
+msgstr "Schedule as Gantt chart"
+
+msgid "Arbeitspakete, Aufgaben und Meilensteine über der Zeit, mit Abhängigkeiten; als PDF in A4 oder A3 quer."
+msgstr "Work packages, tasks and milestones over time, with dependencies; as a PDF in A4 or A3 landscape."
+
+msgid "Planungszeitraum"
+msgstr "Planning period"
+
+msgid "Rückblick"
+msgstr "Review"
+
+msgid "offen"
+msgstr "open"
+
+msgid "Rückblick schreiben"
+msgstr "Write review"
+
+msgid "Was lief gut, was ändert ihr beim nächsten Mal? Der Rückblick erscheint wieder, wenn ihr das Projekt im nächsten Jahr plant."
+msgstr "What went well, what will you change next time? The review shows up again when you plan the project next year."
+
+msgid "Status ändern"
+msgstr "Change status"
+
+msgid "Übernehmen"
+msgstr "Add"
+
+msgid "Leitung"
+msgstr "Lead"
+
+msgid "Abschließen"
+msgstr "Finish"
+
+msgid "Absagen"
+msgstr "Declined"
+
+msgid "%(label)s am"
+msgstr "%(label)s on"
+
+msgid "Ohne Datum gilt heute."
+msgstr "Without a date, today applies."
+
+msgid "Fehleingabe löschen"
+msgstr "Delete a mistaken entry"
+
+msgid "Projekt „%(project_name)s“ mit allen Aufgaben, Meilensteinen und dem Verlauf wirklich löschen? Das lässt sich nicht rückgängig machen."
+msgstr "Really delete project “%(project_name)s” with all its tasks, milestones and history? This cannot be undone."
+
+msgid "Abgesagt am"
+msgstr "Cancelled on"
+
+msgid "Abgeschlossen am"
+msgstr "Finished on"
+
+msgid "Nur für Projekte, die versehentlich angelegt wurden. Abgeschlossene Projekte bleiben besser erhalten."
+msgstr "Only for projects created by mistake. Finished projects are better kept."
+
+msgid "Projekt löschen"
+msgstr "Delete project"
+
+msgid "Verlauf wird geladen …"
+msgstr "Loading history …"
+
+msgid "Vorlage"
+msgstr "Template"
+
+msgid "Vorheriges Mal"
+msgstr "Previous time"
+
+msgid "Kopiert aus"
+msgstr "Copied from"
+
+msgid "Fortschritt"
+msgstr "Progress"
+
+msgid "%(done)s von %(total)s Aufgaben erledigt"
+msgstr "%(done)s of %(total)s tasks done"
+
+msgid "Erledigte Aufgaben: %(done)s von %(total)s"
+msgstr "Finished tasks: %(done)s of %(total)s"
+
+msgid "Noch keine Aufgaben"
+msgstr "No tasks yet"
+
+msgid "Nächster Meilenstein: <strong>%(name)s</strong>, fällig am %(day)s"
+msgstr "Next milestone: <strong>%(name)s</strong>, due on %(day)s"
+
+msgid "um %(time)s Uhr"
+msgstr "at %(time)s"
+
+msgid "Meilensteine"
+msgstr "Milestones"
+
+msgid "Zu diesem Projekt gibt es keinen Rückblick."
+msgstr "There is no review for this project."
+
+msgid "Neuer Veranstaltungstag"
+msgstr "New event day"
+
+msgid "Neuer erster Tag"
+msgstr "New first day"
+
+msgid "Zuständige übernehmen"
+msgstr "Take over the people responsible"
+
+msgid "Helfer-Anfragen übernehmen (alle Personen der Anfrageliste, Antwort wieder „Offen“)"
+msgstr "Take over helper requests (all people on the request list, answer back to “Open”)"
+
+msgid "Alle Termine wandern mit dem neuen Tag. Kontakte kommen mit, Status, Haken und Erledigt-Daten nicht."
+msgstr "All dates move with the new day. Contacts come along; status, ticks and completion dates do not."
+
+msgid "Projekt anlegen"
+msgstr "Create project"
+
+msgid "Projekt bearbeiten"
+msgstr "Edit project"
+
+msgid "Neues Projekt"
+msgstr "New project"
+
+msgid "Allgemein"
+msgstr "General"
+
+msgid "Zeitraum"
+msgstr "Period"
+
+msgid "Veranstaltung von"
+msgstr "Event from"
+
+msgid "Die Veranstaltungstage gelten nur bei der Art „Veranstaltung“."
+msgstr "The event days only apply to the kind “Event”."
+
+msgid "Nur bei Abgeschlossen oder Abgesagt, leer: heute."
+msgstr "Only for Finished or Cancelled, empty: today."
+
+msgid "Name der Vorlage"
+msgstr "Name of the template"
+
+msgid "Speichern als"
+msgstr "Save as"
+
+msgid "neue Vorlage"
+msgstr "new template"
+
+msgid "ersetzt „%(template_name)s“"
+msgstr "replaces “%(template_name)s”"
+
+msgid "Termine werden zu Tagen vor oder nach dem Veranstaltungstag. Status, Haken und Erledigt-Daten bleiben im Projekt."
+msgstr "Dates become days before or after the event day. Status, ticks and completion dates stay in the project."
+
+msgid "Funktionen statt Personen"
+msgstr "Functions instead of people"
+
+msgid "Vorlagen nennen keine Personen. Gib jeder Person die Funktion, für die sie zuständig war; ohne Funktion bleibt der Eintrag in der Vorlage ohne Zuständige. Beim nächsten Projekt schlägt Tutti die Person wieder vor."
+msgstr "Templates name no people. Give each person the function they were responsible for; without a function the entry stays in the template without anyone responsible. For the next project, Tutti suggests the person again."
+
+msgid "z. B. Vorsitz"
+msgstr "e.g. chair"
+
+msgid "Funktion, z. B. Kassier"
+msgstr "Function, e.g. treasurer"
+
+msgid "Vorlage speichern"
+msgstr "Save template"
+
+msgid "Projekte und Veranstaltungen von %(group_name)s"
+msgstr "Projects and events of %(group_name)s"
+
+msgid "Aus Vorlage"
+msgstr "From template"
+
+msgid "Projekte durchsuchen"
+msgstr "Search projects"
+
+msgid "Name, Ort oder Beschreibung suchen"
+msgstr "Search name, place or description"
+
+msgid "Alle Arten"
+msgstr "All kinds"
+
+msgid "Anzeigen"
+msgstr "Show"
+
+msgid "%(num)s Eintrag"
+msgid_plural "%(num)s Einträge"
+msgstr[0] "%(num)s entry"
+msgstr[1] "%(num)s entries"
+
+msgid "Keine Treffer."
+msgstr "No results."
+
+msgid "Mit diesen Filtern gibt es keine Projekte. Ändere die Suche oder zeige alle an."
+msgstr "There are no projects with these filters. Change the search or show all."
+
+msgid "Noch keine Projekte."
+msgstr "No projects yet."
+
+msgid "Lege ein Projekt oder eine Veranstaltung an und plane Aufgaben, Meilensteine und Checklisten."
+msgstr "Create a project or an event and plan tasks, milestones and checklists."
+
+msgid "Hier erscheinen Projekte und Veranstaltungen, sobald jemand sie anlegt."
+msgstr "Projects and events appear here as soon as someone creates them."
+
+msgid "Was lief gut, was ändert ihr beim nächsten Mal?"
+msgstr "What went well, what will you change next time?"
+
+msgid "# Lief gut\nAufbau mit acht Leuten war in zwei Stunden fertig.\n\n# Nächstes Mal\nMehr Becher bestellen."
+msgstr "# Went well\nSetup with eight people was done in two hours.\n\n# Next time\nOrder more cups."
+
+msgid "Leerzeile = neuer Absatz. Eine Zeile mit „# “ am Anfang wird zur Überschrift. Ein leerer Text entfernt den Rückblick."
+msgstr "Blank line = new paragraph. A line starting with “# ” becomes a heading. An empty text removes the review."
+
+msgid "Bitte ein gültiges Datum eingeben."
+msgstr "Please enter a valid date."
+
+msgid "Bitte einen Eintrag der Liste wählen."
+msgstr "Please choose an entry from the list."
+
+msgid "Bitte ein Mitglied der Liste wählen."
+msgstr "Please choose a member from the list."
+
+msgid "Laufende und geplante Projekte über der Zeit"
+msgstr "Running and planned projects over time"
+
+msgid "Projekt „{name}“ angelegt."
+msgstr "Project “{name}” created."
+
+msgid "Projekt gespeichert."
+msgstr "Project saved."
+
+msgid "Projekt „{name}“ gelöscht."
+msgstr "Project “{name}” deleted."
+
+msgid "Korrektur eingetragen."
+msgstr "Correction entered."
+
+msgid "Abgeschlossen oder abgesagt am"
+msgstr "Finished or cancelled on"
+
+msgid "Projektleitung"
+msgstr "Project lead"
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Eine Uhrzeit braucht einen Tag."
+msgstr "A time needs a day."
+
+msgid "Der Fälligkeitstag"
+msgstr "The due day"
+
+msgid "Arbeitspaket"
+msgstr "Work package"
+
+msgid "Die Uhrzeit liegt vor dem Beginn."
+msgstr "The time is before the start."
+
+msgid "Zuständig"
+msgstr "Responsible"
+
+msgid "Beginn"
+msgstr "Start"
+
+msgid "Beginn (Uhrzeit)"
+msgstr "Start (time)"
+
+msgid "Fällig am"
+msgstr "Due on"
+
+msgid "Fällig (Uhrzeit)"
+msgstr "Due (time)"
+
+msgid "Priorität"
+msgstr "Priority"
+
+msgid "Status geändert"
+msgstr "Status changed"
+
+msgid "Termine verschoben"
+msgstr "Dates shifted"
+
+msgid "Checklistenpunkt abgehakt"
+msgstr "Checklist item ticked off"
+
+msgid "Haken entfernt"
+msgstr "Tick removed"
+
+msgid "Checkliste zurückgesetzt"
+msgstr "Checklist reset"
+
+msgid "Zuständigkeit geändert"
+msgstr "Responsibility changed"
+
+msgid "Termin geändert"
+msgstr "Date changed"
+
+msgid "Die Notiz ist leer."
+msgstr "The note is empty."
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Der Tag fehlt."
+msgstr "The day is missing."
+
+msgid "Offen und in Arbeit"
+msgstr "Open and in progress"
+
+msgid "Ein Meilenstein kann nicht in der Zukunft erreicht werden."
+msgstr "A milestone cannot be reached in the future."
+
+msgid "{label} nicht gefunden: Abhängigkeiten gibt es nur im selben Projekt."
+msgstr "{label} not found: dependencies exist only within the same project."
+
+msgid "Ein Eintrag kann nicht auf sich selbst warten."
+msgstr "An entry cannot wait for itself."
+
+msgid "„{found}“ wartet schon auf „{item}“, das ergäbe einen Kreis."
+msgstr "“{found}” already waits for “{item}”, which would create a loop."
+
+msgid "Wähle genau eine Aufgabe oder einen Meilenstein."
+msgstr "Choose exactly one task or milestone."
+
+msgid "Uhrzeiten gehen in Schritten von 15 Minuten (z. B. 14:00, 14:15, 14:30)."
+msgstr "Times go in steps of 15 minutes (e.g. 14:00, 14:15, 14:30)."
+
+msgid "{label} liegt vor dem Beginn."
+msgstr "{label} is before the start."
+
+msgid "Dieses Mitglied gehört nicht zur Gruppe."
+msgstr "This member does not belong to the group."
+
+msgid "Entwurf"
+msgstr "Draft"
+
+msgid "In Planung"
+msgstr "In planning"
+
+msgid "Läuft"
+msgstr "Running"
+
+msgid "Das Ende der Planung"
+msgstr "The end of the planning"
+
+msgid "Das Ende der Veranstaltung"
+msgstr "The end of the event"
+
+msgid "Abgeschlossen"
+msgstr "Finished"
+
+msgid "Ein Projekt ohne Veranstaltung hat keinen Veranstaltungstag."
+msgstr "A project without an event has no event day."
+
+msgid "Das Ende der Veranstaltung braucht einen Beginn."
+msgstr "The end of the event needs a start."
+
+msgid "Die Beschreibung"
+msgstr "The description"
+
+msgid "Abgesagt"
+msgstr "Cancelled"
+
+msgid "Der Ort"
+msgstr "The place"
+
+msgid "Ein Datum gibt es nur beim Abschließen oder Absagen."
+msgstr "A date only applies when finishing or cancelling."
+
+msgid "Das Datum darf nicht in der Zukunft liegen."
+msgstr "The date must not be in the future."
+
+msgid "Laufend und geplant"
+msgstr "Running and planned"
+
+msgid "Abgeschlossen und abgesagt"
+msgstr "Finished and cancelled"
+
+msgid "Alle"
+msgstr "All"
+
+msgid "Niedrig"
+msgstr "Low"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Hoch"
+msgstr "High"
+
+msgid "Das Ende"
+msgstr "The end"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Art"
+msgstr "Kind"
+
+msgid "Beschreibung"
+msgstr "Description"
+
+msgid "Ort"
+msgstr "Place"
+
+msgid "Beginn der Planung"
+msgstr "Start of planning"
+
+msgid "Ende der Planung"
+msgstr "End of planning"
+
+msgid "Veranstaltung ab"
+msgstr "Event from"
+
+msgid "Veranstaltung bis"
+msgstr "Event until"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "laufende und geplante Projekte"
+msgstr "running and planned projects"
+
+msgid "offene Aufgaben"
+msgstr "open tasks"
+
+msgid "überfällig"
+msgstr "overdue"
+
+msgid "Meilensteine in {days} Tagen"
+msgstr "Milestones in {days} days"
+
+msgid "diesen Monat erledigt"
+msgstr "done this month"
+
+msgid "Erledigte Aufgaben je Monat"
+msgstr "Finished tasks per month"
+
+msgid "Erledigte Aufgaben"
+msgstr "Finished tasks"
+
+msgid "Nach dem Tag, an dem die Aufgabe abgehakt wurde."
+msgstr "By the day the task was ticked off."
+
+msgid "{count} Aufgabe ohne Fälligkeit."
+msgid_plural "{count} Aufgaben ohne Fälligkeit."
+msgstr[0] "{count} task without a due date."
+msgstr[1] "{count} tasks without a due date."
+
+msgid "Fällige Aufgaben"
+msgstr "Tasks due"
+
+msgid "Aufgaben"
+msgstr "Tasks"
+
+msgid "Laufende und geplante Projekte"
+msgstr "Running and planned projects"
+
+msgid "Im laufenden Jahr abgeschlossene Projekte"
+msgstr "Projects finished this year"
+
+msgid "Überfällige Aufgaben"
+msgstr "Overdue tasks"
+
+msgid "Meilensteine der nächsten 30 Tage"
+msgstr "Milestones in the next 30 days"
+
+msgid "Im laufenden Monat erledigte Aufgaben"
+msgstr "Tasks done this month"
+
+msgid "Person ohne Konto"
+msgstr "Person without an account"
+
+msgid "Uhrzeiten in Schritten von 15 Minuten, nur zusammen mit einem Tag."
+msgstr "Times in steps of 15 minutes, only together with a day."
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Neue Notiz"
+msgstr "New note"
+
+msgid "Notiz speichern"
+msgstr "Save note"
+
+msgid "Aufgabe „%(title)s“ wirklich löschen?"
+msgstr "Really delete task “%(title)s”?"
+
+msgid "Aufgabe bearbeiten"
+msgstr "Edit task"
+
+msgid "Neue Aufgabe"
+msgstr "New task"
+
+msgid "Nicht mehr nötige Aufgaben besser auf „Entfällt“ setzen, dann bleiben sie im Plan sichtbar."
+msgstr "Better set tasks that are no longer needed to “Dropped”; they then stay visible in the plan."
+
+msgid "Aufgabe löschen"
+msgstr "Delete task"
+
+msgid "– ohne Arbeitspaket –"
+msgstr "– no work package –"
+
+msgid "Mitglied"
+msgstr "Member"
+
+msgid "– kein Mitglied –"
+msgstr "– no member –"
+
+msgid "oder Name ohne Konto"
+msgstr "or name without an account"
+
+msgid "Termin"
+msgstr "Date"
+
+msgid "Uhrzeit"
+msgstr "Time"
+
+msgid "Bitte eine gültige Uhrzeit eingeben."
+msgstr "Please enter a valid time."
+
+msgid "Bitte einen Status der Liste wählen."
+msgstr "Please choose a status from the list."
+
+msgid "Bitte eine Priorität der Liste wählen."
+msgstr "Please choose a priority from the list."
+
+msgid "Arbeitspaket „{name}“ angelegt."
+msgstr "Work package “{name}” created."
+
+msgid "Arbeitspaket gespeichert."
+msgstr "Work package saved."
+
+msgid "Arbeitspaket „{name}“ gelöscht, seine Aufgaben bleiben im Projekt."
+msgstr "Work package “{name}” deleted, its tasks stay in the project."
+
+msgid "Aufgabe „{title}“ angelegt."
+msgstr "Task “{title}” created."
+
+msgid "Aufgabe gespeichert."
+msgstr "Task saved."
+
+msgid "Aufgabe „{title}“ gelöscht."
+msgstr "Task “{title}” deleted."
+
+msgid "Was in den laufenden Projekten noch zu tun ist, nach Person."
+msgstr "What is still to do in the running projects, by person."
+
+msgid "Offene Aufgaben je Person"
+msgstr "Open tasks by person"
+
+msgid "%(tasks)s offen"
+msgstr "%(tasks)s open"
+
+msgid "%(overdue)s überfällig"
+msgstr "%(overdue)s overdue"
+
+msgid "%(num)s Aufgabe"
+msgid_plural "%(num)s Aufgaben"
+msgstr[0] "%(num)s task"
+msgstr[1] "%(num)s tasks"
+
+msgid ", davon %(overdue)s überfällig"
+msgstr ", %(overdue)s of them overdue"
+
+msgid "Keine offenen Aufgaben."
+msgstr "No open tasks."
+
+msgid "In den laufenden Projekten ist gerade alles erledigt oder noch nichts verteilt."
+msgstr "In the running projects everything is done right now or nothing has been distributed yet."
+
+msgid "Niemand zuständig"
+msgstr "Nobody responsible"
+
+msgid "· Veranstaltung am %(event_starts_on)s"
+msgstr "· Event on %(event_starts_on)s"
+
+msgid "Einheit der Zeitachse"
+msgstr "Unit of the time axis"
+
+msgid "Papierformat"
+msgstr "Paper size"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Einheit: %(v)s. Termine änderst du in den Formularen der Aufgaben, Arbeitspakete und Meilensteine; jede Zeile führt dorthin."
+msgstr "Unit: %(v)s. You change dates in the forms of the tasks, work packages and milestones; every row leads there."
+
+msgid "Zeilen des Zeitplans"
+msgstr "Rows of the schedule"
+
+msgid "Als Tabelle"
+msgstr "As a table"
+
+msgid "Zeitplan von %(project_name)s"
+msgstr "Schedule of %(project_name)s"
+
+msgid "Eintrag"
+msgstr "Entry"
+
+msgid "Verantwortlich"
+msgstr "In charge"
+
+msgid "Beginnt, bevor „%(late)s“ fertig ist."
+msgstr "Starts before “%(late)s” is finished."
+
+msgid "Noch nichts mit Termin."
+msgstr "Nothing with a date yet."
+
+msgid "Sobald Aufgaben, Arbeitspakete oder Meilensteine einen Tag haben, zeigt der Zeitplan sie als Balken über der Zeit."
+msgstr "As soon as tasks, work packages or milestones have a day, the schedule shows them as bars over time."
+
+msgid "Zu den Aufgaben"
+msgstr "Go to the tasks"
+
+msgid "{done} von {total} erledigt"
+msgstr "{done} of {total} done"
+
+msgid "Tage"
+msgstr "Days"
+
+msgid "Wochen"
+msgstr "Weeks"
+
+msgid "Monate"
+msgstr "Months"
+
+msgid "A4 quer"
+msgstr "A4 landscape"
+
+msgid "A3 quer"
+msgstr "A3 landscape"
+
+msgid "Zeitplan: {name}"
+msgstr "Schedule: {name}"
+
+msgid "Stand {day}"
+msgstr "As of {day}"
+
+msgid "Veranstaltung {days}"
+msgstr "Event {days}"
+
+msgid "Einheit: {unit}"
+msgstr "Unit: {unit}"
+
+msgid "erreicht"
+msgstr "reached"
+
+msgid "verletzt"
+msgstr "violated"
+
+msgid "Seite {number} von {count}"
+msgstr "Page {number} of {count}"
+
+msgid "Noch keine Arbeitspakete, Aufgaben oder Meilensteine."
+msgstr "No work packages, tasks or milestones yet."
+
+msgid "Zeitplan von {name}"
+msgstr "Schedule of {name}"
+
+msgid "Zeitplan {name}"
+msgstr "Schedule {name}"
+
+msgctxt "action"
+msgid "Übernehmen"
+msgstr "Apply"
+
+msgctxt "action"
+msgid "Absagen"
+msgstr "Call off"

@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.groups.roles import set_standard_role, standard_role
+from tutti.i18n import _l
 from tutti.models import (
     Group,
     Instrument,
@@ -65,8 +66,8 @@ DEMO_USERS = (
     DemoUser(
         "vorstand",
         "Vera Vorstand",
-        "Vorstand",
-        "Darf alles in der Gruppe: Mitglieder, Rollen, Einstellungen, Noten und Inventar.",
+        _l("Vorstand"),
+        _l("Darf alles in der Gruppe: Mitglieder, Rollen, Einstellungen, Noten und Inventar."),
         Role.EDITOR,
         ("board", "inventar"),
         ("Tenorhorn", "B", "1"),
@@ -74,16 +75,16 @@ DEMO_USERS = (
     DemoUser(
         "notenwart",
         "Nils Notenwart",
-        "Notenwart",
-        "Pflegt Noten und Setlists, importiert PDFs und verleiht Notensätze.",
+        _l("Notenwart"),
+        _l("Pflegt Noten und Setlists, importiert PDFs und verleiht Notensätze."),
         Role.EDITOR,
         instrument=("Tuba", None, None),
     ),
     DemoUser(
         "inventarwart",
         "Ina Inventarwart",
-        "Inventarwart",
-        "Pflegt das Inventar: Instrumente, Bekleidung und Ausrüstung.",
+        _l("Inventarwart"),
+        _l("Pflegt das Inventar: Instrumente, Bekleidung und Ausrüstung."),
         Role.MEMBER,
         ("inventar",),
         ("Schlagwerk", None, None),
@@ -91,16 +92,16 @@ DEMO_USERS = (
     DemoUser(
         "mitglied",
         "Max Mitglied",
-        "Mitglied",
-        "Sieht Noten und Setlists und lädt seine Stimmen herunter.",
+        _l("Mitglied"),
+        _l("Sieht Noten und Setlists und lädt seine Stimmen herunter."),
         Role.MEMBER,
         instrument=("Posaune", None, "1"),
     ),
     DemoUser(
         "neu",
         "Nora Neu",
-        "Neues Mitglied",
-        "Ist gerade dazugekommen: Tutti führt sie zum Profil, wo sie ihre Instrumente wählt.",
+        _l("Neues Mitglied"),
+        _l("Ist gerade dazugekommen: Tutti führt sie zum Profil, wo sie ihre Instrumente wählt."),
         Role.MEMBER,
         newcomer=True,
     ),

@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One task as a row (#444), on the project page, in "Alle offenen Aufgaben" and in "Meine Aufgaben"; also the
+   answer to a quick tick by htmx, which replaces the row. Expects ``task``, ``task_project``, ``notes`` (newest
+   first), ``overdue``, ``view`` (project, overview or mine) and what ``routes.row_context`` gives. Organisers tick
+   every task off, a member only their own one (through the routes of "Meine Aufgaben"), where they also set "in
+   Arbeit" and write a note. ``plan`` (optional, #445) names what the task waits for and what of that ends only after
+   it begins; that is only a hint, dates never move by themselves. #}
+{% set state = task.status.value %}
+{% set closed = state in ("done", "dropped") %}
+{% set own = own_membership_id and task.assignee_membership_id == own_membership_id %}
+{# A finished or cancelled project and a dropped task stay as the organisers left them (mine.check_own_change) #}
+{% set own_locked = state == "dropped" or (task_project and task_project.status.value in ("done", "cancelled")) %}
+{% if can_write %}{% set toggle_url = org_base ~ "/tasks/" ~ task.id ~ "/status" %}{% elif own and not own_locked %}{% set toggle_url = org_base ~ "/mine/" ~ task.id ~ "/status" %}{% else %}{% set toggle_url = "" %}{% endif %}
+<li class="nw-task{% if closed %} nw-task-closed{% endif %}" id="task-{{ task.id }}">
+  <div class="nw-task-row">
+    {% if toggle_url and state != "dropped" %}
+    <form method="post" action="{{ toggle_url }}" hx-post="{{ toggle_url }}" hx-target="#task-{{ task.id }}" hx-swap="outerHTML" class="nw-task-check">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="status" value="{{ 'open' if state == 'done' else 'done' }}">
+      <input type="hidden" name="view" value="{{ view }}">
+      <button class="nw-task-check-btn" aria-label="{{ _('„%(title)s“ wieder öffnen', title=task.title) if state == 'done' else _('„%(title)s“ als erledigt abhaken', title=task.title) }}" title="{{ _('Wieder öffnen') if state == 'done' else _('Abhaken') }}">
+        <i class="bi bi-{{ 'check-circle-fill' if state == 'done' else 'circle' }}" aria-hidden="true"></i>
+      </button>
+    </form>
+    {% else %}
+    <span class="nw-task-check nw-task-check-static" aria-hidden="true"><i class="bi bi-{{ 'check-circle-fill' if state == 'done' else ('dash-circle' if state == 'dropped' else 'circle') }}"></i></span>
+    {% endif %}
+    <div class="nw-grow">
+      <strong class="nw-task-title">{{ task.title }}</strong>
+      <small>
+        {%- if task.due_on %}<i class="bi bi-calendar" aria-hidden="true"></i> {{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}{% if task.due_time %}{{ _(", %(v)s Uhr", v=task.due_time.strftime("%H:%M")) }}{% endif %}{% else %}{{ _("ohne Termin") }}{% endif %}
+        {%- if task.starts_on and task.start_time %} {{ _("· ab %(starts_on)s, %(v)s Uhr", starts_on=task.starts_on|date_de, v=task.start_time.strftime("%H:%M")) }}{% endif %}
+        {%- if view != "mine" %} · <i class="bi bi-person" aria-hidden="true"></i> {{ task.assignee_name or _("niemand zuständig") }}{% endif %}
+        {%- if view != "project" and task_project %} · <i class="bi bi-calendar-event" aria-hidden="true"></i> {{ task_project.name }}{% endif %}
+      </small>
+      <span class="nw-task-badges">
+        {% if overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        {% if state == "in_progress" %}<span class="nw-badge nw-badge-accent">{{ _("In Arbeit") }}</span>{% elif state == "done" %}<span class="nw-badge nw-badge-ok">{{ _("Erledigt") }}</span>{% elif state == "dropped" %}<span class="nw-badge nw-badge-muted">{{ _("Entfällt") }}</span>{% endif %}
+        {% if task.priority.value == "high" and not closed %}<span class="nw-badge nw-badge-warn">{{ _("Priorität hoch") }}</span>{% endif %}
+        {% if plan and plan.late %}<span class="nw-badge nw-badge-warn" title="{{ _("Beginnt, bevor %(late)s fertig ist", late=plan.late|join(', ')) }}"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("beginnt vor „%(late)s“", late=plan.late|join('“, „')) }}</span>{% endif %}
+      </span>
+      {% if plan and plan.depends_on and not closed %}<small class="nw-task-waits"><i class="bi bi-arrow-return-right" aria-hidden="true"></i> {{ _("wartet auf") }} {% for entry in plan.depends_on %}{% if entry.finished %}<s>{{ entry.name }}</s>{% else %}{{ entry.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}
+    </div>
+    {% if can_write and view == "project" %}
+    <a class="btn btn-sm btn-outline-secondary nw-task-edit" href="{{ org_base }}/tasks/{{ task.id }}/edit" aria-label="{{ _("„%(title)s“ bearbeiten", title=task.title) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+    {% endif %}
+  </div>
+  {% set may_note = own and not own_locked and view != "project" %}
+  {% if notes or may_note or (can_write and view == "project") %}
+  <details class="nw-task-more">
+    <summary>{% if notes %}<i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ ngettext("%(num)s Notiz", "%(num)s Notizen", notes|length) }}{% elif may_note %}<i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("Status und Notiz") }}{% else %}<i class="bi bi-three-dots" aria-hidden="true"></i> {{ _("Reihenfolge") }}{% endif %}</summary>
+    {% if notes %}
+    <ul class="nw-task-notes">
+      {% for note in notes %}
+      <li><small class="nw-muted">{{ note.occurred_at|datetime_de }} · {{ note.actor_name or _("System") }}</small><p>{{ note.note }}</p></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if may_note %}
+    <form method="post" action="{{ org_base }}/mine/{{ task.id }}/status" class="nw-inline nw-task-form">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="view" value="{{ view }}">
+      <label class="form-label" for="status-{{ task.id }}">{{ _("Status") }}</label>
+      <select class="form-select form-select-sm" id="status-{{ task.id }}" name="status">
+        {% for value in own_statuses %}<option value="{{ value }}"{% if value == state %} selected{% endif %}>{{ task_status_labels[value] }}</option>{% endfor %}
+      </select>
+      <button class="btn btn-sm btn-outline-secondary">{{ _("Setzen") }}</button>
+    </form>
+    <form method="post" action="{{ org_base }}/mine/{{ task.id }}/note" class="nw-task-form">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="view" value="{{ view }}">
+      <label class="form-label" for="note-{{ task.id }}">{{ _("Notiz") }}</label>
+      <textarea class="form-control" id="note-{{ task.id }}" name="note" rows="2" maxlength="{{ max_note }}" required placeholder="{{ _("Wie weit bist du, was fehlt noch?") }}"></textarea>
+      <button class="btn btn-sm btn-outline-secondary mt-2">{{ _("Notiz speichern") }}</button>
+    </form>
+    {% endif %}
+    {% if can_write and view == "project" %}
+    <div class="nw-inline nw-task-form">
+      {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
+      <form method="post" action="{{ org_base }}/tasks/{{ task.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="{{ direction }}">
+        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </details>
+  {% endif %}
+</li>

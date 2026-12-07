@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import InventoryShare, ShareLevel
 from tutti.modules.inventar.access import ApiInventoryShareAccess
 from tutti.modules.inventar.service import InventoryConflict, InventoryError
@@ -125,7 +126,9 @@ def put_share(data: ShareInput, ctx: ApiInventoryShareAccess, db: DbSession) -> 
     except InventoryError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     except LookupError:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Diese Kategorie gibt es nicht.") from None
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, _("Diese Kategorie gibt es nicht.")
+        ) from None
     db.commit()
     return share_out(share)
 

@@ -12,6 +12,7 @@ drawing parts of ``slip_render``, so the sheets look alike."""
 
 import pymupdf
 
+from tutti.i18n import N_, _, pgettext
 from tutti.labels.render import PT_PER_MM
 from tutti.loans.slip_render import (
     CONTENT_WIDTH,
@@ -35,7 +36,7 @@ from tutti.loans.statement import Statement, StatementSection
 # Share of the width per column: object, day of issue, state at issue, planned return
 COLUMNS = (0.44, 0.15, 0.26, 0.15)
 # Heads of the columns after the first, which names the kind (``Gegenstand``, ``Notensatz``)
-HEADINGS = ("Ausgabe am", "Zustand bei Ausgabe", "Zurück bis")
+HEADINGS = (N_("Ausgabe am"), N_("Zustand bei Ausgabe"), N_("Zurück bis"))
 
 
 def render_statement(statement: Statement) -> bytes:
@@ -54,7 +55,7 @@ def render_statement(statement: Statement) -> bytes:
     if statement.signatures:
         draw_signature_block(
             writer,
-            SIGNATURE_HEADING,
+            _(SIGNATURE_HEADING),
             statement.confirmation,
             signature_labels(guardian_line=statement.guardian_line),
         )
@@ -70,14 +71,14 @@ def statement_facts(statement: Statement) -> list[tuple[str, str]]:
     :param statement: The sheet.
     :return: The facts in the order they are printed.
     """
-    facts = [("Empfänger", statement.recipient)]
+    facts = [(_("Empfänger"), statement.recipient)]
     if statement.contact:
-        facts.append(("Kontakt", statement.contact))
-    facts.append(("Stand", format_day(statement.created_on)))
+        facts.append((_("Kontakt"), statement.contact))
+    facts.append((pgettext("as of", "Stand"), format_day(statement.created_on)))
     count = ", ".join(section.counted for section in statement.sections)
     if len(statement.sections) > 1:
         count = f"{statement.count} ({count})"
-    facts.append(("Anzahl", count))
+    facts.append((_("Anzahl"), count))
     return facts
 
 
@@ -96,7 +97,7 @@ def _draw_section(writer: Writer, section: StatementSection) -> None:
     writer.y += 2 * PT_PER_MM
     draw_table(
         writer,
-        (section.label, *HEADINGS),
+        (section.label, *(_(heading) for heading in HEADINGS)),
         COLUMNS,
         [
             TableRow(

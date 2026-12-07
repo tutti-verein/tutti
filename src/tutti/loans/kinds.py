@@ -8,11 +8,14 @@ can use it.
 """
 
 import uuid
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
 from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session
+
+from tutti.i18n import _l
 
 if TYPE_CHECKING:
     from tutti.access import GroupContext
@@ -134,22 +137,46 @@ class LoanKind:
         the object itself and so needs more than the right to lend it (#483; inventory: change
         the item, with level ``write`` for a shared one). Called with the group context and the
         object id. Without it the right to lend is enough.
+    :param reservable: Whether other modules may reserve objects of the kind for a period (#453,
+        ``ReservationSource``); a reserved object does not go out to others in that period.
+    :param override_permission: Permission of the kind's own module that may issue an object
+        despite a reservation or cancel the reservation (inventory: ``inventar.schreiben``),
+        besides the permission the reserving module names. ``None`` leaves it to that module.
+    :param unavailable: Tells which objects cannot be used right now and why, for the hints on a
+        reservation (#453): called with the group and the ids, returns a short German text by id
+        (``in Reparatur``). Loans are counted by the core itself. Without it only loans count.
+    :param issue_title: Heading of the form that lends one object, as a whole phrase
+        (``Notensatz ausleihen``), so each language orders and cases it itself (#580). Required,
+        because a heading composed from ``label`` and ``verb`` cannot be translated.
+    :param issue_title_plural: Heading of the pages that lend several objects at once
+        (``Notensätze ausleihen``); required like ``issue_title``.
+    :param label_in_text: ``label`` as it stands inside a sentence (``lazy_pgettext`` with the
+        context ``in a sentence``), such as ``Gegenstand suchen`` on the reservation form, which
+        English writes ``Search item`` (#580); required like ``issue_title``.
+    :param plural_in_text: ``plural`` as it stands inside a sentence (``lazy_pgettext`` with the
+        context ``in a sentence``), because English writes the noun in lower case there and
+        German does not (#580); required like ``issue_title``.
     """
 
     key: str
     label: str
     permission: str
     describe: Callable[[Session, uuid.UUID, Collection[uuid.UUID]], Mapping[uuid.UUID, LoanObject]]
+    # Required: a heading composed from label and verb reads "issue Item" in English (#580)
+    issue_title: str
+    issue_title_plural: str
+    label_in_text: str
+    plural_in_text: str
     status_note: str = ""
-    verb: str = "ausleihen"
-    done: str = "ausgeliehen"
+    verb: str = field(default_factory=lambda: _l("ausleihen"))
+    done: str = field(default_factory=lambda: _l("ausgeliehen"))
     note_placeholder: str = ""
     check: Callable[[Session, uuid.UUID, uuid.UUID], str | None] | None = None
     owner_of: Callable[[Session, uuid.UUID], uuid.UUID | None] | None = None
     companions: Callable[[Session, uuid.UUID, uuid.UUID], Mapping[uuid.UUID, LoanObject]] | None = (
         None
     )
-    slip_title: str = "Leihschein"
+    slip_title: str = field(default_factory=lambda: _l("Leihschein"))
     slip_details: (
         Callable[[Session, uuid.UUID, Collection[uuid.UUID]], Mapping[uuid.UUID, str]] | None
     ) = None
@@ -166,14 +193,35 @@ class LoanKind:
     )
     write_off: Callable[[Session, uuid.UUID, int], None] | None = None
     may_write_off: "Callable[[Session, GroupContext, uuid.UUID], bool] | None" = None
+    reservable: bool = False
+    override_permission: str | None = None
+    unavailable: (
+        Callable[[Session, uuid.UUID, Collection[uuid.UUID]], Mapping[uuid.UUID, str]] | None
+    ) = None
+
+    def issue_heading(self, several: bool = False) -> str:
+        """Gives the heading of a page that lends objects of this kind.
+
+        :param several: ``True`` for the pages that lend several objects at once.
+        :return: ``Gegenstand ausgeben`` or ``Gegenstände ausgeben`` in the language of the
+            request.
+        """
+        return str(self.issue_title_plural if several else self.issue_title)
+
+    def objects_in_text(self) -> str:
+        """Names objects of this kind inside a sentence.
+
+        :return: ``Gegenstände`` in German, ``items`` in English.
+        """
+        return str(self.plural_in_text)
 
     def counted(self, count: int) -> str:
-        """Writes a number of objects of this kind in German.
+        """Writes a number of objects of this kind in the language of the request.
 
         :param count: How many objects.
-        :return: ``1 Notensatz``, ``2 Notensätze``.
+        :return: ``1 Notensatz``, ``2 Notensätze``; ``1 score set``, ``2 score sets`` in English.
         """
-        return f"{count} {self.label if count == 1 or not self.plural else self.plural}"
+        return f"{count} {self.label_in_text if count == 1 else self.plural_in_text}"
 
     @property
     def module(self) -> str:
@@ -182,3 +230,55 @@ class LoanKind:
         :return: The part of the key before the first dot.
         """
         return self.key.split(".", 1)[0]
+
+
+@dataclass(frozen=True)
+class Reservation:
+    """An object reserved for a period by another module (#453), as the core sees it.
+
+    :param id: Id of the reservation in the module that keeps it.
+    :param group_id: Group that made the reservation (the group of the project).
+    :param kind: Loan kind of the object (``inventar.item``).
+    :param object_id: Id of the object.
+    :param quantity: Units reserved, 1 for a single object; of a stock as many as needed.
+    :param starts_on: First day of the period.
+    :param ends_on: Last day of the period, never before ``starts_on``.
+    :param title: What the object is reserved for, e.g. the name of the project.
+    :param path: Page of that below ``/g/{slug}`` of ``group_id``, starting with a slash.
+    :param owner_id: Id of what the object is reserved for (the project), for clients of the API.
+    """
+
+    id: uuid.UUID
+    group_id: uuid.UUID
+    kind: str
+    object_id: uuid.UUID
+    quantity: int
+    starts_on: date
+    ends_on: date
+    title: str
+    path: str
+    owner_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class ReservationSource:
+    """What a module offers that reserves objects of other modules (#453, ``ModuleSpec``).
+
+    The core asks every source before an object goes out (``tutti.loans.reservations``): a
+    reservation is a real one, nobody else gets the object in its period unless somebody with
+    the right overrides it.
+
+    :param label: German name of what reserves (``Projekt``), for messages.
+    :param override_permission: Permission of the reserving module that may issue despite one of
+        its reservations or cancel it (``organisation.schreiben``), in the group that made it.
+    :param find: Returns the reservations of some objects of a kind that touch a period, of every
+        group: called with the kind, the ids, the first day and the last day (``None`` for an
+        open end). The core keeps only those of groups that have the module on.
+    :param cancel: Removes one reservation of a group: called with the group id and the id of the
+        reservation, returns ``False`` when the group has no such reservation. The caller commits.
+    """
+
+    label: str
+    override_permission: str
+    find: Callable[[Session, str, Collection[uuid.UUID], date, date | None], Sequence[Reservation]]
+    cancel: Callable[[Session, uuid.UUID, uuid.UUID], bool]

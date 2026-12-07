@@ -13,6 +13,8 @@ from datetime import date, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tutti.display_text import shown
+from tutti.i18n import N_, _
 from tutti.models import (
     Account,
     DownloadDaily,
@@ -81,9 +83,9 @@ def module_sections(
         if module_keys is not None and key not in module_keys:
             continue
         source = last_30_days if figure.additive else current
-        section = sections.setdefault(key, ModuleFigures(key, label, []))
+        section = sections.setdefault(key, ModuleFigures(key, shown(label), []))
         section.figures.append(
-            FigureValue(figure.key, figure.label, source.get(figure.key, 0), figure.additive)
+            FigureValue(figure.key, shown(figure.label), source.get(figure.key, 0), figure.additive)
         )
     return list(sections.values())
 
@@ -228,9 +230,9 @@ def group_stats(
 
 # Snapshot figures of the score sets by status, bottom to top in the chart
 SET_STATUS = (
-    ("sets_complete", "vollständig"),
-    ("sets_incomplete", "unvollständig"),
-    ("sets_missing", "ohne Stimmen"),
+    ("sets_complete", N_("vollständig")),
+    ("sets_incomplete", N_("unvollständig")),
+    ("sets_missing", N_("ohne Stimmen")),
 )
 
 
@@ -245,7 +247,7 @@ def downloads_chart(per_day: list[tuple[date, int]], now: date) -> OverviewChart
     days = [now - timedelta(days=offset) for offset in range(WINDOW_DAYS - 1, -1, -1)]
     return OverviewChart(
         key="stats.downloads",
-        title="Downloads je Tag",
+        title=_("Downloads je Tag"),
         categories=tuple(day.strftime("%d.%m") for day in days),
         details=tuple(day.strftime("%d.%m.%Y") for day in days),
         series=(ChartSeries("Downloads", tuple(counts.get(day, 0) for day in days)),),
@@ -280,17 +282,17 @@ def sets_chart(db: Session, group: Group, now: date) -> OverviewChart:
     short, long = month_labels(starts)
     return OverviewChart(
         key="stats.sets",
-        title="Notensätze nach Status",
+        title=_("Notensätze nach Status"),
         categories=short,
         details=long,
         series=tuple(
             ChartSeries(
-                label,
+                _(label),
                 tuple(latest.get((metric, slot), (now, 0))[1] for slot in range(len(starts))),
             )
             for metric, label in SET_STATUS
         ),
-        note="Stand am Ende jedes Monats.",
+        note=_("Stand am Ende jedes Monats."),
     )
 
 

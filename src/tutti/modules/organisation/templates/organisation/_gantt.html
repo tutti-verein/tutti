@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Gantt chart of a schedule (#446): the names as links in a column that stays put, the SVG from gantt.py beside it
+   in a box that scrolls sideways on a phone, and the legend. Row and head heights match gantt.ROW and gantt.HEAD
+   through --nw-gantt-row and --nw-gantt-head in layout.css. static/js/gantt.js opens the chart at today; pages that
+   use this macro load it in their scripts block. #}
+{# Usage: {% from "organisation/_gantt.html" import gantt_chart %}{{ gantt_chart(chart, rows, href, legend, label) }} #}
+{% macro gantt_chart(chart, rows, href, legend, label) %}
+<div class="nw-gantt">
+  <ol class="nw-gantt-names" aria-label="{{ label }}">
+    {% for row in rows %}
+    <li class="nw-gantt-name{% if row.level %} nw-gantt-name-indent{% endif %}{% if row.kind in ('package', 'project') %} nw-gantt-name-group{% endif %}{% if row.state == 'dropped' %} nw-gantt-name-dropped{% endif %}">
+      {% if row.kind == "milestone" %}<i class="bi bi-diamond" aria-hidden="true"></i>{% endif %}
+      <a href="{{ href(row) }}" title="{{ row.name }}">{{ row.name }}</a>
+    </li>
+    {% endfor %}
+  </ol>
+  <div class="nw-gantt-scroll" tabindex="0" role="region" aria-label="{{ _("Zeitachse, seitlich verschiebbar") }}"{% if chart.today_x is not none %} data-gantt-today="{{ chart.today_x|round|int }}"{% endif %}>
+    {{ chart.svg }}
+  </div>
+</div>
+<ul class="nw-gantt-legend" aria-label="{{ _("Legende") }}">
+  {% for entry in legend %}
+  <li>{{ entry.svg }}{{ entry.label }}</li>
+  {% endfor %}
+</ul>
+{% endmacro %}

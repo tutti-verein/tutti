@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One request of the request list of a project (#542), included by requests.html and sent alone after the quick change
+   of the answer (htmx swaps the whole <li>). The answer is a select that sends itself on change; without JavaScript
+   the button "Setzen" sends it. "Vorjahr" shows the answer and shifts of the previous project. Once the project has a
+   shift plan (#541), the shifts assigned stand beside the promise and a badge marks where both disagree.
+   Context: row (RequestRow), status_labels, statuses, helpers_base, requests_base, mismatch_labels, ctx. #}
+{% set badge = {"open": "nw-badge-muted", "asked": "nw-badge-warn", "yes": "nw-badge-ok", "no": "nw-badge-danger"} %}
+{% set item = row.request %}
+{% set person = row.person.person if row.person else none %}
+<li class="nw-request" id="request-{{ item.id }}">
+  <div class="nw-row nw-request-row">
+    <div class="nw-grow">
+      <strong>{% if person %}<a href="{{ helpers_base }}/{{ person.id }}">{{ row.name }}</a>{% else %}<span class="nw-muted">{{ row.name }}</span>{% endif %}</strong>
+      <small class="d-block">
+        {% if person and person.circle %}<span class="nw-badge nw-badge-muted">{{ person.circle }}</span>{% endif %}
+        {% if person and person.phone %}<a href="tel:{{ person.phone|replace(' ', '') }}">{{ person.phone }}</a>{% endif %}
+        {% if person and person.affiliation %} · {{ person.affiliation }}{% endif %}
+      </small>
+      <small class="d-block nw-muted">
+        {% if item.requested_by_name %}{% if item.requested_on %}{{ _("angefragt von %(name)s am %(date)s", name=item.requested_by_name, date=item.requested_on|date_de) }}{% else %}{{ _("angefragt von %(name)s", name=item.requested_by_name) }}{% endif %}{% else %}{{ _("noch nicht angefragt") }}{% endif %}
+        {% if item.shifts %} · {{ ngettext("%(num)s Schicht zugesagt", "%(num)s Schichten zugesagt", item.shifts) }}{% endif %}
+        {% if row.shifts_planned is not none %} · {{ _("%(count)s eingeteilt", count=row.shifts_planned) }}{% endif %}
+        {% if row.mismatch %} <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ mismatch_labels[row.mismatch] }}</span>{% endif %}
+        {% if item.wishes %} · {{ _("Wünsche: %(wishes)s", wishes=item.wishes|truncate(60)) }}{% endif %}
+      </small>
+      <small class="d-block nw-muted">{{ _("Vorjahr:") }} {% if row.previous %}<span class="nw-badge {{ badge[row.previous.status.value] }}">{{ status_labels[row.previous.status.value] }}</span>{% if row.previous.shifts %} {{ ngettext("%(num)s Schicht", "%(num)s Schichten", row.previous.shifts) }}{% endif %}{% else %}–{% endif %}</small>
+    </div>
+    <form class="nw-inline nw-request-status" method="post" action="{{ requests_base }}/{{ item.id }}/status" hx-post="{{ requests_base }}/{{ item.id }}/status" hx-trigger="change" hx-target="#request-{{ item.id }}" hx-swap="outerHTML">
+      {% include "_csrf.html" %}
+      <label class="visually-hidden" for="status-{{ item.id }}">{{ _("Antwort von %(name)s", name=row.name) }}</label>
+      <select class="form-select" id="status-{{ item.id }}" name="status">
+        {% for value in statuses %}<option value="{{ value }}"{% if value == item.status.value %} selected{% endif %}>{{ status_labels[value] }}</option>{% endfor %}
+      </select>
+      <noscript><button class="btn btn-outline-secondary">{{ _("Setzen") }}</button></noscript>
+      <a class="btn btn-outline-secondary" href="{{ requests_base }}/{{ item.id }}" aria-label="{{ _('Anfrage an %(name)s bearbeiten', name=row.name) }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+    </form>
+  </div>
+</li>

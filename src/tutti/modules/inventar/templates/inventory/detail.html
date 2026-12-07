@@ -27,40 +27,40 @@
     <p class="nw-inv-badges">
       {% if item.category %}<span class="nw-badge">{{ item.category.name }}</span>{% endif %}
       {% if item.condition %}<span class="nw-badge nw-badge-accent">{{ condition_labels[item.condition] }}</span>{% endif %}
-      {% if retired %}<span class="nw-badge nw-badge-warn">Ausgesondert seit {{ item.retired_on|date_de }}{% if item.retired_reason %}: {{ item.retired_reason }}{% endif %}</span>{% endif %}
-      {% if visible.shared %}<span class="nw-badge nw-badge-accent">Von {{ visible.owner_name }}</span>{% endif %}
-      {% if is_stock %}{{ stock_badge(item, stock_loans|map(attribute="loan")|list) }}{% elif loan %}{{ loan_badge(loan, show_name=can_lend, word="ausgegeben") }}{% endif %}
-      {% if check.in_repair %}<span class="nw-badge nw-badge-warn">In Reparatur</span>{% endif %}
+      {% if retired %}<span class="nw-badge nw-badge-warn">{{ _("Ausgesondert seit %(day)s", day=item.retired_on|date_de) }}{% if item.retired_reason %}: {{ item.retired_reason }}{% endif %}</span>{% endif %}
+      {% if visible.shared %}<span class="nw-badge nw-badge-accent">{{ _("Von %(name)s", name=visible.owner_name) }}</span>{% endif %}
+      {% if is_stock %}{{ stock_badge(item, stock_loans|map(attribute="loan")|list) }}{% elif loan %}{{ loan_badge(loan, show_name=can_lend, word=_("ausgegeben")) }}{% endif %}
+      {% if check.in_repair %}<span class="nw-badge nw-badge-warn">{{ _("In Reparatur") }}</span>{% endif %}
       {% set due = check.due() %}
-      {% if due == "overdue" %}<span class="nw-badge nw-badge-warn">Prüfung überfällig</span>{% elif due == "due" %}<span class="nw-badge nw-badge-accent">Prüfung fällig</span>{% endif %}
+      {% if due == "overdue" %}<span class="nw-badge nw-badge-warn">{{ _("Prüfung überfällig") }}</span>{% elif due == "due" %}<span class="nw-badge nw-badge-accent">{{ _("Prüfung fällig") }}</span>{% endif %}
     </p>
-    {% if visible.shared %}<p>Dieser Gegenstand gehört zur Gruppe {{ visible.owner_name }} und ist für euch freigegeben.</p>{% endif %}
+    {% if visible.shared %}<p>{{ _("Dieser Gegenstand gehört zur Gruppe %(name)s und ist für euch freigegeben.", name=visible.owner_name) }}</p>{% endif %}
   </div>
   {% if can_write or can_delete %}
   <div class="nw-actions">
     {% if can_write %}
-    <a class="btn btn-primary" href="{{ item_path }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten</a>
+    <a class="btn btn-primary" href="{{ item_path }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
     {% if retired %}
     <form method="post" action="{{ item_path }}/restore">
       {% include "_csrf.html" %}
-      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Wieder aufnehmen</button>
+      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder aufnehmen") }}</button>
     </form>
     {% endif %}
     {% if not retired %}
     {% if loan %}
     <span class="nw-retire-blocked">
-      <button type="button" class="btn btn-outline-danger" disabled aria-describedby="retire-blocked-hint"><i class="bi bi-archive" aria-hidden="true"></i> Aussondern…</button>
-      <small class="nw-muted" id="retire-blocked-hint">{% if lent_elsewhere %}Erst zurückgeben lassen{% else %}Erst zurücknehmen{% endif %}</small>
+      <button type="button" class="btn btn-outline-danger" disabled aria-describedby="retire-blocked-hint"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Aussondern…") }}</button>
+      <small class="nw-muted" id="retire-blocked-hint">{% if lent_elsewhere %}{{ _("Erst zurückgeben lassen") }}{% else %}{{ _("Erst zurücknehmen") }}{% endif %}</small>
     </span>
     {% else %}
-    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#retire-modal"><i class="bi bi-archive" aria-hidden="true"></i> Aussondern…</button>
+    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#retire-modal"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Aussondern…") }}</button>
     {% endif %}
     {% endif %}
     {% endif %}
     {% if can_delete %}
-    <form method="post" action="{{ item_path }}/delete" data-confirm="„{{ item.name }}“ wirklich löschen? Nur für Fehleingaben, sonst aussondern.">
+    <form method="post" action="{{ item_path }}/delete" data-confirm="{{ _("„%(name)s“ wirklich löschen? Nur für Fehleingaben, sonst aussondern.", name=item.name) }}">
       {% include "_csrf.html" %}
-      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
     </form>
     {% endif %}
   </div>
@@ -68,15 +68,15 @@
 </div>
 
 <dl class="nw-facts">
-  {% set quantity_text = (item.quantity ~ " " ~ item.unit) if (item.quantity != 1 or item.unit != "Stück") else "" %}
-  {% set replacement = (format_cost(item.replacement_value) ~ " €") if item.replacement_value is not none else "" %}
+  {% set quantity_text = (item.quantity ~ " " ~ item.unit|unit_label) if (item.quantity != 1 or item.unit is not default_unit) else "" %}
+  {% set replacement = (item.replacement_value|money) if item.replacement_value is not none else "" %}
   {% set facts = [
-    ("Inventarnummer", item.number),
-    ("Kategorie", item.category.name if item.category else ""),
-    ("Hersteller", item.manufacturer),
-    ("Modell", item.model),
-    ("Seriennummer", item.serial_number),
-    ("Instrument", instrument.name if instrument else ""),
+    (_("Inventarnummer"), item.number),
+    (_("Kategorie"), item.category.name if item.category else ""),
+    (_("Hersteller"), item.manufacturer),
+    (_("Modell"), item.model),
+    (_("Seriennummer"), item.serial_number),
+    (_("Instrument"), instrument.name if instrument else ""),
   ] %}
   {% for label, value in facts %}
   {% if value %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endif %}
@@ -85,31 +85,31 @@
   {% set value = (item.details or {}).get(field.key) %}
   {% if value %}<div><dt>{{ field.label }}</dt><dd>{{ value }}</dd></div>{% endif %}
   {% endfor %}
-  {% if quantity_text %}<div><dt>Menge</dt><dd>{{ quantity_text }}</dd></div>{% endif %}
-  {% if item.condition %}<div><dt>Zustand</dt><dd>{{ condition_labels[item.condition] }}</dd></div>{% endif %}
-  {% if item.location %}<div><dt>Standort</dt><dd>{{ item.location }}</dd></div>{% endif %}
+  {% if quantity_text %}<div><dt>{{ _("Menge") }}</dt><dd>{{ quantity_text }}</dd></div>{% endif %}
+  {% if item.condition %}<div><dt>{{ _("Zustand") }}</dt><dd>{{ condition_labels[item.condition] }}</dd></div>{% endif %}
+  {% if item.location %}<div><dt>{{ _("Standort") }}</dt><dd>{{ item.location }}</dd></div>{% endif %}
   {% if checks_on %}
-  {% if item.check_kind %}<div><dt>Prüfart</dt><dd>{{ item.check_kind }}</dd></div>{% endif %}
-  {% if item.last_checked_on %}<div><dt>Zuletzt geprüft</dt><dd>{{ item.last_checked_on|date_de }}</dd></div>{% endif %}
-  {% if check.never_checked %}<div><dt>Nächste Prüfung</dt><dd>noch nie geprüft</dd></div>
-  {% elif check.next_check_on %}<div><dt>Nächste Prüfung</dt><dd>{{ check.next_check_on|date_de }}</dd></div>{% endif %}
-  {% if item.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ months_label(item.check_interval_months) }}</dd></div>
-  {% elif item.category.check_interval_months %}<div><dt>Prüfintervall</dt><dd>{{ months_label(item.category.check_interval_months) }} (Kategorie)</dd></div>{% endif %}
+  {% if item.check_kind %}<div><dt>{{ _("Prüfart") }}</dt><dd>{{ item.check_kind }}</dd></div>{% endif %}
+  {% if item.last_checked_on %}<div><dt>{{ _("Zuletzt geprüft") }}</dt><dd>{{ item.last_checked_on|date_de }}</dd></div>{% endif %}
+  {% if check.never_checked %}<div><dt>{{ _("Nächste Prüfung") }}</dt><dd>{{ _("noch nie geprüft") }}</dd></div>
+  {% elif check.next_check_on %}<div><dt>{{ _("Nächste Prüfung") }}</dt><dd>{{ check.next_check_on|date_de }}</dd></div>{% endif %}
+  {% if item.check_interval_months %}<div><dt>{{ _("Prüfintervall") }}</dt><dd>{{ months_label(item.check_interval_months) }}</dd></div>
+  {% elif item.category.check_interval_months %}<div><dt>{{ _("Prüfintervall") }}</dt><dd>{{ _("%(interval)s (Kategorie)", interval=months_label(item.category.check_interval_months)) }}</dd></div>{% endif %}
   {% endif %}
-  {% if replacement %}<div><dt>Wiederbeschaffungswert</dt><dd>{{ replacement }}</dd></div>{% endif %}
+  {% if replacement %}<div><dt>{{ _("Wiederbeschaffungswert") }}</dt><dd>{{ replacement }}</dd></div>{% endif %}
 </dl>
 
 {% if just_created and label_url %}
 {# Right after creating: the label goes on the item before it is put away (#217) #}
 <div class="alert alert-success nw-actions" role="status">
-  <span class="nw-grow"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ item.number }} ist angelegt. Jetzt das Etikett mit QR-Code drucken?</span>
-  <a class="btn btn-primary btn-sm" href="{{ label_url }}"><i class="bi bi-printer" aria-hidden="true"></i> Etikett drucken</a>
+  <span class="nw-grow"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("%(number)s ist angelegt. Jetzt das Etikett mit QR-Code drucken?", number=item.number) }}</span>
+  <a class="btn btn-primary btn-sm" href="{{ label_url }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Etikett drucken") }}</a>
 </div>
 {% endif %}
 
 {% if item.note %}
 <section class="nw-section" aria-labelledby="note-heading">
-  <h2 id="note-heading">Bemerkung</h2>
+  <h2 id="note-heading">{{ _("Bemerkung") }}</h2>
   <div class="nw-card"><p class="nw-inv-note">{{ item.note }}</p></div>
 </section>
 {% endif %}
@@ -117,10 +117,33 @@
 {% if is_stock %}
 {{ stock_section(ctx, item, loan_kind, stock_loans, stock_out, stock_free, can_issue_stock) }}
 {% else %}
-{{ loan_section(ctx, loan, loan_kind, item.id, can_lend, label="Ausgabe", action="Ausgeben", word="ausgegeben", idle="Nicht ausgegeben.", slip="Ausgabeschein", confirmable=True, last_return=last_return) }}
+{{ loan_section(ctx, loan, loan_kind, item.id, can_lend, label=_("Ausgabe"), action=_("Ausgeben"), word=_("ausgegeben"), idle=_("Nicht ausgegeben."), slip=_("Ausgabeschein"), confirmable=True, last_return=last_return) }}
 {% endif %}
 {% if loan and lent_elsewhere %}
-<p class="nw-muted">{% if lending_group %}Ausgegeben durch {{ lending_group.name }}. Nur diese Gruppe kann ihn zurücknehmen.{% else %}Von einer anderen Gruppe ausgegeben.{% endif %}</p>
+<p class="nw-muted">{% if lending_group %}{{ _("Ausgegeben durch %(name)s. Nur diese Gruppe kann ihn zurücknehmen.", name=lending_group.name) }}{% else %}{{ _("Von einer anderen Gruppe ausgegeben.") }}{% endif %}</p>
+{% endif %}
+
+{# Reservations of projects (#453): in their period the item does not go out to others. The project is named and
+   linked only for those who may read the organisation; cancelling needs inventar.schreiben or organisation.schreiben #}
+{% if reservations %}
+<section class="nw-section" id="vormerkungen" aria-labelledby="reservations-heading">
+  <h2 id="reservations-heading">{{ _("Vorgemerkt") }}</h2>
+  <ul class="nw-list">
+    {% for line in reservations %}
+    <li class="nw-row">
+      <i class="bi bi-bookmark-star nw-milestone-icon" aria-hidden="true"></i>
+      <span class="nw-grow">{% if line.url %}<a href="{{ line.url }}">{{ line.text }}</a>{% else %}{{ line.text }}{% endif %}</span>
+      {% if line.may_cancel %}
+      <form method="post" action="{{ item_path }}/reservations/{{ line.held.reservation.id }}/cancel" data-confirm="{{ _("Vormerkung wirklich aufheben? Der Gegenstand lässt sich dann im Zeitraum wieder ausgeben.") }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Aufheben") }}</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="nw-muted small mt-2 mb-0">{{ _("Im vorgemerkten Zeitraum geht der Gegenstand nicht an andere hinaus. Wer darf, kann die Vormerkung bei der Ausgabe bewusst übergehen.") }}</p>
+</section>
 {% endif %}
 
 {# Set (#211): main item with parts, e.g. instrument with case and mouthpiece #}
@@ -128,17 +151,18 @@
 {% if set_parent or set_parts or (can_manage_set and can_be_main) %}
 <section class="nw-section" id="satz" aria-labelledby="set-heading">
   <div class="nw-section-head">
-    <h2 id="set-heading">Satz</h2>
+    <h2 id="set-heading">{{ _("Satz") }}</h2>
   </div>
   {% if set_parent %}
   <div class="nw-card d-flex flex-wrap align-items-center justify-content-between gap-2">
     <p class="mb-0">
-      Teil von <a href="/g/{{ ctx.group.slug }}{{ set_parent.path }}">{{ set_parent.item.number }} · {{ set_parent.item.name }}</a>
+      {% set parent_link %}<a href="/g/{{ ctx.group.slug }}{{ set_parent.path }}">{{ set_parent.item.number }} · {{ set_parent.item.name }}</a>{% endset %}
+      {% trans link=parent_link %}Teil von {{ link }}{% endtrans %}
     </p>
     {% if can_manage_set %}
     <form method="post" action="{{ item_path }}/leave-set">
       {% include "_csrf.html" %}
-      <button class="btn btn-sm btn-outline-secondary">Aus Satz nehmen</button>
+      <button class="btn btn-sm btn-outline-secondary">{{ _("Aus Satz nehmen") }}</button>
     </form>
     {% endif %}
   </div>
@@ -149,31 +173,31 @@
     <li class="nw-row flex-wrap">
       <span class="nw-grow d-flex flex-wrap align-items-center gap-2">
         <a href="/g/{{ ctx.group.slug }}{{ part.path }}">{{ part.item.number }} · {{ part.item.name }}</a>
-        {% if part.item.retired_on %}<span class="nw-badge nw-badge-warn">ausgesondert</span>{% elif part.loan %}{{ loan_badge(part.loan, show_name=part.show_name, word="ausgegeben") }}{% endif %}
+        {% if part.item.retired_on %}<span class="nw-badge nw-badge-warn">{{ _("ausgesondert") }}</span>{% elif part.loan %}{{ loan_badge(part.loan, show_name=part.show_name, word=_("ausgegeben")) }}{% endif %}
       </span>
       {% if can_manage_set %}
       <form method="post" action="/g/{{ ctx.group.slug }}{{ part.path }}/leave-set">
         {% include "_csrf.html" %}
         <input type="hidden" name="back" value="parent">
-        <button class="btn btn-sm btn-outline-secondary">Herausnehmen<span class="visually-hidden">: {{ part.item.number }}</span></button>
+        <button class="btn btn-sm btn-outline-secondary">{{ _("Herausnehmen") }}<span class="visually-hidden">: {{ part.item.number }}</span></button>
       </form>
       {% endif %}
     </li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="nw-muted">Noch keine Teile.</p>
+  <p class="nw-muted">{{ _("Noch keine Teile.") }}</p>
   {% endif %}
   {% if can_manage_set and can_be_main %}
   <form method="post" action="{{ item_path }}/parts" class="mt-3">
     {% include "_csrf.html" %}
-    <label class="form-label" for="part_number">Teil hinzufügen</label>
+    <label class="form-label" for="part_number">{{ _("Teil hinzufügen") }}</label>
     <div class="d-flex flex-column flex-sm-row gap-2">
       <input class="form-control{% if part_error %} is-invalid{% endif %}" id="part_number" name="part_number" value="{{ part_number }}" maxlength="32" required aria-describedby="part_number_help{% if part_error %} part_number_error{% endif %}">
-      <button class="btn btn-outline-secondary flex-shrink-0">Hinzufügen</button>
+      <button class="btn btn-outline-secondary flex-shrink-0">{{ _("Hinzufügen") }}</button>
     </div>
     {% if part_error %}<div class="invalid-feedback d-block" id="part_number_error">{{ part_error }}</div>{% endif %}
-    <div class="form-text" id="part_number_help">Inventarnummer eines Einzelstücks deiner Gruppe, z. B. Koffer oder Mundstück. Ausgegeben wird der Satz auf Wunsch mit allen Teilen.</div>
+    <div class="form-text" id="part_number_help">{{ _("Inventarnummer eines Einzelstücks deiner Gruppe, z. B. Koffer oder Mundstück. Ausgegeben wird der Satz auf Wunsch mit allen Teilen.") }}</div>
   </form>
   {% endif %}
   {% endif %}
@@ -187,62 +211,62 @@
 {% macro attachment_manage(a) %}
 {# Management of one attachment in a native details element (no JS): edit, cover, receipt, delete #}
 <details class="nw-file-edit">
-  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ a.title or a.filename }} verwalten"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> Verwalten</span></summary>
+  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("%(title)s verwalten", title=a.title or a.filename) }}"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Verwalten") }}</span></summary>
   <form method="post" action="{{ item_path }}/attachments/{{ a.id }}" class="nw-file-edit-form">
     {% include "_csrf.html" %}
-    <label class="form-label" for="att_title_{{ a.id }}">Titel</label>
+    <label class="form-label" for="att_title_{{ a.id }}">{{ _("Titel") }}</label>
     <input class="form-control" id="att_title_{{ a.id }}" name="title" maxlength="200" value="{{ a.title or '' }}" placeholder="{{ a.filename }}">
     {% if may_maintain and records %}
-    <label class="form-label mt-3" for="att_maint_{{ a.id }}">Wartungseintrag</label>
+    <label class="form-label mt-3" for="att_maint_{{ a.id }}">{{ _("Wartungseintrag") }}</label>
     <select class="form-select" id="att_maint_{{ a.id }}" name="maintenance_id">
-      <option value="">Keiner</option>
+      <option value="">{{ _("Keiner") }}</option>
       {% for record in records %}
       <option value="{{ record.id }}"{% if record.id == a.maintenance_id %} selected{% endif %}>{{ record.reported_on|date_de if record.reported_on else "" }} · {{ kind_labels[record.kind] }}{% if record.description %}: {{ record.description|truncate(40) }}{% endif %}</option>
       {% endfor %}
     </select>
     {% endif %}
-    <button class="btn btn-primary mt-3">Speichern</button>
+    <button class="btn btn-primary mt-3">{{ _("Speichern") }}</button>
   </form>
   <div class="nw-att-actions">
     {% if a.kind.value == "photo" and not a.is_cover and a.maintenance_id not in report_records %}
     <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/cover">
       {% include "_csrf.html" %}
-      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-star" aria-hidden="true"></i> Als Titelbild</button>
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-star" aria-hidden="true"></i> {{ _("Als Titelbild") }}</button>
     </form>
     {% endif %}
     {% if a.kind.value == "document" %}
     <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/receipt">
       {% include "_csrf.html" %}
       <input type="hidden" name="value" value="{{ 'false' if a.purchase_receipt else 'true' }}">
-      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-receipt" aria-hidden="true"></i> {{ "Nicht mehr als Rechnung des Kaufs" if a.purchase_receipt else "Als Rechnung des Kaufs" }}</button>
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-receipt" aria-hidden="true"></i> {{ _("Nicht mehr als Rechnung des Kaufs") if a.purchase_receipt else _("Als Rechnung des Kaufs") }}</button>
     </form>
     {% endif %}
-    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/delete" data-confirm="„{{ a.title or a.filename }}“ wirklich löschen?">
+    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/delete" data-confirm="{{ _("„%(title)s“ wirklich löschen?", title=a.title or a.filename) }}">
       {% include "_csrf.html" %}
-      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
+      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
     </form>
   </div>
 </details>
 {% endmacro %}
-{% macro attachment_size(a) %}{% if a.size_bytes >= 1048576 %}{{ ("%.1f"|format(a.size_bytes / 1048576))|replace(".", ",") }} MB{% else %}{{ ((a.size_bytes / 1024)|round(0, "ceil"))|int }} KB{% endif %}{% endmacro %}
+{% macro attachment_size(a) %}{% if a.size_bytes >= 1048576 %}{{ format_number(a.size_bytes / 1048576, 1) }} MB{% else %}{{ ((a.size_bytes / 1024)|round(0, "ceil"))|int }} KB{% endif %}{% endmacro %}
 
 {% if photos or documents or may_attach %}
 <section class="nw-section" id="anhaenge" aria-labelledby="attachments-heading">
   <div class="nw-section-head">
-    <h2 id="attachments-heading">Fotos und Dokumente</h2>
+    <h2 id="attachments-heading">{{ _("Fotos und Dokumente") }}</h2>
   </div>
 
   {% if photos %}
-  <ul class="nw-att-grid" aria-label="Fotos">
+  <ul class="nw-att-grid" aria-label="{{ _("Fotos") }}">
     {% for photo in photos %}
     <li class="nw-att-tile">
       <a class="nw-att-thumb" href="{{ item_path }}/attachments/{{ photo.id }}/file" target="_blank" rel="noopener">
         {% if photo.preview_stored_name %}<img src="{{ item_path }}/attachments/{{ photo.id }}/preview" alt="{{ photo.title or photo.filename }}" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden">{{ photo.title or photo.filename }}</span>{% endif %}
-        <span class="visually-hidden">(neuer Tab)</span>
+        <span class="visually-hidden">{{ _("(neuer Tab)") }}</span>
       </a>
       <div class="nw-att-caption">
         <span class="nw-att-name">{{ photo.title or photo.filename }}</span>
-        {% if photo.is_cover %}<span class="nw-badge nw-badge-accent">Titelbild</span>{% endif %}
+        {% if photo.is_cover %}<span class="nw-badge nw-badge-accent">{{ _("Titelbild") }}</span>{% endif %}
       </div>
       {% if may_attach %}{{ attachment_manage(photo) }}{% endif %}
     </li>
@@ -251,7 +275,7 @@
   {% endif %}
 
   {% if documents %}
-  <ul class="nw-list{% if photos %} mt-3{% endif %}" aria-label="Dokumente">
+  <ul class="nw-list{% if photos %} mt-3{% endif %}" aria-label="{{ _("Dokumente") }}">
     {% for doc in documents %}
     <li class="nw-row nw-file-row">
       <span class="nw-att-doc-thumb">
@@ -260,10 +284,10 @@
       <span class="nw-grow">
         <strong class="nw-att-name">{{ doc.title or doc.filename }}</strong>
         <small>{{ attachment_size(doc) }}{% if doc.created_at %} · {{ doc.created_at|date_de }}{% endif %}</small>
-        {% if doc.purchase_receipt %}<span class="nw-badge nw-badge-accent">Rechnung des Kaufs</span>{% endif %}
+        {% if doc.purchase_receipt %}<span class="nw-badge nw-badge-accent">{{ _("Rechnung des Kaufs") }}</span>{% endif %}
       </span>
-      <a class="btn btn-sm btn-outline-secondary" href="{{ item_path }}/attachments/{{ doc.id }}/file" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> Öffnen</span><span class="visually-hidden"> {{ doc.title or doc.filename }} (neuer Tab)</span></a>
-      <a class="btn btn-sm btn-outline-secondary" href="{{ item_path }}/attachments/{{ doc.id }}/file?download=1"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> Herunterladen</span><span class="visually-hidden"> {{ doc.title or doc.filename }}</span></a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ item_path }}/attachments/{{ doc.id }}/file" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Öffnen") }}</span><span class="visually-hidden"> {{ _("%(title)s (neuer Tab)", title=doc.title or doc.filename) }}</span></a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ item_path }}/attachments/{{ doc.id }}/file?download=1"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Herunterladen") }}</span><span class="visually-hidden"> {{ doc.title or doc.filename }}</span></a>
       {% if may_attach %}{{ attachment_manage(doc) }}{% endif %}
     </li>
     {% endfor %}
@@ -271,45 +295,45 @@
   {% endif %}
 
   {% if not photos and not documents %}
-  <p class="nw-muted">{% if may_attach %}Noch keine Fotos oder Dokumente.{% else %}Noch keine Fotos.{% endif %}</p>
+  <p class="nw-muted">{% if may_attach %}{{ _("Noch keine Fotos oder Dokumente.") }}{% else %}{{ _("Noch keine Fotos.") }}{% endif %}</p>
   {% endif %}
 
   {% if may_attach %}
   {% if attachment_error %}<div class="alert alert-danger mt-3" role="alert" id="attachment_error">{{ attachment_error }}</div>{% endif %}
   {% if attachment_count >= attachment_limit %}
-  <p class="nw-muted mt-3">Das Limit von {{ attachment_limit }} Dateien ist erreicht. Lösche zuerst eine Datei.</p>
+  <p class="nw-muted mt-3">{{ _("Das Limit von %(limit)s Dateien ist erreicht. Lösche zuerst eine Datei.", limit=attachment_limit) }}</p>
   {% else %}
   <div class="row g-3 mt-1">
     <div class="col-12 col-lg-6">
       <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload">
         {% include "_csrf.html" %}
         <input type="hidden" name="kind" value="photo">
-        <label class="form-label" for="photo_files">Fotos hinzufügen</label>
+        <label class="form-label" for="photo_files">{{ _("Fotos hinzufügen") }}</label>
         <input class="form-control" type="file" id="photo_files" name="files" multiple required accept="image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="photo_files_help{% if attachment_error %} attachment_error{% endif %}">
-        <div class="form-text" id="photo_files_help">JPEG, PNG, WebP oder HEIC. Auf dem Handy kannst du direkt ein Foto aufnehmen.</div>
-        <label class="form-label mt-3" for="photo_title">Titel (optional, nur bei einer Datei)</label>
+        <div class="form-text" id="photo_files_help">{{ _("JPEG, PNG, WebP oder HEIC. Auf dem Handy kannst du direkt ein Foto aufnehmen.") }}</div>
+        <label class="form-label mt-3" for="photo_title">{{ _("Titel (optional, nur bei einer Datei)") }}</label>
         <input class="form-control" id="photo_title" name="title" maxlength="200">
-        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-camera" aria-hidden="true"></i> Hochladen</button>
+        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-camera" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
       </form>
     </div>
     <div class="col-12 col-lg-6">
       <form method="post" action="{{ item_path }}/attachments" enctype="multipart/form-data" class="nw-card nw-att-upload">
         {% include "_csrf.html" %}
         <input type="hidden" name="kind" value="document">
-        <label class="form-label" for="document_files">Dokumente hinzufügen</label>
+        <label class="form-label" for="document_files">{{ _("Dokumente hinzufügen") }}</label>
         <input class="form-control" type="file" id="document_files" name="files" multiple required accept="application/pdf,image/*" aria-describedby="document_files_help{% if attachment_error %} attachment_error{% endif %}">
-        <div class="form-text" id="document_files_help">PDF oder Bild, zum Beispiel Rechnung oder Garantie.</div>
-        <label class="form-label mt-3" for="document_title">Titel (optional, nur bei einer Datei)</label>
+        <div class="form-text" id="document_files_help">{{ _("PDF oder Bild, zum Beispiel Rechnung oder Garantie.") }}</div>
+        <label class="form-label mt-3" for="document_title">{{ _("Titel (optional, nur bei einer Datei)") }}</label>
         <input class="form-control" id="document_title" name="title" maxlength="200">
         <div class="form-check mt-3">
           <input class="form-check-input" type="checkbox" id="document_receipt" name="purchase_receipt" value="true">
-          <label class="form-check-label" for="document_receipt">Rechnung des Kaufs</label>
+          <label class="form-check-label" for="document_receipt">{{ _("Rechnung des Kaufs") }}</label>
         </div>
-        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> Hochladen</button>
+        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
       </form>
     </div>
   </div>
-  <p class="nw-muted mt-2">{{ attachment_count }} von {{ attachment_limit }} Dateien.</p>
+  <p class="nw-muted mt-2">{{ _("%(count)s von %(limit)s Dateien.", count=attachment_count, limit=attachment_limit) }}</p>
   {% endif %}
   {% endif %}
 </section>
@@ -318,26 +342,26 @@
 {% if can_write %}
 <section class="nw-section" id="kauf" aria-labelledby="purchase-heading">
   <div class="nw-section-head">
-    <h2 id="purchase-heading">Kauf</h2>
+    <h2 id="purchase-heading">{{ _("Kauf") }}</h2>
   </div>
   {% if has_purchase(item) or receipt %}
   <dl class="nw-facts">
-    {% if item.purchase_date %}<div><dt>Kaufdatum</dt><dd>{{ item.purchase_date|date_de }}</dd></div>{% endif %}
-    {% if item.purchase_cost is not none %}<div><dt>Kosten</dt><dd>{{ format_cost(item.purchase_cost) }} €</dd></div>{% endif %}
-    {% if item.purchase_shop %}<div><dt>Shop</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
-    {% if item.invoice_number %}<div><dt>Rechnungsnummer</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
-    {% if receipt %}<div><dt>Rechnung</dt><dd><a href="{{ item_path }}/attachments/{{ receipt.id }}/file" target="_blank" rel="noopener"><i class="bi bi-receipt" aria-hidden="true"></i> Öffnen<span class="visually-hidden"> (neuer Tab)</span></a></dd></div>{% endif %}
+    {% if item.purchase_date %}<div><dt>{{ _("Kaufdatum") }}</dt><dd>{{ item.purchase_date|date_de }}</dd></div>{% endif %}
+    {% if item.purchase_cost is not none %}<div><dt>{{ _("Kosten") }}</dt><dd>{{ item.purchase_cost|money }}</dd></div>{% endif %}
+    {% if item.purchase_shop %}<div><dt>{{ _("Shop") }}</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
+    {% if item.invoice_number %}<div><dt>{{ _("Rechnungsnummer") }}</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
+    {% if receipt %}<div><dt>{{ _("Rechnung") }}</dt><dd><a href="{{ item_path }}/attachments/{{ receipt.id }}/file" target="_blank" rel="noopener"><i class="bi bi-receipt" aria-hidden="true"></i> {{ _("Öffnen") }}<span class="visually-hidden"> {{ _("(neuer Tab)") }}</span></a></dd></div>{% endif %}
   </dl>
   {% else %}
-  <p class="nw-muted">Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.</p>
+  <p class="nw-muted">{{ _("Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.") }}</p>
   {% endif %}
 </section>
 
 {% if may_maintain %}
 <section class="nw-section" id="wartung" aria-labelledby="maintenance-heading">
   <div class="nw-section-head">
-    <h2 id="maintenance-heading">Wartung und Reparaturen</h2>
-    {% if not retired %}<a class="btn btn-outline-secondary" href="{{ item_path }}/maintenance/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> Eintragen</a>{% endif %}
+    <h2 id="maintenance-heading">{{ _("Wartung und Reparaturen") }}</h2>
+    {% if not retired %}<a class="btn btn-outline-secondary" href="{{ item_path }}/maintenance/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Eintragen") }}</a>{% endif %}
   </div>
   {% if records %}
   <ul class="nw-list">
@@ -345,26 +369,26 @@
     <li class="nw-maint-item">
       <div class="nw-maint-head">
         <strong>{{ kind_labels[record.kind] }}{% if record.check_kind %} · {{ record.check_kind }}{% endif %}</strong>
-        {% if record.report_kind %}<span class="nw-badge nw-badge-danger">{{ report_labels[record.report_kind] }} gemeldet</span>{% endif %}
+        {% if record.report_kind %}<span class="nw-badge nw-badge-danger">{{ _("%(kind)s gemeldet", kind=report_labels[record.report_kind]) }}</span>{% endif %}
         <span class="nw-badge {{ 'nw-badge-accent' if record.status.value in ('open', 'in_progress') else ('nw-badge-muted' if record.status.value == 'deferred' else '') }}">{{ status_labels[record.status] }}</span>
-        <a class="nw-maint-edit" href="{{ item_path }}/maintenance/{{ record.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten<span class="visually-hidden">: {{ record.description }}</span></a>
+        <a class="nw-maint-edit" href="{{ item_path }}/maintenance/{{ record.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}<span class="visually-hidden">: {{ record.description }}</span></a>
       </div>
       {% if record.description %}<p>{{ record.description }}</p>{% endif %}
       <ul class="nw-maint-meta">
-        {% if record.reported_on %}<li>Gemeldet {{ record.reported_on|date_de }}{% if reporters.get(record.id) %} von {{ reporters[record.id].text }}{% endif %}</li>{% endif %}
-        {% if record.done_on %}<li>Erledigt {{ record.done_on|date_de }}</li>{% endif %}
+        {% if record.reported_on %}<li>{{ _("Gemeldet %(day)s", day=record.reported_on|date_de) }}{% if reporters.get(record.id) %} {{ _("von %(name)s", name=reporters[record.id].text) }}{% endif %}</li>{% endif %}
+        {% if record.done_on %}<li>{{ _("Erledigt %(day)s", day=record.done_on|date_de) }}</li>{% endif %}
         {% if record.provider %}<li>{{ record.provider }}</li>{% endif %}
-        {% if record.cost is not none %}<li>{{ format_cost(record.cost) ~ " €" }}</li>{% endif %}
-        {% if record.invoice_number %}<li>Rechnung {{ record.invoice_number }}</li>{% endif %}
-        {% if record.next_due_on %}<li>Nächste Fälligkeit {{ record.next_due_on|date_de }}</li>{% endif %}
+        {% if record.cost is not none %}<li>{{ record.cost|money }}</li>{% endif %}
+        {% if record.invoice_number %}<li>{{ _("Rechnung %(number)s", number=record.invoice_number) }}</li>{% endif %}
+        {% if record.next_due_on %}<li>{{ _("Nächste Fälligkeit %(day)s", day=record.next_due_on|date_de) }}</li>{% endif %}
       </ul>
-      {% if record.result %}<p>Ergebnis: {{ record.result }}</p>{% endif %}
+      {% if record.result %}<p>{{ _("Ergebnis: %(result)s", result=record.result) }}</p>{% endif %}
       {% if record.note %}<p class="nw-muted">{{ record.note }}</p>{% endif %}
     </li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="nw-muted">Noch keine Einträge. Wartungen, Reparaturen und Prüfungen erscheinen hier.</p>
+  <p class="nw-muted">{{ _("Noch keine Einträge. Wartungen, Reparaturen und Prüfungen erscheinen hier.") }}</p>
   {% endif %}
 </section>
 {% endif %}
@@ -381,23 +405,23 @@
     <form class="modal-content" method="post" action="{{ item_path }}/retire">
       {% include "_csrf.html" %}
       <div class="modal-header">
-        <h2 class="modal-title fs-5" id="retire-title">Aussondern</h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        <h2 class="modal-title fs-5" id="retire-title">{{ _("Aussondern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
       </div>
       <div class="modal-body">
-        <p class="nw-muted">Ausgesonderte Gegenstände bleiben mit ihrem Verlauf erhalten und lassen sich wieder aufnehmen.</p>
+        <p class="nw-muted">{{ _("Ausgesonderte Gegenstände bleiben mit ihrem Verlauf erhalten und lassen sich wieder aufnehmen.") }}</p>
         <div class="mb-3">
-          <label class="form-label" for="retired_on">Ausgesondert am</label>
+          <label class="form-label" for="retired_on">{{ _("Ausgesondert am") }}</label>
           <input class="form-control" type="date" id="retired_on" name="retired_on" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
         </div>
         <div>
-          <label class="form-label" for="reason">Grund</label>
-          <input class="form-control" id="reason" name="reason" maxlength="200" placeholder="z. B. defekt, verkauft, verloren">
+          <label class="form-label" for="reason">{{ _("Grund") }}</label>
+          <input class="form-control" id="reason" name="reason" maxlength="200" placeholder="{{ _("z. B. defekt, verkauft, verloren") }}">
         </div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Abbrechen</button>
-        <button type="submit" class="btn btn-danger">Aussondern</button>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Aussondern") }}</button>
       </div>
     </form>
   </div>

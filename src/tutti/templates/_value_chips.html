@@ -5,19 +5,19 @@
      key: name part of the fields; label: title of the list; values: the values in order; prefix: start of the element ids
      max_length: longest value; submit: whether the buttons send the form (false for a form the buttons must not send)
      invalid: mark the input as refused; placeholder: example in the empty field. #}
-{% macro value_chips(key, label, values, prefix, max_length=200, submit=true, invalid=false, placeholder="z. B. Musterstadt") -%}
+{% macro value_chips(key, label, values, prefix, max_length=200, submit=true, invalid=false, placeholder=_("z. B. Musterstadt")) -%}
 <div class="nw-cat-sizes nw-tags" data-tag-editor data-tag-name="opt_{{ key }}" data-tag-max="{{ max_length }}">
   <label class="form-label" for="{{ prefix }}-new-{{ key }}">{{ label }}</label>
   <ul class="nw-tag-list" aria-label="{{ label }}">
     {% for value in values %}
     <li class="nw-tag"><input type="hidden" name="opt_{{ key }}" value="{{ value }}"><span>{{ value }}</span>
-      <button class="nw-tag-remove" type="{{ 'submit' if submit else 'button' }}" name="remove_{{ key }}" value="{{ value }}" aria-label="„{{ value }}“ entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>
+      <button class="nw-tag-remove" type="{{ 'submit' if submit else 'button' }}" name="remove_{{ key }}" value="{{ value }}" aria-label="{{ _("„%(value)s“ entfernen", value=value) }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>
     {% endfor %}
   </ul>
   <div class="nw-tag-add">
     <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ prefix }}-new-{{ key }}" name="new_{{ key }}" maxlength="5000" autocomplete="off" placeholder="{{ placeholder }}" aria-describedby="{{ prefix }}-help-{{ key }}">
-    <button class="btn btn-outline-secondary" type="{{ 'submit' if submit else 'button' }}" name="add_{{ key }}" value="1" data-tag-add{{ '' if submit else ' hidden' }}><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+    <button class="btn btn-outline-secondary" type="{{ 'submit' if submit else 'button' }}" name="add_{{ key }}" value="1" data-tag-add{{ '' if submit else ' hidden' }}><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
   </div>
-  <span class="visually-hidden" id="{{ prefix }}-help-{{ key }}">Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben.</span>
+  <span class="visually-hidden" id="{{ prefix }}-help-{{ key }}">{{ _("Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben.") }}</span>
 </div>
 {%- endmacro %}

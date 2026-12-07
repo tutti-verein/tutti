@@ -13,7 +13,7 @@
 {% set overdue = loans|selectattr("due_on")|selectattr("due_on", "lt", today_date())|list %}
 <span class="nw-badge {{ 'nw-badge-danger' if overdue else 'nw-badge-accent' }}">
   <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
-  {{ out }} von {{ item.quantity }} ausgegeben{% if overdue %} · überfällig{% endif %}
+  {{ _("%(out)s von %(total)s ausgegeben", out=out, total=item.quantity) }}{% if overdue %} · {{ _("überfällig") }}{% endif %}
 </span>
 {% endif %}
 {%- endmacro %}
@@ -21,15 +21,15 @@
 {% macro stock_section(ctx, item, loan_kind, stock_loans, stock_out, stock_free, can_issue) -%}
 <section class="nw-section" id="ausleihe" aria-labelledby="loan-heading">
   <div class="nw-section-head">
-    <h2 id="loan-heading">Ausgabe</h2>
+    <h2 id="loan-heading">{{ _("Ausgabe") }}</h2>
     {% if can_issue %}
-    <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ loan_kind }}&amp;object_id={{ item.id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ausgeben</a>
+    <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ loan_kind }}&amp;object_id={{ item.id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _("Ausgeben") }}</a>
     {% endif %}
   </div>
   {% if item.quantity == 0 and not stock_loans %}
-  <p>Der Bestand ist leer. Trag über „Bearbeiten“ wieder eine Menge ein, um auszugeben.</p>
+  <p>{{ _("Der Bestand ist leer. Trag über „Bearbeiten“ wieder eine Menge ein, um auszugeben.") }}</p>
   {% else %}
-  <p>{{ stock_out }} von {{ item.quantity }} {{ item.unit or "Stück" }} ausgegeben, frei: {{ stock_free }}.</p>
+  <p>{{ _("%(out)s von %(total)s %(unit)s ausgegeben, frei: %(free)s.", out=stock_out, total=item.quantity, unit=item.unit|unit_label, free=stock_free) }}</p>
   {% endif %}
   {% if stock_loans %}
   <ul class="nw-list">
@@ -38,21 +38,21 @@
     {% set overdue = loan.due_on and loan.due_on < today_date() %}
     <li class="nw-row nw-stat-row">
       <div class="nw-grow">
-        <span class="d-block"><span class="fw-semibold">{{ loan.quantity }} {{ item.unit or "Stück" }}</span>{% if entry.mine %} · {{ loan.recipient_name }}{% if loan.recipient_kind.value == "member" and not loan.recipient_membership_id %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}{% endif %}</span>
-        <small class="nw-muted">seit {{ loan.issued_on|date_de }}{% if loan.due_on %} · zurück bis {{ loan.due_on|date_de }}{% endif %}{% if not entry.mine and loan.group_id != ctx.group.id %} · von einer anderen Gruppe ausgegeben{% endif %}</small>
-        {% if overdue %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+        <span class="d-block"><span class="fw-semibold">{{ loan.quantity }} {{ item.unit|unit_label }}</span>{% if entry.mine %} · {{ loan.recipient_name }}{% if loan.recipient_kind.value == "member" and not loan.recipient_membership_id %} <span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>{% endif %}{% endif %}</span>
+        <small class="nw-muted">{{ _("seit %(day)s", day=loan.issued_on|date_de) }}{% if loan.due_on %} · {{ _("zurück bis %(day)s", day=loan.due_on|date_de) }}{% endif %}{% if not entry.mine and loan.group_id != ctx.group.id %} · {{ _("von einer anderen Gruppe ausgegeben") }}{% endif %}</small>
+        {% if overdue %}<span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}
       </div>
       {% if entry.mine %}
       <div class="nw-actions">
-        <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
-        <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Ausgabeschein</a>
+        <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
+        <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Ausgabeschein") }}</a>
       </div>
       {% endif %}
     </li>
     {% endfor %}
   </ul>
   {% elif not can_issue and item.quantity != 0 %}
-  <p class="nw-muted">Nicht ausgegeben.</p>
+  <p class="nw-muted">{{ _("Nicht ausgegeben.") }}</p>
   {% endif %}
 </section>
 {%- endmacro %}

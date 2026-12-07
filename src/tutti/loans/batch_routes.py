@@ -33,6 +33,7 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
+from tutti.i18n import N_, _, ngettext
 from tutti.loans.kinds import LoanKind, LoanObject
 from tutti.loans.many import (
     MAX_MANY,
@@ -48,6 +49,7 @@ from tutti.loans.many import (
     search_objects,
 )
 from tutti.loans.people import Recipient, membership_in_group, person_path
+from tutti.loans.reservations import issue_notice
 from tutti.loans.routes import aligned, parse_day, quantity_or_one
 from tutti.loans.service import LoanError, loan_in_group, loan_kind_for
 from tutti.models import Loan, Membership
@@ -57,7 +59,7 @@ router = APIRouter(prefix="/g/{slug}/loans/batch", tags=["loans"])
 
 SEARCH = "search"
 CONFIRM = "confirm"
-ALREADY_LISTED = "Steht schon in der Liste."
+ALREADY_LISTED = N_("Steht schon in der Liste.")
 
 
 class BatchForm(BaseModel):
@@ -81,6 +83,8 @@ class BatchForm(BaseModel):
     due_on: str = Field("", max_length=20)
     note: str = Field("", max_length=2000)
     with_parts: bool = False
+    # Confirmation to issue objects a project reserved (#453), offered to those who may
+    override_reservation: bool = False
     # Button "Anderen Empfänger wählen": drops the member chosen on the page of a person
     other_recipient: bool = False
 
@@ -247,6 +251,8 @@ def render_batch(
                 person_path(Recipient.of_loan(slip_loan), slip_loan.id) if slip_loan else None
             ),
             "searchable": kind.search is not None,
+            # Reservations of projects (#453) per row, with the offer to override them
+            "notice": issue_notice(db, ctx, kind, list(shown), today()),
         },
         status_code=status_code,
     )
@@ -355,6 +361,7 @@ def batch_post(
             due_on=at_field("due_on", lambda: parse_day(form.due_on)),
             note=form.note,
             with_parts=form.with_parts,
+            override_reservation=form.override_reservation,
         )
     except SharedDataError as error:
         db.rollback()
@@ -392,7 +399,7 @@ def batch_post(
             form,
             lines,
             member=member,
-            error=NOTHING_ISSUED.format(done=kind.done),
+            error=_(NOTHING_ISSUED).format(done=kind.done),
             skipped={line.object_id: line.reason for line in result.skipped},
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
@@ -427,9 +434,9 @@ def _add(
     if target is None:
         return render_batch(request, ctx, db, kind, form, lines, member=member)
     if added in lines:
-        error = f"{target.label}: {ALREADY_LISTED}"
+        error = f"{target.label}: {_(ALREADY_LISTED)}"
     elif len(lines) >= MAX_MANY:
-        error = TOO_MANY
+        error = _(TOO_MANY).format(max=MAX_MANY)
     else:
         return render_batch(
             request,
@@ -439,7 +446,7 @@ def _add(
             form,
             {**lines, added: RowValues()},
             member=member,
-            message=f"{target.label} dazu.",
+            message=_("{label} dazu.").format(label=target.label),
         )
     return render_batch(request, ctx, db, kind, form, lines, member=member, pick_error=error)
 
@@ -451,13 +458,18 @@ def _done(kind: LoanKind, result: ManyResult) -> str:
     :param result: What ``issue_many`` wrote.
     :return: German message, with every skipped object and its reason.
     """
-    count = len(result.loans)
-    word = kind.label if count == 1 or not kind.plural else kind.plural
-    message = f"{count} {word} an {result.loans[0].recipient_name} {kind.done}"
+    message = _("{what} an {name} {done}").format(
+        what=kind.counted(len(result.loans)),
+        name=result.loans[0].recipient_name,
+        done=kind.done,
+    )
     if result.parts:
-        message += f", dazu {len(result.parts)} {'Teil' if len(result.parts) == 1 else 'Teile'}"
+        parts = ngettext("%(num)s Teil", "%(num)s Teile", len(result.parts)) % {
+            "num": len(result.parts)
+        }
+        message = _("{message}, dazu {parts}").format(message=message, parts=parts)
     message += "."
     if result.skipped:
         named = "; ".join(f"{line.label}: {line.reason}" for line in result.skipped)
-        message += f" Nicht {kind.done}: {named}"
+        message += " " + _("Nicht {done}: {reasons}").format(done=kind.done, reasons=named)
     return message

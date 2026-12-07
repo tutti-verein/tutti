@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the email relay: messages of src/tutti/mail, the test email and the email
+# section of the general admin page (#547, #559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Test-E-Mail an {recipient} verschickt."
+msgstr "Test email sent to {recipient}."
+
+msgid "Der Relay bietet kein STARTTLS an. SMTP_SECURITY auf ssl oder none stellen."
+msgstr "The relay does not offer STARTTLS. Set SMTP_SECURITY to ssl or none."
+
+msgid "Der Relay bietet keine Anmeldung an. SMTP_USER und SMTP_PASSWORD leer lassen oder SMTP_SECURITY prüfen (manche Relays erlauben die Anmeldung nur verschlüsselt)."
+msgstr "The relay does not offer login. Leave SMTP_USER and SMTP_PASSWORD empty or check SMTP_SECURITY (some relays only allow login over an encrypted connection)."
+
+msgid "Der Relay hat die Anmeldung abgelehnt. SMTP_USER und SMTP_PASSWORD prüfen."
+msgstr "The relay rejected the login. Check SMTP_USER and SMTP_PASSWORD."
+
+msgid "Der Relay unterstützt eine nötige Erweiterung nicht (etwa Umlaute in der Adresse)."
+msgstr "The relay does not support a required extension (for example umlauts in the address)."
+
+msgid "Der Relay hat die Empfängeradresse abgelehnt."
+msgstr "The relay rejected the recipient address."
+
+msgid "Der Relay hat den Absender abgelehnt. SMTP_FROM_ADDRESS prüfen."
+msgstr "The relay rejected the sender. Check SMTP_FROM_ADDRESS."
+
+msgid "Das Zertifikat des Relays ist nicht gültig. Für ein selbst signiertes Zertifikat SMTP_VERIFY_TLS=false setzen."
+msgstr "The certificate of the relay is not valid. For a self-signed certificate, set SMTP_VERIFY_TLS=false."
+
+msgid "Die verschlüsselte Verbindung ist gescheitert. SMTP_SECURITY und SMTP_PORT prüfen."
+msgstr "The encrypted connection failed. Check SMTP_SECURITY and SMTP_PORT."
+
+msgid "Der Relay hat nicht rechtzeitig geantwortet (SMTP_TIMEOUT)."
+msgstr "The relay did not answer in time (SMTP_TIMEOUT)."
+
+msgid "Der Relay hat mit {code} abgelehnt."
+msgstr "The relay refused with {code}."
+
+msgid "Der Relay ist nicht erreichbar. SMTP_HOST und SMTP_PORT prüfen."
+msgstr "The relay cannot be reached. Check SMTP_HOST and SMTP_PORT."
+
+msgid "Die E-Mail konnte nicht verschickt werden."
+msgstr "The email could not be sent."
+
+msgid "Der E-Mail-Versand ist nicht eingerichtet (SMTP_HOST fehlt)."
+msgstr "Email sending is not set up (SMTP_HOST is missing)."
+
+msgid "Die Empfängeradresse ist ungültig."
+msgstr "The recipient address is not valid."
+
+msgid "mit Anmeldung"
+msgstr "with login"
+
+msgid "ohne Anmeldung"
+msgstr "without login"
+
+msgid "Diese Test-E-Mail hat {name} ({url}) verschickt."
+msgstr "{name} ({url}) sent this test email."
+
+msgid "Relay: {host}:{port} ({security}, {login})"
+msgstr "Relay: {host}:{port} ({security}, {login})"
+
+msgid "Absender: {sender}"
+msgstr "Sender: {sender}"
+
+msgid "Wenn du sie liest, ist der E-Mail-Versand richtig eingerichtet."
+msgstr "If you can read this, email sending is set up correctly."
+
+msgid "{name}: Test-E-Mail"
+msgstr "{name}: Test email"
+
+msgid "unverschlüsselt"
+msgstr "unencrypted"
+
+msgid "Relay"
+msgstr "Relay"
+
+msgid "Verbindung"
+msgstr "Connection"
+
+msgid "(Zertifikat ungeprüft)"
+msgstr "(certificate not verified)"
+
+msgid "Anmeldung"
+msgstr "Login"
+
+msgid "nein"
+msgstr "no"
+
+msgid "Das Passwort geht unverschlüsselt über das Netz (<code>SMTP_SECURITY=none</code> mit Anmeldung). Nur in einem vertrauenswürdigen internen Netz so lassen, sonst <code>starttls</code> oder <code>ssl</code> wählen."
+msgstr "The password crosses the network unencrypted (<code>SMTP_SECURITY=none</code> with login). Only leave it like this in a trusted internal network, otherwise choose <code>starttls</code> or <code>ssl</code>."
+
+msgid "Absender"
+msgstr "Sender"
+
+msgid "Test-E-Mail an"
+msgstr "Send test email to"
+
+msgid "Test-E-Mail senden"
+msgstr "Send test email"
+
+msgid "Der E-Mail-Versand ist nicht eingerichtet. Tutti verschickt über einen SMTP-Relay, den du mit den Variablen <code>SMTP_HOST</code>, <code>SMTP_FROM_ADDRESS</code> und bei Bedarf <code>SMTP_USER</code> und <code>SMTP_PASSWORD</code> einträgst."
+msgstr "Email sending is not set up. Tutti sends through an SMTP relay that you enter with the variables <code>SMTP_HOST</code>, <code>SMTP_FROM_ADDRESS</code> and, if needed, <code>SMTP_USER</code> and <code>SMTP_PASSWORD</code>."

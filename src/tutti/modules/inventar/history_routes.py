@@ -17,6 +17,7 @@ from tutti.flash import flash
 from tutti.groups.routes import not_found
 from tutti.history.service import add_correction, history_kind_for
 from tutti.history.views import render_history
+from tutti.i18n import _
 from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.item_routes import AreaByPath, ItemByPath, item_path
 from tutti.modules.inventar.sharing import VisibleItem
@@ -98,7 +99,7 @@ def add_item_correction(
     if note.strip():
         add_correction(db, ctx, kind, visible.item.id, note.strip())
         db.commit()
-        flash(request, "Korrektur eingetragen.")
+        flash(request, _("Korrektur eingetragen."))
     return RedirectResponse(
         f"{item_path(ctx, area, visible.item.id)}#verlauf", status.HTTP_303_SEE_OTHER
     )

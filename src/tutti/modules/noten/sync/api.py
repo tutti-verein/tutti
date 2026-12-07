@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.loans.service import open_loans_for
 from tutti.models import Loan, ScoreSet, Setlist, SetlistEntry
 from tutti.modules.noten.api import (
@@ -143,7 +144,7 @@ def list_changes(
             status.HTTP_410_GONE,
             {
                 "code": CURSOR_EXPIRED,
-                "message": "Der Stand ist zu alt. Bitte alles neu abgleichen.",
+                "message": _("Der Stand ist zu alt. Bitte alles neu abgleichen."),
             },
         ) from error
     score_sets = {

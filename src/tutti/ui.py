@@ -24,6 +24,7 @@ from fastapi.responses import RedirectResponse
 from tutti.auth.session import CurrentUser, safe_next_path
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.i18n import LANGUAGE_COOKIE, LANGUAGE_MAX_AGE_SECONDS, SUPPORTED, _
 from tutti.palette import ACCENTS, accent_by_key
 from tutti.theme import NEUTRAL_LIGHT, theme_css
 
@@ -164,6 +165,44 @@ def set_color_mode(
     return response
 
 
+@router.post("/language")
+def set_language(
+    language: Annotated[Literal["auto", "de", "en"], Form()],
+    next_path: Annotated[str, Form(alias="next")] = "/",
+) -> RedirectResponse:
+    """Stores the language chosen in the user menu in a cookie (#559).
+
+    "auto" removes the cookie, the browser's language then decides again (see ``tutti.i18n``).
+    A cookie and not the account, like the color mode: the choice also holds on the login page.
+
+    :param language: ``auto``, ``de`` or ``en``.
+    :param next_path: Local path to return to.
+    :return: Redirect back to the page.
+    """
+    response = RedirectResponse(safe_next_path(next_path), status_code=status.HTTP_303_SEE_OTHER)
+    if language == "auto":
+        response.delete_cookie(LANGUAGE_COOKIE, httponly=True, samesite="lax")
+    else:
+        response.set_cookie(
+            LANGUAGE_COOKIE,
+            language,
+            max_age=LANGUAGE_MAX_AGE_SECONDS,
+            httponly=True,
+            samesite="lax",
+        )
+    return response
+
+
+def language_choice(request: Request) -> str:
+    """Reads what the user chose in the language menu.
+
+    :param request: Current request.
+    :return: ``de`` or ``en``, or ``auto`` when the browser decides.
+    """
+    value = request.cookies.get(LANGUAGE_COOKIE, "auto")
+    return value if value in SUPPORTED else "auto"
+
+
 @router.post("/me/accent")
 def set_accent(
     request: Request,
@@ -183,8 +222,8 @@ def set_accent(
     :raises HTTPException: 400 when the key is not in the palette.
     """
     if accent not in {entry.key for entry in ACCENTS}:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Diese Farbe gibt es nicht.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _("Diese Farbe gibt es nicht."))
     user.accent = accent
     db.commit()
-    flash(request, "Farbe gespeichert.")
+    flash(request, _("Farbe gespeichert."))
     return RedirectResponse(safe_next_path(next_path), status_code=status.HTTP_303_SEE_OTHER)

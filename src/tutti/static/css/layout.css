@@ -95,8 +95,17 @@ body.nw-body {
   --bs-btn-disabled-color: var(--bs-danger-text-emphasis);
   --bs-btn-disabled-border-color: var(--bs-danger-text-emphasis);
 }
-/* As tall as the form fields (--nw-touch), a button next to a field would sit 4 px lower (#86) */
-.btn { min-height: var(--nw-touch); }
+/* As tall as the form fields (--nw-touch), a button next to a field would sit 4 px lower (#86).
+   The min-height makes buttons taller than Bootstrap's padding and line height, so an inline-block
+   button kept its label at the top. Flex centres icon and text both ways (#548); a flex container
+   drops the space between icon and text, the gap replaces it. */
+.btn {
+  min-height: var(--nw-touch);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35em;
+}
 
 .nw-skip {
   position: absolute;
@@ -1340,6 +1349,74 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-chart-table .table { margin-bottom: 0; font-size: 0.85rem; }
 .nw-chart-title { overflow-wrap: anywhere; }
 
+/* Gantt chart of a project (#446, organisation/gantt.py): the names stand in an HTML column beside
+   the SVG and stay put while the chart scrolls sideways. Row and head heights equal gantt.ROW and
+   gantt.HEAD (tests compare them). State shows in fill and pattern, not by colour alone. */
+:root { --nw-gantt-row: 36px; --nw-gantt-head: 56px; }
+.nw-gantt-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.nw-gantt-tools .btn-group .btn { min-height: var(--nw-touch); display: inline-flex; align-items: center; }
+.nw-gantt-paper { width: auto; min-height: var(--nw-touch); }
+.nw-gantt-hint { font-size: 0.9rem; }
+.nw-gantt { display: flex; border: 1px solid var(--nw-border); border-radius: var(--nw-radius); background: var(--nw-bg); overflow: hidden; }
+.nw-gantt-names { flex: 0 0 clamp(120px, 34%, 280px); min-width: 0; margin: 0; padding: var(--nw-gantt-head) 0 4px; list-style: none; border-right: 1px solid var(--nw-border); }
+.nw-gantt-name { display: flex; align-items: center; gap: 4px; height: var(--nw-gantt-row); padding: 0 8px; min-width: 0; font-size: 0.875rem; }
+.nw-gantt-name:nth-child(even) { background: var(--nw-bg-2); }
+.nw-gantt-name a { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--nw-text); text-decoration: none; }
+.nw-gantt-name a:hover, .nw-gantt-name a:focus-visible { text-decoration: underline; }
+.nw-gantt-name .bi { flex: none; color: var(--nw-text-muted); font-size: 0.75rem; }
+.nw-gantt-name-indent { padding-left: 22px; }
+.nw-gantt-name-group { font-weight: 600; }
+.nw-gantt-name-dropped a { color: var(--nw-text-muted); text-decoration: line-through; }
+.nw-gantt-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+.nw-gantt-scroll:focus-visible { outline: 2px solid var(--nw-accent); outline-offset: -2px; }
+.nw-gantt-svg { max-width: none; }
+.nw-gantt-stripe { fill: var(--nw-bg-2); }
+.nw-gantt-weekend { fill: var(--nw-bg-3); fill-opacity: 0.6; }
+.nw-gantt-grid { stroke: var(--nw-border); stroke-width: 1; }
+.nw-gantt-grid-major { stroke: var(--nw-text-muted); stroke-opacity: 0.45; stroke-width: 1; }
+.nw-gantt-axis { stroke: var(--nw-border); stroke-width: 1; }
+.nw-gantt-tick { fill: var(--nw-text-muted); font-size: 11px; }
+.nw-gantt-tick-major { fill: var(--nw-text); font-weight: 600; }
+.nw-gantt-marker { font-size: 11px; font-weight: 600; }
+.nw-gantt-marker-today { fill: var(--nw-chart-alert); }
+.nw-gantt-marker-event { fill: var(--nw-chart-2); }
+.nw-gantt-today { stroke: var(--nw-chart-alert); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.nw-gantt-event { stroke: var(--nw-chart-2); stroke-width: 2; }
+.nw-gantt-event-band { fill: var(--nw-chart-2); fill-opacity: 0.14; }
+.nw-gantt-hit { fill: transparent; }
+.nw-gantt-item:hover .nw-gantt-hit, .nw-gantt-item:focus-visible .nw-gantt-hit { fill: var(--nw-text); fill-opacity: 0.06; }
+.nw-gantt-item { text-decoration: none; }
+.nw-gantt-item:focus-visible { outline: none; }
+/* Bars of tasks: done solid, in progress hatched, open hollow, overdue hatched in the alert colour */
+.nw-gantt-bar { stroke-width: 1.5; }
+.nw-gantt-done { fill: var(--nw-chart-1); stroke: var(--nw-chart-1); }
+.nw-gantt-in-progress { stroke: var(--nw-chart-1); }
+.nw-gantt-open { fill: var(--nw-bg); stroke: var(--nw-chart-1); }
+.nw-gantt-overdue { stroke: var(--nw-chart-alert); stroke-width: 2.5; }
+.nw-gantt-dropped { stroke: var(--nw-text-muted); stroke-width: 2; stroke-dasharray: 3 3; }
+.nw-gantt-hatch-bg { fill: var(--nw-bg); }
+.nw-gantt-hatch { stroke: var(--nw-chart-1); stroke-width: 3; }
+.nw-gantt-hatch-alert { stroke: var(--nw-chart-alert); stroke-width: 3; }
+.nw-gantt-milestone { stroke-width: 1.5; }
+.nw-gantt-event-mark { fill: var(--nw-chart-2); stroke: var(--nw-chart-2); }
+.nw-gantt-track { fill: var(--nw-bg-3); stroke: var(--nw-text-muted); stroke-width: 1; }
+.nw-gantt-track-overdue { stroke: var(--nw-chart-alert); stroke-width: 2.5; }
+.nw-gantt-track-done { fill: var(--nw-chart-1); }
+.nw-gantt-side { fill: var(--nw-text-muted); font-size: 12px; }
+.nw-gantt-undated { fill: var(--nw-text-muted); font-size: 12px; font-style: italic; }
+.nw-gantt-link { fill: none; stroke: var(--nw-text-muted); stroke-width: 1.25; }
+.nw-gantt-link-violated { stroke: var(--nw-chart-alert); stroke-width: 2.5; stroke-dasharray: 5 3; }
+.nw-gantt-arrow { fill: var(--nw-text-muted); }
+.nw-gantt-arrow-alert { fill: var(--nw-chart-alert); }
+.nw-gantt-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; padding: 0; margin: 8px 0 24px; font-size: 0.85rem; color: var(--nw-text-muted); }
+.nw-gantt-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.nw-gantt-swatch { flex: none; }
+.nw-gantt-table th[scope=row] { font-weight: 400; }
+.nw-gantt-cell-indent { padding-left: 1.5rem !important; }
+.nw-gantt-late { margin-top: 2px; color: var(--bs-warning-text-emphasis); font-size: 0.85rem; }
+.nw-timeline-link { display: flex; align-items: center; gap: 12px; color: var(--nw-text); text-decoration: none; }
+.nw-timeline-link > .bi:first-child { font-size: 1.5rem; color: var(--nw-accent-text); }
+
 /* forScore comparison: headings of cards look like those of sections, works get inner spacing */
 .nw-card-title { margin-bottom: 12px; font-size: 1.15rem; font-weight: 600; }
 .nw-work-body { padding: 0 14px 14px; }
@@ -1419,3 +1496,135 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-onboarding-hint span { overflow-wrap: anywhere; }
 .nw-onboarding-hint .bi { margin-right: 6px; }
 .nw-onboarding-hint .btn-link { padding-left: 0; }
+
+/* Tasks of the organisation module (#444): a row with a 44 px tick on the left, title and facts, badges below;
+   finished and dropped tasks fade and are struck through. Notes, status and order fold out below the row */
+.nw-task-list { margin-top: 8px; }
+.nw-task { list-style: none; scroll-margin-top: 72px; }
+.nw-task-row { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px 10px 6px 0; }
+.nw-task-check { display: flex; flex: none; align-items: center; justify-content: center; width: var(--nw-touch); min-height: var(--nw-touch); margin: 0; }
+.nw-task-check-btn { display: flex; align-items: center; justify-content: center; width: var(--nw-touch); height: var(--nw-touch); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--nw-accent-text); font-size: 1.35rem; }
+.nw-task-check-btn:hover { background: var(--nw-bg-2); }
+.nw-task-check-static { color: var(--nw-text-muted); font-size: 1.35rem; }
+.nw-task-title { overflow-wrap: anywhere; }
+.nw-task-closed .nw-task-title { text-decoration: line-through; color: var(--nw-text-muted); }
+.nw-task-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.nw-task-badges:empty { display: none; }
+.nw-task-edit { flex: none; }
+.nw-task-more { padding: 0 14px 8px var(--nw-touch); }
+.nw-task-more > summary { cursor: pointer; color: var(--nw-text-muted); font-size: 14px; min-height: 32px; }
+.nw-task-notes { margin: 4px 0 8px; padding: 0; list-style: none; }
+.nw-task-notes li { padding: 6px 0; border-bottom: 1px solid var(--nw-border); }
+.nw-task-notes li:last-child { border-bottom: 0; }
+.nw-task-notes p { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.nw-task-form { margin-top: 8px; align-items: center; }
+.nw-task-form .form-label { margin: 0; }
+.nw-task-form .form-select { width: auto; }
+.nw-task-filter > div { min-width: 0; }
+.nw-task-filter .form-select { width: auto; max-width: 100%; }
+/* "wartet auf" under a task or milestone (#445) */
+.nw-task-waits { display: block; margin-top: 2px; color: var(--nw-text-muted); overflow-wrap: anywhere; }
+/* Milestones of a project (#445): flag, name and day, state badges, actions; open tasks fold out below */
+.nw-milestones { background: var(--nw-bg-1); }
+.nw-milestone { scroll-margin-top: 72px; }
+.nw-milestone-row { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 10px 8px 14px; }
+.nw-milestone-row > form { margin: 0; }
+.nw-milestone-row strong { overflow-wrap: anywhere; }
+.nw-milestone-icon { flex: none; font-size: 1.2rem; color: var(--nw-text-muted); }
+.nw-milestone-reached .nw-milestone-icon { color: var(--nw-ok-text); }
+.nw-milestone-overdue .nw-milestone-icon { color: var(--nw-danger-text); }
+.nw-milestone-tasks { margin: 4px 0 0; padding-left: 18px; }
+.nw-milestone-tasks li { padding: 2px 0; overflow-wrap: anywhere; }
+.nw-depends-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 4px 16px; }
+.nw-depends-list .form-check-label { overflow-wrap: anywhere; }
+.nw-depends-hint { display: inline-block; white-space: normal; margin-bottom: 12px; }
+/* Checklists (#447): the whole row is the tick, so it is easy to hit on a phone on the day itself; time first for
+   the run of the day, ticked items fade and are struck through */
+.nw-check-item { display: flex; align-items: center; gap: 4px; padding-right: 10px; list-style: none; scroll-margin-top: 72px; }
+.nw-check-item > form { flex: 1; min-width: 0; margin: 0; }
+.nw-check-toggle, .nw-check-static { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 6px 8px 12px; border: 0; background: transparent; color: var(--nw-text); text-align: left; }
+.nw-check-toggle:hover { background: var(--nw-bg-2); }
+.nw-check-toggle > .bi, .nw-check-static > .bi { flex: none; font-size: 1.5rem; color: var(--nw-accent-text); }
+.nw-check-static > .bi { color: var(--nw-text-muted); }
+.nw-check-text { display: flex; flex-direction: column; min-width: 0; }
+.nw-check-title { overflow-wrap: anywhere; font-weight: 600; }
+.nw-check-time { margin-right: 6px; font-variant-numeric: tabular-nums; color: var(--nw-accent-text); }
+.nw-check-meta { color: var(--nw-text-muted); font-size: 14px; overflow-wrap: anywhere; }
+.nw-check-done .nw-check-title { text-decoration: line-through; color: var(--nw-text-muted); }
+.nw-check-done .nw-check-time { color: var(--nw-text-muted); }
+.nw-check-edit { flex: none; }
+/* Notes of a project (#449): one row per note, the newest open, the text below its title; contacts with their
+   phone and email links in one wrapping line */
+.nw-pnote > details { padding: 10px 14px; }
+.nw-pnote > details > summary { cursor: pointer; overflow-wrap: anywhere; }
+.nw-pnote > details > summary > small { margin-left: 1.1em; }
+.nw-pnote { scroll-margin-top: 72px; }
+.nw-contact-row .nw-grow { min-width: 0; overflow-wrap: anywhere; }
+.nw-contact-details { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.nw-contact-link-form .nw-grow { min-width: min(100%, 220px); }
+.nw-package { margin-bottom: 16px; }
+.nw-package-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+/* Persons of "Alle offenen Aufgaben": name, count and overdue count in one line that wraps on phones */
+.nw-person-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.nw-person-head h2 { margin: 0; }
+/* Request list of helpers (#542): name and details beside the answer select; on phones the select wraps below */
+.nw-request-row { flex-wrap: wrap; }
+.nw-request-row .nw-grow { min-width: min(100%, 240px); overflow-wrap: anywhere; }
+.nw-request-status { flex-wrap: nowrap; align-items: center; }
+.nw-request-status .form-select { width: auto; min-width: 9em; }
+.nw-request { scroll-margin-top: 72px; }
+/* Shift plan of a project (#541): a grid per day with a column per area and a row per shift block. The table scrolls
+   inside its frame on narrow screens; each cell holds one box per shift with its people, placeholders and a dashed
+   "?" for every open place. Area colours only come from the chart and accent tokens. */
+.nw-shift-grid .table { margin: 0; }
+.nw-shift-grid th, .nw-shift-grid td { vertical-align: top; }
+.nw-shift-grid th.nw-shift-area { min-width: 190px; white-space: normal; color: var(--nw-text); }
+.nw-shift-grid th.nw-shift-time, .nw-shift-grid td.nw-shift-time { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nw-shift-area-roles { display: block; font-weight: 400; color: var(--nw-text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.nw-shift-color-blau { border-top: 4px solid var(--nw-chart-1) !important; }
+.nw-shift-color-orange { border-top: 4px solid var(--nw-chart-2) !important; }
+.nw-shift-color-gruen { border-top: 4px solid var(--nw-chart-3) !important; }
+.nw-shift-color-akzent { border-top: 4px solid var(--nw-accent) !important; }
+.nw-shift { border: 1px solid var(--nw-border); border-radius: var(--nw-radius); padding: 6px 8px; margin-bottom: 6px; background: var(--nw-bg); scroll-margin-top: 72px; }
+.nw-shift:last-child { margin-bottom: 0; }
+.nw-shift-open { border-color: var(--bs-warning-border-subtle); }
+.nw-shift-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; font-size: 13px; }
+.nw-shift-head strong { overflow-wrap: anywhere; }
+.nw-shift-entries { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.nw-shift-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; overflow-wrap: anywhere; }
+.nw-shift-entry small { color: var(--nw-text-muted); }
+.nw-shift-tentative { font-style: italic; }
+.nw-shift-deleted { color: var(--nw-text-muted); }
+.nw-shift-free { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.nw-shift-free span { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; border: 1px dashed var(--nw-border); border-radius: 6px; color: var(--nw-text-muted); font-weight: 600; }
+.nw-shift-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.nw-shift-editing { border-color: var(--nw-accent-text); }
+.nw-shift-editing .nw-shift-entry { justify-content: space-between; }
+.nw-shift-entry-forms { display: flex; flex-wrap: wrap; gap: 4px; }
+.nw-shift-add { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--nw-border); }
+.nw-shift-add .form-control, .nw-shift-add .form-select { min-height: 36px; }
+.nw-shift-times { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.nw-shift-overlap { color: var(--bs-warning-text-emphasis); }
+/* Setup of days and areas: each row a form whose fields wrap on phones */
+.nw-shift-setup-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.nw-shift-setup-row > div { min-width: min(100%, 150px); flex: 1; }
+.nw-shift-setup-row > .nw-actions { flex: none; }
+/* On phones each field of the setup forms takes a line of its own */
+@media (max-width: 575.98px) { .nw-shift-setup-row > div:not(.nw-actions) { min-width: 100%; } }
+/* Figures of the shift plan on the project page: both tables share their column widths; with a
+   fixed layout the head row sets them, so the width sits on the first head cell */
+.nw-shift-figures { table-layout: fixed; }
+.nw-shift-figures th:first-child { width: 36%; }
+.nw-shift-figures td.nw-num, .nw-shift-figures th:not(:first-child) { text-align: right; }
+/* Figures of the list to bring (#544): numbers right-aligned, the sum of a day set apart */
+.nw-bring-figures td.nw-num, .nw-bring-figures th:not(:first-child) { text-align: right; }
+.nw-bring-figures tfoot th, .nw-bring-figures tfoot td { border-top: 2px solid var(--nw-border); font-weight: 600; }
+.nw-bring-pledges td.nw-num { text-align: right; }
+/* Phones: the table keeps a readable width and scrolls sideways in its .nw-table frame */
+@media (max-width: 575.98px) { .nw-shift-figures { min-width: 560px; } }
+/* The day or area stays in view while the numbers scroll */
+.nw-shift-figures td:first-child { position: sticky; left: 0; z-index: 1; background: var(--nw-bg); }
+.nw-shift-figures th:first-child { position: sticky; left: 0; z-index: 1; }
+
+/* Address field of the test email on the general page (#547): wide enough for an address, not the whole row */
+.nw-mail-test-address { flex: 1 1 16rem; max-width: 22rem; }

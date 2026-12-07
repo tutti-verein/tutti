@@ -1,0 +1,633 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the inventory, part 2: categories, locations, shares, maintenance, labels, stocktaking, my equipment (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Kategorien unterteilen die Bereiche des Inventars. Das Kürzel steht am Anfang neuer Inventarnummern (zum Beispiel IN-0001). Nummern, die schon vergeben sind, bleiben bei einer Änderung des Kürzels unverändert."
+msgstr "Categories divide the areas of the inventory. The prefix starts new inventory numbers (for example IN-0001). Numbers already assigned stay unchanged when you change the prefix."
+
+msgid "Neue Kategorie"
+msgstr "New category"
+
+msgid "Bereiche"
+msgstr "Areas"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Kürzel"
+msgstr "Prefix"
+
+msgid "Gegenstände"
+msgstr "Items"
+
+msgid "Noch keine Kategorie in diesem Bereich."
+msgstr "No category in this area yet."
+
+msgid "Hersteller und Modelle"
+msgstr "Manufacturers and models"
+
+msgid "Beim Gegenstand wählst du Hersteller und Modell aus diesen Listen. Gegenstände behalten ihre Werte, auch wenn du sie hier entfernst. Entfernst du einen Hersteller, entfällt auch seine Modellliste."
+msgstr "On an item you choose manufacturer and model from these lists. Items keep their values even if you remove them here. If you remove a manufacturer, its model list is removed too."
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Hersteller"
+msgstr "Manufacturer"
+
+msgid "z. B. Yamaha"
+msgstr "e.g. Yamaha"
+
+msgid "Modelle von %(maker)s"
+msgstr "Models of %(maker)s"
+
+msgid "z. B. YTR-2330"
+msgstr "e.g. YTR-2330"
+
+msgid "Kategorien"
+msgstr "Categories"
+
+msgid "Kategorie anlegen"
+msgstr "Create category"
+
+msgid "Werte durch Komma getrennt, in dieser Reihenfolge. Werte außerhalb der Listen gibt es nur mit dem Schalter „Andere … erlauben“ des Felds. Das Standardintervall wählst du nach dem Anlegen."
+msgstr "Values separated by commas, in this order. Values outside the lists are only possible with the field's “Allow other …” switch. You choose the default interval after creating the category."
+
+msgid "Werte durch Komma getrennt. Das Standardintervall wählst du nach dem Anlegen."
+msgstr "Values separated by commas. You choose the default interval after creating the category."
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Kategorie „%(name)s“ löschen?"
+msgstr "Delete category “%(name)s”?"
+
+msgid "Kategorie löschen"
+msgstr "Delete category"
+
+msgid "Löschen erst möglich, wenn keine Gegenstände mehr darin sind."
+msgstr "Deleting is only possible once it contains no items."
+
+msgid "Größen"
+msgstr "Sizes"
+
+msgid "z. B. 44, 46, 48"
+msgstr "e.g. 44, 46, 48"
+
+msgid "z. B. Herren"
+msgstr "e.g. Men's"
+
+msgid "z. B. Meter, Rolle, Paar"
+msgstr "e.g. meter, roll, pair"
+
+msgid "z. B. Schwarz"
+msgstr "e.g. Black"
+
+msgid "%(label)s der Kategorie"
+msgstr "%(label)s of the category"
+
+msgid "„%(value)s“ entfernen"
+msgstr "Remove “%(value)s”"
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben."
+msgstr "Several values separated by commas, in the order entered."
+
+msgid "Prüfung"
+msgstr "Inspection"
+
+msgid "ohne Prüfart und Intervall werden die Gegenstände nicht geprüft"
+msgstr "without an inspection kind and interval the items are not inspected"
+
+msgid "Prüfarten"
+msgstr "Inspection kinds"
+
+msgid "z. B. Elektroprüfung, Sichtprüfung"
+msgstr "e.g. electrical test, visual inspection"
+
+msgid "Prüfintervalle (Monate)"
+msgstr "Inspection intervals (months)"
+
+msgid "z. B. 12, 24"
+msgstr "e.g. 12, 24"
+
+msgid "Standard"
+msgstr "Default"
+
+msgid "– keins –"
+msgstr "– none –"
+
+msgid "Andere %(plural)s erlauben"
+msgstr "Allow other %(plural)s"
+
+msgid "%(num)s Gegenstand"
+msgid_plural "%(num)s Gegenstände"
+msgstr[0] "%(num)s item"
+msgstr[1] "%(num)s items"
+
+msgid "Zurück zu den Kategorien"
+msgstr "Back to the categories"
+
+msgid "begonnen am %(date)s von %(name)s"
+msgstr "started on %(date)s by %(name)s"
+
+msgid "begonnen am %(date)s"
+msgstr "started on %(date)s"
+
+msgid "%(checked)s von %(total)s geprüft"
+msgstr "%(checked)s of %(total)s checked"
+
+msgid "abgeschlossen am %(date)s"
+msgstr "finished on %(date)s"
+
+msgid "%(count)s fehlen"
+msgstr "%(count)s missing"
+
+msgid "%(num)s Abweichung"
+msgid_plural "%(num)s Abweichungen"
+msgstr[0] "%(num)s discrepancy"
+msgstr[1] "%(num)s discrepancies"
+
+msgid "%(count)s zusätzlich"
+msgstr "%(count)s additional"
+
+msgid "Inventur"
+msgstr "Stocktaking"
+
+msgid "Eine Inventur prüft den Bestand eines Bereichs oder Standorts. Beim Beginn wird der Soll-Bestand übernommen, danach hakst du ab oder scannst die Inventarnummern."
+msgstr "A stocktaking checks the stock of an area or location. When it starts, the expected stock is taken over; then you tick items off or scan the inventory numbers."
+
+msgid "Neue Inventur"
+msgstr "New stocktaking"
+
+msgid "Bereich"
+msgstr "Area"
+
+msgid "Alle Bereiche"
+msgstr "All areas"
+
+msgid "Standort"
+msgstr "Location"
+
+msgid "(optional)"
+msgstr "(optional)"
+
+msgid "Alle Standorte"
+msgstr "All locations"
+
+msgid "Noch kein Standort angelegt."
+msgstr "No location created yet."
+
+msgid "Standorte anlegen"
+msgstr "Create locations"
+
+msgid "Bemerkung"
+msgstr "Note"
+
+msgid "Inventur beginnen"
+msgstr "Start stocktaking"
+
+msgid "Offen"
+msgstr "Open"
+
+msgid "Keine offene Inventur."
+msgstr "No open stocktaking."
+
+msgid "Abgeschlossen"
+msgstr "Finished"
+
+msgid "Noch keine abgeschlossene Inventur."
+msgstr "No finished stocktaking yet."
+
+msgid "Etiketten drucken"
+msgstr "Print labels"
+
+msgid "QR-Etiketten für %(group)s"
+msgstr "QR labels for %(group)s"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Startposition (1 bis %(max)s)"
+msgstr "Start position (1 to %(max)s)"
+
+msgid "Für angebrochene Bögen: Die ersten Plätze bleiben leer."
+msgstr "For partly used sheets: the first positions stay empty."
+
+msgid "Inventarnummer"
+msgstr "Inventory number"
+
+msgid "Von"
+msgstr "From"
+
+msgid "Bis"
+msgstr "To"
+
+msgid "Vorschau aktualisieren"
+msgstr "Update preview"
+
+msgid "Etiketten gibt es nur für eigene Gegenstände. Gegenstände, die andere Gruppen freigeben, bekommen ihr Etikett von der Gruppe, der sie gehören."
+msgstr "Labels exist only for your own items. Items that other groups share get their label from the group they belong to."
+
+msgid "%(num)s Etikett"
+msgid_plural "%(num)s Etiketten"
+msgstr[0] "%(num)s label"
+msgstr[1] "%(num)s labels"
+
+msgid "Vorschau der ersten Seite mit %(layout)s"
+msgstr "Preview of the first page with %(layout)s"
+
+msgid "PDF herunterladen"
+msgstr "Download PDF"
+
+msgid "Auswahl"
+msgstr "Selection"
+
+msgid "und %(count)s weitere"
+msgstr "and %(count)s more"
+
+msgid "Bei jedem Gegenstand wählst du den Standort aus dieser Liste, auch die Inventur wählt daraus. Gegenstände behalten ihren Standort, auch wenn du ihn hier entfernst."
+msgstr "On each item you choose the location from this list, and the stocktaking chooses from it too. Items keep their location even if you remove it here."
+
+msgid "z. B. Probenraum"
+msgstr "e.g. Rehearsal room"
+
+msgid "Standorte"
+msgstr "Locations"
+
+msgid "fällig"
+msgstr "due"
+
+msgid "Nichts fällig."
+msgstr "Nothing due."
+
+msgid "Kosten %(year)s"
+msgstr "Costs %(year)s"
+
+msgid "in Reparatur"
+msgstr "in repair"
+
+msgid "Monat"
+msgstr "Month"
+
+msgid "nach Monat"
+msgstr "by month"
+
+msgid "Kategorie"
+msgstr "Category"
+
+msgid "nach Kategorie"
+msgstr "by category"
+
+msgid "Gesamt %(year)s:"
+msgstr "Total %(year)s:"
+
+msgid "Noch keine Kosten in diesem Jahr."
+msgstr "No costs this year yet."
+
+msgid "gemeldet %(date)s"
+msgstr "reported %(date)s"
+
+msgid "Anzahl"
+msgstr "Quantity"
+
+msgid "Summe"
+msgstr "Total"
+
+msgid "Wartung"
+msgstr "Maintenance"
+
+msgid "Meldungen von Mitgliedern, fällige und überfällige Prüfungen der nächsten %(days)s Tage und Gegenstände in Reparatur."
+msgstr "Reports from members, due and overdue inspections in the next %(days)s days, and items in repair."
+
+msgid "Meldungen von Mitgliedern"
+msgstr "Reports from members"
+
+msgid "Gemeldet %(date)s von %(name)s"
+msgstr "Reported %(date)s by %(name)s"
+
+msgid "Fällig"
+msgstr "Due"
+
+msgid "Nummer"
+msgstr "Number"
+
+msgid "Gegenstand"
+msgstr "Item"
+
+msgid "Nächste Prüfung"
+msgstr "Next inspection"
+
+msgid "Stand"
+msgstr "Status"
+
+msgid "noch nie geprüft"
+msgstr "never inspected"
+
+msgid "überfällig"
+msgstr "overdue"
+
+msgid "Prüfung %(date)s"
+msgstr "Inspection %(date)s"
+
+msgid "Rechnungsnummer"
+msgstr "Invoice number"
+
+msgid "Kosten in €"
+msgstr "Cost in €"
+
+msgid "z. B. 49,90"
+msgstr "e.g. 49.90"
+
+msgid "Leer lassen, dann gilt das Prüfintervall."
+msgstr "Leave empty to use the inspection interval."
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Eintrag wirklich löschen?"
+msgstr "Really delete this entry?"
+
+msgid "Eintrag löschen"
+msgstr "Delete entry"
+
+msgid "Nur für Fehleingaben, der Verlauf behält den Eintrag."
+msgstr "Only for mistakes; the history keeps the entry."
+
+msgid "Eintrag bearbeiten"
+msgstr "Edit entry"
+
+msgid "Wartung eintragen"
+msgstr "Record maintenance"
+
+msgid "%(kind)s gemeldet"
+msgstr "%(kind)s reported"
+
+msgid "von %(name)s unter „Meine Ausrüstung“"
+msgstr "by %(name)s under “My equipment”"
+
+msgid "Text der Meldung"
+msgstr "Text of the report"
+
+msgid "Das Mitglied sieht nur seinen Text und den Stand, nie „Arbeit“, Kosten, Firma oder Bemerkung."
+msgstr "The member only sees their own text and the status, never “work”, costs, company or remark."
+
+msgid "Eintrag"
+msgstr "Entry"
+
+msgid "Art"
+msgstr "Kind"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Prüfart"
+msgstr "Inspection type"
+
+msgid "– keine –"
+msgstr "– none –"
+
+msgid "Nur bei Art Prüfung."
+msgstr "Only for kind inspection."
+
+msgid "Beschreibung / Arbeit"
+msgstr "Description / work"
+
+msgid "z. B. Ventil klemmt, jährliche Elektroprüfung"
+msgstr "e.g. valve sticks, annual electrical test"
+
+msgid "Gemeldet am"
+msgstr "Reported on"
+
+msgid "Erledigt am"
+msgstr "Done on"
+
+msgid "Nur bei Status Erledigt."
+msgstr "Only for status done."
+
+msgid "Ergebnis"
+msgstr "Result"
+
+msgid "Firma und Kosten"
+msgstr "Company and costs"
+
+msgid "Firma"
+msgstr "Company"
+
+msgid "Meine Ausrüstung"
+msgstr "My equipment"
+
+msgid "Diese Gegenstände hat dir die Gruppe ausgegeben."
+msgstr "The group has issued these items to you."
+
+msgid "Gesamtschein drucken"
+msgstr "Print combined slip"
+
+msgid "Ein Gegenstand ist noch nicht bestätigt"
+msgstr "One item is not yet confirmed"
+
+msgid "%(count)s Gegenstände sind noch nicht bestätigt"
+msgstr "%(count)s items are not yet confirmed"
+
+msgid "Bitte bestätige, dass du ihn bekommen hast und die Leihbedingungen kennst."
+msgstr "Please confirm that you received it and know the loan terms."
+
+msgid "Bitte bestätige, dass du sie bekommen hast und die Leihbedingungen kennst."
+msgstr "Please confirm that you received them and know the loan terms."
+
+msgid "Bitte bestätige, dass du ihn bekommen hast."
+msgstr "Please confirm that you received it."
+
+msgid "Bitte bestätige, dass du sie bekommen hast."
+msgstr "Please confirm that you received them."
+
+msgid "Leihbedingungen %(label)s"
+msgstr "Loan terms %(label)s"
+
+msgid "Empfang und Leihbedingungen bestätigen"
+msgstr "Confirm receipt and loan terms"
+
+msgid "Empfang bestätigen"
+msgstr "Confirm receipt"
+
+msgid "Gilt für alle Gegenstände, die unten als „nicht bestätigt“ markiert sind. Einzeln bestätigst du auf der Seite eines Gegenstands. Die Bestätigung ist keine elektronische Signatur im rechtlichen Sinn."
+msgstr "Applies to all items marked “not confirmed” below. You can confirm single items on the page of the item. The confirmation is not an electronic signature in the legal sense."
+
+msgid "Stück"
+msgstr "pcs"
+
+msgid "nicht bestätigt"
+msgstr "not confirmed"
+
+msgid "zurück bis %(date)s"
+msgstr "return by %(date)s"
+
+msgid "ohne Rückgabedatum"
+msgstr "no return date"
+
+msgid "Dir ist gerade nichts ausgegeben."
+msgstr "Nothing is issued to you right now."
+
+msgid "Gemeldet %(date)s"
+msgstr "Reported %(date)s"
+
+msgid "Erledigt %(date)s"
+msgstr "Done %(date)s"
+
+msgid "Was ist passiert?"
+msgstr "What happened?"
+
+msgid "Beschreibung"
+msgstr "Description"
+
+msgid "z. B. Delle im Schallbecher nach der Probe am Freitag"
+msgstr "e.g. dent in the bell after Friday's rehearsal"
+
+msgid "Höchstens %(max)s Zeichen. Wer das Inventar betreut, sieht deine Meldung."
+msgstr "At most %(max)s characters. Whoever manages the inventory sees your report."
+
+msgid "Foto (optional)"
+msgstr "Photo (optional)"
+
+msgid "JPEG, PNG, WebP oder HEIC. Ortsangaben und andere Metadaten werden entfernt."
+msgstr "JPEG, PNG, WebP or HEIC. Location data and other metadata are removed."
+
+msgid "Melden"
+msgstr "Report"
+
+msgid "Bitte melde Schäden und Verluste gleich. Was die Reparatur kostet und wer sie macht, regelt das Inventar."
+msgstr "Please report damage and loss right away. The inventory team decides what the repair costs and who does it."
+
+msgid "Inventarnummer %(number)s"
+msgstr "Inventory number %(number)s"
+
+msgid "Menge"
+msgstr "Quantity"
+
+msgid "Modell"
+msgstr "Model"
+
+msgid "Seriennummer"
+msgstr "Serial number"
+
+msgid "Ausgabe"
+msgstr "Issue"
+
+msgid "Ausgegeben am"
+msgstr "Issued on"
+
+msgid "Zurück bis"
+msgstr "Return by"
+
+msgid "kein Rückgabedatum vereinbart"
+msgstr "no return date agreed"
+
+msgid "Zustand bei Ausgabe"
+msgstr "Condition when issued"
+
+msgid "Bestätigt"
+msgstr "Confirmed"
+
+msgid "am %(date)s"
+msgstr "on %(date)s"
+
+msgid "noch nicht"
+msgstr "not yet"
+
+msgid "Zurückgeben oder verlängern kann nur, wer das Inventar betreut."
+msgstr "Only whoever manages the inventory can return or extend."
+
+msgid "Bestätigung"
+msgstr "Confirmation"
+
+msgid "Du hast den Empfang am %(date)s bestätigt, zusammen mit den Leihbedingungen."
+msgstr "You confirmed receipt on %(date)s, together with the loan terms."
+
+msgid "Du hast den Empfang am %(date)s bestätigt."
+msgstr "You confirmed receipt on %(date)s."
+
+msgid "Leihbedingungen, wie du sie bestätigt hast"
+msgstr "Loan terms as you confirmed them"
+
+msgid "Bitte bestätige, dass du den Gegenstand bekommen hast und die Leihbedingungen kennst."
+msgstr "Please confirm that you received the item and know the loan terms."
+
+msgid "Bitte bestätige, dass du den Gegenstand bekommen hast."
+msgstr "Please confirm that you received the item."
+
+msgid "Die Bestätigung in der App ist keine elektronische Signatur im rechtlichen Sinn."
+msgstr "The confirmation in the app is not an electronic signature in the legal sense."
+
+msgid "Schaden oder Verlust melden"
+msgstr "Report damage or loss"
+
+msgid "In diesem Konto gibt es keine weitere Gruppe."
+msgstr "There is no other group in this account."
+
+msgid "Für euch freigegeben"
+msgstr "Shared with you"
+
+msgid "Keine andere Gruppe hat ihr Inventar für euch freigegeben."
+msgstr "No other group has shared its inventory with you."
+
+msgid "Gesamter Bestand"
+msgstr "Entire stock"
+
+msgid "Gib anderen Gruppen deines Kontos Zugriff auf das Inventar von %(group)s, ganz oder für einzelne Kategorien. Ein Mitglied der anderen Gruppe darf höchstens, was die Stufe erlaubt, und nie mehr als seine eigenen Rechte dort."
+msgstr "Give other groups of your account access to the inventory of %(group)s, entirely or for single categories. A member of the other group may do at most what the level allows, and never more than their own permissions there."
+
+msgid "Freigegeben für"
+msgstr "Shared with"
+
+msgid "Unbekannte Gruppe"
+msgstr "Unknown group"
+
+msgid "Freigabe für %(group)s (%(scope)s) wirklich widerrufen?"
+msgstr "Really revoke the share for %(group)s (%(scope)s)?"
+
+msgid "diese Gruppe"
+msgstr "this group"
+
+msgid "Widerrufen"
+msgstr "Revoke"
+
+msgid "Freigaben"
+msgstr "Shares"
+
+msgid "Noch keine Freigaben."
+msgstr "No shares yet."
+
+msgid "Andere Gruppen sehen das Inventar erst, wenn du es unten freigibst."
+msgstr "Other groups only see the inventory once you share it below."
+
+msgid "Freigabe hinzufügen oder ändern"
+msgstr "Add or change a share"
+
+msgid "Gruppe"
+msgstr "Group"
+
+msgid "Umfang"
+msgstr "Scope"
+
+msgid "Bitte wählen"
+msgstr "Please choose"
+
+msgid "Stufe"
+msgstr "Level"
+
+msgid "Gibt es für dieselbe Gruppe und denselben Umfang schon eine Freigabe, ändert sich nur ihre Stufe."
+msgstr "If a share for the same group and scope already exists, only its level changes."
+
+msgid "Freigabe speichern"
+msgstr "Save share"

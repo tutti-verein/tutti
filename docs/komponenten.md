@@ -19,6 +19,7 @@ Diese Seite zeigt auf einen Blick, was Tutti zum Laufen braucht und was sich bei
 | Metriken | Prometheus-Endpunkt `/metrics` | `/metrics` antwortet `404` | `METRICS_ENABLED=true` |
 | KI-Bilderkennung beim Import | Vorschläge für Seiten, die die Texterkennung nicht zuordnet | solche Seiten bleiben „unsicher“ und werden von Hand zugeordnet | `IMPORT_VISION_ENDPOINT` und `IMPORT_VISION_MODEL` |
 | Gravatar-Fallback | Profilbild, wenn der Anbieter keines liefert | Initialen | `GRAVATAR_FALLBACK=true` |
+| E-Mail-Versand (SMTP-Relay) | E-Mails über einen Relay eurer Wahl, Grundlage für Benachrichtigungen | keine E-Mails, *Verwaltung → Allgemein* erklärt die Variablen | `SMTP_HOST` und `SMTP_FROM_ADDRESS` |
 
 ## Valkey
 
@@ -119,6 +120,27 @@ IMPORT_VISION_API_KEY=<schluessel>
 ```
 
 Mehr: [Datenschutz beim Bild-Fallback](profilbilder.md#datenschutz-beim-bild-fallback), [Konfiguration](konfiguration.md).
+
+## E-Mail-Versand (SMTP-Relay)
+
+**Wann:** wenn Tutti E-Mails verschicken soll. Heute geht damit nur die Test-E-Mail, der Versand ist die Grundlage für spätere Benachrichtigungen.
+
+**Ohne:** Tutti verschickt keine E-Mails. Der Abschnitt „E-Mail“ unter *Verwaltung → Allgemein* erklärt dann die Variablen. Tutti bringt keinen Mailserver mit.
+
+**Einschalten:** Ein Relay eurer Wahl (eigener Mailserver, Mailanbieter oder Versanddienst):
+
+```bash
+# .env
+SMTP_HOST=smtp.example.org
+SMTP_USER=tutti@example.org
+SMTP_FROM_ADDRESS=tutti@example.org
+# .env.local
+SMTP_PASSWORD=<passwort>
+```
+
+Danach unter *Verwaltung → Allgemein* eine Test-E-Mail senden oder `docker compose exec app python -m tutti.mail test <adresse>` aufrufen.
+
+Mehr: [E-Mail-Versand](konfiguration.md#e-mail-versand).
 
 ## Gravatar-Fallback
 

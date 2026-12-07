@@ -12,12 +12,12 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Meine Ausrüstung</h1>
-    <p>Diese Gegenstände hat dir die Gruppe ausgegeben.</p>
+    <h1>{{ _("Meine Ausrüstung") }}</h1>
+    <p>{{ _("Diese Gegenstände hat dir die Gruppe ausgegeben.") }}</p>
   </div>
   {% if statement %}
   <div class="nw-actions">
-    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/inventory/mine/statement.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Gesamtschein drucken</a>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/inventory/mine/statement.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Gesamtschein drucken") }}</a>
   </div>
   {% endif %}
 </div>
@@ -25,13 +25,13 @@
 {% if unconfirmed %}
 <section class="nw-card mb-3" aria-labelledby="confirm-heading">
   <h2 class="nw-card-title" id="confirm-heading">
-    {% if unconfirmed|length == 1 %}Ein Gegenstand ist noch nicht bestätigt{% else %}{{ unconfirmed|length }} Gegenstände sind noch nicht bestätigt{% endif %}
+    {% if unconfirmed|length == 1 %}{{ _("Ein Gegenstand ist noch nicht bestätigt") }}{% else %}{{ _("%(count)s Gegenstände sind noch nicht bestätigt", count=unconfirmed|length) }}{% endif %}
   </h2>
   <p>
-    {% if terms %}Bitte bestätige, dass du {{ "ihn" if unconfirmed|length == 1 else "sie" }} bekommen hast und die Leihbedingungen kennst.{% else %}Bitte bestätige, dass du {{ "ihn" if unconfirmed|length == 1 else "sie" }} bekommen hast.{% endif %}
+    {% if terms %}{% if unconfirmed|length == 1 %}{{ _("Bitte bestätige, dass du ihn bekommen hast und die Leihbedingungen kennst.") }}{% else %}{{ _("Bitte bestätige, dass du sie bekommen hast und die Leihbedingungen kennst.") }}{% endif %}{% else %}{% if unconfirmed|length == 1 %}{{ _("Bitte bestätige, dass du ihn bekommen hast.") }}{% else %}{{ _("Bitte bestätige, dass du sie bekommen hast.") }}{% endif %}{% endif %}
   </p>
   {% for label, text in terms %}
-  <h3 class="fs-6 fw-semibold mt-3 mb-2">Leihbedingungen {{ label }}</h3>
+  <h3 class="fs-6 fw-semibold mt-3 mb-2">{{ _("Leihbedingungen %(label)s", label=label) }}</h3>
   {{ terms_text(text, "mb-3") }}
   {% endfor %}
   <form method="post" action="/g/{{ ctx.group.slug }}/inventory/mine/confirm">
@@ -41,10 +41,10 @@
     <input type="hidden" name="terms" value="{{ entry.terms_digest }}">
     {% endfor %}
     <div class="nw-actions">
-      <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if terms %}Empfang und Leihbedingungen bestätigen{% else %}Empfang bestätigen{% endif %}</button>
+      <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if terms %}{{ _("Empfang und Leihbedingungen bestätigen") }}{% else %}{{ _("Empfang bestätigen") }}{% endif %}</button>
     </div>
   </form>
-  <p class="nw-hint nw-muted mt-2 mb-0">Gilt für alle Gegenstände, die unten als „nicht bestätigt“ markiert sind. Einzeln bestätigst du auf der Seite eines Gegenstands. Die Bestätigung ist keine elektronische Signatur im rechtlichen Sinn.</p>
+  <p class="nw-hint nw-muted mt-2 mb-0">{{ _("Gilt für alle Gegenstände, die unten als „nicht bestätigt“ markiert sind. Einzeln bestätigst du auf der Seite eines Gegenstands. Die Bestätigung ist keine elektronische Signatur im rechtlichen Sinn.") }}</p>
 </section>
 {% endif %}
 
@@ -54,14 +54,14 @@
   <li>
     <a href="/g/{{ ctx.group.slug }}/inventory/mine/{{ entry.item.id }}">
       <span class="nw-grow">
-        <strong>{% if entry.quantity > 1 %}{{ entry.quantity }} {{ entry.item.unit or "Stück" }} · {% endif %}{{ entry.item.name }}</strong>
+        <strong>{% if entry.quantity > 1 %}{{ entry.quantity }} {{ entry.item.unit|unit_label }} · {% endif %}{{ entry.item.name }}</strong>
         <small>{{ entry.item.number }} · {{ entry.area_label }}{% if entry.item.category %} · {{ entry.item.category.name }}{% endif %}</small>
       </span>
       <span class="nw-list-badges">
-        {% if not entry.confirmed %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> nicht bestätigt</span>{% endif %}
-        {% if entry.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> überfällig</span>{% endif %}
-        {% if entry.open_report %}<span class="nw-badge nw-badge-accent"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ entry.open_report.kind_label }} gemeldet</span>{% endif %}
-        <small class="nw-muted">{% if entry.loan.due_on %}zurück bis {{ entry.loan.due_on|date_de }}{% else %}ohne Rückgabedatum{% endif %}</small>
+        {% if not entry.confirmed %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("nicht bestätigt") }}</span>{% endif %}
+        {% if entry.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        {% if entry.open_report %}<span class="nw-badge nw-badge-accent"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("%(kind)s gemeldet", kind=entry.open_report.kind_label) }}</span>{% endif %}
+        <small class="nw-muted">{% if entry.loan.due_on %}{{ _("zurück bis %(date)s", date=entry.loan.due_on|date_de) }}{% else %}{{ _("ohne Rückgabedatum") }}{% endif %}</small>
       </span>
     </a>
   </li>
@@ -70,7 +70,7 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-person-badge" aria-hidden="true"></i>
-  <strong>Dir ist gerade nichts ausgegeben.</strong>
+  <strong>{{ _("Dir ist gerade nichts ausgegeben.") }}</strong>
 </div>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,57 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Put people of the card index on the request list of a project (#542): the active people not yet on it, filtered by
+   circle, with a tick each and the answer they start with. Context: project, rows (PersonRow), circle, circles,
+   status_labels, base. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(base, _("Helfer-Anfragen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Personen anfragen") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+<form class="row g-2 align-items-end mb-3" method="get" action="{{ base }}/add">
+  <div class="col-8 col-md-3">
+    <label class="form-label" for="add-circle">{{ _("Kreis") }}</label>
+    <select class="form-select" id="add-circle" name="circle">
+      <option value="">{{ _("Alle") }}</option>
+      {% for value in circles %}<option{% if value == circle %} selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto"><button class="btn btn-outline-secondary">{{ _("Filtern") }}</button></div>
+</form>
+{% if rows %}
+<form method="post" action="{{ base }}" class="nw-form">
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Personen (%(count)s)", count=rows|length) }}</legend>
+    <ul class="list-unstyled mb-0">
+      {% for row in rows %}
+      <li class="form-check">
+        <input class="form-check-input" type="checkbox" id="person-{{ row.person.id }}" name="person_id" value="{{ row.person.id }}">
+        <label class="form-check-label" for="person-{{ row.person.id }}">{{ row.name }}{% if row.person.circle %} <span class="nw-badge nw-badge-muted">{{ row.person.circle }}</span>{% endif %}{% if row.person.affiliation %} <small class="nw-muted">{{ row.person.affiliation }}</small>{% endif %}</label>
+      </li>
+      {% endfor %}
+    </ul>
+  </fieldset>
+  <div class="nw-card">
+    <label class="form-label" for="status">{{ _("Antwort") }}</label>
+    <select class="form-select" id="status" name="status" aria-describedby="status_help">
+      {% for value, label in status_labels.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+    <p class="form-text mb-0" id="status_help">{{ _("„Offen“ setzt die Personen nur auf die Liste. Bei jeder anderen Antwort trägt Tutti dich als die Person ein, die angefragt hat.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Auf die Liste setzen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{% if circle %}{{ _("Alle Personen dieses Kreises stehen schon auf der Liste.") }}{% else %}{{ _("Alle Personen stehen schon auf der Liste.") }}{% endif %}</strong>
+</div>
+{% endif %}
+{% endblock %}

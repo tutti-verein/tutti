@@ -50,7 +50,8 @@
     }
     const oldLabel = label.textContent;
     icon.classList.replace("bi-clipboard", "bi-check2");
-    label.textContent = "Kopiert";
+    // The template translates the text: data-copied on the button
+    label.textContent = button.dataset.copied || "Kopiert";
     window.setTimeout(() => {
       icon.classList.replace("bi-check2", "bi-clipboard");
       label.textContent = oldLabel;

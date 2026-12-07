@@ -15,6 +15,7 @@ from pathlib import Path
 import pymupdf
 from fontTools.merge import Merger
 
+from tutti.i18n import _
 from tutti.labels.layouts import LabelLayout
 from tutti.links.qr import qr_matrix
 
@@ -83,18 +84,31 @@ def measuring_font(weight: str) -> pymupdf.Font:
 def fit_text(text: str, weight: str, size: float, width: float) -> str:
     """Shortens a text with "…" until it fits a width.
 
+    Keeps the longest start of the text that fits together with "…", found by binary search
+    over its length. The width of a start never shrinks when a character is added (glyph
+    advances are not negative), so the search finds the same cut as dropping one character
+    after the other, but measures about log(n) times instead of n times; with long texts that
+    took minutes (#567).
+
     :param text: The text.
     :param weight: ``regular`` or ``bold``.
     :param size: Font size in points.
     :param width: Available width in points.
-    :return: The text, shortened if needed, empty when not even "…" fits.
+    :return: The text, shortened if needed, empty when not even one character and "…" fit.
     """
     font = measuring_font(weight)
     if font.text_length(text, fontsize=size) <= width:
         return text
-    while text and font.text_length(text + "…", fontsize=size) > width:
-        text = text[:-1]
-    return f"{text.rstrip()}…" if text else ""
+    # Invariant: the start of length ``low`` fits with "…" (0 stands for "none fits"), every
+    # start longer than ``high`` does not; the whole text does not fit even without "…"
+    low, high = 0, len(text) - 1
+    while low < high:
+        middle = (low + high + 1) // 2
+        if font.text_length(text[:middle] + "…", fontsize=size) <= width:
+            low = middle
+        else:
+            high = middle - 1
+    return f"{text[:low].rstrip()}…" if low else ""
 
 
 def wrap_text(text: str, weight: str, size: float, width: float, max_lines: int) -> list[str]:
@@ -135,11 +149,13 @@ def render_labels(
     :raises ValueError: Without labels, with more than ``MAX_LABELS`` or a start outside the sheet.
     """
     if not labels:
-        raise ValueError("Keine Einträge ausgewählt.")
+        raise ValueError(_("Keine Einträge ausgewählt."))
     if len(labels) > MAX_LABELS:
-        raise ValueError(f"Höchstens {MAX_LABELS} Etiketten auf einmal.")
+        raise ValueError(_("Höchstens {max} Etiketten auf einmal.").format(max=MAX_LABELS))
     if not 1 <= start <= layout.per_page:
-        raise ValueError(f"Die Startposition liegt zwischen 1 und {layout.per_page}.")
+        raise ValueError(
+            _("Die Startposition liegt zwischen 1 und {max}.").format(max=layout.per_page)
+        )
     offset = start - 1 if layout.is_sheet else 0
     document = pymupdf.open()
     page = None

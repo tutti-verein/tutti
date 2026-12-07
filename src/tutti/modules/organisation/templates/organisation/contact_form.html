@@ -1,0 +1,67 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form to create or change a contact of the group (#449), only with organisation.helfer: name, company, phone,
+   email and a note. Changing a contact also offers deleting it; its roles stay in the projects without it. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ _("Kontakt bearbeiten") if contact else _("Neuer Kontakt") }}{% endblock %}
+{% block admin_content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, contact.name if contact else _("Kontakte")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kontakt bearbeiten") if contact else _("Neuer Kontakt") }}</h1>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Kontakt") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200" placeholder="{{ _("z. B. Erika Beispiel") }}">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="company">{{ _("Firma oder Behörde") }}</label>
+        <input class="form-control{{ invalid('company') }}" id="company" name="company" value="{{ values.company }}" maxlength="200" placeholder="{{ _("z. B. Getränke Muster") }}">
+        {{ feedback("company") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="phone">{{ _("Telefon") }}</label>
+        <input class="form-control{{ invalid('phone') }}" type="tel" id="phone" name="phone" value="{{ values.phone }}" maxlength="50" autocomplete="off">
+        {{ feedback("phone") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="email">{{ _("E-Mail") }}</label>
+        <input class="form-control{{ invalid('email') }}" type="email" id="email" name="email" value="{{ values.email }}" maxlength="254" autocomplete="off">
+        {{ feedback("email") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">{{ _("Notiz") }}</label>
+        <textarea class="form-control{{ invalid('note') }}" id="note" name="note" rows="5" maxlength="20000" aria-describedby="note_help">{{ values.note }}</textarea>
+        <div class="form-text" id="note_help">{{ _("Zum Beispiel Öffnungszeiten oder was beim letzten Mal vereinbart wurde. Nur für Personen sichtbar, die Kontakte pflegen.") }}</div>
+        {{ feedback("note") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") if contact else _("Anlegen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+
+{% if contact %}
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Kontakt löschen") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/organisation/contacts/{{ contact.id }}/delete" class="nw-card" data-confirm="{{ _("Kontakt „%(contact_name)s“ löschen? Die Rollen in den Projekten bleiben ohne Namen stehen.", contact_name=contact.name) }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Die Projekte behalten die Rolle, etwa „Liefert Getränke“, aber nicht mehr, wer es war.") }}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kontakt löschen") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

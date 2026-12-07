@@ -1,0 +1,1279 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the organisation module, part 2: templates, checklists, bring list, links to
+# inventory and music, export and sync (#559). One file per area keeps parallel changes apart;
+# tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Das Projekt braucht einen Veranstaltungstag oder einen Beginn, damit sich die Termine als Abstand zu ihm speichern lassen."
+msgstr "The project needs an event day or a start so the dates can be stored as a distance from it."
+
+msgid "am Veranstaltungstag"
+msgstr "on the event day"
+
+msgid "am ersten Tag"
+msgstr "on the first day"
+
+msgid "{num} Tag vorher"
+msgid_plural "{num} Tage vorher"
+msgstr[0] "{num} day before"
+msgstr[1] "{num} days before"
+
+msgid "{num} Tag danach"
+msgid_plural "{num} Tage danach"
+msgstr[0] "{num} day after"
+msgstr[1] "{num} days after"
+
+msgid "{label} darf höchstens {limit} Zeichen lang sein."
+msgstr "{label} must be at most {limit} characters long."
+
+msgid "{label} fehlt."
+msgstr "{label} is missing."
+
+msgid "Ein Termin darf höchstens {max} Tage vom Veranstaltungstag entfernt sein."
+msgstr "A date may be at most {max} days away from the event day."
+
+msgid "{label} liegt vor dem Beginn."
+msgstr "{label} is before the start."
+
+msgid "Eine Veranstaltung dauert 1 bis {max} Tage."
+msgstr "An event lasts 1 to {max} days."
+
+msgid "Ein Projekt ohne Veranstaltung hat keine Veranstaltungstage."
+msgstr "A project without an event has no event days."
+
+msgid "Bei einem Projekt ohne Veranstaltung ist der Beginn der Tag, an dem alles hängt; er bleibt leer oder 0."
+msgstr "For a project without an event, the start is the day everything hangs on; it stays empty or 0."
+
+msgid "Das Ende"
+msgstr "The end"
+
+msgid "Der Name"
+msgstr "The name"
+
+msgid "Die Beschreibung"
+msgstr "The description"
+
+msgid "Der Ort"
+msgstr "The place"
+
+msgid "Die Funktion"
+msgstr "The function"
+
+msgid "Eine Uhrzeit braucht einen Tag."
+msgstr "A time needs a day."
+
+msgid "Die Fälligkeit"
+msgstr "The due date"
+
+msgid "Die Uhrzeit liegt vor dem Beginn."
+msgstr "The time is before the start."
+
+msgid "Der Titel"
+msgstr "The title"
+
+msgid "Eine Liste hat höchstens {max} Punkte."
+msgstr "A list has at most {max} items."
+
+msgid "Der Punkt"
+msgstr "The item"
+
+msgid "Punkt {number}: {error}"
+msgstr "Item {number}: {error}"
+
+msgid "Arbeitspakete"
+msgstr "Work packages"
+
+msgid "Aufgaben"
+msgstr "Tasks"
+
+msgid "Meilensteine"
+msgstr "Milestones"
+
+msgid "Checklisten"
+msgstr "Checklists"
+
+msgid "Höchstens {max} {kind} je Vorlage."
+msgstr "At most {max} {kind} per template."
+
+msgid "Eine Vorlage hat höchstens {max} Einträge und Checklistenpunkte zusammen."
+msgstr "A template has at most {max} entries and checklist items combined."
+
+msgid "Der Schlüssel „{key}“ ist leer oder doppelt."
+msgstr "The key “{key}” is empty or used twice."
+
+msgid "{label} {number}: {error}"
+msgstr "{label} {number}: {error}"
+
+msgid "Arbeitspaket"
+msgstr "Work package"
+
+msgid "Aufgabe"
+msgstr "Task"
+
+msgid "Meilenstein"
+msgstr "Milestone"
+
+msgid "Checkliste"
+msgstr "Checklist"
+
+msgid "Das Arbeitspaket „{key}“ gibt es in der Vorlage nicht."
+msgstr "The work package “{key}” does not exist in the template."
+
+msgid "„{key}“ ist keine andere Aufgabe und kein anderer Meilenstein der Vorlage."
+msgstr "“{key}” is not another task or milestone of the template."
+
+msgid "Zwei Einträge der Vorlage warten im Kreis aufeinander."
+msgstr "Two entries of the template wait for each other in a circle."
+
+msgid "Die Veranstaltung hat noch keinen Veranstaltungstag. Bitte zuerst einen eintragen, die Termine zählen von ihm aus."
+msgstr "The event has no event day yet. Please enter one first, the dates count from it."
+
+msgid "Datei"
+msgstr "File"
+
+msgid "Die Datei ist zu groß für eine Vorlage."
+msgstr "The file is too large for a template."
+
+msgid "Die Datei ist keine JSON-Datei."
+msgstr "The file is not a JSON file."
+
+msgid "Die Datei ist keine Vorlage aus Tutti."
+msgstr "The file is not a template from Tutti."
+
+msgid "Diese Version des Vorlagenformats kennt Tutti nicht."
+msgstr "Tutti does not know this version of the template format."
+
+msgid "Die Datei passt nicht zum Vorlagenformat ({shown})."
+msgstr "The file does not match the template format ({shown})."
+
+msgid "Die Vorlage in der Datei ist fehlerhaft: {error}"
+msgstr "The template in the file is invalid: {error}"
+
+msgid "Bitte einen Tag wählen."
+msgstr "Please choose a day."
+
+msgid "Diesen Tag hat das Projekt nicht."
+msgstr "The project does not have this day."
+
+msgid "Bitte einen Namen eingeben, z. B. Kuchen."
+msgstr "Please enter a name, e.g. cake."
+
+msgid "Bedarf: eine Zahl von 0 bis {max}."
+msgstr "Need: a number from 0 to {max}."
+
+msgid "Diese Kategorie hat der Tag schon."
+msgstr "The day already has this category."
+
+msgid "Ein Projekt hat höchstens {max} Kategorien."
+msgstr "A project has at most {max} categories."
+
+msgid "Diese Person gibt es in der Helferkartei nicht."
+msgstr "This person is not in the helper directory."
+
+msgid "Bitte eine Person aus der Helferkartei wählen oder einen Namen eingeben."
+msgstr "Please choose a person from the helper directory or enter a name."
+
+msgid "Anzahl: eine Zahl von 1 bis {max}."
+msgstr "Quantity: a number from 1 to {max}."
+
+msgid "Die Sorte"
+msgstr "The variety"
+
+msgid "Der Hinweis"
+msgstr "The note"
+
+msgid "Eine Kategorie hat höchstens {max} Zusagen."
+msgstr "A category has at most {max} pledges."
+
+msgid "glutenfrei"
+msgstr "gluten-free"
+
+msgid "laktosefrei"
+msgstr "lactose-free"
+
+msgid "vegan"
+msgstr "vegan"
+
+msgid "vegetarisch"
+msgstr "vegetarian"
+
+msgid "für Kinder"
+msgstr "for children"
+
+msgid "ohne Nüsse"
+msgstr "nut-free"
+
+msgid "Die Mitbringliste der Vorlage ist kein Objekt."
+msgstr "The bring list of the template is not an object."
+
+msgid "„categories“ ist keine Liste von Objekten."
+msgstr "“categories” is not a list of objects."
+
+msgid "Höchstens {max} Kategorien."
+msgstr "At most {max} categories."
+
+msgid "Der Abstand eines Tages muss eine ganze Zahl sein."
+msgstr "The offset of a day must be a whole number."
+
+msgid "Der Name einer Kategorie muss ein Text sein."
+msgstr "The name of a category must be text."
+
+msgid "Jede Kategorie braucht einen Namen."
+msgstr "Every category needs a name."
+
+msgid "Eine Kategorie steht zweimal am selben Tag."
+msgstr "A category appears twice on the same day."
+
+msgid "Das Feld {name} braucht einen Wert."
+msgstr "The field {name} needs a value."
+
+msgid "Bitte eine Zahl von {low} bis {high} eingeben."
+msgstr "Please enter a number from {low} to {high}."
+
+msgid "Bitte eine Person aus der Helferkartei wählen."
+msgstr "Please choose a person from the helper directory."
+
+msgid "Kategorie „{name}“ angelegt."
+msgstr "Category “{name}” created."
+
+msgid "Kategorie gespeichert."
+msgstr "Category saved."
+
+msgid "Kategorie gelöscht."
+msgstr "Category deleted."
+
+msgid "Zusage eingetragen."
+msgstr "Pledge recorded."
+
+msgid "Kuchen"
+msgstr "Cake"
+
+msgid "Torten"
+msgstr "Layer cakes"
+
+msgid "Salat"
+msgstr "Salad"
+
+msgid "Brot"
+msgstr "Bread"
+
+msgid "Fingerfood"
+msgstr "Finger food"
+
+msgid "Zusage gespeichert."
+msgstr "Pledge saved."
+
+msgid "Zusage gelöscht."
+msgstr "Pledge deleted."
+
+msgid "Bitte ein Arbeitspaket der Liste wählen."
+msgstr "Please choose a work package from the list."
+
+msgid "Bitte ein Mitglied der Liste wählen."
+msgstr "Please choose a member from the list."
+
+msgid "Checkliste „{name}“ angelegt."
+msgstr "Checklist “{name}” created."
+
+msgid "Checkliste gespeichert."
+msgstr "Checklist saved."
+
+msgid "Checkliste zurückgesetzt, {count} Haken entfernt."
+msgstr "Checklist reset, {count} ticks removed."
+
+msgid "Checkliste „{name}“ gelöscht."
+msgstr "Checklist “{name}” deleted."
+
+msgid "Punkt gespeichert."
+msgstr "Item saved."
+
+msgid "Punkt „{title}“ gelöscht."
+msgstr "Item “{title}” deleted."
+
+msgid "Dieses Arbeitspaket gehört nicht zum Projekt."
+msgstr "This work package does not belong to the project."
+
+msgid "Bitte eine ganze Zahl angeben."
+msgstr "Please enter a whole number."
+
+msgid "Vorgemerkt."
+msgstr "Reserved."
+
+msgid "Vormerkung gespeichert."
+msgstr "Reservation saved."
+
+msgid "Vormerkung aufgehoben."
+msgstr "Reservation canceled."
+
+msgid "Checkliste „{name}“: {count} Punkte dazu."
+msgstr "Checklist “{name}”: {count} items added."
+
+msgid "Setlist verknüpft."
+msgstr "Setlist linked."
+
+msgid "Verknüpfung entfernt."
+msgstr "Link removed."
+
+msgid "Diese Art von Gegenstand lässt sich hier nicht vormerken."
+msgstr "This kind of item cannot be reserved here."
+
+msgid "Bitte einen Gegenstand wählen."
+msgstr "Please choose an item."
+
+msgid "Diesen Gegenstand gibt es in der Gruppe nicht."
+msgstr "The group does not have this item."
+
+msgid "Bitte den ersten Tag angeben."
+msgstr "Please enter the first day."
+
+msgid "Bitte den letzten Tag angeben."
+msgstr "Please enter the last day."
+
+msgid "Der letzte Tag kann nicht vor dem ersten liegen."
+msgstr "The last day cannot be before the first."
+
+msgid "Eine Vormerkung dauert höchstens ein Jahr."
+msgstr "A reservation lasts at most one year."
+
+msgid "Die Menge muss zwischen 1 und {max} liegen."
+msgstr "The quantity must be between 1 and {max}."
+
+msgid "Nur von Beständen lässt sich mehr als eine Einheit vormerken."
+msgstr "Only stocks can be reserved in more than one unit."
+
+msgid "Der Bestand hat nur {quantity} {unit}."
+msgstr "The stock has only {quantity} {unit}."
+
+msgid "Die Notiz hat höchstens {max} Zeichen."
+msgstr "The note has at most {max} characters."
+
+msgid "Höchstens {max} Vormerkungen je Projekt."
+msgstr "At most {max} reservations per project."
+
+msgid "Das Projekt hat noch keine Vormerkungen aus dem Inventar."
+msgstr "The project has no reservations from the inventory yet."
+
+msgid "Projekt"
+msgstr "Project"
+
+msgid "Das lässt sich hier nicht verknüpfen."
+msgstr "This cannot be linked here."
+
+msgid "Bitte eine {label} wählen."
+msgstr "Please choose a {label}."
+
+msgid "Diese {label} gibt es in der Gruppe nicht."
+msgstr "The group does not have this {label}."
+
+msgid "Die {label} gehört schon zum Projekt."
+msgstr "The {label} already belongs to the project."
+
+msgid "Höchstens {max} Verknüpfungen je Projekt."
+msgstr "At most {max} links per project."
+
+msgid "Nicht mehr vorhanden"
+msgstr "No longer available"
+
+msgid "Vormerken lassen sich nur eigene Gegenstände, nicht die anderer Gruppen."
+msgstr "Only your own items can be reserved, not those of other groups."
+
+msgid "Bitte den Veranstaltungstag angeben."
+msgstr "Please enter the event day."
+
+msgid "Bitte eine Zahl von Tagen ungleich 0 angeben."
+msgstr "Please enter a number of days other than 0."
+
+msgid "Höchstens {max} Tage auf einmal."
+msgstr "At most {max} days at once."
+
+msgid "Projektleitung"
+msgstr "Project lead"
+
+msgid "Zeile {number}: Die Uhrzeit stimmt nicht."
+msgstr "Line {number}: The time is not valid."
+
+msgid "Projekt „{name}“ aus der Vorlage angelegt."
+msgstr "Project “{name}” created from the template."
+
+msgid "ehemaliges Mitglied"
+msgstr "former member"
+
+msgid "Bitte eine Vorlage der Liste wählen."
+msgstr "Please choose a template from the list."
+
+msgid "Vorlage „{name}“ gespeichert."
+msgstr "Template “{name}” saved."
+
+msgid "Projekt „{name}“ angelegt."
+msgstr "Project “{name}” created."
+
+msgid "Bitte den neuen Tag angeben."
+msgstr "Please enter the new day."
+
+msgid "Der neue Tag ist derselbe wie bisher."
+msgstr "The new day is the same as before."
+
+msgid "Alle Termine um {num} Tag verschoben."
+msgid_plural "Alle Termine um {num} Tage verschoben."
+msgstr[0] "All dates moved by {num} day."
+msgstr[1] "All dates moved by {num} days."
+
+msgid "Diese Person ist kein Mitglied der Gruppe."
+msgstr "This person is not a member of the group."
+
+msgid "Bitte entweder anchor oder days angeben."
+msgstr "Please give either anchor or days."
+
+msgid "Das Projekt hat keinen Tag, an dem es hängt; bitte days angeben."
+msgstr "The project has no day it hangs on; please give days."
+
+msgid "Bitte eine ganze Zahl von Tagen eingeben."
+msgstr "Please enter a whole number of days."
+
+msgid "Bitte ein gültiges Datum eingeben."
+msgstr "Please enter a valid date."
+
+msgid "Bitte einen Eintrag der Liste wählen."
+msgstr "Please choose an entry from the list."
+
+msgid "Vorlage „{name}“ angelegt."
+msgstr "Template “{name}” created."
+
+msgid "Vorlage „{name}“ importiert."
+msgstr "Template “{name}” imported."
+
+msgid "Vorlage gespeichert."
+msgstr "Template saved."
+
+msgid "Vorlage „{name}“ gelöscht."
+msgstr "Template “{name}” deleted."
+
+msgid "Der Tag fehlt."
+msgstr "The day is missing."
+
+msgid "Aufgabe: {title}"
+msgstr "Task: {title}"
+
+msgid "Meilenstein: {name}"
+msgstr "Milestone: {name}"
+
+msgid "Tage zum Veranstaltungstag: −42 ist sechs Wochen vorher, 0 der Tag selbst, 2 zwei Tage danach."
+msgstr "Days to the event day: −42 is six weeks before, 0 the day itself, 2 two days after."
+
+msgid "{label} gespeichert."
+msgstr "{label} saved."
+
+msgid "{label} gelöscht."
+msgstr "{label} deleted."
+
+msgid "fehlt %(count)s"
+msgstr "%(count)s missing"
+
+msgid "passt"
+msgstr "fits"
+
+msgid "– andere Person (Name unten) –"
+msgstr "– other person (name below) –"
+
+msgid "%(count)s× zugesagt"
+msgstr "pledged %(count)s×"
+
+msgid "oder Name"
+msgstr "or name"
+
+msgid "nicht in der Kartei"
+msgstr "not in the directory"
+
+msgid "Sorte"
+msgstr "Variety"
+
+msgid "z. B. Käsekuchen"
+msgstr "e.g. cheesecake"
+
+msgid "Anzahl"
+msgstr "Quantity"
+
+msgid "Hinweis"
+msgstr "Note"
+
+msgid "z. B. glutenfrei"
+msgstr "e.g. gluten-free"
+
+msgid "unsicher (?), zählt nicht zum Bedarf"
+msgstr "unsure (?), does not count toward the need"
+
+msgid "Person aus der Helferkartei"
+msgstr "Person from the helper directory"
+
+msgid "abgehakt %(when)s von %(who)s"
+msgstr "ticked %(when)s by %(who)s"
+
+msgid "abgehakt %(when)s"
+msgstr "ticked %(when)s"
+
+msgid "Haken entfernen"
+msgstr "Remove tick"
+
+msgid "Abhaken"
+msgstr "Tick off"
+
+msgid "„%(title)s“ bearbeiten"
+msgstr "Edit “%(title)s”"
+
+msgid "Bearbeiten"
+msgstr "Edit"
+
+msgid "Kategorie ändern"
+msgstr "Edit category"
+
+msgid "Tag"
+msgstr "Day"
+
+msgid "Bedarf (Stück)"
+msgstr "Need (pieces)"
+
+msgid "Reihenfolge"
+msgstr "Order"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Kategorie „%(name)s“ mit allen Zusagen löschen?"
+msgstr "Delete category “%(name)s” with all its pledges?"
+
+msgid "Kategorie löschen"
+msgstr "Delete category"
+
+msgid "Mitbringliste"
+msgstr "Bring list"
+
+msgid "Liste für die Theke"
+msgstr "List for the counter"
+
+msgid "Bedarf"
+msgstr "Need"
+
+msgid "Zugesagt"
+msgstr "Pledged"
+
+msgid "Unsicher"
+msgstr "Unsure"
+
+msgid "Stand"
+msgstr "Status"
+
+msgid "Vorjahr"
+msgstr "Last year"
+
+msgid "Zusagen"
+msgstr "Pledges"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Telefon"
+msgstr "Phone"
+
+msgid "Aktionen"
+msgstr "Actions"
+
+msgid "unsicher"
+msgstr "unsure"
+
+msgid "Zusage von %(name)s ändern"
+msgstr "Edit pledge of %(name)s"
+
+msgid "Ändern"
+msgstr "Edit"
+
+msgid "Zusage von %(name)s löschen?"
+msgstr "Delete pledge of %(name)s?"
+
+msgid "Zusage von %(name)s löschen"
+msgstr "Delete pledge of %(name)s"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Noch keine Zusagen."
+msgstr "No pledges yet."
+
+msgid "Zusage eintragen"
+msgstr "Record pledge"
+
+msgid "Zusage"
+msgstr "Pledge"
+
+msgid "Bedarf %(needed)s, zugesagt %(firm)s"
+msgstr "Need %(needed)s, pledged %(firm)s"
+
+msgid "unsicher %(count)s"
+msgstr "unsure %(count)s"
+
+msgid "Kategorie hinzufügen"
+msgstr "Add category"
+
+msgid "z. B. Kuchen, Salat"
+msgstr "e.g. cake, salad"
+
+msgid "Alle Tage drucken"
+msgstr "Print all days"
+
+msgid "Vorjahr zum Vergleich:"
+msgstr "Last year for comparison:"
+
+msgid "Noch keine Tage."
+msgstr "No days yet."
+
+msgid "Die Mitbringliste nutzt die Tage des Schichtplans."
+msgstr "The bring list uses the days of the shift plan."
+
+msgid "Lege dort zuerst die Tage an."
+msgstr "Create the days there first."
+
+msgid "Sobald die Organisatoren Tage im Schichtplan anlegen, kannst du hier Kuchen und Salate planen."
+msgstr "As soon as the organizers create days in the shift plan, you can plan cakes and salads here."
+
+msgid "Tage anlegen"
+msgstr "Create days"
+
+msgid "Kategorie"
+msgstr "Category"
+
+msgid "Summe"
+msgstr "Total"
+
+msgid "Vorjahr: fest zugesagt / Bedarf der gleichnamigen Kategorie am selben Tag."
+msgstr "Last year: firmly pledged / need of the category with the same name on the same day."
+
+msgid "Für diesen Tag ist noch nichts geplant."
+msgstr "Nothing is planned for this day yet."
+
+msgid "Zusage ändern"
+msgstr "Edit pledge"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Mitbringliste %(project)s"
+msgstr "Bring list %(project)s"
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "Drucken"
+msgstr "Print"
+
+msgid "Logo %(name)s"
+msgstr "%(name)s logo"
+
+msgid "Stand %(date)s"
+msgstr "As of %(date)s"
+
+msgid "%(count)s mehr"
+msgstr "%(count)s more"
+
+msgid "Da"
+msgstr "Present"
+
+msgid "offen"
+msgstr "open"
+
+msgid "%(checked)s von %(total)s abgehakt"
+msgstr "%(checked)s of %(total)s ticked"
+
+msgid "Abgehakt: %(checked)s von %(total)s"
+msgstr "Ticked: %(checked)s of %(total)s"
+
+msgid "Noch keine Punkte."
+msgstr "No items yet."
+
+msgid "Trage unten ein, was eingepackt, aufgebaut oder erledigt werden muss."
+msgstr "Enter below what has to be packed, set up or done."
+
+msgid "Punkt hinzufügen"
+msgstr "Add item"
+
+msgid "Punkt"
+msgstr "Item"
+
+msgid "z. B. Kabeltrommel einpacken"
+msgstr "e.g. pack the cable reel"
+
+msgid "Uhrzeit"
+msgstr "Time"
+
+msgid "Zuständiges Mitglied"
+msgstr "Responsible member"
+
+msgid "– kein Mitglied –"
+msgstr "– no member –"
+
+msgid "oder Name ohne Konto"
+msgstr "or name without an account"
+
+msgid "Uhrzeit optional, in Schritten von 15 Minuten; Punkte mit Uhrzeit stehen in zeitlicher Reihenfolge."
+msgstr "Time is optional, in steps of 15 minutes; items with a time are in chronological order."
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "Alle Haken von „%(name)s“ entfernen?"
+msgstr "Remove all ticks from “%(name)s”?"
+
+msgid "Entfernt alle Haken, etwa für den zweiten Festtag. Die Punkte bleiben."
+msgstr "Removes all ticks, for example for the second day of the festival. The items stay."
+
+msgid "Alle Haken entfernen"
+msgstr "Remove all ticks"
+
+msgid "Checkliste bearbeiten"
+msgstr "Edit checklist"
+
+msgid "Neue Checkliste"
+msgstr "New checklist"
+
+msgid "z. B. Packliste, Ablauf am Festtag"
+msgstr "e.g. packing list, schedule on the festival day"
+
+msgid "– ohne Arbeitspaket –"
+msgstr "– no work package –"
+
+msgid "Anlegen"
+msgstr "Create"
+
+msgid "Reihenfolge im Projekt"
+msgstr "Order in the project"
+
+msgid "Nach oben"
+msgstr "Move up"
+
+msgid "Nach unten"
+msgstr "Move down"
+
+msgid "Checkliste löschen"
+msgstr "Delete checklist"
+
+msgid "Checkliste „%(name)s“ mit allen Punkten wirklich löschen?"
+msgstr "Really delete checklist “%(name)s” with all its items?"
+
+msgid "Löscht die Liste mit allen Punkten und Haken."
+msgstr "Deletes the list with all its items and ticks."
+
+msgid "Punkt bearbeiten"
+msgstr "Edit item"
+
+msgid "Uhrzeit optional, in Schritten von 15 Minuten."
+msgstr "Time is optional, in steps of 15 minutes."
+
+msgid "Punkt löschen"
+msgstr "Delete item"
+
+msgid "Punkt „%(title)s“ löschen?"
+msgstr "Delete item “%(title)s”?"
+
+msgid "Erledigt"
+msgstr "Done"
+
+msgid "Zuständig"
+msgstr "Responsible"
+
+msgid "abgehakt"
+msgstr "ticked"
+
+msgid "Diese Checkliste hat noch keine Punkte."
+msgstr "This checklist has no items yet."
+
+msgid "Vormerkung ändern"
+msgstr "Edit reservation"
+
+msgid "Material vormerken"
+msgstr "Reserve material"
+
+msgid "%(label)s suchen"
+msgstr "Search %(label)s"
+
+msgid "Nummer, Name, Seriennummer oder Hersteller"
+msgstr "Number, name, serial number or manufacturer"
+
+msgid "Suchen"
+msgstr "Search"
+
+msgid "%(label)s wählen"
+msgstr "Choose %(label)s"
+
+msgid "Bestand %(quantity)s %(unit)s"
+msgstr "Stock %(quantity)s %(unit)s"
+
+msgid "Kein %(label)s gefunden."
+msgstr "No %(label)s found."
+
+msgid "Oben nach Nummer oder Name suchen, z. B. „Zelt“ oder „Bierzeltgarnitur“."
+msgstr "Search above by number or name, e.g. “tent” or “beer tent set”."
+
+msgid "Zeitraum"
+msgstr "Period"
+
+msgid "Von"
+msgstr "From"
+
+msgid "Bis"
+msgstr "To"
+
+msgid "Menge"
+msgstr "Quantity"
+
+msgid "Mehr als 1 nur bei Beständen, etwa Bänken."
+msgstr "More than 1 only for stocks, such as benches."
+
+msgid "Notiz (optional)"
+msgstr "Note (optional)"
+
+msgid "z. B. mit Seitenwänden"
+msgstr "e.g. with side walls"
+
+msgid "Im Zeitraum geht der Gegenstand nicht an andere hinaus. Wer das Projekt oder das Inventar bearbeiten darf, kann die Vormerkung bei der Ausgabe bewusst übergehen."
+msgstr "During the period the item is not issued to others. Whoever may edit the project or the inventory can deliberately override the reservation when issuing."
+
+msgid "Vormerken"
+msgstr "Reserve"
+
+msgid "Vormerkung aufheben"
+msgstr "Cancel reservation"
+
+msgid "Vormerkung wirklich aufheben?"
+msgstr "Really cancel the reservation?"
+
+msgid "Setlist verknüpfen"
+msgstr "Link setlist"
+
+msgid "Setlist suchen"
+msgstr "Search setlist"
+
+msgid "Name der Setlist"
+msgstr "Name of the setlist"
+
+msgid "Verknüpfen"
+msgstr "Link"
+
+msgid "Keine Setlist gefunden."
+msgstr "No setlist found."
+
+msgid "Die Gruppe hat noch keine Setlists."
+msgstr "The group has no setlists yet."
+
+msgid "„%(name)s“ bearbeiten"
+msgstr "Edit “%(name)s”"
+
+msgid "Keine Meilensteine."
+msgstr "No milestones."
+
+msgid "%(time)s Uhr"
+msgstr "%(time)s"
+
+msgid "%(num)s Punkt"
+msgid_plural "%(num)s Punkte"
+msgstr[0] "%(num)s item"
+msgstr[1] "%(num)s items"
+
+msgid "Punkte anzeigen"
+msgstr "Show items"
+
+msgid "Vorlagen"
+msgstr "Templates"
+
+msgid "Keine Checklisten."
+msgstr "No checklists."
+
+msgid "Datei und Löschen"
+msgstr "File and deletion"
+
+msgid "Als Datei exportieren"
+msgstr "Export as file"
+
+msgid "Vorlage „%(name)s“ wirklich löschen? Projekte daraus bleiben."
+msgstr "Really delete template “%(name)s”? Projects made from it stay."
+
+msgid "Vorlage löschen"
+msgstr "Delete template"
+
+msgid "Projekt anlegen"
+msgstr "Create project"
+
+msgid "Veranstaltung"
+msgstr "Event"
+
+msgid "%(num)s Tag"
+msgid_plural "%(num)s Tage"
+msgstr[0] "%(num)s day"
+msgstr[1] "%(num)s days"
+
+msgid "Planungszeitraum"
+msgstr "Planning period"
+
+msgid "%(start)s bis %(end)s"
+msgstr "%(start)s to %(end)s"
+
+msgid "Ort"
+msgstr "Place"
+
+msgid "Leitung"
+msgstr "Lead"
+
+msgid "Zeitraum aus den Aufgaben"
+msgstr "Period from the tasks"
+
+msgid "Keine Arbeitspakete."
+msgstr "No work packages."
+
+msgid "ab %(date)s"
+msgstr "from %(date)s"
+
+msgid "fällig %(date)s"
+msgstr "due %(date)s"
+
+msgid "ohne Termin"
+msgstr "no date"
+
+msgid "wartet auf %(names)s"
+msgstr "waits for %(names)s"
+
+msgid "Keine Aufgaben."
+msgstr "No tasks."
+
+msgid "Die Vorlage hat noch keine anderen Aufgaben oder Meilensteine."
+msgstr "The template has no other tasks or milestones yet."
+
+msgid "Punkte"
+msgstr "Items"
+
+msgid "Ein Punkt je Zeile"
+msgstr "One item per line"
+
+msgid "Eine Uhrzeit steht vorne, die zuständige Funktion hinten nach einem senkrechten Strich, z. B. „15:00 Anstich | Vorsitz“."
+msgstr "A time goes at the front, the responsible function at the end after a vertical bar, e.g. “15:00 Tapping the keg | Chair”."
+
+msgid "„%(name)s“ aus der Vorlage löschen?"
+msgstr "Delete “%(name)s” from the template?"
+
+msgid "Aufgaben, Meilensteine und Checklisten des Pakets bleiben in der Vorlage."
+msgstr "Tasks, milestones and checklists of the package stay in the template."
+
+msgid "Was darauf wartet, wartet danach nicht mehr."
+msgstr "Whatever waits for it no longer waits afterwards."
+
+msgid "%(label)s löschen"
+msgstr "Delete %(label)s"
+
+msgid "%(label)s bearbeiten"
+msgstr "Edit %(label)s"
+
+msgid "%(label)s hinzufügen"
+msgstr "Add %(label)s"
+
+msgid "Vorlage %(name)s"
+msgstr "Template %(name)s"
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Beschreibung"
+msgstr "Description"
+
+msgid "Zuständig (Funktion)"
+msgstr "Responsible (function)"
+
+msgid "z. B. Kassier, Getränkewart"
+msgstr "e.g. treasurer, drinks manager"
+
+msgid "Priorität"
+msgstr "Priority"
+
+msgid "Termine"
+msgstr "Dates"
+
+msgid "Beginn (Tage)"
+msgstr "Start (days)"
+
+msgid "leer: aus den Aufgaben"
+msgstr "empty: from the tasks"
+
+msgid "Ende (Tage)"
+msgstr "End (days)"
+
+msgid "z. B. -70"
+msgstr "e.g. -70"
+
+msgid "Fällig (Tage)"
+msgstr "Due (days)"
+
+msgid "z. B. -42"
+msgstr "e.g. -42"
+
+msgid "Tag (Tage)"
+msgstr "Day (days)"
+
+msgid "z. B. -14"
+msgstr "e.g. -14"
+
+msgid "Wartet auf"
+msgstr "Waits for"
+
+msgid "Vorlage bearbeiten"
+msgstr "Edit template"
+
+msgid "Neue Vorlage"
+msgstr "New template"
+
+msgid "Allgemein"
+msgstr "General"
+
+msgid "z. B. Sommerfest"
+msgstr "e.g. summer festival"
+
+msgid "Art"
+msgstr "Kind"
+
+msgid "Veranstaltungstage"
+msgstr "Event days"
+
+msgid "Bei einem Projekt ohne Veranstaltung zählen die Tage ab seinem ersten Tag."
+msgstr "For a project without an event, the days count from its first day."
+
+msgid "z. B. -90"
+msgstr "e.g. -90"
+
+msgid "z. B. 14"
+msgstr "e.g. 14"
+
+msgid "Funktion"
+msgstr "Function"
+
+msgid "z. B. Vorsitz"
+msgstr "e.g. chair"
+
+msgid "Vorlagen nennen Funktionen, keine Personen. Wer sie übernimmt, wählst du beim Anlegen des Projekts."
+msgstr "Templates name functions, not people. You choose who takes them over when you create the project."
+
+msgid "Die Vorlage ist noch leer, das Projekt bekommt nur Name und Termine."
+msgstr "The template is still empty, the project only gets a name and dates."
+
+msgid "%(label)s: Mitglied"
+msgstr "%(label)s: member"
+
+msgid "– niemand –"
+msgstr "– nobody –"
+
+msgid "%(label)s: Name ohne Konto"
+msgstr "%(label)s: name without an account"
+
+msgid "Projekt aus Vorlage"
+msgstr "Project from template"
+
+msgid "Name des Projekts"
+msgstr "Name of the project"
+
+msgid "Veranstaltungstag"
+msgstr "Event day"
+
+msgid "Erster Tag"
+msgstr "First day"
+
+msgid "Vorschau"
+msgstr "Preview"
+
+msgid "Zuständige"
+msgstr "People responsible"
+
+msgid "Vorschläge aus „%(name)s“."
+msgstr "Suggestions from “%(name)s”."
+
+msgid "Jede Funktion bekommt eine Person oder bleibt leer."
+msgstr "Each function gets a person or stays empty."
+
+msgid "%(label)s (Leitung)"
+msgstr "%(label)s (lead)"
+
+msgid "Wiederkehrende Veranstaltungen mit Terminen relativ zum Veranstaltungstag"
+msgstr "Recurring events with dates relative to the event day"
+
+msgid "%(num)s Arbeitspaket"
+msgid_plural "%(num)s Arbeitspakete"
+msgstr[0] "%(num)s work package"
+msgstr[1] "%(num)s work packages"
+
+msgid "%(num)s Aufgabe"
+msgid_plural "%(num)s Aufgaben"
+msgstr[0] "%(num)s task"
+msgstr[1] "%(num)s tasks"
+
+msgid "%(num)s Meilenstein"
+msgid_plural "%(num)s Meilensteine"
+msgstr[0] "%(num)s milestone"
+msgstr[1] "%(num)s milestones"
+
+msgid "%(num)s Checkliste"
+msgid_plural "%(num)s Checklisten"
+msgstr[0] "%(num)s checklist"
+msgstr[1] "%(num)s checklists"
+
+msgid "%(num)s Projekt daraus"
+msgid_plural "%(num)s Projekte daraus"
+msgstr[0] "%(num)s project made from it"
+msgstr[1] "%(num)s projects made from it"
+
+msgid "Noch keine Vorlagen."
+msgstr "No templates yet."
+
+msgid "Speichere ein Projekt als Vorlage (auf der Seite des Projekts), lege eine leere Vorlage an oder importiere eine Datei."
+msgstr "Save a project as a template (on the project page), create an empty template or import a file."
+
+msgid "Vorlage importieren"
+msgstr "Import template"
+
+msgid "JSON-Datei einer exportierten Vorlage"
+msgstr "JSON file of an exported template"
+
+msgid "Die Datei wird geprüft wie ein Formular. Sie enthält nur Funktionen, keine Personen."
+msgstr "The file is checked like a form. It contains only functions, no people."
+
+msgid "Importieren"
+msgstr "Import"
+
+msgid "{prefix} Aufgabe {name}"
+msgstr "{prefix} Task {name}"
+
+msgid "Das Datum darf nicht in der Zukunft liegen."
+msgstr "The date must not be in the future."
+
+msgid "{prefix} Meilenstein {name}"
+msgstr "{prefix} Milestone {name}"
+
+msgid "{prefix} „wartet auf“ von {name}"
+msgstr "{prefix} “waits for” of {name}"
+
+msgid "{prefix} {num} Abhängigkeit ohne übernommene Aufgabe übersprungen."
+msgid_plural "{prefix} {num} Abhängigkeiten ohne übernommene Aufgabe übersprungen."
+msgstr[0] "{prefix} {num} dependency without an imported task skipped."
+msgstr[1] "{prefix} {num} dependencies without an imported task skipped."
+
+msgid "{prefix} Checkliste {name}"
+msgstr "{prefix} Checklist {name}"
+
+msgid "{prefix} Checklistenpunkt {name}"
+msgstr "{prefix} Checklist item {name}"
+
+msgid "{prefix} Notiz {name}"
+msgstr "{prefix} Note {name}"
+
+msgid "Den Kontakt gibt es im Export nicht."
+msgstr "The contact is not in the export."
+
+msgid "Die Rolle"
+msgstr "The role"
+
+msgid "{prefix} Kontakt {name}"
+msgstr "{prefix} Contact {name}"
+
+msgid "Die Person gibt es in der Helferkartei nicht."
+msgstr "The person is not in the helper directory."
+
+msgid "{prefix} Helfer-Anfrage"
+msgstr "{prefix} Helper request"
+
+msgid "{prefix} Tag {name} des Schichtplans"
+msgstr "{prefix} Day {name} of the shift plan"
+
+msgid "{prefix} Bereich {name} des Schichtplans"
+msgstr "{prefix} Area {name} of the shift plan"
+
+msgid "{prefix} Schicht {name}"
+msgstr "{prefix} Shift {name}"
+
+msgid "{prefix} Platz einer Schicht"
+msgstr "{prefix} Slot of a shift"
+
+msgid "{prefix} Dienst {name}"
+msgstr "{prefix} Duty {name}"
+
+msgid "{prefix} Mitbringliste {name}"
+msgstr "{prefix} Bring list {name}"
+
+msgid "{prefix} Zusage der Mitbringliste"
+msgstr "{prefix} Pledge of the bring list"
+
+msgid "Den Gegenstand gibt es hier nicht."
+msgstr "The item does not exist here."
+
+msgid "Den Gegenstand gibt es in der Gruppe nicht."
+msgstr "The group does not have the item."
+
+msgid "Vormerken lassen sich nur eigene Gegenstände."
+msgstr "Only your own items can be reserved."
+
+msgid "Der Zeitraum passt nicht."
+msgstr "The period does not fit."
+
+msgid "Die Menge passt nicht zum Bestand."
+msgstr "The quantity does not fit the stock."
+
+msgid "Die Notiz ist zu lang."
+msgstr "The note is too long."
+
+msgid "{prefix} Vormerkung"
+msgstr "{prefix} Reservation"
+
+msgid "Das verknüpfte Objekt gibt es hier nicht."
+msgstr "The linked object does not exist here."
+
+msgid "{prefix} Verknüpfung"
+msgstr "{prefix} Link"
+
+msgid "{num} Dokument oder Foto von Projekten übersprungen."
+msgid_plural "{num} Dokumente oder Fotos von Projekten übersprungen."
+msgstr[0] "{num} document or photo of projects skipped."
+msgstr[1] "{num} documents or photos of projects skipped."
+
+msgid "ungültige Angaben."
+msgstr "invalid data."
+
+msgid "{label} übersprungen: {reason}"
+msgstr "{label} skipped: {reason}"
+
+msgid "Einstellung der Helferkartei"
+msgstr "Helper directory setting"
+
+msgid "Kontakt {name}"
+msgstr "Contact {name}"
+
+msgid "Person {name} der Helferkartei"
+msgstr "Person {name} of the helper directory"
+
+msgid "Kreis von {label} gibt es hier nicht: {circle}."
+msgstr "The circle of {label} does not exist here: {circle}."
+
+msgid "Vorlage {name}"
+msgstr "Template {name}"
+
+msgid "Die Funktion der Projektleitung ist zu lang."
+msgstr "The function of the project lead is too long."
+
+msgid "Die Funktion darf höchstens {max} Zeichen lang sein."
+msgstr "The function must be at most {max} characters long."
+
+msgid "Projekt {name}"
+msgstr "Project {name}"
+
+msgid "Projekt {name}:"
+msgstr "Project {name}:"
+
+msgid "{prefix} Arbeitspaket {name}"
+msgstr "{prefix} Work package {name}"

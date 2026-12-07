@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.filestore import INSTANCE_CACHE, file_store
+from tutti.i18n import N_, _
 from tutti.models import (
     Account,
     AccountExport,
@@ -70,12 +71,13 @@ ACCOUNT_PREFIX = "accounts"
 # Name of the account a fresh installation has (migration 0027)
 STANDARD_ACCOUNT = "Standard"
 
-WRONG_CONFIRMATION = "Der eingegebene Name stimmt nicht mit dem Namen der Installation überein."
-BUSY = (
+# Marked with N_ and translated where raised: the texts are module constants
+WRONG_CONFIRMATION = N_("Der eingegebene Name stimmt nicht mit dem Namen der Installation überein.")
+BUSY = N_(
     "Gerade läuft noch ein Import oder ein Export eines Kontos. Bitte warte, bis er fertig ist, "
     "und setze Tutti dann zurück."
 )
-RUNNING = "Tutti wird gerade schon zurückgesetzt."
+RUNNING = N_("Tutti wird gerade schon zurückgesetzt.")
 
 
 class ResetVariant(StrEnum):
@@ -97,7 +99,7 @@ def check_confirmation(settings: Settings, confirmation: str) -> None:
     :raises ResetError: When the name does not match.
     """
     if confirmation.strip() != settings.instance_name.strip():
-        raise ResetError(WRONG_CONFIRMATION)
+        raise ResetError(_(WRONG_CONFIRMATION))
 
 
 def check_idle(db: Session) -> None:
@@ -119,7 +121,7 @@ def check_idle(db: Session) -> None:
         .limit(1)
     )
     if busy_import is not None or busy_export is not None:
-        raise ResetError(BUSY)
+        raise ResetError(_(BUSY))
 
 
 def _log(step: str, variant: ResetVariant, user_id: uuid.UUID, subject: str) -> None:
@@ -180,7 +182,7 @@ def reset_content(db: Session, settings: Settings, user: User, confirmation: str
     check_confirmation(settings, confirmation)
     # Held until the commit: a second reset waits for nothing, it is refused
     if not db.scalar(select(func.pg_try_advisory_xact_lock(LOCK_ID))):
-        raise ResetError(RUNNING)
+        raise ResetError(_(RUNNING))
     check_idle(db)
     user_id, subject = user.id, user.oidc_subject
     _log("started", ResetVariant.CONTENT, user_id, subject)
@@ -220,7 +222,7 @@ def reset_everything(
     check_confirmation(settings, confirmation)
     with engine.connect() as lock:
         if not lock.scalar(select(func.pg_try_advisory_lock(LOCK_ID))):
-            raise ResetError(RUNNING)
+            raise ResetError(_(RUNNING))
         try:
             with Session(bind=lock) as db:
                 check_idle(db)

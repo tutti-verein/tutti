@@ -2,7 +2,7 @@
 {# Frame of the group administration (U4): the sidebar lists its sections and the way back to the
    group (#466); the navigation lives in the sidebar only, there is no band above the content (#475). #}
 {% extends "group_base.html" %}
-{% block title %}{% block admin_title %}{% endblock %} · Verwaltung · {{ ctx.group.name }}{% endblock %}
+{% block title %}{% block admin_title %}{% endblock %} · {{ _("Verwaltung") }} · {{ ctx.group.name }}{% endblock %}
 {% block content %}
 {% block admin_content %}{% endblock %}
 {% endblock %}

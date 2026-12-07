@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.conditions import Condition, map_condition
+from tutti.i18n import N_, _, format_day
 from tutti.loans.service import record_loan, resolve_recipient
 from tutti.models import (
     Group,
@@ -65,6 +66,7 @@ from tutti.modules.inventar.field_values import (
     options_of,
     with_unit,
 )
+from tutti.modules.inventar.german import german
 from tutti.modules.inventar.history import ITEM_KIND
 from tutti.modules.inventar.maintenance import (
     KIND_LABELS,
@@ -133,7 +135,7 @@ ITEM_FIELDS: dict[str, str] = {
 # Extra fields of the areas as ``details.<key>``; a key used by two areas keeps the first label
 for _item_type in ITEM_TYPES:
     for _field in _item_type.fields:
-        ITEM_FIELDS.setdefault(f"details.{_field.key}", _field.label)
+        ITEM_FIELDS.setdefault(f"details.{_field.key}", german(_field.label))
 
 # Fields of the loan sheet
 LOAN_FIELDS: dict[str, str] = {
@@ -244,11 +246,11 @@ ROLE_SKIP = "skip"
 
 # Sheets of the template that are not taken over, with the reason shown to the user
 SKIPPED_SHEETS: dict[str, str] = {
-    "start": "Hinweise der Vorlage, nichts zu übernehmen.",
-    "inventur": "Die Inventur wird nicht übernommen.",
-    "musiker": "Mitglieder kommen aus der Anmeldung; die Namen helfen nur beim Zuordnen.",
-    "mitglieder": "Mitglieder kommen aus der Anmeldung; die Namen helfen nur beim Zuordnen.",
-    "qretiketten": "Etiketten druckt Tutti selbst.",
+    "start": N_("Hinweise der Vorlage, nichts zu übernehmen."),
+    "inventur": N_("Die Inventur wird nicht übernommen."),
+    "musiker": N_("Mitglieder kommen aus der Anmeldung; die Namen helfen nur beim Zuordnen."),
+    "mitglieder": N_("Mitglieder kommen aus der Anmeldung; die Namen helfen nur beim Zuordnen."),
+    "qretiketten": N_("Etiketten druckt Tutti selbst."),
 }
 LOAN_SHEETS = frozenset({"ausgaberueckgabe", "ausgabe", "ausgaben", "ausleihen", "ausleihe"})
 MAINTENANCE_SHEETS = frozenset(
@@ -256,7 +258,7 @@ MAINTENANCE_SHEETS = frozenset(
 )
 # Values of the column "Status" by normalized name
 MAINTENANCE_STATUSES: dict[str, MaintenanceStatus] = {
-    **{normalize_header(label): key for key, label in STATUS_LABELS.items()},
+    **{normalize_header(german(label)): key for key, label in STATUS_LABELS.items()},
     **{normalize_header(key.value): key for key in MaintenanceStatus},
     "offen": MaintenanceStatus.OPEN,
     "inarbeit": MaintenanceStatus.IN_PROGRESS,
@@ -268,7 +270,7 @@ MAINTENANCE_STATUSES: dict[str, MaintenanceStatus] = {
 }
 # Values of the column "Art" by normalized name
 MAINTENANCE_KINDS: dict[str, MaintenanceKind] = {
-    **{normalize_header(label): key for key, label in KIND_LABELS.items()},
+    **{normalize_header(german(label)): key for key, label in KIND_LABELS.items()},
     **{normalize_header(key.value): key for key in MaintenanceKind},
     "service": MaintenanceKind.MAINTENANCE,
     "inspektion": MaintenanceKind.MAINTENANCE,
@@ -303,13 +305,13 @@ AREA_NAMES: dict[str, str] = {
     "sonstiges": "other",
 }
 for _item_type in ITEM_TYPES:
-    AREA_NAMES.setdefault(normalize_header(_item_type.label), _item_type.key)
+    AREA_NAMES.setdefault(normalize_header(german(_item_type.label)), _item_type.key)
     AREA_NAMES.setdefault(normalize_header(_item_type.key), _item_type.key)
 ACCESSORY = "zubehoer"
 
 # Conditions by normalized name, the German labels and the keys of the API
 CONDITIONS: dict[str, ItemCondition] = {
-    **{normalize_header(label): key for key, label in CONDITION_LABELS.items()},
+    **{normalize_header(german(label)): key for key, label in CONDITION_LABELS.items()},
     **{normalize_header(key.value): key for key in ItemCondition},
     "neuwertig": ItemCondition.VERY_GOOD,
     "kaputt": ItemCondition.DEFECTIVE,
@@ -372,11 +374,11 @@ def role_choices() -> list[tuple[str, str]]:
     :return: Role key and German label.
     """
     return [
-        (ROLE_ITEMS, "Gegenstände aller Bereiche"),
-        *((f"area:{t.key}", f"Nur {t.label}") for t in ITEM_TYPES),
-        (ROLE_LOANS, "Ausgaben und Rückgaben"),
-        (ROLE_MAINTENANCE, "Wartung und Reparaturen"),
-        (ROLE_SKIP, "nicht übernehmen"),
+        (ROLE_ITEMS, _("Gegenstände aller Bereiche")),
+        *((f"area:{t.key}", _("Nur {area}").format(area=t.label)) for t in ITEM_TYPES),
+        (ROLE_LOANS, _("Ausgaben und Rückgaben")),
+        (ROLE_MAINTENANCE, _("Wartung und Reparaturen")),
+        (ROLE_SKIP, _("nicht übernehmen")),
     ]
 
 
@@ -466,7 +468,7 @@ def suggest_plan(sheets: Sequence[Sheet]) -> list[SheetPlan]:
                 SheetPlan(
                     sheet.name,
                     ROLE_SKIP,
-                    note="Keine Spalte für Inventarnummer oder Bezeichnung erkannt.",
+                    note=_("Keine Spalte für Inventarnummer oder Bezeichnung erkannt."),
                 )
             )
             continue
@@ -497,7 +499,8 @@ def checked_plan(sheets: Sequence[Sheet], plans: Sequence[SheetPlan]) -> list[Sh
         note = None
         if role == ROLE_SKIP:
             # A plan from a form carries no note; the reason of a known sheet comes back
-            note = plan.note or SKIPPED_SHEETS.get(normalize_header(sheet.name))
+            skipped = SKIPPED_SHEETS.get(normalize_header(sheet.name))
+            note = plan.note or (_(skipped) if skipped else None)
         checked.append(SheetPlan(sheet.name, role, columns, note))
     return checked
 
@@ -513,7 +516,7 @@ class Source:
     row: int
 
     def __str__(self) -> str:
-        return f"{self.sheet}, Zeile {self.row}"
+        return _("{sheet}, Zeile {row}").format(sheet=self.sheet, row=self.row)
 
 
 @dataclass
@@ -817,9 +820,11 @@ def _day(text: str, label: str, *, past: bool = True) -> date | None:
         else:
             parsed = date.fromisoformat(value[:10])
     except ValueError:
-        raise _ValueError(f"{label}: „{value}“ ist kein Datum.") from None
+        raise _ValueError(
+            _("{label}: „{value}“ ist kein Datum.").format(label=label, value=value)
+        ) from None
     if past and parsed > today():
-        raise _ValueError(f"{label} liegt in der Zukunft.")
+        raise _ValueError(_("{label} liegt in der Zukunft.").format(label=label))
     return parsed
 
 
@@ -835,7 +840,7 @@ def _amount(text: str, label: str) -> Decimal | None:
         return None
     match = AMOUNT.search(text)
     if match is None:
-        raise _ValueError(f"{label}: „{text}“ ist kein Betrag.")
+        raise _ValueError(_("{label}: „{text}“ ist kein Betrag.").format(label=label, text=text))
     number = re.sub(r"[  ]", "", match.group().strip())
     if THOUSANDS.match(number):
         # "1.200" is twelve hundred euros, not 1.20: dots between groups of three digits
@@ -843,9 +848,11 @@ def _amount(text: str, label: str) -> Decimal | None:
     try:
         amount = parse_cost(number)
     except PurchaseError:
-        raise _ValueError(f"{label}: „{text}“ ist kein Betrag.") from None
+        raise _ValueError(
+            _("{label}: „{text}“ ist kein Betrag.").format(label=label, text=text)
+        ) from None
     if amount is None or amount > MAX_COST:
-        raise _ValueError(f"{label} ist zu hoch.")
+        raise _ValueError(_("{label} ist zu hoch.").format(label=label))
     return amount
 
 
@@ -866,11 +873,13 @@ def _quantity(text: str) -> int:
     elif digits.endswith(".0") or re.fullmatch(r"\d+\.0+", digits):
         digits = digits.split(".", 1)[0]
     if not digits.isdigit():
-        raise _ValueError(f"Anzahl: „{value}“ ist keine ganze Zahl.")
+        raise _ValueError(_("Anzahl: „{value}“ ist keine ganze Zahl.").format(value=value))
     number = int(digits)
     if not 1 <= number <= MAX_QUANTITY:
         raise _ValueError(
-            f"Die Anzahl muss zwischen 1 und {MAX_QUANTITY:,} liegen.".replace(",", ".")
+            _("Die Anzahl muss zwischen 1 und {limit} liegen.").format(
+                limit=f"{MAX_QUANTITY:,}".replace(",", ".")
+            )
         )
     return number
 
@@ -886,7 +895,11 @@ def _text(value: str | None, key: str) -> str | None:
     text = (value or "").strip()
     limit = MAX_LENGTHS.get(key, 200)
     if len(text) > limit:
-        raise _ValueError(f"{ITEM_FIELDS.get(key, key)} ist länger als {limit} Zeichen.")
+        raise _ValueError(
+            _("{label} ist länger als {limit} Zeichen.").format(
+                label=ITEM_FIELDS.get(key, key), limit=limit
+            )
+        )
     return text or None
 
 
@@ -914,7 +927,7 @@ def _recipient(db: Session, group: Group, text: str) -> tuple[str, uuid.UUID | N
     """
     name = person_name(text)
     if len(name) > 200:
-        raise _ValueError("Der Name des Empfängers ist zu lang.")
+        raise _ValueError(_("Der Name des Empfängers ist zu lang."))
     for candidate in dict.fromkeys([name, " ".join(text.split())]):
         kind, membership_id = resolve_recipient(db, group, candidate)
         if kind == RecipientKind.MEMBER and membership_id is not None:
@@ -984,7 +997,11 @@ def _collect(sheets: Sequence[Sheet], plans: Sequence[SheetPlan]) -> list[_Recor
                 if key is not None:
                     records[key] = record
             if key is not None and key in seen:
-                record.errors.append(f"Die Inventarnummer steht im Blatt „{sheet.name}“ zweimal.")
+                record.errors.append(
+                    _("Die Inventarnummer steht im Blatt „{sheet}“ zweimal.").format(
+                        sheet=sheet.name
+                    )
+                )
             if key is not None:
                 seen.add(key)
             record.sources.append(source)
@@ -999,15 +1016,33 @@ def _collect(sheets: Sequence[Sheet], plans: Sequence[SheetPlan]) -> list[_Recor
                     label = ITEM_FIELDS.get(name, name)
                     if plan.area is not None and record.origin[name].sheet != sheet.name:
                         record.warnings.append(
-                            f"{label}: „{old}“ ({record.origin[name]}) und „{value}“ ({source}); "
-                            f"es gilt „{value}“."
+                            _(
+                                "{label}: „{old}“ ({old_source}) und „{new}“ ({new_source}); "
+                                "es gilt „{used}“."
+                            ).format(
+                                label=label,
+                                old=old,
+                                old_source=record.origin[name],
+                                new=value,
+                                new_source=source,
+                                used=value,
+                            )
                         )
                         record.raw[name] = value
                         record.origin[name] = source
                     else:
                         record.warnings.append(
-                            f"{label}: „{old}“ ({record.origin[name]}) und „{value}“ ({source}); "
-                            f"es gilt „{old}“."
+                            _(
+                                "{label}: „{old}“ ({old_source}) und „{new}“ ({new_source}); "
+                                "es gilt „{used}“."
+                            ).format(
+                                label=label,
+                                old=old,
+                                old_source=record.origin[name],
+                                new=value,
+                                new_source=source,
+                                used=old,
+                            )
                         )
     return ordered
 
@@ -1114,8 +1149,9 @@ def _area_of(record: _Record, existing: InventoryItem | None) -> tuple[str | Non
         area = next(iter(record.sheet_areas))
         if from_column is not None and from_column != area:
             warnings.append(
-                f"Die Kategorie „{column}“ passt nicht zum Blatt, es gilt "
-                f"{TYPES_BY_KEY[area].label}."
+                _("Die Kategorie „{column}“ passt nicht zum Blatt, es gilt {area}.").format(
+                    column=column, area=TYPES_BY_KEY[area].label
+                )
             )
         return area, warnings
     if from_column is not None:
@@ -1169,11 +1205,15 @@ def _category_of(ctx: _Context, result: ItemResult, area: ItemType) -> uuid.UUID
     if key not in ctx.new_categories:
         if not ctx.create_categories:
             result.warnings.append(
-                f"Die Kategorie „{name}“ gibt es nicht; der Gegenstand bleibt ohne Kategorie."
+                _(
+                    "Die Kategorie „{name}“ gibt es nicht; der Gegenstand bleibt ohne Kategorie."
+                ).format(name=name)
             )
             return None
         if len(name) > 100:
-            result.warnings.append(f"Der Name der Kategorie „{name[:40]}…“ ist zu lang.")
+            result.warnings.append(
+                _("Der Name der Kategorie „{name}…“ ist zu lang.").format(name=name[:40])
+            )
             return None
         match = NUMBER_PREFIX.match(result.number or "")
         prefix = area.prefix
@@ -1222,7 +1262,9 @@ def _values(
     if "note" in raw:
         note = raw["note"].strip()
         if len(note) > MAX_NOTE_LENGTH:
-            result.errors.append(f"Die Bemerkung ist länger als {MAX_NOTE_LENGTH} Zeichen.")
+            result.errors.append(
+                _("Die Bemerkung ist länger als {limit} Zeichen.").format(limit=MAX_NOTE_LENGTH)
+            )
         else:
             changed["note"] = note
     read("location", lambda text: _text(text, "location"))
@@ -1233,21 +1275,25 @@ def _values(
         if normalized in RETIRED_CONDITIONS:
             if existing is not None and existing.id in ctx.open_loans:
                 result.warnings.append(
-                    "Ist in Tutti ausgegeben und wird deshalb nicht ausgesondert."
+                    _("Ist in Tutti ausgegeben und wird deshalb nicht ausgesondert.")
                 )
             elif existing is None or existing.retired_on is None:
                 result.retire = True
         elif normalized in CONDITIONS:
             changed["condition"] = CONDITIONS[normalized]
         else:
-            result.warnings.append(f"Den Zustand „{condition}“ kennt Tutti nicht, er bleibt leer.")
+            result.warnings.append(
+                _("Den Zustand „{condition}“ kennt Tutti nicht, er bleibt leer.").format(
+                    condition=condition
+                )
+            )
     if (
         existing is not None
         and existing.retired_on is not None
         and condition
         and normalize_header(condition) not in RETIRED_CONDITIONS
     ):
-        result.warnings.append("Der Gegenstand ist in Tutti ausgesondert und bleibt es.")
+        result.warnings.append(_("Der Gegenstand ist in Tutti ausgesondert und bleibt es."))
 
     details = dict(base.details)
     allowed = {f.key for f in area.fields}
@@ -1257,7 +1303,9 @@ def _values(
             details[detail] = raw[key]
         else:
             result.warnings.append(
-                f"„{ITEM_FIELDS[key]}“ gibt es bei {area.label} nicht und wird nicht übernommen."
+                _("„{field}“ gibt es bei {area} nicht und wird nicht übernommen.").format(
+                    field=ITEM_FIELDS[key], area=area.label
+                )
             )
     try:
         details = check_details(area, details)
@@ -1294,7 +1342,7 @@ def _values(
         if fallback:
             values = replace(values, name=fallback[: MAX_LENGTHS["name"]])
         else:
-            result.errors.append("Es fehlt die Bezeichnung.")
+            result.errors.append(_("Es fehlt die Bezeichnung."))
     if existing is not None:
         values = replace(values, number=existing.number)
     else:
@@ -1311,7 +1359,9 @@ def _check_kind(text: str) -> str | None:
     """
     kind = text.strip()
     if len(kind) > MAX_KIND_LENGTH:
-        raise _ValueError(f"Die Prüfart ist länger als {MAX_KIND_LENGTH} Zeichen.")
+        raise _ValueError(
+            _("Die Prüfart ist länger als {limit} Zeichen.").format(limit=MAX_KIND_LENGTH)
+        )
     return kind or None
 
 
@@ -1357,9 +1407,9 @@ def _shown(value: object) -> str:
     if value is None:
         return ""
     if isinstance(value, ItemCondition):
-        return CONDITION_LABELS[value]
+        return str(CONDITION_LABELS[value])
     if isinstance(value, date):
-        return value.strftime("%d.%m.%Y")
+        return format_day(value)
     if isinstance(value, Decimal):
         return f"{value:.2f} €".replace(".", ",")
     return str(value)
@@ -1440,30 +1490,32 @@ def _plan_assignment(
         return
     if not ctx.may_issue:
         result.warnings.append(
-            "„Zugeordnet an“ wird nicht übernommen: Dir fehlt das Recht, Inventar auszugeben."
+            _("„Zugeordnet an“ wird nicht übernommen: Dir fehlt das Recht, Inventar auszugeben.")
         )
         return
     if result.values.quantity != 1:
         result.warnings.append(
-            "„Zugeordnet an“ wird nicht übernommen: Nur Einzelstücke werden ausgegeben."
+            _("„Zugeordnet an“ wird nicht übernommen: Nur Einzelstücke werden ausgegeben.")
         )
         return
     if result.retire or (existing is not None and existing.retired_on is not None):
-        result.warnings.append("„Zugeordnet an“ wird nicht übernommen: Er ist ausgesondert.")
+        result.warnings.append(_("„Zugeordnet an“ wird nicht übernommen: Er ist ausgesondert."))
         return
     try:
         recipient, membership_id = _recipient(db, ctx.group, name)
         issued = _day(result.raw.get("issued_on", ""), "Ausgabedatum")
         due = _day(result.raw.get("due_on", ""), "Geplante Rückgabe", past=False)
     except _ValueError as error:
-        result.warnings.append(f"„Zugeordnet an“ wird nicht übernommen: {error}")
+        result.warnings.append(
+            _("„Zugeordnet an“ wird nicht übernommen: {reason}").format(reason=error)
+        )
         return
     if issued is None:
         issued = today()
-        result.warnings.append("Ohne Ausgabedatum, die Ausgabe bekommt das heutige Datum.")
+        result.warnings.append(_("Ohne Ausgabedatum, die Ausgabe bekommt das heutige Datum."))
     if due is not None and due < issued:
         result.warnings.append(
-            "„Zugeordnet an“ wird nicht übernommen: Die geplante Rückgabe liegt vor der Ausgabe."
+            _("„Zugeordnet an“ wird nicht übernommen: Die geplante Rückgabe liegt vor der Ausgabe.")
         )
         return
     if existing is not None and existing.id in ctx.open_loans:
@@ -1471,8 +1523,10 @@ def _plan_assignment(
         _drop_issued_location(result, existing)
         if current.recipient_name.casefold() != recipient.casefold():
             result.warnings.append(
-                f"Ist in Tutti an {current.recipient_name} ausgegeben; die Zuordnung an "
-                f"{recipient} wird nicht übernommen."
+                _(
+                    "Ist in Tutti an {current} ausgegeben; die Zuordnung an "
+                    "{recipient} wird nicht übernommen."
+                ).format(current=current.recipient_name, recipient=recipient)
             )
         return
     result.loans.append(PlannedLoan(recipient, membership_id, issued, due))
@@ -1551,25 +1605,25 @@ def _plan_loan_row(
         result.messages.append(message)
 
     if not ctx.may_issue:
-        fail("Nicht übernommen: Dir fehlt das Recht, Inventar auszugeben.", "skip")
+        fail(_("Nicht übernommen: Dir fehlt das Recht, Inventar auszugeben."), "skip")
         return
     if not result.number:
-        fail("Es fehlt die Inventarnummer.")
+        fail(_("Es fehlt die Inventarnummer."))
         return
     if not result.recipient:
-        fail("Es fehlt, an wen ausgegeben wurde.")
+        fail(_("Es fehlt, an wen ausgegeben wurde."))
         return
     item = by_number.get(result.number.lower())
     existing = ctx.items.get(result.number.lower())
     if item is None and existing is None:
-        fail("Diese Inventarnummer gibt es weder in der Datei noch in Tutti.")
+        fail(_("Diese Inventarnummer gibt es weder in der Datei noch in Tutti."))
         return
     if item is not None and item.action == "error":
-        fail("Der Gegenstand wird wegen eines Fehlers nicht übernommen.", "skip")
+        fail(_("Der Gegenstand wird wegen eines Fehlers nicht übernommen."), "skip")
         return
     quantity = item.values.quantity if item and item.values else existing.quantity  # type: ignore[union-attr]
     if quantity != 1:
-        fail("Nur Einzelstücke werden ausgegeben.")
+        fail(_("Nur Einzelstücke werden ausgegeben."))
         return
     try:
         recipient, membership_id = _recipient(db, ctx.group, result.recipient)
@@ -1580,17 +1634,17 @@ def _plan_loan_row(
         fail(str(error))
         return
     if issued is None:
-        fail("Es fehlt das Ausgabedatum.")
+        fail(_("Es fehlt das Ausgabedatum."))
         return
     if returned is not None and returned < issued:
-        fail("Die Rückgabe liegt vor der Ausgabe.")
+        fail(_("Die Rückgabe liegt vor der Ausgabe."))
         return
     if due is not None and due < issued:
-        fail("Die geplante Rückgabe liegt vor der Ausgabe.")
+        fail(_("Die geplante Rückgabe liegt vor der Ausgabe."))
         return
     notes = [values.get("note", "").strip()]
     if values.get("checked_by"):
-        notes.append(f"Rückgabe geprüft von {values['checked_by'].strip()}")
+        notes.append(_("Rückgabe geprüft von {name}").format(name=values["checked_by"].strip()))
     note = "\n".join(n for n in notes if n) or None
     # Only the fixed list (#492): a cell that names no condition stays empty, the row still counts
     condition = map_condition(values.get("condition_in"))
@@ -1613,27 +1667,35 @@ def _plan_loan_row(
     target_id = existing.id if existing is not None else None
     if item.retire or (existing is not None and existing.retired_on is not None):
         # Names of free-text recipients are removed when an item is retired, so none are added
-        fail("Der Gegenstand ist ausgesondert, seine Ausgaben werden nicht übernommen.", "skip")
+        fail(_("Der Gegenstand ist ausgesondert, seine Ausgaben werden nicht übernommen."), "skip")
         return
     if returned is None:
         if any(planned.returned_on is None for planned in item.loans):
             current = next(p for p in item.loans if p.returned_on is None)
             if current.recipient.casefold() == recipient.casefold():
-                fail("Die Ausgabe steht schon beim Gegenstand („Zugeordnet an“).", "skip")
+                fail(_("Die Ausgabe steht schon beim Gegenstand („Zugeordnet an“)."), "skip")
             else:
-                fail(f"Der Gegenstand ist laut Datei schon an {current.recipient} ausgegeben.")
+                fail(
+                    _("Der Gegenstand ist laut Datei schon an {recipient} ausgegeben.").format(
+                        recipient=current.recipient
+                    )
+                )
             return
         if target_id is not None and target_id in ctx.open_loans:
             current_loan = ctx.open_loans[target_id]
             if current_loan.recipient_name.casefold() == recipient.casefold():
-                fail("Diese Ausgabe gibt es in Tutti schon.", "skip")
+                fail(_("Diese Ausgabe gibt es in Tutti schon."), "skip")
             else:
-                fail(f"Ist in Tutti schon an {current_loan.recipient_name} ausgegeben.")
+                fail(
+                    _("Ist in Tutti schon an {recipient} ausgegeben.").format(
+                        recipient=current_loan.recipient_name
+                    )
+                )
             return
     elif target_id is not None and (target_id, issued, returned, recipient.casefold()) in (
         ctx.returned_loans
     ):
-        fail("Diese Ausgabe gibt es in Tutti schon.", "skip")
+        fail(_("Diese Ausgabe gibt es in Tutti schon."), "skip")
         return
     item.loans.append(loan)
 
@@ -1682,7 +1744,11 @@ def _maintenance_kind(values: dict[str, str]) -> MaintenanceKind:
     if values.get("kind"):
         kind = MAINTENANCE_KINDS.get(normalize_header(values["kind"]))
         if kind is None:
-            raise _ValueError(f"Art: „{values['kind']}“ ist keine Wartung, Reparatur oder Prüfung.")
+            raise _ValueError(
+                _("Art: „{value}“ ist keine Wartung, Reparatur oder Prüfung.").format(
+                    value=values["kind"]
+                )
+            )
         return kind
     work = normalize_header(values.get("description", ""))
     if "pruef" in work or "kontroll" in work:
@@ -1711,21 +1777,21 @@ def _maintenance_values(values: dict[str, str], messages: list[str]) -> Maintena
     if values.get("status"):
         found = MAINTENANCE_STATUSES.get(normalize_header(values["status"]))
         if found is None:
-            raise _ValueError(f"Status: „{values['status']}“ ist unbekannt.")
+            raise _ValueError(_("Status: „{value}“ ist unbekannt.").format(value=values["status"]))
         record_status = found
     else:
         record_status = MaintenanceStatus.DONE if done else MaintenanceStatus.OPEN
     if record_status == MaintenanceStatus.DONE and done is None and reported is not None:
         done = reported
-        messages.append("Ohne „Erledigt am“: es gilt das Meldedatum.")
+        messages.append(_("Ohne „Erledigt am“: es gilt das Meldedatum."))
     if reported is None and done is not None:
         reported = done
-        messages.append("Ohne „Gemeldet am“: es gilt der Tag der Erledigung.")
+        messages.append(_("Ohne „Gemeldet am“: es gilt der Tag der Erledigung."))
     if reported is None:
-        raise _ValueError("Es fehlt das Meldedatum.")
+        raise _ValueError(_("Es fehlt das Meldedatum."))
     notes = [values.get("note", "").strip()]
     if values.get("reference"):
-        notes.insert(0, f"Vorgang {values['reference'].strip()}")
+        notes.insert(0, _("Vorgang {reference}").format(reference=values["reference"].strip()))
     return MaintenanceValues(
         kind=kind,
         status=record_status,
@@ -1760,21 +1826,21 @@ def _plan_maintenance_row(
         result.messages.append(message)
 
     if not result.number:
-        fail("Es fehlt die Inventarnummer.")
+        fail(_("Es fehlt die Inventarnummer."))
         return
     if not result.description:
-        fail("Es fehlt, worum es geht („Schaden / Wartungsarbeit“).")
+        fail(_("Es fehlt, worum es geht („Schaden / Wartungsarbeit“)."))
         return
     item = by_number.get(result.number.lower())
     existing = ctx.items.get(result.number.lower())
     if item is None and existing is None:
-        fail("Diese Inventarnummer gibt es weder in der Datei noch in Tutti.")
+        fail(_("Diese Inventarnummer gibt es weder in der Datei noch in Tutti."))
         return
     if item is not None and item.action == "error":
-        fail("Der Gegenstand wird wegen eines Fehlers nicht übernommen.", "skip")
+        fail(_("Der Gegenstand wird wegen eines Fehlers nicht übernommen."), "skip")
         return
     if (item is not None and item.retire) or (existing is not None and existing.retired_on):
-        fail("Der Gegenstand ist ausgesondert, seine Wartung wird nicht übernommen.", "skip")
+        fail(_("Der Gegenstand ist ausgesondert, seine Wartung wird nicht übernommen."), "skip")
         return
     hints: list[str] = []
     try:
@@ -1794,7 +1860,7 @@ def _plan_maintenance_row(
         )
         in ctx.records
     ):
-        fail("Diesen Eintrag gibt es in Tutti schon.", "skip")
+        fail(_("Diesen Eintrag gibt es in Tutti schon."), "skip")
         return
     if item is None:
         # The item is only in Tutti: the record hangs on an "unchanged" entry of its own
@@ -1815,7 +1881,7 @@ def _plan_maintenance_row(
         and other.description.strip().casefold() == planned.description.strip().casefold()
         for other in item.maintenance
     ):
-        fail("Diese Zeile steht in der Datei zweimal.", "skip")
+        fail(_("Diese Zeile steht in der Datei zweimal."), "skip")
         return
     item.maintenance.append(planned)
 
@@ -1857,16 +1923,20 @@ def analyze(
             by_number[record.number.lower()] = result
             if len(record.number) > MAX_LENGTHS["number"]:
                 result.errors.append(
-                    f"Die Inventarnummer ist länger als {MAX_LENGTHS['number']} Zeichen."
+                    _("Die Inventarnummer ist länger als {limit} Zeichen.").format(
+                        limit=MAX_LENGTHS["number"]
+                    )
                 )
         else:
             result.warnings.append(
-                "Ohne Inventarnummer: Tutti vergibt die nächste Nummer, ein zweiter Import legt "
-                "den Gegenstand noch einmal an."
+                _(
+                    "Ohne Inventarnummer: Tutti vergibt die nächste Nummer, ein zweiter Import "
+                    "legt den Gegenstand noch einmal an."
+                )
             )
         if len(record.sheet_areas) > 1:
             area: str | None = None
-            result.errors.append("Die Inventarnummer steht in den Blättern mehrerer Bereiche.")
+            result.errors.append(_("Die Inventarnummer steht in den Blättern mehrerer Bereiche."))
         else:
             area, warnings = _area_of(record, existing)
             result.warnings.extend(warnings)
@@ -1874,12 +1944,16 @@ def analyze(
                 area = _area_from_hints(ctx, record)
         if area is None and len(record.sheet_areas) <= 1:
             result.errors.append(
-                "Der Bereich ist nicht erkannt; bitte die Spalte „Kategorie“ füllen oder das "
-                "Blatt einem Bereich zuordnen."
+                _(
+                    "Der Bereich ist nicht erkannt; bitte die Spalte „Kategorie“ füllen oder das "
+                    "Blatt einem Bereich zuordnen."
+                )
             )
         elif existing is not None and existing.area != area:
             result.errors.append(
-                f"Die Inventarnummer gehört in Tutti zu {TYPES_BY_KEY[existing.area].label}."
+                _("Die Inventarnummer gehört in Tutti zu {area}.").format(
+                    area=TYPES_BY_KEY[existing.area].label
+                )
             )
         result.area = area
         if area is not None:

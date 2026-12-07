@@ -27,7 +27,10 @@ from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _, format_day
 from tutti.links.service import link_for, link_url, may_create_links
+from tutti.loans.reservations import cancel as cancel_reservation
+from tutti.loans.reservations import object_lines
 from tutti.loans.service import last_return
 from tutti.models import (
     AccountState,
@@ -62,6 +65,7 @@ from tutti.modules.inventar.forms import (
 )
 from tutti.modules.inventar.links import ITEM_LINK_KIND
 from tutti.modules.inventar.loans import (
+    LOAN_KIND,
     free_of,
     issued_units,
     may_issue,
@@ -130,12 +134,12 @@ from tutti.value_lists import shop_choice
 
 router = APIRouter(prefix="/g/{slug}/inventory", tags=["inventar"])
 
-ONLY_PRIMARY_GROUP = "Nur die Gruppe, der der Gegenstand gehört, kann ihn löschen."
-NO_WRITE_GRANT = "Diesen Gegenstand darfst du nur ansehen."
+ONLY_PRIMARY_GROUP = N_("Nur die Gruppe, der der Gegenstand gehört, kann ihn löschen.")
+NO_WRITE_GRANT = N_("Diesen Gegenstand darfst du nur ansehen.")
 
 
 # Text of the redirect from a former path of an area; browsers follow it without showing it
-AREA_MOVED = "Dieser Bereich ist umgezogen."
+AREA_MOVED = N_("Dieser Bereich ist umgezogen.")
 
 
 def moved_location(request: Request, type_path: str, area: ItemType) -> str:
@@ -181,7 +185,7 @@ def get_area(_ctx: GroupAccess, type_path: str, request: Request) -> ItemType:
     if moved is not None:
         raise HTTPException(
             status.HTTP_308_PERMANENT_REDIRECT,
-            AREA_MOVED,
+            _(AREA_MOVED),
             headers={"Location": moved_location(request, type_path, moved)},
         )
     raise not_found()
@@ -220,7 +224,7 @@ def require_write(ctx: GroupContext, visible: VisibleItem) -> None:
     :raises HTTPException: 403 when the grant only allows reading or issuing.
     """
     if WRITE not in allowed_permissions(visible, ctx.permissions):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_WRITE_GRANT)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(NO_WRITE_GRANT))
 
 
 def area_path(ctx: GroupContext, area: ItemType) -> str:
@@ -725,7 +729,7 @@ def create_item_route(
         db.rollback()
         return render_form(request, ctx, db, area, form, error=error)
     db.commit()
-    flash(request, f"{item.number} angelegt.")
+    flash(request, _("{number} angelegt.").format(number=item.number))
     # The page offers printing the label right away (#217)
     return redirect_to(f"{item_path(ctx, area, item.id)}?created=1")
 
@@ -914,6 +918,9 @@ def render_detail(
             # Photos for all who see the item, documents only with write access (#203)
             **attachment_context(db, ctx, visible),
             "attachment_error": attachment_error,
+            # Reservations of projects (#453) not over yet; the item does not go out to others
+            # in their period
+            "reservations": object_lines(db, ctx, LOAN_KIND, item.id, today()),
         },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
         if part_error or attachment_error
@@ -975,6 +982,41 @@ def item_detail(
     return render_detail(request, ctx, db, area, visible, just_created=created)
 
 
+@router.post("/{type_path}/{item_id}/reservations/{reservation_id}/cancel", response_model=None)
+def cancel_reservation_route(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    area: AreaByPath,
+    visible: ItemByPath,
+    reservation_id: uuid.UUID,
+) -> Response:
+    """Cancels a reservation of a project for the item (#453), from the side of the inventory.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry has checked the read permission.
+    :param db: Database session of the request.
+    :param area: Area from the path.
+    :param visible: Item from the path, own or shared.
+    :param reservation_id: The reservation.
+    :return: Redirect to the item.
+    :raises HTTPException: 404 for a reservation the item does not have in this group, 403
+        without ``inventar.schreiben`` or ``organisation.schreiben``.
+    """
+    try:
+        held = cancel_reservation(db, ctx, LOAN_KIND, visible.item.id, reservation_id, today())
+    except LookupError:
+        raise not_found() from None
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+    db.commit()
+    flash(
+        request,
+        _("Vormerkung {day} aufgehoben.").format(day=format_day(held.reservation.starts_on)),
+    )
+    return redirect_to(item_path(ctx, area, visible.item.id))
+
+
 def require_primary_write(visible: VisibleItem) -> None:
     """Checks that the group may change the set of an item: only its primary group (#211).
 
@@ -982,7 +1024,7 @@ def require_primary_write(visible: VisibleItem) -> None:
     :raises HTTPException: 403 for a shared item.
     """
     if visible.shared:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_PRIMARY)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY))
 
 
 @router.post("/{type_path}/{item_id}/parts", response_model=None)
@@ -1014,7 +1056,7 @@ def add_part_route(
             request, ctx, db, area, visible, part_number=part_number, part_error=str(error)
         )
     db.commit()
-    flash(request, f"{part.number} gehört jetzt zum Satz.")
+    flash(request, _("{number} gehört jetzt zum Satz.").format(number=part.number))
     return redirect_to(item_path(ctx, area, visible.item.id))
 
 
@@ -1046,7 +1088,7 @@ def leave_set_route(
     except InventoryError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     db.commit()
-    flash(request, f"{item.number} gehört nicht mehr zum Satz.")
+    flash(request, _("{number} gehört nicht mehr zum Satz.").format(number=item.number))
     parent = db.get(InventoryItem, parent_id) if back == "parent" and parent_id else None
     if parent is not None:
         return redirect_to(f"/g/{ctx.group.slug}{path_of(parent)}")
@@ -1100,7 +1142,7 @@ def update_item_route(
         values = read_form(form, area)
         if not may_categorise(db, ctx.group, visible, values.category_id):
             raise InventoryError(
-                "In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben.",
+                _("In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben."),
                 field="category_id",
             )
         update_item(db, visible.item, values)
@@ -1108,7 +1150,7 @@ def update_item_route(
         db.rollback()
         return render_form(request, ctx, db, area, form, visible=visible, error=error)
     db.commit()
-    flash(request, "Änderungen gespeichert.")
+    flash(request, _("Änderungen gespeichert."))
     return redirect_to(item_path(ctx, area, visible.item.id))
 
 
@@ -1139,15 +1181,15 @@ def retire_item_route(
     try:
         day = date.fromisoformat(retired_on) if retired_on.strip() else today()
     except ValueError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bitte ein gültiges Datum.") from None
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _("Bitte ein gültiges Datum.")) from None
     if day > today():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Das Datum liegt in der Zukunft.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _("Das Datum liegt in der Zukunft."))
     try:
         retire_item(db, visible.item, day, reason)
     except InventoryError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     db.commit()
-    flash(request, f"{visible.item.number} ausgesondert.")
+    flash(request, _("{number} ausgesondert.").format(number=visible.item.number))
     return redirect_to(item_path(ctx, area, visible.item.id))
 
 
@@ -1176,7 +1218,7 @@ def restore_item_route(
     except InventoryError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
     db.commit()
-    flash(request, f"{visible.item.number} ist wieder im Bestand.")
+    flash(request, _("{number} ist wieder im Bestand.").format(number=visible.item.number))
     return redirect_to(item_path(ctx, area, visible.item.id))
 
 
@@ -1199,9 +1241,9 @@ def delete_item_route(
     :raises HTTPException: 403 for a shared item.
     """
     if visible.shared:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_PRIMARY_GROUP)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY_GROUP))
     number = visible.item.number
     delete_item(db, visible.item, file_store(request.app.state.settings))
     db.commit()
-    flash(request, f"{number} gelöscht.")
+    flash(request, _("{number} gelöscht.").format(number=number))
     return redirect_to(area_path(ctx, area))

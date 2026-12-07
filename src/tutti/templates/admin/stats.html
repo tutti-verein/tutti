@@ -2,17 +2,17 @@
 {# Statistics of a group for its admins: counted figures, no record of who did what. #}
 {% extends "admin/group_base.html" %}
 {% from "_chart.html" import chart, charts as draw_charts %}
-{% block admin_title %}Statistik{% endblock %}
+{% block admin_title %}{{ _("Statistik") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Statistik</h1>
-    <p>Gezählt wird nur, nicht protokolliert, wer was geladen hat.</p>
+    <h1>{{ _("Statistik") }}</h1>
+    <p>{{ _("Gezählt wird nur, nicht protokolliert, wer was geladen hat.") }}</p>
   </div>
-  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/stats.csv"><i class="bi bi-download" aria-hidden="true"></i> Als CSV</a>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/stats.csv"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als CSV") }}</a>
 </div>
 {% if charts.costs or charts.sections %}
-<h2>Kosten und Fälligkeiten</h2>
+<h2>{{ _("Kosten und Fälligkeiten") }}</h2>
 {% if charts.costs %}
 <div class="nw-charts">{{ chart(charts.costs, ctx.group.slug) }}</div>
 {% endif %}

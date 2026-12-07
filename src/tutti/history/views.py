@@ -21,7 +21,9 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import PAGE_SIZE, PAGE_SIZES, EventPage, events_page
+from tutti.loans.terms import terms_scope_label
 from tutti.models import ObjectEvent
+from tutti.stored_text import in_source_language
 from tutti.templating import templates
 
 # Events written by tutti.loans; their details name the recipient
@@ -88,6 +90,22 @@ def visible_event(entry: ObjectEvent, show_recipients: bool) -> EventView:
     )
 
 
+def shown_event(kind: HistoryKind, entry: EventView) -> EventView:
+    """Describes the details of an event in the language of the request (#581).
+
+    Stored are keys and raw values, older events German labels; the module of the kind names its
+    own values (``HistoryKind.present``), the core the scope of confirmed loan terms.
+
+    :param kind: Kind of the object.
+    :param entry: The event as the role may see it.
+    :return: The event with shown details.
+    """
+    data = kind.shown_data(entry.event, entry.data)
+    if entry.event == "confirmed" and data.get("terms") is not None:
+        data["terms"] = terms_scope_label(data["terms"])
+    return replace(entry, data=data)
+
+
 class EventOut(BaseModel):
     """One event in the history of an object."""
 
@@ -122,21 +140,28 @@ class CorrectionInput(BaseModel):
 def event_out(kind: HistoryKind, entry: ObjectEvent, show_recipients: bool) -> EventOut:
     """Describes one event for the API.
 
+    The details keep the fields the API had before #581: labels and amounts in German, as the
+    events stored them then, whatever the language of the request; ``label`` follows it. Raw
+    values that new events store come as additional fields, e.g. ``area``, ``location``,
+    ``counted``, ``expected``, ``unit`` and ``single`` next to ``scope`` and ``result`` of a
+    stocktaking (``counted``).
+
     :param kind: Kind of the object, names the event.
     :param entry: The event.
     :param show_recipients: Whether recipient data of loan events stay (``may_see_recipients``).
     :return: The model.
     """
-    entry = visible_event(entry, show_recipients)
+    visible = visible_event(entry, show_recipients)
+    shown_entry = in_source_language(lambda: shown_event(kind, visible))
     return EventOut(
-        id=entry.id,
-        event=entry.event,
+        id=shown_entry.id,
+        event=shown_entry.event,
         label=kind.event_label(entry.event),
-        occurred_at=entry.occurred_at,
-        actor_id=entry.actor_id,
-        actor_name=entry.actor_name,
-        data=entry.data,
-        note=entry.note,
+        occurred_at=shown_entry.occurred_at,
+        actor_id=shown_entry.actor_id,
+        actor_name=shown_entry.actor_name,
+        data=shown_entry.data,
+        note=shown_entry.note,
     )
 
 
@@ -191,7 +216,10 @@ def render_history(
     )
     show_recipients = may_see_recipients(ctx, kind)
     history = replace(
-        history, events=[visible_event(entry, show_recipients) for entry in history.events]
+        history,
+        events=[
+            shown_event(kind, visible_event(entry, show_recipients)) for entry in history.events
+        ],
     )
     return templates.TemplateResponse(
         request,

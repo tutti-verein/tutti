@@ -262,7 +262,7 @@ def test_create_record_stores_it_and_adds_a_maintenance_added_event(
     assert len(added) == 1
     assert added[0].group_id == group.id
     assert added[0].data["description"] == "Ventil klemmt"
-    assert added[0].data["kind"] == "Reparatur"
+    assert added[0].data["kind"] == "repair"
 
 
 @pytest.mark.parametrize("kind", [MaintenanceKind.INSPECTION, MaintenanceKind.MAINTENANCE])
@@ -379,7 +379,7 @@ def test_update_record_records_changed_fields_with_maintenance_prefix(
     changed = events_of(db_session, item, "maintenance_changed")
     assert len(changed) == 1
     assert set(changed[0].data["changes"]) == {"maintenance.status", "maintenance.provider"}
-    assert changed[0].data["changes"]["maintenance.status"] == ["Offen", "In Bearbeitung"]
+    assert changed[0].data["changes"]["maintenance.status"] == ["open", "in_progress"]
     assert record.status == MaintenanceStatus.IN_PROGRESS
 
 

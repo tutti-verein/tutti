@@ -33,6 +33,7 @@ dependencies = [
     "redis>=6.4",
     "segno>=1.6",
     "mcp>=2.3,<3",
+    "babel>=2.17",
 ]
 
 [dependency-groups]
@@ -41,6 +42,7 @@ dev = [
     "moto[s3]>=5.1",
     "pip-licenses>=5",
     "pytest>=9",
+    "pytest-timeout>=2.4",
     "pytest-xdist>=3.8",
     "ruff>=0.17",
     "watchfiles>=1",
@@ -59,7 +61,13 @@ packages = ["src/tutti"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-ra"
+# A hanging test fails with its name and stack after 120 s instead of the CI job running into its
+# own limit without a result (#564); a test that legitimately needs longer sets
+# @pytest.mark.timeout(n) with the reason
+addopts = "-ra --timeout=120"
+markers = [
+    "module_data: the tests of the module share data built once per module, each test runs in a savepoint that is rolled back (tests/conftest.py, #564)",
+]
 
 [tool.ruff]
 line-length = 100

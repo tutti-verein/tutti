@@ -25,6 +25,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import condition_label
 from tutti.filestore import FileStore
+from tutti.i18n import N_, _
 from tutti.loans.service import loan_in_group
 from tutti.loans.slip import (
     DEFAULT_PLURAL,
@@ -41,7 +42,7 @@ from tutti.models import Loan
 from tutti.print_design import BLACK, heading_font_ttf, hex_to_rgb
 
 # Heading of the receipt, the same for every kind
-RECEIPT_TITLE = "Rücknahmebeleg"
+RECEIPT_TITLE = N_("Rücknahmebeleg")
 
 
 class ReceiptError(ValueError):
@@ -145,10 +146,10 @@ class Receipt:
 
         :return: That the listed objects came back in the state written down.
         """
-        return (
-            f"Mit den Unterschriften bestätigen beide Seiten die Rückgabe der oben aufgeführten "
-            f"{self.objects} im angegebenen Zustand."
-        )
+        return _(
+            "Mit den Unterschriften bestätigen beide Seiten die Rückgabe der oben aufgeführten "
+            "{objects} im angegebenen Zustand."
+        ).format(objects=self.objects)
 
 
 def returned_together(db: Session, ctx: GroupContext, loan: Loan) -> tuple[list[Loan], int]:
@@ -184,13 +185,13 @@ def build_receipt(db: Session, ctx: GroupContext, store: FileStore, loan_id: uui
     # Not locked: nothing is written, and a return meanwhile must not wait for the drawing
     loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
     if loan.returned_on is None:
-        raise ReceiptError("Die Ausleihe ist noch nicht zurückgenommen.")
+        raise ReceiptError(_("Die Ausleihe ist noch nicht zurückgenommen."))
     if loan.written_off:
-        raise ReceiptError("Die Einheiten wurden als verloren ausgebucht, nicht zurückgegeben.")
+        raise ReceiptError(_("Die Einheiten wurden als verloren ausgebucht, nicht zurückgegeben."))
     back, more = returned_together(db, ctx, loan)
     still_out, more_open = listed_loans(db, open_in_handover(ctx, loan))
     return Receipt(
-        title=RECEIPT_TITLE,
+        title=_(RECEIPT_TITLE),
         group_name=ctx.group.name,
         logo=logo_png(store, ctx.group),
         color=hex_to_rgb(ctx.group.print_primary_color),
@@ -220,7 +221,7 @@ def build_receipt(db: Session, ctx: GroupContext, store: FileStore, loan_id: uui
         more=more,
         more_open=more_open,
         signatures=slip_settings(ctx.group).signatures,
-        objects=kind.plural or DEFAULT_PLURAL,
+        objects=_(str(kind.plural or DEFAULT_PLURAL)),
     )
 
 

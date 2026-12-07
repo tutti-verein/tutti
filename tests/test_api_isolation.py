@@ -4,6 +4,9 @@
 A new API route is covered without touching this file. Routes outside of a group must be listed
 in ``API_ROUTES_OUTSIDE_GROUPS`` on purpose; a new path parameter needs a sample in
 ``tests/isolation_samples.py``.
+
+Like the sweep of the web routes it builds the world once per module and rolls every test back
+(``module_world``, #564).
 """
 
 import pytest
@@ -16,6 +19,7 @@ from tests.test_tenant_isolation import (
     RouteCase,
     World,
     all_routes,
+    module_world,  # noqa: F401 - pytest fixture shared with the sweep of the web routes
     nested_calls,
     world,  # noqa: F401 - pytest fixture shared with the sweep of the web routes
 )
@@ -24,6 +28,8 @@ from tutti.config import Settings
 from tutti.models import User
 
 API_PREFIX = "/api/v1"
+# The world is built once for the module, every test rolls back its changes (tests/conftest.py)
+pytestmark = pytest.mark.module_data
 API_GROUP_PREFIX = "/api/v1/g/{slug}"
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file or receipt, no rendered page)
@@ -34,6 +40,9 @@ ROUTES_WITHOUT_DATA = {
     # The sample attachment has no file in the store (#203)
     "/api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/file",
     "/api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/preview",
+    # The sample project document has no file in the store (#449)
+    "/api/v1/g/{slug}/organisation/documents/{document_id}/file",
+    "/api/v1/g/{slug}/organisation/documents/{document_id}/preview",
     # The sample setlist is a concert setlist, only repertoire folders have a table (#408)
     "/api/v1/g/{slug}/setlists/{setlist_id}/toc",
     # A folder download job belongs to the member who asked, not even an app admin sees it (#408)
@@ -46,6 +55,8 @@ ROUTES_WITHOUT_DATA = {
 MEMBERSHIP_ROUTES = (
     "/api/v1/g/{slug}/inventory/mine/{item_id}",
     "/api/v1/g/{slug}/inventory/mine/statement",
+    # "Meine Aufgaben" (#444): the tasks assigned to the own membership
+    "/api/v1/g/{slug}/organisation/mine",
 )
 API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/ping",

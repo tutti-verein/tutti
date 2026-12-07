@@ -13,52 +13,52 @@
 {% from "_back.html" import back_link %}
 
 {% macro confirmed_badge(row) -%}
-{% if row.loan.confirmed_at %}<span class="nw-badge nw-badge-ok" title="Bestätigt am {{ row.loan.confirmed_at|datetime_de }}"><i class="bi bi-check2-circle" aria-hidden="true"></i> bestätigt</span>
-{%- elif row.loan.recipient_membership_id %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> nicht bestätigt</span>
+{% if row.loan.confirmed_at %}<span class="nw-badge nw-badge-ok" title="{{ _("Bestätigt am %(date)s", date=row.loan.confirmed_at|datetime_de) }}"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("bestätigt") }}</span>
+{%- elif row.loan.recipient_membership_id %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("nicht bestätigt") }}</span>
 {%- else %}<span class="nw-muted">–</span>{% endif %}
 {%- endmacro %}
 
 {% macro object_cell(row) -%}
-{% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">{{ row.kind.label }} (gelöscht)</span>{% endif %}
+{% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">{{ _("%(kind)s (gelöscht)", kind=row.kind.label) }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro due_cell(row) -%}
-{{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% if row.overdue %} <span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+{{ row.loan.due_on|date_de if row.loan.due_on else _("offen") }}{% if row.overdue %} <span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro actions(row) -%}
 <div class="nw-actions">
-  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
-  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> Verlängern</a>
+  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
+  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Verlängern") }}</a>
 </div>
 {%- endmacro %}
 
 {% block content %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/loans/people", "Nach Person") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/loans/people", _("Nach Person")) }}
 {% set counts = namespace(overdue=0) %}
 {% for section in sections %}{% for row in section.rows %}{% if row.overdue %}{% set counts.overdue = counts.overdue + 1 %}{% endif %}{% endfor %}{% endfor %}
 <div class="nw-page-head">
   <div>
     <h1>{{ person.name }}</h1>
     <p>
-      {% if person.membership_id %}Mitglied{% elif person.member_left %}<span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% else %}ohne Konto{% if person.contact %} · {{ person.contact }}{% endif %}{% endif %}
-      · {{ total }} offen{% if counts.overdue %}, davon {{ counts.overdue }} überfällig{% endif %}
+      {% if person.membership_id %}{{ _("Mitglied") }}{% elif person.member_left %}<span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>{% else %}{{ _("ohne Konto") }}{% if person.contact %} · {{ person.contact }}{% endif %}{% endif %}
+      · {% if counts.overdue %}{{ _("%(total)s offen, davon %(overdue)s überfällig", total=total, overdue=counts.overdue) }}{% else %}{{ _("%(total)s offen", total=total) }}{% endif %}
     </p>
   </div>
   {% if total > 0 or issue_kinds %}
   <div class="nw-actions">
     {% for kind in issue_kinds %}
-    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/loans/batch?kind={{ kind.key }}&{{ batch_query }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ kind.plural or kind.label }} {{ kind.verb }}</a>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/loans/batch?kind={{ kind.key }}&{{ batch_query }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ kind.issue_heading(several=True) }}</a>
     {% endfor %}
     {% if total > 0 %}
-    <a class="btn btn-outline-secondary" href="{{ statement_url }}" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Gesamtschein</a>
+    <a class="btn btn-outline-secondary" href="{{ statement_url }}" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Gesamtschein") }}</a>
     {% endif %}
   </div>
   {% endif %}
 </div>
 
 {% if total > limit %}
-<div class="nw-notice mb-3">Hier stehen die ersten {{ limit }} von {{ total }} offenen Ausleihen. Alle findest du unter <a href="/g/{{ ctx.group.slug }}/loans">Ausgeliehen</a>, dort nach dem Namen suchen.</div>
+<div class="nw-notice mb-3">{% trans limit=limit, total=total, slug=ctx.group.slug %}Hier stehen die ersten {{ limit }} von {{ total }} offenen Ausleihen. Alle findest du unter <a href="/g/{{ slug }}/loans">Ausgeliehen</a>, dort nach dem Namen suchen.{% endtrans %}</div>
 {% endif %}
 
 {% for section in sections %}
@@ -68,7 +68,7 @@
     {% if section.handovers %}
     <div class="nw-actions">
       {% for handover in section.handovers %}
-      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ handover.anchor_id }}/handover"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Übergabe vom {{ handover.issued_on|date_de }} zurücknehmen ({{ handover.count }})</a>
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ handover.anchor_id }}/handover"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Übergabe vom %(date)s zurücknehmen (%(count)s)", date=handover.issued_on|date_de, count=handover.count) }}</a>
       {% endfor %}
     </div>
     {% endif %}
@@ -78,11 +78,11 @@
       <thead>
         <tr>
           <th scope="col">{{ section.kind.label }}</th>
-          <th scope="col">Seit</th>
-          <th scope="col">Zurück bis</th>
-          <th scope="col">Zustand bei Ausgabe</th>
-          {% if section.kind.confirmable %}<th scope="col">Bestätigt</th>{% endif %}
-          <th scope="col"><span class="visually-hidden">Aktionen</span></th>
+          <th scope="col">{{ _("Seit") }}</th>
+          <th scope="col">{{ _("Zurück bis") }}</th>
+          <th scope="col">{{ _("Zustand bei Ausgabe") }}</th>
+          {% if section.kind.confirmable %}<th scope="col">{{ _("Bestätigt") }}</th>{% endif %}
+          <th scope="col"><span class="visually-hidden">{{ _("Aktionen") }}</span></th>
         </tr>
       </thead>
       <tbody>
@@ -105,11 +105,11 @@
       <div class="nw-row">
         <span class="nw-grow">
           <strong>{{ object_cell(row) }}</strong>
-          <small>Seit {{ row.loan.issued_on|date_de }} · zurück bis {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}</small>
-          {% if row.loan.condition_out %}<small>Zustand bei Ausgabe: {{ row.loan.condition_out|condition_label }}</small>{% endif %}
+          <small>{{ _("Seit %(date)s", date=row.loan.issued_on|date_de) }} · {% if row.loan.due_on %}{{ _("zurück bis %(date)s", date=row.loan.due_on|date_de) }}{% else %}{{ _("ohne Rückgabedatum") }}{% endif %}</small>
+          {% if row.loan.condition_out %}<small>{{ _("Zustand bei Ausgabe: %(condition)s", condition=row.loan.condition_out|condition_label) }}</small>{% endif %}
           {% if row.overdue or section.kind.confirmable %}
           <span class="d-flex flex-wrap gap-1 mt-1">
-            {% if row.overdue %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+            {% if row.overdue %}<span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}
             {% if section.kind.confirmable and (row.loan.confirmed_at or row.loan.recipient_membership_id) %}{{ confirmed_badge(row) }}{% endif %}
           </span>
           {% endif %}
@@ -123,8 +123,8 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
-  <strong>Nichts ausgeliehen.</strong>
-  <p>Gerade ist nichts an {{ person.name }} verliehen.</p>
+  <strong>{{ _("Nichts ausgeliehen.") }}</strong>
+  <p>{{ _("Gerade ist nichts an %(name)s verliehen.", name=person.name) }}</p>
 </div>
 {% endfor %}
 {% endblock %}

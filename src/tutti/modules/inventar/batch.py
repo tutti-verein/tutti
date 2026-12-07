@@ -8,6 +8,9 @@ then write one loan per item through the loans of the core, all or nothing: the 
 when one item fails, so a batch never goes out half. With ``with_parts`` the parts of a set go
 along with their main item (#211); a part scanned as well is not issued twice.
 
+An item a project reserved for the period (#453) is a problem like any other, unless the keeper
+confirms to override it (``override_reservation``, only for who may).
+
 A stock (#483) goes out with a quantity per line, at most its free units; it comes back by scan
 only while this group has one open loan of it, with all units or the quantity of the line (several
 recipients are taken back one by one in the list of loans).
@@ -26,7 +29,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind
+from tutti.loans.reservations import ReservedError
 from tutti.loans.service import (
     LoanError,
     issue_companions,
@@ -52,16 +57,26 @@ ISSUE_MODE = "issue"
 RETURN_MODE = "return"
 MODES = (ISSUE_MODE, RETURN_MODE)
 
-UNKNOWN = "Kein Gegenstand mit dieser Nummer oder diesem QR-Code."
-SEVERAL = "Mehrere Gruppen haben einen Gegenstand mit dieser Nummer, bitte den QR-Code scannen."
-ALREADY_LISTED = "Steht schon in der Liste."
-ALREADY_ISSUED = "Ist schon ausgegeben."
-NOT_ISSUED_HERE = "Ist nicht von eurer Gruppe ausgegeben."
-NO_ISSUE_RIGHT = "Diesen Gegenstand darfst du nicht ausgeben."
-TOO_MANY = f"Höchstens {MAX_BATCH} Gegenstände auf einmal."
-ALL_UNITS_OUT = "Alle Einheiten sind schon ausgegeben."
-SEVERAL_OUT = "Ist an mehrere Empfänger ausgegeben, bitte unter „Ausleihe“ einzeln zurücknehmen."
-NOT_WITH_SET = "Ging nicht mit seinem Satz aus."
+UNKNOWN = N_("Kein Gegenstand mit dieser Nummer oder diesem QR-Code.")
+SEVERAL = N_("Mehrere Gruppen haben einen Gegenstand mit dieser Nummer, bitte den QR-Code scannen.")
+ALREADY_LISTED = N_("Steht schon in der Liste.")
+ALREADY_ISSUED = N_("Ist schon ausgegeben.")
+NOT_ISSUED_HERE = N_("Ist nicht von eurer Gruppe ausgegeben.")
+NO_ISSUE_RIGHT = N_("Diesen Gegenstand darfst du nicht ausgeben.")
+TOO_MANY = N_("Höchstens {limit} Gegenstände auf einmal.")
+ALL_UNITS_OUT = N_("Alle Einheiten sind schon ausgegeben.")
+SEVERAL_OUT = N_(
+    "Ist an mehrere Empfänger ausgegeben, bitte unter „Ausleihe“ einzeln zurücknehmen."
+)
+NOT_WITH_SET = N_("Ging nicht mit seinem Satz aus.")
+
+
+def too_many() -> str:
+    """Names the limit of a batch.
+
+    :return: The reason in the language of the request.
+    """
+    return _(TOO_MANY).format(limit=MAX_BATCH)
 
 
 @dataclass(frozen=True)
@@ -71,11 +86,14 @@ class Problem:
     :param item_id: The item.
     :param label: Inventory number and name, for the message.
     :param error: German reason.
+    :param reserved: Whether a project reserved the item for the period (#453) and the user may
+        override that; the page then offers the confirmation.
     """
 
     item_id: uuid.UUID
     label: str
     error: str
+    reserved: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,9 +145,9 @@ def find_scanned(
     if found is None:
         by_number = items_by_number(db, ctx.group, wanted) if 0 < len(wanted) <= 32 else []
         if not by_number:
-            return None, UNKNOWN
+            return None, _(UNKNOWN)
         if len(by_number) > 1 and by_number[0].shared:
-            return None, SEVERAL
+            return None, _(SEVERAL)
         found = by_number[0]
     return found, problem_of(db, ctx, found, mode)
 
@@ -144,18 +162,18 @@ def problem_of(db: Session, ctx: GroupContext, visible: VisibleItem, mode: str) 
     :return: German reason, ``None`` when it fits.
     """
     if ISSUE not in allowed_permissions(visible, ctx.permissions):
-        return NO_ISSUE_RIGHT
+        return _(NO_ISSUE_RIGHT)
     loans = open_item_loans(db, [visible.item.id]).get(visible.item.id, [])
     if mode == RETURN_MODE:
         own = [loan for loan in loans if loan.group_id == ctx.group.id]
         if not own:
-            return NOT_ISSUED_HERE
-        return SEVERAL_OUT if len(own) > 1 else None
+            return _(NOT_ISSUED_HERE)
+        return _(SEVERAL_OUT) if len(own) > 1 else None
     if visible.item.quantity != 1:
         if free_of(visible.item, loans) == 0:
-            return ALL_UNITS_OUT
+            return _(ALL_UNITS_OUT)
     elif loans:
-        return ALREADY_ISSUED
+        return _(ALREADY_ISSUED)
     return check_item(db, ctx.group.id, visible.item.id)
 
 
@@ -174,7 +192,7 @@ def _ordered(
     seen = items_by_id(db, ctx.group, ids)
     for item_id in ids:
         if item_id not in seen:
-            result.problems.append(Problem(item_id, "", UNKNOWN))
+            result.problems.append(Problem(item_id, "", _(UNKNOWN)))
     return [seen[item_id] for item_id in ids if item_id in seen]
 
 
@@ -206,6 +224,7 @@ def issue_batch(
     note: str | None = None,
     with_parts: bool = False,
     quantities: Mapping[uuid.UUID, int] | None = None,
+    override_reservation: bool = False,
 ) -> BatchResult:
     """Issues several items to one recipient, one loan each.
 
@@ -221,12 +240,14 @@ def issue_batch(
     :param note: Free text for every loan.
     :param with_parts: Issue the parts of sets along with their main items.
     :param quantities: Units per item for stocks (#483); an item missing goes out with 1.
+    :param override_reservation: Issue items reserved by a project too (#453), for users who may;
+        otherwise such an item is a problem naming project and period.
     :return: Loans, parts, skipped parts and problems.
     """
     result = BatchResult()
     quantities = quantities or {}
     if len(item_ids) > MAX_BATCH:
-        result.problems.append(Problem(item_ids[MAX_BATCH], "", TOO_MANY))
+        result.problems.append(Problem(item_ids[MAX_BATCH], "", too_many()))
         return result
     items = _ordered(db, ctx, item_ids, result)
     if items:
@@ -236,6 +257,7 @@ def issue_batch(
     along = _with_main_item(items) if with_parts else set()
     for visible in items:
         reason = problem_of(db, ctx, visible, ISSUE_MODE)
+        reserved = False
         # A part going out with its main item is only checked here; it was sent, so it must go
         if reason is None and visible.item.id not in along:
             try:
@@ -252,23 +274,30 @@ def issue_batch(
                         condition=condition,
                         note=note,
                         quantity=quantities.get(visible.item.id, 1),
+                        override_reservation=override_reservation,
                     )
+            except ReservedError as error:
+                reason, reserved = str(error), error.may_override
             except LoanError as error:
                 reason = str(error)
             else:
                 result.loans.append(loan)
         if reason is not None:
-            result.problems.append(Problem(visible.item.id, label_of(visible.item), reason))
+            result.problems.append(
+                Problem(visible.item.id, label_of(visible.item), reason, reserved)
+            )
     if with_parts and not result.problems:
         for loan in result.loans:
-            parts, skipped = issue_companions(db, ctx, kind, loan)
+            parts, skipped = issue_companions(
+                db, ctx, kind, loan, override_reservation=override_reservation
+            )
             result.parts.extend(parts)
             result.skipped.extend(skipped)
         gone_out = {loan.object_id for loan in result.parts}
         for visible in items:
             if visible.item.id in along and visible.item.id not in gone_out:
                 result.problems.append(
-                    Problem(visible.item.id, label_of(visible.item), NOT_WITH_SET)
+                    Problem(visible.item.id, label_of(visible.item), _(NOT_WITH_SET))
                 )
     return result
 
@@ -297,7 +326,7 @@ def return_batch(
     """
     result = BatchResult()
     if len(lines) > MAX_BATCH:
-        result.problems.append(Problem(lines[MAX_BATCH].item_id, "", TOO_MANY))
+        result.problems.append(Problem(lines[MAX_BATCH].item_id, "", too_many()))
         return result
     by_id = {line.item_id: line for line in lines}
     items = _ordered(db, ctx, [line.item_id for line in lines], result)
@@ -315,7 +344,7 @@ def return_batch(
         line = by_id[visible.item.id]
         reason = problem_of(db, ctx, visible, RETURN_MODE)
         if reason is None and visible.item.id not in loans:
-            reason = NOT_ISSUED_HERE
+            reason = _(NOT_ISSUED_HERE)
         if reason is None:
             loan = loans[visible.item.id]
             try:

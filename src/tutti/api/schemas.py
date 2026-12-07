@@ -366,3 +366,10 @@ class ServerInfo(BaseModel):
         description="How members connect an AI assistant to the MCP server; null while "
         "`MCP_OIDC_CLIENT_ID` is not set",
     )
+    languages: list[str] = Field(
+        description="Languages of texts and messages (`de`, `en`); the app sends one of them "
+        "in `Accept-Language`, the answers name theirs in `Content-Language` (#559)"
+    )
+    default_language: str = Field(
+        description="Language for clients that ask for none of `languages` (`DEFAULT_LANGUAGE`)"
+    )

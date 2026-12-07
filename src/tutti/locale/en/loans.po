@@ -1,0 +1,784 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of loans, loan slips and loan terms (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "{label} dazu."
+msgstr "{label} added."
+
+msgid "{what} an {name} {done}"
+msgstr "{what} {done} to {name}"
+
+msgid "%(num)s Teil"
+msgid_plural "%(num)s Teile"
+msgstr[0] "%(num)s part"
+msgstr[1] "%(num)s parts"
+
+msgid "{message}, dazu {parts}"
+msgstr "{message}, plus {parts}"
+
+msgid "Nicht {done}: {reasons}"
+msgstr "Not {done}: {reasons}"
+
+msgid "Steht schon in der Liste."
+msgstr "Already in the list."
+
+msgid "Der Kontakt"
+msgstr "The contact"
+
+msgid "Höchstens {max} Objekte auf einmal."
+msgstr "At most {max} objects at once."
+
+msgid "Bitte mindestens ein Objekt wählen."
+msgstr "Choose at least one object."
+
+msgid "Nichts {done}, bei keinem Objekt geht es."
+msgstr "Nothing {done}, none of the objects can go out."
+
+msgid "Nicht gefunden."
+msgstr "Not found."
+
+msgid "Unbekanntes Objekt"
+msgstr "Unknown object"
+
+msgid "Mit den Unterschriften bestätigen beide Seiten die Rückgabe der oben aufgeführten {objects} im angegebenen Zustand."
+msgstr "By signing, both sides confirm the return of the {objects} listed above in the condition stated."
+
+msgid "Die Ausleihe ist noch nicht zurückgenommen."
+msgstr "The loan has not been taken back yet."
+
+msgid "Die Einheiten wurden als verloren ausgebucht, nicht zurückgegeben."
+msgstr "The units were written off as lost, not returned."
+
+msgid "Rücknahmebeleg"
+msgstr "Return receipt"
+
+msgid "Empfänger"
+msgstr "Recipient"
+
+msgid "Kontakt"
+msgstr "Contact"
+
+msgid "Ausgabe am"
+msgstr "Issued on"
+
+msgid "Rückgabe am"
+msgstr "Returned on"
+
+msgid "Zurückgenommen von"
+msgstr "Taken back by"
+
+msgid "Vollständig zurück"
+msgstr "Fully returned"
+
+msgid "{heading} (Stand {day})"
+msgstr "{heading} (as of {day})"
+
+msgid "Gegenstand"
+msgstr "Item"
+
+msgid "Zustand bei Ausgabe"
+msgstr "Condition when issued"
+
+msgid "Zustand bei Rückgabe"
+msgstr "Condition at return"
+
+msgid "Zurück bis"
+msgstr "Return by"
+
+msgid "Noch nicht zurück"
+msgstr "Not returned yet"
+
+msgid "Rückgabebestätigung"
+msgstr "Confirmation of return"
+
+msgid "Unterschrift Rückgebender"
+msgstr "Signature of person returning"
+
+msgid "Unterschrift Zurücknehmender"
+msgstr "Signature of person taking back"
+
+msgid "ja"
+msgstr "yes"
+
+msgid "nein, %(num)s Objekt noch nicht zurück"
+msgid_plural "nein, %(num)s Objekte noch nicht zurück"
+msgstr[0] "no, %(num)s object not returned yet"
+msgstr[1] "no, %(num)s objects not returned yet"
+
+msgid "am {day}"
+msgstr "on {day}"
+
+msgid "vom {start} bis {end}"
+msgstr "from {start} to {end}"
+
+msgid "{label} „{title}“"
+msgstr "{label} “{title}”"
+
+msgid "Vorgemerkt: {names}. In diesem Zeitraum sind nur {left} Einheiten frei."
+msgstr "Reserved: {names}. Only {left} units are free in this period."
+
+msgid "Vorgemerkt: {names}. In diesem Zeitraum geht es nicht an andere."
+msgstr "Reserved: {names}. It cannot go to others in this period."
+
+msgid "Du kannst die Vormerkung bewusst übergehen."
+msgstr "You can override the reservation on purpose."
+
+msgid "an {name}"
+msgstr "to {name}"
+
+msgid "bis {day}"
+msgstr "until {day}"
+
+msgid "ohne Rückgabedatum"
+msgstr "no return date"
+
+msgid "auch vorgemerkt: {what}"
+msgstr "also reserved: {what}"
+
+msgid "eine andere Gruppe"
+msgstr "another group"
+
+msgid "Eine Vormerkung übergehen darf nur, wer das Projekt oder den Gegenstand bearbeiten darf."
+msgstr "Only those who may edit the project or the item may override a reservation."
+
+msgid "Eine Vormerkung aufheben darf nur, wer das Projekt oder den Gegenstand bearbeiten darf."
+msgstr "Only those who may edit the project or the item may cancel a reservation."
+
+msgid "Die Menge muss eine ganze Zahl sein."
+msgstr "The quantity must be a whole number."
+
+msgid "Einheiten"
+msgstr "Units"
+
+msgid "{done} an {name}"
+msgstr "{done} to {name}"
+
+msgid "{count} Einheiten {done} an {name}"
+msgstr "{count} units {done} to {name}"
+
+msgid "mit %(num)s Teil"
+msgid_plural "mit %(num)s Teilen"
+msgstr[0] "with %(num)s part"
+msgstr[1] "with %(num)s parts"
+
+msgid "{kind} (gelöscht)"
+msgstr "{kind} (deleted)"
+
+msgid "Alles von diesem Schein ist schon zurück."
+msgstr "Everything on this slip has been returned already."
+
+msgid "Bitte ein gültiges Datum angeben."
+msgstr "Enter a valid date."
+
+msgid "Den Rücknahmebeleg gibt es unter „Zurückgegeben“."
+msgstr "The return receipt is under “Returned”."
+
+msgid "Wähle mindestens eine Zeile."
+msgstr "Choose at least one row."
+
+msgid "%(num)s Objekt zurückgenommen."
+msgid_plural "%(num)s Objekte zurückgenommen."
+msgstr[0] "%(num)s object taken back."
+msgstr[1] "%(num)s objects taken back."
+
+msgid "Die Ausleihe ist schon abgeschlossen."
+msgstr "The loan is already closed."
+
+msgid "Rückgabedatum geändert."
+msgstr "Return date changed."
+
+msgid "Zurückgenommen, mit %(num)s Teil."
+msgid_plural "Zurückgenommen, mit %(num)s Teilen."
+msgstr[0] "Taken back, with %(num)s part."
+msgstr[1] "Taken back, with %(num)s parts."
+
+msgid "{back} zurückgenommen, {left} noch ausgegeben."
+msgstr "{back} taken back, {left} still out."
+
+msgid "Zurückgenommen."
+msgstr "Taken back."
+
+msgid "Bitte bestätigen, dass die Einheiten verloren sind."
+msgstr "Confirm that the units are lost."
+
+msgid "{count} als verloren ausgebucht."
+msgstr "{count} written off as lost."
+
+msgid "Diese Ausleihe wird nicht in der App bestätigt."
+msgstr "This loan is not confirmed in the app."
+
+msgid "{rest} und {last}"
+msgstr "{rest} and {last}"
+
+msgid "ausgeliehen"
+msgstr "lent out"
+
+msgid "Ausleihen"
+msgstr "Loans"
+
+msgid "{label} {done}"
+msgstr "{label} {done}"
+
+msgid "{label} überfällig"
+msgstr "{label} overdue"
+
+msgid "Rückgaben"
+msgstr "Returns"
+
+msgid "{count} {what} ohne Rückgabedatum nicht gezählt."
+msgstr "{count} {what} with no return date not counted."
+
+msgid "{label} ist zu lang (höchstens {max} Zeichen)."
+msgstr "{label} is too long (at most {max} characters)."
+
+msgid "Die Rückgabe kann nicht vor der Ausgabe liegen."
+msgstr "The return cannot be before the issue."
+
+msgid "Dieses Mitglied gibt es in der Gruppe nicht."
+msgstr "There is no such member in the group."
+
+msgid "Der Name"
+msgstr "The name"
+
+msgid "Bitte angeben, wer es bekommt."
+msgstr "Enter who gets it."
+
+msgid "Es sind nur noch {free} {unit} frei."
+msgstr "Only {free} {unit} are still free."
+
+msgid "Das ist schon {done}."
+msgstr "This is already {done}."
+
+msgid "Alle Einheiten sind schon {done}."
+msgstr "All units are already {done}."
+
+msgid "Nur von Beständen lässt sich mehr als eine Einheit {verb}."
+msgstr "Only stocks allow more than one unit to {verb}."
+
+msgid "Die Menge muss mindestens 1 sein."
+msgstr "The quantity must be at least 1."
+
+msgid "Der Bestand ist leer. Trag erst wieder eine Menge ein."
+msgstr "The stock is empty. Enter a quantity first."
+
+msgid "Als verloren ausbuchen darf nur, wer den Bestand bearbeiten darf."
+msgstr "Only those who may edit the stock may write it off as lost."
+
+msgid "Es sind nur {count} Einheiten ausgegeben."
+msgstr "Only {count} units are out."
+
+msgid "Die Leihbedingungen wurden inzwischen geändert. Bitte lies sie noch einmal und bestätige dann."
+msgstr "The loan terms have changed in the meantime. Read them again, then confirm."
+
+msgid "Nur Bestände lassen sich als verloren ausbuchen."
+msgstr "Only stocks can be written off as lost."
+
+msgid "Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} erhalten und die Leihbedingungen zur Kenntnis genommen zu haben."
+msgstr "By signing, I confirm that I have received the {objects} listed above and taken note of the loan terms."
+
+msgid "Mit meiner Unterschrift bestätige ich, die oben aufgeführten {objects} erhalten zu haben."
+msgstr "By signing, I confirm that I have received the {objects} listed above."
+
+msgid "Sachen"
+msgstr "items"
+
+msgid "offen"
+msgstr "open"
+
+msgid "siehe Liste"
+msgstr "see list"
+
+msgid "Ausgegeben von"
+msgstr "Issued by"
+
+msgid "… und {more} weitere, die hier nicht aufgeführt sind"
+msgstr "… and {more} more not listed here"
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Rückgabe"
+msgstr "Return"
+
+msgid "Leihbedingungen"
+msgstr "Loan terms"
+
+msgid "Empfangsbestätigung"
+msgstr "Confirmation of receipt"
+
+msgid "Ort, Datum"
+msgstr "Place, date"
+
+msgid "Unterschrift Empfänger"
+msgstr "Signature of recipient"
+
+msgid "Unterschrift Ausgebender"
+msgstr "Signature of issuer"
+
+msgid "erstellt am {day}"
+msgstr "created on {day}"
+
+msgid "Seite {number} von {count}"
+msgstr "Page {number} of {count}"
+
+msgid "Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)"
+msgstr "Signature of parent or guardian (for minors)"
+
+msgid "Bitte bring diesen Schein zur Rückgabe mit. Wer die Sachen zurücknimmt, scannt den Code und sieht alles, was auf diesem Schein steht und noch nicht zurück ist."
+msgstr "Please bring this slip when you return the items. Whoever takes them back scans the code and sees everything on this slip that has not been returned yet."
+
+msgid "Gesamtschein"
+msgstr "Combined slip"
+
+msgid "Gerade ist nichts ausgeliehen, es gibt keinen Gesamtschein."
+msgstr "Nothing is on loan right now, so there is no combined slip."
+
+msgctxt "as of"
+msgid "Stand"
+msgstr "As of"
+
+msgid "Anzahl"
+msgstr "Quantity"
+
+msgid "Höchstens {max} Zeichen."
+msgstr "At most {max} characters."
+
+msgid "Leihbedingungen „{label}“ gespeichert."
+msgstr "Loan terms “{label}” saved."
+
+msgid "Leihbedingungen „{label}“ entfernt."
+msgstr "Loan terms “{label}” removed."
+
+msgid "Der Schein druckt keine Unterschriftszeilen."
+msgstr "The slip prints no signature lines."
+
+msgid "Der Schein druckt Unterschriftszeilen, auch für Erziehungsberechtigte."
+msgstr "The slip prints signature lines, including one for a parent or guardian."
+
+msgid "Der Schein druckt Unterschriftszeilen."
+msgstr "The slip prints signature lines."
+
+msgid "%(done)s am %(date)s"
+msgstr "%(done)s on %(date)s"
+
+msgid "überfällig"
+msgstr "overdue"
+
+msgid "zurück bis %(date)s"
+msgstr "return by %(date)s"
+
+msgid "Welche es sind, steht auf deinem %(slip)s."
+msgstr "Which ones they are is listed on your %(slip)s."
+
+msgid "Welche es sind, sieht nur, wer %(what)s %(verb)s darf."
+msgstr "Only those who may %(verb)s %(what)s see which ones they are."
+
+msgid "Zurück bis (optional)"
+msgstr "Return by (optional)"
+
+msgid "Notiz (optional)"
+msgstr "Note (optional)"
+
+msgid "Teile von Sätzen mit %(verb)s"
+msgstr "Also %(verb)s the parts of sets"
+
+msgid "Jedes Teil bekommt eine eigene Ausgabe. Ein Teil, das auch in der Liste steht, geht nur einmal raus."
+msgstr "Each part gets an issue of its own. A part that is also in the list goes out only once."
+
+msgid "Vormerkungen übergehen und trotzdem %(verb)s"
+msgstr "Override reservations and %(verb)s anyway"
+
+msgid "Einige Gegenstände sind für ein Projekt vorgemerkt. Ohne Häkchen bleiben sie im vorgemerkten Zeitraum hier."
+msgstr "Some items are reserved for a project. Without the tick they stay here during the reserved period."
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Nummer, Name, Hersteller …"
+msgstr "Number, name, manufacturer …"
+
+msgid "Archivnummer oder Titel …"
+msgstr "Archive number or title …"
+
+msgid "Treffer"
+msgstr "Results"
+
+msgid "in der Liste"
+msgstr "in the list"
+
+msgid "Keine Treffer."
+msgstr "No results."
+
+msgid "Ausgewählt (%(count)s von höchstens %(max)s)"
+msgstr "Selected (%(count)s of at most %(max)s)"
+
+msgid "Nicht %(done)s: %(reason)s"
+msgstr "Not %(done)s: %(reason)s"
+
+msgid "Wird übersprungen: %(reason)s"
+msgstr "Will be skipped: %(reason)s"
+
+msgid "Vorgemerkt: %(text)s"
+msgstr "Reserved: %(text)s"
+
+msgid "%(name)s entfernen"
+msgstr "Remove %(name)s"
+
+msgid "Zustand bei Ausgabe von %(name)s"
+msgstr "Condition of %(name)s at issue"
+
+msgid "Zustand bei Ausgabe (optional)"
+msgstr "Condition at issue (optional)"
+
+msgid "Menge"
+msgstr "Quantity"
+
+msgid "frei: %(free)s von %(total)s %(unit)s"
+msgstr "free: %(free)s of %(total)s %(unit)s"
+
+msgid "Noch nichts ausgewählt. Wähle in der Liste mehrere Zeilen oder suche oben."
+msgstr "Nothing selected yet. Choose several rows in the list or search above."
+
+msgid "Ausgeliehen"
+msgstr "Lent out"
+
+msgid "Mehrere auf einmal: Empfänger und Daten einmal, Zustand je Objekt. Jedes Objekt bekommt eine eigene Ausgabe, zusammen ein Schein."
+msgstr "Several at once: recipient and dates once, condition per object. Each object gets an issue of its own, together one slip."
+
+msgid "Ausgabe gespeichert."
+msgstr "Issue saved."
+
+msgid "%(slip)s drucken"
+msgstr "Print %(slip)s"
+
+msgid "Zur Person"
+msgstr "To the person"
+
+msgid "Suchen"
+msgstr "Search"
+
+msgid "Mitglied"
+msgstr "Member"
+
+msgid "Anderen Empfänger wählen"
+msgstr "Choose another recipient"
+
+msgid "Mitglied der Gruppe oder Name einer Person ohne Konto."
+msgstr "A member of the group or the name of a person without an account."
+
+msgid "Kontakt (optional)"
+msgstr "Contact (optional)"
+
+msgid "Nur für Personen ohne Konto, z. B. Telefon."
+msgstr "Only for people without an account, e.g. phone."
+
+msgid "Ausgegeben am"
+msgstr "Issued on"
+
+msgid "Mit allen Teilen %(verb)s"
+msgstr "%(verb)s with all parts"
+
+msgid "Teile mit zurücknehmen"
+msgstr "Take parts back too"
+
+msgid "Jedes Teil bekommt eine eigene Ausgabe und kann einzeln zurückkommen. Teile, die schon %(done)s sind, bleiben, wo sie sind."
+msgstr "Each part gets an issue of its own and can come back separately. Parts that are already %(done)s stay where they are."
+
+msgid "Alle Teile, die noch bei %(name)s sind."
+msgstr "All parts that are still with %(name)s."
+
+msgid "Teile:"
+msgstr "Parts:"
+
+msgid "Vorgemerkt"
+msgstr "Reserved"
+
+msgid "Vormerkung übergehen und trotzdem verlängern"
+msgstr "Override reservation and extend anyway"
+
+msgid "Vormerkung übergehen und trotzdem %(verb)s"
+msgstr "Override reservation and %(verb)s anyway"
+
+msgid "Nur nötig, wenn das neue Rückgabedatum in den vorgemerkten Zeitraum fällt; ohne Rückgabedatum ist das immer so."
+msgstr "Only needed if the new return date falls in the reserved period; with no return date it always does."
+
+msgid "Nur nötig, wenn die Ausgabe in den vorgemerkten Zeitraum fällt; ohne Rückgabedatum ist das immer so."
+msgstr "Only needed if the issue falls in the reserved period; with no return date it always does."
+
+msgid "Alle %(count)s %(unit)s sind %(done)s. Erst nach einer Rückgabe lässt sich wieder etwas %(verb)s."
+msgstr "All %(count)s %(unit)s are %(done)s. You can %(verb)s more only after a return."
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Als verloren ausbuchen"
+msgstr "Write off as lost"
+
+msgid "Ausleihe"
+msgstr "Loans"
+
+msgid "Was nicht mehr zurückkommt, wird hier abgeschlossen und vom Bestand abgezogen. Der Verlauf des Gegenstands hält es fest."
+msgstr "What does not come back is closed here and deducted from the stock. The history of the item records it."
+
+msgid "Menge verloren"
+msgstr "Quantity lost"
+
+msgid "z. B. beim Umzug verloren gegangen"
+msgstr "e.g. lost during the move"
+
+msgid "Ich bestätige, dass diese Einheiten verloren sind."
+msgstr "I confirm that these units are lost."
+
+msgid "Rückgabedatum ändern"
+msgstr "Change return date"
+
+msgid "Zurücknehmen"
+msgstr "Take back"
+
+msgid "%(count)s %(unit)s bei %(name)s seit %(date)s"
+msgstr "%(count)s %(unit)s with %(name)s since %(date)s"
+
+msgid "bei %(name)s seit %(date)s"
+msgstr "with %(name)s since %(date)s"
+
+msgid "Leer lassen, wenn kein Datum feststeht."
+msgstr "Leave empty if there is no date."
+
+msgid "Menge zurück"
+msgstr "Quantity returned"
+
+msgid "Ausgegeben: %(count)s %(unit)s. Der Rest bleibt ausgegeben."
+msgstr "Issued: %(count)s %(unit)s. The rest stays out."
+
+msgid "Zurück am"
+msgstr "Returned on"
+
+msgid "Zustand bei Rückgabe (optional)"
+msgstr "Condition at return (optional)"
+
+msgid "Rücknahme"
+msgstr "Taking back"
+
+msgid "%(slip)s vom %(date)s"
+msgstr "%(slip)s of %(date)s"
+
+msgid "Ansehen"
+msgstr "View"
+
+msgid "Zustand bei Ausgabe: %(condition)s"
+msgstr "Condition at issue: %(condition)s"
+
+msgid "Zurück bis: %(date)s"
+msgstr "Return by: %(date)s"
+
+msgid "Ausgewählte zurücknehmen"
+msgstr "Take back selected"
+
+msgid "Zur Liste"
+msgstr "To the list"
+
+msgid "Aktionen"
+msgstr "Actions"
+
+msgid "%(kind)s · bei %(who)s"
+msgstr "%(kind)s · with %(who)s"
+
+msgid "Seit %(date)s"
+msgstr "Since %(date)s"
+
+msgid "zurück am %(date)s"
+msgstr "returned on %(date)s"
+
+msgid "(gelöscht)"
+msgstr "(deleted)"
+
+msgid "Keine zurückgegebenen Ausleihen."
+msgstr "No returned loans."
+
+msgid "Nichts ausgeliehen."
+msgstr "Nothing on loan."
+
+msgid "Probiere einen anderen Suchbegriff oder setze die Filter zurück."
+msgstr "Try another search term or reset the filters."
+
+msgid "Filter zurücksetzen"
+msgstr "Reset filters"
+
+msgid "Sobald etwas zurückgegeben wird, erscheint es hier."
+msgstr "Once something is returned, it appears here."
+
+msgid "Gerade ist nichts verliehen. Verliehenes erscheint hier mit Empfänger und Rückgabedatum."
+msgstr "Nothing is on loan right now. Loans appear here with recipient and return date."
+
+msgid "Seiten"
+msgstr "Pages"
+
+msgid "Erste Seite"
+msgstr "First page"
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "Seite %(page)s von %(pages)s"
+msgstr "Page %(page)s of %(pages)s"
+
+msgid "Weiter"
+msgstr "Next"
+
+msgid "Letzte Seite"
+msgstr "Last page"
+
+msgid "nicht mehr in der Gruppe"
+msgstr "no longer in the group"
+
+msgid "Bestätigt am %(date)s"
+msgstr "Confirmed on %(date)s"
+
+msgid "bestätigt"
+msgstr "confirmed"
+
+msgid "nicht bestätigt"
+msgstr "not confirmed"
+
+msgid "Verlängern"
+msgstr "Extend"
+
+msgid "Schein drucken"
+msgstr "Print slip"
+
+msgid "als verloren ausgebucht"
+msgstr "written off as lost"
+
+msgid "Was gerade verliehen ist, über alle Module."
+msgstr "What is on loan right now, across all modules."
+
+msgid "Nach Person"
+msgstr "By person"
+
+msgid "Suche nach Empfänger"
+msgstr "Search by recipient"
+
+msgid "Empfänger suchen"
+msgstr "Search recipients"
+
+msgid "Modul"
+msgstr "Module"
+
+msgid "Alle"
+msgstr "All"
+
+msgid "nur überfällige"
+msgstr "overdue only"
+
+msgid "Filtern"
+msgstr "Filter"
+
+msgid "Status der Ausleihen"
+msgstr "Status of the loans"
+
+msgid "Offen"
+msgstr "Open"
+
+msgid "Zurückgegeben"
+msgstr "Returned"
+
+msgid "%(num)s Eintrag"
+msgid_plural "%(num)s Einträge"
+msgstr[0] "%(num)s entry"
+msgstr[1] "%(num)s entries"
+
+msgid "Objekt"
+msgstr "Object"
+
+msgid "Art"
+msgstr "Kind"
+
+msgid "Bei"
+msgstr "With"
+
+msgid "Seit"
+msgstr "Since"
+
+msgid "ohne Konto"
+msgstr "no account"
+
+msgid "%(count)s überfällig"
+msgstr "%(count)s overdue"
+
+msgid "%(count)s nicht bestätigt"
+msgstr "%(count)s not confirmed"
+
+msgid "Wer gerade was ausgeliehen hat, über alle Module."
+msgstr "Who has what on loan right now, across all modules."
+
+msgid "Alle Ausleihen"
+msgstr "All loans"
+
+msgid "Suche nach Person"
+msgstr "Search by person"
+
+msgid "Person suchen"
+msgstr "Search people"
+
+msgid "%(num)s Person"
+msgid_plural "%(num)s Personen"
+msgstr[0] "%(num)s person"
+msgstr[1] "%(num)s people"
+
+msgid "Person"
+msgstr "Person"
+
+msgid "Überfällig"
+msgstr "Overdue"
+
+msgid "Nicht bestätigt"
+msgstr "Not confirmed"
+
+msgid "Nächste Rückgabe"
+msgstr "Next return"
+
+msgid "%(count)s offen"
+msgstr "%(count)s open"
+
+msgid "nächste Rückgabe %(date)s"
+msgstr "next return %(date)s"
+
+msgid "Niemand gefunden."
+msgstr "Nobody found."
+
+msgid "Gerade ist nichts verliehen. Sobald jemand etwas hat, erscheint die Person hier."
+msgstr "Nothing is on loan right now. As soon as somebody has something, they appear here."
+
+msgid "Gerade ist nichts an %(name)s verliehen."
+msgstr "Nothing is on loan to %(name)s right now."
+
+msgid "%(kind)s (gelöscht)"
+msgstr "%(kind)s (deleted)"
+
+msgid "%(total)s offen, davon %(overdue)s überfällig"
+msgstr "%(total)s open, %(overdue)s of them overdue"
+
+msgid "%(total)s offen"
+msgstr "%(total)s open"
+
+msgid "Hier stehen die ersten %(limit)s von %(total)s offenen Ausleihen. Alle findest du unter <a href=\"/g/%(slug)s/loans\">Ausgeliehen</a>, dort nach dem Namen suchen."
+msgstr "The first %(limit)s of %(total)s open loans are shown here. You find all of them under <a href=\"/g/%(slug)s/loans\">On loan</a>, where you can search by name."
+
+msgid "Übergabe vom %(date)s zurücknehmen (%(count)s)"
+msgstr "Take back handover of %(date)s (%(count)s)"
+
+msgid "Bestätigt"
+msgstr "Confirmed"
+
+msgctxt "unit"
+msgid "Einheiten"
+msgstr "units"
+
+msgid "ausleihen"
+msgstr "lend"

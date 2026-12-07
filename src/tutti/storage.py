@@ -15,6 +15,7 @@ from pypdf import PdfReader
 
 from tutti.config import Settings
 from tutti.filestore import file_store, staging_path
+from tutti.i18n import _
 
 PDF_MAGIC = b"%PDF-"
 CHUNK_BYTES = 1024 * 1024
@@ -83,7 +84,7 @@ def count_pdf_pages(path: Path) -> int:
     """
     with path.open("rb") as pdf_file:
         if pdf_file.read(len(PDF_MAGIC)) != PDF_MAGIC:
-            raise RejectedUploadError("Das ist keine PDF-Datei.")
+            raise RejectedUploadError(_("Das ist keine PDF-Datei."))
 
     try:
         reader = PdfReader(path)
@@ -91,12 +92,12 @@ def count_pdf_pages(path: Path) -> int:
         page_count = 0 if is_encrypted else len(reader.pages)
     except Exception as error:
         # pypdf raises many different errors on damaged input, none of them may reach the user
-        raise RejectedUploadError("Die PDF-Datei ist beschädigt.") from error
+        raise RejectedUploadError(_("Die PDF-Datei ist beschädigt.")) from error
 
     if is_encrypted:
-        raise RejectedUploadError("Verschlüsselte PDF-Dateien werden nicht unterstützt.")
+        raise RejectedUploadError(_("Verschlüsselte PDF-Dateien werden nicht unterstützt."))
     if page_count == 0:
-        raise RejectedUploadError("Die PDF-Datei hat keine Seiten.")
+        raise RejectedUploadError(_("Die PDF-Datei hat keine Seiten."))
     return page_count
 
 
@@ -120,7 +121,7 @@ def store_pdf(upload: BinaryIO, settings: Settings, prefix: str, max_bytes: int)
             while chunk := upload.read(CHUNK_BYTES):
                 size_bytes += len(chunk)
                 if size_bytes > max_bytes:
-                    raise RejectedUploadError("Die Datei ist zu groß.")
+                    raise RejectedUploadError(_("Die Datei ist zu groß."))
                 digest.update(chunk)
                 partial_file.write(chunk)
 
@@ -174,3 +175,25 @@ def attachment_key(group_id: uuid.UUID, item_id: uuid.UUID, stored_name: str) ->
     :return: Key ``<group_id>/inventory/<item_id>/<stored_name>``.
     """
     return f"{inventory_item_prefix(group_id, item_id)}/{stored_name}"
+
+
+def planning_project_prefix(group_id: uuid.UUID, project_id: uuid.UUID) -> str:
+    """Builds the key prefix of the documents and photos of a project (#449).
+
+    :param group_id: Group of the project.
+    :param project_id: The project.
+    :return: Key prefix ``<group_id>/organisation/<project_id>``; below the group prefix, so
+        deleting an account removes the files with the group.
+    """
+    return f"{group_id}/organisation/{project_id}"
+
+
+def planning_file_key(group_id: uuid.UUID, project_id: uuid.UUID, stored_name: str) -> str:
+    """Builds the key of one file of a project document, original or preview (#449).
+
+    :param group_id: Group of the project.
+    :param project_id: The project.
+    :param stored_name: Generated name of the file.
+    :return: Key ``<group_id>/organisation/<project_id>/<stored_name>``.
+    """
+    return f"{planning_project_prefix(group_id, project_id)}/{stored_name}"

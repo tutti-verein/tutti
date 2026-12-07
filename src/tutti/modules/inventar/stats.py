@@ -32,12 +32,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.i18n import N_, _, _l
 from tutti.links.service import link_figures
 from tutti.loans.service import loan_figures, loan_snapshot, open_due_days, undated_note
 from tutti.models import Group, InventoryItem, InventoryMaintenance, ItemCondition
 from tutti.modules.inventar.access import ISSUE, WRITE
 from tutti.modules.inventar.attachments import covers_of, receipts_of
 from tutti.modules.inventar.counts import count_figures
+from tutti.modules.inventar.german import lazy_format
 from tutti.modules.inventar.loans import free_of, open_item_loans
 from tutti.modules.inventar.maintenance import CheckState, check_states, costs_of_year
 from tutti.modules.inventar.service import ADDED_METRIC, ITEM_LOAN_KIND, RETIRED_METRIC
@@ -50,40 +52,46 @@ from tutti.stats.figures import OverviewFigure, StatFigure
 # Figures of the statistics: issued and overdue items (snapshot), issues and returns per day,
 # inspections and repairs (snapshot, #212)
 STAT_FIGURES: tuple[StatFigure, ...] = (
-    *loan_figures("inventar", "Gegenstände", done="ausgegeben", out="Ausgaben"),
-    StatFigure("inventar.checks_overdue", "Prüfungen überfällig"),
-    StatFigure("inventar.checks_due", "Prüfungen fällig"),
-    StatFigure("inventar.repairs_open", "Gegenstände in Reparatur"),
+    *loan_figures("inventar", N_("Gegenstände"), done=N_("ausgegeben"), out=N_("Ausgaben")),
+    StatFigure("inventar.checks_overdue", _l("Prüfungen überfällig")),
+    StatFigure("inventar.checks_due", _l("Prüfungen fällig")),
+    StatFigure("inventar.repairs_open", _l("Gegenstände in Reparatur")),
     # Stocktaking (#241)
-    StatFigure("inventar.counts_open", "Inventuren offen"),
-    StatFigure("inventar.counts_finished_year", "Inventuren abgeschlossen (Jahr)"),
-    StatFigure("inventar.count_missing", "Bei der Inventur nicht gefunden"),
+    StatFigure("inventar.counts_open", _l("Inventuren offen")),
+    StatFigure("inventar.counts_finished_year", _l("Inventuren abgeschlossen (Jahr)")),
+    StatFigure("inventar.count_missing", _l("Bei der Inventur nicht gefunden")),
     # Clothing parts in sizes (#211)
-    StatFigure("inventar.sizes_free", "Bekleidungsteile frei"),
+    StatFigure("inventar.sizes_free", _l("Bekleidungsteile frei")),
     # Opened short links (#217)
     *link_figures("inventar"),
     # Stock for the statistics (#207): own items in use, by area and by state
-    StatFigure("inventar.items_total", "Gegenstände in Benutzung"),
+    StatFigure("inventar.items_total", _l("Gegenstände in Benutzung")),
     *(
-        StatFigure(f"inventar.items_{area.key}", f"Gegenstände: {area.label}")
+        StatFigure(
+            f"inventar.items_{area.key}",
+            lazy_format(N_("Gegenstände: {area}"), area=area.label),
+        )
         for area in ITEM_TYPES
     ),
-    StatFigure("inventar.items_available", "Gegenstände verfügbar"),
-    StatFigure("inventar.items_issued", "Eigene Gegenstände ausgegeben"),
-    StatFigure("inventar.items_retired_total", "Gegenstände ausgesondert (gesamt)"),
-    StatFigure("inventar.items_shared", "Gegenstände anderer Gruppen (freigegeben)"),
+    StatFigure("inventar.items_available", _l("Gegenstände verfügbar")),
+    StatFigure("inventar.items_issued", _l("Eigene Gegenstände ausgegeben")),
+    StatFigure("inventar.items_retired_total", _l("Gegenstände ausgesondert (gesamt)")),
+    StatFigure("inventar.items_shared", _l("Gegenstände anderer Gruppen (freigegeben)")),
     # Own items in use with at least one photo (#203), they all have a cover
-    StatFigure("inventar.items_with_photos", "Gegenstände mit Fotos"),
+    StatFigure("inventar.items_with_photos", _l("Gegenstände mit Fotos")),
     # Values of the own items in use, whole euros
-    StatFigure("inventar.value_purchase", "Anschaffungspreise (Euro)"),
+    StatFigure("inventar.value_purchase", _l("Anschaffungspreise (Euro)")),
     *(
-        StatFigure(f"inventar.value_{area.key}", f"Anschaffungspreise: {area.label} (Euro)")
+        StatFigure(
+            f"inventar.value_{area.key}",
+            lazy_format(N_("Anschaffungspreise: {area} (Euro)"), area=area.label),
+        )
         for area in ITEM_TYPES
     ),
-    StatFigure("inventar.value_replacement", "Wiederbeschaffungswert (Euro)"),
+    StatFigure("inventar.value_replacement", _l("Wiederbeschaffungswert (Euro)")),
     # Counted per day
-    StatFigure(ADDED_METRIC, "Gegenstände neu aufgenommen", additive=True),
-    StatFigure(RETIRED_METRIC, "Gegenstände ausgesondert", additive=True),
+    StatFigure(ADDED_METRIC, _l("Gegenstände neu aufgenommen"), additive=True),
+    StatFigure(RETIRED_METRIC, _l("Gegenstände ausgesondert"), additive=True),
 )
 # Where the figures of maintenance lead
 MAINTENANCE_PATH = "/inventory/maintenance"
@@ -273,9 +281,9 @@ def overview_figures(
     everything = items if items is not None else visible_items(db, group, include_retired=True)
     in_use = [visible for visible in everything if visible.item.retired_on is None]
     figures = [
-        OverviewFigure("inventar.items", "Gegenstände", len(in_use)),
+        OverviewFigure("inventar.items", _("Gegenstände"), len(in_use)),
         OverviewFigure(
-            "inventar.shared", "von anderen Gruppen", sum(1 for v in in_use if v.shared)
+            "inventar.shared", _("von anderen Gruppen"), sum(1 for v in in_use if v.shared)
         ),
     ]
     if allowed(ISSUE):
@@ -298,21 +306,21 @@ def _issue_figures(db: Session, group: Group, in_use: list[VisibleItem]) -> list
     return [
         OverviewFigure(
             "inventar.loans_open",
-            "ausgegeben",
+            _("ausgegeben"),
             loans["inventar.loans_open"],
             permission=ISSUE,
             path="/loans?module=inventar",
         ),
         OverviewFigure(
             "inventar.loans_overdue",
-            "überfällig",
+            _("überfällig"),
             loans["inventar.loans_overdue"],
             permission=ISSUE,
             path="/loans?module=inventar&overdue=true",
         ),
         OverviewFigure(
             "inventar.sizes_free",
-            "Bekleidungsteile frei",
+            _("Bekleidungsteile frei"),
             free_parts(db, group, shared=None, items=in_use),
             permission=ISSUE,
             path=FREE_PARTS_PATH,
@@ -334,7 +342,7 @@ def _team_figures(db: Session, group: Group, own: list[InventoryItem]) -> list[O
     year = today().year
     checks = maintenance_counts(db, own_in_use)
     counts = count_figures(db, group)
-    _, _, maintenance_cost = costs_of_year(db, group, year)
+    _spent, _by_month, maintenance_cost = costs_of_year(db, group, year)
     spent = sum(
         (item.purchase_cost or 0)
         for item in own
@@ -343,61 +351,61 @@ def _team_figures(db: Session, group: Group, own: list[InventoryItem]) -> list[O
     return [
         OverviewFigure(
             "inventar.checks_overdue",
-            "Prüfung überfällig",
+            _("Prüfung überfällig"),
             checks["inventar.checks_overdue"],
             permission=WRITE,
             path=MAINTENANCE_PATH,
         ),
         OverviewFigure(
             "inventar.checks_due",
-            "Prüfung fällig",
+            _("Prüfung fällig"),
             checks["inventar.checks_due"],
             permission=WRITE,
             path=MAINTENANCE_PATH,
         ),
         OverviewFigure(
             "inventar.repairs_open",
-            "in Reparatur",
+            _("in Reparatur"),
             checks["inventar.repairs_open"],
             permission=WRITE,
             path=MAINTENANCE_PATH,
         ),
         OverviewFigure(
             "inventar.counts_open",
-            "Inventur offen",
+            _("Inventur offen"),
             counts["inventar.counts_open"],
             permission=WRITE,
             path=COUNTS_PATH,
         ),
         OverviewFigure(
             "inventar.count_missing",
-            "bei Inventur nicht gefunden",
+            _("bei Inventur nicht gefunden"),
             counts["inventar.count_missing"],
             permission=WRITE,
             path=COUNTS_PATH,
         ),
         OverviewFigure(
             "inventar.attention",
-            "reparaturbedürftig oder defekt",
+            _("reparaturbedürftig oder defekt"),
             sum(1 for item in own_in_use if item.condition in NEEDS_ATTENTION),
             permission=WRITE,
         ),
         OverviewFigure(
             "inventar.retired",
-            "ausgesondert",
+            _("ausgesondert"),
             sum(1 for item in own if item.retired_on is not None),
             permission=WRITE,
         ),
         OverviewFigure(
             "inventar.purchase_cost_year",
-            f"Ausgaben {year}",
+            _("Ausgaben {year}").format(year=year),
             round(spent),
             permission=WRITE,
             unit="€",
         ),
         OverviewFigure(
             "inventar.maintenance_cost_year",
-            f"Wartung {year}",
+            _("Wartung {year}").format(year=year),
             round(maintenance_cost),
             permission=WRITE,
             unit="€",
@@ -405,7 +413,7 @@ def _team_figures(db: Session, group: Group, own: list[InventoryItem]) -> list[O
         ),
         OverviewFigure(
             "inventar.without_purchase",
-            "ohne Kaufdaten",
+            _("ohne Kaufdaten"),
             sum(1 for item in own_in_use if not _has_purchase_data(item, receipts)),
             permission=WRITE,
         ),
@@ -445,13 +453,18 @@ def overview_charts(
         charts.append(
             cost_chart(
                 "inventar.costs",
-                "Ausgaben für das Inventar",
+                _("Ausgaben für das Inventar"),
                 [
-                    ("Anschaffungen", [(item.purchase_date, item.purchase_cost) for item in own]),
-                    ("Wartung und Reparatur", [(day, cost) for day, cost in maintenance]),
+                    (
+                        _("Anschaffungen"),
+                        [(item.purchase_date, item.purchase_cost) for item in own],
+                    ),
+                    (_("Wartung und Reparatur"), [(day, cost) for day, cost in maintenance]),
                 ],
                 permission=WRITE,
-                note="Anschaffungen nach Kaufdatum, Wartung nach Erledigung, offene nach Meldung.",
+                note=_(
+                    "Anschaffungen nach Kaufdatum, Wartung nach Erledigung, offene nach Meldung."
+                ),
             )
         )
     if may(ISSUE):
@@ -459,12 +472,12 @@ def overview_charts(
         charts.append(
             due_chart(
                 "inventar.loans_due",
-                "Fällige Rückgaben",
+                _("Fällige Rückgaben"),
                 loan_days,
-                "Gegenstände",
+                _("Gegenstände"),
                 permission=ISSUE,
                 path="/loans?module=inventar",
-                note=undated_note(loan_days, "Ausgabe", "Ausgaben"),
+                note=undated_note(loan_days, _("Ausgabe"), _("Ausgaben")),
             )
         )
     if may(WRITE):
@@ -473,12 +486,12 @@ def overview_charts(
         charts.append(
             due_chart(
                 "inventar.checks_due",
-                "Fällige Prüfungen",
+                _("Fällige Prüfungen"),
                 [state.next_check_on for state in states.values()],
-                "Gegenstände",
+                _("Gegenstände"),
                 permission=WRITE,
                 path=MAINTENANCE_PATH,
-                note=f"Dazu {never} noch nie geprüft." if never else "",
+                note=_("Dazu {count} noch nie geprüft.").format(count=never) if never else "",
             )
         )
     return charts

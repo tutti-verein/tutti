@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import to_local, today
 from tutti.history.service import record_event
+from tutti.i18n import _, _l
 from tutti.loans.service import issued_quantities
 from tutti.models import (
     Group,
@@ -40,7 +41,6 @@ from tutti.modules.inventar.links import scanned_item
 from tutti.modules.inventar.loans import item_stocks
 from tutti.modules.inventar.maintenance import checks_enabled
 from tutti.modules.inventar.service import (
-    CONDITION_LABELS,
     ITEM_LOAN_KIND,
     MAX_NOTE_LENGTH,
     MAX_QUANTITY,
@@ -62,11 +62,11 @@ SCAN_ALREADY = "already"
 SCAN_QUANTITY = "quantity"
 # Filters of the entry list: everything, not yet checked, found, missing, different from target
 ENTRY_FILTERS = {
-    "all": "Alle",
-    "open": "Offen",
-    "found": "Gefunden",
-    "missing": "Fehlt",
-    "deviation": "Abweichung",
+    "all": _l("Alle"),
+    "open": _l("Offen"),
+    "found": _l("Gefunden"),
+    "missing": _l("Fehlt"),
+    "deviation": _l("Abweichung"),
 }
 
 
@@ -207,10 +207,10 @@ def scope_label(count: InventoryCount) -> str:
     """
     parts = []
     if count.area is not None:
-        parts.append(TYPES_BY_KEY[count.area].label)
+        parts.append(str(TYPES_BY_KEY[count.area].label))
     if count.location is not None:
         parts.append(count.location)
-    return " · ".join(parts) or "Gesamtes Inventar"
+    return " · ".join(parts) or _("Gesamtes Inventar")
 
 
 def _note(value: str | None) -> str | None:
@@ -223,7 +223,10 @@ def _note(value: str | None) -> str | None:
     text = (value or "").strip() or None
     if text is not None and len(text) > MAX_NOTE_LENGTH:
         raise InventoryError(
-            f"Die Bemerkung darf höchstens {MAX_NOTE_LENGTH} Zeichen lang sein.", field="note"
+            _("Die Bemerkung darf höchstens {limit} Zeichen lang sein.").format(
+                limit=MAX_NOTE_LENGTH
+            ),
+            field="note",
         )
     return text
 
@@ -314,11 +317,13 @@ def start_count(
     :raises InventoryError: for an unknown area, a location too long, or nothing to count.
     """
     if area is not None and area not in TYPES_BY_KEY:
-        raise InventoryError("Diesen Bereich gibt es nicht.", field="area")
+        raise InventoryError(_("Diesen Bereich gibt es nicht."), field="area")
     place = (location or "").strip() or None
     if place is not None and len(place) > MAX_LOCATION_LENGTH:
         raise InventoryError(
-            f"Der Standort darf höchstens {MAX_LOCATION_LENGTH} Zeichen lang sein.",
+            _("Der Standort darf höchstens {limit} Zeichen lang sein.").format(
+                limit=MAX_LOCATION_LENGTH
+            ),
             field="location",
         )
     remark = _note(note)
@@ -326,7 +331,7 @@ def start_count(
     if place is not None:
         items = [item for item in items if (item.location or "").casefold() == place.casefold()]
     if not items:
-        raise InventoryError("In dieser Auswahl gibt es keine Gegenstände.", field="location")
+        raise InventoryError(_("In dieser Auswahl gibt es keine Gegenstände."), field="location")
     count = InventoryCount(
         id=uuid.uuid4(),
         group_id=group.id,
@@ -352,7 +357,9 @@ def _ensure_open(count: InventoryCount) -> None:
     :raises InventoryConflict: when it is finished.
     """
     if not is_open(count):
-        raise InventoryConflict("Die Inventur ist abgeschlossen und lässt sich nicht mehr ändern.")
+        raise InventoryConflict(
+            _("Die Inventur ist abgeschlossen und lässt sich nicht mehr ändern.")
+        )
 
 
 def lock_count(db: Session, count: InventoryCount) -> None:
@@ -388,15 +395,16 @@ def check_entry(
     if counted is not None:
         if counted < 0 or counted > MAX_QUANTITY:
             raise InventoryError(
-                f"Die Menge muss zwischen 0 und {MAX_QUANTITY} liegen.", field="counted_quantity"
+                _("Die Menge muss zwischen 0 und {limit} liegen.").format(limit=MAX_QUANTITY),
+                field="counted_quantity",
             )
         if entry.single and counted > 1:
             raise InventoryError(
-                "Ein Einzelstück ist da (1) oder fehlt (0).", field="counted_quantity"
+                _("Ein Einzelstück ist da (1) oder fehlt (0)."), field="counted_quantity"
             )
     if not values.keep_condition and values.condition is not None and not counted:
         raise InventoryError(
-            "Einen Zustand gibt es nur für gefundene Gegenstände.", field="condition"
+            _("Einen Zustand gibt es nur für gefundene Gegenstände."), field="condition"
         )
     note = entry.note if values.keep_note else _note(values.note)
     condition = entry.condition if values.keep_condition else values.condition
@@ -436,7 +444,7 @@ def scan(
     _ensure_open(count)
     wanted = number.strip()
     if not wanted:
-        raise InventoryError("Bitte eine Inventarnummer eingeben.", field="number")
+        raise InventoryError(_("Bitte eine Inventarnummer eingeben."), field="number")
     group = db.get(Group, count.group_id)
     scanned = scanned_item(db, group, wanted) if group is not None else None
     if scanned is not None and not scanned.shared:
@@ -461,7 +469,8 @@ def scan(
     if item is None or item.id in on_list:
         # Shared items, retired ones and other groups' numbers all look the same: unknown
         raise InventoryError(
-            f"Kein Gegenstand mit der Nummer „{wanted}“ im Bestand.", field="number"
+            _("Kein Gegenstand mit der Nummer „{number}“ im Bestand.").format(number=wanted),
+            field="number",
         )
     entry = _new_entry(item, 0)
     count.entries.append(entry)
@@ -469,20 +478,6 @@ def scan(
         check_entry(entry, EntryValues(1), user_id)
     db.flush()
     return entry, SCAN_ADDED
-
-
-def _result_text(entry: InventoryCountEntry) -> str:
-    """Describes the result of an entry for the history.
-
-    :param entry: A checked entry.
-    :return: "gefunden", "fehlt" or "3 von 5 Stück".
-    """
-    counted = entry.counted_quantity or 0
-    if counted == 0:
-        return "fehlt"
-    if entry.single:
-        return "gefunden" if entry.expected_quantity else "gefunden, nicht auf der Liste"
-    return f"{counted} von {entry.expected_quantity} {entry.unit}"
 
 
 def finish_count(
@@ -531,9 +526,18 @@ def finish_count(
             if adopt_quantities and not entry.single:
                 # Counted is what lies in the store; units out still belong to the stock
                 item.quantity = entry.counted_quantity + out.get(item.id, 0)
-        data: dict[str, str] = {"result": _result_text(entry), "scope": scope_label(count)}
+        # Raw values, no text (#581): history_text writes scope and result in the language of
+        # the reader, older events hold them as German text
+        data: dict[str, object] = {
+            "area": count.area,
+            "location": count.location,
+            "counted": entry.counted_quantity,
+            "expected": entry.expected_quantity,
+            "unit": entry.unit,
+            "single": entry.single,
+        }
         if entry.condition is not None:
-            data["condition"] = CONDITION_LABELS[entry.condition]
+            data["condition"] = entry.condition.value
         if entry.note:
             data["note"] = entry.note
         record_event(
@@ -591,13 +595,13 @@ def retire_missing(
     lock_count(db, count)
     if is_open(count):
         raise InventoryConflict(
-            "Fehlende Gegenstände lassen sich erst nach dem Abschluss aussondern."
+            _("Fehlende Gegenstände lassen sich erst nach dem Abschluss aussondern.")
         )
     missing = missing_entries(db, count)
     if entry_ids is not None:
         unknown = entry_ids - {entry.id for entry in missing}
         if unknown:
-            raise InventoryError("Nur fehlende Gegenstände lassen sich aussondern.")
+            raise InventoryError(_("Nur fehlende Gegenstände lassen sich aussondern."))
         missing = [entry for entry in missing if entry.id in entry_ids]
     day = finished_on(count) or today()
     reason = MISSING_REASON.format(day=day.strftime("%d.%m.%Y"))
@@ -606,7 +610,7 @@ def retire_missing(
     for entry in missing:
         item = db.get(InventoryItem, entry.item_id) if entry.item_id is not None else None
         if item is None or item.group_id != count.group_id:
-            problems.append(RetireProblem(entry, "Der Gegenstand gehört nicht mehr zur Gruppe."))
+            problems.append(RetireProblem(entry, _("Der Gegenstand gehört nicht mehr zur Gruppe.")))
             continue
         try:
             retire_item(db, item, min(day, today()), reason)

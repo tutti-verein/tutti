@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import InventoryCategory
 from tutti.modules.inventar.events import CATEGORY, ITEM
 from tutti.modules.inventar.items_api import (
@@ -92,7 +93,7 @@ def list_inventory_changes(
             status.HTTP_410_GONE,
             {
                 "code": CURSOR_EXPIRED,
-                "message": "Der Stand ist zu alt. Bitte alles neu abgleichen.",
+                "message": _("Der Stand ist zu alt. Bitte alles neu abgleichen."),
             },
         ) from error
     found = items_by_id(db, ctx.group, page.item_ids)

@@ -1,0 +1,2539 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the inventory, part 1: module, items, scan, stocktaking, import, labels (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Inventar"
+msgstr "Inventory"
+
+msgid "Inventar des Vereins: Instrumente, Bekleidung, Büromaterial, Technik, Fest & Mobiliar."
+msgstr "The club's inventory: instruments, clothing, office supplies, technology, events and furniture."
+
+
+msgid "Inventar ansehen"
+msgstr "View inventory"
+
+msgid "Inventar anlegen, ändern und aussondern"
+msgstr "Create, change and retire inventory"
+
+msgid "Inventar ausgeben und zurücknehmen"
+msgstr "Issue and take back inventory"
+
+msgid "Inventar für andere Gruppen des Kontos freigeben"
+msgstr "Share inventory with other groups of the account"
+
+msgid "Eigene ausgegebene Gegenstände sehen (Meine Ausrüstung)"
+msgstr "See own issued items (My equipment)"
+
+msgid "Freigabe"
+msgstr "Share"
+
+msgid "Gruppe"
+msgstr "Group"
+
+msgid "Umfang"
+msgstr "Scope"
+
+msgid "Stufe"
+msgstr "Level"
+
+msgid "Übersicht"
+msgstr "Overview"
+
+msgid "Bestand"
+msgstr "Stock"
+
+msgid "Ausgabe per Scan"
+msgstr "Issue by scan"
+
+msgid "Wartung"
+msgstr "Maintenance"
+
+msgid "Inventur"
+msgstr "Stocktaking"
+
+msgid "Meine Ausrüstung"
+msgstr "My equipment"
+
+msgid "Kategorien"
+msgstr "Categories"
+
+msgid "Standorte"
+msgstr "Locations"
+
+msgid "Freigaben"
+msgstr "Shares"
+
+msgid "Import der Inventarliste"
+msgstr "Import of the inventory list"
+
+msgid "Diese Kategorie gibt es nicht."
+msgstr "This category does not exist."
+
+msgid "Das Bild ist zu groß, bitte mit weniger Pixeln hochladen."
+msgstr "The image is too large, please upload one with fewer pixels."
+
+msgid "Das PDF lässt sich nicht öffnen."
+msgstr "The PDF cannot be opened."
+
+msgid "Die Datei ist leer."
+msgstr "The file is empty."
+
+msgid "Ein PDF bitte als Dokument hochladen, nicht als Foto."
+msgstr "Please upload a PDF as a document, not as a photo."
+
+msgid "Bitte ein Foto (JPEG, PNG, WebP, HEIC) oder ein PDF hochladen."
+msgstr "Please upload a photo (JPEG, PNG, WebP, HEIC) or a PDF."
+
+msgid "Bitte eine Datei auswählen."
+msgstr "Please choose a file."
+
+msgid "Bitte höchstens {limit} Dateien auf einmal hochladen."
+msgstr "Please upload at most {limit} files at once."
+
+msgid "{label} gespeichert."
+msgstr "{label} saved."
+
+msgid "{count} Dateien gespeichert."
+msgstr "{count} files saved."
+
+msgid "Anhang gespeichert."
+msgstr "Attachment saved."
+
+msgid "Titelbild geändert."
+msgstr "Cover photo changed."
+
+msgid "Als Rechnung des Kaufs markiert."
+msgstr "Marked as invoice of the purchase."
+
+msgid "Markierung entfernt."
+msgstr "Mark removed."
+
+msgid "{label} gelöscht."
+msgstr "{label} deleted."
+
+msgid "Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört."
+msgstr "Only the group that owns the item can assign the maintenance record."
+
+msgid "Der Titel darf höchstens {limit} Zeichen haben."
+msgstr "The title may have at most {limit} characters."
+
+msgid "Nur ein Dokument kann die Rechnung des Kaufs sein."
+msgstr "Only a document can be the invoice of the purchase."
+
+msgid "Ein Gegenstand hat höchstens {limit} Anhänge."
+msgstr "An item has at most {limit} attachments."
+
+msgid "Nur ein Foto kann das Titelbild sein."
+msgstr "Only a photo can be the cover photo."
+
+msgid "Ein Foto aus einer Schadensmeldung wird nicht Titelbild."
+msgstr "A photo from a damage report cannot become the cover photo."
+
+msgid "Foto"
+msgstr "Photo"
+
+msgid "Dokument"
+msgstr "Document"
+
+msgid "Die Datei ist zu groß (höchstens {size} MB)."
+msgstr "The file is too large (at most {size} MB)."
+
+msgid "Kein Gegenstand mit dieser Nummer oder diesem QR-Code."
+msgstr "No item with this number or QR code."
+
+msgid "Mehrere Gruppen haben einen Gegenstand mit dieser Nummer, bitte den QR-Code scannen."
+msgstr "Several groups have an item with this number, please scan the QR code."
+
+msgid "Steht schon in der Liste."
+msgstr "Already in the list."
+
+msgid "Ist schon ausgegeben."
+msgstr "Already issued."
+
+msgid "Ist nicht von eurer Gruppe ausgegeben."
+msgstr "Not issued by your group."
+
+msgid "Diesen Gegenstand darfst du nicht ausgeben."
+msgstr "You may not issue this item."
+
+msgid "Höchstens {limit} Gegenstände auf einmal."
+msgstr "At most {limit} items at once."
+
+msgid "Alle Einheiten sind schon ausgegeben."
+msgstr "All units are already issued."
+
+msgid "Ist an mehrere Empfänger ausgegeben, bitte unter „Ausleihe“ einzeln zurücknehmen."
+msgstr "Issued to several recipients, please take it back one by one under \"Loans\"."
+
+msgid "Ging nicht mit seinem Satz aus."
+msgstr "Did not go out with its set."
+
+msgid "Nichts gespeichert, bei diesen Gegenständen geht es nicht."
+msgstr "Nothing saved, this does not work for these items."
+
+msgid "Bitte einen Bereich wählen."
+msgstr "Please choose an area."
+
+msgid "Kategorie „{name}“ angelegt."
+msgstr "Category “{name}” created."
+
+msgid "Kategorie gespeichert."
+msgstr "Category saved."
+
+msgid "Kategorie „{name}“ gelöscht."
+msgstr "Category \"{name}\" deleted."
+
+msgid "Die Prüfintervalle müssen ganze Monate sein."
+msgstr "The inspection intervals must be whole months."
+
+msgid "Das Prüfintervall „{value}“ bitte in ganzen Monaten angeben."
+msgstr "Please enter the inspection interval \"{value}\" in whole months."
+
+msgid "Ein Prüfintervall muss zwischen 1 und {limit} Monaten liegen."
+msgstr "An inspection interval must be between 1 and {limit} months."
+
+msgid "Eine Kategorie kann höchstens {limit} Prüfintervalle haben."
+msgstr "A category can have at most {limit} inspection intervals."
+
+msgid "Das Prüfintervall muss zwischen 1 und {limit} Monaten liegen."
+msgstr "The inspection interval must be between 1 and {limit} months."
+
+msgid "Das Standardintervall ({interval}) steht nicht in der Liste der Prüfintervalle."
+msgstr "The default interval ({interval}) is not in the list of inspection intervals."
+
+msgid "Für eine Prüfart zuerst eine Kategorie wählen."
+msgstr "Choose a category first for a kind of inspection."
+
+msgid "Die Prüfart „{kind}“ steht nicht in der Liste der Kategorie {name}."
+msgstr "The kind of inspection \"{kind}\" is not in the list of the category {name}."
+
+msgid "Für ein Prüfintervall zuerst eine Kategorie wählen."
+msgstr "Choose a category first for an inspection interval."
+
+msgid "Das Prüfintervall {interval} steht nicht in der Liste der Kategorie {name}."
+msgstr "The inspection interval {interval} is not in the list of the category {name}."
+
+msgid "Die Prüfart darf höchstens {limit} Zeichen lang sein."
+msgstr "The kind of inspection may be at most {limit} characters long."
+
+msgid "Für diesen Gegenstand gibt es keine Prüfarten."
+msgstr "There are no kinds of inspection for this item."
+
+msgid "Die Prüfart „{kind}“ steht nicht in der Liste der Kategorie „{name}“."
+msgstr "The kind of inspection \"{kind}\" is not in the list of the category \"{name}\"."
+
+msgid "{months} Monat"
+msgid_plural "{months} Monate"
+msgstr[0] "{months} month"
+msgstr[1] "{months} months"
+
+msgid "Die Prüfarten müssen Texte sein."
+msgstr "The kinds of inspection must be texts."
+
+msgid "Die Prüfart „{kind}“ ist länger als {limit} Zeichen."
+msgstr "The kind of inspection \"{kind}\" is longer than {limit} characters."
+
+msgid "Eine Kategorie kann höchstens {limit} Prüfarten haben."
+msgstr "A category can have at most {limit} kinds of inspection."
+
+msgid "Inventur begonnen: {count} Gegenstand."
+msgid_plural "Inventur begonnen: {count} Gegenstände."
+msgstr[0] "Stocktaking started: {count} item."
+msgstr[1] "Stocktaking started: {count} items."
+
+msgid "{number} gefunden."
+msgstr "{number} found."
+
+msgid "{number} war nicht auf der Liste und ist jetzt dabei."
+msgstr "{number} was not on the list and has been added."
+
+msgid "{number} ist schon geprüft."
+msgstr "{number} is already checked."
+
+msgid "{number}: Bitte die gezählte Menge eintragen."
+msgstr "{number}: Please enter the counted quantity."
+
+msgid "Diesen Zustand gibt es nicht."
+msgstr "This condition does not exist."
+
+msgid "Die Menge bitte als ganze Zahl angeben."
+msgstr "Please enter the quantity as a whole number."
+
+msgid "Bitte die gezählte Menge eintragen."
+msgstr "Please enter the counted quantity."
+
+msgid "Inventur abgeschlossen."
+msgstr "Stocktaking finished."
+
+msgid "Bitte mindestens einen Gegenstand auswählen."
+msgstr "Please select at least one item."
+
+msgid "{count} ausgesondert."
+msgstr "{count} retired."
+
+msgid " Nicht ausgesondert: {reasons}"
+msgstr " Not retired: {reasons}"
+
+msgid "Inventur gelöscht."
+msgstr "Stocktaking deleted."
+
+msgid "Gesamtes Inventar"
+msgstr "Entire inventory"
+
+msgid "Die Bemerkung darf höchstens {limit} Zeichen lang sein."
+msgstr "The note may be at most {limit} characters long."
+
+msgid "Diesen Bereich gibt es nicht."
+msgstr "This area does not exist."
+
+msgid "Der Standort darf höchstens {limit} Zeichen lang sein."
+msgstr "The location may be at most {limit} characters long."
+
+msgid "In dieser Auswahl gibt es keine Gegenstände."
+msgstr "There are no items in this selection."
+
+msgid "Die Inventur ist abgeschlossen und lässt sich nicht mehr ändern."
+msgstr "The stocktaking is finished and can no longer be changed."
+
+msgid "Die Menge muss zwischen 0 und {limit} liegen."
+msgstr "The quantity must be between 0 and {limit}."
+
+msgid "Ein Einzelstück ist da (1) oder fehlt (0)."
+msgstr "A single item is there (1) or missing (0)."
+
+msgid "Einen Zustand gibt es nur für gefundene Gegenstände."
+msgstr "A condition only exists for found items."
+
+msgid "Bitte eine Inventarnummer eingeben."
+msgstr "Please enter an inventory number."
+
+msgid "Kein Gegenstand mit der Nummer „{number}“ im Bestand."
+msgstr "No item with the number \"{number}\" in stock."
+
+msgid "Fehlende Gegenstände lassen sich erst nach dem Abschluss aussondern."
+msgstr "Missing items can only be retired after the stocktaking is finished."
+
+msgid "Nur fehlende Gegenstände lassen sich aussondern."
+msgstr "Only missing items can be retired."
+
+msgid "Der Gegenstand gehört nicht mehr zur Gruppe."
+msgstr "The item no longer belongs to the group."
+
+msgid "Alle"
+msgstr "All"
+
+msgid "Offen"
+msgstr "Open"
+
+msgid "Gefunden"
+msgstr "Found"
+
+msgid "Fehlt"
+msgstr "Missing"
+
+msgid "Abweichung"
+msgstr "Discrepancy"
+
+msgid "Zu diesem Gegenstand sind schon {count} Meldungen von dir offen. Bitte warte, bis das Inventar sie bearbeitet hat."
+msgstr "You already have {count} open reports for this item. Please wait until the inventory team has dealt with them."
+
+msgid "Zu diesem Gegenstand gibt es schon {count} Fotos aus Meldungen. Bitte melde ohne Foto."
+msgstr "There are already {count} photos from reports for this item. Please report without a photo."
+
+msgid "Der Plan ist kein JSON."
+msgstr "The plan is not JSON."
+
+msgid "Der Plan muss ein JSON-Objekt sein."
+msgstr "The plan must be a JSON object."
+
+msgid "Das Blatt „{name}“ gibt es nicht."
+msgstr "The sheet \"{name}\" does not exist."
+
+msgid "Der Plan für „{name}“ muss ein Objekt sein."
+msgstr "The plan for \"{name}\" must be an object."
+
+msgid "Unbekannte Rolle für „{name}“."
+msgstr "Unknown role for \"{name}\"."
+
+msgid "Die Spalten für „{name}“ müssen ein Objekt sein."
+msgstr "The columns for \"{name}\" must be an object."
+
+msgid "Die Spalte „{column}“ gibt es in „{name}“ nicht."
+msgstr "The column \"{column}\" does not exist in \"{name}\"."
+
+msgid "Ungültiges Feld für die Spalte „{column}“."
+msgstr "Invalid field for the column \"{column}\"."
+
+msgid "Inzwischen hat sich im Inventar etwas geändert. Bitte neu prüfen."
+msgstr "Something in the inventory has changed in the meantime. Please check again."
+
+msgid "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+msgstr "The table can no longer be read. Please upload the file again."
+
+msgid "Inzwischen hat sich im Inventar etwas geändert. Bitte prüfe den Bericht neu."
+msgstr "Something in the inventory has changed in the meantime. Please check the report again."
+
+msgid "{count} neu"
+msgstr "{count} new"
+
+msgid "{count} geändert"
+msgstr "{count} changed"
+
+msgid "{count} ausgesondert"
+msgstr "{count} retired"
+
+msgid "{count} Ausgaben"
+msgstr "{count} issues"
+
+msgid "{count} Wartungseinträge"
+msgstr "{count} maintenance records"
+
+msgid "{count} Kategorien angelegt"
+msgstr "{count} categories created"
+
+msgid "Import abgeschlossen: {parts}."
+msgstr "Import finished: {parts}."
+
+msgid "Es gibt nichts zu übernehmen. Prüfe die Zuordnung und die Hinweise."
+msgstr "There is nothing to import. Check the mapping and the notes."
+
+msgid "Die Inventarnummer steht im Blatt „{sheet}“ zweimal."
+msgstr "The inventory number appears twice in the sheet \"{sheet}\"."
+
+msgid "{label}: „{old}“ ({old_source}) und „{new}“ ({new_source}); es gilt „{used}“."
+msgstr "{label}: \"{old}\" ({old_source}) and \"{new}\" ({new_source}); \"{used}\" applies."
+
+msgid "Die Kategorie „{column}“ passt nicht zum Blatt, es gilt {area}."
+msgstr "The category \"{column}\" does not match the sheet, {area} applies."
+
+msgid "Die Kategorie „{name}“ gibt es nicht; der Gegenstand bleibt ohne Kategorie."
+msgstr "The category \"{name}\" does not exist; the item stays without a category."
+
+msgid "Der Name der Kategorie „{name}…“ ist zu lang."
+msgstr "The name of the category \"{name}…\" is too long."
+
+msgid "Die Bemerkung ist länger als {limit} Zeichen."
+msgstr "The note is longer than {limit} characters."
+
+msgid "Ist in Tutti ausgegeben und wird deshalb nicht ausgesondert."
+msgstr "Is issued in Tutti and is therefore not retired."
+
+msgid "Den Zustand „{condition}“ kennt Tutti nicht, er bleibt leer."
+msgstr "Tutti does not know the condition \"{condition}\", it stays empty."
+
+msgid "Der Gegenstand ist in Tutti ausgesondert und bleibt es."
+msgstr "The item is retired in Tutti and stays so."
+
+msgid "„{field}“ gibt es bei {area} nicht und wird nicht übernommen."
+msgstr "\"{field}\" does not exist for {area} and is not imported."
+
+msgid "Es fehlt die Bezeichnung."
+msgstr "The name is missing."
+
+msgid "Die Prüfart ist länger als {limit} Zeichen."
+msgstr "The kind of inspection is longer than {limit} characters."
+
+msgid "„Zugeordnet an“ wird nicht übernommen: Dir fehlt das Recht, Inventar auszugeben."
+msgstr "\"Assigned to\" is not imported: You lack the permission to issue inventory."
+
+msgid "„Zugeordnet an“ wird nicht übernommen: Nur Einzelstücke werden ausgegeben."
+msgstr "\"Assigned to\" is not imported: Only single items are issued."
+
+msgid "„Zugeordnet an“ wird nicht übernommen: Er ist ausgesondert."
+msgstr "\"Assigned to\" is not imported: It is retired."
+
+msgid "„Zugeordnet an“ wird nicht übernommen: {reason}"
+msgstr "\"Assigned to\" is not imported: {reason}"
+
+msgid "Ohne Ausgabedatum, die Ausgabe bekommt das heutige Datum."
+msgstr "Without an issue date, the issue gets today's date."
+
+msgid "„Zugeordnet an“ wird nicht übernommen: Die geplante Rückgabe liegt vor der Ausgabe."
+msgstr "\"Assigned to\" is not imported: The planned return is before the issue."
+
+msgid "Ist in Tutti an {current} ausgegeben; die Zuordnung an {recipient} wird nicht übernommen."
+msgstr "Is issued to {current} in Tutti; the assignment to {recipient} is not imported."
+
+msgid "Nicht übernommen: Dir fehlt das Recht, Inventar auszugeben."
+msgstr "Not imported: You lack the permission to issue inventory."
+
+msgid "Es fehlt die Inventarnummer."
+msgstr "The inventory number is missing."
+
+msgid "Es fehlt, an wen ausgegeben wurde."
+msgstr "It is missing to whom it was issued."
+
+msgid "Diese Inventarnummer gibt es weder in der Datei noch in Tutti."
+msgstr "This inventory number is neither in the file nor in Tutti."
+
+msgid "Der Gegenstand wird wegen eines Fehlers nicht übernommen."
+msgstr "The item is not imported because of an error."
+
+msgid "Nur Einzelstücke werden ausgegeben."
+msgstr "Only single items are issued."
+
+msgid "Es fehlt das Ausgabedatum."
+msgstr "The issue date is missing."
+
+msgid "Die Rückgabe liegt vor der Ausgabe."
+msgstr "The return is before the issue."
+
+msgid "Die geplante Rückgabe liegt vor der Ausgabe."
+msgstr "The planned return is before the issue."
+
+msgid "Rückgabe geprüft von {name}"
+msgstr "Return checked by {name}"
+
+msgid "Der Gegenstand ist ausgesondert, seine Ausgaben werden nicht übernommen."
+msgstr "The item is retired, its issues are not imported."
+
+msgid "Die Ausgabe steht schon beim Gegenstand („Zugeordnet an“)."
+msgstr "The issue is already on the item (\"Assigned to\")."
+
+msgid "Der Gegenstand ist laut Datei schon an {recipient} ausgegeben."
+msgstr "According to the file, the item is already issued to {recipient}."
+
+msgid "Diese Ausgabe gibt es in Tutti schon."
+msgstr "This issue already exists in Tutti."
+
+msgid "Ist in Tutti schon an {recipient} ausgegeben."
+msgstr "Already issued to {recipient} in Tutti."
+
+msgid "Art: „{value}“ ist keine Wartung, Reparatur oder Prüfung."
+msgstr "Kind: \"{value}\" is not a maintenance, repair or inspection."
+
+msgid "Status: „{value}“ ist unbekannt."
+msgstr "Status: \"{value}\" is unknown."
+
+msgid "Ohne „Erledigt am“: es gilt das Meldedatum."
+msgstr "Without \"Done on\": the report date applies."
+
+msgid "Ohne „Gemeldet am“: es gilt der Tag der Erledigung."
+msgstr "Without \"Reported on\": the day it was done applies."
+
+msgid "Es fehlt das Meldedatum."
+msgstr "The report date is missing."
+
+msgid "Vorgang {reference}"
+msgstr "Case {reference}"
+
+msgid "Es fehlt, worum es geht („Schaden / Wartungsarbeit“)."
+msgstr "It is missing what it is about (\"Damage / maintenance work\")."
+
+msgid "Der Gegenstand ist ausgesondert, seine Wartung wird nicht übernommen."
+msgstr "The item is retired, its maintenance is not imported."
+
+msgid "Diesen Eintrag gibt es in Tutti schon."
+msgstr "This entry already exists in Tutti."
+
+msgid "Diese Zeile steht in der Datei zweimal."
+msgstr "This row appears twice in the file."
+
+msgid "Die Inventarnummer ist länger als {limit} Zeichen."
+msgstr "The inventory number is longer than {limit} characters."
+
+msgid "Ohne Inventarnummer: Tutti vergibt die nächste Nummer, ein zweiter Import legt den Gegenstand noch einmal an."
+msgstr "Without an inventory number: Tutti assigns the next number, a second import creates the item again."
+
+msgid "Die Inventarnummer steht in den Blättern mehrerer Bereiche."
+msgstr "The inventory number appears in the sheets of several areas."
+
+msgid "Der Bereich ist nicht erkannt; bitte die Spalte „Kategorie“ füllen oder das Blatt einem Bereich zuordnen."
+msgstr "The area was not recognized; please fill the column \"Category\" or assign the sheet to an area."
+
+msgid "Die Inventarnummer gehört in Tutti zu {area}."
+msgstr "In Tutti, the inventory number belongs to {area}."
+
+msgid "Hinweise der Vorlage, nichts zu übernehmen."
+msgstr "Notes of the template, nothing to import."
+
+msgid "Die Inventur wird nicht übernommen."
+msgstr "The stocktaking is not imported."
+
+msgid "Mitglieder kommen aus der Anmeldung; die Namen helfen nur beim Zuordnen."
+msgstr "Members come from the login; the names only help with matching."
+
+msgid "Etiketten druckt Tutti selbst."
+msgstr "Tutti prints labels itself."
+
+msgid "Gegenstände aller Bereiche"
+msgstr "Items of all areas"
+
+msgid "Nur {area}"
+msgstr "Only {area}"
+
+msgid "Ausgaben und Rückgaben"
+msgstr "Issues and returns"
+
+msgid "Wartung und Reparaturen"
+msgstr "Maintenance and repairs"
+
+msgid "nicht übernehmen"
+msgstr "do not import"
+
+msgid "Keine Spalte für Inventarnummer oder Bezeichnung erkannt."
+msgstr "No column for inventory number or name recognized."
+
+msgid "{sheet}, Zeile {row}"
+msgstr "{sheet}, row {row}"
+
+msgid "{label}: „{value}“ ist kein Datum."
+msgstr "{label}: \"{value}\" is not a date."
+
+msgid "{label} liegt in der Zukunft."
+msgstr "{label} is in the future."
+
+msgid "{label}: „{text}“ ist kein Betrag."
+msgstr "{label}: \"{text}\" is not an amount."
+
+msgid "{label} ist zu hoch."
+msgstr "{label} is too high."
+
+msgid "Anzahl: „{value}“ ist keine ganze Zahl."
+msgstr "Quantity: \"{value}\" is not a whole number."
+
+msgid "Die Anzahl muss zwischen 1 und {limit} liegen."
+msgstr "The quantity must be between 1 and {limit}."
+
+msgid "{label} ist länger als {limit} Zeichen."
+msgstr "{label} is longer than {limit} characters."
+
+msgid "Der Name des Empfängers ist zu lang."
+msgstr "The name of the recipient is too long."
+
+msgid "Es passen höchstens {limit} Gegenstände in eine Datei, bitte die Liste filtern."
+msgstr "At most {limit} items fit into one file, please filter the list."
+
+msgid "Unbekannter Wert für: {fields}."
+msgstr "Unknown value for: {fields}."
+
+msgid "Format: csv oder xlsx."
+msgstr "Format: csv or xlsx."
+
+msgid "„{value}“ ist als Wert nicht erlaubt."
+msgstr "\"{value}\" is not allowed as a value."
+
+msgid "{label} „{value}“ ist länger als {limit} Zeichen."
+msgstr "{label} \"{value}\" is longer than {limit} characters."
+
+msgid "Eine Kategorie kann höchstens {limit} Werte für {label} haben."
+msgstr "A category can have at most {limit} values for {label}."
+
+msgid "In diesem Bereich gibt es dieses Feld nicht."
+msgstr "This field does not exist in this area."
+
+msgid "Die freien Felder müssen eine Liste von Texten sein."
+msgstr "The free fields must be a list of texts."
+
+msgid "Für das Feld „{field}“ gibt es hier keine Liste."
+msgstr "There is no list for the field \"{field}\" here."
+
+msgid "Die Werte müssen je Feld als Liste kommen."
+msgstr "The values must come as a list per field."
+
+msgid "Die Werte für {label} müssen eine Liste von Texten sein."
+msgstr "The values for {label} must be a list of texts."
+
+msgid "Für {label} zuerst eine Kategorie wählen."
+msgstr "Choose a category first for {label}."
+
+msgid "{label} „{value}“ steht nicht in der Liste der Kategorie „{name}“."
+msgstr "{label} \"{value}\" is not in the list of the category \"{name}\"."
+
+msgid "Ohne Kategorie gibt es nur die Einheit „{unit}“."
+msgstr "Without a category, the only unit is \"{unit}\"."
+
+msgid "Einheit „{unit}“ steht nicht in der Liste der Kategorie „{name}“."
+msgstr "The unit \"{unit}\" is not in the list of the category \"{name}\"."
+
+msgid "Einheit"
+msgstr "Unit"
+
+msgid "Einheiten"
+msgstr "Units"
+
+msgid "{value} (nicht in der Liste)"
+msgstr "{value} (not in the list)"
+
+msgid "Ohne Kategorie nur „{value}“."
+msgstr "Without a category only \"{value}\"."
+
+msgid "Erst Kategorie wählen."
+msgstr "Choose a category first."
+
+msgid "Die Kategorie hat noch keine {values}."
+msgstr "The category has no {values} yet."
+
+msgid "Werte"
+msgstr "values"
+
+msgid "Die Kategorie hat keine weiteren {values}."
+msgstr "The category has no more {values}."
+
+msgid "Standard der Kategorie ({interval})"
+msgstr "Category default ({interval})"
+
+msgid "Standard der Kategorie (kein Intervall)"
+msgstr "Category default (no interval)"
+
+msgid "Erst einen Hersteller wählen."
+msgstr "Choose a manufacturer first."
+
+msgid "Für „{maker}“ sind noch keine Modelle angelegt."
+msgstr "No models have been created for \"{maker}\" yet."
+
+msgid "Modell"
+msgstr "Model"
+
+msgid "Modelle anlegen"
+msgstr "Create models"
+
+msgid "Hersteller"
+msgstr "Manufacturer"
+
+msgid "Noch kein Hersteller angelegt."
+msgstr "No manufacturer created yet."
+
+msgid "Hersteller anlegen"
+msgstr "Create manufacturers"
+
+msgid "Standort"
+msgstr "Location"
+
+msgid "Noch kein Standort angelegt."
+msgstr "No location created yet."
+
+msgid "Standorte anlegen"
+msgstr "Create locations"
+
+msgid "Bitte für „{label}“ ein gültiges Datum angeben."
+msgstr "Please enter a valid date for \"{label}\"."
+
+msgid "Das Prüfintervall bitte in ganzen Monaten angeben."
+msgstr "Please enter the inspection interval in whole months."
+
+msgid "Die Anzahl bitte als ganze Zahl angeben."
+msgstr "Please enter the quantity as a whole number."
+
+msgid "Den Wiederbeschaffungswert bitte als Betrag angeben, zum Beispiel 1.200,00."
+msgstr "Please enter the replacement value as an amount, for example 1.200,00."
+
+msgid "Letzte Prüfung"
+msgstr "Last inspection"
+
+msgid "Die letzte Prüfung liegt in der Zukunft."
+msgstr "The last inspection is in the future."
+
+msgid "Dieses Instrument gibt es nicht."
+msgstr "This instrument does not exist."
+
+msgid "In Satz aufgenommen"
+msgstr "Added to set"
+
+msgid "Aus Satz genommen"
+msgstr "Removed from set"
+
+msgid "Teil hinzugefügt"
+msgstr "Part added"
+
+msgid "Teil entfernt"
+msgstr "Part removed"
+
+msgid "Kategorie"
+msgstr "Category"
+
+msgid "Bezeichnung"
+msgstr "Name"
+
+msgid "Inventarnummer"
+msgstr "Inventory number"
+
+msgid "Seriennummer"
+msgstr "Serial number"
+
+msgid "Menge"
+msgstr "Quantity"
+
+msgid "Zustand"
+msgstr "Condition"
+
+msgid "Zuletzt geprüft"
+msgstr "Last inspected"
+
+msgid "Prüfintervall (Monate)"
+msgstr "Inspection interval (months)"
+
+msgid "Prüfart"
+msgstr "Inspection type"
+
+msgid "Wiederbeschaffungswert"
+msgstr "Replacement value"
+
+msgid "Bemerkung"
+msgstr "Note"
+
+msgid "Kaufdatum"
+msgstr "Purchase date"
+
+msgid "Shop"
+msgstr "Shop"
+
+msgid "Rechnungsnummer"
+msgstr "Invoice number"
+
+msgid "Kosten"
+msgstr "Cost"
+
+msgid "Beleg"
+msgstr "Receipt"
+
+msgid "Gegenstand"
+msgstr "Item"
+
+msgid "Ausgesondert"
+msgstr "Retired"
+
+msgid "Wieder aufgenommen"
+msgstr "Restored"
+
+msgid "Umgebucht"
+msgstr "Moved"
+
+msgid "Ausgegeben"
+msgstr "Issued"
+
+msgid "Wartung eingetragen"
+msgstr "Maintenance added"
+
+msgid "Wartung geändert"
+msgstr "Maintenance changed"
+
+msgid "Wartung gelöscht"
+msgstr "Maintenance deleted"
+
+msgid "Schaden gemeldet"
+msgstr "Damage reported"
+
+msgid "Bitte eine Notiz angeben."
+msgstr "Please enter a note."
+
+msgid "Korrektur eingetragen."
+msgstr "Correction entered."
+
+msgid "Vormerkung {day} aufgehoben."
+msgstr "Reservation {day} canceled."
+
+msgid "{number} gehört jetzt zum Satz."
+msgstr "{number} is now part of the set."
+
+msgid "{number} gehört nicht mehr zum Satz."
+msgstr "{number} is no longer part of the set."
+
+msgid "In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben."
+msgstr "Your group cannot move the item to this category."
+
+msgid "Änderungen gespeichert."
+msgstr "Changes saved."
+
+msgid "Bitte ein gültiges Datum."
+msgstr "Please enter a valid date."
+
+msgid "Das Datum liegt in der Zukunft."
+msgstr "The date is in the future."
+
+msgid "{number} ausgesondert."
+msgstr "{number} retired."
+
+msgid "{number} ist wieder im Bestand."
+msgstr "{number} is back in stock."
+
+msgid "{number} gelöscht."
+msgstr "{number} deleted."
+
+msgid "Nur die Gruppe, der der Gegenstand gehört, kann ihn löschen."
+msgstr "Only the group that owns the item can delete it."
+
+msgid "Diesen Gegenstand darfst du nur ansehen."
+msgstr "You may only view this item."
+
+msgid "Dieser Bereich ist umgezogen."
+msgstr "This area has moved."
+
+msgid "{number} angelegt."
+msgstr "{number} created."
+
+msgid "Mehrere Gruppen haben einen Gegenstand mit dieser Nummer. Bitte in der Liste suchen."
+msgstr "Several groups have an item with this number. Please search in the list."
+
+msgid "Die Bezeichnung fehlt."
+msgstr "The name is missing."
+
+msgid "Die Anzahl fehlt."
+msgstr "The quantity is missing."
+
+msgid "Unbekannte Herkunft, Status oder Sortierung."
+msgstr "Unknown origin, status or sort order."
+
+msgid "per_page muss 10, 25, 50 oder 100 sein."
+msgstr "per_page must be 10, 25, 50 or 100."
+
+msgid "Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand zu ändern."
+msgstr "The share does not allow your group to change this item."
+
+msgid "Keine eigenen Gegenstände in dieser Auswahl."
+msgstr "No own items in this selection."
+
+msgid "Höchstens {limit} Etiketten auf einmal."
+msgstr "At most {limit} labels at once."
+
+msgid "Unbekanntes Etikettenformat."
+msgstr "Unknown label format."
+
+msgid "Die Startposition liegt zwischen 1 und {limit}."
+msgstr "The start position is between 1 and {limit}."
+
+msgid "Unbekannter Bereich."
+msgstr "Unknown area."
+
+msgid "Höchstens {limit} Etiketten auf einmal, bitte die Auswahl eingrenzen."
+msgstr "At most {limit} labels at once, please narrow down the selection."
+
+msgid "Größe {size}"
+msgstr "Size {size}"
+
+msgid "Standorte gespeichert."
+msgstr "Locations saved."
+
+msgid "Hersteller gespeichert."
+msgstr "Manufacturers saved."
+
+msgid "Den Hersteller gibt es in der Liste nicht."
+msgstr "The manufacturer is not in the list."
+
+msgid "Modelle von „{maker}“ gespeichert."
+msgstr "Models of \"{maker}\" saved."
+
+msgid "Die Standorte gelten für die ganze Gruppe."
+msgstr "The locations apply to the whole group."
+
+msgid "Die Hersteller gelten für den ganzen Bereich."
+msgstr "The manufacturers apply to the whole area."
+
+msgid "Der Hersteller steht nicht in der Liste."
+msgstr "The manufacturer is not in the list."
+
+msgid "Seriennr. {number}"
+msgstr "Serial no. {number}"
+
+msgid "Den Gegenstand gibt es nicht mehr."
+msgstr "The item no longer exists."
+
+msgid "in Reparatur"
+msgstr "in repair"
+
+msgid "ausgesondert"
+msgstr "retired"
+
+msgid "Gegenstände"
+msgstr "Items"
+
+msgid "Ein ausgegebener Gegenstand ist in Listen markiert und lässt sich erst nach der Rückgabe aussondern. Von einem Bestand lassen sich einzelne Einheiten ausgeben."
+msgstr "An issued item is marked in lists and can only be retired after it has been returned. Single units of a stock can be issued."
+
+msgid "ausgeben"
+msgstr "issue"
+
+msgid "ausgegeben"
+msgstr "issued"
+
+msgid "z. B. mit Koffer und Mundstück"
+msgstr "e.g. with case and mouthpiece"
+
+msgid "Ausgabeschein"
+msgstr "Issue slip"
+
+msgid "So viele Einheiten hat der Bestand nicht."
+msgstr "The stock does not have that many units."
+
+msgid "Der Gegenstand ist ausgesondert."
+msgstr "The item is retired."
+
+msgid "Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand auszugeben."
+msgstr "The share does not allow your group to issue this item."
+
+msgid "Größe"
+msgstr "Size"
+
+msgid "Schnitt"
+msgstr "Cut"
+
+msgid "ein Mitglied von {group}"
+msgstr "a member of {group}"
+
+msgid "ein Mitglied"
+msgstr "a member"
+
+msgid "{label} darf höchstens {limit} Zeichen lang sein."
+msgstr "{label} must be at most {limit} characters long."
+
+msgid "Die Beschreibung"
+msgstr "The description"
+
+msgid "Bitte beschreiben, worum es geht."
+msgstr "Please describe what it is about."
+
+msgid "Das Meldedatum liegt in der Zukunft."
+msgstr "The report date is in the future."
+
+msgid "Bitte angeben, wann es erledigt wurde."
+msgstr "Please enter when it was done."
+
+msgid "Nur erledigte Einträge haben ein Erledigt-Datum."
+msgstr "Only finished entries have a done date."
+
+msgid "Das Erledigt-Datum liegt in der Zukunft."
+msgstr "The done date is in the future."
+
+msgid "Erledigt kann nicht vor der Meldung liegen."
+msgstr "Done cannot be before the report."
+
+msgid "Die Kosten müssen zwischen 0 und 99.999.999,99 € liegen."
+msgstr "The cost must be between 0 and 99.999.999,99 €."
+
+msgid "Das Ergebnis"
+msgstr "The result"
+
+msgid "Die Firma"
+msgstr "The company"
+
+msgid "Die Rechnungsnummer"
+msgstr "The invoice number"
+
+msgid "Die Notiz"
+msgstr "The note"
+
+msgid "Ausgesonderte Gegenstände bekommen keine Einträge mehr."
+msgstr "Retired items no longer get entries."
+
+msgid "Reparatur"
+msgstr "Repair"
+
+msgid "Prüfung"
+msgstr "Inspection"
+
+msgid "In Bearbeitung"
+msgstr "In progress"
+
+msgid "Erledigt"
+msgstr "Done"
+
+msgid "Zurückgestellt"
+msgstr "Deferred"
+
+msgid "Januar"
+msgstr "January"
+
+msgid "Februar"
+msgstr "February"
+
+msgid "März"
+msgstr "March"
+
+msgid "April"
+msgstr "April"
+
+msgid "Mai"
+msgstr "May"
+
+msgid "Juni"
+msgstr "June"
+
+msgid "Juli"
+msgstr "July"
+
+msgid "August"
+msgstr "August"
+
+msgid "September"
+msgstr "September"
+
+msgid "Oktober"
+msgstr "October"
+
+msgid "November"
+msgstr "November"
+
+msgid "Dezember"
+msgstr "December"
+
+msgid "Ohne Kategorie"
+msgstr "No category"
+
+msgid "Schaden"
+msgstr "Damage"
+
+msgid "Verlust"
+msgstr "Loss"
+
+msgid "Art"
+msgstr "Kind"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Arbeit"
+msgstr "Work"
+
+msgid "Gemeldet am"
+msgstr "Reported on"
+
+msgid "Erledigt am"
+msgstr "Done on"
+
+msgid "Ergebnis"
+msgstr "Result"
+
+msgid "Firma"
+msgstr "Company"
+
+msgid "Nächste Prüfung"
+msgstr "Next inspection"
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Dieses Feld lässt sich nicht leeren."
+msgstr "This field cannot be cleared."
+
+msgid "{kind} eingetragen."
+msgstr "{kind} added."
+
+msgid "Eintrag gespeichert."
+msgstr "Entry saved."
+
+msgid "Eintrag gelöscht."
+msgstr "Entry deleted."
+
+msgid "Diese Art gibt es nicht."
+msgstr "This kind does not exist."
+
+msgid "Diesen Status gibt es nicht."
+msgstr "This status does not exist."
+
+msgid "Die Kosten bitte als Betrag angeben, zum Beispiel 120,00."
+msgstr "Please enter the cost as an amount, for example 120,00."
+
+msgid "Meine Ausrüstung ({count})"
+msgstr "My equipment ({count})"
+
+msgid "Die Auswahl passt nicht."
+msgstr "The selection does not match."
+
+msgid "Es gibt nichts zu bestätigen."
+msgstr "There is nothing to confirm."
+
+msgid "Empfang und Leihbedingungen bestätigt."
+msgstr "Receipt and loan terms confirmed."
+
+msgid "Empfang bestätigt."
+msgstr "Receipt confirmed."
+
+msgid "Bitte Schaden oder Verlust wählen."
+msgstr "Please choose damage or loss."
+
+msgid "Danke, deine Meldung ist beim Inventar eingegangen."
+msgstr "Thanks, your report has reached the inventory team."
+
+msgid "Ein Gegenstand ist nicht mehr an dich ausgegeben, bitte prüf die Liste."
+msgstr "An item is no longer issued to you, please check the list."
+
+msgid "Bitte eine Gruppe wählen."
+msgstr "Please choose a group."
+
+msgid "Bitte eine Stufe wählen."
+msgstr "Please choose a level."
+
+msgid "Bitte einen Umfang wählen."
+msgstr "Please choose a scope."
+
+msgid "Freigabe gespeichert."
+msgstr "Share saved."
+
+msgid "Freigabe widerrufen."
+msgstr "Share revoked."
+
+msgid "{count} Gegenstand an {recipient} ausgegeben"
+msgid_plural "{count} Gegenstände an {recipient} ausgegeben"
+msgstr[0] "{count} item issued to {recipient}"
+msgstr[1] "{count} items issued to {recipient}"
+
+msgid "{count} Gegenstand zurückgenommen"
+msgid_plural "{count} Gegenstände zurückgenommen"
+msgstr[0] "{count} item taken back"
+msgstr[1] "{count} items taken back"
+
+msgid ", dazu {count} Teil"
+msgid_plural ", dazu {count} Teile"
+msgstr[0] ", plus {count} part"
+msgstr[1] ", plus {count} parts"
+
+msgid " Nicht ausgegeben: {reasons}"
+msgstr " Not issued: {reasons}"
+
+msgid "Bitte zuerst etwas scannen."
+msgstr "Please scan something first."
+
+msgid "Bitte den Empfänger angeben."
+msgstr "Please enter the recipient."
+
+msgid "Unbekanntes Feld für {area}: {fields}."
+msgstr "Unknown field for {area}: {fields}."
+
+msgid "{label} muss ein Text sein."
+msgstr "{label} must be a text."
+
+msgid "Das Kürzel besteht aus 1 bis 10 Buchstaben und Ziffern und beginnt mit einem Buchstaben."
+msgstr "The abbreviation consists of 1 to 10 letters and digits and starts with a letter."
+
+msgid "Die Kategorie braucht einen Namen."
+msgstr "The category needs a name."
+
+msgid "Der Name der Kategorie darf höchstens 100 Zeichen lang sein."
+msgstr "The name of the category may be at most 100 characters long."
+
+msgid "Die Kategorie „{name}“ gibt es schon."
+msgstr "The category \"{name}\" already exists."
+
+msgid "In „{name}“ ist noch ein Gegenstand. Ordne sie zuerst neu zu."
+msgid_plural "In „{name}“ sind noch {count} Gegenstände. Ordne sie zuerst neu zu."
+msgstr[0] "\"{name}\" still contains one item. Reassign it first."
+msgstr[1] "\"{name}\" still contains {count} items. Reassign them first."
+
+msgid "Die Inventarnummer"
+msgstr "The inventory number"
+
+msgid "Die Inventarnummer fehlt."
+msgstr "The inventory number is missing."
+
+msgid "Die Inventarnummer {number} ist schon vergeben."
+msgstr "The inventory number {number} is already taken."
+
+msgid "Der Hersteller"
+msgstr "The manufacturer"
+
+msgid "Das Modell"
+msgstr "The model"
+
+msgid "Der Standort"
+msgstr "The location"
+
+msgid "Für ein Modell zuerst einen Hersteller wählen."
+msgstr "Choose a manufacturer first for a model."
+
+msgid "Die Bezeichnung"
+msgstr "The name"
+
+msgid "Die Kategorie gibt es in dieser Gruppe nicht."
+msgstr "The category does not exist in this group."
+
+msgid "Die Kategorie „{name}“ gehört nicht zu {area}."
+msgstr "The category \"{name}\" does not belong to {area}."
+
+msgid "Die Anzahl muss zwischen 0 und {limit} liegen."
+msgstr "The quantity must be between 0 and {limit}."
+
+msgid "Der Wiederbeschaffungswert muss zwischen 0 und 99.999.999,99 € liegen."
+msgstr "The replacement value must be between 0 and 99.999.999,99 €."
+
+msgid "Nur Instrumente können auf ein Instrument verweisen."
+msgstr "Only instruments can refer to an instrument."
+
+msgid "Das Instrument gibt es nicht."
+msgstr "The instrument does not exist."
+
+msgid "Die Seriennummer"
+msgstr "The serial number"
+
+msgid "Die Einheit"
+msgstr "The unit"
+
+msgid "{count} {unit} sind ausgegeben, die Menge kann nicht darunter liegen. Verlorene Einheiten bucht die Rücknahme als verloren aus."
+msgstr "{count} {unit} are issued, the quantity cannot be lower. Lost units are written off as lost when taken back."
+
+msgid "Ein Satz besteht nur aus Einzelstücken. Nimm den Gegenstand zuerst aus dem Satz."
+msgstr "A set consists of single items only. First take the item out of the set."
+
+msgid "Der Gegenstand ist schon ausgesondert."
+msgstr "The item is already retired."
+
+msgid "Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück."
+msgstr "The item is issued. Take it back before retiring it."
+
+msgid "Der Grund"
+msgstr "The reason"
+
+msgid "Der Gegenstand ist nicht ausgesondert."
+msgstr "The item is not retired."
+
+msgid "Ein Gegenstand kann nicht Teil von sich selbst sein."
+msgstr "An item cannot be a part of itself."
+
+msgid "Teile eines Satzes gehören zur selben Gruppe wie der Hauptgegenstand."
+msgstr "Parts of a set belong to the same group as the main item."
+
+msgid "{number} ist selbst Teil eines Satzes. Ein Satz hat nur eine Ebene."
+msgstr "{number} is itself part of a set. A set has only one level."
+
+msgid "{number} gehört schon zu diesem Satz."
+msgstr "{number} already belongs to this set."
+
+msgid "{number} gehört schon zum Satz {other}. Nimm es dort zuerst heraus."
+msgstr "{number} already belongs to the set {other}. Take it out there first."
+
+msgid "{number} hat selbst Teile. Ein Satz hat nur eine Ebene."
+msgstr "{number} has parts itself. A set has only one level."
+
+msgid "{number} ist ausgesondert."
+msgstr "{number} is retired."
+
+msgid "Bitte die Inventarnummer des Teils angeben."
+msgstr "Please enter the inventory number of the part."
+
+msgid "Die Inventarnummer {number} gibt es in dieser Gruppe nicht."
+msgstr "The inventory number {number} does not exist in this group."
+
+msgid "Der Gegenstand gehört zu keinem Satz."
+msgstr "The item does not belong to a set."
+
+msgid "Diesen Hauptgegenstand gibt es in dieser Gruppe nicht."
+msgstr "This main item does not exist in this group."
+
+msgid "Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern."
+msgstr "Only the group that owns the item can change its set."
+
+msgid "Ein Satz besteht nur aus Einzelstücken, {number} hat eine Menge."
+msgstr "A set consists of single items only, {number} has a quantity."
+
+msgid "Ansehen"
+msgstr "View"
+
+msgid "Ansehen und ausgeben"
+msgstr "View and issue"
+
+msgid "Ansehen, ausgeben und bearbeiten"
+msgstr "View, issue and edit"
+
+msgid "Diese Gruppe gibt es in diesem Konto nicht."
+msgstr "This group does not exist in this account."
+
+msgid "Die Gruppe hat aus dieser Freigabe noch einen Gegenstand ausgegeben. Sie muss ihn zuerst zurücknehmen."
+msgid_plural "Die Gruppe hat aus dieser Freigabe noch {count} Gegenstände ausgegeben. Sie muss sie zuerst zurücknehmen."
+msgstr[0] "The group still has one item issued from this share. It must take it back first."
+msgstr[1] "The group still has {count} items issued from this share. It must take them back first."
+
+msgid "In Benutzung"
+msgstr "In use"
+
+msgid "Verfügbar"
+msgstr "Available"
+
+msgid "In Reparatur"
+msgstr "In repair"
+
+msgid "Die Kategorie gehört zu einem anderen Bereich."
+msgstr "The category belongs to another area."
+
+msgid "Die Inventarnummer {number} gibt es in der Gruppe {group} schon."
+msgstr "The inventory number {number} already exists in the group {group}."
+
+msgid "Eigene"
+msgstr "Own"
+
+msgid "Von anderen Gruppen"
+msgstr "From other groups"
+
+msgid "{number} ist an ein Mitglied ausgegeben. Nimm den Gegenstand zuerst zurück, dann lässt er sich umbuchen."
+msgstr "{number} is issued to a member. Take the item back first, then it can be moved."
+
+msgid "In diesem Bereich haben Gegenstände keine Größe."
+msgstr "Items in this area have no size."
+
+msgid "In diesem Bereich gibt es keine Größen."
+msgstr "There are no sizes in this area."
+
+msgid "von anderen Gruppen"
+msgstr "from other groups"
+
+msgid "überfällig"
+msgstr "overdue"
+
+msgid "Prüfung überfällig"
+msgstr "Inspection overdue"
+
+msgid "Prüfung fällig"
+msgstr "Inspection due"
+
+msgid "Inventur offen"
+msgstr "Stocktaking open"
+
+msgid "bei Inventur nicht gefunden"
+msgstr "not found at stocktaking"
+
+msgid "reparaturbedürftig oder defekt"
+msgstr "needs repair or defective"
+
+msgid "Ausgaben {year}"
+msgstr "Expenses {year}"
+
+msgid "Wartung {year}"
+msgstr "Maintenance {year}"
+
+msgid "ohne Kaufdaten"
+msgstr "without purchase data"
+
+msgid "Ausgaben für das Inventar"
+msgstr "Expenses for the inventory"
+
+msgid "Anschaffungen"
+msgstr "Purchases"
+
+msgid "Wartung und Reparatur"
+msgstr "Maintenance and repairs"
+
+msgid "Anschaffungen nach Kaufdatum, Wartung nach Erledigung, offene nach Meldung."
+msgstr "Purchases by purchase date, maintenance by completion, open ones by report."
+
+msgid "Fällige Rückgaben"
+msgstr "Returns due"
+
+msgid "Ausgabe"
+msgstr "Issue"
+
+msgid "Fällige Prüfungen"
+msgstr "Inspections due"
+
+msgid "Dazu {count} noch nie geprüft."
+msgstr "{count} never inspected."
+
+msgid "Ausgaben"
+msgstr "Issues"
+
+msgid "Prüfungen überfällig"
+msgstr "Inspections overdue"
+
+msgid "Prüfungen fällig"
+msgstr "Inspections due"
+
+msgid "Gegenstände in Reparatur"
+msgstr "Items in repair"
+
+msgid "Inventuren offen"
+msgstr "Stocktakings open"
+
+msgid "Inventuren abgeschlossen (Jahr)"
+msgstr "Stocktakings finished (year)"
+
+msgid "Bei der Inventur nicht gefunden"
+msgstr "Not found at stocktaking"
+
+msgid "Bekleidungsteile frei"
+msgstr "Free clothing parts"
+
+msgid "Gegenstände in Benutzung"
+msgstr "Items in use"
+
+msgid "Gegenstände: {area}"
+msgstr "Items: {area}"
+
+msgid "Gegenstände verfügbar"
+msgstr "Items available"
+
+msgid "Eigene Gegenstände ausgegeben"
+msgstr "Own items issued"
+
+msgid "Gegenstände ausgesondert (gesamt)"
+msgstr "Items retired (total)"
+
+msgid "Gegenstände anderer Gruppen (freigegeben)"
+msgstr "Items of other groups (shared)"
+
+msgid "Gegenstände mit Fotos"
+msgstr "Items with photos"
+
+msgid "Anschaffungspreise (Euro)"
+msgstr "Purchase prices (euros)"
+
+msgid "Anschaffungspreise: {area} (Euro)"
+msgstr "Purchase prices: {area} (euros)"
+
+msgid "Wiederbeschaffungswert (Euro)"
+msgstr "Replacement value (euros)"
+
+msgid "Gegenstände neu aufgenommen"
+msgstr "Items newly added"
+
+msgid "Gegenstände ausgesondert"
+msgstr "Items retired"
+
+msgid "Empfänger"
+msgstr "Recipient"
+
+msgid "Der Stand ist zu alt. Bitte alles neu abgleichen."
+msgstr "The data is too old. Please sync everything again."
+
+msgid "– keine –"
+msgstr "– none –"
+
+msgid "Prüfintervall"
+msgstr "Inspection interval"
+
+msgid "Andere…"
+msgstr "Other…"
+
+msgid "%(label)s: anderer Wert"
+msgstr "%(label)s: other value"
+
+msgid "%(values)s unter Kategorien anlegen"
+msgstr "Create %(values)s under Categories"
+
+msgid "Keine Treffer."
+msgstr "No results."
+
+msgid "Probiere einen anderen Suchbegriff oder setze die Filter zurück."
+msgstr "Try another search term or reset the filters."
+
+msgid "Filter zurücksetzen"
+msgstr "Reset filters"
+
+msgid "Noch keine Gegenstände in %(area)s."
+msgstr "No items in %(area)s yet."
+
+msgid "Lege den ersten Gegenstand mit „Neu“ an."
+msgstr "Create the first item with \"New\"."
+
+msgid "Neu"
+msgstr "New"
+
+msgid "Seiten"
+msgstr "Pages"
+
+msgid "Erste Seite"
+msgstr "First page"
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "Seite %(page)s von %(count)s"
+msgstr "Page %(page)s of %(count)s"
+
+msgid "Weiter"
+msgstr "Next"
+
+msgid "Letzte Seite"
+msgstr "Last page"
+
+msgid "%(num)s Gegenstand"
+msgid_plural "%(num)s Gegenstände"
+msgstr[0] "%(num)s item"
+msgstr[1] "%(num)s items"
+
+msgid "Auswahl"
+msgstr "Selection"
+
+msgid "%(number)s auswählen"
+msgstr "Select %(number)s"
+
+msgid "von %(name)s"
+msgstr "from %(name)s"
+
+msgid "Größe %(size)s"
+msgstr "Size %(size)s"
+
+msgid "%(out)s von %(total)s ausgegeben"
+msgstr "%(out)s of %(total)s issued"
+
+msgid "Ausgeben"
+msgstr "Issue"
+
+msgid "Der Bestand ist leer. Trag über „Bearbeiten“ wieder eine Menge ein, um auszugeben."
+msgstr "The stock is empty. Enter a quantity again under \"Edit\" to issue."
+
+msgid "%(out)s von %(total)s %(unit)s ausgegeben, frei: %(free)s."
+msgstr "%(out)s of %(total)s %(unit)s issued, free: %(free)s."
+
+msgid "nicht mehr in der Gruppe"
+msgstr "no longer in the group"
+
+msgid "seit %(day)s"
+msgstr "since %(day)s"
+
+msgid "zurück bis %(day)s"
+msgstr "back by %(day)s"
+
+msgid "von einer anderen Gruppe ausgegeben"
+msgstr "issued by another group"
+
+msgid "Zurücknehmen"
+msgstr "Take back"
+
+msgid "Nicht ausgegeben."
+msgstr "Not issued."
+
+msgid "%(label)s: andere"
+msgstr "%(label)s: other"
+
+msgid "Einheiten unter Kategorien anlegen"
+msgstr "Create units under Categories"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "Zustand und Bemerkung"
+msgstr "Condition and note"
+
+msgid "unverändert"
+msgstr "unchanged"
+
+msgid "Da und speichern"
+msgstr "Present and save"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Keine Gegenstände in dieser Ansicht."
+msgstr "No items in this view."
+
+msgid "Abschließen"
+msgstr "Finish"
+
+msgid "Beim Abschließen gehen die Ergebnisse an die Gegenstände (zuletzt geprüft, Zustand). Nicht geprüfte Einträge bleiben unverändert."
+msgstr "Finishing passes the results on to the items (last inspected, condition). Entries that were not checked stay unchanged."
+
+msgid "Gezählte Mengen in den Bestand übernehmen"
+msgstr "Adopt counted quantities into the stock"
+
+msgid "begonnen am %(moment)s"
+msgstr "started on %(moment)s"
+
+msgid "abgeschlossen am %(day)s"
+msgstr "finished on %(day)s"
+
+msgid "Inventur abschließen"
+msgstr "Finish stocktaking"
+
+msgid "Inventur wirklich löschen? Alle Eingaben gehen verloren."
+msgstr "Really delete the stocktaking? All entries will be lost."
+
+msgid "Inventur löschen"
+msgstr "Delete stocktaking"
+
+msgid "Fehlende Gegenstände aussondern"
+msgstr "Retire missing items"
+
+msgid "Als Grund steht „%(reason)s“. Ausgegebene Gegenstände lassen sich nicht aussondern."
+msgstr "The reason given is \"%(reason)s\". Issued items cannot be retired."
+
+msgid "Ausgewählte aussondern"
+msgstr "Retire selected"
+
+msgid "Fortschritt"
+msgstr "Progress"
+
+msgid "%(checked)s von %(total)s geprüft"
+msgstr "%(checked)s of %(total)s checked"
+
+msgid "%(count)s gefunden"
+msgstr "%(count)s found"
+
+msgid "%(count)s fehlen"
+msgstr "%(count)s missing"
+
+msgid "%(num)s Abweichung"
+msgid_plural "%(num)s Abweichungen"
+msgstr[0] "%(num)s discrepancy"
+msgstr[1] "%(num)s discrepancies"
+
+msgid "%(count)s zusätzlich"
+msgstr "%(count)s additional"
+
+msgid "Geprüft: %(checked)s von %(total)s"
+msgstr "Checked: %(checked)s of %(total)s"
+
+msgid "Abhaken"
+msgstr "Tick off"
+
+msgid "QR-Code oder Inventarnummer scannen"
+msgstr "Scan QR code or inventory number"
+
+msgid "Ein Handscanner tippt die Nummer oder die Adresse des QR-Codes und Enter, das genügt. Von Hand geht auch die Inventarnummer."
+msgstr "A handheld scanner types the number or the address of the QR code plus Enter, that is enough. The inventory number also works by hand."
+
+msgid "Filter"
+msgstr "Filter"
+
+msgid "nicht auf der Liste"
+msgstr "not on the list"
+
+msgid "Einzelstück"
+msgstr "Single item"
+
+msgid "Soll: %(quantity)s %(unit)s"
+msgstr "Target: %(quantity)s %(unit)s"
+
+msgid "gezählt: %(quantity)s %(unit)s"
+msgstr "counted: %(quantity)s %(unit)s"
+
+msgid "gefunden"
+msgstr "found"
+
+msgid "fehlt"
+msgstr "missing"
+
+msgid "offen"
+msgstr "open"
+
+msgid "geprüft am %(moment)s"
+msgstr "checked on %(moment)s"
+
+msgid "Da"
+msgstr "Present"
+
+msgid "Gezählte Menge"
+msgstr "Counted quantity"
+
+msgid "Zählen"
+msgstr "Count"
+
+msgid "%(number)s ist angelegt. Jetzt das Etikett mit QR-Code drucken?"
+msgstr "%(number)s has been created. Print the label with the QR code now?"
+
+msgid "Etikett drucken"
+msgstr "Print label"
+
+msgid "Ausgegeben durch %(name)s. Nur diese Gruppe kann ihn zurücknehmen."
+msgstr "Issued by %(name)s. Only this group can take it back."
+
+msgid "Von einer anderen Gruppe ausgegeben."
+msgstr "Issued by another group."
+
+msgid "Vorgemerkt"
+msgstr "Reserved"
+
+msgid "Vormerkung wirklich aufheben? Der Gegenstand lässt sich dann im Zeitraum wieder ausgeben."
+msgstr "Really cancel the reservation? The item can then be issued again in that period."
+
+msgid "Aufheben"
+msgstr "Cancel"
+
+msgid "Im vorgemerkten Zeitraum geht der Gegenstand nicht an andere hinaus. Wer darf, kann die Vormerkung bei der Ausgabe bewusst übergehen."
+msgstr "In the reserved period the item does not go out to others. Those who may can deliberately override the reservation when issuing."
+
+msgid "Satz"
+msgstr "Set"
+
+msgid "Teil von %(link)s"
+msgstr "Part of %(link)s"
+
+msgid "Aus Satz nehmen"
+msgstr "Take out of set"
+
+msgid "Herausnehmen"
+msgstr "Take out"
+
+msgid "Noch keine Teile."
+msgstr "No parts yet."
+
+msgid "Teil hinzufügen"
+msgstr "Add part"
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Inventarnummer eines Einzelstücks deiner Gruppe, z. B. Koffer oder Mundstück. Ausgegeben wird der Satz auf Wunsch mit allen Teilen."
+msgstr "Inventory number of a single item of your group, e.g. case or mouthpiece. The set is issued with all its parts on request."
+
+msgid "%(title)s verwalten"
+msgstr "Manage %(title)s"
+
+msgid "Verwalten"
+msgstr "Manage"
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Wartungseintrag"
+msgstr "Maintenance record"
+
+msgid "Keiner"
+msgstr "None"
+
+msgid "Als Titelbild"
+msgstr "As cover photo"
+
+msgid "Nicht mehr als Rechnung des Kaufs"
+msgstr "No longer as invoice of the purchase"
+
+msgid "Als Rechnung des Kaufs"
+msgstr "As invoice of the purchase"
+
+msgid "„%(title)s“ wirklich löschen?"
+msgstr "Really delete \"%(title)s\"?"
+
+msgid "Fotos und Dokumente"
+msgstr "Photos and documents"
+
+msgid "Fotos"
+msgstr "Photos"
+
+msgid "(neuer Tab)"
+msgstr "(new tab)"
+
+msgid "Titelbild"
+msgstr "Cover photo"
+
+msgid "Dokumente"
+msgstr "Documents"
+
+msgid "Rechnung des Kaufs"
+msgstr "Invoice of the purchase"
+
+msgid "Öffnen"
+msgstr "Open"
+
+msgid "%(title)s (neuer Tab)"
+msgstr "%(title)s (new tab)"
+
+msgid "Herunterladen"
+msgstr "Download"
+
+msgid "Noch keine Fotos oder Dokumente."
+msgstr "No photos or documents yet."
+
+msgid "Noch keine Fotos."
+msgstr "No photos yet."
+
+msgid "Ausgesondert seit %(day)s"
+msgstr "Retired since %(day)s"
+
+msgid "Das Limit von %(limit)s Dateien ist erreicht. Lösche zuerst eine Datei."
+msgstr "The limit of %(limit)s files has been reached. Delete a file first."
+
+msgid "Von %(name)s"
+msgstr "From %(name)s"
+
+msgid "Fotos hinzufügen"
+msgstr "Add photos"
+
+msgid "JPEG, PNG, WebP oder HEIC. Auf dem Handy kannst du direkt ein Foto aufnehmen."
+msgstr "JPEG, PNG, WebP or HEIC. On a phone you can take a photo directly."
+
+msgid "Titel (optional, nur bei einer Datei)"
+msgstr "Title (optional, for a single file only)"
+
+msgid "Hochladen"
+msgstr "Upload"
+
+msgid "Dokumente hinzufügen"
+msgstr "Add documents"
+
+msgid "PDF oder Bild, zum Beispiel Rechnung oder Garantie."
+msgstr "PDF or image, for example invoice or warranty."
+
+msgid "%(count)s von %(limit)s Dateien."
+msgstr "%(count)s of %(limit)s files."
+
+msgid "Kauf"
+msgstr "Purchase"
+
+msgid "Rechnung"
+msgstr "Invoice"
+
+msgid "Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen."
+msgstr "No purchase data. You can enter it under “Edit”."
+
+msgid "Eintragen"
+msgstr "Add"
+
+msgid "Dieser Gegenstand gehört zur Gruppe %(name)s und ist für euch freigegeben."
+msgstr "This item belongs to the group %(name)s and is shared with you."
+
+msgid "%(kind)s gemeldet"
+msgstr "%(kind)s reported"
+
+msgid "Gemeldet %(day)s"
+msgstr "Reported %(day)s"
+
+msgid "Erledigt %(day)s"
+msgstr "Done %(day)s"
+
+msgid "Rechnung %(number)s"
+msgstr "Invoice %(number)s"
+
+msgid "Nächste Fälligkeit %(day)s"
+msgstr "Next due %(day)s"
+
+msgid "Ergebnis: %(result)s"
+msgstr "Result: %(result)s"
+
+msgid "Noch keine Einträge. Wartungen, Reparaturen und Prüfungen erscheinen hier."
+msgstr "No entries yet. Maintenance, repairs and inspections appear here."
+
+msgid "Aussondern"
+msgstr "Retire"
+
+msgid "Schließen"
+msgstr "Close"
+
+msgid "Ausgesonderte Gegenstände bleiben mit ihrem Verlauf erhalten und lassen sich wieder aufnehmen."
+msgstr "Retired items keep their history and can be restored."
+
+msgid "Ausgesondert am"
+msgstr "Retired on"
+
+msgid "Grund"
+msgstr "Reason"
+
+msgid "z. B. defekt, verkauft, verloren"
+msgstr "e.g. defective, sold, lost"
+
+msgid "Bearbeiten"
+msgstr "Edit"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Wieder aufnehmen"
+msgstr "Restore"
+
+msgid "Aussondern…"
+msgstr "Retire…"
+
+msgid "Erst zurückgeben lassen"
+msgstr "Have it returned first"
+
+msgid "Erst zurücknehmen"
+msgstr "Take back first"
+
+msgid "„%(name)s“ wirklich löschen? Nur für Fehleingaben, sonst aussondern."
+msgstr "Really delete \"%(name)s\"? Only for mistaken entries, otherwise retire."
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Instrument"
+msgstr "Instrument"
+
+msgid "noch nie geprüft"
+msgstr "never inspected"
+
+msgid "%(interval)s (Kategorie)"
+msgstr "%(interval)s (category)"
+
+msgid "– unbekannt –"
+msgstr "– unknown –"
+
+msgid "Wiederbeschaffungs&shy;wert (Euro)"
+msgstr "Replace&shy;ment value (euros)"
+
+msgid "z. B. 1.200,00"
+msgstr "e.g. 1.200,00"
+
+msgid "%(number)s bearbeiten"
+msgstr "Edit %(number)s"
+
+msgid "Neuer Gegenstand · %(area)s"
+msgstr "New item · %(area)s"
+
+msgid "Dieser Gegenstand gehört %(name)s."
+msgstr "This item belongs to %(name)s."
+
+msgid "Leer lassen für die nächste freie Nummer der Kategorie (z. B. %(example)s)."
+msgstr "Leave empty for the next free number of the category (e.g. %(example)s)."
+
+msgid "– ohne –"
+msgstr "– none –"
+
+msgid "Instrument (Liste der Noten)"
+msgstr "Instrument (list of scores)"
+
+msgid "Erst Bezeichnung und Kategorie angeben, dann lassen sich die übrigen Felder ausfüllen."
+msgstr "Enter name and category first, then the other fields can be filled in."
+
+msgid "Hersteller und Modell"
+msgstr "Manufacturer and model"
+
+msgid "Neue Kategorien"
+msgstr "New categories"
+
+msgid "Kürzel %(prefix)s"
+msgstr "Abbreviation %(prefix)s"
+
+msgid "Neue Werte in Kategorien"
+msgstr "New values in categories"
+
+msgid "neu"
+msgstr "new"
+
+msgid "Diese Größen und Farben stehen noch nicht in der Liste ihrer Kategorie. Der Import fügt sie dort hinzu."
+msgstr "These sizes and colors are not yet in the list of their category. The import adds them there."
+
+msgid "Neue Standorte"
+msgstr "New locations"
+
+msgid "Der Import fügt sie der Liste der Standorte hinzu."
+msgstr "The import adds them to the list of locations."
+
+msgid "geändert"
+msgstr "changed"
+
+msgid "Neue Hersteller, Modelle und Shops"
+msgstr "New manufacturers, models and shops"
+
+msgid "Diese Werte stehen noch nicht in den Listen der Gruppe. Der Import fügt sie dort hinzu."
+msgstr "These values are not yet in the lists of the group. The import adds them there."
+
+msgid "Hersteller %(name)s"
+msgstr "Manufacturer %(name)s"
+
+msgid "Modell %(name)s"
+msgstr "Model %(name)s"
+
+msgid "Shop %(name)s"
+msgstr "Shop %(name)s"
+
+msgid "Fehler"
+msgstr "Error"
+
+msgid "(ohne Bezeichnung)"
+msgstr "(no name)"
+
+msgid "leer"
+msgstr "empty"
+
+msgid "wird ausgesondert"
+msgstr "will be retired"
+
+msgid "%(recipient)s: ausgegeben am %(issued)s, zurückgegeben am %(returned)s"
+msgstr "%(recipient)s: issued on %(issued)s, returned on %(returned)s"
+
+msgid "ausgegeben an %(recipient)s seit %(issued)s"
+msgstr "issued to %(recipient)s since %(issued)s"
+
+msgid "%(kind)s vom %(day)s: %(description)s (%(status)s)"
+msgstr "%(kind)s from %(day)s: %(description)s (%(status)s)"
+
+msgid "Keine Hinweise."
+msgstr "No notes."
+
+msgid "Zeilen der Ausgaben, die nicht übernommen werden"
+msgstr "Rows of issues that are not imported"
+
+msgid "übersprungen"
+msgstr "skipped"
+
+msgid "Import"
+msgstr "Import"
+
+msgid "Zeilen der Wartung, die nicht übernommen werden"
+msgstr "Rows of maintenance that are not imported"
+
+msgid "%(num)s Eintrag übernehmen"
+msgid_plural "%(num)s Einträge übernehmen"
+msgstr[0] "Import %(num)s entry"
+msgstr[1] "Import %(num)s entries"
+
+msgid "Einträge mit Fehlern werden nicht übernommen."
+msgstr "Entries with errors are not imported."
+
+msgid "Aus dieser Zuordnung entsteht nichts. Prüfe die Rollen, die Spalten und die Hinweise oben."
+msgstr "Nothing results from this mapping. Check the roles, the columns and the notes above."
+
+msgid "Andere Datei wählen"
+msgstr "Choose another file"
+
+msgid "%(num)s Blatt"
+msgid_plural "%(num)s Blätter"
+msgstr[0] "%(num)s sheet"
+msgstr[1] "%(num)s sheets"
+
+msgid "%(num)s Zeile"
+msgid_plural "%(num)s Zeilen"
+msgstr[0] "%(num)s row"
+msgstr[1] "%(num)s rows"
+
+msgid "Was ist in diesem Blatt?"
+msgstr "What is in this sheet?"
+
+msgid "Rolle wählen und neu prüfen, dann werden die Spalten zugeordnet."
+msgstr "Choose a role and check again, then the columns are mapped."
+
+msgid "Spalten zuordnen"
+msgstr "Map columns"
+
+msgid "(Spalte %(number)s)"
+msgstr "(column %(number)s)"
+
+msgid "– nicht übernehmen –"
+msgstr "– do not import –"
+
+msgid "Import prüfen"
+msgstr "Review import"
+
+msgid "Vorschau der ersten %(num)s Zeile"
+msgid_plural "Vorschau der ersten %(num)s Zeilen"
+msgstr[0] "Preview of the first %(num)s row"
+msgstr[1] "Preview of the first %(num)s rows"
+
+msgid "Unbekannte Kategorien anlegen"
+msgstr "Create unknown categories"
+
+msgid "Neu prüfen"
+msgstr "Check again"
+
+msgid "Prüfbericht"
+msgstr "Check report"
+
+msgid "%(count)s neu"
+msgstr "%(count)s new"
+
+msgid "%(count)s geändert"
+msgstr "%(count)s changed"
+
+msgid "%(count)s unverändert"
+msgstr "%(count)s unchanged"
+
+msgid "%(count)s mit Fehler"
+msgstr "%(count)s with errors"
+
+msgid "%(count)s ausgesondert"
+msgstr "%(count)s retired"
+
+msgid "%(count)s offene Ausgaben"
+msgstr "%(count)s open issues"
+
+msgid "%(count)s Rückgaben"
+msgstr "%(count)s returns"
+
+msgid "%(count)s Wartungseinträge"
+msgstr "%(count)s maintenance records"
+
+msgid "Dir fehlt das Recht „Inventar ausgeben“. Ausgaben („Zugeordnet an“ und das Blatt „Ausgabe-Rückgabe“) werden deshalb nicht übernommen."
+msgstr "You lack the permission \"Issue inventory\". Issues (\"Assigned to\" and the sheet \"Issue-Return\") are therefore not imported."
+
+msgid "Excel- oder CSV-Datei (.xlsx, .csv)"
+msgstr "Excel or CSV file (.xlsx, .csv)"
+
+msgid "Blätter wie „Gesamtinventar“, ein Blatt je Bereich, „Ausgabe-Rückgabe“ und „Reparaturen-Wartung“ werden erkannt."
+msgstr "Sheets like \"Total inventory\", one sheet per area, \"Issue-Return\" and \"Repairs-Maintenance\" are recognized."
+
+msgid "Gegenstände mit vorhandener Inventarnummer werden aktualisiert und nicht doppelt angelegt."
+msgstr "Items with an existing inventory number are updated and not created twice."
+
+msgid "Leere Zellen löschen nichts."
+msgstr "Empty cells delete nothing."
+
+msgid "Höchstens %(rows)s Zeilen in allen Blättern"
+msgstr "At most %(rows)s rows in all sheets"
+
+msgid ", höchstens %(sheets)s Blätter"
+msgstr ", at most %(sheets)s sheets"
+
+msgid "Im nächsten Schritt prüfst du die Zuordnung. Übernommen wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert."
+msgstr "In the next step you check the mapping. Nothing is imported until you confirm, the file is not stored."
+
+msgid "Datei prüfen"
+msgstr "Check file"
+
+msgid "Lade eine Excel-Datei (.xlsx, alle Blätter) oder eine CSV-Datei hoch, zum Beispiel deine bisherige Inventarliste."
+msgstr "Upload an Excel file (.xlsx, all sheets) or a CSV file, for example your existing inventory list."
+
+msgid "Instrumente, Bekleidung, Technik sowie Zelt- und Festausrüstung von %(name)s"
+msgstr "Instruments, clothing, technology and tent and event equipment of %(name)s"
+
+msgid "Etiketten drucken"
+msgstr "Print labels"
+
+msgid "QR-Etiketten für Gegenstände und Koffer"
+msgstr "QR labels for items and cases"
+
+msgid "Bestand exportieren"
+msgstr "Export stock"
+
+msgid "Alle Gegenstände in Benutzung als Excel-Datei, einzelne Bereiche gefiltert in der Liste"
+msgstr "All items in use as an Excel file, individual areas filtered in the list"
+
+msgid "Bestand als CSV"
+msgstr "Stock as CSV"
+
+msgid "Dieselben Gegenstände als CSV-Datei mit Semikolon"
+msgstr "The same items as a CSV file with semicolons"
+
+msgid "Noch keine Gegenstände."
+msgstr "No items yet."
+
+msgid "Das Inventar wird gerade aufgebaut: Gegenstände, Kategorien und der Import der bisherigen Liste folgen."
+msgstr "The inventory is being set up: items, categories and the import of the existing list follow."
+
+msgid "Herkunft"
+msgstr "Origin"
+
+msgid "Sortierung"
+msgstr "Sort order"
+
+msgid "Einträge pro Seite"
+msgstr "Entries per page"
+
+msgid "Liste exportieren"
+msgstr "Export list"
+
+msgid "Mit Auswahl nehmen Etiketten und Ausgeben nur die gewählten Zeilen."
+msgstr "With a selection, labels and issuing use only the selected rows."
+
+msgid "Ausgeben nimmt die gewählten Zeilen."
+msgstr "Issuing uses the selected rows."
+
+msgid "Mit Auswahl nehmen die Etiketten nur die gewählten Zeilen."
+msgstr "With a selection, labels use only the selected rows."
+
+msgid "Ohne Auswahl nehmen die Etiketten die Filter."
+msgstr "Without a selection, labels use the filters."
+
+msgid "Der Export nimmt alle Seiten der Liste."
+msgstr "The export includes all pages of the list."
+
+msgid "Bereiche"
+msgstr "Areas"
+
+msgid "Nur „%(name)s“"
+msgstr "Only \"%(name)s\""
+
+msgid "alle anzeigen"
+msgstr "show all"
+
+msgid "Filtern"
+msgstr "Filter"
+
+msgid "Suche nach Nummer, Bezeichnung, Seriennummer oder Hersteller"
+msgstr "Search by number, name, serial number or manufacturer"
+
+msgid "Nummer, Name, Hersteller …"
+msgstr "Number, name, manufacturer …"
+
+msgid "Bemerkung zu %(label)s"
+msgstr "Note on %(label)s"
+
+msgid "Bemerkung, z. B. fehlt ein Teil"
+msgstr "Note, e.g. a part is missing"
+
+msgid "Vorgemerkt: %(text)s"
+msgstr "Reserved: %(text)s"
+
+msgid "Noch nichts gescannt. Höchstens %(limit)s Gegenstände auf einmal."
+msgstr "Nothing scanned yet. At most %(limit)s items at once."
+
+msgid "Mitglied der Gruppe oder Name einer Person ohne Konto."
+msgstr "A member of the group or the name of a person without an account."
+
+msgid "Kontakt (optional)"
+msgstr "Contact (optional)"
+
+msgid "Ausgegeben am"
+msgstr "Issued on"
+
+msgid "Zurück bis (optional)"
+msgstr "Return by (optional)"
+
+msgid "Zustand bei Ausgabe (optional)"
+msgstr "Condition at issue (optional)"
+
+msgid "Notiz (optional)"
+msgstr "Note (optional)"
+
+msgid "Zurück am"
+msgstr "Returned on"
+
+msgid "Teile von Sätzen mitnehmen"
+msgstr "Take parts of sets along"
+
+msgid "Teile von Sätzen mit zurücknehmen"
+msgstr "Take parts of sets back too"
+
+msgid "Ist ein Gegenstand der Hauptteil eines Satzes, gehen seine Teile mit hinaus."
+msgstr "If an item is the main part of a set, its parts go out with it."
+
+msgid "Ist ein Gegenstand der Hauptteil eines Satzes, kommen seine Teile vom selben Empfänger mit zurück."
+msgstr "If an item is the main part of a set, its parts come back with it from the same recipient."
+
+msgid "Vormerkungen übergehen und trotzdem ausgeben"
+msgstr "Override reservations and issue anyway"
+
+msgid "Einige Gegenstände sind für ein Projekt vorgemerkt. Ohne Häkchen gehen sie im vorgemerkten Zeitraum nicht hinaus."
+msgstr "Some items are reserved for a project. Without the check mark they do not go out in the reserved period."
+
+msgid "%(num)s Gegenstand ausgeben"
+msgid_plural "%(num)s Gegenstände ausgeben"
+msgstr[0] "Issue %(num)s item"
+msgstr[1] "Issue %(num)s items"
+
+msgid "%(num)s Gegenstand zurücknehmen"
+msgid_plural "%(num)s Gegenstände zurücknehmen"
+msgstr[0] "Take back %(num)s item"
+msgstr[1] "Take back %(num)s items"
+
+msgid "Rücknahme per Scan"
+msgstr "Return by scan"
+
+msgid "Etiketten nacheinander scannen, die Liste prüfen und einmal bestätigen."
+msgstr "Scan the labels one after another, check the list and confirm once."
+
+msgid "Ausgabe gespeichert. Den Ausgabeschein für alle Gegenstände dieser Ausgabe kannst du jetzt drucken."
+msgstr "Issue saved. You can now print the issue slip for all items of this issue."
+
+msgid "Ausgabeschein drucken"
+msgstr "Print issue slip"
+
+msgid "Kamerabild"
+msgstr "Camera image"
+
+msgid "Kamera starten"
+msgstr "Start camera"
+
+msgid "Kamera aus"
+msgstr "Camera off"
+
+msgid "Ein Handscanner oder das Eintippen der Inventarnummer geht auch."
+msgstr "A handheld scanner or typing in the inventory number also works."
+
+msgid "Inventarnummer oder QR-Code"
+msgstr "Inventory number or QR code"
+
+msgid "QR-Code oder Inventarnummer"
+msgstr "QR code or inventory number"
+
+msgid "Gescannt (%(count)s)"
+msgstr "Scanned (%(count)s)"
+
+msgid "bei %(name)s seit %(day)s"
+msgstr "with %(name)s since %(day)s"
+
+msgid "%(label)s entfernen"
+msgstr "Remove %(label)s"
+
+msgid "Menge zurück"
+msgstr "Quantity returned"
+
+msgid "frei: %(free)s von %(total)s %(unit)s"
+msgstr "free: %(free)s of %(total)s %(unit)s"
+
+msgid "ausgegeben: %(count)s %(unit)s"
+msgstr "issued: %(count)s %(unit)s"
+
+msgid "Zustand von %(label)s"
+msgstr "Condition of %(label)s"
+
+msgid "Zustand unverändert"
+msgstr "Condition unchanged"
+
+msgid "{count} Foto(s) oder Dokument(e) von Gegenständen übersprungen."
+msgstr "{count} photo(s) or document(s) of items skipped."
+
+msgid "unbekannter Bereich."
+msgstr "unknown area."
+
+msgid "ungültige Angaben."
+msgstr "invalid data."
+
+msgid "Wertelisten der Kategorie „{name}“ verworfen: {reason}"
+msgstr "Value lists of the category \"{name}\" discarded: {reason}"
+
+msgid "Prüfarten und -intervalle der Kategorie „{name}“ verworfen: {reason}"
+msgstr "Inspection kinds and intervals of the category \"{name}\" discarded: {reason}"
+
+msgid "Kategorie „{name}“ übersprungen: {reason}"
+msgstr "Category \"{name}\" skipped: {reason}"
+
+msgid "Gegenstand {number} übersprungen: {reason}"
+msgstr "Item {number} skipped: {reason}"
+
+msgid "ohne Nummer"
+msgstr "without number"
+
+msgid "Instrument „{name}“ gibt es hier nicht ({number})."
+msgstr "The instrument \"{name}\" does not exist here ({number})."
+
+msgid "{label} „{value}“ zur Liste der Kategorie „{category}“ hinzugefügt ({number})."
+msgstr "{label} \"{value}\" added to the list of the category \"{category}\" ({number})."
+
+msgid "{number} kommt ohne Satz, der Satz im Export passt nicht."
+msgstr "{number} comes without a set, the set in the export does not fit."
+
+msgid "{count} Wartungseintrag/-einträge mit ungültigen Angaben übersprungen."
+msgstr "{count} maintenance record(s) with invalid data skipped."
+
+msgid "{count} Wartungseintrag/-einträge ohne übernommenen Gegenstand übersprungen."
+msgstr "{count} maintenance record(s) without an imported item skipped."
+
+msgid "Eine Inventur mit ungültigen Angaben wurde übersprungen."
+msgstr "A stocktaking with invalid data was skipped."
+
+msgid "Eine Freigabe des Inventars von „{name}“ wurde übersprungen."
+msgstr "A share of the inventory of \"{name}\" was skipped."
+
+msgid "Instrumente des Vereins mit Zubehör und Koffern"
+msgstr "The club's instruments with accessories and cases"
+
+msgid "Stimmung"
+msgstr "Tuning"
+
+msgid "Bekleidung"
+msgstr "Clothing"
+
+msgid "Uniformen, Polos, Shirts, Hosen, Westen, Hüte, Helme und Krawatten"
+msgstr "Uniforms, polos, shirts, trousers, vests, hats, helmets and ties"
+
+msgid "Größen"
+msgstr "Sizes"
+
+msgid "Farbe / Ausführung"
+msgstr "Color / style"
+
+msgid "Farben"
+msgstr "Colors"
+
+msgid "Schnitte"
+msgstr "Cuts"
+
+msgid "Büromaterial"
+msgstr "Office supplies"
+
+msgid "Drucker, Laminiergerät, Stempel, Ordner und anderes für Schriftführung und Kasse"
+msgstr "Printers, laminators, stamps, binders and other things for secretary and treasurer"
+
+msgid "Titel / Bezeichnung"
+msgstr "Title / name"
+
+msgid "Komponist / Verlag"
+msgstr "Composer / publisher"
+
+msgid "Technik"
+msgstr "Technology"
+
+msgid "Licht, Ton, Kabel, Strom und EDV"
+msgstr "Light, sound, cables, power and IT"
+
+msgid "Fest & Mobiliar"
+msgstr "Events & furniture"
+
+msgid "Zelte, Festausstattung, Tische und Stühle"
+msgstr "Tents, event equipment, tables and chairs"
+
+msgid "Sonstiges"
+msgstr "Other"
+
+msgid "Notenständer und alles, was in keinen anderen Bereich passt"
+msgstr "Music stands and everything that fits no other area"
+
+msgid "Instrumente"
+msgstr "Instruments"
+
+msgid "Unbekannter Zustand. Erlaubt sind: {allowed}."
+msgstr "Unknown condition. Allowed values are: {allowed}."
+
+msgid "Sehr gut"
+msgstr "Very good"
+
+msgid "Gut"
+msgstr "Good"
+
+msgid "Gebraucht"
+msgstr "Used"
+
+msgid "Reparaturbedürftig"
+msgstr "Needs repair"
+
+msgid "Defekt"
+msgstr "Defective"
+
+msgid "Die Kosten bitte als Betrag angeben, zum Beispiel 49,90."
+msgstr "Please enter the cost as an amount, for example 49,90."
+
+msgid "Die Kosten können nicht negativ sein."
+msgstr "The cost cannot be negative."
+
+msgid "Die Kosten sind zu hoch."
+msgstr "The cost is too high."
+
+msgid "Bitte ein gültiges Kaufdatum angeben."
+msgstr "Please enter a valid purchase date."
+
+msgid "Das Kaufdatum liegt in der Zukunft."
+msgstr "The purchase date is in the future."
+
+msgid "Der Shop"
+msgstr "The shop"
+
+msgid "Als Beleg gehen nur PDF, JPEG und PNG."
+msgstr "Only PDF, JPEG and PNG are accepted as receipts."
+
+msgid "Der Beleg ist zu groß (höchstens 10 MB)."
+msgstr "The receipt is too large (10 MB at most)."
+
+msgid "Der Beleg ist leer."
+msgstr "The receipt is empty."
+
+msgid "{count} ausgegeben"
+msgstr "{count} issued"
+
+msgid "{label} dazu."
+msgstr "{label} added."
+
+msgid "Dieser Browser gibt die Kamera nicht frei. Die Inventarnummer lässt sich eintippen."
+msgstr "This browser does not allow the camera. You can type the inventory number."
+
+msgid "Die Kamera ließ sich nicht starten. Die Inventarnummer lässt sich eintippen."
+msgstr "The camera could not be started. You can type the inventory number."
+
+msgid "Kamera läuft. Etikett vor die Kamera halten."
+msgstr "Camera on. Hold a label in front of the camera."
+
+msgid "Dieser QR-Code ist kein Etikett des Inventars."
+msgstr "This QR code is not an inventory label."
+
+msgid "Einen Moment, der letzte Scan läuft noch."
+msgstr "One moment, the last scan is still running."
+
+msgid "Das ist hier nicht erlaubt, die Liste bleibt."
+msgstr "That is not allowed here, the list stays as it is."
+
+msgid "Das hat nicht geklappt, die Liste bleibt. Bitte noch einmal versuchen."
+msgstr "That did not work, the list stays as it is. Please try again."
+
+msgid "%(count)s weitere Scans wurden nicht gesendet."
+msgstr "%(count)s more scans were not sent."
+
+msgid "gefunden, nicht auf der Liste"
+msgstr "found, not on the list"
+
+msgid "{counted} von {expected} {unit}"
+msgstr "{counted} of {expected} {unit}"
+
+# Headings of the loan pages, whole phrases (#580)
+msgid "Gegenstand ausgeben"
+msgstr "Issue item"
+
+msgid "Gegenstände ausgeben"
+msgstr "Issue items"
+
+msgctxt "in a sentence"
+msgid "Gegenstand"
+msgstr "item"
+
+msgctxt "in a sentence"
+msgid "Gegenstände"
+msgstr "items"

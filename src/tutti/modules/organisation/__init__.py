@@ -1,0 +1,248 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Module "Organisation" (#441, first named "Planung"): projects and events of a club.
+
+Clubs plan concerts, festivals, anniversaries, contests and trips again and again. This module
+gathers tasks, responsibilities, deadlines and checklists that otherwise live in spreadsheets and
+messengers (milestone "Organisation: Projekte und Veranstaltungen", #441 to #455). Only the
+description lives here; the routes are imported when the app asks for them. Unlike the
+inventory, plain members read the plans and see their own tasks (decision of 05.12.2026).
+"""
+
+from pathlib import Path
+
+from fastapi import APIRouter
+
+from tutti.i18n import _l
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
+from tutti.modules.organisation import (
+    bring,  # noqa: F401  (registers the list to bring after the shift plan, whose days it uses, #544)
+    events,  # noqa: F401  (registers the mapper events, #451)
+    shifts,  # noqa: F401  (registers the shift plan as part of copies and templates, #541)
+)
+from tutti.modules.organisation.access import HELPERS, OWN, READ, SHIFTS, TEMPLATES, WRITE
+from tutti.modules.organisation.history import (
+    PROJECT_HISTORY_KIND,
+    REQUEST_HISTORY_KIND,
+    TASK_HISTORY_KIND,
+)
+from tutti.modules.organisation.mine import MINE_PATH, personal_tiles
+from tutti.modules.organisation.module_links import RESERVATION_SOURCE
+from tutti.modules.organisation.stats import (
+    STAT_FIGURES,
+    overview_charts,
+    overview_figures,
+    stat_snapshot,
+)
+from tutti.modules.organisation.suggest import FIELDS as SUGGEST_FIELDS
+from tutti.modules.organisation.transfer import ACCOUNT_TRANSFER
+from tutti.permissions import Permission
+
+
+def _load_routers() -> list[APIRouter]:
+    """Imports and returns the page routers of the module.
+
+    :return: routers below ``/g/{slug}/organisation``
+    """
+    from tutti.modules.organisation.bring_routes import router as bring_router
+    from tutti.modules.organisation.checklist_routes import router as checklist_router
+    from tutti.modules.organisation.contact_routes import router as contact_router
+    from tutti.modules.organisation.document_routes import router as document_router
+    from tutti.modules.organisation.helper_routes import router as helper_router
+    from tutti.modules.organisation.link_routes import router as link_router
+    from tutti.modules.organisation.milestone_routes import router as milestone_router
+    from tutti.modules.organisation.note_routes import router as note_router
+    from tutti.modules.organisation.reuse_routes import router as reuse_router
+    from tutti.modules.organisation.routes import router
+    from tutti.modules.organisation.shift_routes import router as shift_router
+    from tutti.modules.organisation.task_routes import router as task_router
+    from tutti.modules.organisation.template_routes import router as template_router
+    from tutti.modules.organisation.timeline_routes import router as timeline_router
+
+    return [
+        router,
+        task_router,
+        milestone_router,
+        checklist_router,
+        note_router,
+        document_router,
+        contact_router,
+        helper_router,
+        shift_router,
+        bring_router,
+        link_router,
+        timeline_router,
+        template_router,
+        reuse_router,
+    ]
+
+
+def _load_api_routers() -> list[APIRouter]:
+    """Imports and returns the JSON routers of the module.
+
+    :return: routers below ``/api/v1/g/{slug}/organisation`` (projects since #443, packages and
+        tasks since #444, milestones since #445, checklists since #447, notes, documents and
+        contacts since #449, the schedule since #446, templates, copies and shifts since #448,
+        helpers and their requests since #542, the shift plan since #541, the list to bring
+        since #544, reserved material and setlists since #453, the offline sync since #451)
+    """
+    from tutti.modules.organisation.api import router
+    from tutti.modules.organisation.bring_api import router as bring_router
+    from tutti.modules.organisation.checklist_api import router as checklist_router
+    from tutti.modules.organisation.contact_api import router as contact_router
+    from tutti.modules.organisation.document_api import router as document_router
+    from tutti.modules.organisation.helper_api import router as helper_router
+    from tutti.modules.organisation.link_api import router as link_router
+    from tutti.modules.organisation.milestone_api import router as milestone_router
+    from tutti.modules.organisation.note_api import router as note_router
+    from tutti.modules.organisation.shift_api import router as shift_router
+    from tutti.modules.organisation.sync_api import router as sync_router
+    from tutti.modules.organisation.task_api import router as task_router
+    from tutti.modules.organisation.template_api import router as template_router
+    from tutti.modules.organisation.timeline_api import router as timeline_router
+
+    return [
+        router,
+        task_router,
+        milestone_router,
+        checklist_router,
+        note_router,
+        document_router,
+        contact_router,
+        helper_router,
+        shift_router,
+        bring_router,
+        link_router,
+        timeline_router,
+        template_router,
+        sync_router,
+    ]
+
+
+def _load_personal_routers() -> list[APIRouter]:
+    """Imports and returns the page router of "Meine Aufgaben" (#444).
+
+    :return: the router below ``/g/{slug}/organisation/mine``
+    """
+    from tutti.modules.organisation.mine_routes import router
+
+    return [router]
+
+
+def _load_personal_api_routers() -> list[APIRouter]:
+    """Imports and returns the JSON router of "Meine Aufgaben" (#444).
+
+    :return: the router below ``/api/v1/g/{slug}/organisation/mine``
+    """
+    from tutti.modules.organisation.mine_api import router
+
+    return [router]
+
+
+MODULE = ModuleSpec(
+    key="organisation",
+    label=_l("Organisation"),
+    description=_l(
+        "Projekte und Veranstaltungen planen: Arbeitspakete, Aufgaben, Meilensteine, "
+        "Checklisten, Notizen, Dokumente, Kontakte, Helfer, Schichtpläne und Mitbringlisten, "
+        "mit Material aus dem Inventar und Setlists aus den Noten."
+    ),
+    load_routers=_load_routers,
+    load_api_routers=_load_api_routers,
+    # "Meine Aufgaben" (#444): reachable with organisation.eigene alone, no read permission needed
+    load_personal_routers=_load_personal_routers,
+    load_personal_api_routers=_load_personal_api_routers,
+    personal_tiles=personal_tiles,
+    role=ModuleRole("organisation", "Organisation"),
+    permissions=(
+        Permission(READ, _l("Projekte, Zeitpläne und Checklisten ansehen"), for_members=True),
+        Permission(
+            WRITE,
+            _l(
+                "Projekte, Arbeitspakete, Aufgaben, Meilensteine und Checklisten anlegen und ändern"
+            ),
+        ),
+        Permission(TEMPLATES, _l("Vorlagen für wiederkehrende Veranstaltungen pflegen")),
+        # Members are often responsible for tasks themselves, so they tick off their own (#444)
+        Permission(
+            OWN,
+            _l("Eigene Aufgaben und Checklistenpunkte sehen und abhaken (Meine Aufgaben)"),
+            for_members=True,
+        ),
+        # Personal data of third parties (#449, #542, decision of 05.12.2026): only for the role
+        # Organisation and the board, never for plain members
+        Permission(
+            HELPERS,
+            _l(
+                "Helferkartei, Helfer-Anfragen und Kontakte pflegen, mit Telefonnummern, "
+                "E-Mail-Adressen und Notizen"
+            ),
+        ),
+        # The shift plan (#541, decision of 05.12.2026): its own right, independent of writing the
+        # project; the role Organisation and the board, not members (no signing up oneself)
+        Permission(SHIFTS, _l("Schichtplan einrichten und Helfer in Schichten einteilen")),
+    ),
+    read_permission=READ,
+    # Projects and tasks keep a history (#442), written by service.py
+    history_kinds=(PROJECT_HISTORY_KIND, TASK_HISTORY_KIND, REQUEST_HISTORY_KIND),
+    # Places and names of people without an account in the project forms (#443)
+    suggest_fields=SUGGEST_FIELDS,
+    nav=(
+        NavEntry("organisation", _l("Übersicht"), "grid", "/organisation", exact=True),
+        NavEntry(
+            "organisation-projects", _l("Projekte"), "calendar-event", "/organisation/projects"
+        ),
+        # Tasks still to do of all projects by person (#444)
+        NavEntry("organisation-tasks", _l("Offene Aufgaben"), "list-check", "/organisation/tasks"),
+        # Card index of helpers (#542), only for those who maintain it
+        NavEntry(
+            "organisation-helpers",
+            _l("Helfer"),
+            "people",
+            "/organisation/helpers",
+            permission=HELPERS,
+        ),
+        # The member's own tasks (#444), also for members who may not read the plans
+        NavEntry(
+            "organisation-mine",
+            _l("Meine Aufgaben"),
+            "check2-square",
+            MINE_PATH,
+            permission=OWN,
+            mine=True,
+        ),
+    ),
+    # Setup of the module (#572, rule "Einrichtung gehört in die Verwaltung"): the pages keep their
+    # paths, so project pages still link to a contact and "Aus Vorlage" stays in the daily work
+    admin_nav=(
+        # Contacts of the group, suppliers and authorities (#449); the entry is for those who
+        # maintain them and see phone and email, members still open a contact from a project
+        NavEntry(
+            "organisation-contacts",
+            _l("Kontakte"),
+            "person-lines-fill",
+            "/organisation/contacts",
+            permission=HELPERS,
+        ),
+        # Templates for recurring events (#448), only for those who maintain them
+        NavEntry(
+            "organisation-templates",
+            _l("Vorlagen"),
+            "files",
+            "/organisation/templates",
+            permission=TEMPLATES,
+        ),
+    ),
+    nav_icon="kanban",
+    tiles=(OverviewTile(_l("Organisation"), "/organisation"),),
+    # Figures and charts of the start page and the statistics (#450): counts only, never people
+    stat_figures=STAT_FIGURES,
+    stat_snapshot=stat_snapshot,
+    overview_figures=overview_figures,
+    overview_charts=overview_charts,
+    template_dir=Path(__file__).parent / "templates",
+    # Projects reserve inventory items for their days (#453); the core then refuses to issue
+    # them to others in that period (decision of 05.12.2026)
+    reservations=RESERVATION_SOURCE,
+    # Projects, helpers, contacts and templates move with the account (#451)
+    account_transfer=ACCOUNT_TRANSFER,
+)

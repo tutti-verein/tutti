@@ -69,7 +69,8 @@ class Motif:
     """One shown page; one PNG per color scheme.
 
     :param name: First part of the file name and the name for ``--only``.
-    :param path: Page path, ``{setlist}`` is replaced by the id of the demo setlist.
+    :param path: Page path, ``{setlist}`` is replaced by the id of the demo setlist, ``{project}``
+        by the id of the demo festival (#446).
     :param device: Device key from ``DEVICES``.
     :param schemes: Color schemes, file name suffix ``hell`` or ``dunkel``.
     :param wait_for: CSS selector that must be visible before the shot, empty for none.
@@ -99,10 +100,17 @@ MOTIFS = (
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "handy"),
     Motif("verwaltung", f"/g/{GROUP}/admin/members", "desktop"),
     Motif("druckansicht", f"/g/{GROUP}/setlists/{{setlist}}/print", "desktop", ("hell",)),
+    # Projects of the organisation module with progress and next milestone (#443)
+    Motif("organisation", f"/g/{GROUP}/organisation/projects", "desktop"),
+    # Schedule of the summer festival as Gantt chart (#446), on a phone with the fixed name column
+    Motif("zeitplan", f"/g/{GROUP}/organisation/projects/{{project}}/timeline", "desktop"),
+    Motif("zeitplan", f"/g/{GROUP}/organisation/projects/{{project}}/timeline", "handy"),
 )
 
 # Demo setlist shown by the setlist motifs (see src/tutti/seed/noten.py)
 SETLIST_NAME = "Jahreskonzert"
+# Demo project shown by the schedule motifs (see src/tutti/seed/organisation.py)
+PROJECT_NAME = "Sommerfest Beispielstadt"
 
 # Turns off transitions, toasts and the focus ring so two runs look alike
 STABILIZE_CSS = """
@@ -252,13 +260,13 @@ def run_step(command: list[str], env: dict[str, str], cwd: Path) -> str:
     return result.stdout
 
 
-def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str]:
+def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str]:
     """Migrates and seeds the database and creates the signed-in board member.
 
     :param env: Environment from ``app_environment``.
     :param run_dir: Empty working directory, so ``Settings`` finds no ``.env``.
     :raise SystemExit: When a step fails, with the end of its stderr.
-    :return: Value of the session cookie and id (UUID text) of the demo setlist.
+    :return: Value of the session cookie and ids (UUID text) of the demo setlist and festival.
     """
     # Alembic finds its scripts relative to the repository; the URL comes from DATABASE_URL
     run_step([sys.executable, "-m", "alembic", "upgrade", "head"], env, ROOT)
@@ -268,7 +276,7 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str]:
         "from sqlalchemy import create_engine, select\n"
         "from sqlalchemy.orm import Session\n"
         "from tutti.config import get_settings\n"
-        "from tutti.models import Group, Role, Setlist\n"
+        "from tutti.models import Group, PlanningProject, Role, Setlist\n"
         "from tests.factories import add_member, make_user\n"
         "from tests.helpers import sign_session\n"
         "settings = get_settings()\n"
@@ -281,10 +289,14 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str]:
         '    session = {"user_id": str(user.id), "csrf_token": "x", "login_at": int(time.time())}\n'
         "    print(sign_session(session, settings))\n"
         "    print(setlist.id)\n"
+        "    project = db.scalar(select(PlanningProject).where(\n"
+        "        PlanningProject.group_id == group.id,\n"
+        f"        PlanningProject.name == {PROJECT_NAME!r}))\n"
+        "    print(project.id)\n"
     )
     output = run_step([sys.executable, "-c", code], env, run_dir)
-    cookie, setlist_id = output.split()[-2:]
-    return cookie, setlist_id
+    cookie, setlist_id, project_id = output.split()[-3:]
+    return cookie, setlist_id, project_id
 
 
 @contextlib.contextmanager
@@ -461,14 +473,14 @@ def main(argv: list[str] | None = None) -> int:
         tempfile.TemporaryDirectory(prefix="tutti-shots-") as tmp,
     ):
         env = app_environment(database_url, Path(tmp), port)
-        cookie, setlist_id = prepare_data(env, Path(tmp))
+        cookie, setlist_id, project_id = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
             browser = pw.chromium.launch(
                 executable_path=chromium, ignore_default_args=["--hide-scrollbars"]
             )
             try:
                 for motif in motifs:
-                    path = motif.path.format(setlist=setlist_id)
+                    path = motif.path.format(setlist=setlist_id, project=project_id)
                     for scheme in motif.schemes:
                         take_shot(
                             browser,

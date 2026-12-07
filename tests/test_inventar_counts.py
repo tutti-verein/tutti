@@ -620,8 +620,10 @@ def test_finish_writes_counted_event_for_checked_entries_only(
 
     finished_count(db_session, group, **{"I-1": 1, "I-2": 0})
 
-    assert [e.data["result"] for e in counted_events(db_session, found)] == ["gefunden"]
-    assert [e.data["result"] for e in counted_events(db_session, lost)] == ["fehlt"]
+    assert [(e.data["counted"], e.data["single"]) for e in counted_events(db_session, found)] == [
+        (1, True)
+    ]
+    assert [e.data["counted"] for e in counted_events(db_session, lost)] == [0]
     assert counted_events(db_session, unchecked) == []
 
 

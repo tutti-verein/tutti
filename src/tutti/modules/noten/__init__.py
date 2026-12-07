@@ -14,6 +14,7 @@ from fastapi import APIRouter, FastAPI
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
+from tutti.i18n import _l
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
 
 # Numbers every change of score sets and setlists for the offline sync, whatever writes them
@@ -24,6 +25,7 @@ from tutti.modules.noten.loans import LEND, LOAN_KIND
 
 # Keeps alphabetical setlists sorted when a piece is renamed, whatever renames it
 from tutti.modules.noten.setlists import ordering  # noqa: F401
+from tutti.modules.noten.setlists.references import REFERENCE_KIND as SETLIST_REFERENCE
 from tutti.modules.noten.stats import (
     STAT_FIGURES,
     overview_charts,
@@ -136,8 +138,8 @@ def _housekeeping(db: Session, settings: Settings) -> int:
 
 MODULE = ModuleSpec(
     key="noten",
-    label="Noten",
-    description="Notenarchiv mit PDF-Stimmen sowie Setlists zum Drucken und Teilen.",
+    label=_l("Noten"),
+    description=_l("Notenarchiv mit PDF-Stimmen sowie Setlists zum Drucken und Teilen."),
     load_routers=_load_routers,
     load_public_routers=_load_public_routers,
     load_api_routers=_load_api_routers,
@@ -147,45 +149,45 @@ MODULE = ModuleSpec(
     # Ready-made role with every right of the score archive; the import adds its right to it
     role=ModuleRole("editor", "Notenwart"),
     permissions=(
-        Permission("noten.lesen", "Noten, Setlists und Mappe ansehen", for_members=True),
-        Permission("noten.schreiben", "Noten und Setlists anlegen, ändern und löschen"),
-        Permission(LEND, "Notensätze ausleihen und zurücknehmen"),
+        Permission("noten.lesen", _l("Noten, Setlists und Mappe ansehen"), for_members=True),
+        Permission("noten.schreiben", _l("Noten und Setlists anlegen, ändern und löschen")),
+        Permission(LEND, _l("Notensätze ausleihen und zurücknehmen")),
     ),
     read_permission="noten.lesen",
     # The shop of a score set comes from the shop list of the group (#490)
     shop_permission="noten.schreiben",
     nav=(
         # Start page; its tiles lead to the pages below, which have entries of their own
-        NavEntry("music", "Übersicht", "grid", "/music", exact=True),
-        NavEntry("scores", "Notensätze", "music-note-list", "/scores"),
-        NavEntry("setlists", "Setlists", "list-ol", "/setlists"),
+        NavEntry("music", _l("Übersicht"), "grid", "/music", exact=True),
+        NavEntry("scores", _l("Notensätze"), "music-note-list", "/scores"),
+        NavEntry("setlists", _l("Setlists"), "list-ol", "/setlists"),
         # Folders of the current repertoire (#408), not "Mappen" so they are not mistaken for
         # "Meine Mappe"; their pages share the setlist routes
-        NavEntry("repertoire", "Repertoire", "journal-bookmark", "/repertoire"),
+        NavEntry("repertoire", _l("Repertoire"), "journal-bookmark", "/repertoire"),
         # The member's folder of the current setlist, listed in "Für mich" (#466)
-        NavEntry("folder", "Meine Mappe", "folder2-open", "/folder", mine=True),
+        NavEntry("folder", _l("Meine Mappe"), "folder2-open", "/folder", mine=True),
     ),
     nav_icon="file-music",
     tiles=(
         # Like the inventory: the tile of the module leads to its start page
-        OverviewTile("Noten", "/music"),
-        OverviewTile("Setlists", "/setlists"),
-        OverviewTile("Repertoire", "/repertoire"),
-        OverviewTile("Meine Mappe", "/folder"),
-        OverviewTile("Unvollständige Notensätze", "/scores?status=incomplete"),
+        OverviewTile(_l("Noten"), "/music"),
+        OverviewTile(_l("Setlists"), "/setlists"),
+        OverviewTile(_l("Repertoire"), "/repertoire"),
+        OverviewTile(_l("Meine Mappe"), "/folder"),
+        OverviewTile(_l("Unvollständige Notensätze"), "/scores?status=incomplete"),
     ),
     # Set up in the administration of the group (#466), next to the instruments of the core
     admin_nav=(
         NavEntry(
             "stock-import",
-            "Bestandsimport",
+            _l("Bestandsimport"),
             "file-earmark-spreadsheet",
             "/admin/stock-import",
             "noten.schreiben",
         ),
         NavEntry(
             "forscore",
-            "forScore-Abgleich",
+            _l("forScore-Abgleich"),
             "arrow-left-right",
             "/admin/forscore",
             "noten.schreiben",
@@ -196,6 +198,8 @@ MODULE = ModuleSpec(
     history_kinds=(HISTORY_KIND,),
     loan_kinds=(LOAN_KIND,),
     link_kinds=(LINK_KIND,),
+    # Projects of the organisation name the setlists of their concerts (#453)
+    reference_kinds=(SETLIST_REFERENCE,),
     stat_figures=STAT_FIGURES,
     stat_snapshot=stat_snapshot,
     overview_figures=overview_figures,

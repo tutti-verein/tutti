@@ -3,10 +3,10 @@
 
 Reads the ZIP written by ``account_export`` (format ``tutti-account-export``, version 1 to 3) and
 creates a new account with its groups, score sets, files, setlists and the data of the modules
-(version 3, through ``ModuleSpec.account_transfer``, e.g. the inventory), with history, loans and
-short links of all of them, and the loan terms of each group (#419, optional key ``loan_terms``,
-checked like the form: known scope, length) with its lines to sign on the slip (#420, optional key
-``slip``, only true switches on, anything else off).
+(version 3, through ``ModuleSpec.account_transfer``, e.g. the inventory and the planning), with
+history, loans and short links of all of them, and the loan terms of each group (#419, optional
+key ``loan_terms``, checked like the form: known scope, length) with its lines to sign on the slip
+(#420, optional key ``slip``, only true switches on, anything else off).
 Members are not part of the export, so the importing person names the owners. The archive is
 untrusted: only entries named in ``export.json`` below ``files/`` are read, sizes and checksums
 are checked and file names inside the app are generated, never taken from the archive.
@@ -36,6 +36,7 @@ from tutti.groups.roles import BOARD_KEY, create_standard_roles
 from tutti.groups.service import slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
 from tutti.history.service import suspended
+from tutti.i18n import N_, _
 from tutti.links.service import normalise_code
 from tutti.loans.kinds import Stock
 from tutti.loans.slip_settings import store_slip_settings
@@ -72,6 +73,7 @@ from tutti.modules import MODULES, all_terms_scopes
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.lineup import MAX_PART_COUNT, parts_from_count
 from tutti.modules.noten.setlists.ordering import sort_entries
+from tutti.modules.noten.setlists.references import REFERENCE_KIND as SETLIST_REFERENCE
 from tutti.modules.noten.setlists.service import SetlistDetails, apply_details
 from tutti.musical_keys import MusicalKey, check_tempo, clean_time_signature
 from tutti.parts import PartError, clean_part, clean_tuning, part_sort_key, split_tuned_name
@@ -125,7 +127,7 @@ class _Budget:
         """
         self.used += size
         if self.used > MAX_TOTAL_BYTES:
-            raise AccountImportError("Der Export ist entpackt zu groß.")
+            raise AccountImportError(_("Der Export ist entpackt zu groß."))
 
 
 def _read_entry(archive: zipfile.ZipFile, info: zipfile.ZipInfo, budget: _Budget) -> bytes | None:
@@ -173,19 +175,21 @@ class _ModuleReader:
         :raises AccountImportError: when the total limit of the import is exceeded.
         """
         if not path.startswith("files/") or ".." in path.split("/"):
-            self.notes.append(f"Datei übersprungen: {path or 'fehlt im Export'}")
+            self.notes.append(
+                _("Datei übersprungen: {path}").format(path=path or _("fehlt im Export"))
+            )
             return None
         try:
             info = self.archive.getinfo(path)
         except KeyError:
-            self.notes.append(f"Datei fehlt im Archiv: {path}")
+            self.notes.append(_("Datei fehlt im Archiv: {path}").format(path=path))
             return None
         content = _read_entry(self.archive, info, self.budget)
         if content is None:
-            self.notes.append(f"Datei zu groß: {path}")
+            self.notes.append(_("Datei zu groß: {path}").format(path=path))
             return None
         if sha256 is not None and hashlib.sha256(content).hexdigest() != sha256:
-            self.notes.append(f"Prüfsumme stimmt nicht: {path}")
+            self.notes.append(_("Prüfsumme stimmt nicht: {path}").format(path=path))
             return None
         return content
 
@@ -201,20 +205,22 @@ def _read_json(archive: zipfile.ZipFile) -> dict[str, Any]:
     try:
         info = archive.getinfo("export.json")
     except KeyError as error:
-        raise AccountImportError("Das ist kein Tutti-Export (export.json fehlt).") from error
+        raise AccountImportError(_("Das ist kein Tutti-Export (export.json fehlt).")) from error
     if info.file_size > MAX_JSON_BYTES:
-        raise AccountImportError("export.json ist zu groß.")
+        raise AccountImportError(_("export.json ist zu groß."))
     try:
         data = json.loads(_read_entry(archive, info, _Budget()) or b"")
     except ValueError as error:
-        raise AccountImportError("export.json ist kein gültiges JSON.") from error
+        raise AccountImportError(_("export.json ist kein gültiges JSON.")) from error
     if not isinstance(data, dict) or data.get("format") not in (
         EXPORT_FORMAT,
         *LEGACY_EXPORT_FORMATS,
     ):
-        raise AccountImportError("Das ist kein Tutti-Export.")
+        raise AccountImportError(_("Das ist kein Tutti-Export."))
     if data.get("version") not in READABLE_VERSIONS:
-        raise AccountImportError("Diese Version des Exports kann diese Installation nicht lesen.")
+        raise AccountImportError(
+            _("Diese Version des Exports kann diese Installation nicht lesen.")
+        )
     return data
 
 
@@ -266,7 +272,7 @@ def import_archive(
     try:
         archive = zipfile.ZipFile(source)
     except zipfile.BadZipFile as error:
-        raise AccountImportError("Die Datei ist kein ZIP-Archiv.") from error
+        raise AccountImportError(_("Die Datei ist kein ZIP-Archiv.")) from error
     try:
         # The archive brings its own history; creating the rows must not add a second one
         with suspended(db):
@@ -275,7 +281,7 @@ def import_archive(
         # Wrong types or values in export.json: refuse with a clear text instead of a 500
         for group in created:
             file_store(settings).delete_prefix(str(group.id))
-        raise AccountImportError("Der Export enthält ungültige Angaben.") from error
+        raise AccountImportError(_("Der Export enthält ungültige Angaben.")) from error
     except Exception:
         # The caller rolls the database back, the files written so far must go too
         for group in created:
@@ -305,7 +311,7 @@ def _import(
     :raises AccountImportError: when the archive is not a usable export.
     """
     if len(archive.infolist()) > MAX_ENTRIES:
-        raise AccountImportError("Der Export enthält zu viele Dateien.")
+        raise AccountImportError(_("Der Export enthält zu viele Dateien."))
     budget = _Budget()
     data = _read_json(archive)
     account = create_account(db, str(data.get("account", {}).get("name") or "Import"), owners)
@@ -354,8 +360,10 @@ def _import(
                 db, settings, archive, group, set_data, instruments, notes, budget
             )
             set_ids[str(set_data.get("id"))] = score_set.id
-        _import_setlists(db, group, group_data.get("setlists", []), set_ids)
+        setlist_ids = _import_setlists(db, group, group_data.get("setlists", []), set_ids)
         objects.update({(SCORE_SET_KIND, old): new for old, new in set_ids.items()})
+        # Projects of the organisation refer to setlists by their id in the export (#451)
+        objects.update({(SETLIST_REFERENCE_KIND, old): new for old, new in setlist_ids.items()})
         modules_data = group_data.get("modules")
         modules_data = modules_data if isinstance(modules_data, dict) else {}
         for module in transfers:
@@ -430,11 +438,14 @@ def _checked_time_signature(value: object) -> str | None:
     return clean_time_signature(value)
 
 
+# Kind of setlists in ``objects``, as projects of the organisation name them (#451)
+SETLIST_REFERENCE_KIND = SETLIST_REFERENCE.key
+
 # Field, German name for notes and check of the musical fields of a piece (#388)
 _MUSICAL_FIELDS = (
-    ("tempo_bpm", "Tempo", _checked_tempo),
-    ("time_signature", "Taktart", _checked_time_signature),
-    ("musical_key", "Tonart", _checked_key),
+    ("tempo_bpm", N_("Tempo"), _checked_tempo),
+    ("time_signature", N_("Taktart"), _checked_time_signature),
+    ("musical_key", N_("Tonart"), _checked_key),
 )
 
 
@@ -448,7 +459,7 @@ def musical_fields(piece_data: dict[str, Any], notes: list[str]) -> dict[str, An
     :param notes: Collects what could not be taken over.
     :return: ``tempo_bpm``, ``time_signature`` and ``musical_key`` for the new piece.
     """
-    title = piece_data.get("title") or "Ohne Titel"
+    title = piece_data.get("title") or _("Ohne Titel")
     values: dict[str, Any] = {}
     for name, label, check in _MUSICAL_FIELDS:
         value = piece_data.get(name)
@@ -458,7 +469,11 @@ def musical_fields(piece_data: dict[str, Any], notes: list[str]) -> dict[str, An
         try:
             values[name] = check(value)
         except ValueError:
-            notes.append(f"{label} von „{title}“ ist ungültig und wurde übersprungen.")
+            notes.append(
+                _("{label} von „{title}“ ist ungültig und wurde übersprungen.").format(
+                    label=_(label), title=title
+                )
+            )
     return values
 
 
@@ -513,7 +528,11 @@ def _import_score_set(
     for entry in set_data.get("lineup", []):
         instrument, tuning = _instrument_of(entry.get("instrument"), instruments)
         if instrument is None:
-            notes.append(f"Instrument „{entry.get('instrument')}“ gibt es hier nicht (Besetzung).")
+            notes.append(
+                _("Instrument „{name}“ gibt es hier nicht (Besetzung).").format(
+                    name=entry.get("instrument")
+                )
+            )
             continue
         tuning = None if instrument.is_score else _clean(clean_tuning, entry.get("tuning"), tuning)
         if "parts" in entry:
@@ -540,22 +559,22 @@ def _import_score_set(
         path = str(file_data.get("path") or "")
         sha256 = str(file_data.get("sha256") or "")
         if not path.startswith("files/") or ".." in path.split("/") or sha256 in seen:
-            notes.append(f"Datei übersprungen: {path or 'fehlt im Export'}")
+            notes.append(_("Datei übersprungen: {path}").format(path=path or _("fehlt im Export")))
             continue
         try:
             info = archive.getinfo(path)
         except KeyError:
-            notes.append(f"Datei fehlt im Archiv: {path}")
+            notes.append(_("Datei fehlt im Archiv: {path}").format(path=path))
             continue
         content = _read_entry(archive, info, budget)
         if content is None:
-            notes.append(f"Datei zu groß: {path}")
+            notes.append(_("Datei zu groß: {path}").format(path=path))
             continue
         if not content.startswith(b"%PDF-"):
-            notes.append(f"Kein PDF: {path}")
+            notes.append(_("Kein PDF: {path}").format(path=path))
             continue
         if hashlib.sha256(content).hexdigest() != sha256:
-            notes.append(f"Prüfsumme stimmt nicht: {path}")
+            notes.append(_("Prüfsumme stimmt nicht: {path}").format(path=path))
             continue
         seen.add(sha256)
         stored_name = f"{uuid.uuid4()}.pdf"
@@ -564,7 +583,11 @@ def _import_score_set(
         )
         instrument, name_tuning = _instrument_of(file_data.get("instrument"), instruments)
         if file_data.get("instrument") and instrument is None:
-            notes.append(f"Instrument „{file_data['instrument']}“ gibt es hier nicht ({path}).")
+            notes.append(
+                _("Instrument „{name}“ gibt es hier nicht ({path}).").format(
+                    name=file_data["instrument"], path=path
+                )
+            )
         role = ScoreFileRole(file_data.get("role", ScoreFileRole.OTHER.value))
         if role == ScoreFileRole.PART and instrument is None:
             # A part belongs to an instrument; without one it is kept as an "other" file
@@ -641,7 +664,9 @@ def _link(value: object, notes: list[str]) -> str | None:
             raise InvalidUrlError(str(value))
         return clean_url(value)
     except InvalidUrlError:
-        notes.append(f"Link übersprungen, keine Webadresse: {str(value)[:80]}")
+        notes.append(
+            _("Link übersprungen, keine Webadresse: {value}").format(value=str(value)[:80])
+        )
         return None
 
 
@@ -706,7 +731,9 @@ def _import_purchase(
         )
     except PurchaseError as error:
         notes.append(
-            f"Kaufdaten übersprungen ({score_set.archive_number or 'ohne Nummer'}): {error}"
+            _("Kaufdaten übersprungen ({number}): {error}").format(
+                number=score_set.archive_number or _("ohne Nummer"), error=error
+            )
         )
         values = None
     if values is not None:
@@ -716,21 +743,21 @@ def _import_purchase(
     if not path:
         return
     if not path.startswith("files/") or ".." in path.split("/"):
-        notes.append(f"Beleg übersprungen: {path}")
+        notes.append(_("Beleg übersprungen: {path}").format(path=path))
         return
     try:
         info = archive.getinfo(path)
     except KeyError:
-        notes.append(f"Beleg fehlt im Archiv: {path}")
+        notes.append(_("Beleg fehlt im Archiv: {path}").format(path=path))
         return
     content = _read_entry(archive, info, budget)
     if content is None or len(content) > MAX_RECEIPT_BYTES:
-        notes.append(f"Beleg zu groß: {path}")
+        notes.append(_("Beleg zu groß: {path}").format(path=path))
         return
     try:
         content_type, suffix = receipt_type(content[:16])
     except PurchaseError:
-        notes.append(f"Beleg ist kein PDF, JPEG oder PNG: {path}")
+        notes.append(_("Beleg ist kein PDF, JPEG oder PNG: {path}").format(path=path))
         return
     stored_name = f"{uuid.uuid4()}{suffix}"
     file_store(settings).write_bytes(receipt_key(group.id, score_set.id, stored_name), content)
@@ -851,13 +878,15 @@ def _import_loans(
             out = open_units.get((kind, object_id), 0)
             if out + quantity > found.quantity:
                 notes.append(
-                    "Eine offene Ausgabe mit mehr Einheiten als der Bestand wurde übersprungen."
+                    _("Eine offene Ausgabe mit mehr Einheiten als der Bestand wurde übersprungen.")
                 )
                 continue
             open_units[(kind, object_id)] = out + quantity
         elif returned is None:
             if (kind, object_id) in open_objects:
-                notes.append("Eine zweite offene Ausleihe desselben Eintrags wurde übersprungen.")
+                notes.append(
+                    _("Eine zweite offene Ausleihe desselben Eintrags wurde übersprungen.")
+                )
                 continue
             open_objects.add((kind, object_id))
         db.add(
@@ -982,8 +1011,10 @@ def _import_links(
         db.add(ObjectLink(group_id=group.id, kind=kind, object_id=object_id, code=code))
     if skipped:
         notes.append(
-            f"{skipped} QR-Code(s) gibt es auf diesem Server schon; "
-            "diese Etiketten bitte neu drucken."
+            _(
+                "{count} QR-Code(s) gibt es auf diesem Server schon; "
+                "diese Etiketten bitte neu drucken."
+            ).format(count=skipped)
         )
 
 
@@ -1030,17 +1061,25 @@ def _import_value_lists(db: Session, group: Group, lists: object, notes: list[st
             or not isinstance(values, list)
             or not all(isinstance(value, str) for value in values)
         ):
-            notes.append("Eine Liste von Herstellern, Modellen, Standorten oder Shops fehlt.")
+            notes.append(_("Eine Liste von Herstellern, Modellen, Standorten oder Shops fehlt."))
             continue
         if kind in (MANUFACTURER, MODEL):
             scope = _module_list_scope(kind, scope)
         if scope is None or len(scope) > MAX_SCOPE_LENGTH:
-            notes.append(f"Liste {KINDS[kind].plural} übersprungen: unbekannter Bereich.")
+            notes.append(
+                _("Liste {name} übersprungen: unbekannter Bereich.").format(
+                    name=_(KINDS[kind].plural)
+                )
+            )
             continue
         try:
             set_list(db, group.id, kind, scope, values)
         except ValueListError as error:
-            notes.append(f"Liste {KINDS[kind].plural} übersprungen: {error}")
+            notes.append(
+                _("Liste {name} übersprungen: {error}").format(
+                    name=_(KINDS[kind].plural), error=error
+                )
+            )
 
 
 def _module_list_scope(kind: str, scope: str) -> str | None:
@@ -1087,13 +1126,17 @@ def _import_terms(db: Session, group: Group, terms: object, notes: list[str]) ->
         raw = data.get("text")
         if scope not in known or scope in taken or not isinstance(raw, str):
             # A known scope (a duplicate, a text that is no string) is named as the page names it
-            name = known[scope].label if scope in known else scope or "ohne Bereich"
-            notes.append(f"Leihbedingungen „{name}“ wurden übersprungen.")
+            name = known[scope].label if scope in known else scope or _("ohne Bereich")
+            notes.append(_("Leihbedingungen „{name}“ wurden übersprungen.").format(name=name))
             continue
         try:
             text = clean_text(raw)
         except TermsError:
-            notes.append(f"Leihbedingungen „{known[scope].label}“ sind zu lang und fehlen.")
+            notes.append(
+                _("Leihbedingungen „{name}“ sind zu lang und fehlen.").format(
+                    name=known[scope].label
+                )
+            )
             continue
         if not text:
             continue
@@ -1115,14 +1158,16 @@ def _import_terms(db: Session, group: Group, terms: object, notes: list[str]) ->
 
 def _import_setlists(
     db: Session, group: Group, setlists: list[dict[str, Any]], set_ids: dict[str, uuid.UUID]
-) -> None:
+) -> dict[str, uuid.UUID]:
     """Creates the setlists of a group, pointing their entries at the new score sets.
 
     :param db: Database session.
     :param group: Group the setlists join.
     :param setlists: Setlists as written by the export.
     :param set_ids: New score set ids by the id in the export.
+    :return: New setlist ids by the id in the export; exports before #451 carry none.
     """
+    found: dict[str, uuid.UUID] = {}
     for setlist_data in setlists:
         event_date = setlist_data.get("event_date")
         kind = SetlistKind(setlist_data.get("kind", SetlistKind.CONCERT.value))
@@ -1173,3 +1218,6 @@ def _import_setlists(
             db.flush()
             db.refresh(setlist, ["entries"])
             sort_entries(setlist)
+        if setlist_data.get("id") is not None:
+            found[str(setlist_data["id"])] = setlist.id
+    return found

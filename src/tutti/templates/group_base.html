@@ -21,24 +21,24 @@
 {% endblock %}
 {% block nav %}
 {% if sidebar.in_admin %}
-<nav aria-label="Verwaltung der Gruppe">
+<nav aria-label="{{ _("Verwaltung der Gruppe") }}">
   <ul class="nw-side-list">
-    <li><a href="/g/{{ ctx.group.slug }}" title="Zurück zur Gruppe"><i class="bi bi-arrow-left" aria-hidden="true"></i><span class="nw-side-label">Zurück zur Gruppe</span></a></li>
+    <li><a href="/g/{{ ctx.group.slug }}" title="{{ _("Zurück zur Gruppe") }}"><i class="bi bi-arrow-left" aria-hidden="true"></i><span class="nw-side-label">{{ _("Zurück zur Gruppe") }}</span></a></li>
   </ul>
   {% for section in sidebar.admin_sections %}
   {{ side_section(section) }}
   {% endfor %}
   {% if request.state.user.is_admin %}
-  <p class="nw-side-heading"><span>Alle Gruppen</span></p>
+  <p class="nw-side-heading"><span>{{ _("Alle Gruppen") }}</span></p>
   <ul class="nw-side-list">
-    <li><a href="/admin?from={{ ctx.group.slug }}" title="App-Verwaltung"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">App-Verwaltung</span></a></li>
+    <li><a href="/admin?from={{ ctx.group.slug }}" title="{{ _("App-Verwaltung") }}"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">{{ _("App-Verwaltung") }}</span></a></li>
   </ul>
   {% endif %}
 </nav>
 {% else %}
-<nav aria-label="Bereiche der Gruppe">
+<nav aria-label="{{ _("Bereiche der Gruppe") }}">
   <ul class="nw-side-list">
-    <li><a href="/g/{{ ctx.group.slug }}" title="Übersicht"{% if request.url.path == "/g/" ~ ctx.group.slug %} aria-current="page"{% endif %}><i class="bi bi-house" aria-hidden="true"></i><span class="nw-side-label">Übersicht</span></a></li>
+    <li><a href="/g/{{ ctx.group.slug }}" title="{{ _("Übersicht") }}"{% if request.url.path == "/g/" ~ ctx.group.slug %} aria-current="page"{% endif %}><i class="bi bi-house" aria-hidden="true"></i><span class="nw-side-label">{{ _("Übersicht") }}</span></a></li>
   </ul>
   {% for section in sidebar.sections %}
   {{ side_menu(section, open=sidebar.sections | length == 1) }}
@@ -54,10 +54,10 @@
 <div class="nw-side-admin">
   <ul class="nw-side-list">
     {% if sidebar.admin_url %}
-    <li><a href="{{ sidebar.admin_url }}" title="Verwaltung"><i class="bi bi-tools" aria-hidden="true"></i><span class="nw-side-label">Verwaltung</span></a></li>
+    <li><a href="{{ sidebar.admin_url }}" title="{{ _("Verwaltung") }}"><i class="bi bi-tools" aria-hidden="true"></i><span class="nw-side-label">{{ _("Verwaltung") }}</span></a></li>
     {% endif %}
     {% if is_app_admin %}
-    <li><a href="/admin?from={{ ctx.group.slug }}" title="App-Verwaltung"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">App-Verwaltung</span></a></li>
+    <li><a href="/admin?from={{ ctx.group.slug }}" title="{{ _("App-Verwaltung") }}"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">{{ _("App-Verwaltung") }}</span></a></li>
     {% endif %}
   </ul>
 </div>

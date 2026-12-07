@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from tutti.forscore import PART_ABBREVIATIONS, split_part
 from tutti.forscore.fields import piece_values, texts
+from tutti.i18n import _
 from tutti.models import (
     ImportJob,
     ImportPart,
@@ -44,11 +45,12 @@ from tutti.modules.importer.assignment import (
     match_text,
 )
 from tutti.modules.importer.suggestions import Suggestion, find_in_catalog
+from tutti.modules.noten.setlists.hints import NO_PDF_PREFIX as NO_PDF_PREFIX
+from tutti.modules.noten.setlists.hints import PENDING_PREFIX as PENDING_PREFIX
 from tutti.musical_keys import MusicalKey
 
-# Text of the hint lines in the draft setlist (``forscore_upload``)
-PENDING_PREFIX = "Noch nicht importiert: "
-NO_PDF_PREFIX = "Ohne PDF im Export: "
+# Longest hint line in the draft setlist (``forscore_upload``); the prefixes are German and
+# translated on display (``noten.setlists.hints``, #581)
 MAX_HINT_LENGTH = 600
 
 
@@ -92,7 +94,7 @@ def forscore_parts(
     :return: The one part, ``None`` when no instrument fits; the recognition stays then.
     """
     metadata = job.source_metadata or {}
-    _, part_text = piece_and_part(metadata, candidates)
+    _title, part_text = piece_and_part(metadata, candidates)
     lines = [text for text in (part_text, *texts(metadata.get("labels"))) if text]
     match = match_text(lines, candidates) if lines else None
     if match is None or page_count < 1:
@@ -138,7 +140,7 @@ def forscore_suggestion(job: ImportJob, candidates: list[Candidate]) -> Suggesti
     :return: The suggestion, sure of itself because a person typed the fields.
     """
     metadata = job.source_metadata or {}
-    title, _ = piece_and_part(metadata, candidates)
+    title, _part = piece_and_part(metadata, candidates)
     return Suggestion(
         title=title or None,
         composer=metadata.get("composer") or None,
@@ -264,28 +266,28 @@ def review_details(metadata: dict[str, Any] | None) -> list[tuple[str, str]]:
     values = piece_values(metadata)
     details: list[tuple[str, str]] = []
     if metadata.get("title"):
-        details.append(("Titel in forScore", str(metadata["title"])))
+        details.append((_("Titel in forScore"), str(metadata["title"])))
     labels = texts(metadata.get("labels"))
     if labels:
-        details.append(("Label", ", ".join(labels)))
+        details.append((_("Label"), ", ".join(labels)))
     if "musical_key" in values:
-        details.append(("Tonart", MusicalKey.from_code(values["musical_key"]).german))
+        details.append((_("Tonart"), MusicalKey.from_code(values["musical_key"]).german))
     if "time_signature" in values:
-        details.append(("Taktart", values["time_signature"]))
+        details.append((_("Taktart"), values["time_signature"]))
     if "tempo_bpm" in values:
-        details.append(("Tempo", f"{values['tempo_bpm']} BPM"))
+        details.append((_("Tempo"), _("{bpm} BPM").format(bpm=values["tempo_bpm"])))
     if "duration_seconds" in values:
         minutes, seconds = divmod(values["duration_seconds"], 60)
-        details.append(("Dauer", f"{minutes}:{seconds:02d}"))
+        details.append((_("Dauer"), f"{minutes}:{seconds:02d}"))
     if "genre" in values:
-        details.append(("Genre", values["genre"]))
+        details.append((_("Genre"), values["genre"]))
     if "difficulty" in values:
-        details.append(("Schwierigkeit", values["difficulty"]))
+        details.append((_("Schwierigkeit"), values["difficulty"]))
     if "tags" in values:
-        details.append(("Stichwörter", ", ".join(values["tags"])))
+        details.append((_("Stichwörter"), ", ".join(values["tags"])))
     libraries = texts(metadata.get("libraries"))
     if libraries:
-        details.append(("Bibliotheken", ", ".join(libraries)))
+        details.append((_("Bibliotheken"), ", ".join(libraries)))
     return details
 
 

@@ -1,32 +1,32 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Quota profiles of the app administration: limits per counter and the modules a profile includes. #}
 {% extends "admin/app_base.html" %}
-{% block admin_title %}Kontingente{% endblock %}
+{% block admin_title %}{{ _("Kontingente") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Kontingente</h1>
-    <p>Profile legen fest, wie viel ein Konto nutzen darf. Ein leeres Feld heißt unbegrenzt.</p>
+    <h1>{{ _("Kontingente") }}</h1>
+    <p>{{ _("Profile legen fest, wie viel ein Konto nutzen darf. Ein leeres Feld heißt unbegrenzt.") }}</p>
   </div>
 </div>
 {% if not quotas_enabled %}
-<div class="alert alert-info" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i> Die Grenzen gelten erst mit <code>QUOTAS_ENABLED=true</code>. Die Zähler laufen schon jetzt.</div>
+<div class="alert alert-info" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans %}Die Grenzen gelten erst mit <code>QUOTAS_ENABLED=true</code>. Die Zähler laufen schon jetzt.{% endtrans %}</div>
 {% endif %}
 {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
 <ul class="nw-list">
   {% for profile in profiles %}
   <li class="nw-row"><a class="nw-grow" href="/admin/quotas/{{ profile.id }}"><strong>{{ profile.name }}</strong>
-    <small>{{ display_limit(profile.max_storage_bytes, METRIC_LABELS.keys() | first) or "∞" }} GB · {{ profile.max_members or "∞" }} Mitglieder · {{ profile.max_groups or "∞" }} Gruppen · {{ profile.max_import_pages_month or "∞" }} Importseiten/Monat</small></a></li>
+    <small>{{ _("%(storage)s GB · %(members)s Mitglieder · %(groups)s Gruppen · %(pages)s Importseiten/Monat", storage=display_limit(profile.max_storage_bytes, METRIC_LABELS.keys() | first) or "∞", members=profile.max_members or "∞", groups=profile.max_groups or "∞", pages=profile.max_import_pages_month or "∞") }}</small></a></li>
   {% else %}
-  <li class="nw-row">Noch keine Profile.</li>
+  <li class="nw-row">{{ _("Noch keine Profile.") }}</li>
   {% endfor %}
 </ul>
 <form method="post" action="/admin/quotas" class="nw-card nw-form nw-section">
   {% include "_csrf.html" %}
-  <h2>Neues Profil</h2>
-  <div><label class="form-label" for="profile-name">Name</label><input class="form-control" id="profile-name" name="name" required></div>
+  <h2>{{ _("Neues Profil") }}</h2>
+  <div><label class="form-label" for="profile-name">{{ _("Name") }}</label><input class="form-control" id="profile-name" name="name" required></div>
   {% set profile = none %}
   {% include "admin/_quota_fields.html" %}
-  <div><button class="btn btn-primary">Profil anlegen</button></div>
+  <div><button class="btn btn-primary">{{ _("Profil anlegen") }}</button></div>
 </form>
 {% endblock %}

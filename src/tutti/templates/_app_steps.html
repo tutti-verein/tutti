@@ -3,16 +3,16 @@
    values of app_setup.setup_context (server_url, app_store_url, play_store_url). #}
 <ol class="ps-3 mb-3">
   <li>
-    <strong>App installieren.</strong>
+    <strong>{{ _("App installieren.") }}</strong>
     {% if app_store_url or play_store_url %}
     <div class="d-flex flex-wrap gap-2 mt-2">
       {% if app_store_url %}<a class="btn btn-primary" href="{{ app_store_url }}" rel="noopener"><i class="bi bi-apple" aria-hidden="true"></i> App Store</a>{% endif %}
       {% if play_store_url %}<a class="btn btn-primary" href="{{ play_store_url }}" rel="noopener"><i class="bi bi-google-play" aria-hidden="true"></i> Google Play</a>{% endif %}
     </div>
     {% else %}
-    <span class="nw-muted">Die App erscheint bald in den Stores.</span>
+    <span class="nw-muted">{{ _("Die App erscheint bald in den Stores.") }}</span>
     {% endif %}
   </li>
-  <li><strong>In der App „Server hinzufügen“ wählen</strong> und den Code scannen oder die Serveradresse eingeben.</li>
-  <li><strong>Anmelden</strong> wie im Browser.</li>
+  <li>{% trans %}<strong>In der App „Server hinzufügen“ wählen</strong> und den Code scannen oder die Serveradresse eingeben.{% endtrans %}</li>
+  <li>{% trans %}<strong>Anmelden</strong> wie im Browser.{% endtrans %}</li>
 </ol>

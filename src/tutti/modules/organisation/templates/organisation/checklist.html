@@ -1,0 +1,98 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one checklist (#447): made to be ticked off on a phone on the day itself. Every row is one big button
+   (``_checklist_item.html``), htmx swaps it after the tick, without JS the form reloads the page. Organisers add
+   items below the list, change them, reset the list (all ticks gone, e.g. for the second festival day) and open the
+   print view with boxes for paper. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(project_url ~ "#checklisten", project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ checklist.name }}</h1>
+    <p>
+      {% if package %}<span class="nw-badge nw-badge-muted"><i class="bi bi-folder" aria-hidden="true"></i> {{ package.name }}</span>{% endif %}
+      {% if progress %}<span class="nw-badge{% if progress.complete %} nw-badge-ok{% endif %}">{{ _("%(checked)s von %(total)s abgehakt", checked=progress.checked, total=progress.total) }}</span>{% endif %}
+    </p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/print"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Drucken") }}</a>
+    {% if can_write %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if progress and progress.total %}
+<progress class="nw-progress mb-3" max="{{ progress.total }}" value="{{ progress.checked }}" aria-label="{{ _("Abgehakt: %(checked)s von %(total)s", checked=progress.checked, total=progress.total) }}"></progress>
+{% endif %}
+
+{% if items %}
+<ul class="nw-list">
+  {% for item in items %}
+  {% set checked_by = names.get(item.checked_by_id) %}
+  {% include "organisation/_checklist_item.html" %}
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-ui-checks" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Punkte.") }}</strong>
+  {% if can_write %}<p>{{ _("Trage unten ein, was eingepackt, aufgebaut oder erledigt werden muss.") }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if can_write %}
+<section class="nw-section" id="neuer-punkt" aria-labelledby="new-item-heading">
+  <h2 id="new-item-heading">{{ _("Punkt hinzufügen") }}</h2>
+  <form method="post" action="{{ base }}/items" class="nw-form nw-card">
+    {% include "_csrf.html" %}
+    <div class="row g-3">
+      <div class="col-12 col-md-8">
+        <label class="form-label" for="title">{{ _("Punkt") }}</label>
+        <input class="form-control{{ invalid('title') }}" id="title" name="title" value="{{ values.title }}" required maxlength="200" placeholder="{{ _('z. B. Kabeltrommel einpacken') }}">
+        {{ feedback("title") }}
+      </div>
+      <div class="col-6 col-md-4">
+        <label class="form-label" for="at_time">{{ _("Uhrzeit") }}</label>
+        <input class="form-control{{ invalid('at_time') }}" type="time" step="900" id="at_time" name="at_time" value="{{ values.at_time }}" aria-describedby="time-hint">
+        {{ feedback("at_time") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="assignee_membership_id">{{ _("Zuständiges Mitglied") }}</label>
+        <select class="form-select{{ invalid('assignee') }}" id="assignee_membership_id" name="assignee_membership_id">
+          <option value="">{{ _("– kein Mitglied –") }}</option>
+          {% for membership_id, display_name in members %}
+          <option value="{{ membership_id }}" {{ "selected" if membership_id|string == values.assignee_membership_id|string }}>{{ display_name }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("assignee") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="assignee_name">{{ _("oder Name ohne Konto") }}</label>
+        <input class="form-control" id="assignee_name" name="assignee_name" value="{{ values.assignee_name }}" maxlength="200" {{ suggest_attrs(ctx, "organisation.person", "assignee_name") }}>
+        {{ suggest_list("assignee_name") }}
+      </div>
+      <div class="col-12"><small class="form-text" id="time-hint">{{ _("Uhrzeit optional, in Schritten von 15 Minuten; Punkte mit Uhrzeit stehen in zeitlicher Reihenfolge.") }}</small></div>
+    </div>
+    <div class="nw-actions mt-3">
+      <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+    </div>
+  </form>
+</section>
+
+{% if progress and progress.checked %}
+<section class="nw-section" aria-labelledby="reset-heading">
+  <h2 id="reset-heading">{{ _("Zurücksetzen") }}</h2>
+  <form method="post" action="{{ base }}/reset" class="nw-card" data-confirm="{{ _("Alle Haken von „%(name)s“ entfernen?", name=checklist.name) }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Entfernt alle Haken, etwa für den zweiten Festtag. Die Punkte bleiben.") }}</p>
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Alle Haken entfernen") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,1628 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the core: layout, sidebar, user menu, profile, errors (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Farbmodus"
+msgstr "Color mode"
+
+msgid "Hell"
+msgstr "Light"
+
+msgid "Dunkel"
+msgstr "Dark"
+
+msgid "System"
+msgstr "System"
+
+msgid "Sprache"
+msgstr "Language"
+
+msgid "Automatisch"
+msgstr "Automatic"
+
+msgid "Abmelden"
+msgstr "Log out"
+
+msgid "Benutzermenü %(name)s"
+msgstr "User menu %(name)s"
+
+msgid "Mein Profil"
+msgstr "My profile"
+
+msgid "Änderungen anzeigen"
+msgstr "Show changes"
+
+msgid "Das Konto dieser Gruppe ist nur lesbar."
+msgstr "The account of this group is read-only."
+
+msgid "Anmeldung erforderlich."
+msgstr "Sign-in required."
+
+msgid "Token ungültig."
+msgstr "Invalid token."
+
+msgid "Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal."
+msgstr "The sign-in service is not reachable right now. Please try again in a moment."
+
+msgid "Anfrage von fremder Herkunft abgelehnt."
+msgstr "Request from a foreign origin rejected."
+
+msgid "Sitzung abgelaufen. Bitte die Seite neu laden."
+msgstr "Session expired. Please reload the page."
+
+msgid "Die Anmeldung ist fehlgeschlagen. Bitte versuche es noch einmal."
+msgstr "Sign-in failed. Please try again."
+
+msgid "Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten noch einmal."
+msgstr "The sign-in service is not reachable right now. Please try again in a few minutes."
+
+msgid "Mit diesem Konto ist keine Anmeldung bei Tutti möglich. Wende dich an die Verwaltung deines Vereins, wenn du Zugang brauchst."
+msgstr "Signing in to Tutti is not possible with this account. Contact the administration of your club if you need access."
+
+msgid "Entwicklungsstand"
+msgstr "Development build"
+
+msgid "Unbekannter Zustand. Erlaubt sind: {allowed}."
+msgstr "Unknown condition. Allowed values are: {allowed}."
+
+msgid "Neu"
+msgstr "New"
+
+msgid "Sehr gut"
+msgstr "Very good"
+
+msgid "Gut"
+msgstr "Good"
+
+msgid "Gebraucht"
+msgstr "Used"
+
+msgid "Reparaturbedürftig"
+msgstr "Needs repair"
+
+msgid "Defekt"
+msgstr "Defective"
+
+msgid "Die Datenbank ist gerade nicht erreichbar. Bitte in ein paar Sekunden noch einmal versuchen."
+msgstr "The database is not reachable right now. Please try again in a few seconds."
+
+msgid "Diesen Demo-Zugang gibt es nicht."
+msgstr "This demo access does not exist."
+
+msgid "Neues Mitglied"
+msgstr "New member"
+
+msgid "Ist gerade dazugekommen: Tutti führt sie zum Profil, wo sie ihre Instrumente wählt."
+msgstr "Just joined: Tutti leads her to the profile, where she chooses her instruments."
+
+msgid "Vorstand"
+msgstr "Board"
+
+msgid "Darf alles in der Gruppe: Mitglieder, Rollen, Einstellungen, Noten und Inventar."
+msgstr "May do everything in the group: members, roles, settings, sheet music and inventory."
+
+msgid "Notenwart"
+msgstr "Music librarian"
+
+msgid "Pflegt Noten und Setlists, importiert PDFs und verleiht Notensätze."
+msgstr "Maintains sheet music and setlists, imports PDFs and lends score sets."
+
+msgid "Inventarwart"
+msgstr "Inventory manager"
+
+msgid "Pflegt das Inventar: Instrumente, Bekleidung und Ausrüstung."
+msgstr "Maintains the inventory: instruments, clothing and equipment."
+
+msgid "Mitglied"
+msgstr "Member"
+
+msgid "Sieht Noten und Setlists und lädt seine Stimmen herunter."
+msgstr "Sees sheet music and setlists and downloads their parts."
+
+msgid "Dafür fehlt dir die Berechtigung."
+msgstr "You do not have permission for this."
+
+msgid "Diese Seite gibt es nicht."
+msgstr "This page does not exist."
+
+msgid "Die Eingabe ist ungültig. Bitte prüfe das Formular."
+msgstr "The input is invalid. Please check the form."
+
+msgid "Nur Konten im Zustand „Zur Löschung“ lassen sich endgültig löschen."
+msgstr "Only accounts in the state “Pending deletion” can be deleted permanently."
+
+msgid "Das letzte Konto lässt sich nicht löschen."
+msgstr "The last account cannot be deleted."
+
+msgid "Der eingegebene Name stimmt nicht mit dem Namen des Kontos überein."
+msgstr "The name you entered does not match the name of the account."
+
+msgid "Für dieses Konto läuft noch ein Import oder Export. Bitte warte, bis er fertig ist, und lösche das Konto dann."
+msgstr "An import or export is still running for this account. Please wait until it is finished, then delete the account."
+
+msgid "Für dieses Konto läuft schon ein Export."
+msgstr "An export is already running for this account."
+
+msgid "{count} QR-Code(s) gibt es auf diesem Server schon; diese Etiketten bitte neu drucken."
+msgstr "{count} QR code(s) already exist on this server; please print these labels again."
+
+msgid "Eine Liste von Herstellern, Modellen, Standorten oder Shops fehlt."
+msgstr "A list of manufacturers, models, locations or shops is missing."
+
+msgid "Liste {name} übersprungen: unbekannter Bereich."
+msgstr "List {name} skipped: unknown area."
+
+msgid "Liste {name} übersprungen: {error}"
+msgstr "List {name} skipped: {error}"
+
+msgid "ohne Bereich"
+msgstr "without area"
+
+msgid "Leihbedingungen „{name}“ wurden übersprungen."
+msgstr "Loan terms “{name}” were skipped."
+
+msgid "Leihbedingungen „{name}“ sind zu lang und fehlen."
+msgstr "Loan terms “{name}” are too long and are missing."
+
+msgid "Der Export ist entpackt zu groß."
+msgstr "The export is too large once unpacked."
+
+msgid "Datei übersprungen: {path}"
+msgstr "File skipped: {path}"
+
+msgid "fehlt im Export"
+msgstr "missing from the export"
+
+msgid "Datei fehlt im Archiv: {path}"
+msgstr "File missing from the archive: {path}"
+
+msgid "Datei zu groß: {path}"
+msgstr "File too large: {path}"
+
+msgid "Prüfsumme stimmt nicht: {path}"
+msgstr "Checksum does not match: {path}"
+
+msgid "Das ist kein Tutti-Export (export.json fehlt)."
+msgstr "This is not a Tutti export (export.json is missing)."
+
+msgid "export.json ist zu groß."
+msgstr "export.json is too large."
+
+msgid "export.json ist kein gültiges JSON."
+msgstr "export.json is not valid JSON."
+
+msgid "Das ist kein Tutti-Export."
+msgstr "This is not a Tutti export."
+
+msgid "Diese Version des Exports kann diese Installation nicht lesen."
+msgstr "This installation cannot read this version of the export."
+
+msgid "Die Datei ist kein ZIP-Archiv."
+msgstr "The file is not a ZIP archive."
+
+msgid "Der Export enthält ungültige Angaben."
+msgstr "The export contains invalid data."
+
+msgid "Der Export enthält zu viele Dateien."
+msgstr "The export contains too many files."
+
+msgid "Tempo"
+msgstr "Tempo"
+
+msgid "Taktart"
+msgstr "Time signature"
+
+msgid "Tonart"
+msgstr "Key"
+
+msgid "Ohne Titel"
+msgstr "Untitled"
+
+msgid "{label} von „{title}“ ist ungültig und wurde übersprungen."
+msgstr "{label} of “{title}” is invalid and was skipped."
+
+msgid "Instrument „{name}“ gibt es hier nicht (Besetzung)."
+msgstr "Instrument “{name}” does not exist here (instrumentation)."
+
+msgid "Kein PDF: {path}"
+msgstr "Not a PDF: {path}"
+
+msgid "Instrument „{name}“ gibt es hier nicht ({path})."
+msgstr "Instrument “{name}” does not exist here ({path})."
+
+msgid "Link übersprungen, keine Webadresse: {value}"
+msgstr "Link skipped, not a web address: {value}"
+
+msgid "Kaufdaten übersprungen ({number}): {error}"
+msgstr "Purchase data skipped ({number}): {error}"
+
+msgid "ohne Nummer"
+msgstr "without number"
+
+msgid "Beleg übersprungen: {path}"
+msgstr "Receipt skipped: {path}"
+
+msgid "Beleg fehlt im Archiv: {path}"
+msgstr "Receipt missing from the archive: {path}"
+
+msgid "Beleg zu groß: {path}"
+msgstr "Receipt too large: {path}"
+
+msgid "Beleg ist kein PDF, JPEG oder PNG: {path}"
+msgstr "Receipt is not a PDF, JPEG or PNG: {path}"
+
+msgid "Eine offene Ausgabe mit mehr Einheiten als der Bestand wurde übersprungen."
+msgstr "An open issue with more units than the stock was skipped."
+
+msgid "Eine zweite offene Ausleihe desselben Eintrags wurde übersprungen."
+msgstr "A second open loan of the same item was skipped."
+
+msgid "Der Export läuft. Lade die Seite neu, bis er fertig ist."
+msgstr "The export is running. Reload the page until it is finished."
+
+msgid "Das Konto braucht mindestens einen Besitzer."
+msgstr "The account needs at least one owner."
+
+msgid "Der Name des Kontos fehlt oder ist zu lang."
+msgstr "The name of the account is missing or too long."
+
+msgid "Ein Konto braucht mindestens einen Besitzer."
+msgstr "An account needs at least one owner."
+
+msgid "Bitte eine SVG-, PNG-, JPEG- oder WebP-Datei hochladen."
+msgstr "Please upload an SVG, PNG, JPEG or WebP file."
+
+msgid "Das Logo ist zu groß, erlaubt sind 2 MB."
+msgstr "The logo is too large, 2 MB is the limit."
+
+msgid "Der Hersteller erlaubt das Einbetten dieser Schrift nicht (Lizenz „Restricted“)."
+msgstr "The vendor does not allow embedding this font (license “Restricted”)."
+
+msgid "Die Schrift ist zu groß, erlaubt sind 2 MB."
+msgstr "The font is too large, 2 MB is the limit."
+
+msgid "Das ist keine gültige Schrift. Erlaubt sind WOFF2, WOFF, TTF und OTF."
+msgstr "This is not a valid font. Allowed are WOFF2, WOFF, TTF and OTF."
+
+msgid "Das Konto ist gesperrt, es nimmt keine Mitglieder auf."
+msgstr "The account is locked and takes no new members."
+
+msgid "Ein Mitglied braucht mindestens eine Rolle."
+msgstr "A member needs at least one role."
+
+msgid "Unbekannte Rolle."
+msgstr "Unknown role."
+
+msgid "{name} ist schon Mitglied."
+msgstr "{name} is already a member."
+
+msgid "Der Name der Rolle fehlt oder ist zu lang."
+msgstr "The name of the role is missing or too long."
+
+msgid "Es gibt schon eine Rolle mit diesem Namen."
+msgstr "A role with this name already exists."
+
+msgid "Unbekannte Berechtigung."
+msgstr "Unknown permission."
+
+msgid "Standardrollen verwaltet die App, sie lassen sich nicht ändern."
+msgstr "The app manages standard roles, they cannot be changed."
+
+msgid "Die Rolle ist noch Mitgliedern zugewiesen."
+msgstr "The role is still assigned to members."
+
+msgid "Die Gruppe braucht mindestens einen Besitzer (Recht „Rollen und Rechte verwalten“)."
+msgstr "The group needs at least one owner (permission “Manage roles and permissions”)."
+
+msgid "Grundrollen"
+msgstr "Basic roles"
+
+msgid "Mitglied liest, Vorstand verwaltet die Gruppe und darf alles."
+msgstr "Member reads, board manages the group and may do everything."
+
+msgid "Module"
+msgstr "Modules"
+
+msgid "Alle Rechte eines Moduls, z. B. für Notenwart oder Inventarwart."
+msgstr "All permissions of a module, e.g. for music librarian or inventory manager."
+
+msgid "Eigene Rollen"
+msgstr "Own roles"
+
+msgid "Von der Gruppe zusammengestellt unter „Rollen“."
+msgstr "Put together by the group under “Roles”."
+
+msgid "Keine Berechtigungen"
+msgstr "No permissions"
+
+msgid "{label}: alle"
+msgstr "{label}: all"
+
+msgid "{label}: {count} von {total}"
+msgstr "{label}: {count} of {total}"
+
+msgid "Alles klar. Dein Profil kannst du jederzeit unter „Mein Profil“ einrichten."
+msgstr "All right. You can set up your profile any time under “My profile”."
+
+msgid "Dein Profil ist eingerichtet."
+msgstr "Your profile is set up."
+
+msgid "Der Hinweis erscheint nicht mehr. Dein Profil findest du unter „Mein Profil“."
+msgstr "The note will not appear again. You find your profile under “My profile”."
+
+msgid "Du hast {name} verlassen. Gib bitte noch {phrase} zurück."
+msgstr "You left {name}. Please still return {phrase}."
+
+msgid "Du hast {name} verlassen."
+msgstr "You left {name}."
+
+msgid "{name} öffnet sich jetzt beim Start."
+msgstr "{name} now opens at startup."
+
+msgid "Beim Start erscheint wieder die Übersicht deiner Gruppen."
+msgstr "The overview of your groups appears at startup again."
+
+msgid "Instrument hinzugefügt."
+msgstr "Instrument added."
+
+msgid "Instrument entfernt."
+msgstr "Instrument removed."
+
+msgid "Angelegt"
+msgstr "Created"
+
+msgid "Geändert"
+msgstr "Changed"
+
+msgid "Gelöscht"
+msgstr "Deleted"
+
+msgid "Korrektur"
+msgstr "Correction"
+
+msgid "Ausgeliehen"
+msgstr "Lent out"
+
+msgid "Verlängert"
+msgstr "Extended"
+
+msgid "Zurückgegeben"
+msgstr "Returned"
+
+msgid "Als verloren ausgebucht"
+msgstr "Written off as lost"
+
+msgid "Empfang bestätigt"
+msgstr "Receipt confirmed"
+
+msgid "Etikettendrucker, 62 mm Endlos (62 × 40 mm)"
+msgstr "Label printer, 62 mm continuous (62 × 40 mm)"
+
+msgid "Etikettendrucker, 29 × 90 mm"
+msgstr "Label printer, 29 × 90 mm"
+
+msgid "Keine Einträge ausgewählt."
+msgstr "No entries selected."
+
+msgid "Höchstens {max} Etiketten auf einmal."
+msgstr "At most {max} labels at once."
+
+msgid "Die Startposition liegt zwischen 1 und {max}."
+msgstr "The start position lies between 1 and {max}."
+
+msgid "Aufrufe über QR-Code"
+msgstr "Opened via QR code"
+
+msgid "Gruppe"
+msgstr "Group"
+
+msgid "Für mich"
+msgstr "For me"
+
+msgid "Ausleihe"
+msgstr "Loans"
+
+msgid "Nach Person"
+msgstr "By person"
+
+msgid "Allgemein"
+msgstr "General"
+
+msgid "Mitglieder"
+msgstr "Members"
+
+msgid "Rollen"
+msgstr "Roles"
+
+msgid "Instrumente & Stimmen"
+msgstr "Instruments & parts"
+
+msgid "Leihbedingungen"
+msgstr "Loan terms"
+
+msgid "Shops & Händler"
+msgstr "Shops & vendors"
+
+msgid "Einkauf"
+msgstr "Purchasing"
+
+msgid "Statistik"
+msgstr "Statistics"
+
+msgid "Verbrauch"
+msgstr "Usage"
+
+msgid "Gruppen"
+msgstr "Groups"
+
+msgid "Instrumente"
+msgstr "Instruments"
+
+msgid "Konten"
+msgstr "Accounts"
+
+msgid "Referenzkatalog"
+msgstr "Reference catalog"
+
+msgid "Kontingente"
+msgstr "Quotas"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "Auswertung"
+msgstr "Reports"
+
+msgid "Instrumente wählen"
+msgstr "Choose instruments"
+
+msgid "Petrol"
+msgstr "Teal"
+
+msgid "Rot"
+msgstr "Red"
+
+msgid "Orange"
+msgstr "Orange"
+
+msgid "Gelb"
+msgstr "Yellow"
+
+msgid "Blau"
+msgstr "Blue"
+
+msgid "Lila"
+msgstr "Purple"
+
+msgid "Die Stimmung darf höchstens {max} Zeichen lang sein."
+msgstr "The tuning may be at most {max} characters long."
+
+msgid "Die Stimme darf höchstens {max} Zeichen lang sein."
+msgstr "The part may be at most {max} characters long."
+
+msgid "Gruppe verwalten (Einstellungen, Mitglieder, Instrumente)"
+msgstr "Manage group (settings, members, instruments)"
+
+msgid "Rollen und Rechte verwalten (Besitzer der Gruppe)"
+msgstr "Manage roles and permissions (group owner)"
+
+msgid "Die Kosten bitte als Betrag angeben, zum Beispiel 49,90."
+msgstr "Please enter the cost as an amount, for example 49,90."
+
+msgid "Die Kosten können nicht negativ sein."
+msgstr "The cost cannot be negative."
+
+msgid "Die Kosten sind zu hoch."
+msgstr "The cost is too high."
+
+msgid "{label} ist zu lang (höchstens {max} Zeichen)."
+msgstr "{label} is too long (at most {max} characters)."
+
+msgid "Bitte ein gültiges Kaufdatum angeben."
+msgstr "Please enter a valid purchase date."
+
+msgid "Das Kaufdatum liegt in der Zukunft."
+msgstr "The purchase date is in the future."
+
+msgid "Der Shop"
+msgstr "The shop"
+
+msgid "Die Rechnungsnummer"
+msgstr "The invoice number"
+
+msgid "Als Beleg gehen nur PDF, JPEG und PNG."
+msgstr "Only PDF, JPEG and PNG are accepted as receipts."
+
+msgid "Der Beleg ist zu groß (höchstens 10 MB)."
+msgstr "The receipt is too large (10 MB at most)."
+
+msgid "Der Beleg ist leer."
+msgstr "The receipt is empty."
+
+msgid "Der Speicher des Kontos ist voll."
+msgstr "The storage of the account is full."
+
+msgid "Das Konto hat die Höchstzahl an Mitgliedern erreicht."
+msgstr "The account has reached its maximum number of members."
+
+msgid "Das Konto hat die Höchstzahl an Gruppen erreicht."
+msgstr "The account has reached its maximum number of groups."
+
+msgid "Die Importseiten dieses Monats sind aufgebraucht."
+msgstr "The import pages of this month are used up."
+
+msgid "Die Seiten für die Bildanalyse dieses Monats sind aufgebraucht."
+msgstr "The pages for image analysis of this month are used up."
+
+msgid "Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment und versuche es erneut."
+msgstr "Too many requests in a short time. Please wait a moment and try again."
+
+msgid "Shops gespeichert."
+msgstr "Shops saved."
+
+msgid "Jan"
+msgstr "Jan"
+
+msgid "Feb"
+msgstr "Feb"
+
+msgid "Mär"
+msgstr "Mar"
+
+msgid "Apr"
+msgstr "Apr"
+
+msgid "Mai"
+msgstr "May"
+
+msgid "Jun"
+msgstr "Jun"
+
+msgid "Jul"
+msgstr "Jul"
+
+msgid "Aug"
+msgstr "Aug"
+
+msgid "Sep"
+msgstr "Sep"
+
+msgid "Okt"
+msgstr "Oct"
+
+msgid "Nov"
+msgstr "Nov"
+
+msgid "Dez"
+msgstr "Dec"
+
+msgid "Januar"
+msgstr "January"
+
+msgid "Februar"
+msgstr "February"
+
+msgid "März"
+msgstr "March"
+
+msgid "April"
+msgstr "April"
+
+msgid "Juni"
+msgstr "June"
+
+msgid "Juli"
+msgstr "July"
+
+msgid "August"
+msgstr "August"
+
+msgid "September"
+msgstr "September"
+
+msgid "Oktober"
+msgstr "October"
+
+msgid "November"
+msgstr "November"
+
+msgid "Dezember"
+msgstr "December"
+
+msgid "überfällig"
+msgstr "overdue"
+
+msgid "7 Tage"
+msgstr "7 days"
+
+msgid "in den nächsten 7 Tagen"
+msgstr "in the next 7 days"
+
+msgid "14 Tage"
+msgstr "14 days"
+
+msgid "in 8 bis 14 Tagen"
+msgstr "in 8 to 14 days"
+
+msgid "30 Tage"
+msgstr "30 days"
+
+msgid "in 15 bis 30 Tagen"
+msgstr "in 15 to 30 days"
+
+msgid "60 Tage"
+msgstr "60 days"
+
+msgid "in 31 bis 60 Tagen"
+msgstr "in 31 to 60 days"
+
+msgid "90 Tage"
+msgstr "90 days"
+
+msgid "in 61 bis 90 Tagen"
+msgstr "in 61 to 90 days"
+
+msgid "Ausgaben aller Bereiche"
+msgstr "Expenses of all areas"
+
+msgid "vollständig"
+msgstr "complete"
+
+msgid "unvollständig"
+msgstr "incomplete"
+
+msgid "ohne Stimmen"
+msgstr "without parts"
+
+msgid "Downloads je Tag"
+msgstr "Downloads per day"
+
+msgid "Notensätze nach Status"
+msgstr "Score sets by status"
+
+msgid "Stand am Ende jedes Monats."
+msgstr "Status at the end of each month."
+
+msgid "Die PDF-Datei hat keine Seiten."
+msgstr "The PDF file has no pages."
+
+msgid "Die Datei ist zu groß."
+msgstr "The file is too large."
+
+msgid "Das ist keine PDF-Datei."
+msgstr "This is not a PDF file."
+
+msgid "Die PDF-Datei ist beschädigt."
+msgstr "The PDF file is damaged."
+
+msgid "Verschlüsselte PDF-Dateien werden nicht unterstützt."
+msgstr "Encrypted PDF files are not supported."
+
+msgid "Die Datei hat keine Kopfzeile."
+msgstr "The file has no header row."
+
+msgid "Die Tabelle hat mehr als {max} Spalten."
+msgstr "The table has more than {max} columns."
+
+msgid "Die Tabelle hat mehr als {max} Zeilen. Bitte teile sie auf."
+msgstr "The table has more than {max} rows. Please split it."
+
+msgid "Die Datei enthält keine Zeilen unter der Kopfzeile."
+msgstr "The file has no rows below the header row."
+
+msgid "Die Datei hat mehr als {max} Zeilen in allen Blättern. Bitte teile sie auf."
+msgstr "The file has more than {max} rows across all sheets. Please split it."
+
+msgid "Die Datei ist leer."
+msgstr "The file is empty."
+
+msgid "Die Datei hat mehr als {max} Blätter."
+msgstr "The file has more than {max} sheets."
+
+msgid "Die Excel-Datei lässt sich nicht lesen."
+msgstr "The Excel file cannot be read."
+
+msgid "Bitte speichere die Datei als .xlsx oder CSV."
+msgstr "Please save the file as .xlsx or CSV."
+
+msgid "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+msgstr "The table can no longer be read. Please upload the file again."
+
+msgid "fertig"
+msgstr "done"
+
+msgid "fehlgeschlagen: %(error)s"
+msgstr "failed: %(error)s"
+
+msgid "läuft"
+msgstr "running"
+
+msgid "Herunterladen"
+msgstr "Download"
+
+msgid "Export"
+msgstr "Export"
+
+msgid "Ein ZIP mit allen PDFs unter lesbaren Namen und den Daten als CSV und JSON. Er liegt 7 Tage zum Download bereit."
+msgstr "A ZIP with all PDFs under readable names and the data as CSV and JSON. It is available for download for 7 days."
+
+msgid "Export starten"
+msgstr "Start export"
+
+msgid "Die App erscheint bald in den Stores."
+msgstr "The app will be available in the stores soon."
+
+msgid "<strong>In der App „Server hinzufügen“ wählen</strong> und den Code scannen oder die Serveradresse eingeben."
+msgstr "<strong>Choose “Add server” in the app</strong> and scan the code or enter the server address."
+
+msgid "<strong>Anmelden</strong> wie im Browser."
+msgstr "<strong>Sign in</strong> as in the browser."
+
+msgid "App installieren."
+msgstr "Install the app."
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "%(total)s gesamt"
+msgstr "%(total)s total"
+
+msgid "Legende"
+msgstr "Legend"
+
+msgid "Keine Werte in diesem Zeitraum."
+msgstr "No values in this period."
+
+msgid "Als Tabelle"
+msgstr "As a table"
+
+msgid "Zeitraum"
+msgstr "Period"
+
+msgid "Summe"
+msgstr "Total"
+
+msgid "Verlauf"
+msgstr "History"
+
+msgid "Seiten des Verlaufs"
+msgstr "Pages of the history"
+
+msgid "Neuer"
+msgstr "Newer"
+
+msgid "Seite %(page)s von %(pages)s"
+msgstr "Page %(page)s of %(pages)s"
+
+msgid "Älter"
+msgstr "Older"
+
+msgid "Keine Einträge zu diesem Ereignis."
+msgstr "No entries for this event."
+
+msgid "Noch keine Einträge. Änderungen ab jetzt erscheinen hier."
+msgstr "No entries yet. Changes from now on appear here."
+
+msgid "Ereignis"
+msgstr "Event"
+
+msgid "Korrektur eintragen"
+msgstr "Add a correction"
+
+msgid "z. B. Rückgabe war schon am 12.03."
+msgstr "e.g. the return was already on March 12"
+
+msgid "Einträge lassen sich nicht ändern. Eine Korrektur steht als eigener Eintrag im Verlauf."
+msgstr "Entries cannot be changed. A correction appears as its own entry in the history."
+
+msgid "Korrektur speichern"
+msgstr "Save correction"
+
+msgid "Alle Ereignisse"
+msgstr "All events"
+
+msgid "Einträge je Seite"
+msgstr "Entries per page"
+
+msgid "%(size)s je Seite"
+msgstr "%(size)s per page"
+
+msgid "Anzeigen"
+msgstr "Show"
+
+msgid "Zustand: %(condition)s"
+msgstr "Condition: %(condition)s"
+
+msgid "gemeldet von %(name)s"
+msgstr "reported by %(name)s"
+
+msgid "gemeldet von einem Mitglied von %(group)s"
+msgstr "reported by a member of %(group)s"
+
+msgid "erledigt %(date)s"
+msgstr "done %(date)s"
+
+msgid "Alle Termine %(num)s Tag früher"
+msgid_plural "Alle Termine %(num)s Tage früher"
+msgstr[0] "All dates %(num)s day earlier"
+msgstr[1] "All dates %(num)s days earlier"
+
+msgid "Alle Termine %(num)s Tag später"
+msgid_plural "Alle Termine %(num)s Tage später"
+msgstr[0] "All dates %(num)s day later"
+msgstr[1] "All dates %(num)s days later"
+
+msgid "%(num)s Haken entfernt"
+msgid_plural "%(num)s Haken entfernt"
+msgstr[0] "%(num)s check removed"
+msgstr[1] "%(num)s checks removed"
+
+msgid "Neu: %(items)s"
+msgstr "New: %(items)s"
+
+msgid "Geändert: %(items)s"
+msgstr "Changed: %(items)s"
+
+msgid "Entfernt: %(items)s"
+msgstr "Removed: %(items)s"
+
+msgid "%(num)s Einheit"
+msgid_plural "%(num)s Einheiten"
+msgstr[0] "%(num)s unit"
+msgstr[1] "%(num)s units"
+
+msgid "An %(name)s"
+msgstr "To %(name)s"
+
+msgid "Seit %(date)s"
+msgstr "Since %(date)s"
+
+msgid "durch %(group)s"
+msgstr "by %(group)s"
+
+msgid "zurück bis %(date)s"
+msgstr "return by %(date)s"
+
+msgid "zurück bis %(old)s → %(new)s"
+msgstr "return by %(old)s → %(new)s"
+
+msgid "Empfang und Leihbedingungen (%(terms)s) in der App bestätigt"
+msgstr "Receipt and loan terms (%(terms)s) confirmed in the app"
+
+msgid "Empfang in der App bestätigt"
+msgstr "Receipt confirmed in the app"
+
+msgid "bei %(name)s"
+msgstr "at %(name)s"
+
+msgid "am %(date)s"
+msgstr "on %(date)s"
+
+msgid "noch ausgegeben: %(count)s"
+msgstr "still issued: %(count)s"
+
+msgid "Von %(name)s am %(date)s"
+msgstr "From %(name)s on %(date)s"
+
+msgid "Am %(date)s"
+msgstr "On %(date)s"
+
+msgid "QR-Code für den Kurzlink %(url)s"
+msgstr "QR code for the short link %(url)s"
+
+msgid "Scannen öffnet diesen Eintrag nach der Anmeldung, im Browser oder in der App."
+msgstr "Scanning opens this entry after sign-in, in the browser or in the app."
+
+msgid "PNG herunterladen"
+msgstr "Download PNG"
+
+msgid "Etikett drucken"
+msgstr "Print label"
+
+msgid "QR-Code"
+msgstr "QR code"
+
+msgid "ausgeliehen"
+msgstr "lent out"
+
+msgid "bis %(date)s"
+msgstr "until %(date)s"
+
+msgctxt "action"
+msgid "Ausleihen"
+msgstr "Lend"
+
+msgid "Im Archiv, nicht ausgeliehen."
+msgstr "In the archive, not lent out."
+
+msgid "Leihschein"
+msgstr "Loan slip"
+
+msgid "Bei"
+msgstr "With"
+
+msgid "nicht mehr in der Gruppe"
+msgstr "no longer in the group"
+
+msgid "Kontakt"
+msgstr "Contact"
+
+msgid "Seit"
+msgstr "Since"
+
+msgid "Zurück bis"
+msgstr "Return by"
+
+msgid "offen"
+msgstr "open"
+
+msgid "Zustand"
+msgstr "Condition"
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Bestätigt"
+msgstr "Confirmed"
+
+msgid "mit Leihbedingungen"
+msgstr "with loan terms"
+
+msgid "ohne Leihbedingungen"
+msgstr "without loan terms"
+
+msgid "noch nicht bestätigt"
+msgstr "not confirmed yet"
+
+msgid "Bestätigte Leihbedingungen"
+msgstr "Confirmed loan terms"
+
+msgid "Zurücknehmen"
+msgstr "Take back"
+
+msgid "Verlängern"
+msgstr "Extend"
+
+msgid "%(slip)s drucken"
+msgstr "Print %(slip)s"
+
+msgid "Zuletzt bei %(name)s, zurück am %(date)s."
+msgstr "Last with %(name)s, returned on %(date)s."
+
+msgid "Rücknahmebeleg drucken"
+msgstr "Print return receipt"
+
+msgid "Mit dem MCP-Server arbeitet dein KI-Assistent mit Tutti, etwa Noten suchen oder Ausleihen verbuchen. Er darf alles, was du in Tutti darfst, und Änderungen stehen unter deinem Namen im Protokoll."
+msgstr "With the MCP server, your AI assistant works with Tutti, for example to search sheet music or record loans. It may do everything you may do in Tutti, and changes appear under your name in the history."
+
+msgid "Eingerichtet für:"
+msgstr "Set up for:"
+
+msgid "Dein Verein bindet Tutti über ein MCP-Gateway an. Trage im Assistenten diese Adresse ein. Die Anmeldung läuft über das Gateway, eine Client-ID brauchst du nicht."
+msgstr "Your club connects Tutti through an MCP gateway. Enter this address in the assistant. Signing in runs through the gateway, you do not need a client ID."
+
+msgid "Serveradresse"
+msgstr "Server address"
+
+msgid "Client-ID"
+msgstr "Client ID"
+
+msgid "Anleitung zum Einrichten"
+msgstr "Setup guide"
+
+msgid "(öffnet in neuem Tab)"
+msgstr "(opens in a new tab)"
+
+msgid "Kopiert"
+msgstr "Copied"
+
+msgid "Kopieren"
+msgstr "Copy"
+
+msgid "Kennzahlen"
+msgstr "Key figures"
+
+msgid "Kauf"
+msgstr "Purchase"
+
+msgid "Kaufdatum"
+msgstr "Purchase date"
+
+msgid "Kosten (Euro)"
+msgstr "Cost (euros)"
+
+msgid "z. B. 49,90"
+msgstr "e.g. 49.90"
+
+msgid "Rechnungsnummer"
+msgstr "Invoice number"
+
+msgid "Den Beleg lädst du auf der Seite des Eintrags hoch."
+msgstr "You upload the receipt on the page of the entry."
+
+msgid "Kosten"
+msgstr "Cost"
+
+msgid "Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen."
+msgstr "No purchase data. You can enter it under “Edit”."
+
+msgid "Beleg wirklich löschen?"
+msgstr "Really delete the receipt?"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Beleg ersetzen"
+msgstr "Replace receipt"
+
+msgid "Beleg hochladen"
+msgstr "Upload receipt"
+
+msgid "PDF, JPEG oder PNG, höchstens 10 MB."
+msgstr "PDF, JPEG or PNG, 10 MB at most."
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Bestand"
+msgstr "Stock"
+
+msgid "Notensätze"
+msgstr "Score sets"
+
+msgid "%(complete)s vollständig · %(incomplete)s unvollständig · %(missing)s ohne Stimmen"
+msgstr "%(complete)s complete · %(incomplete)s incomplete · %(missing)s without parts"
+
+msgid "Stimmen"
+msgstr "Parts"
+
+msgid "Speicher"
+msgstr "Storage"
+
+msgid "Setlists"
+msgstr "Setlists"
+
+msgid "Nutzung"
+msgstr "Usage"
+
+msgid "Aktiv in 7 Tagen"
+msgstr "Active in 7 days"
+
+msgid "Aktiv in 30 Tagen"
+msgstr "Active in 30 days"
+
+msgid "Downloads (30 Tage)"
+msgstr "Downloads (30 days)"
+
+msgid "Meistgeladene Notensätze (30 Tage)"
+msgstr "Most downloaded score sets (30 days)"
+
+msgid "Importe (30 Tage)"
+msgstr "Imports (30 days)"
+
+msgid "Aufträge, Seiten"
+msgstr "Jobs, pages"
+
+msgid "%(jobs)s Aufträge, %(pages)s Seiten"
+msgstr "%(jobs)s jobs, %(pages)s pages"
+
+msgid "Mittlere Wartezeit, Dauer"
+msgstr "Average wait, duration"
+
+msgid "Unverändert bestätigte Stimmen"
+msgstr "Parts confirmed unchanged"
+
+msgid "(30 Tage)"
+msgstr "(30 days)"
+
+msgid "Noch keine Zahlen."
+msgstr "No figures yet."
+
+msgid "Die Statistik wird täglich erneuert, die ersten Werte erscheinen morgen."
+msgstr "The statistics are refreshed daily, the first values appear tomorrow."
+
+msgid "Stand %(date)s"
+msgstr "As of %(date)s"
+
+msgid "unbegrenzt"
+msgstr "unlimited"
+
+msgid "voll, nichts Neues möglich"
+msgstr "full, nothing new possible"
+
+msgid "%(percent)s %% verbraucht"
+msgstr "%(percent)s %% used"
+
+msgid "Importseiten (Monat)"
+msgstr "Import pages (month)"
+
+msgid "Bildanalyse-Seiten (Monat)"
+msgstr "Image analysis pages (month)"
+
+msgid "Zähler"
+msgstr "Counter"
+
+msgid "Grenze"
+msgstr "Limit"
+
+msgid "„%(value)s“ entfernen"
+msgstr "Remove “%(value)s”"
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben."
+msgstr "Several values separated by commas, in the order entered."
+
+msgid "z. B. Musterstadt"
+msgstr "e.g. Springfield"
+
+msgid "– keiner –"
+msgstr "– none –"
+
+msgid "Das Konto ist nur lesbar: Du kannst Noten ansehen und exportieren, aber nichts ändern."
+msgstr "The account is read-only: you can view and export sheet music but not change anything."
+
+msgid "Keine Gruppen."
+msgstr "No groups."
+
+msgid "Als CSV"
+msgstr "As CSV"
+
+msgid "Verlauf gegen das Kontingent (letzte Tage)"
+msgstr "History against the quota (recent days)"
+
+msgid "Tag"
+msgstr "Day"
+
+msgid "Speicher (GB)"
+msgstr "Storage (GB)"
+
+msgid "Importseiten"
+msgstr "Import pages"
+
+msgid "Konto"
+msgstr "Account"
+
+msgid "aktiv"
+msgstr "active"
+
+msgid "nur lesen"
+msgstr "read-only"
+
+msgid "zur Löschung"
+msgstr "pending deletion"
+
+msgid "Mit der App hast du %(name)s auch unterwegs dabei."
+msgstr "With the app you have %(name)s with you on the go."
+
+msgid "So geht's"
+msgstr "How it works"
+
+msgid "Gib diese Adresse in der App ein, falls du den Code nicht scannen kannst."
+msgstr "Enter this address in the app if you cannot scan the code."
+
+msgid "Stattdessen im Browser anmelden"
+msgstr "Sign in with the browser instead"
+
+msgid "Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze %(name)s im Browser."
+msgstr "The apps do not support the sign-in service of this installation. Use %(name)s in the browser."
+
+msgid "Im Browser anmelden"
+msgstr "Sign in with the browser"
+
+msgid "Die App ist auf diesem Server nicht eingeschaltet. Frag den Betreiber."
+msgstr "The app is not enabled on this server. Ask the operator."
+
+msgid "App einrichten"
+msgstr "Set up the app"
+
+msgid "Demo – alle Daten werden jede Nacht zurückgesetzt."
+msgstr "Demo – all data is reset every night."
+
+msgid "Benutzer wechseln"
+msgstr "Switch user"
+
+msgid "Zum Inhalt"
+msgstr "Skip to content"
+
+msgid "Navigation"
+msgstr "Navigation"
+
+msgid "Tutti, zur Startseite"
+msgstr "Tutti, to the start page"
+
+msgid "Seitenleiste ein- oder ausklappen"
+msgstr "Collapse or expand the sidebar"
+
+msgid "Menü schließen"
+msgstr "Close menu"
+
+msgid "Deine Gruppen"
+msgstr "Your groups"
+
+msgid "App-Verwaltung"
+msgstr "App administration"
+
+msgid "Menü öffnen"
+msgstr "Open menu"
+
+msgid "Das ist eine Demo mit erfundenen Vereinen: Stadtkapelle Beispielstadt, Brassband Musterhausen und die englischsprachige Exampleton Community Band."
+msgstr "This is a demo with invented clubs: Stadtkapelle Beispielstadt, Brassband Musterhausen and the English-speaking Exampleton Community Band."
+
+msgid "Bitte beachten"
+msgstr "Please note"
+
+msgid "Alles, was du hier änderst oder hochlädst, sehen auch andere Besucher."
+msgstr "Everything you change or upload here is also seen by other visitors."
+
+msgid "Jede Nacht um %(hour)s Uhr wird alles gelöscht und neu angelegt."
+msgstr "Every night at %(hour)s everything is deleted and created again."
+
+msgid "Uploads sind höchstens %(size)s MB groß."
+msgstr "Uploads are at most %(size)s MB."
+
+msgid "Lade bitte keine echten Noten und keine persönlichen Daten hoch."
+msgstr "Please do not upload real sheet music or personal data."
+
+msgid "Wähle einen Benutzer"
+msgstr "Choose a user"
+
+msgid "Als %(label)s anmelden"
+msgstr "Sign in as %(label)s"
+
+msgid "Tutti ausprobieren"
+msgstr "Try Tutti"
+
+msgid "Zur Startseite"
+msgstr "To the start page"
+
+msgid "Fehler"
+msgstr "Error"
+
+msgid "Das hat nicht geklappt"
+msgstr "That did not work"
+
+msgid "Verwaltung der Gruppe"
+msgstr "Administration of the group"
+
+msgid "Zurück zur Gruppe"
+msgstr "Back to the group"
+
+msgid "Alle Gruppen"
+msgstr "All groups"
+
+msgid "Bereiche der Gruppe"
+msgstr "Areas of the group"
+
+msgid "Übersicht"
+msgstr "Overview"
+
+msgid "Verwaltung"
+msgstr "Administration"
+
+msgid "Gruppe wechseln"
+msgstr "Switch group"
+
+msgid "Deine Rolle:"
+msgstr "Your role:"
+
+msgid "Deine Rollen:"
+msgstr "Your roles:"
+
+msgid "Du bist kein Mitglied, als App-Admin hast du alle Rechte."
+msgstr "You are not a member, as app admin you have all permissions."
+
+msgid "Das Kontingent des Kontos wird knapp."
+msgstr "The quota of the account is running low."
+
+msgid "Bildanalyse"
+msgstr "Image analysis"
+
+msgid "Verbrauch ansehen"
+msgstr "View usage"
+
+msgid "Hier gibt es noch nichts zu tun."
+msgstr "There is nothing to do here yet."
+
+msgid "Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier."
+msgstr "As soon as an area is enabled for your role, it appears here."
+
+msgid "%(name)s öffnet sich, wenn du Tutti startest."
+msgstr "%(name)s opens when you start Tutti."
+
+msgid "Beim Start die Übersicht zeigen"
+msgstr "Show the overview at startup"
+
+msgid "Öffnet diese Gruppe direkt, wenn du Tutti startest, statt der Übersicht deiner Gruppen. Mit nur einer Gruppe geschieht das ohnehin."
+msgstr "Opens this group directly when you start Tutti, instead of the overview of your groups. With only one group this happens anyway."
+
+msgid "%(name)s beim Start öffnen"
+msgstr "Open %(name)s at startup"
+
+msgid "QR-Code zum Einrichten der App"
+msgstr "QR code for setting up the app"
+
+msgid "Serveradresse zum Eintippen"
+msgstr "Server address to type in"
+
+msgid "Du siehst diese Seite auf dem Handy und kannst den Code nicht selbst scannen. Gib stattdessen die Serveradresse in der App ein."
+msgstr "You are viewing this page on your phone and cannot scan the code yourself. Enter the server address in the app instead."
+
+msgid "Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze Tutti hier im Browser."
+msgstr "The apps do not support the sign-in service of this installation. Use Tutti here in the browser."
+
+msgid "KI-Assistent verbinden"
+msgstr "Connect an AI assistant"
+
+msgid "Meine Instrumente"
+msgstr "My instruments"
+
+msgid "Entfernen"
+msgstr "Remove"
+
+msgid "Noch kein Instrument eingetragen."
+msgstr "No instrument entered yet."
+
+msgid "Deine Instrumente bestimmen, welche Stimmen du zuerst siehst."
+msgstr "Your instruments decide which parts you see first."
+
+msgid "Trage unten ein, was du spielst. Dann siehst du in den Noten zuerst deine Stimmen."
+msgstr "Enter below what you play. Then you see your parts first in the sheet music."
+
+msgid "Instrument hinzufügen"
+msgstr "Add instrument"
+
+msgid "Instrument"
+msgstr "Instrument"
+
+msgid "Stimmung (optional)"
+msgstr "Tuning (optional)"
+
+msgid "alle"
+msgstr "all"
+
+msgid "Stimme (optional)"
+msgstr "Part (optional)"
+
+msgid "Ohne Stimmung siehst du die Stimmen jeder Stimmung, ohne Stimme alle Stimmen."
+msgstr "Without a tuning you see the parts of every tuning, without a part all parts."
+
+msgid "Gruppe verlassen"
+msgstr "Leave group"
+
+msgid "Du hast noch %(phrase)s von der Gruppe. Gib sie bitte zurück, bevor du die Gruppe verlässt."
+msgstr "You still have %(phrase)s from the group. Please return them before you leave the group."
+
+msgid "Du hast noch %(phrase)s von %(group)s. Die Gruppe trotzdem verlassen?"
+msgstr "You still have %(phrase)s from %(group)s. Leave the group anyway?"
+
+msgid "Trotzdem verlassen"
+msgstr "Leave anyway"
+
+msgid "Die Gruppe %(name)s wirklich verlassen?"
+msgstr "Really leave the group %(name)s?"
+
+msgid "Profil einrichten"
+msgstr "Set up profile"
+
+msgid "%(done)s von %(num)s Schritt erledigt"
+msgid_plural "%(done)s von %(num)s Schritten erledigt"
+msgstr[0] "%(done)s of %(num)s step done"
+msgstr[1] "%(done)s of %(num)s steps done"
+
+msgid "(erledigt)"
+msgstr "(done)"
+
+msgid "Fertig"
+msgstr "Done"
+
+msgid "Überspringen"
+msgstr "Skip"
+
+msgid "Dein Konto"
+msgstr "Your account"
+
+msgid "Das Bild kommt von deinem Anmeldedienst. Änderst du es dort, übernimmt Tutti es beim nächsten Login."
+msgstr "The picture comes from your sign-in service. If you change it there, Tutti takes it over at your next login."
+
+msgid "Das Bild kommt von deinem Anmeldedienst. Hat er keins, nimmt Tutti das Gravatar deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login."
+msgstr "The picture comes from your sign-in service. If it has none, Tutti uses the Gravatar of your email address. Tutti takes over changes at your next login."
+
+msgid "Das Bild kommt von Gravatar zu deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login."
+msgstr "The picture comes from Gravatar for your email address. Tutti takes over changes at your next login."
+
+msgid "Profilbilder sind in dieser Installation abgeschaltet, es erscheinen deine Initialen."
+msgstr "Profile pictures are turned off in this installation, your initials are shown."
+
+msgid "Akzentfarbe"
+msgstr "Accent color"
+
+msgid "Akzentfarbe wählen"
+msgstr "Choose accent color"
+
+msgid "Gilt für dich auf allen Geräten und in allen Gruppen. Druckansicht und Share-Link behalten das Design der Gruppe."
+msgstr "Applies to you on all devices and in all groups. Print view and share links keep the design of the group."
+
+msgid "Startgruppe"
+msgstr "Start group"
+
+msgid "Konto %(name)s"
+msgstr "Account %(name)s"
+
+msgid "Neue Gruppe anlegen"
+msgstr "Create new group"
+
+msgid "Du bist noch in keiner Gruppe."
+msgstr "You are not in any group yet."
+
+msgid "Deine Anmeldung ist angekommen. Sobald dich der Vorstand oder der Admin in eine Gruppe aufnimmt, erscheint sie hier."
+msgstr "Your sign-in has arrived. As soon as the board or the admin adds you to a group, it appears here."
+
+msgid "Hallo %(name)s."
+msgstr "Hello %(name)s."
+
+msgid "Was ist neu"
+msgstr "What's new"
+
+msgid "Schließen"
+msgstr "Close"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "seit %(tag)s"
+msgstr "since %(tag)s"
+
+msgid "gebaut am %(date)s"
+msgstr "built on %(date)s"
+
+msgid "Vollständiger Changelog"
+msgstr "Full changelog"
+
+msgid "Quellcode"
+msgstr "Source code"
+
+msgid "Lizenz AGPL-3.0-or-later"
+msgstr "License AGPL-3.0-or-later"
+
+msgid "Für diesen Stand liegt kein Changelog vor."
+msgstr "There is no changelog for this build."
+
+msgid "Gruppe wechseln, aktuell %(name)s"
+msgstr "Switch group, current: %(name)s"
+
+msgid "Willkommen bei Tutti!"
+msgstr "Welcome to Tutti!"
+
+msgid "Richte kurz dein Profil ein: Wähle deine Instrumente, dann siehst du in den Noten zuerst deine Stimmen."
+msgstr "Set up your profile quickly: choose your instruments, then you see your parts first in the sheet music."
+
+msgid "Später"
+msgstr "Later"
+
+msgid "Dein Profil ist noch nicht eingerichtet:"
+msgstr "Your profile is not set up yet:"
+
+msgid "Nicht mehr anzeigen"
+msgstr "Do not show again"
+
+msgid "Meldung schließen"
+msgstr "Close message"
+
+msgid "Meldungen"
+msgstr "Messages"
+
+msgid "Version %(label)s"
+msgstr "Version %(label)s"
+
+msgid "Wieder anmelden"
+msgstr "Sign in again"
+
+msgid "Abgemeldet"
+msgstr "Signed out"
+
+msgid "Du bist abgemeldet"
+msgstr "You are signed out"
+
+msgid "Bis zum nächsten Mal. Auf diesem Gerät ist jetzt niemand mehr angemeldet."
+msgstr "See you next time. Nobody is signed in on this device now."
+
+msgid "Vollständig"
+msgstr "Complete"
+
+msgid "Unvollständig"
+msgstr "Incomplete"
+
+msgid "Fehlt"
+msgstr "Missing"
+
+msgid "Konzert"
+msgstr "Concert"
+
+msgid "Probe"
+msgstr "Rehearsal"
+
+msgid "Umzug"
+msgstr "Parade"
+
+msgid "Mappe"
+msgstr "Folder"
+
+msgid "Manuell"
+msgstr "Manual"
+
+msgid "Alphabetisch je Kategorie"
+msgstr "Alphabetical by category"
+
+msgid "geplant"
+msgstr "planned"
+
+msgid "gespielt"
+msgstr "played"
+
+msgid "Diese Farbe gibt es nicht."
+msgstr "This color does not exist."
+
+msgid "Farbe gespeichert."
+msgstr "Color saved."
+
+msgid "{label} „{value}“ ist länger als {max} Zeichen."
+msgstr "{label} “{value}” is longer than {max} characters."
+
+msgid "Eine Liste kann höchstens {max} {plural} haben."
+msgstr "A list can hold at most {max} {plural}."
+
+msgid "{label} „{value}“ steht nicht in der Liste. Die Liste pflegt die Verwaltung."
+msgstr "{label} “{value}” is not in the list. The administration maintains the list."
+
+msgid "{value} (nicht in der Liste)"
+msgstr "{value} (not in the list)"
+
+msgid "Shop oder Händler"
+msgstr "Shop or vendor"
+
+msgid "Noch kein Shop angelegt."
+msgstr "No shop created yet."
+
+msgid "Shops anlegen"
+msgstr "Create shops"
+
+msgid "Hersteller"
+msgstr "Manufacturer"
+
+msgid "Modell"
+msgstr "Model"
+
+msgid "Modelle"
+msgstr "Models"
+
+msgid "Standort"
+msgstr "Location"
+
+msgid "Standorte"
+msgstr "Locations"
+
+msgid "Shop"
+msgstr "Shop"
+
+msgid "Shops"
+msgstr "Shops"
+
+msgid "Kreis"
+msgstr "Circle"
+
+msgid "Kreise"
+msgstr "Circles"
+
+msgid "Bitte eine vollständige Webadresse mit http:// oder https:// angeben."
+msgstr "Please enter a complete web address with http:// or https://."
+
+msgid "Die Webadresse darf höchstens {max} Zeichen lang sein."
+msgstr "The web address may be at most {max} characters long."

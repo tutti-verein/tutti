@@ -17,6 +17,7 @@ from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import _
 from tutti.models import InventoryShare, ShareLevel
 from tutti.modules.inventar.access import InventoryShareAccess
 from tutti.modules.inventar.service import InventoryConflict, InventoryError, categories
@@ -175,13 +176,13 @@ def save_share(
     try:
         recipient = uuid.UUID(recipient_id)
     except ValueError:
-        return refused("Bitte eine Gruppe wählen.")
+        return refused(_("Bitte eine Gruppe wählen."))
     try:
         share_level = ShareLevel(level)
     except ValueError:
-        return refused("Bitte eine Stufe wählen.")
+        return refused(_("Bitte eine Stufe wählen."))
     if not category_id:
-        return refused("Bitte einen Umfang wählen.")
+        return refused(_("Bitte einen Umfang wählen."))
     try:
         category = None if category_id == "all" else uuid.UUID(category_id)
         set_grant(db, ctx.group, recipient, share_level, category)
@@ -191,9 +192,9 @@ def save_share(
         # A malformed or foreign category: the scope has to be chosen again, so a resubmit
         # never shares the whole inventory instead
         form["category_id"] = ""
-        return refused("Diese Kategorie gibt es nicht.")
+        return refused(_("Diese Kategorie gibt es nicht."))
     db.commit()
-    flash(request, "Freigabe gespeichert.")
+    flash(request, _("Freigabe gespeichert."))
     return redirect_to(shares_path(ctx))
 
 
@@ -216,5 +217,5 @@ def delete_share(
         flash(request, str(error))
         return redirect_to(shares_path(ctx))
     db.commit()
-    flash(request, "Freigabe widerrufen.")
+    flash(request, _("Freigabe widerrufen."))
     return redirect_to(shares_path(ctx))

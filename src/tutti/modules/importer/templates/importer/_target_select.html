@@ -4,13 +4,13 @@
    ``chosen`` is the preselected value (a submitted value after an error). #}
 <select class="form-select" id="target" name="target" aria-describedby="target-hint">
   {% for s in target_sets %}
-  <option value="set:{{ s.id }}"{% if chosen == "set:" ~ s.id %} selected{% endif %}>Zum Notensatz „{{ s.piece.title }}“{% if s.archive_number %} ({{ s.archive_number }}){% endif %} hinzufügen</option>
+  <option value="set:{{ s.id }}"{% if chosen == "set:" ~ s.id %} selected{% endif %}>{% if s.archive_number %}{{ _("Zum Notensatz „%(title)s“ (%(number)s) hinzufügen", title=s.piece.title, number=s.archive_number) }}{% else %}{{ _("Zum Notensatz „%(title)s“ hinzufügen", title=s.piece.title) }}{% endif %}</option>
   {% endfor %}
   {% if suggested_piece %}
-  <option value="piece:{{ suggested_piece.id }}"{% if chosen == "piece:" ~ suggested_piece.id %} selected{% endif %}>Neuer Notensatz zum vorhandenen Stück „{{ suggested_piece.title }}“</option>
+  <option value="piece:{{ suggested_piece.id }}"{% if chosen == "piece:" ~ suggested_piece.id %} selected{% endif %}>{{ _("Neuer Notensatz zum vorhandenen Stück „%(title)s“", title=suggested_piece.title) }}</option>
   {% endif %}
-  <option value=""{% if chosen == "" %} selected{% endif %}>Neues Stück anlegen (Angaben unten)</option>
+  <option value=""{% if chosen == "" %} selected{% endif %}>{{ _("Neues Stück anlegen (Angaben unten)") }}</option>
 </select>
 {% if searched and not target_sets %}
-<div class="form-text">Kein Notensatz gefunden.</div>
+<div class="form-text">{{ _("Kein Notensatz gefunden.") }}</div>
 {% endif %}

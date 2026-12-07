@@ -1,0 +1,39 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Shift a whole project (#448): every planned day moves by the same number of days, e.g. when the event day changes.
+   With an event day or first day (``anchor``) the new day is entered, else the number of days. Days that record what
+   happened (reached, finished, closed) stay. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Projekt verschieben") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}">
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Alle Termine verschieben") }}</legend>
+    {% if anchor %}
+    <label class="form-label" for="anchor">{{ _("Neuer Veranstaltungstag") if event else _("Neuer erster Tag") }}</label>
+    <input class="form-control{{ invalid('anchor') }}" type="date" id="anchor" name="anchor" value="{{ values.anchor }}" required aria-describedby="shift-hint">
+    {{ feedback("anchor") }}
+    <p class="form-text mb-0" id="shift-hint">{{ _("Bisher %(date)s. Aufgaben, Meilensteine, Arbeitspakete und der Planungszeitraum wandern um denselben Abstand.", date=anchor|date_de) }}</p>
+    {% else %}
+    <label class="form-label" for="days">{{ _("Um Tage (früher mit Minus)") }}</label>
+    <input class="form-control{{ invalid('days') }}" type="number" step="1" id="days" name="days" value="{{ values.days }}" required aria-describedby="shift-hint">
+    {{ feedback("days") }}
+    <p class="form-text mb-0" id="shift-hint">{{ _("Aufgaben, Meilensteine und Arbeitspakete wandern um diese Zahl von Tagen.") }}</p>
+    {% endif %}
+  </fieldset>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-calendar-range" aria-hidden="true"></i> {{ _("Verschieben") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

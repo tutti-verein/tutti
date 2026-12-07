@@ -16,12 +16,15 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.groups.role_admin import (
+    LIST_SEPARATOR,
+    ROLES_DETAIL,
     Actor,
     check_member_removal,
     lock_group,
     log_member_removed,
     log_membership_event,
 )
+from tutti.i18n import _
 from tutti.models import AccountState, Group, GroupRole, Membership, QuotaMetric, User
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
 from tutti.quotas.usage import ensure_room
@@ -116,24 +119,26 @@ def add_member(
     :raises tutti.quotas.usage.QuotaExceededError: when the account is at its member limit.
     """
     if group.account.state != AccountState.ACTIVE:
-        raise MemberAddError("Das Konto ist gesperrt, es nimmt keine Mitglieder auf.")
+        raise MemberAddError(_("Das Konto ist gesperrt, es nimmt keine Mitglieder auf."))
     if not roles:
-        raise MemberAddError("Ein Mitglied braucht mindestens eine Rolle.")
+        raise MemberAddError(_("Ein Mitglied braucht mindestens eine Rolle."))
     # A role sent twice would be stored twice and break the key of ``membership_roles``
     roles = list({role.id: role for role in roles}.values())
     if any(role.group_id != group.id for role in roles):
-        raise MemberAddError("Unbekannte Rolle.")
+        raise MemberAddError(_("Unbekannte Rolle."))
     lock_group(db, group)
     exists = db.scalar(
         select(Membership.id).where(Membership.user_id == user.id, Membership.group_id == group.id)
     )
     if exists is not None:
-        raise MemberAddError(f"{user.display_name} ist schon Mitglied.")
+        raise MemberAddError(_("{name} ist schon Mitglied.").format(name=user.display_name))
     ensure_member_room(db, settings, group, user.id)
     membership = Membership(user_id=user.id, group_id=group.id, roles=roles)
     db.add(membership)
-    names = ", ".join(sorted(role.name for role in roles))
-    log_membership_event(db, group, actor, "member.add", user.display_name, f"Rollen: {names}")
+    names = LIST_SEPARATOR.join(sorted(role.name for role in roles))
+    # German like every detail of the log, the page translates it (role_admin.log_detail, #581)
+    detail = ROLES_DETAIL.format(names=names)
+    log_membership_event(db, group, actor, "member.add", user.display_name, detail)
     db.flush()
     return membership
 

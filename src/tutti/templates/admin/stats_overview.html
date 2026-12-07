@@ -1,18 +1,18 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Overview of all accounts for the app admin: figures only, no titles and no names of people. #}
 {% extends "admin/app_base.html" %}
-{% block admin_title %}Statistik{% endblock %}
+{% block admin_title %}{{ _("Statistik") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Statistik</h1>
-    <p>Alle Konten auf einen Blick. Die Übersicht zeigt nur Zahlen, keine Titel und keine Namen.</p>
+    <h1>{{ _("Statistik") }}</h1>
+    <p>{{ _("Alle Konten auf einen Blick. Die Übersicht zeigt nur Zahlen, keine Titel und keine Namen.") }}</p>
   </div>
 </div>
 <div class="table-responsive">
 <table class="table nw-usage">
   <thead>
-    <tr><th scope="col">Konto</th><th scope="col">Gruppen</th><th scope="col">Notensätze</th><th scope="col">Speicher</th><th scope="col">Mitglieder</th><th scope="col">Aktiv (30 Tage)</th></tr>
+    <tr><th scope="col">{{ _("Konto") }}</th><th scope="col">{{ _("Gruppen") }}</th><th scope="col">{{ _("Notensätze") }}</th><th scope="col">{{ _("Speicher") }}</th><th scope="col">{{ _("Mitglieder") }}</th><th scope="col">{{ _("Aktiv (30 Tage)") }}</th></tr>
   </thead>
   <tbody>
     {% for row in rows %}
@@ -30,7 +30,7 @@
 </div>
 {# Snapshot figures of the modules, summed over the groups of each account #}
 {% for row in rows if row.modules %}
-{% if loop.first %}<h2>Module</h2>{% endif %}
+{% if loop.first %}<h2>{{ _("Module") }}</h2>{% endif %}
 <h3>{{ row.name }}</h3>
 {% for section in row.modules %}
 <div class="table-responsive">

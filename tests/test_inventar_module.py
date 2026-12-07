@@ -171,12 +171,12 @@ def test_role_administration_offers_the_permissions_only_while_the_module_is_on(
 def test_seed_switches_inventar_on_for_the_demo_groups(
     db_session: Session, settings: Settings
 ) -> None:
-    """Both demo groups show the new module."""
+    """All three demo groups show the new module."""
     seed(db_session, settings)
 
     groups = db_session.scalars(select(Group)).all()
 
-    assert len(groups) == 2
+    assert len(groups) == 3
     assert all("inventar" in demo.enabled_modules for demo in groups)
 
 

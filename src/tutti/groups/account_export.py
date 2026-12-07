@@ -12,7 +12,8 @@ under ``slip`` (``signatures``, ``guardian_line``). The lists of makers, models,
 shops (#490) travel under ``value_lists``; the import reads them before the objects, which then
 add what the lists miss. A module adds its part through
 ``ModuleSpec.account_transfer`` (``groups/transfer_kinds.py``), the inventory for instance in
-``tutti.modules.inventar.transfer``.
+``tutti.modules.inventar.transfer``, the planning in ``tutti.modules.organisation.transfer``
+(#451). Setlists carry their id, so the planning can point at them again after an import.
 Members appear by display name and roles only, never with IdP data such as subject or email. The
 job runs in the background; the file lies below ``DATA_DIR/accounts/<account_id>/exports`` and is
 removed after ``EXPORT_RETENTION_DAYS`` days.
@@ -37,6 +38,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, staging_path
 from tutti.history.service import jsonable
+from tutti.i18n import _
 from tutti.loans.slip_settings import slip_settings
 from tutti.models import (
     Account,
@@ -132,7 +134,7 @@ def create_export(db: Session, account: Account, user: User) -> AccountExport:
         )
     )
     if running is not None:
-        raise ExportRunningError("Für dieses Konto läuft schon ein Export.")
+        raise ExportRunningError(_("Für dieses Konto läuft schon ein Export."))
     export = AccountExport(account_id=account.id, requested_by=user.id)
     db.add(export)
     db.flush()
@@ -367,6 +369,8 @@ def _group_data(
         "score_sets": sets,
         "setlists": [
             {
+                # Since #451: projects of the organisation name the setlists they play by this id
+                "id": str(setlist.id),
                 "name": setlist.name,
                 "event_date": setlist.event_date.isoformat() if setlist.event_date else None,
                 "location": setlist.location,

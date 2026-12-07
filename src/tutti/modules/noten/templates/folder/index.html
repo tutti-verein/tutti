@@ -4,12 +4,12 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Meine Mappe</h1>
-    <p>Deine Stimmen für einen Auftritt, in der Reihenfolge der Setlist.</p>
+    <h1>{{ _("Meine Mappe") }}</h1>
+    <p>{{ _("Deine Stimmen für einen Auftritt, in der Reihenfolge der Setlist.") }}</p>
   </div>
 </div>
 {% if not has_instruments %}
-<p class="alert alert-warning"><i class="bi bi-info-circle" aria-hidden="true"></i> Du hast noch kein Instrument eingetragen. <a href="/g/{{ ctx.group.slug }}/profile">Trage es in deinem Profil ein</a>, damit die Mappe deine Stimmen findet.</p>
+<p class="alert alert-warning"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans url="/g/" ~ ctx.group.slug ~ "/profile" %}Du hast noch kein Instrument eingetragen. <a href="{{ url }}">Trage es in deinem Profil ein</a>, damit die Mappe deine Stimmen findet.{% endtrans %}</p>
 {% endif %}
 {% if setlists %}
 <ul class="nw-list">
@@ -29,8 +29,8 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-folder2-open" aria-hidden="true"></i>
-  <strong>Noch keine Setlists.</strong>
-  <p>Sobald dein Notenwart eine Setlist anlegt, findest du hier deine Stimmen dazu.</p>
+  <strong>{{ _("Noch keine Setlists.") }}</strong>
+  <p>{{ _("Sobald dein Notenwart eine Setlist anlegt, findest du hier deine Stimmen dazu.") }}</p>
 </div>
 {% endif %}
 {% endblock %}

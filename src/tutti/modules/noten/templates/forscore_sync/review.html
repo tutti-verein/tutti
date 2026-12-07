@@ -4,16 +4,14 @@
    ``source`` and is never stored. Only works that need a decision get fields (see MAX_CHOICES in routes). #}
 {% extends "admin/group_base.html" %}
 {% from "_back.html" import back_link %}
-{% block admin_title %}forScore-Abgleich prüfen{% endblock %}
+{% block admin_title %}{{ _("forScore-Abgleich prüfen") }}{% endblock %}
 {% block admin_content %}
-{# Count with singular and plural: 1 PDF, 2 PDFs #}
-{% macro count(n, one, many) %}{{ n }} {{ one if n == 1 else many }}{% endmacro %}
 {% set is_setlist = source.kind == "setlist" %}
-{{ back_link(base, "forScore-Abgleich") }}
+{{ back_link(base, _("forScore-Abgleich")) }}
 <div class="nw-page-head">
   <div>
-    <h1>{% if is_setlist %}Setlist übernehmen{% else %}forScore-Abgleich prüfen{% endif %}</h1>
-    <p>{% if is_setlist %}Setlist-Export{% else %}Backup{% endif %}: {{ count(source.files | length, "PDF", "PDFs") }}, {{ count(source.setlists | length, "Setlist", "Setlists") }}</p>
+    <h1>{% if is_setlist %}{{ _("Setlist übernehmen") }}{% else %}{{ _("forScore-Abgleich prüfen") }}{% endif %}</h1>
+    <p>{% if is_setlist %}{{ _("Setlist-Export") }}{% else %}{{ _("Backup") }}{% endif %}: {{ ngettext("%(num)s PDF", "%(num)s PDFs", source.files | length) }}, {{ ngettext("%(num)s Setlist", "%(num)s Setlists", source.setlists | length) }}</p>
   </div>
 </div>
 {% if error %}
@@ -25,57 +23,57 @@
   <input type="hidden" name="source" value="{{ packed }}">
 
   <section class="nw-card" aria-labelledby="choice-heading">
-    <h2 class="nw-card-title" id="choice-heading">Auswahl</h2>
+    <h2 class="nw-card-title" id="choice-heading">{{ _("Auswahl") }}</h2>
     {% if libraries %}
-    <label class="form-label" for="library">Bibliothek</label>
+    <label class="form-label" for="library">{{ _("Bibliothek") }}</label>
     <select class="form-select" id="library" name="library" aria-describedby="library-hint">
-      <option value="">Alle PDFs</option>
+      <option value="">{{ _("Alle PDFs") }}</option>
       {% for name, n in libraries %}
-      <option value="{{ name }}"{% if selection.library == name %} selected{% endif %}>{{ name }} ({{ count(n, "PDF", "PDFs") }})</option>
+      <option value="{{ name }}"{% if selection.library == name %} selected{% endif %}>{{ name }} ({{ ngettext("%(num)s PDF", "%(num)s PDFs", n) }})</option>
       {% endfor %}
     </select>
-    <p class="form-text" id="library-hint">Nach dem Wechsel der Bibliothek drückst du „Neu prüfen“.</p>
+    <p class="form-text" id="library-hint">{{ _("Nach dem Wechsel der Bibliothek drückst du „Neu prüfen“.") }}</p>
     {% endif %}
 
-    <h3 class="nw-card-title nw-section">{% if is_setlist %}Setlist übernehmen{% else %}Setlists übernehmen{% endif %}</h3>
+    <h3 class="nw-card-title nw-section">{% if is_setlist %}{{ _("Setlist übernehmen") }}{% else %}{{ _("Setlists übernehmen") }}{% endif %}</h3>
     {% if offered %}
     <div class="nw-checks nw-checks-list">
       {% for index, setlist in offered %}
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="setlist-{{ index }}" name="setlist" value="{{ index }}"{% if index in selection.setlists %} checked{% endif %}>
         <label class="form-check-label" for="setlist-{{ index }}">
-          <span class="nw-check-text">{{ setlist.name }}<br><small class="nw-muted">{% if setlist.library %}{{ setlist.library }}, {% endif %}{{ count(setlist.items | length, "Zeile", "Zeilen") }}</small></span>
+          <span class="nw-check-text">{{ setlist.name }}<br><small class="nw-muted">{% if setlist.library %}{{ setlist.library }}, {% endif %}{{ ngettext("%(num)s Zeile", "%(num)s Zeilen", setlist.items | length) }}</small></span>
         </label>
       </div>
       {% endfor %}
     </div>
     {% else %}
-    <p class="nw-muted">Die Datei enthält keine Setlists{% if selection.library %} in dieser Bibliothek{% endif %}.</p>
+    <p class="nw-muted">{% if selection.library %}{{ _("Die Datei enthält keine Setlists in dieser Bibliothek.") }}{% else %}{{ _("Die Datei enthält keine Setlists.") }}{% endif %}</p>
     {% endif %}
 
     <div class="form-check nw-section">
       <input class="form-check-input" type="checkbox" id="prefer_forscore" name="prefer_forscore" value="1"{% if prefer_forscore %} checked{% endif %}>
-      <label class="form-check-label" for="prefer_forscore">Bei allen Abweichungen den Wert aus forScore übernehmen</label>
+      <label class="form-check-label" for="prefer_forscore">{{ _("Bei allen Abweichungen den Wert aus forScore übernehmen") }}</label>
     </div>
-    <p class="form-text">Ohne Haken bleibt bei Abweichungen der Wert in Tutti stehen.</p>
+    <p class="form-text">{{ _("Ohne Haken bleibt bei Abweichungen der Wert in Tutti stehen.") }}</p>
   </section>
 
   {% if report %}
   <section class="nw-section" aria-labelledby="works-heading">
-    <h2 id="works-heading">Werke</h2>
+    <h2 id="works-heading">{{ _("Werke") }}</h2>
     {% set matched = report.works | selectattr("status", "equalto", "matched") | list %}
     {% set quiet = matched | rejectattr("changes") | rejectattr("same_as") | list | length %}
     <p>
-      <span class="nw-badge nw-badge-ok">{{ report.count("matched") }} zugeordnet</span>
-      <span class="nw-badge nw-badge-warn">{{ report.count("uncertain") }} unsicher</span>
-      <span class="nw-badge nw-badge-muted">{{ report.count("missing") }} nicht im Bestand</span>
-      <span class="nw-badge nw-badge-accent">{% if report.changed_fields == 1 %}1 Angabe wird ergänzt{% else %}{{ report.changed_fields }} Angaben werden ergänzt{% endif %}</span>
+      <span class="nw-badge nw-badge-ok">{{ _("%(num)s zugeordnet", num=report.count("matched")) }}</span>
+      <span class="nw-badge nw-badge-warn">{{ _("%(num)s unsicher", num=report.count("uncertain")) }}</span>
+      <span class="nw-badge nw-badge-muted">{{ _("%(num)s nicht im Bestand", num=report.count("missing")) }}</span>
+      <span class="nw-badge nw-badge-accent">{{ ngettext("%(num)s Angabe wird ergänzt", "%(num)s Angaben werden ergänzt", report.changed_fields) }}</span>
     </p>
-    {% if quiet > 0 %}<p class="nw-muted">{% if quiet == 1 %}1 weiteres Werk ist zugeordnet und hat keine neuen Angaben.{% else %}{{ quiet }} weitere Werke sind zugeordnet und haben keine neuen Angaben.{% endif %}</p>{% endif %}
+    {% if quiet > 0 %}<p class="nw-muted">{{ ngettext("%(num)s weiteres Werk ist zugeordnet und hat keine neuen Angaben.", "%(num)s weitere Werke sind zugeordnet und haben keine neuen Angaben.", quiet) }}</p>{% endif %}
     {% if unchosen > 0 %}
-    <p class="nw-muted">{% if unchosen == 1 %}1 weiteres Werk hat hier keine Auswahl und behält den Vorschlag.{% else %}{{ unchosen }} weitere Werke haben hier keine Auswahl und behalten die Vorschläge.{% endif %} Unsichere bleiben ohne Zuordnung, zugeordnete bekommen ihre leeren Felder gefüllt und behalten abweichende Werte{% if not prefer_forscore %}, außer du setzt oben den Haken bei „Bei allen Abweichungen …“{% endif %}.</p>
+    <p class="nw-muted">{{ ngettext("%(num)s weiteres Werk hat hier keine Auswahl und behält den Vorschlag.", "%(num)s weitere Werke haben hier keine Auswahl und behalten die Vorschläge.", unchosen) }} {% if prefer_forscore %}{{ _("Unsichere bleiben ohne Zuordnung, zugeordnete bekommen ihre leeren Felder gefüllt und behalten abweichende Werte.") }}{% else %}{{ _("Unsichere bleiben ohne Zuordnung, zugeordnete bekommen ihre leeren Felder gefüllt und behalten abweichende Werte, außer du setzt oben den Haken bei „Bei allen Abweichungen …“.") }}{% endif %}</p>
     {% endif %}
-    {% if prefer_forscore %}<p class="form-text">Alle Abweichungen werden übernommen, solange der Haken oben gesetzt ist.</p>{% endif %}
+    {% if prefer_forscore %}<p class="form-text">{{ _("Alle Abweichungen werden übernommen, solange der Haken oben gesetzt ist.") }}</p>{% endif %}
     {% set shown = report.works | selectattr("key", "in", choices) | list + report.works | rejectattr("key", "in", choices) | selectattr("same_as") | list + report.works | rejectattr("key", "in", choices) | rejectattr("same_as") | selectattr("status", "equalto", "missing") | list %}
     {% if shown %}
     <ul class="nw-list">
@@ -84,18 +82,18 @@
         <div class="nw-row">
           <span class="nw-grow">
             <strong>{{ work.title }}</strong>
-            <small>{% if work.composer %}{{ work.composer }}, {% endif %}{{ count(work.files, "PDF", "PDFs") }}{% if work.parts %}: {{ work.parts | join(", ") }}{% endif %}</small>
+            <small>{% if work.composer %}{{ work.composer }}, {% endif %}{{ ngettext("%(num)s PDF", "%(num)s PDFs", work.files) }}{% if work.parts %}: {{ work.parts | join(", ") }}{% endif %}</small>
           </span>
-          <span class="nw-badge {% if work.status == 'matched' %}nw-badge-ok{% elif work.status == 'uncertain' %}nw-badge-warn{% else %}nw-badge-muted{% endif %}">{% if work.status == "matched" %}zugeordnet{% elif work.status == "uncertain" %}unsicher{% else %}nicht im Bestand{% endif %}</span>
+          <span class="nw-badge {% if work.status == 'matched' %}nw-badge-ok{% elif work.status == 'uncertain' %}nw-badge-warn{% else %}nw-badge-muted{% endif %}">{% if work.status == "matched" %}{{ _("zugeordnet") }}{% elif work.status == "uncertain" %}{{ pgettext("Noten", "unsicher") }}{% else %}{{ _("nicht im Bestand") }}{% endif %}</span>
         </div>
         <div class="nw-work-body">
           {% if work.same_as %}
-          <p class="nw-muted">Gleicher Notensatz wie „{{ work.same_as }}“, die Angaben stehen dort.</p>
+          <p class="nw-muted">{{ _("Gleicher Notensatz wie „%(title)s“, die Angaben stehen dort.", title=work.same_as) }}</p>
           {% endif %}
           {% if work.key in choices %}
-          <label class="form-label" for="match_{{ work.key }}">Notensatz</label>
+          <label class="form-label" for="match_{{ work.key }}">{{ _("Notensatz") }}</label>
           <select class="form-select" id="match_{{ work.key }}" name="match_{{ work.key }}">
-            <option value="{{ no_match }}"{% if work.score_set_id is none %} selected{% endif %}>– keinem Notensatz zuordnen –</option>
+            <option value="{{ no_match }}"{% if work.score_set_id is none %} selected{% endif %}>{{ _("– keinem Notensatz zuordnen –") }}</option>
             {% for c in work.candidates %}
             <option value="{{ c.score_set_id }}"{% if c.score_set_id == work.score_set_id %} selected{% endif %}>{{ c.label }} ({{ c.similarity }} %)</option>
             {% endfor %}
@@ -111,12 +109,12 @@
               </dl>
               <div class="nw-change-take">
                 {% if change.action == "fill" %}
-                <span class="nw-muted">wird ergänzt</span>
+                <span class="nw-muted">{{ _("wird ergänzt") }}</span>
                 {% else %}
                 <div class="form-check">
                   {# Disabled boxes are not sent: with prefer_forscore the server takes every field, and the form stays under the field limit #}
                   <input class="form-check-input" type="checkbox" id="take_{{ work.key }}_{{ change.field }}" name="take_{{ work.key }}" value="{{ change.field }}"{% if prefer_forscore %} checked disabled{% elif change.action == "take" %} checked{% endif %}>
-                  <label class="form-check-label" for="take_{{ work.key }}_{{ change.field }}">forScore übernehmen</label>
+                  <label class="form-check-label" for="take_{{ work.key }}_{{ change.field }}">{{ _("forScore übernehmen") }}</label>
                 </div>
                 {% endif %}
               </div>
@@ -125,7 +123,7 @@
           </ul>
           {% endif %}
           {% elif work.status == "missing" and not work.same_as %}
-          <p class="nw-muted">Nicht im Bestand, wird nicht angelegt.</p>
+          <p class="nw-muted">{{ _("Nicht im Bestand, wird nicht angelegt.") }}</p>
           {% endif %}
         </div>
       </li>
@@ -136,14 +134,14 @@
 
   {% if report.setlists %}
   <section class="nw-section" aria-labelledby="setlists-heading">
-    <h2 id="setlists-heading">Setlists</h2>
-    <p class="form-text">Die Setlists entstehen als Entwürfe und lassen sich danach bearbeiten. Unsichere Werke stehen als Hinweiszeile „Nicht zugeordnet: …“ darin, Werke ohne Notensatz im Bestand als „Nicht im Bestand: …“.</p>
+    <h2 id="setlists-heading">{{ _("Setlists") }}</h2>
+    <p class="form-text">{{ _("Die Setlists entstehen als Entwürfe und lassen sich danach bearbeiten. Unsichere Werke stehen als Hinweiszeile „Nicht zugeordnet: …“ darin, Werke ohne Notensatz im Bestand als „Nicht im Bestand: …“.") }}</p>
     {% for plan in report.setlists %}
     <div class="nw-card mt-3">
       <h3 class="nw-card-title">{{ plan.name }}</h3>
       <ol class="mb-0">
         {% for line in plan.lines %}
-        <li>{% if line.kind.value == "heading" %}<strong><em>{{ line.text }}</em></strong>{% else %}{{ line.text }}{% endif %}</li>
+        <li>{% if line.kind.value == "heading" %}<strong><em>{{ line.text|setlist_heading }}</em></strong>{% else %}{{ line.text }}{% endif %}</li>
         {% endfor %}
       </ol>
     </div>
@@ -153,11 +151,11 @@
   {% endif %}
 
   <div class="nw-actions nw-section">
-    <button class="btn btn-outline-secondary" formaction="{{ base }}/check"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Neu prüfen</button>
+    <button class="btn btn-outline-secondary" formaction="{{ base }}/check"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
     {% if report and report.has_effect %}
-    <button class="btn btn-primary" formaction="{{ base }}/confirm"><i class="bi bi-check2-circle" aria-hidden="true"></i> Übernehmen</button>
+    <button class="btn btn-primary" formaction="{{ base }}/confirm"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ pgettext("Noten", "Übernehmen") }}</button>
     {% endif %}
-    <a class="btn btn-link" href="{{ base }}">Andere Datei wählen</a>
+    <a class="btn btn-link" href="{{ base }}">{{ _("Andere Datei wählen") }}</a>
   </div>
 </form>
 {% endblock %}

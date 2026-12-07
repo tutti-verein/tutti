@@ -1,0 +1,150 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one template (#448): head with event days, period and function of the lead, then work packages, tasks,
+   milestones and checklists with their days relative to the event day (``describe``) and the function responsible.
+   Every entry has its own form; export as JSON and deleting close the page. Receives ``plan`` (blueprint.Blueprint),
+   ``tasks`` (TaskView), ``milestone_waits``, ``package_names`` and ``base``. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ template.name }}{% endblock %}
+{% block admin_content %}
+{% macro add(kind, label) %}<a class="btn btn-outline-secondary" href="{{ base }}/{{ kind }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ label }}</a>{% endmacro %}
+{% macro edit(kind, key, name) %}<a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ kind }}/{{ key }}" aria-label="{{ _("„%(name)s“ bearbeiten", name=name) }}" title="{{ _('Bearbeiten') }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>{% endmacro %}
+{% macro role(value) %}{% if value %}<span class="nw-badge nw-badge-accent"><i class="bi bi-person-badge" aria-hidden="true"></i> {{ value }}</span>{% endif %}{% endmacro %}
+{% macro at(value) %}{% if value %}, {{ _("%(time)s Uhr", time=value.strftime("%H:%M")) }}{% endif %}{% endmacro %}
+{{ back_link(list_path, _("Vorlagen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ template.name }}</h1>
+    <p><span class="nw-badge nw-badge-muted">{{ kind_labels[template.kind.value] }}</span></p>
+  </div>
+  <div class="nw-actions">
+    {% if can_write %}<a class="btn btn-primary" href="{{ base }}/use"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Projekt anlegen") }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+  </div>
+</div>
+
+<dl class="nw-facts">
+  {% if plan.event_days %}<div><dt>{{ _("Veranstaltung") }}</dt><dd>{{ ngettext("%(num)s Tag", "%(num)s Tage", plan.event_days) }}</dd></div>{% endif %}
+  {% if plan.starts is not none or plan.ends is not none %}
+  <div><dt>{{ _("Planungszeitraum") }}</dt><dd>{{ _("%(start)s bis %(end)s", start=describe(plan.starts) or _("offen"), end=describe(plan.ends) or _("offen")) }}</dd></div>
+  {% endif %}
+  {% if plan.location %}<div><dt>{{ _("Ort") }}</dt><dd>{{ plan.location }}</dd></div>{% endif %}
+  {% if plan.lead_role %}<div><dt>{{ _("Leitung") }}</dt><dd>{{ plan.lead_role }}</dd></div>{% endif %}
+</dl>
+{% if plan.description %}<div class="nw-terms-text mb-3">{{ plan.description }}</div>{% endif %}
+
+<section class="nw-section" id="packages" aria-labelledby="packages-heading">
+  <div class="nw-section-head">
+    <h2 id="packages-heading">{{ _("Arbeitspakete") }}</h2>
+    <div class="nw-actions">{{ add("packages", _("Arbeitspaket")) }}</div>
+  </div>
+  {% if plan.packages %}
+  <ul class="nw-list">
+    {% for entry in plan.packages %}
+    <li><div class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ entry.name }}</strong>
+        <small class="d-block nw-muted">{% if entry.starts is not none or entry.ends is not none %}{{ _("%(start)s bis %(end)s", start=describe(entry.starts) or _("offen"), end=describe(entry.ends) or _("offen")) }}{% else %}{{ _("Zeitraum aus den Aufgaben") }}{% endif %}</small>
+        {{ role(entry.role) }}
+      </div>
+      {{ edit("packages", entry.key, entry.name) }}
+    </div></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="nw-muted">{{ _("Keine Arbeitspakete.") }}</p>{% endif %}
+</section>
+
+<section class="nw-section" id="tasks" aria-labelledby="tasks-heading">
+  <div class="nw-section-head">
+    <h2 id="tasks-heading">{{ _("Aufgaben") }}</h2>
+    <div class="nw-actions">{{ add("tasks", _("Aufgabe")) }}</div>
+  </div>
+  {% if tasks %}
+  <ul class="nw-list">
+    {% for view in tasks %}
+    {% set entry = view.task %}
+    <li><div class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ entry.title }}</strong>
+        <small class="d-block nw-muted">
+          {% if entry.starts is not none %}{{ _("ab %(date)s", date=describe(entry.starts) ~ at(entry.start_time)) }}{% endif %}
+          {% if entry.due is not none %}{% if entry.starts is not none %} · {% endif %}{{ _("fällig %(date)s", date=describe(entry.due) ~ at(entry.due_time)) }}{% endif %}
+          {% if entry.starts is none and entry.due is none %}{{ _("ohne Termin") }}{% endif %}
+          {% if entry.package %} · {{ package_names.get(entry.package, "") }}{% endif %}
+        </small>
+        <span class="nw-task-badges">
+          {{ role(entry.role) }}
+          {% if entry.priority.value != "normal" %}<span class="nw-badge nw-badge-muted">{{ priority_labels[entry.priority.value] }}</span>{% endif %}
+        </span>
+        {% if view.waits_for %}<small class="nw-task-waits"><i class="bi bi-arrow-return-right" aria-hidden="true"></i> {{ _("wartet auf %(names)s", names=view.waits_for|join(", ")) }}</small>{% endif %}
+      </div>
+      {{ edit("tasks", entry.key, entry.title) }}
+    </div></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="nw-muted">{{ _("Keine Aufgaben.") }}</p>{% endif %}
+</section>
+
+<section class="nw-section" id="milestones" aria-labelledby="milestones-heading">
+  <div class="nw-section-head">
+    <h2 id="milestones-heading">{{ _("Meilensteine") }}</h2>
+    <div class="nw-actions">{{ add("milestones", _("Meilenstein")) }}</div>
+  </div>
+  {% if plan.milestones %}
+  <ul class="nw-list">
+    {% for entry in plan.milestones %}
+    <li><div class="nw-row">
+      <i class="bi bi-flag" aria-hidden="true"></i>
+      <div class="nw-grow">
+        <strong>{{ entry.name }}</strong>
+        <small class="d-block nw-muted">{{ describe(entry.due) }}{{ at(entry.due_time) }}{% if entry.package %} · {{ package_names.get(entry.package, "") }}{% endif %}</small>
+        {% if milestone_waits[entry.key] %}<small class="nw-task-waits"><i class="bi bi-arrow-return-right" aria-hidden="true"></i> {{ _("wartet auf %(names)s", names=milestone_waits[entry.key]|join(", ")) }}</small>{% endif %}
+      </div>
+      {{ edit("milestones", entry.key, entry.name) }}
+    </div></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="nw-muted">{{ _("Keine Meilensteine.") }}</p>{% endif %}
+</section>
+
+<section class="nw-section" id="checklists" aria-labelledby="checklists-heading">
+  <div class="nw-section-head">
+    <h2 id="checklists-heading">{{ _("Checklisten") }}</h2>
+    <div class="nw-actions">{{ add("checklists", _("Checkliste")) }}</div>
+  </div>
+  {% if plan.checklists %}
+  <ul class="nw-list">
+    {% for entry in plan.checklists %}
+    <li><div class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ entry.name }}</strong>
+        <small class="d-block nw-muted">{{ ngettext("%(num)s Punkt", "%(num)s Punkte", entry.items|length) }}{% if entry.package %} · {{ package_names.get(entry.package, "") }}{% endif %}</small>
+        {% if entry.items %}
+        <details class="nw-task-more">
+          <summary>{{ _("Punkte anzeigen") }}</summary>
+          <ul class="nw-milestone-tasks">
+            {% for item in entry.items %}
+            <li>{% if item.at_time %}{{ item.at_time.strftime("%H:%M") }} {% endif %}{{ item.title }}{% if item.role %} <small class="nw-muted">· {{ item.role }}</small>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+      </div>
+      {{ edit("checklists", entry.key, entry.name) }}
+    </div></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="nw-muted">{{ _("Keine Checklisten.") }}</p>{% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="file-heading">
+  <h2 id="file-heading">{{ _("Datei und Löschen") }}</h2>
+  <div class="nw-card nw-inline">
+    <a class="btn btn-outline-secondary" href="{{ base }}/export.json" download><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als Datei exportieren") }}</a>
+    <form method="post" action="{{ base }}/delete" data-confirm="{{ _("Vorlage „%(name)s“ wirklich löschen? Projekte daraus bleiben.", name=template.name) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Vorlage löschen") }}</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

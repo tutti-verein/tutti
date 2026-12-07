@@ -18,6 +18,7 @@ from fastapi.responses import Response
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import ItemCondition
 from tutti.modules.inventar.export import (
     FORMATS,
@@ -27,6 +28,7 @@ from tutti.modules.inventar.export import (
     file_name,
     render,
 )
+from tutti.modules.inventar.german import german
 from tutti.modules.inventar.sharing import ORIGINS, SORTS, STATUSES, ItemFilters
 from tutti.modules.inventar.sizes import has_sizes
 from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType, has_field
@@ -130,15 +132,17 @@ def export_response(
         rate limit ``export``.
     """
     if query.file_format not in FORMATS:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Format: csv oder xlsx.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Format: csv oder xlsx."))
     if query.area_key and query.area is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Diesen Bereich gibt es nicht.")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
+        )
     enforce(request, "export", str(ctx.user.id))
     try:
         export = build_export(db, ctx, query.area, query.filters, query.ids)
     except ExportTooLargeError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    sheet = query.area.label if query.area is not None else "Inventar"
+    sheet = german(query.area.label) if query.area is not None else "Inventar"
     name = file_name(ctx.group.slug, query.area, query.file_format, today())
     return Response(
         render(export, query.file_format, sheet),

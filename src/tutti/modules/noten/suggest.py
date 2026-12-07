@@ -10,6 +10,7 @@ from collections.abc import Callable
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from tutti.access import GroupContext
+from tutti.i18n import _l
 from tutti.loans.service import recipient_suggestions
 from tutti.models import Piece, ScoreSet
 from tutti.modules.noten.catalog.service import visible_to
@@ -69,10 +70,10 @@ def _loan_recipients(db: Session, ctx: GroupContext, text: str, limit: int) -> l
 
 
 FIELDS = (
-    SuggestField("noten.composer", "Komponist", WRITE, _piece_values(Piece.composer)),
-    SuggestField("noten.arranger", "Arrangeur", WRITE, _piece_values(Piece.arranger)),
-    SuggestField("noten.publisher", "Verlag", WRITE, _piece_values(Piece.publisher)),
-    SuggestField("noten.genre", "Genre", WRITE, _piece_values(Piece.genre)),
-    SuggestField("noten.storage_location", "Lagerort", WRITE, _storage_locations),
-    SuggestField("noten.loan_recipient", "Empfänger", LEND, _loan_recipients),
+    SuggestField("noten.composer", _l("Komponist"), WRITE, _piece_values(Piece.composer)),
+    SuggestField("noten.arranger", _l("Arrangeur"), WRITE, _piece_values(Piece.arranger)),
+    SuggestField("noten.publisher", _l("Verlag"), WRITE, _piece_values(Piece.publisher)),
+    SuggestField("noten.genre", _l("Genre"), WRITE, _piece_values(Piece.genre)),
+    SuggestField("noten.storage_location", _l("Lagerort"), WRITE, _storage_locations),
+    SuggestField("noten.loan_recipient", _l("Empfänger"), LEND, _loan_recipients),
 )

@@ -4,15 +4,15 @@
    Removing stays possible, the loans stay open with the name of the member. #}
 {% extends "admin/group_base.html" %}
 {% from "loans/_member_loans.html" import member_loans %}
-{% block admin_title %}Mitglied entfernen{% endblock %}
+{% block admin_title %}{{ _("Mitglied entfernen") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>{{ member.user.display_name }} entfernen</h1>
+    <h1>{{ _("%(name)s entfernen", name=member.user.display_name) }}</h1>
     {% if summary.total %}
-    <p>{{ member.user.display_name }} hat noch {{ summary.phrase }}. Trotzdem entfernen?</p>
+    <p>{{ _("%(name)s hat noch %(what)s. Trotzdem entfernen?", name=member.user.display_name, what=summary.phrase) }}</p>
     {% else %}
-    <p>{{ member.user.display_name }} hat nichts mehr von der Gruppe. Wirklich entfernen?</p>
+    <p>{{ _("%(name)s hat nichts mehr von der Gruppe. Wirklich entfernen?", name=member.user.display_name) }}</p>
     {% endif %}
   </div>
 </div>
@@ -20,11 +20,11 @@
 {% if summary.total %}
 <div class="alert alert-warning" role="note">
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-  Die Ausleihen bleiben nach dem Entfernen offen und stehen weiter mit dem Namen in der Liste, bis sie zurückgenommen werden.
+  {{ _("Die Ausleihen bleiben nach dem Entfernen offen und stehen weiter mit dem Namen in der Liste, bis sie zurückgenommen werden.") }}
 </div>
 
 <section class="nw-section" aria-labelledby="open-loans-heading">
-  <h2 id="open-loans-heading">Noch nicht zurückgegeben</h2>
+  <h2 id="open-loans-heading">{{ _("Noch nicht zurückgegeben") }}</h2>
   {{ member_loans(summary) }}
 </section>
 {% endif %}
@@ -32,7 +32,7 @@
 <form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove" class="nw-section nw-actions">
   {% include "_csrf.html" %}
   <input type="hidden" name="confirm" value="1">
-  <button class="btn btn-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ "Trotzdem entfernen" if summary.total else "Entfernen" }}</button>
-  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members">Abbrechen</a>
+  <button class="btn btn-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Trotzdem entfernen") if summary.total else _("Entfernen") }}</button>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members">{{ _("Abbrechen") }}</a>
 </form>
 {% endblock %}

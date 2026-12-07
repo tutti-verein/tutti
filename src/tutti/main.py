@@ -48,6 +48,7 @@ from tutti.groups.account_export import fail_stale_exports, purge_expired
 from tutti.groups.account_routes import router as account_router
 from tutti.groups.roles import sync_standard_roles
 from tutti.groups.routes import global_router, group_router
+from tutti.i18n import LanguageMiddleware
 from tutti.labels.api import router as api_labels_router
 from tutti.links.api import router as api_links_router
 from tutti.links.routes import router as links_router
@@ -299,6 +300,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_metrics(app.state.session_factory, lambda: engine.pool)
     configure_logging(app_settings.log_format, app_settings.access_log_client_ips)
 
+    # Innermost: the language of the request (#559) is known to routes, templates and error
+    # pages. DEFAULT_LANGUAGE is read per request, so tests that swap the settings see theirs.
+    app.add_middleware(LanguageMiddleware, default=lambda: app.state.settings.default_language)
     app.add_middleware(
         BodySizeLimitMiddleware, max_upload_bytes=app_settings.max_upload_mb * 1024 * 1024
     )

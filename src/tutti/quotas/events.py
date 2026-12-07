@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Mapper events that keep the counters in step with the rows that cause them.
 
-A stored score file, an inventory attachment (#203, original and preview) and a running import add
+A stored score file, an inventory attachment (#203, original and preview), a project document
+(#449, original and preview) and a running import add
 to the storage counter, deleting them gives it back,
 and a new import job adds its pages to the monthly counter. Hooking the rows themselves covers
 every path that creates or deletes them (web, API, import assistant, account import) without
@@ -16,7 +17,15 @@ import uuid
 
 from sqlalchemy import Connection, event, select
 
-from tutti.models import Group, ImportJob, InventoryAttachment, QuotaMetric, ScoreFile, ScoreSet
+from tutti.models import (
+    Group,
+    ImportJob,
+    InventoryAttachment,
+    PlanningAttachment,
+    QuotaMetric,
+    ScoreFile,
+    ScoreSet,
+)
 from tutti.quotas.usage import book_on
 
 
@@ -173,4 +182,44 @@ def attachment_removed(mapper, connection, target: InventoryAttachment) -> None:
             -(target.size_bytes + target.preview_size_bytes),
             group_id=target.group_id,
             ref=f"attachment:{target.id}",
+        )
+
+
+@event.listens_for(PlanningAttachment, "after_insert")
+def planning_attachment_stored(mapper, connection, target: PlanningAttachment) -> None:  # noqa: ANN001
+    """Adds file and preview of a new project document (#449) to the storage counter.
+
+    :param mapper: Mapper of ``PlanningAttachment``.
+    :param connection: Connection of the flush.
+    :param target: The new document.
+    """
+    account_id = _account_of_group(connection, target.group_id)
+    if account_id:
+        book_on(
+            connection,
+            account_id,
+            QuotaMetric.STORAGE,
+            target.size_bytes + target.preview_size_bytes,
+            group_id=target.group_id,
+            ref=f"planning-attachment:{target.id}",
+        )
+
+
+@event.listens_for(PlanningAttachment, "after_delete")
+def planning_attachment_removed(mapper, connection, target: PlanningAttachment) -> None:  # noqa: ANN001
+    """Gives file and preview of a removed project document (#449) back.
+
+    :param mapper: Mapper of ``PlanningAttachment``.
+    :param connection: Connection of the flush.
+    :param target: The deleted document.
+    """
+    account_id = _account_of_group(connection, target.group_id)
+    if account_id:
+        book_on(
+            connection,
+            account_id,
+            QuotaMetric.STORAGE,
+            -(target.size_bytes + target.preview_size_bytes),
+            group_id=target.group_id,
+            ref=f"planning-attachment:{target.id}",
         )

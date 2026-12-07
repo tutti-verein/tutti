@@ -17,6 +17,7 @@ from tutti.access import AdminUser
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _
 from tutti.models import ImportJob, Piece, ScoreSet
 from tutti.modules.noten.catalog.service import matches_search
 from tutti.templating import templates
@@ -27,7 +28,8 @@ router = APIRouter(prefix="/admin/catalog")
 PIECE_FIELDS = ("composer", "arranger", "publisher", "genre", "gema_work_number")
 # The list shows at most this many pieces; the search narrows it down
 LIST_LIMIT = 200
-TITLE_REQUIRED = "Der Titel fehlt."
+# Marked with N_ and translated where shown, the text is a module constant
+TITLE_REQUIRED = N_("Der Titel fehlt.")
 
 
 def get_reference_piece(piece_id: uuid.UUID, user: AdminUser, db: DbSession) -> Piece:
@@ -124,7 +126,7 @@ def add_piece(
     :return: Redirect to the list, or the list with an error.
     """
     if not title.strip():
-        return render_list(request, user, db, error=TITLE_REQUIRED)
+        return render_list(request, user, db, error=_(TITLE_REQUIRED))
     piece = Piece(account_id=None, title="")
     apply_fields(
         piece,
@@ -139,7 +141,7 @@ def add_piece(
     )
     db.add(piece)
     db.commit()
-    flash(request, "Stück aufgenommen.")
+    flash(request, _("Stück aufgenommen."))
     return redirect_to("/admin/catalog")
 
 
@@ -188,7 +190,7 @@ def save_piece(
         return templates.TemplateResponse(
             request,
             "admin/catalog_edit.html",
-            {"user": user, "piece": piece, "error": TITLE_REQUIRED},
+            {"user": user, "piece": piece, "error": _(TITLE_REQUIRED)},
             status_code=400,
         )
     apply_fields(
@@ -203,7 +205,7 @@ def save_piece(
         },
     )
     db.commit()
-    flash(request, "Stück gespeichert.")
+    flash(request, _("Stück gespeichert."))
     return redirect_to("/admin/catalog")
 
 
@@ -226,7 +228,7 @@ def delete_piece(
             {
                 "user": user,
                 "piece": piece,
-                "error": "Das Stück ist noch in Notensätzen in Gebrauch.",
+                "error": _("Das Stück ist noch in Notensätzen in Gebrauch."),
             },
             status_code=400,
         )
@@ -238,5 +240,5 @@ def delete_piece(
     )
     db.delete(piece)
     db.commit()
-    flash(request, "Stück gelöscht.")
+    flash(request, _("Stück gelöscht."))
     return redirect_to("/admin/catalog")

@@ -3,12 +3,12 @@
    groups/profile.html; the choice is stored at the user and valid in all groups. #}
 {% set chosen = columns_of(ctx.user) | map(attribute="key") | list %}
 <section class="nw-section" aria-labelledby="columns-heading">
-  <h2 id="columns-heading">Spalten der Notenübersicht</h2>
+  <h2 id="columns-heading">{{ _("Spalten der Notenübersicht") }}</h2>
   <form method="post" action="/g/{{ ctx.group.slug }}/profile/columns" class="nw-card nw-form">
     {% include "_csrf.html" %}
     <fieldset>
-      <legend class="visually-hidden">Felder der Notenübersicht wählen</legend>
-      <p class="nw-muted">Der Titel steht immer da. Gilt für dich in allen Gruppen. Auf dem Handy erscheinen die Felder als kleine Zeile unter dem Titel.</p>
+      <legend class="visually-hidden">{{ _("Felder der Notenübersicht wählen") }}</legend>
+      <p class="nw-muted">{{ _("Der Titel steht immer da. Gilt für dich in allen Gruppen. Auf dem Handy erscheinen die Felder als kleine Zeile unter dem Titel.") }}</p>
       <div class="nw-checks">
         {% for column in SCORE_COLUMNS %}
         <div class="form-check">
@@ -19,8 +19,8 @@
       </div>
     </fieldset>
     <div class="nw-inline">
-      <button class="btn btn-primary">Speichern</button>
-      <button class="btn btn-outline-secondary" name="reset" value="1">Auf Standard zurücksetzen</button>
+      <button class="btn btn-primary">{{ _("Speichern") }}</button>
+      <button class="btn btn-outline-secondary" name="reset" value="1">{{ _("Auf Standard zurücksetzen") }}</button>
     </div>
   </form>
 </section>

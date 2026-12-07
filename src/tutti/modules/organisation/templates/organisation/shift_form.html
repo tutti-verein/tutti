@@ -1,0 +1,91 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of a shift of the shift plan (#541, shift_routes.render_shift_form): area, day, start and end on a quarter of an
+   hour (an end before the start lies on the next day) or "bis Schluss", helpers needed and an optional label such as
+   "Nachtwache". Changing a shift sends the version it was loaded with and offers deleting it. Context: project, plan,
+   shift, values, errors, action, back, setup_url, max_needed and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, _("Schichtplan")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Schicht bearbeiten") if shift else _("Neue Schicht") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+{% if errors.get("version") %}<div class="alert alert-warning" role="alert">{{ errors["version"] }}</div>{% endif %}
+{% if not plan.days or not plan.areas %}
+<p class="nw-card">{% trans url=setup_url %}Lege zuerst <a href="{{ url }}">Tage und Bereiche</a> an.{% endtrans %}</p>
+{% else %}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="version" value="{{ values.version }}">
+  <fieldset class="nw-card">
+    <legend>{{ _("Schicht") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="area_id">{{ _("Bereich") }}</label>
+        <select class="form-select{{ invalid('area_id') }}" id="area_id" name="area_id" required>
+          <option value="">{{ _("– Bereich wählen –") }}</option>
+          {% for area in plan.areas %}<option value="{{ area.id }}"{% if area.id|string == values.area_id %} selected{% endif %}>{{ area.name }}</option>{% endfor %}
+        </select>
+        {{ feedback("area_id") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="day_id">{{ _("Tag") }}</label>
+        <select class="form-select{{ invalid('day_id') }}" id="day_id" name="day_id" required>
+          <option value="">{{ _("– Tag wählen –") }}</option>
+          {% for day in plan.days %}<option value="{{ day.id }}"{% if day.id|string == values.day_id %} selected{% endif %}>{{ day.day|date_de }} · {{ day_kind_labels[day.kind.value] }}{% if day.title %} · {{ day.title }}{% endif %}</option>{% endfor %}
+        </select>
+        {{ feedback("day_id") }}
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="starts_at">{{ _("Beginn") }}</label>
+        <input class="form-control{{ invalid('starts_at') }}" type="time" step="900" id="starts_at" name="starts_at" value="{{ values.starts_at }}" required>
+        {{ feedback("starts_at") }}
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="ends_at">{{ _("Ende") }}</label>
+        <input class="form-control{{ invalid('ends_at') }}" type="time" step="900" id="ends_at" name="ends_at" value="{{ values.ends_at }}" aria-describedby="end-hint">
+        {{ feedback("ends_at") }}
+      </div>
+      <div class="col-12 col-md-6 d-flex align-items-end">
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" id="until_close" name="until_close" value="true"{% if values.until_close %} checked{% endif %}>
+          <label class="form-check-label" for="until_close">{{ _("bis Schluss (ohne feste Uhrzeit)") }}</label>
+        </div>
+      </div>
+      <div class="col-12"><small class="form-text" id="end-hint">{{ _("In Schritten von 15 Minuten. Liegt das Ende vor dem Beginn, endet die Schicht am nächsten Tag (z. B. 22:00–02:00).") }}</small></div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="needed">{{ _("Benötigte Helfer") }}</label>
+        <input class="form-control{{ invalid('needed') }}" type="number" min="1" max="{{ max_needed }}" id="needed" name="needed" value="{{ values.needed }}" required>
+        {{ feedback("needed") }}
+      </div>
+      <div class="col-12 col-md-9">
+        <label class="form-label" for="label">{{ _("Bezeichnung (optional)") }}</label>
+        <input class="form-control{{ invalid('label') }}" id="label" name="label" value="{{ values.label }}" maxlength="200" placeholder="{{ _('z. B. Nachtwache, Salat richten') }}">
+        {{ feedback("label") }}
+      </div>
+    </div>
+  </fieldset>
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endif %}
+
+{% if shift %}
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Schicht löschen") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/organisation/shifts/{{ shift.id }}/delete" class="nw-card" data-confirm="{{ _('Schicht wirklich löschen? Alle Einteilungen darin gehen verloren.') }}">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ values.version }}">
+    <p class="nw-muted">{{ _("Die Einteilungen dieser Schicht werden mit gelöscht.") }}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Schicht löschen") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

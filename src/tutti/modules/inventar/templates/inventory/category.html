@@ -10,7 +10,7 @@
    submits add_<key> with the text of new_<key> (for an existing category; the form that adds one has no round trip, the
    buttons only work with static/js/inventory-tags.js); the buttons lead back to this page. #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}{{ category.name if category else "Neue Kategorie" }}{% endblock %}
+{% block admin_title %}{{ category.name if category else _("Neue Kategorie") }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
 <script src="{{ url_for('static', path='js/save-highlight.js') }}" defer></script>{% endblock %}
 
@@ -18,25 +18,25 @@
    prefix: start of the element ids; submit: whether the buttons send the form (rows of existing categories) or only work with
    JavaScript (the form that adds a category, which would otherwise be created by them); invalid: mark the input as refused. #}
 {% macro tag_editor(item_field, values, prefix, submit, invalid) -%}
-{{ tags(item_field.key, "Größen" if item_field.key == "size" else item_field.label, item_field.max_length, {"size": "z. B. 44, 46, 48", "cut": "z. B. Herren", "unit": "z. B. Meter, Rolle, Paar"}.get(item_field.key, "z. B. Schwarz"), values, prefix, submit, invalid) }}
+{{ tags(item_field.key, _("Größen") if item_field.key == "size" else item_field.label, item_field.max_length, {"size": _("z. B. 44, 46, 48"), "cut": _("z. B. Herren"), "unit": _("z. B. Meter, Rolle, Paar")}.get(item_field.key, _("z. B. Schwarz")), values, prefix, submit, invalid) }}
 {%- endmacro %}
 
 {# The chips themselves: key names the fields (opt_<key>, new_<key>, add_<key>, remove_<key>), label the list, max the longest value #}
 {% macro tags(key, label, max, placeholder, values, prefix, submit, invalid) -%}
 <div class="nw-cat-sizes nw-tags" data-tag-editor data-tag-name="opt_{{ key }}" data-tag-max="{{ max }}">
   <label class="form-label" for="{{ prefix }}-new-{{ key }}">{{ label }}</label>
-  <ul class="nw-tag-list" aria-label="{{ label }} der Kategorie">
+  <ul class="nw-tag-list" aria-label="{{ _("%(label)s der Kategorie", label=label) }}">
     {% for value in values %}
     <li class="nw-tag"><input type="hidden" name="opt_{{ key }}" value="{{ value }}"><span>{{ value }}</span>
-      <button class="nw-tag-remove" type="{{ 'submit' if submit else 'button' }}" name="remove_{{ key }}" value="{{ value }}" aria-label="„{{ value }}“ entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>
+      <button class="nw-tag-remove" type="{{ 'submit' if submit else 'button' }}" name="remove_{{ key }}" value="{{ value }}" aria-label="{{ _("„%(value)s“ entfernen", value=value) }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button></li>
     {% endfor %}
   </ul>
   <div class="nw-tag-add">
     <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ prefix }}-new-{{ key }}" name="new_{{ key }}" maxlength="5000" autocomplete="off" placeholder="{{ placeholder }}" aria-describedby="{{ prefix }}-help-{{ key }}">
-    <button class="btn btn-outline-secondary" type="{{ 'submit' if submit else 'button' }}" name="add_{{ key }}" value="1" data-tag-add{{ '' if submit else ' hidden' }}><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+    <button class="btn btn-outline-secondary" type="{{ 'submit' if submit else 'button' }}" name="add_{{ key }}" value="1" data-tag-add{{ '' if submit else ' hidden' }}><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
   </div>
   {# Hint only for screen readers here: a visible one would push the field out of line with the others #}
-  <span class="visually-hidden" id="{{ prefix }}-help-{{ key }}">Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben.</span>
+  <span class="visually-hidden" id="{{ prefix }}-help-{{ key }}">{{ _("Mehrere Werte durch Komma getrennt, Reihenfolge wie eingegeben.") }}</span>
 </div>
 {%- endmacro %}
 
@@ -45,14 +45,14 @@
 {% macro check_section(checks, prefix, submit, invalid, with_default) -%}
 <div class="nw-cat-checks" role="group" aria-labelledby="{{ prefix }}-checks">
   <input type="hidden" name="checks_sent" value="1">
-  <p class="nw-cat-checks-title" id="{{ prefix }}-checks">Prüfung <small class="nw-muted">ohne Prüfart und Intervall werden die Gegenstände nicht geprüft</small></p>
-  {{ tags("check_kinds", "Prüfarten", kind_max, "z. B. Elektroprüfung, Sichtprüfung", checks.check_kinds, prefix, submit, invalid) }}
-  {{ tags("check_intervals", "Prüfintervalle (Monate)", 3, "z. B. 12, 24", checks.check_intervals, prefix, submit, invalid) }}
+  <p class="nw-cat-checks-title" id="{{ prefix }}-checks">{{ _("Prüfung") }} <small class="nw-muted">{{ _("ohne Prüfart und Intervall werden die Gegenstände nicht geprüft") }}</small></p>
+  {{ tags("check_kinds", _("Prüfarten"), kind_max, _("z. B. Elektroprüfung, Sichtprüfung"), checks.check_kinds, prefix, submit, invalid) }}
+  {{ tags("check_intervals", _("Prüfintervalle (Monate)"), 3, _("z. B. 12, 24"), checks.check_intervals, prefix, submit, invalid) }}
   {% if with_default and checks.defaults %}
   <div class="nw-cat-prefix">
-    <label class="form-label" for="{{ prefix }}-interval">Standard</label>
+    <label class="form-label" for="{{ prefix }}-interval">{{ _("Standard") }}</label>
     <select class="form-select {{ 'is-invalid' if invalid }}" id="{{ prefix }}-interval" name="interval">
-      <option value="">– keins –</option>
+      <option value="">{{ _("– keins –") }}</option>
       {% for value, text in checks.defaults %}
       <option value="{{ value }}" {{ "selected" if value == checks.default }}>{{ text }}</option>
       {% endfor %}
@@ -68,7 +68,7 @@
   {% for item_field in fields %}
   <div class="form-check form-switch">
     <input class="form-check-input" type="checkbox" role="switch" id="{{ prefix }}-free-{{ item_field.key }}" name="free_{{ item_field.key }}" value="1" {{ "checked" if item_field.key in checked }}>
-    <label class="form-check-label" for="{{ prefix }}-free-{{ item_field.key }}">Andere {{ item_field.plural }} erlauben</label>
+    <label class="form-check-label" for="{{ prefix }}-free-{{ item_field.key }}">{{ _("Andere %(plural)s erlauben", plural=item_field.plural) }}</label>
   </div>
   {% endfor %}
 </div>
@@ -80,11 +80,11 @@
 {% set invalid = error is not none and form %}
 <div class="nw-page-head">
   <div>
-    <h1>{{ category.name if existing else "Neue Kategorie" }}</h1>
-    <p><i class="bi bi-{{ area.icon }}" aria-hidden="true"></i> {{ area.label }}{% if existing %} · {{ count }} {{ "Gegenstand" if count == 1 else "Gegenstände" }}{% endif %}</p>
+    <h1>{{ category.name if existing else _("Neue Kategorie") }}</h1>
+    <p><i class="bi bi-{{ area.icon }}" aria-hidden="true"></i> {{ area.label }}{% if existing %} · {{ ngettext("%(num)s Gegenstand", "%(num)s Gegenstände", count) }}{% endif %}</p>
   </div>
   <div class="nw-actions">
-    <a href="{{ back }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i> Zurück zu den Kategorien</a>
+    <a href="{{ back }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Zurück zu den Kategorien") }}</a>
   </div>
 </div>
 
@@ -98,14 +98,14 @@
   <input type="hidden" name="area" value="{{ area.key }}">
   {% else %}
   {# First submit button of the form: Enter in a field saves instead of pressing the first × of a list #}
-  <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
+  <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
   {% endif %}
   <div class="nw-cat-name">
-    <label class="form-label" for="{{ "cat-name-" ~ category.id if existing else "new-name-" ~ area.key }}">Name</label>
+    <label class="form-label" for="{{ "cat-name-" ~ category.id if existing else "new-name-" ~ area.key }}">{{ _("Name") }}</label>
     <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ "cat-name-" ~ category.id if existing else "new-name-" ~ area.key }}" name="name" maxlength="100" required value="{{ form.get('name', '') if form else (category.name if existing else '') }}">
   </div>
   <div class="nw-cat-prefix">
-    <label class="form-label" for="{{ "cat-prefix-" ~ category.id if existing else "new-prefix-" ~ area.key }}">Kürzel</label>
+    <label class="form-label" for="{{ "cat-prefix-" ~ category.id if existing else "new-prefix-" ~ area.key }}">{{ _("Kürzel") }}</label>
     <input class="form-control {{ 'is-invalid' if invalid }}" id="{{ "cat-prefix-" ~ category.id if existing else "new-prefix-" ~ area.key }}" name="prefix" maxlength="10" {{ "required" if existing }} placeholder="{{ area.prefix if not existing }}" value="{{ form.get('prefix', '') if form else (category.number_prefix if existing else '') }}">
   </div>
   {% if listed %}
@@ -119,28 +119,28 @@
   {{ check_section(checks, prefix, existing, invalid, existing) }}
   {% if existing %}
   {# Outline until something changes, save-highlight.js turns it into the primary button (#510); a refused form still holds unsaved changes and starts highlighted #}
-  <button class="btn {{ 'btn-primary' if form else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+  <button class="btn {{ 'btn-primary' if form else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
   {% else %}
-  <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Kategorie anlegen</button>
+  <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kategorie anlegen") }}</button>
   {# Hint on its own line below the fields, so the fields stay in line #}
   {% if listed %}
-  <div class="form-text nw-cat-hint">Werte durch Komma getrennt, in dieser Reihenfolge. Werte außerhalb der Listen gibt es nur mit dem Schalter „Andere … erlauben“ des Felds. Das Standardintervall wählst du nach dem Anlegen.</div>
+  <div class="form-text nw-cat-hint">{{ _("Werte durch Komma getrennt, in dieser Reihenfolge. Werte außerhalb der Listen gibt es nur mit dem Schalter „Andere … erlauben“ des Felds. Das Standardintervall wählst du nach dem Anlegen.") }}</div>
   {% else %}
-  <div class="form-text nw-cat-hint">Werte durch Komma getrennt. Das Standardintervall wählst du nach dem Anlegen.</div>
+  <div class="form-text nw-cat-hint">{{ _("Werte durch Komma getrennt. Das Standardintervall wählst du nach dem Anlegen.") }}</div>
   {% endif %}
   {% endif %}
 </form>
 
 {% if existing %}
 <section class="nw-section" aria-labelledby="cat-delete">
-  <h2 id="cat-delete">Löschen</h2>
+  <h2 id="cat-delete">{{ _("Löschen") }}</h2>
   {% if count == 0 %}
-  <form method="post" action="{{ action }}/delete" data-confirm="Kategorie „{{ category.name }}“ löschen?">
+  <form method="post" action="{{ action }}/delete" data-confirm="{{ _("Kategorie „%(name)s“ löschen?", name=category.name) }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Kategorie löschen</button>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kategorie löschen") }}</button>
   </form>
   {% else %}
-  <p class="nw-muted">Löschen erst möglich, wenn keine Gegenstände mehr darin sind.</p>
+  <p class="nw-muted">{{ _("Löschen erst möglich, wenn keine Gegenstände mehr darin sind.") }}</p>
   {% endif %}
 </section>
 {% endif %}

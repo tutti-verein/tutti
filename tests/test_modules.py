@@ -47,7 +47,7 @@ def context(
 
 def test_noten_is_registered_with_its_routers() -> None:
     """The modules are registered and their routers end up in the app."""
-    assert [module.key for module in MODULES] == ["noten", "import", "inventar"]
+    assert [module.key for module in MODULES] == ["noten", "import", "inventar", "organisation"]
     registered = {route.path for router in ALL_ROUTERS for route in iter_routes(router)}
     module_paths = {route.path for router in module_routers() for route in iter_routes(router)}
     assert "/g/{slug}/scores" in module_paths

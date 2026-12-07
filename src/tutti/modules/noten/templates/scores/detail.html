@@ -9,30 +9,30 @@
 {% from "scores/_web_link.html" import web_link %}
 {% block content %}
 {% set piece = score_set.piece %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/scores", "Notensätze") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/scores", _("Notensätze")) }}
 <div class="nw-page-head">
   <div>
     <h1>{{ piece.title }}</h1>
-    <p>{{ piece.composer or "" }}{% if piece.arranger %} · Arr. {{ piece.arranger }}{% endif %}</p>
+    <p>{{ piece.composer or "" }}{% if piece.arranger %} · {{ _("Arr. %(name)s", name=piece.arranger) }}{% endif %}</p>
     {% if loan %}<p>{{ loan_badge(loan, show_name=can_lend) }}</p>{% endif %}
   </div>
   {% if ctx.can("noten.schreiben") %}
   <div class="nw-actions">
-    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten</a>
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
     <div class="dropdown">
-      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Weitere Aktionen" title="Weitere Aktionen">
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ _("Weitere Aktionen") }}" title="{{ _("Weitere Aktionen") }}">
         <i class="bi bi-three-dots" aria-hidden="true"></i>
       </button>
       <div class="dropdown-menu dropdown-menu-end nw-menu">
         {% if module_enabled(ctx.group, "import") %}
-        <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/admin/imports?target={{ score_set.id }}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>Stimmen importieren</a>
+        <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/admin/imports?target={{ score_set.id }}"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>{{ _("Stimmen importieren") }}</a>
         {% endif %}
         {% if can_lend and not loan %}
-        <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ loan_kind }}&amp;object_id={{ score_set.id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>Ausleihen</a>
+        <a class="dropdown-item" href="/g/{{ ctx.group.slug }}/loans/new?kind={{ loan_kind }}&amp;object_id={{ score_set.id }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>{{ pgettext("Noten", "Ausleihen") }}</a>
         {% endif %}
-        <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/delete" data-confirm="Notensatz „{{ piece.title }}“ mit allen Stimmen wirklich löschen? Das lässt sich nicht rückgängig machen.">
+        <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/delete" data-confirm="{{ _("Notensatz „%(title)s“ mit allen Stimmen wirklich löschen? Das lässt sich nicht rückgängig machen.", title=piece.title) }}">
           {% include "_csrf.html" %}
-          <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>Löschen</button>
+          <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>{{ _("Löschen") }}</button>
         </form>
       </div>
     </div>
@@ -41,50 +41,50 @@
 </div>
 
 <dl class="nw-facts">
-  <div><dt>Status</dt><dd>{% include "scores/_status.html" %}</dd></div>
+  <div><dt>{{ _("Status") }}</dt><dd>{% include "scores/_status.html" %}</dd></div>
   {% for label, value in [
-    ("Archivnummer", score_set.archive_number),
-    ("Lagerort", score_set.storage_location),
-    ("Verlag", piece.publisher),
-    ("Genre", piece.genre),
-    ("GEMA-Werknummer", piece.gema_work_number),
-    ("Dauer", piece.duration_seconds|duration),
-    ("Schwierigkeit", piece.difficulty),
-    ("Tonart", piece.musical_key_name),
-    ("Taktart", piece.time_signature),
-    ("Tempo", "%d BPM" % piece.tempo_bpm if piece.tempo_bpm else None),
-    ("Schlagwörter", piece.tags|join(", ")),
+    (_("Archivnummer"), score_set.archive_number),
+    (_("Lagerort"), score_set.storage_location),
+    (_("Verlag"), piece.publisher),
+    (_("Genre"), piece.genre),
+    (_("GEMA-Werknummer"), piece.gema_work_number),
+    (_("Dauer"), piece.duration_seconds|duration),
+    (_("Schwierigkeit"), piece.difficulty),
+    (_("Tonart"), piece.musical_key_name),
+    (_("Taktart"), piece.time_signature),
+    (_("Tempo"), _("%(bpm)s BPM", bpm=piece.tempo_bpm) if piece.tempo_bpm else None),
+    (_("Schlagwörter"), piece.tags|join(", ")),
   ] %}
   {% if value %}
   <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
   {% endif %}
   {% endfor %}
   {% if score_set.publisher_url %}
-  <div class="nw-facts-wide"><dt>Verlagsseite</dt><dd>{{ web_link(score_set.publisher_url, score_set.publisher_url|display_url|truncate(60, true, "…", 0)) }}</dd></div>
+  <div class="nw-facts-wide"><dt>{{ _("Verlagsseite") }}</dt><dd>{{ web_link(score_set.publisher_url, score_set.publisher_url|display_url|truncate(60, true, "…", 0)) }}</dd></div>
   {% endif %}
   {% if score_set.recording_url %}
-  <div class="nw-facts-wide"><dt>Aufnahme</dt><dd>{{ web_link(score_set.recording_url, score_set.recording_url|display_url|truncate(60, true, "…", 0), icon="play-circle") }}</dd></div>
+  <div class="nw-facts-wide"><dt>{{ _("Aufnahme") }}</dt><dd>{{ web_link(score_set.recording_url, score_set.recording_url|display_url|truncate(60, true, "…", 0), icon="play-circle") }}</dd></div>
   {% endif %}
 </dl>
 
-{{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, "Ausleihe", last_return=last_return) }}
+{{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, _("Ausleihe"), last_return=last_return) }}
 
 {% include "scores/_files.html" %}
 
 {% include "scores/_lineup.html" %}
 
 <section class="nw-section" aria-labelledby="notes-heading">
-  <h2 id="notes-heading">Notizen</h2>
+  <h2 id="notes-heading">{{ _("Notizen") }}</h2>
   {% if score_set.comments %}
   <ul class="nw-list">
     {% for comment in score_set.comments %}
     <li class="nw-note">
       <div class="nw-note-head">
-        <small>{{ comment.author.display_name if comment.author else "Ehemaliges Mitglied" }} · {{ comment.created_at|datetime_de }}</small>
+        <small>{{ comment.author.display_name if comment.author else _("Ehemaliges Mitglied") }} · {{ comment.created_at|datetime_de }}</small>
         {% if comment.author_id == ctx.user.id or ctx.can("noten.schreiben") %}
         <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments/{{ comment.id }}/delete">
           {% include "_csrf.html" %}
-          <button class="btn btn-sm btn-link nw-danger-link">Löschen</button>
+          <button class="btn btn-sm btn-link nw-danger-link">{{ _("Löschen") }}</button>
         </form>
         {% endif %}
       </div>
@@ -93,13 +93,13 @@
     {% endfor %}
   </ul>
   {% else %}
-  <p class="nw-muted">Noch keine Notizen.</p>
+  <p class="nw-muted">{{ _("Noch keine Notizen.") }}</p>
   {% endif %}
   <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments" class="nw-card mt-3">
     {% include "_csrf.html" %}
-    <label class="form-label" for="body">Neue Notiz</label>
-    <textarea class="form-control" id="body" name="body" rows="2" maxlength="2000" placeholder="z. B. Tenorhorn 2 fehlt" required></textarea>
-    <button class="btn btn-primary mt-3">Notiz speichern</button>
+    <label class="form-label" for="body">{{ _("Neue Notiz") }}</label>
+    <textarea class="form-control" id="body" name="body" rows="2" maxlength="2000" placeholder="{{ _("z. B. Tenorhorn 2 fehlt") }}" required></textarea>
+    <button class="btn btn-primary mt-3">{{ _("Notiz speichern") }}</button>
   </form>
 </section>
 
@@ -110,7 +110,7 @@
 
 {# Placeholder, replaced completely by templates/_history.html #}
 <div id="verlauf" hx-get="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/history" hx-trigger="load" hx-swap="outerHTML">
-  <p class="nw-muted">Verlauf wird geladen …</p>
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
 </div>
 {% endif %}
 {% endblock %}

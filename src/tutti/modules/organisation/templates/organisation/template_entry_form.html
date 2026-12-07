@@ -1,0 +1,143 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of one entry of a template (#448): work package, task, milestone or checklist (``kind``). Days are whole numbers
+   relative to the event day, times of day stay on the quarter hour, responsible people are a function in free text.
+   Checklist items are lines of a text field. Changing an entry also offers deleting it. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ _("%(label)s bearbeiten", label=label) if key else _("%(label)s hinzufügen", label=label) }}{% endblock %}
+{% block admin_content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% macro offset(name, label, placeholder) %}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<input class="form-control{{ invalid(name) }}" type="number" step="1" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" placeholder="{{ placeholder }}">
+{{ feedback(name) }}
+{% endmacro %}
+{% macro clock(name, label) %}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<input class="form-control{{ invalid(name) }}" type="time" step="900" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}">
+{{ feedback(name) }}
+{% endmacro %}
+{{ back_link(back, template.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("%(label)s bearbeiten", label=label) if key else _("%(label)s hinzufügen", label=label) }}</h1>
+    <p>{{ _("Vorlage %(name)s", name=template.name) }}</p>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ label }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-{{ '6' if kind != 'packages' else '12' }}">
+        <label class="form-label" for="name">{{ _("Titel") if kind == "tasks" else _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200">
+        {{ feedback("name") }}
+      </div>
+      {% if kind != "packages" %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="package">{{ _("Arbeitspaket") }}</label>
+        <select class="form-select{{ invalid('package') }}" id="package" name="package">
+          <option value="">{{ _("– ohne Arbeitspaket –") }}</option>
+          {% for package in packages %}
+          <option value="{{ package.key }}" {{ "selected" if package.key == values.package }}>{{ package.name }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("package") }}
+      </div>
+      {% endif %}
+      {% if kind in ("packages", "tasks") %}
+      <div class="col-12">
+        <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
+        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="3">{{ values.description }}</textarea>
+        {{ feedback("description") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="role">{{ _("Zuständig (Funktion)") }}</label>
+        <input class="form-control{{ invalid('role') }}" id="role" name="role" value="{{ values.role }}" maxlength="200" placeholder="{{ _('z. B. Kassier, Getränkewart') }}">
+        {{ feedback("role") }}
+      </div>
+      {% endif %}
+      {% if kind == "tasks" %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="priority">{{ _("Priorität") }}</label>
+        <select class="form-select{{ invalid('priority') }}" id="priority" name="priority">
+          {% for value, text in priority_labels.items() %}
+          <option value="{{ value }}" {{ "selected" if value == values.priority }}>{{ text }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("priority") }}
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+
+  {% if kind != "checklists" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Termine") }}</legend>
+    <p class="form-text mt-0">{{ offset_hint }}</p>
+    <div class="row g-3">
+      {% if kind == "packages" %}
+      <div class="col-6">{{ offset("starts", _("Beginn (Tage)"), _("leer: aus den Aufgaben")) }}</div>
+      <div class="col-6">{{ offset("due", _("Ende (Tage)"), "") }}</div>
+      {% elif kind == "tasks" %}
+      <div class="col-6">{{ offset("starts", _("Beginn (Tage)"), _("z. B. -70")) }}</div>
+      <div class="col-6">{{ clock("start_time", _("Uhrzeit")) }}</div>
+      <div class="col-6">{{ offset("due", _("Fällig (Tage)"), _("z. B. -42")) }}</div>
+      <div class="col-6">{{ clock("due_time", _("Uhrzeit")) }}</div>
+      {% else %}
+      <div class="col-6">{{ offset("due", _("Tag (Tage)"), _("z. B. -14")) }}</div>
+      <div class="col-6">{{ clock("due_time", _("Uhrzeit")) }}</div>
+      {% endif %}
+    </div>
+  </fieldset>
+  {% endif %}
+
+  {% if kind in ("tasks", "milestones") %}
+  <fieldset class="nw-card"{% if errors.get('depends_on') %} aria-describedby="depends_on-error"{% endif %}>
+    <legend>{{ _("Wartet auf") }}</legend>
+    {% if errors.get("depends_on") %}<div class="alert alert-danger py-2" id="depends_on-error" role="alert">{{ errors["depends_on"] }}</div>{% endif %}
+    {% if dependency_choices %}
+    <div class="nw-depends-list">
+      {% for choice_key, choice_label in dependency_choices %}
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="depends-{{ loop.index }}" name="depends_on" value="{{ choice_key }}"{% if choice_key in values.depends_on %} checked{% endif %}>
+        <label class="form-check-label" for="depends-{{ loop.index }}">{{ choice_label }}</label>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Die Vorlage hat noch keine anderen Aufgaben oder Meilensteine.") }}</p>
+    {% endif %}
+  </fieldset>
+  {% endif %}
+
+  {% if kind == "checklists" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Punkte") }}</legend>
+    <label class="form-label" for="items">{{ _("Ein Punkt je Zeile") }}</label>
+    <textarea class="form-control font-monospace{{ invalid('items') }}" id="items" name="items" rows="10" aria-describedby="items-hint">{{ values.items }}</textarea>
+    <small class="form-text" id="items-hint">{{ _("Eine Uhrzeit steht vorne, die zuständige Funktion hinten nach einem senkrechten Strich, z. B. „15:00 Anstich | Vorsitz“.") }}</small>
+    {{ feedback("items") }}
+  </fieldset>
+  {% endif %}
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") if key else _("Hinzufügen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+
+{% if key %}
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Löschen") }}</h2>
+  <form method="post" action="{{ action }}/delete" class="nw-card" data-confirm="{{ _("„%(name)s“ aus der Vorlage löschen?", name=values.name) }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{% if kind == "packages" %}{{ _("Aufgaben, Meilensteine und Checklisten des Pakets bleiben in der Vorlage.") }}{% else %}{{ _("Was darauf wartet, wartet danach nicht mehr.") }}{% endif %}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("%(label)s löschen", label=label) }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

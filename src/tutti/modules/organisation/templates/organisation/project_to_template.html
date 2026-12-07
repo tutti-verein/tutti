@@ -1,0 +1,75 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Save a project as template (#448): name, a new template or one to replace, and a function for every responsible
+   person (``people``: person key, name, function). Days become days to the event day; statuses, ticks, done dates and
+   persons stay in the project. A project with days but no event day or first day cannot be saved (``plan_error``). #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Als Vorlage speichern") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+{% if plan_error %}
+<div class="alert alert-warning" role="alert">{{ plan_error }}</div>
+{% else %}
+{% if errors and not (errors.get("name") or errors.get("template_id") or errors.get("lead_role")) %}
+<div class="alert alert-danger" role="alert">{{ errors.values()|first }}</div>
+{% endif %}
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Vorlage") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="name">{{ _("Name der Vorlage") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="template_id">{{ _("Speichern als") }}</label>
+        <select class="form-select{{ invalid('template_id') }}" id="template_id" name="template_id">
+          <option value="">{{ _("neue Vorlage") }}</option>
+          {% for template in templates %}
+          <option value="{{ template.id }}" {{ "selected" if template.id|string == values.template_id }}>{{ _("ersetzt „%(template_name)s“", template_name=template.name) }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("template_id") }}
+      </div>
+    </div>
+    <p class="form-text mb-0">{{ _("Termine werden zu Tagen vor oder nach dem Veranstaltungstag. Status, Haken und Erledigt-Daten bleiben im Projekt.") }}</p>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Funktionen statt Personen") }}</legend>
+    <p class="form-text mt-0">{{ _("Vorlagen nennen keine Personen. Gib jeder Person die Funktion, für die sie zuständig war; ohne Funktion bleibt der Eintrag in der Vorlage ohne Zuständige. Beim nächsten Projekt schlägt Tutti die Person wieder vor.") }}</p>
+    <div class="d-grid gap-3">
+      <div class="row g-2 align-items-center">
+        <div class="col-12 col-md-5"><label class="form-label mb-0" for="lead_role"><strong>{{ _("Leitung") }}</strong>{% if lead_name %} ({{ lead_name }}){% endif %}</label></div>
+        <div class="col-12 col-md-7">
+          <input class="form-control{{ invalid('lead_role') }}" id="lead_role" name="lead_role" value="{{ values.lead_role }}" maxlength="200" placeholder="{{ _("z. B. Vorsitz") }}">
+          {{ feedback("lead_role") }}
+        </div>
+      </div>
+      {% for key, name, role in people %}
+      <div class="row g-2 align-items-center">
+        <input type="hidden" name="person_keys" value="{{ key }}">
+        <div class="col-12 col-md-5"><label class="form-label mb-0" for="role-{{ loop.index }}">{{ name }}</label></div>
+        <div class="col-12 col-md-7"><input class="form-control" id="role-{{ loop.index }}" name="person_roles" value="{{ role }}" maxlength="200" placeholder="{{ _("Funktion, z. B. Kassier") }}"></div>
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Vorlage speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

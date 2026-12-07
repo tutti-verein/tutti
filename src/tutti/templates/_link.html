@@ -6,16 +6,16 @@
 
 {% macro link_section(ctx, code, url, label_url=None) -%}
 <section class="nw-section" id="qr-code" aria-labelledby="qr-heading">
-  <h2 id="qr-heading">QR-Code</h2>
+  <h2 id="qr-heading">{{ _("QR-Code") }}</h2>
   <div class="nw-card nw-qr">
-    <img class="nw-qr-img" src="/l/{{ code }}/qr.svg" alt="QR-Code für den Kurzlink {{ url }}" width="160" height="160">
+    <img class="nw-qr-img" src="/l/{{ code }}/qr.svg" alt="{{ _("QR-Code für den Kurzlink %(url)s", url=url) }}" width="160" height="160">
     <div class="nw-qr-body">
       <p class="mb-2"><code class="nw-qr-url">{{ url }}</code></p>
-      <p class="nw-muted mb-3">Scannen öffnet diesen Eintrag nach der Anmeldung, im Browser oder in der App.</p>
+      <p class="nw-muted mb-3">{{ _("Scannen öffnet diesen Eintrag nach der Anmeldung, im Browser oder in der App.") }}</p>
       <div class="nw-actions">
-        <a class="btn btn-outline-secondary btn-sm" href="/l/{{ code }}/qr.png?size=1024&amp;download=1"><i class="bi bi-download" aria-hidden="true"></i> PNG herunterladen</a>
+        <a class="btn btn-outline-secondary btn-sm" href="/l/{{ code }}/qr.png?size=1024&amp;download=1"><i class="bi bi-download" aria-hidden="true"></i> {{ _("PNG herunterladen") }}</a>
         {% if label_url %}
-        <a class="btn btn-outline-secondary btn-sm" href="{{ label_url }}"><i class="bi bi-printer" aria-hidden="true"></i> Etikett drucken</a>
+        <a class="btn btn-outline-secondary btn-sm" href="{{ label_url }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Etikett drucken") }}</a>
         {% endif %}
       </div>
     </div>

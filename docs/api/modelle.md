@@ -15,7 +15,7 @@ Rolle in einer Gruppe.
 | `member` | Mitglied |
 | `editor` | Notenwart |
 
-`Role` fasst nur zusammen, welche Stufe jemand hat. Die Standardrollen `board` (Vorstand) und `inventar` (Inventarwart) gehören nicht dazu: Wer nur sie trägt, hat `role` `member`. Was jemand darf, steht in `permissions`. Ein App-Admin ohne Mitgliedschaft in einer Gruppe erscheint dort mit `editor`.
+`Role` fasst nur zusammen, welche Stufe jemand hat. Die Standardrollen `board` (Vorstand), `inventar` (Inventarwart) und `organisation` (Organisation) gehören nicht dazu: Wer nur sie trägt, hat `role` `member`. Was jemand darf, steht in `permissions`. Ein App-Admin ohne Mitgliedschaft in einer Gruppe erscheint dort mit `editor`.
 
 ### AccountState
 
@@ -125,10 +125,12 @@ Antwort von `GET /server`, ohne Anmeldung.
 | `audience` | Text | Wert, den die Access-Tokens in `aud` tragen müssen (`OIDC_API_AUDIENCE`) |
 | `scopes` | Liste von Text | Scopes für die Anmeldung, genau so anzufordern, nie fest in der App. Der Betreiber stellt sie ein (`OIDC_API_SCOPES`, leer = `OIDC_SCOPES`, sonst Voreinstellung des Anbieters). Bei PocketID, Authelia und generischem Anbieter `openid`, `profile`, `email`, `groups`, bei Authentik `openid`, `profile`, `email`, bei Entra `openid`, `profile`, `email` und der Scope der eigenen API (z. B. `api://<client-id>/access_as_user`) |
 | `deployment_mode` | Text | Immer `selfhost`: Tutti läuft nur auf eigenem Server. Bleibt, damit bestehende Apps weiterlaufen |
-| `features` | Liste von Text | Eingeschaltete Funktionen. Bekannt: `changes` (Offline-Abgleich über `GET /g/{slug}/changes`), `inventory_changes` (Offline-Abgleich des Inventars über `GET /g/{slug}/inventory/changes`, wo die Gruppe das Modul eingeschaltet hat), `quotas` (Kontingente gelten, `409` mit `quota_exceeded` ist möglich), `short_links` (Kurzlinks in QR-Codes, `GET /links/{code}`). `demo` (Demo-Installation: Die App zeigt die Demo-Benutzer aus `GET /demo/users` statt der Anmeldung beim Anbieter, siehe [Anmeldung in der Demo](ablaeufe.md#anmeldung-in-der-demo)). Unbekannte Werte ignoriert die App. Der frühere Schlüssel `app_membership` entfällt: Mitglieder nimmt der Vorstand im Web auf, die API hat dafür keinen Endpunkt. Eine App zeigt keinen Weg zum Beitreten und setzt keinen Schlüssel dafür voraus |
+| `features` | Liste von Text | Eingeschaltete Funktionen. Bekannt: `changes` (Offline-Abgleich über `GET /g/{slug}/changes`), `inventory_changes` (Offline-Abgleich des Inventars über `GET /g/{slug}/inventory/changes`, wo die Gruppe das Modul eingeschaltet hat), `organisation_changes` (Offline-Abgleich der Planung über `GET /g/{slug}/organisation/changes`, wo die Gruppe das Modul eingeschaltet hat, #451), `quotas` (Kontingente gelten, `409` mit `quota_exceeded` ist möglich), `short_links` (Kurzlinks in QR-Codes, `GET /links/{code}`). `demo` (Demo-Installation: Die App zeigt die Demo-Benutzer aus `GET /demo/users` statt der Anmeldung beim Anbieter, siehe [Anmeldung in der Demo](ablaeufe.md#anmeldung-in-der-demo)). Unbekannte Werte ignoriert die App. Der frühere Schlüssel `app_membership` entfällt: Mitglieder nimmt der Vorstand im Web auf, die API hat dafür keinen Endpunkt. Eine App zeigt keinen Weg zum Beitreten und setzt keinen Schlüssel dafür voraus |
 | `source_url` | Text? | Quellcode dieser Installation (AGPL), `null` ohne Angabe |
 | `short_link_url` | Text | Muster der Kurzlinks in QR-Codes, `{code}` steht für den Code (z. B. `https://noten.example.org/l/{code}`). Daran erkennt die App gescannte Links dieses Servers. Neues Feld |
 | `app_redirect_uri` | Text | Redirect-URI der nativen Apps, immer `tutti://oauth` und für jede Installation gleich. Der Betreiber trägt sie beim Identitätsanbieter als Redirect-URI des App-Clients ein, die App darf sie mit ihrer eigenen vergleichen. Authelia unterstützt sie nicht (erlaubt nur `http`/`https`), dort ist keine App-Anmeldung möglich. Neues Feld |
+| `languages` | Liste von Text | Sprachen der Texte und Meldungen, heute `["de", "en"]`. Die App sendet eine davon als `Accept-Language`, die Antworten nennen ihre in `Content-Language`, siehe [Sprache](README.md#sprache). Neues Feld |
+| `default_language` | Text | Sprache für Anfragen, die keine von `languages` wünschen (`DEFAULT_LANGUAGE`). Neues Feld |
 | `mcp` | [`McpInfo`](#mcpinfo)? | Angaben, mit denen ein Mitglied einen KI-Assistenten mit dem MCP-Server verbindet, `null`, solange der Betreiber weder `MCP_OIDC_CLIENT_ID` noch `MCP_GATEWAY_URL` gesetzt hat. Die App zeigt daraus dieselbe Anleitung wie die Profilseite im Web. Enthält nichts Geheimes (öffentlicher Client mit PKCE). Neues optionales Feld |
 
 ### McpInfo
@@ -159,8 +161,8 @@ Ein Demo-Benutzer, als der sich die App anmelden kann. Antwort von `GET /demo/us
 |---|---|---|
 | `key` | Text | Kennung für `POST /demo/token` |
 | `name` | Text | erfundener Anzeigename |
-| `label` | Text | Name der Rolle auf Deutsch |
-| `description` | Text | eine Zeile auf Deutsch, was der Benutzer darf |
+| `label` | Text | Name der Rolle in der Sprache der Anfrage |
+| `description` | Text | eine Zeile in der Sprache der Anfrage, was der Benutzer darf |
 
 ### DemoTokenRequest
 
@@ -297,7 +299,7 @@ Die Kennzahlen eines Moduls in der Statistik.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `key` | Text | fester Bezeichner der Kennzahl |
-| `label` | Text | deutsche Beschreibung |
+| `label` | Text | Beschreibung in der Sprache der Anfrage |
 | `value` | Zahl | der Wert |
 | `kind` | Text | `snapshot` (Stand des Tages) oder `last_30_days` (Summe der letzten 30 Tage) |
 
@@ -354,7 +356,7 @@ Ein Exportauftrag eines Kontos.
 | `finished_at` | Zeitpunkt? | wann er fertig oder fehlgeschlagen ist |
 | `expires_at` | Zeitpunkt? | bis wann das ZIP bereitliegt |
 | `size_bytes` | Zahl? | Größe des ZIP |
-| `error` | Text? | warum ein Export fehlgeschlagen ist, auf Deutsch |
+| `error` | Text? | warum ein Export fehlgeschlagen ist, in der Sprache der Anfrage |
 
 ### PermissionOut
 
@@ -363,7 +365,7 @@ Eine Berechtigung, die eine Rolle vergeben kann.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `key` | Text | fester Bezeichner, `<bereich>.<aktion>`, zum Beispiel `noten.schreiben` |
-| `label` | Text | kurze deutsche Beschreibung |
+| `label` | Text | kurze Beschreibung in der Sprache der Anfrage |
 | `module` | Text? | Schlüssel des Moduls, dem sie gehört, `null` für den Kern |
 
 ### RoleOut
@@ -372,7 +374,7 @@ Eine Berechtigung, die eine Rolle vergeben kann.
 |---|---|---|
 | `id` | UUID | |
 | `name` | Text | |
-| `standard` | Bool | Standardrolle (`member`, `board`, `editor`, `inventar`): Die App verwaltet sie, sie ist schreibgeschützt |
+| `standard` | Bool | Standardrolle (`member`, `board`, `editor`, `inventar`, `organisation`): Die App verwaltet sie, sie ist schreibgeschützt |
 | `permissions` | Liste von Text | Schlüssel der Berechtigungen, sortiert |
 | `member_count` | Zahl | Anzahl der Mitglieder, die die Rolle tragen |
 
@@ -407,13 +409,13 @@ Eine Berechtigung, die eine Rolle vergeben kann.
 | `actor` | Text | Name des Benutzers, der geändert hat, zum Zeitpunkt der Änderung |
 | `action` | Text | `role.create`, `role.update`, `role.delete`, `member.add` (Aufnahme im Web), `member.roles` oder `member.remove` |
 | `subject` | Text | Name der Rolle oder des Mitglieds |
-| `detail` | Text? | was sich geändert hat, auf Deutsch |
+| `detail` | Text? | was sich geändert hat, in der Sprache der Anfrage |
 
 ### ModuleInfo
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `key` | Text | stabile Kennung: `noten`, `import`, `inventar` |
+| `key` | Text | stabile Kennung: `noten`, `import`, `inventar`, `organisation` |
 | `label` | Text | Name des Moduls für die Oberfläche |
 
 ### SuggestionOut
@@ -447,7 +449,7 @@ Ein Stück (Werk). Stücke teilen sich mehrere Gruppen.
 | `tempo_bpm` | Zahl? | Tempo in Schlägen pro Minute, 1 bis 400. Neues optionales Feld |
 | `time_signature` | Text? | Taktart, z. B. `6/8`. Neues optionales Feld |
 | `musical_key` | Text? | klingende Tonart als Code in englischer Akkordschreibweise, z. B. `Eb`, `F#m`, `Bb`; `B` ist H-Dur, ein `m` am Ende steht für Moll. Neues optionales Feld |
-| `musical_key_name` | Text? | deutsche Anzeige der Tonart, z. B. `Es-Dur`, `fis-Moll`, `null` ohne `musical_key`. Nur lesend. Neues optionales Feld |
+| `musical_key_name` | Text? | Anzeige der Tonart in der Sprache der Anfrage, z. B. `Es-Dur`, `fis-Moll`, `null` ohne `musical_key`. Nur lesend. Neues optionales Feld |
 | `tags` | Liste von Text | Schlagworte, alphabetisch, ohne Doppelte |
 
 ### ScoreSetSummary
@@ -630,11 +632,11 @@ Ein Eintrag im Protokoll eines Notensatzes (Art `noten.score_set`) oder im Verla
 |---|---|---|
 | `id` | UUID | Id des Eintrags |
 | `event` | Text | Notensatz: `created`, `updated`, `deleted`, `files_added`, `files_removed`, `files_changed`, `lineup_changed`, `loaned`, `extended`, `returned`, `correction`. Gegenstand: `created`, `updated`, `retired`, `restored`, `moved`, `loaned`, `extended`, `returned`, `counted` (Inventur), `confirmed` (Empfang bestätigt), `deleted`, `correction` |
-| `label` | Text | deutscher Name des Ereignisses, bei Gegenständen `retired` = „Ausgesondert“, `restored` = „Wieder aufgenommen“, `moved` = „Umgebucht“, `loaned` = „Ausgegeben“, `confirmed` = „Empfang bestätigt“ |
+| `label` | Text | Name des Ereignisses in der Sprache der Anfrage, deutsch zum Beispiel bei Gegenständen `retired` = „Ausgesondert“, `restored` = „Wieder aufgenommen“, `moved` = „Umgebucht“, `loaned` = „Ausgegeben“, `confirmed` = „Empfang bestätigt“ |
 | `occurred_at` | Zeitpunkt | wann |
 | `actor_id` | UUID? | wer, `null`, wenn der Benutzer nicht mehr existiert oder einer anderen Gruppe angehört (`confirmed` durch ein Mitglied der ausgebenden Partnergruppe) |
 | `actor_name` | Text? | Name zur Zeit des Eintrags, bleibt bestehen; `null` in denselben Fällen wie `actor_id` außer einem gelöschten Benutzer |
-| `data` | Objekt | Einzelheiten: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht; `condition` ist ein Wert von [Condition](#condition), bei Ereignissen vor #492 der damals eingetragene Text). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). `confirmed` hat die Daten der Ausleihe plus `terms` (Bezeichnung des Bereichs der Leihbedingungen oder `null`), ohne Ausleihrecht nur Daten und `terms`. Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen) |
+| `data` | Objekt | Einzelheiten: bei `updated` `{"changes": {Feld: [alt, neu]}}`, bei `files_*` `{"files": [...]}`, bei Ausleihen Empfänger und Daten (Empfänger, Kontakt und Zustand nur mit dem Ausleihrecht; `condition` ist ein Wert von [Condition](#condition), bei Ereignissen vor #492 der damals eingetragene Text). Bei Ausgaben eines Gegenstands durch eine andere Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note`, dafür steht `lending_group` (Name der ausgebenden Gruppe). `confirmed` hat die Daten der Ausleihe plus `terms` (Bezeichnung des Bereichs der Leihbedingungen oder `null`), ohne Ausleihrecht nur Daten und `terms`. Bei Gegenständen: `created` und `deleted` mit Bezeichnung, Inventarnummer, Kategorie, Menge, Einheit und Standort, `updated` mit `changes` (Schlüssel `name`, `number`, `manufacturer`, `model`, `serial_number`, `quantity`, `unit`, `condition` als deutscher Name, `location`, `last_checked_on`, `replacement_value`, `note`, `purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`, `receipt_filename`, `category` als Name und `details.<Schlüssel>` für Felder der Gegenstandsart), `retired` mit `{on, reason}`, `restored` mit `{on}`, `moved` mit `{from, to}` (Gruppennamen), `counted` (Inventur) mit `scope` (Bereich und Ort auf Deutsch, z. B. „Instrumente · Probenraum“ oder „Gesamtes Inventar“), `result` (auf Deutsch: „gefunden“, „fehlt“, „gefunden, nicht auf der Liste“ oder „3 von 5 Stück“), `condition` (deutscher Name) und, falls vorhanden, `note`. Einträge ab #581 haben zusätzlich die Rohwerte `area` (Schlüssel der Gegenstandsart oder `null`), `location` (Text oder `null`), `counted`, `expected` (Zahlen), `unit` (Text) und `single` (Wahrheitswert); diese Felder kommen hinzu, keines fällt weg |
 | `note` | Text? | Notiz, bei `correction` der Text |
 
 ### EventPageOut
@@ -750,7 +752,7 @@ Die Leihbedingungen eines Bereichs, Antwort von `GET /g/{slug}/loan-terms` und `
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `key` | Text | Schlüssel des Bereichs, `noten` oder `inventar.<bereich>` (zum Beispiel `inventar.instrument`) |
-| `label` | Text | deutscher Name des Bereichs, zum Beispiel `Instrumente` |
+| `label` | Text | Name des Bereichs in der Sprache der Anfrage, zum Beispiel `Instrumente` |
 | `module` | Text | Schlüssel des Moduls, zu dem der Bereich gehört (`noten`, `inventar`) |
 | `text` | Text | schlichter Text, leer ohne Bedingungen. Leerzeilen trennen Absätze, eine Zeile mit `# ` am Anfang ist eine Überschrift |
 | `updated_at` | Zeitpunkt? | letzte Änderung, `null` ohne Bedingungen |
@@ -816,7 +818,7 @@ Anfrage von `POST /g/{slug}/loans`.
 | `condition` | [Condition](#condition)? | nein | Zustand bei der Ausgabe: Wert oder deutsche Bedeutung (`Gut`), anderes `422` |
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
 | `quantity` | Zahl | nein | Einheiten, mindestens 1, Standard 1. Über 1 nur für einen Bestand, höchstens dessen freie Einheiten. Neues optionales Feld |
-
+| `override_reservation` | Wahrheitswert | nein | Standard `false`. `true` gibt auch aus, wenn ein Projekt das Objekt für den Zeitraum vorgemerkt hat (#453). Nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben` (in der Gruppe, die vorgemerkt hat), sonst `409`. Neues optionales Feld |
 ### LoanManyInput
 
 Anfrage von `POST /g/{slug}/loans/batch`.
@@ -832,7 +834,7 @@ Anfrage von `POST /g/{slug}/loans/batch`.
 | `due_on` | Datum? | nein | geplante Rückgabe, nicht vor der Ausgabe, leer für ohne Termin |
 | `note` | Text? | nein | Notiz für jede Ausleihe, höchstens 2000 Zeichen |
 | `with_parts` | Wahrheitswert | nein | Standard `false`. `true` gibt die Teile von Sätzen mit ihrem Hauptobjekt aus. Ein Teil, das auch in `items` steht, geht einmal aus, mit eigenem Zustand |
-
+| `override_reservation` | Wahrheitswert | nein | Standard `false`. `true` gibt auch aus, wenn ein Projekt das Objekt für den Zeitraum vorgemerkt hat (#453). Nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben` (in der Gruppe, die vorgemerkt hat), sonst bleibt das Objekt in `skipped`. Neues optionales Feld |
 Fehlen `recipient` und `membership_id`, antwortet der Server mit `422`.
 
 ### LoanManyLineInput
@@ -865,8 +867,8 @@ Ein Objekt, das nicht ausgegeben wurde.
 |---|---|---|
 | `object_id` | UUID | das Objekt |
 | `label` | Text | Name des Objekts, „Unbekanntes Objekt“ bei einer ID, die die Gruppe nicht sieht (unbekannt oder fremd) |
-| `reason` | Text | deutscher Grund, zum Beispiel schon ausgegeben, ausgesondert oder „Nicht gefunden.“ |
-
+| `reason` | Text | Grund in der Sprache der Anfrage, zum Beispiel schon ausgegeben, ausgesondert oder „Nicht gefunden.“ |
+| `reserved` | Wahrheitswert | `true`, wenn ein Projekt das Objekt für den Zeitraum vorgemerkt hat und der Nutzer es mit `override_reservation` trotzdem ausgeben dürfte; `reason` nennt Projekt und Zeitraum. Neues Feld, Standard `false` |
 ### IssueInput
 
 Anfrage von `POST /g/{slug}/inventory/items/{item_id}/loans`. Der Gegenstand steht im Pfad, die Art `inventar.item` ist fest.
@@ -881,13 +883,14 @@ Anfrage von `POST /g/{slug}/inventory/items/{item_id}/loans`. Der Gegenstand ste
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
 | `with_parts` | Wahrheitswert | nein | Standard `false`. `true` gibt die Teile des Satzes mit aus, jedes mit eigener Ausleihe. Neues optionales Feld |
 | `quantity` | Zahl | nein | Einheiten, mindestens 1, Standard 1. Über 1 nur für einen Bestand, höchstens dessen freie Einheiten. Neues optionales Feld |
-
+| `override_reservation` | Wahrheitswert | nein | Standard `false`. `true` gibt auch aus, wenn ein Projekt das Objekt für den Zeitraum vorgemerkt hat (#453). Nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben` (in der Gruppe, die vorgemerkt hat), sonst `409`. Neues optionales Feld |
 ### ExtendInput
 
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `due_on` | Datum? | ja | neuer Termin, `null` für ohne Termin |
 | `note` | Text? | nein | Notiz, höchstens 2000 Zeichen |
+| `override_reservation` | Boolean | nein | Standard `false`; `true` verschiebt den Termin trotz einer Vormerkung eines Projekts in deren Zeitraum (#453), nur mit `organisation.schreiben` oder `inventar.schreiben` in der vormerkenden Gruppe, sonst `409` |
 
 ### ReturnInput
 
@@ -922,7 +925,7 @@ Antwort von Ausgabe und Rückgabe eines Gegenstands: alle Felder von [LoanOut](#
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `parts` | Liste von [LoanOut](#loanout) | Ausleihen der Teile, die im selben Request ausgegeben oder zurückgenommen wurden; leer ohne `with_parts` |
-| `skipped` | Liste von Text | nur bei der Ausgabe: je nicht ausgegebenem Teil ein deutscher Text aus Bezeichnung und Grund (zum Beispiel schon ausgegeben); leer sonst |
+| `skipped` | Liste von Text | nur bei der Ausgabe: je nicht ausgegebenem Teil ein Text (Sprache der Anfrage) aus Bezeichnung und Grund (zum Beispiel schon ausgegeben); leer sonst |
 
 ### LoanBatchInput
 
@@ -940,7 +943,7 @@ Anfrage von `POST /g/{slug}/inventory/loans/batch`.
 | `note` | Text? | nein | nur bei `issue`, Notiz für alle Ausleihen, höchstens 2000 Zeichen |
 | `returned_on` | Datum? | nein | nur bei `return`, Standard heute |
 | `with_parts` | Wahrheitswert | nein | Standard `false`. `true` gibt die Teile von Sätzen mit aus bzw. nimmt sie mit zurück |
-
+| `override_reservation` | Wahrheitswert | nein | Standard `false`. nur bei `issue`: `true` gibt auch aus, wenn ein Projekt das Objekt für den Zeitraum vorgemerkt hat (#453). Nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben` (in der Gruppe, die vorgemerkt hat), sonst steht das Objekt in `problems`. Neues optionales Feld |
 ### BatchLineInput
 
 Ein Gegenstand in `LoanBatchInput.items`.
@@ -960,9 +963,9 @@ Antwort von `POST /g/{slug}/inventory/loans/batch`.
 |---|---|---|
 | `loans` | Liste von [LoanOut](#loanout) | Ausleihen der gesendeten Gegenstände, in der Reihenfolge von `items` (ohne Dubletten). Ein gesendetes Teil, dessen Hauptgegenstand mit `with_parts` ebenfalls gesendet wurde, steht bei der Ausgabe in `parts` |
 | `parts` | Liste von [LoanOut](#loanout) | Ausleihen der Teile, die mit ausgegeben oder zurückgenommen wurden; leer ohne `with_parts` |
-| `skipped` | Liste von Text | nur bei der Ausgabe: je nicht ausgegebenem Teil ein deutscher Text aus Bezeichnung und Grund; leer sonst |
+| `skipped` | Liste von Text | nur bei der Ausgabe: je nicht ausgegebenem Teil ein Text (Sprache der Anfrage) aus Bezeichnung und Grund; leer sonst |
 
-Bei `422` ist `detail` kein Text, sondern `{"message": Text, "problems": [{"item_id": UUID, "label": Text, "error": Text}]}`: `label` ist Inventarnummer und Name (leer bei einem unbekannten Gegenstand), `error` der deutsche Grund.
+Bei `422` ist `detail` kein Text, sondern `{"message": Text, "problems": [{"item_id": UUID, "label": Text, "error": Text}]}`: `label` ist Inventarnummer und Name (leer bei einem unbekannten Gegenstand), `error` der Grund in der Sprache der Anfrage.
 
 ---
 
@@ -1129,7 +1132,7 @@ Auftrag, den der Worker im Hintergrund baut (neu, #408). Antwort `202` von `down
 | `status` | Text | `queued` (wartet), `running` (wird gebaut), `done` (fertig), `failed` (fehlgeschlagen) |
 | `done_files` | Zahl | bisher geschriebene Dateien |
 | `total_files` | Zahl | alle Dateien, das Inhaltsverzeichnis zählt als eine |
-| `message` | Text oder `null` | Grund eines Fehlers, Deutsch |
+| `message` | Text oder `null` | Grund eines Fehlers, in der Sprache der Anfrage |
 | `created_at` | Zeitstempel | angelegt |
 | `finished_at` | Zeitstempel oder `null` | beendet |
 | `status_path` | Text | Pfad zum Abfragen, mit demselben Token |
@@ -1200,7 +1203,7 @@ Antwort von `POST /g/{slug}/stock-import`.
 |---|---|---|
 | `row` | Zahl | Zeilennummer wie in einer Tabellenkalkulation, die Überschrift ist Zeile 1 |
 | `action` | Text | `create`, `reuse`, `skip` oder `error` (Bedeutung bei dem Endpunkt) |
-| `messages` | Liste von Text | Gründe und Hinweise, deutsch |
+| `messages` | Liste von Text | Gründe und Hinweise, in der Sprache der Anfrage |
 | `values` | Objekt (Text auf Text) | die gelesenen Werte je Feldschlüssel, nur nicht leere |
 
 ---
@@ -1384,7 +1387,7 @@ Ein Auftrag des Import-Assistenten.
 | `filename` | Text | Name der hochgeladenen Datei, nur zur Anzeige |
 | `status` | [ImportJobStatus](#importjobstatus) | Stand |
 | `progress` | Zahl | Fortschritt in Prozent, 0 bis 100 |
-| `message` | Text? | kurzer Hinweis zum Schritt oder der Grund eines Fehlers, deutsch |
+| `message` | Text? | kurzer Hinweis zum Schritt oder der Grund eines Fehlers, in der Sprache der Anfrage |
 | `page_count` | Zahl | Seiten des PDFs |
 | `size_bytes` | Zahl | Größe in Bytes |
 | `created_at` | Zeitpunkt | wann hochgeladen |
@@ -1513,7 +1516,7 @@ Antwort von `GET /links/{code}`: wohin ein Kurzlink führt.
 | `code` | Text | Der Code in gespeicherter Form, Großbuchstaben |
 | `url` | Text | Vollständige Adresse des Kurzlinks, wie im QR-Code |
 | `kind` | Text | Art des Objekts, `<modul>.<objekt>`, derzeit `noten.score_set` und `inventar.item` |
-| `kind_label` | Text | Deutscher Name der Art, z. B. `Notensatz` oder `Gegenstand` |
+| `kind_label` | Text | Name der Art in der Sprache der Anfrage, z. B. `Notensatz` oder `Gegenstand` |
 | `group` | Text | Kurzname (`slug`) der Gruppe des Objekts |
 | `group_name` | Text | Name der Gruppe |
 | `object_id` | UUID | Id des Objekts (bei `noten.score_set` die `score_set_id`, auch für den Offline-Abgleich) |
@@ -1529,7 +1532,7 @@ Ein Etikettenformat, Element von `LayoutsOut.items`.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `key` | Text | Wert für `layout`, z. B. `a4-3x8` |
-| `label` | Text | Deutscher Name |
+| `label` | Text | Name in der Sprache der Anfrage |
 | `label_width_mm` | Zahl | Breite eines Etiketts in Millimetern |
 | `label_height_mm` | Zahl | Höhe eines Etiketts in Millimetern |
 | `per_page` | Zahl | Etiketten je Seite, `start` liegt zwischen 1 und diesem Wert |
@@ -1627,7 +1630,7 @@ Ein Zusatzfeld eines Bereichs. Sein Wert steht in `details` eines Gegenstands un
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `key` | Text | Schlüssel in `details`, zum Beispiel `tuning` |
-| `label` | Text | Deutsche Beschriftung, zum Beispiel `Stimmung` |
+| `label` | Text | Beschriftung in der Sprache der Anfrage, zum Beispiel `Stimmung` |
 | `max_length` | Zahl | Höchste Länge des Werts in Zeichen |
 | `listed` | Wahrheitswert | Das Feld hat je Kategorie eine geschlossene Werteliste (`CategoryOut.value_options`, bei `size` `size_options`). Ein anderer Wert ist nur erlaubt, wenn die Kategorie den Schlüssel in `free_fields` nennt. Neues optionales Feld |
 | `default_options` | Liste von Text | Werte, mit denen eine neue Kategorie die Liste des Felds beginnt, wenn sie ohne `value_options` angelegt wird, zum Beispiel `["Herren", "Damen", "Unisex", "Kinder"]` für `cut` (#493). Leer ohne Vorgabe. Neues optionales Feld |
@@ -1639,7 +1642,7 @@ Ein Bereich des Inventars mit seinen Zusatzfeldern. Die Bereiche sind fest.
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `key` | Text | `instrument`, `clothing` (bis #494 `uniform`), `office`, `technology`, `event` oder `other` |
-| `label` | Text | Deutscher Name, zum Beispiel `Instrumente` |
+| `label` | Text | Name in der Sprache der Anfrage, zum Beispiel `Instrumente` |
 | `prefix` | Text | Präfix der Inventarnummern von Gegenständen ohne Kategorie |
 | `fields` | Liste von [ItemFieldOut](#itemfieldout) | Zusatzfelder des Bereichs in der Reihenfolge des Formulars |
 
@@ -2103,9 +2106,9 @@ Feldschlüssel der Gegenstandsblätter: `number`, `area`, `category`, `name`, `m
 | `name` | Text | Bezeichnung |
 | `action` | Text | `create` (neu), `update` (vorhandene Nummer wird geändert), `unchanged` (nichts zu ändern), `error` (wird nicht übernommen) |
 | `sources` | Text[] | Blatt und Zeile, aus denen der Gegenstand entstand (`Blatt, Zeile 5`, Überschrift = Zeile 1) |
-| `errors` | Text[] | Gründe für `error`, deutsch |
-| `warnings` | Text[] | Hinweise, die den Import nicht stoppen, deutsch |
-| `changes` | Objekt | bei `update`: deutscher Feldname auf `[alt, neu]` |
+| `errors` | Text[] | Gründe für `error`, in der Sprache der Anfrage |
+| `warnings` | Text[] | Hinweise, die den Import nicht stoppen, in der Sprache der Anfrage |
+| `changes` | Objekt | bei `update`: Feldname in der Sprache der Anfrage auf `[alt, neu]` |
 | `retire` | Boolean | der Gegenstand wird ausgesondert |
 | `loans` | [`LoanPlanOut`](#loanplanout)[] | Ausleihen, die entstehen |
 | `maintenance` | [`MaintenancePlanOut`](#maintenanceplanout)[] | Wartungseinträge, die entstehen |
@@ -2128,7 +2131,7 @@ Feldschlüssel der Gegenstandsblätter: `number`, `area`, `category`, `name`, `m
 | `number` | Text | Inventarnummer |
 | `recipient` | Text | Name wie in der Datei |
 | `action` | Text | `create`, `skip` oder `error` |
-| `messages` | Text[] | Gründe, deutsch |
+| `messages` | Text[] | Gründe, in der Sprache der Anfrage |
 
 ### MaintenancePlanOut
 
@@ -2156,7 +2159,7 @@ Ein Wartungseintrag, den der Import für einen Gegenstand anlegt.
 | `kind` | [MaintenanceKind](#maintenancekind)? | geplante Art, `null` bei `error` |
 | `status` | [MaintenanceStatus](#maintenancestatus)? | geplanter Stand, `null` bei `error` |
 | `action` | Text | `create`, `skip` (Gegenstand ausgesondert oder mit Fehler, Eintrag schon vorhanden) oder `error` |
-| `messages` | Text[] | Gründe und Hinweise, deutsch |
+| `messages` | Text[] | Gründe und Hinweise, in der Sprache der Anfrage |
 
 ### NewCategoryOut
 
@@ -2217,7 +2220,7 @@ Ein Gegenstand, der an das anfragende Mitglied ausgegeben ist. Element der Antwo
 | `number` | Text | Inventarnummer |
 | `name` | Text | Bezeichnung |
 | `area` | Text | Schlüssel des Bereichs, siehe `AreaOut.key` |
-| `area_label` | Text | deutscher Name des Bereichs |
+| `area_label` | Text | Name des Bereichs in der Sprache der Anfrage |
 | `category_name` | Text oder `null` | Name der Kategorie |
 | `manufacturer` | Text oder `null` | Hersteller |
 | `model` | Text oder `null` | Modell |
@@ -2247,7 +2250,7 @@ Eine Meldung von Schaden oder Verlust, wie das Mitglied sie sieht, das sie gemac
 | `description` | Text | Text der Meldung, wie das Mitglied ihn geschickt hat (nie die Arbeit, die der Inventarwart einträgt) |
 | `reported_on` | Datum | Tag der Meldung |
 | `status` | [MaintenanceStatus](#maintenancestatus) | Stand |
-| `status_label` | Text | deutscher Name des Stands, z. B. `Offen` |
+| `status_label` | Text | Name des Stands in der Sprache der Anfrage, z. B. `Offen` |
 | `done_on` | Datum oder `null` | Tag der Erledigung, `null` vorher |
 
 ### MyItemTermsOut
@@ -2282,7 +2285,7 @@ Ein ausgefülltes Zusatzfeld in `MyItemOut.details`.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `label` | Text | deutscher Name des Feldes, zum Beispiel `Größe` |
+| `label` | Text | Name des Feldes in der Sprache der Anfrage, zum Beispiel `Größe` |
 | `value` | Text | eingetragener Wert |
 
 ## Inventar: Inventur
@@ -2310,7 +2313,7 @@ Eine Inventur ohne Einträge.
 | `id` | UUID | |
 | `area` | Text? | Schlüssel des Bereichs, `null` für alle |
 | `location` | Text? | Ort, `null` für alle |
-| `scope` | Text | deutsche Beschreibung von Bereich und Ort |
+| `scope` | Text | Beschreibung von Bereich und Ort in der Sprache der Anfrage |
 | `note` | Text? | Bemerkung |
 | `started_at` | Zeitpunkt | Beginn |
 | `started_by_id` | UUID? | Benutzer, der sie begonnen hat |
@@ -2423,7 +2426,7 @@ Body von `POST …/counts/{count_id}/retire`, optional. Nicht zu verwechseln mit
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `entry_id` | UUID | Eintrag, dessen Gegenstand sich nicht aussondern ließ |
-| `message` | Text | deutscher Grund, zum Beispiel ausgegeben |
+| `message` | Text | Grund in der Sprache der Anfrage, zum Beispiel ausgegeben |
 
 ### CountRetireOut
 
@@ -2431,3 +2434,1780 @@ Body von `POST …/counts/{count_id}/retire`, optional. Nicht zu verwechseln mit
 |---|---|---|
 | `retired` | Liste von UUID | Einträge, deren Gegenstand ausgesondert wurde |
 | `problems` | Liste von [CountRetireProblemOut](#countretireproblemout) | Einträge, die sich nicht aussondern ließen |
+
+## Organisation
+
+### ProjectKind
+
+Art eines Projekts im Modul Organisation.
+
+| Wert | Bedeutung |
+|---|---|
+| `event` | Veranstaltung, mit Veranstaltungstagen (`event_starts_on`, `event_ends_on`) |
+| `project` | Projekt ohne Veranstaltungstage |
+
+### ProjectStatus
+
+Stand eines Projekts.
+
+| Wert | Bedeutung |
+|---|---|
+| `draft` | Entwurf |
+| `planning` | in Planung |
+| `running` | läuft |
+| `done` | abgeschlossen |
+| `cancelled` | abgesagt |
+
+### MemberChoiceOut
+
+Ein Mitglied der Gruppe, das für etwas zuständig werden kann (#455).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `membership_id` | UUID | Mitgliedschaft in der Gruppe |
+| `name` | Text | Anzeigename des Mitglieds |
+
+### ProjectOut
+
+Ein Projekt oder eine Veranstaltung der Gruppe.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Projekts |
+| `name` | Text | Name |
+| `kind` | [ProjectKind](#projectkind) | Veranstaltung oder Projekt |
+| `description` | Text? | Beschreibung |
+| `location` | Text? | Ort |
+| `starts_on` | Datum? | erster Tag der Planung |
+| `ends_on` | Datum? | letzter Tag der Planung |
+| `event_starts_on` | Datum? | erster Tag der Veranstaltung, nur bei `event` |
+| `event_ends_on` | Datum? | letzter Tag der Veranstaltung, `null` bei einem Tag |
+| `status` | [ProjectStatus](#projectstatus) | Stand |
+| `closed_on` | Datum? | Tag des Abschlusses oder der Absage, genau bei `done` und `cancelled` gesetzt |
+| `lead_membership_id` | UUID? | Leitung als Mitglied der Gruppe |
+| `lead_name` | Text? | Name der Leitung, der des Mitglieds oder frei eingetragen |
+| `origin_project_id` | UUID? | Vorgängerprojekt: das, aus dem dieses kopiert wurde, oder das letzte Projekt seiner Vorlage |
+| `origin_template_id` | UUID? | Vorlage, aus der es entstand, `null` ohne Vorlage oder wenn sie gelöscht wurde |
+| `progress` | [ProgressOut](#progressout) | Fortschritt der Aufgaben |
+| `next_milestone` | [MilestoneBriefOut](#milestonebriefout)? | frühester Meilenstein, der noch nicht erreicht ist |
+
+### ProgressOut
+
+Wie weit die Aufgaben eines Projekts sind. Verworfene Aufgaben zählen nicht.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `done` | Zahl | erledigte Aufgaben |
+| `open` | Zahl | noch offene Aufgaben |
+| `total` | Zahl | Aufgaben, die zählen |
+| `percent` | Zahl | Anteil der erledigten in ganzen Prozent, 0 ohne Aufgaben |
+
+### MilestoneBriefOut
+
+Der nächste Meilenstein eines Projekts.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Meilensteins |
+| `name` | Text | Name |
+| `due_on` | Datum | Tag |
+| `due_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+
+### ProjectInput
+
+Body von `POST /g/{slug}/organisation/projects`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `kind` | [ProjectKind](#projectkind) | nein | Standard `event` |
+| `description` | Text? | nein | Beschreibung, höchstens 20000 Zeichen |
+| `location` | Text? | nein | Ort, höchstens 200 Zeichen |
+| `starts_on`, `ends_on` | Datum? | nein | Planungszeitraum, das Ende nicht vor dem Beginn |
+| `event_starts_on`, `event_ends_on` | Datum? | nein | Veranstaltungstage, nur bei `event`, das Ende braucht einen Beginn und liegt nicht davor |
+| `status` | [ProjectStatus](#projectstatus) | nein | Standard `draft` |
+| `closed_on` | Datum? | nein | nur mit `done` oder `cancelled`, nicht in der Zukunft; leer nimmt heute |
+| `lead_membership_id` | UUID? | nein | Mitgliedschaft der Gruppe; der Name des Mitglieds geht `lead_name` vor |
+| `lead_name` | Text? | nein | frei eingetragener Name für jemanden ohne Konto, höchstens 200 Zeichen |
+
+### ProjectPatch
+
+Body von `PATCH /g/{slug}/organisation/projects/{project_id}`. Alle Felder sind optional, nur gesendete ändern sich, `null` leert ein optionales Feld.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | neuer Name, nicht leer |
+| `kind` | [ProjectKind](#projectkind) | neue Art, kein `null` |
+| `description`, `location` | Text? | wie in `ProjectInput` |
+| `starts_on`, `ends_on`, `event_starts_on`, `event_ends_on` | Datum? | wie in `ProjectInput` |
+| `status` | [ProjectStatus](#projectstatus) | neuer Stand, kein `null`; `done` oder `cancelled` schließt das Projekt ab |
+| `closed_on` | Datum? | nur mit `done` oder `cancelled`; leer behält den Tag oder nimmt heute |
+| `lead_membership_id`, `lead_name` | UUID?, Text? | ersetzen die Leitung gemeinsam, siehe `PATCH`-Endpunkt |
+
+### TaskStatus
+
+Stand einer Aufgabe.
+
+| Wert | Bedeutung |
+|---|---|
+| `open` | offen |
+| `in_progress` | in Arbeit |
+| `done` | erledigt |
+| `dropped` | verworfen, zählt nicht im Fortschritt; setzen nur die Organisatoren |
+
+### TaskPriority
+
+Wichtigkeit einer Aufgabe.
+
+| Wert | Bedeutung |
+|---|---|
+| `low` | niedrig |
+| `normal` | normal (Standard) |
+| `high` | hoch |
+
+### NoteOut
+
+Eine Notiz an einer Aufgabe.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Ereignisses `note` |
+| `note` | Text | Text der Notiz |
+| `author` | Text? | Name des Schreibenden zum Zeitpunkt der Notiz |
+| `written_at` | Zeitpunkt | wann sie geschrieben wurde |
+
+### PackageOut
+
+Ein Arbeitspaket eines Projekts.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Pakets |
+| `project_id` | UUID | Projekt |
+| `name` | Text | Name |
+| `description` | Text? | Beschreibung |
+| `position` | Zahl | Platz unter den Paketen des Projekts, ab 0 |
+| `assignee_membership_id` | UUID? | verantwortliches Mitglied |
+| `assignee_name` | Text? | Name der verantwortlichen Person, Mitglied oder Text |
+| `starts_on` | Datum? | erster Tag, von Hand gesetzt |
+| `ends_on` | Datum? | letzter Tag, von Hand gesetzt |
+| `progress` | [ProgressOut](#progressout) | Fortschritt der Aufgaben des Pakets |
+
+### PackageInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/packages`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `description` | Text? | nein | höchstens 20000 Zeichen |
+| `assignee_membership_id` | UUID? | nein | Mitgliedschaft der Gruppe; der Name des Mitglieds geht `assignee_name` vor |
+| `assignee_name` | Text? | nein | frei eingetragener Name für jemanden ohne Konto, höchstens 200 Zeichen |
+| `starts_on`, `ends_on` | Datum? | nein | das Ende nicht vor dem Beginn |
+
+### PackagePatch
+
+Body von `PATCH /g/{slug}/organisation/packages/{package_id}`. Alle Felder optional, nur gesendete ändern sich, `null` leert ein optionales Feld.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | neuer Name, nicht leer, kein `null` |
+| `description`, `starts_on`, `ends_on` | Text?, Datum? | wie in `PackageInput` |
+| `assignee_membership_id`, `assignee_name` | UUID?, Text? | ersetzen die Person gemeinsam |
+| `position` | Zahl | neuer Platz unter den Paketen ab 0, hinter das Ende geht ans Ende, kein `null` |
+
+### PlannedTaskOut
+
+Eine Aufgabe eines Projekts mit dem, worauf sie wartet (#445), für Leser des ganzen Plans. Bis #445 hieß das Modell ohne die letzten beiden Felder `TaskOut`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Aufgabe |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` ohne |
+| `title` | Text | Titel |
+| `description` | Text? | Beschreibung |
+| `position` | Zahl | Platz unter den Aufgaben ihres Pakets, aufsteigend |
+| `assignee_membership_id` | UUID? | verantwortliches Mitglied |
+| `assignee_name` | Text? | Name der verantwortlichen Person, Mitglied oder Text |
+| `starts_on` | Datum? | erster Tag |
+| `start_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+| `due_on` | Datum? | fällig am |
+| `due_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+| `status` | [TaskStatus](#taskstatus) | Stand |
+| `priority` | [TaskPriority](#taskpriority) | Wichtigkeit |
+| `overdue` | Bool | offen oder in Arbeit und vor heute fällig |
+| `completed_at` | Zeitpunkt? | wann erledigt, nur bei `done` gesetzt |
+| `depends_on` | Liste von [DependencyOut](#dependencyout) | worauf die Aufgabe wartet, in der eingetragenen Reihenfolge |
+| `schedule_conflict` | Liste von Text | Namen noch nicht erledigter Vorgänger, die erst nach dem Beginn der Aufgabe fertig werden (Beginn ist `starts_on`, sonst `due_on`); nur ein Hinweis, Termine verschieben sich nie |
+
+### TaskDetailOut
+
+Alle Felder von [PlannedTaskOut](#plannedtaskout) (`id`, `project_id`, `package_id`, `title`, `description`, `position`, `assignee_membership_id`, `assignee_name`, `starts_on`, `start_time`, `due_on`, `due_time`, `status`, `priority`, `overdue`, `completed_at`, `depends_on`, `schedule_conflict`), dazu:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `notes` | Liste von [NoteOut](#noteout) | Notizen der Aufgabe, die neueste zuerst |
+
+### OpenTaskOut
+
+Alle Felder von [PlannedTaskOut](#plannedtaskout) (`id`, `project_id`, `package_id`, `title`, `description`, `position`, `assignee_membership_id`, `assignee_name`, `starts_on`, `start_time`, `due_on`, `due_time`, `status`, `priority`, `overdue`, `completed_at`, `depends_on`, `schedule_conflict`), dazu:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_name` | Text | Name des Projekts |
+
+### TaskInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/tasks`. Die Aufgabe entsteht offen.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `title` | Text | ja | 1 bis 200 Zeichen |
+| `description` | Text? | nein | höchstens 20000 Zeichen |
+| `package_id` | UUID? | nein | Paket desselben Projekts; die Aufgabe kommt ans Ende |
+| `assignee_membership_id` | UUID? | nein | Mitgliedschaft der Gruppe; der Name des Mitglieds geht `assignee_name` vor |
+| `assignee_name` | Text? | nein | frei eingetragener Name, höchstens 200 Zeichen |
+| `starts_on`, `due_on` | Datum? | nein | das Ende nicht vor dem Beginn |
+| `start_time`, `due_time` | Text? | nein | `HH:MM` auf einer Viertelstunde, braucht den zugehörigen Tag |
+| `priority` | [TaskPriority](#taskpriority) | nein | Standard `normal` |
+| `depends_on` | Liste von [DependencyIn](#dependencyin) | nein | worauf die Aufgabe wartet, nur Aufgaben und Meilensteine desselben Projekts, ohne Kreis; Standard leer |
+
+### TaskPatch
+
+Body von `PATCH /g/{slug}/organisation/tasks/{task_id}`. Alle Felder optional, nur gesendete ändern sich, `null` leert ein optionales Feld.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `title` | Text | neuer Titel, kein `null` |
+| `description`, `starts_on`, `start_time`, `due_on`, `due_time` | wie in `TaskInput` | Uhrzeiten außerhalb der Viertelstunde antworten mit `422` |
+| `package_id` | UUID? | anderes Paket des Projekts: die Aufgabe kommt ans Ende dieses Pakets; `null` nimmt sie aus dem Paket |
+| `assignee_membership_id`, `assignee_name` | UUID?, Text? | ersetzen die Person gemeinsam |
+| `priority` | [TaskPriority](#taskpriority) | kein `null` |
+| `status` | [TaskStatus](#taskstatus) | kein `null`; `done` merkt sich Zeitpunkt und Person |
+| `position` | Zahl | neuer Platz unter den Aufgaben ihres Pakets ab 0, kein `null` |
+| `depends_on` | Liste von [DependencyIn](#dependencyin)? | ersetzt die ganze Liste, `[]` oder `null` leert sie |
+
+### NoteInput
+
+Body der Routen `…/notes`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `note` | Text | ja | Text der Notiz, nicht leer, höchstens 2000 Zeichen |
+
+### DependencyKind
+
+Worauf ein Eintrag von `depends_on` zeigt (#445).
+
+| Wert | Bedeutung |
+|---|---|
+| `task` | eine Aufgabe |
+| `milestone` | ein Meilenstein |
+
+### DependencyIn
+
+Ein Eintrag von `depends_on` beim Senden: eine Aufgabe oder ein Meilenstein desselben Projekts.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `kind` | [DependencyKind](#dependencykind) | ja | `task` oder `milestone` |
+| `id` | UUID | ja | Id der Aufgabe oder des Meilensteins |
+
+### DependencyOut
+
+Ein Eintrag von `depends_on` in Antworten. Alle Felder von [DependencyIn](#dependencyin) (`kind`, `id`), dazu:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | Titel der Aufgabe oder Name des Meilensteins |
+| `finished` | Bool | Aufgabe erledigt oder entfallen, Meilenstein erreicht |
+
+### MilestoneState
+
+Zustand eines Meilensteins (#445).
+
+| Wert | Bedeutung |
+|---|---|
+| `open` | offen, der Tag ist noch nicht vorbei |
+| `reached` | erreicht (`reached_on` gesetzt; beim Veranstaltungstag: der Tag ist da) |
+| `overdue` | nicht erreicht und der Tag ist vorbei |
+
+### MilestoneOut
+
+Ein Meilenstein eines Projekts oder der feste Veranstaltungstag.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID? | Id, `null` beim Veranstaltungstag |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` ohne |
+| `name` | Text | Name, beim Veranstaltungstag „Veranstaltungstag“ |
+| `due_on` | Datum | Tag |
+| `due_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+| `reached_on` | Datum? | Tag, an dem er erreicht wurde, `null` solange offen |
+| `state` | [MilestoneState](#milestonestate) | Zustand |
+| `fixed` | Bool | `true` beim Veranstaltungstag: kommt aus dem Projekt, lässt sich hier weder ändern noch löschen |
+| `depends_on` | Liste von [DependencyOut](#dependencyout) | worauf er wartet |
+| `open_task_ids` | Liste von UUID | offene Aufgaben, die zu ihm führen, die zuerst fällige zuerst |
+| `schedule_conflict` | Liste von Text | Namen noch nicht erledigter Vorgänger, die erst nach seinem Tag fertig werden; nur ein Hinweis |
+
+### MilestoneInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/milestones`. Der Meilenstein entsteht offen.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `due_on` | Datum | ja | Tag |
+| `due_time` | Text? | nein | `HH:MM` auf einer Viertelstunde |
+| `package_id` | UUID? | nein | Paket desselben Projekts |
+| `depends_on` | Liste von [DependencyIn](#dependencyin) | nein | worauf er wartet, Standard leer |
+
+### MilestonePatch
+
+Body von `PATCH /g/{slug}/organisation/milestones/{milestone_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | neuer Name, kein `null` |
+| `due_on` | Datum | neuer Tag, kein `null` |
+| `due_time` | Text? | `null` entfernt die Uhrzeit |
+| `package_id` | UUID? | anderes Paket des Projekts, `null` ohne |
+| `reached_on` | Datum? | Tag, an dem er erreicht wurde, nicht in der Zukunft; `null` öffnet ihn wieder |
+| `depends_on` | Liste von [DependencyIn](#dependencyin)? | ersetzt die ganze Liste, `[]` oder `null` leert sie |
+
+### TimelineScale
+
+Einheit der Achse des Zeitplans (#446).
+
+| Wert | Bedeutung |
+|---|---|
+| `day` | Tage, bis 31 Tage Spanne |
+| `week` | Wochen, bis 180 Tage |
+| `month` | Monate, darüber |
+
+### RowState
+
+Zustand einer Zeile des Zeitplans.
+
+| Wert | Bedeutung |
+|---|---|
+| `done` | Aufgabe erledigt; Paket, dessen gezählte Aufgaben alle erledigt sind |
+| `in_progress` | Aufgabe in Arbeit; Paket, bei dem etwas erledigt ist oder läuft |
+| `open` | offen |
+| `overdue` | noch zu tun und der Tag ist vorbei; Paket mit überfälliger Aufgabe oder abgelaufenem Ende |
+| `dropped` | Aufgabe entfallen (nur Aufgaben) |
+| `reached` | Meilenstein erreicht (nur Meilensteine) |
+
+### TimelineRowOut
+
+Eine Zeile des Zeitplans: Arbeitspaket, Aufgabe oder Meilenstein mit berechnetem Zeitraum.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `package`, `task` oder `milestone` |
+| `id` | UUID | Id des Pakets, der Aufgabe oder des Meilensteins |
+| `name` | Text | Name, bei Aufgaben der Titel |
+| `level` | Zahl | 0 für Pakete und Einträge ohne Paket, 1 innerhalb eines Pakets |
+| `package_id` | UUID? | Paket einer Aufgabe oder eines Meilensteins, `null` ohne und bei Paketen |
+| `starts_on` | Datum? | erster Tag: bei Aufgaben der Starttag, sonst der Fälligkeitstag; bei Meilensteinen der Tag; bei Paketen der gesetzte Tag, sonst der früheste Tag ihrer Aufgaben und Meilensteine; `null` ohne Tag |
+| `ends_on` | Datum? | letzter Tag einschließlich: bei Aufgaben der Fälligkeitstag, sonst der Starttag; bei Paketen der gesetzte Tag, sonst der späteste Tag der Inhalte; `null` ohne Tag |
+| `start_time` | Text? | Uhrzeit des ersten Tages einer Aufgabe, `HH:MM` |
+| `end_time` | Text? | Uhrzeit des Fälligkeitstags einer Aufgabe oder des Tags eines Meilensteins, `HH:MM` |
+| `state` | [RowState](#rowstate) | Zustand; bei Aufgaben `done`, `in_progress`, `open`, `overdue`, `dropped`, bei Meilensteinen `reached`, `open`, `overdue` |
+| `assignee` | Text? | Verantwortliche Person eines Pakets oder einer Aufgabe |
+| `progress` | [ProgressOut](#progressout)? | erledigte und gezählte Aufgaben eines Pakets, `null` bei Aufgaben und Meilensteinen |
+| `schedule_conflict` | Liste von Text | Namen unerledigter Vorgänger, die enden, nachdem die Zeile beginnt; nur ein Hinweis |
+
+### TimelineLinkOut
+
+Eine Abhängigkeit zwischen zwei Zeilen, in der App ein Pfeil.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `predecessor` | [DependencyIn](#dependencyin) | worauf gewartet wird (`kind` `task` oder `milestone`, `id`) |
+| `successor` | [DependencyIn](#dependencyin) | was wartet |
+| `violated` | Bool | der Nachfolger beginnt, bevor der unerledigte Vorgänger endet |
+
+### TimelineOut
+
+Antwort von `GET /g/{slug}/organisation/projects/{project_id}/timeline`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_id` | UUID | Projekt |
+| `today` | Datum | heute in der Zeitzone der Instanz |
+| `first_day` | Datum? | erster Tag der Achse: frühester Tag aus Zeilen, Veranstaltung und Planungszeitraum; `null`, wenn nichts einen Tag hat |
+| `last_day` | Datum? | letzter Tag der Achse; bis heute, solange das Projekt nicht abgeschlossen oder abgesagt ist |
+| `scale` | [TimelineScale](#timelinescale)? | Einheit der Achse, `null`, wenn nichts einen Tag hat |
+| `event_starts_on` | Datum? | erster Veranstaltungstag |
+| `event_ends_on` | Datum? | letzter Veranstaltungstag |
+| `rows` | Liste von [TimelineRowOut](#timelinerowout) | Zeilen in Diagrammreihenfolge |
+| `dependencies` | Liste von [TimelineLinkOut](#timelinelinkout) | Abhängigkeiten als Pfeile |
+
+### MyTaskOut
+
+Eine Aufgabe des Mitglieds. Alle Felder von [PlannedTaskOut](#plannedtaskout) außer `depends_on` und `schedule_conflict` (`id`, `project_id`, `package_id`, `title`, `description`, `position`, `assignee_membership_id`, `assignee_name`, `starts_on`, `start_time`, `due_on`, `due_time`, `status`, `priority`, `overdue`, `completed_at`): wer nur die eigenen Aufgaben sieht, sieht die übrigen Aufgaben des Plans nicht. Dazu:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_name` | Text | Name des Projekts |
+| `notes` | Liste von [NoteOut](#noteout) | Notizen der Aufgabe, die neueste zuerst |
+
+### MyTasksOut
+
+Antwort von `GET /g/{slug}/organisation/mine`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `open` | Liste von [MyTaskOut](#mytaskout) | offene und laufende Aufgaben von Projekten, die nicht vorbei sind, die als Nächstes fällige zuerst |
+| `recently_done` | Liste von [MyTaskOut](#mytaskout) | in den letzten 14 Tagen erledigte Aufgaben, die zuletzt erledigte zuerst |
+| `checklist_items` | Liste von [MyChecklistItemOut](#mychecklistitemout) | dem Mitglied zugewiesene Checklistenpunkte von Projekten, die nicht vorbei sind, offene zuerst (neu, #447) |
+| `shifts` | Liste von [MyShiftOut](#myshiftout) | Schichten und Zuständigkeiten des Mitglieds in den Schichtplänen von Projekten, die nicht vorbei sind, ab heute nach Tag und Uhrzeit (neu, #541) |
+
+### OrganisationChangesOut
+
+Antwort von `GET /g/{slug}/organisation/changes` (#451).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `cursor` | Text | Undurchsichtiger Cursor für den nächsten Aufruf als `since`. Die App speichert ihn erst, wenn sie die Seite übernommen hat |
+| `has_more` | Bool | Es folgt sofort eine weitere Seite |
+| `full` | Bool | Die Antwort gehört zu einem vollständigen Abgleich. Nach dessen letzter Seite (`has_more` falsch) löscht die App alle Objekte der Planung, die der Vollabgleich nicht genannt hat |
+| `projects` | Liste von [SyncProjectOut](#syncprojectout) | Neue oder geänderte Projekte |
+| `packages` | Liste von [SyncPackageOut](#syncpackageout) | Neue oder geänderte Arbeitspakete |
+| `tasks` | Liste von [SyncTaskOut](#synctaskout) | Neue oder geänderte Aufgaben |
+| `milestones` | Liste von [SyncMilestoneOut](#syncmilestoneout) | Neue oder geänderte Meilensteine (ohne den festen Veranstaltungstag, der aus dem Projekt kommt) |
+| `checklists` | Liste von [SyncChecklistOut](#syncchecklistout) | Neue oder geänderte Checklisten |
+| `checklist_items` | Liste von [ChecklistItemOut](#checklistitemout) | Neue oder geänderte Punkte von Checklisten, auch nach einem Haken |
+| `notes` | Liste von [ProjectNoteOut](#projectnoteout) | Neue oder geänderte Notizen |
+| `documents` | Liste von [DocumentOut](#documentout) | Neue oder geänderte Dokumente und Fotos, die Dateien über `file_url` |
+| `shift_days` | Liste von [SyncShiftDayOut](#syncshiftdayout) | Neue oder geänderte Tage des Schichtplans |
+| `shift_areas` | Liste von [SyncShiftAreaOut](#syncshiftareaout) | Neue oder geänderte Bereiche des Schichtplans |
+| `shifts` | Liste von [SyncShiftOut](#syncshiftout) | Neue oder geänderte Schichten |
+| `shift_assignments` | Liste von [SyncShiftAssignmentOut](#syncshiftassignmentout) | Neue oder geänderte Plätze in Schichten, nur mit Namen; kommen auch wieder, wenn sich der angezeigte Name ändert |
+| `shift_roles` | Liste von [SyncShiftRoleOut](#syncshiftroleout) | Neue oder geänderte Verantwortliche, Erste und Letzte, nur mit Namen; kommen auch wieder, wenn sich der angezeigte Name ändert |
+| `deleted` | Liste von [OrganisationDeletedOut](#organisationdeletedout) | Gelöschte Objekte; ein gelöschtes Projekt nimmt alles mit, was darin lag, eine gelöschte Checkliste ihre Punkte; Zeilen des Schichtplans stehen immer einzeln da |
+
+### OrganisationDeletedOut
+
+Ein Objekt der Planung, das gelöscht wurde oder das die Gruppe nicht mehr hat.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `project`, `package`, `task`, `milestone`, `checklist`, `checklist_item`, `note`, `document`, `shift_day`, `shift_area`, `shift`, `shift_assignment` oder `shift_role` |
+| `id` | UUID | Id des Objekts |
+
+### SyncProjectOut
+
+Ein Projekt, wie die App es offline hält, ohne die Zahlen der Seiten (Fortschritt, nächster Meilenstein).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Projekts |
+| `name` | Text | Name |
+| `kind` | [ProjectKind](#projectkind) | `event` mit Veranstaltungstagen, `project` ohne |
+| `description` | Text? | Beschreibung |
+| `location` | Text? | Ort |
+| `starts_on` | Datum? | erster Tag der Planung |
+| `ends_on` | Datum? | letzter Tag der Planung |
+| `event_starts_on` | Datum? | erster Tag der Veranstaltung, nur bei `event` |
+| `event_ends_on` | Datum? | letzter Tag der Veranstaltung, `null` bei einem Tag |
+| `status` | [ProjectStatus](#projectstatus) | Stand |
+| `closed_on` | Datum? | Tag des Abschlusses oder der Absage |
+| `lead_membership_id` | UUID? | Leitung als Mitglied der Gruppe |
+| `lead_name` | Text? | Name der Leitung, Mitglied oder frei eingetragen |
+| `updated_at` | Zeitpunkt | letzte Änderung |
+
+### SyncPackageOut
+
+Ein Arbeitspaket, wie die App es offline hält, ohne Fortschritt.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Pakets |
+| `project_id` | UUID | Projekt |
+| `name` | Text | Name |
+| `description` | Text? | Beschreibung |
+| `position` | Zahl | Platz unter den Paketen des Projekts, ab 0 |
+| `assignee_membership_id` | UUID? | verantwortliches Mitglied |
+| `assignee_name` | Text? | Name der verantwortlichen Person, Mitglied oder Text |
+| `starts_on` | Datum? | erster Tag, von Hand gesetzt |
+| `ends_on` | Datum? | letzter Tag, von Hand gesetzt |
+
+### SyncTaskOut
+
+Eine Aufgabe, wie die App sie offline hält. Ohne `overdue`: Das hängt vom Tag ab und würde offline veralten, die App leitet es aus `status` und `due_on` ab.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Aufgabe |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` ohne |
+| `title` | Text | Titel |
+| `description` | Text? | Beschreibung |
+| `position` | Zahl | Platz unter den Aufgaben ihres Pakets, aufsteigend |
+| `assignee_membership_id` | UUID? | verantwortliches Mitglied |
+| `assignee_name` | Text? | Name der verantwortlichen Person, Mitglied oder Text |
+| `starts_on` | Datum? | erster Tag |
+| `start_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+| `due_on` | Datum? | fällig am |
+| `due_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+| `status` | [TaskStatus](#taskstatus) | Stand |
+| `priority` | [TaskPriority](#taskpriority) | Wichtigkeit |
+| `completed_at` | Zeitpunkt? | wann erledigt, nur bei `done` gesetzt |
+| `depends_on` | Liste von [SyncDependencyOut](#syncdependencyout) | worauf die Aufgabe wartet, in der eingetragenen Reihenfolge |
+
+### SyncDependencyOut
+
+Eine Aufgabe oder ein Meilenstein desselben Projekts, auf den eine Aufgabe oder ein Meilenstein im Offline-Abgleich wartet.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | [DependencyKind](#dependencykind) | `task` oder `milestone` |
+| `id` | UUID | Id der Aufgabe bzw. des Meilensteins, auf den gewartet wird |
+
+### SyncMilestoneOut
+
+Ein gespeicherter Meilenstein, wie die App ihn offline hält, ohne Zustand und Konflikte.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` ohne |
+| `name` | Text | Name |
+| `due_on` | Datum | Tag |
+| `due_time` | Text? | Uhrzeit `HH:MM`, auf eine Viertelstunde |
+| `reached_on` | Datum? | Tag, an dem er erreicht wurde, `null` solange offen |
+| `depends_on` | Liste von [SyncDependencyOut](#syncdependencyout) | worauf er wartet |
+
+### SyncChecklistOut
+
+Eine Checkliste, wie die App sie offline hält; ihre Punkte kommen als eigene Einträge in `checklist_items`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` für das Projekt |
+| `name` | Text | Name |
+| `position` | Zahl | Platz unter den Listen des Projekts ab 0 |
+
+### SyncShiftDayOut
+
+Ein Tag des Schichtplans eines Projekts, wie die App ihn offline hält.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Tages |
+| `project_id` | UUID | Projekt |
+| `day` | Datum | Tag |
+| `kind` | [ShiftDayKind](#shiftdaykind) | `setup` (Aufbau), `event` oder `teardown` (Abbau) |
+| `title` | Text? | Titel des Tages |
+
+### SyncShiftAreaOut
+
+Ein Bereich des Schichtplans, z. B. Kasse oder Spülen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Bereichs |
+| `project_id` | UUID | Projekt |
+| `name` | Text | Name |
+| `position` | Zahl | Platz in der Reihenfolge der Spalten |
+| `color` | Text? | `blau`, `orange`, `gruen`, `akzent` oder `null` |
+
+### SyncShiftOut
+
+Eine Schicht eines Bereichs an einem Tag; ihre Plätze kommen als eigene Einträge in `shift_assignments`. Ohne die Zahlen der Seite (besetzte Plätze, Lücken), die App rechnet sie aus den Plätzen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Schicht |
+| `project_id` | UUID | Projekt |
+| `day_id` | UUID | Tag |
+| `area_id` | UUID | Bereich |
+| `starts_at` | Uhrzeit | Beginn |
+| `ends_at` | Uhrzeit? | Ende; früher als der Beginn heißt am nächsten Tag, `null` bei `until_close` |
+| `until_close` | Bool | dauert „bis Schluss“ |
+| `needed` | Zahl | gebrauchte Helfer |
+| `label` | Text? | Name der Schicht, z. B. `Aufbau Zelt` |
+| `version` | Zahl | Version der Schicht; bei Änderungen zurücksenden, veraltet antwortet der Server mit `409` |
+
+### SyncShiftAssignmentOut
+
+Ein besetzter Platz einer Schicht: eine Person mit Namen oder ein Platzhalter einer Gruppe. Ohne Telefon, E-Mail und Notizen der Helferkartei.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Platzes |
+| `shift_id` | UUID | Schicht |
+| `kind` | Text | `person`, `placeholder` oder `deleted` (Person aus der Helferkartei gelöscht) |
+| `name` | Text | Name der Person (bei einem verbundenen Mitglied dessen Anzeigename), des Platzhalters oder `Person gelöscht` |
+| `person_id` | UUID? | Person der Helferkartei, sonst `null` |
+| `membership_id` | UUID? | Mitglied, mit dem die Person verbunden ist |
+| `placeholder` | Text? | Name der Gruppe, für die ein Platzhalter steht |
+| `places` | Zahl | belegte Plätze, mehr als 1 nur bei einem Platzhalter |
+| `starts_at` | Uhrzeit? | eigener Beginn innerhalb der Schicht, `null` für die ganze |
+| `ends_at` | Uhrzeit? | eigenes Ende innerhalb der Schicht, `null` für die ganze |
+| `tentative` | Bool | als „vorläufig“ eingeteilt (mit „?“ angezeigt) |
+
+### SyncShiftRoleOut
+
+Eine Zuständigkeit an einem Tag: verantwortlich für einen Bereich, Erste oder Letzte, nur mit Namen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `day_id` | UUID | Tag |
+| `area_id` | UUID? | Bereich, `null` für die ganze Veranstaltung |
+| `kind` | [ShiftRoleKind](#shiftrolekind) | `lead` (verantwortlich), `first` oder `last` |
+| `name` | Text? | Name der Person oder des Mitglieds; `null`, solange nur eine Funktion genannt ist (auch wenn die Person gelöscht wurde oder das Mitglied gegangen ist und die Funktion bleibt), `Person gelöscht`, wenn nichts davon bleibt |
+| `person_id` | UUID? | Person der Helferkartei |
+| `membership_id` | UUID? | genanntes Mitglied oder das, mit dem die Person verbunden ist |
+| `role` | Text? | Funktion, z. B. `Thekenchef` |
+
+### MyChecklistItemOut
+
+Ein Checklistenpunkt des Mitglieds. Alle Felder von [ChecklistItemOut](#checklistitemout) (`id`, `checklist_id`, `title`, `position`, `at_time`, `assignee_membership_id`, `assignee_name`, `checked`, `checked_at`, `checked_by_name`), dazu:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `checklist_name` | Text | Name der Checkliste |
+| `project_id` | UUID | Projekt |
+| `project_name` | Text | Name des Projekts |
+
+### MyShiftOut
+
+Eine Schicht oder Zuständigkeit des Mitglieds im Schichtplan (#541), nur zum Lesen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_id` | UUID | Projekt |
+| `project_name` | Text | Name des Projekts |
+| `day` | Datum | Tag des Plans |
+| `kind` | Text | `shift` für einen Platz in einer Schicht, sonst die Zuständigkeit: `lead`, `first` oder `last` |
+| `title` | Text | Bereich der Schicht oder Name der Zuständigkeit, wie auf der Seite |
+| `time_text` | Text | Zeit der Schicht (die eigene, falls gesetzt), bei einer Zuständigkeit leer |
+| `shift_id` | UUID? | die Schicht, `null` bei einer Zuständigkeit |
+| `tentative` | Wahrheitswert | als „vorläufig“ eingeteilt |
+
+### ShiftDayKind
+
+Art eines Tages im Schichtplan.
+
+| Wert | Bedeutung |
+|---|---|
+| `setup` | Aufbau |
+| `event` | Veranstaltung |
+| `teardown` | Abbau |
+
+### ShiftRoleKind
+
+Art einer Zuständigkeit an einem Tag.
+
+| Wert | Bedeutung |
+|---|---|
+| `lead` | verantwortlich für einen Bereich |
+| `first` | Erster |
+| `last` | Letzter |
+
+### ShiftFiguresOut
+
+Gezählte Plätze (#541).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `needed` | Zahl | gebrauchte Plätze |
+| `firm` | Zahl | Plätze, die Personen fest besetzen |
+| `tentative` | Zahl | Plätze, die Personen „vorläufig“ besetzen |
+| `placeholders` | Zahl | Plätze, die Platzhalter einer Gruppe halten |
+| `open` | Zahl | noch freie Plätze |
+| `over` | Zahl | Plätze, die über den Bedarf hinaus besetzt sind |
+| `shifts` | Zahl | Zahl der gezählten Schichten |
+
+### ShiftDayOut
+
+Ein Tag des Schichtplans.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `day` | Datum | Tag |
+| `kind` | [ShiftDayKind](#shiftdaykind) | Aufbau, Veranstaltung oder Abbau |
+| `title` | Text? | Titel des Tages |
+
+### ShiftAreaOut
+
+Ein Bereich des Schichtplans, zum Beispiel Kasse oder Spülen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | Text | Name |
+| `position` | Zahl | Stelle in der Reihenfolge der Spalten |
+| `color` | Text? | `blau`, `orange`, `gruen`, `akzent` oder `null` |
+
+### ShiftAssignmentOut
+
+Ein besetzter Platz: eine Person der Kartei oder ein Platzhalter.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Einteilung |
+| `person_id` | UUID? | Person der Kartei, `null` bei einem Platzhalter oder einer inzwischen gelöschten Person |
+| `name` | Text | Name der Person oder des Platzhalters, „Person gelöscht“ nach dem Löschen |
+| `kind` | Text | `person`, `placeholder` oder `deleted` |
+| `placeholder` | Text? | Name der Gruppe, für die ein Platzhalter steht |
+| `places` | Zahl | belegte Plätze, mehr als 1 nur bei einem Platzhalter |
+| `starts_at` | Uhrzeit? | eigener Beginn innerhalb der Schicht, `null` für die ganze Schicht |
+| `ends_at` | Uhrzeit? | eigenes Ende innerhalb der Schicht, `null` für die ganze Schicht |
+| `tentative` | Wahrheitswert | als „vorläufig“ eingeteilt (die Oberfläche zeigt ein „?“) |
+
+### ShiftOut
+
+Eine Schicht eines Bereichs an einem Tag mit ihren Plätzen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `day_id` | UUID | Tag |
+| `area_id` | UUID | Bereich |
+| `starts_at` | Uhrzeit | Beginn |
+| `ends_at` | Uhrzeit? | Ende; früher als der Beginn heißt am nächsten Tag, `null` bei `until_close` |
+| `until_close` | Wahrheitswert | dauert „bis Schluss“ |
+| `needed` | Zahl | gebrauchte Plätze |
+| `label` | Text? | Name der Schicht, zum Beispiel „Aufbau Zelt“ |
+| `version` | Zahl | bei Änderungen zurücksenden, eine andere ergibt `409` |
+| `assignments` | Liste von [ShiftAssignmentOut](#shiftassignmentout) | besetzte Plätze |
+| `figures` | [ShiftFiguresOut](#shiftfiguresout) | Zahlen dieser Schicht |
+
+### ShiftRoleOut
+
+Eine Zuständigkeit eines Tages: verantwortlich für einen Bereich, Erster oder Letzter.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `day_id` | UUID | Tag |
+| `area_id` | UUID? | Bereich, `null` für die ganze Veranstaltung |
+| `kind` | [ShiftRoleKind](#shiftrolekind) | `lead` (verantwortlich), `first` oder `last` |
+| `person_id` | UUID? | Person der Kartei |
+| `membership_id` | UUID? | Mitglied |
+| `name` | Text? | Name der Person oder des Mitglieds, `null` solange offen |
+| `role` | Text? | Funktion, zum Beispiel „Thekenchef“ |
+
+### ShiftSummaryOut
+
+Zahlen des Plans insgesamt, je Tag und je Bereich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `total` | [ShiftFiguresOut](#shiftfiguresout) | insgesamt |
+| `by_day` | Objekt | Zahlen je Id eines Tages, Werte [ShiftFiguresOut](#shiftfiguresout) |
+| `by_area` | Objekt | Zahlen je Id eines Bereichs, Werte [ShiftFiguresOut](#shiftfiguresout) |
+
+### ShiftPlanOut
+
+Der ganze Schichtplan eines Projekts, Antwort von `GET …/projects/{project_id}/shift-plan`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_id` | UUID | Projekt |
+| `days` | Liste von [ShiftDayOut](#shiftdayout) | Tage |
+| `areas` | Liste von [ShiftAreaOut](#shiftareaout) | Bereiche |
+| `shifts` | Liste von [ShiftOut](#shiftout) | Schichten nach Tag und Beginn |
+| `roles` | Liste von [ShiftRoleOut](#shiftroleout) | Zuständigkeiten |
+| `summary` | [ShiftSummaryOut](#shiftsummaryout) | Zahlen |
+
+### ShiftDutyOut
+
+Eine Schicht oder Zuständigkeit einer Person.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `day` | Datum | Tag |
+| `title` | Text | Bereich der Schicht oder Name der Zuständigkeit |
+| `time_text` | Text | Zeit, die eigene falls gesetzt, bei einer Zuständigkeit leer |
+| `shift_id` | UUID? | die Schicht, `null` bei einer Zuständigkeit |
+| `shift_role_id` | UUID? | die Zuständigkeit, `null` bei einer Schicht |
+| `tentative` | Wahrheitswert | als „vorläufig“ eingeteilt |
+| `overlaps` | Wahrheitswert | überschneidet sich mit einer anderen Schicht derselben Person |
+
+### ShiftPersonOut
+
+Eine Person des Plans mit ihren Schichten und Zuständigkeiten.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | Name |
+| `person_id` | UUID? | Person der Kartei, `null` bei einem Mitglied |
+| `shifts` | Zahl | Zahl der Schichten, Zuständigkeiten nicht mitgezählt |
+| `duties` | Liste von [ShiftDutyOut](#shiftdutyout) | Schichten und Zuständigkeiten |
+
+### ShiftDayInput
+
+Body von `POST …/projects/{project_id}/shift-days`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `day` | Datum | ja | Tag |
+| `kind` | [ShiftDayKind](#shiftdaykind) | nein | Standard `event` |
+| `title` | Text? | nein | Titel |
+
+### ShiftDayPatch
+
+Body von `PATCH …/shift-days/{shift_day_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `day` | Datum? | Tag |
+| `kind` | [ShiftDayKind](#shiftdaykind)? | Art |
+| `title` | Text? | Titel |
+
+### ShiftAreaInput
+
+Body von `POST …/projects/{project_id}/shift-areas`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | Name, im Plan eindeutig |
+| `position` | Zahl? | nein | Stelle, 0 bis 999, ohne Angabe zuletzt |
+| `color` | Text? | nein | `blau`, `orange`, `gruen` oder `akzent` |
+
+### ShiftAreaPatch
+
+Body von `PATCH …/shift-areas/{shift_area_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text? | Name |
+| `position` | Zahl? | Stelle, 0 bis 999 |
+| `color` | Text? | Farbe wie beim Anlegen |
+
+### ShiftCreateInput
+
+Body von `POST …/projects/{project_id}/shift-plan/shifts`. Zeiten liegen auf Viertelstunden.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `day_id` | UUID | ja | Tag des Projekts |
+| `area_id` | UUID | ja | Bereich des Projekts |
+| `starts_at` | Uhrzeit | ja | Beginn |
+| `ends_at` | Uhrzeit? | nein | Ende; früher als der Beginn heißt am nächsten Tag |
+| `until_close` | Wahrheitswert | nein | Standard `false`: „bis Schluss“, dann ohne `ends_at` |
+| `needed` | Zahl | nein | gebrauchte Plätze, Standard 1, mindestens 1 |
+| `label` | Text? | nein | Name der Schicht |
+
+### ShiftPatch
+
+Body von `PATCH …/shifts/{shift_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `day_id` | UUID? | Tag |
+| `area_id` | UUID? | Bereich |
+| `starts_at` | Uhrzeit? | Beginn |
+| `ends_at` | Uhrzeit? | Ende |
+| `until_close` | Wahrheitswert? | „bis Schluss“; `true` ohne gesendetes `ends_at` leert das Ende |
+| `needed` | Zahl? | gebrauchte Plätze, mindestens 1 |
+| `label` | Text? | Name |
+| `version` | Zahl? | gelesene Version; eine andere ergibt `409`, ohne Angabe entfällt die Prüfung |
+
+### ShiftAssignmentInput
+
+Body von `POST …/shifts/{shift_id}/assignments`. Entweder `person_id` oder `placeholder`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `person_id` | UUID? | nein | Person der Kartei |
+| `placeholder` | Text? | nein | Gruppe, für die ein Platzhalter steht |
+| `places` | Zahl | nein | Plätze eines Platzhalters, Standard 1, mindestens 1 |
+| `starts_at` | Uhrzeit? | nein | eigener Beginn innerhalb der Schicht |
+| `ends_at` | Uhrzeit? | nein | eigenes Ende innerhalb der Schicht |
+| `tentative` | Wahrheitswert | nein | Standard `false`: „vorläufig“ |
+| `version` | Zahl? | nein | gelesene Version der Schicht; eine andere ergibt `409` |
+
+### ShiftAssignmentPatch
+
+Body von `PATCH …/shift-assignments/{shift_assignment_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `placeholder` | Text? | Gruppe des Platzhalters |
+| `places` | Zahl? | Plätze eines Platzhalters, mindestens 1 |
+| `starts_at` | Uhrzeit? | eigener Beginn |
+| `ends_at` | Uhrzeit? | eigenes Ende |
+| `tentative` | Wahrheitswert? | „vorläufig“ |
+| `version` | Zahl? | gelesene Version der Schicht; eine andere ergibt `409` |
+
+### ShiftRoleInput
+
+Body von `POST …/projects/{project_id}/shift-roles`. Person und Mitglied schließen sich aus; ohne beide steht nur die Funktion in `role`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `day_id` | UUID | ja | Tag |
+| `kind` | [ShiftRoleKind](#shiftrolekind) | nein | Standard `lead` |
+| `area_id` | UUID? | nein | Bereich, Pflicht bei `lead` |
+| `person_id` | UUID? | nein | Person der Kartei |
+| `membership_id` | UUID? | nein | Mitglied |
+| `role` | Text? | nein | Funktion, zum Beispiel „Thekenchef“ |
+
+### BringFiguresOut
+
+Gezählte Stücke einer Kategorie, eines Tages oder der ganzen Mitbringliste (#544).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `needed` | Zahl | Bedarf, `0` ohne Ziel |
+| `firm` | Zahl | fest zugesagte Stücke |
+| `tentative` | Zahl | als „unsicher“ zugesagte Stücke, zählen nicht zum Bedarf |
+| `missing` | Zahl | fehlende Stücke; je Tag die Summe der Kategorien |
+| `surplus` | Zahl | fest zugesagte Stücke über dem Bedarf, nur bei Kategorien mit Bedarf |
+| `pledges` | Zahl | Zahl der Zusagen |
+
+### BringPledgeOut
+
+Eine Zusage der Mitbringliste: wer was mitbringt.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `category_id` | UUID | Kategorie |
+| `name` | Text | Name der Person aus der Kartei, der frei eingetragene Name oder „Person gelöscht“ |
+| `person_id` | UUID? | Person der Helferkartei, `null` bei einem Namen oder einer gelöschten Person |
+| `variety` | Text? | Sorte, zum Beispiel „Käsekuchen“ |
+| `quantity` | Zahl | Anzahl, 1 bis 99 |
+| `hint` | Text? | Hinweis, zum Beispiel „glutenfrei“ oder „für Kinder“ |
+| `tentative` | Bool | „unsicher“, das „?“ hinter dem Namen |
+
+### BringCategoryOut
+
+Eine Kategorie eines Tages mit Zusagen und Zahlen.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `day_id` | UUID | Tag des Schichtplans |
+| `day` | Datum | Datum des Tages |
+| `name` | Text | Name, zum Beispiel „Kuchen“ |
+| `needed` | Zahl | Bedarf, `0` ohne Ziel |
+| `position` | Zahl | Stelle in der Reihenfolge des Tages |
+| `figures` | [BringFiguresOut](#bringfiguresout) | Zahlen |
+| `pledges` | Liste von [BringPledgeOut](#bringpledgeout) | Zusagen, feste vor unsicheren, nach Name |
+| `last_year` | [BringFiguresOut](#bringfiguresout)? | Zahlen der gleichnamigen Kategorie am selben Tag des Vorgängerprojekts, `null` ohne |
+
+### BringDayOut
+
+Ein Tag des Schichtplans mit seinen Kategorien.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Tages |
+| `day` | Datum | Tag |
+| `kind` | [ShiftDayKind](#shiftdaykind) | Aufbau, Veranstaltung oder Abbau |
+| `title` | Text? | Titel des Tages |
+| `figures` | [BringFiguresOut](#bringfiguresout) | Summen der Kategorien des Tages |
+| `categories` | Liste von [BringCategoryOut](#bringcategoryout) | Kategorien in ihrer Reihenfolge |
+
+### BringListOut
+
+Die Mitbringliste eines Projekts, Antwort von `GET …/projects/{project_id}/bring-list`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_id` | UUID | Projekt |
+| `previous_project_id` | UUID? | Vorgängerprojekt („Vorjahr“), aus dem `last_year` stammt, `null` ohne |
+| `figures` | [BringFiguresOut](#bringfiguresout) | Summen aller Kategorien |
+| `days` | Liste von [BringDayOut](#bringdayout) | alle Tage des Schichtplans nach Datum, auch ohne Kategorien |
+
+### BringCategoryInput
+
+Body von `POST …/projects/{project_id}/bring-categories`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `day_id` | UUID | ja | Tag des Schichtplans des Projekts |
+| `name` | Text | ja | 1 bis 200 Zeichen, je Tag eindeutig |
+| `needed` | Zahl | nein | Bedarf 0 bis 999, Standard `0` |
+| `position` | Zahl? | nein | Stelle 0 bis 999, leer ans Ende |
+
+### BringCategoryPatch
+
+Body von `PATCH …/bring-categories/{bring_category_id}`, nur gesendete Felder ändern sich.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `day_id` | UUID? | nein | anderer Tag desselben Projekts |
+| `name` | Text? | nein | 1 bis 200 Zeichen |
+| `needed` | Zahl? | nein | 0 bis 999 |
+| `position` | Zahl? | nein | 0 bis 999; fehlt sie oder ist `null`, bleibt der Platz, an einem neuen Tag kommt die Kategorie ans Ende |
+
+### BringPledgeInput
+
+Body von `POST …/bring-categories/{bring_category_id}/pledges`. Eine Person der Kartei oder ein Name ist Pflicht; mit Person fällt der Name weg.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `person_id` | UUID? | nein | Person der Helferkartei |
+| `name` | Text? | nein | Name ohne Person, höchstens 200 Zeichen |
+| `variety` | Text? | nein | Sorte, höchstens 200 Zeichen |
+| `quantity` | Zahl | nein | 1 bis 99, Standard `1` |
+| `hint` | Text? | nein | Hinweis, höchstens 200 Zeichen |
+| `tentative` | Bool | nein | „unsicher“, Standard `false` |
+
+### BringPledgePatch
+
+Body von `PATCH …/bring-pledges/{bring_pledge_id}`, nur gesendete Felder ändern sich. `name` ohne `person_id` löst die Person.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `person_id` | UUID? | nein | Person der Helferkartei |
+| `name` | Text? | nein | Name ohne Person |
+| `variety` | Text? | nein | Sorte |
+| `quantity` | Zahl? | nein | 1 bis 99 |
+| `hint` | Text? | nein | Hinweis |
+| `tentative` | Bool? | nein | „unsicher“ |
+
+### MyStatusInput
+
+Body von `POST /g/{slug}/organisation/mine/{task_id}/status`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `status` | [TaskStatus](#taskstatus) | ja | `open`, `in_progress` oder `done`; `dropped` antwortet mit `422` |
+
+### ChecklistItemOut
+
+Ein Punkt einer Checkliste (#447).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `checklist_id` | UUID | Checkliste |
+| `title` | Text | Titel |
+| `position` | Zahl | Platz in der Liste ab 0 |
+| `at_time` | Text? | Uhrzeit `HH:MM` auf einer Viertelstunde, `null` ohne |
+| `assignee_membership_id` | UUID? | zuständiges Mitglied |
+| `assignee_name` | Text? | Name des Zuständigen, Mitglied oder Freitext |
+| `checked` | Bool | abgehakt |
+| `checked_at` | Zeitpunkt? | wann abgehakt, `null` solange offen |
+| `checked_by_name` | Text? | wer abgehakt hat, `null` solange offen |
+
+### ChecklistOut
+
+Eine Checkliste eines Projekts mit ihren Punkten.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` für das Projekt |
+| `name` | Text | Name |
+| `position` | Zahl | Platz unter den Listen des Projekts ab 0 |
+| `checked` | Zahl | abgehakte Punkte |
+| `total` | Zahl | alle Punkte |
+| `items` | Liste von [ChecklistItemOut](#checklistitemout) | Punkte in ihrer Reihenfolge |
+
+### ChecklistItemInput
+
+Ein neuer Punkt, Body von `POST …/checklists/{checklist_id}/items` und Element von `items` in [ChecklistInput](#checklistinput).
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `title` | Text | ja | 1 bis 200 Zeichen |
+| `at_time` | Text? | nein | `HH:MM` auf einer Viertelstunde |
+| `assignee_membership_id` | UUID? | nein | zuständiges Mitglied der Gruppe |
+| `assignee_name` | Text? | nein | Name ohne Konto, höchstens 200 Zeichen, falls kein Mitglied |
+
+### ChecklistItemPatch
+
+Body von `PATCH /g/{slug}/organisation/checklist-items/{checklist_item_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `title` | Text | neuer Titel, kein `null` |
+| `at_time` | Text? | neue Uhrzeit, `null` entfernt sie |
+| `assignee_membership_id` | UUID? | anderes Mitglied, `null` entfernt es |
+| `assignee_name` | Text? | anderer Name, `null` entfernt ihn |
+| `position` | Zahl | neuer Platz ab 0, kein `null` |
+
+### ChecklistInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/checklists`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `package_id` | UUID? | nein | Paket desselben Projekts |
+| `items` | Liste von [ChecklistItemInput](#checklistiteminput) | nein | Punkte in ihrer Reihenfolge, höchstens 500, Standard leer |
+
+### ChecklistPatch
+
+Body von `PATCH /g/{slug}/organisation/checklists/{checklist_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | neuer Name, kein `null` |
+| `package_id` | UUID? | anderes Paket des Projekts, `null` ohne |
+| `position` | Zahl | neuer Platz im Projekt ab 0, kein `null` |
+
+### CheckInput
+
+Body der Routen `…/check`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `checked` | Bool | nein | `true` (Standard) hakt ab, `false` nimmt den Haken zurück |
+
+### ProjectNoteOut
+
+Eine Notiz eines Projekts (#449), nicht zu verwechseln mit der Notiz an einer Aufgabe ([`NoteOut`](#noteout)).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `package_id` | UUID? | Arbeitspaket, `null` für das Projekt |
+| `title` | Text | Titel |
+| `body` | Text? | Klartext: Leerzeilen trennen Absätze, `# ` am Zeilenanfang ist eine Überschrift |
+| `noted_on` | Datum | Tag, um den es in der Notiz geht |
+| `author_name` | Text? | wer sie geschrieben hat, `null` wenn unbekannt |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### ProjectNoteInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/notes`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `title` | Text | ja | 1 bis 200 Zeichen |
+| `body` | Text? | nein | Klartext mit Überschriften, höchstens 20000 Zeichen |
+| `noted_on` | Datum? | nein | Tag der Notiz, leer heißt heute |
+| `package_id` | UUID? | nein | Arbeitspaket desselben Projekts |
+
+### ProjectNotePatch
+
+Body von `PATCH /g/{slug}/organisation/notes/{note_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `title` | Text | neuer Titel, kein `null` |
+| `body` | Text? | neuer Text, `null` entfernt ihn |
+| `noted_on` | Datum | neuer Tag, `null` lässt ihn unverändert |
+| `package_id` | UUID? | anderes Paket des Projekts, `null` ohne |
+
+### ReviewOut
+
+Der Rückblick eines Projekts (#449).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_id` | UUID | Projekt |
+| `text` | Text? | Klartext mit Überschriften, `null` ohne Rückblick |
+| `updated_at` | Zeitpunkt? | wann zuletzt geschrieben, `null` ohne Rückblick |
+| `updated_by_name` | Text? | wer zuletzt geschrieben hat |
+
+### ReviewInput
+
+Body von `PUT /g/{slug}/organisation/projects/{project_id}/review`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `text` | Text? | nein | Klartext mit Überschriften, höchstens 20000 Zeichen. Leer oder `null` entfernt den Rückblick |
+
+### DocumentOut
+
+Ein Dokument oder Foto eines Projekts (#449).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `task_id` | UUID? | Aufgabe desselben Projekts, `null` ohne |
+| `kind` | [AttachmentKind](#attachmentkind) | `photo` oder `document` |
+| `title` | Text? | Titel, `null` ohne (dann zeigt die App den Dateinamen) |
+| `filename` | Text | Name beim Herunterladen |
+| `content_type` | Text | Medientyp der gespeicherten Datei |
+| `size_bytes` | Zahl | Größe der gespeicherten Datei |
+| `sha256` | Text | Prüfsumme der gespeicherten Datei, hexadezimal |
+| `file_url` | Text | Pfad zur Datei (`…/documents/{id}/file`), beantwortet `Range` |
+| `preview_url` | Text? | Pfad zur JPEG-Vorschau, `null` ohne Vorschau |
+| `created_at` | Zeitpunkt | hochgeladen |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### DocumentPatch
+
+Body von `PATCH /g/{slug}/organisation/documents/{document_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `title` | Text? | neuer Titel, höchstens 200 Zeichen, leer oder `null` entfernt ihn |
+| `task_id` | UUID? | Aufgabe desselben Projekts, `null` löst die Aufgabe |
+
+### ContactOut
+
+Ein Kontakt der Gruppe (#449). `phone`, `email` und `note` zeigt der Server nur mit `organisation.helfer`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | Text | Name |
+| `company` | Text? | Firma oder Amt |
+| `details` | Bool | ob `phone`, `email` und `note` für den Aufrufer gelten (`organisation.helfer`) |
+| `phone` | Text? | Telefon, `null` ohne das Recht oder wenn leer |
+| `email` | Text? | E-Mail-Adresse, `null` ohne das Recht oder wenn leer |
+| `note` | Text? | Notiz im Klartext, `null` ohne das Recht oder wenn leer |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### ContactInput
+
+Body von `POST /g/{slug}/organisation/contacts`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `company` | Text? | nein | höchstens 200 Zeichen |
+| `phone` | Text? | nein | höchstens 50 Zeichen |
+| `email` | Text? | nein | höchstens 254 Zeichen |
+| `note` | Text? | nein | höchstens 20000 Zeichen |
+
+### ContactPatch
+
+Body von `PATCH /g/{slug}/organisation/contacts/{contact_id}`. Alle Felder optional, nur gesendete ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `name` | Text | neuer Name, kein `null` |
+| `company` | Text? | neue Firma, `null` oder leer entfernt sie |
+| `phone` | Text? | neues Telefon, `null` oder leer entfernt es |
+| `email` | Text? | neue E-Mail-Adresse, `null` oder leer entfernt sie |
+| `note` | Text? | neue Notiz, `null` oder leer entfernt sie |
+
+### ContactLinkOut
+
+Ein Kontakt an einem Projekt mit seiner Rolle dort (#449).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Verknüpfung (für `…/contact-links/{id}`) |
+| `project_id` | UUID | Projekt |
+| `contact_id` | UUID? | Kontakt, `null` wenn er gelöscht wurde |
+| `role` | Text? | Rolle im Projekt, z. B. „Liefert Getränke“ |
+| `contact` | [ContactOut](#contactout)? | der Kontakt, `null` wenn er gelöscht wurde. `phone`, `email` und `note` nur mit `organisation.helfer` |
+
+### ContactLinkInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/contacts`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `contact_id` | UUID | ja | Kontakt derselben Gruppe |
+| `role` | Text? | nein | Rolle im Projekt, höchstens 200 Zeichen |
+
+### ContactLinkPatch
+
+Body von `PATCH /g/{slug}/organisation/contact-links/{contact_link_id}`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `role` | Text? | neue Rolle, höchstens 200 Zeichen, leer oder `null` entfernt sie |
+
+### RequestStatus
+
+Antwort auf eine Anfrage an einen Helfer (#542).
+
+| Wert | Bedeutung |
+|---|---|
+| `open` | noch nicht gefragt |
+| `asked` | gefragt, Antwort steht aus |
+| `yes` | hat zugesagt |
+| `no` | hat abgesagt |
+
+### HelperOut
+
+Eine Person der Helferkartei (#542). Gibt es nur mit `organisation.helfer`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | Text | anzuzeigender Name: Anzeigename eines verknüpften Mitglieds, sonst Vor- und Nachname |
+| `first_name` | Text? | Vorname |
+| `last_name` | Text | Nachname |
+| `phone` | Text? | Telefon |
+| `email` | Text? | E-Mail-Adresse |
+| `circle` | Text? | Kreis aus der Liste der Gruppe, zum Beispiel `Aktiv` |
+| `affiliation` | Text? | woher die Person bekannt ist |
+| `note` | Text? | Notiz im Klartext |
+| `archived` | Bool | archiviert |
+| `membership_id` | UUID? | verknüpftes Mitglied, `null` bei anderen |
+| `last_asked` | Datum? | Tag der letzten Anfrage, `null` ohne Anfrage |
+| `stale` | Bool | länger nicht angefragt als `retention_years` der Gruppe, also zur Löschung vorgeschlagen |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### HelperInput
+
+Body von `POST /g/{slug}/organisation/helpers`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `last_name` | Text | ja | 1 bis 100 Zeichen |
+| `first_name` | Text? | nein | höchstens 100 Zeichen |
+| `phone` | Text? | nein | höchstens 50 Zeichen |
+| `email` | Text? | nein | höchstens 254 Zeichen |
+| `circle` | Text? | nein | Kreis der Gruppe, höchstens 200 Zeichen |
+| `affiliation` | Text? | nein | höchstens 200 Zeichen |
+| `note` | Text? | nein | höchstens 20000 Zeichen |
+| `archived` | Bool | nein | Standard `false` |
+
+### HelperPatch
+
+Body von `PATCH /g/{slug}/organisation/helpers/{helper_id}`. Alle Felder optional, nur gesendete ändern sich, `null` leert ein optionales Feld (nicht `last_name` und `archived`).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `last_name` | Text? | 1 bis 100 Zeichen |
+| `first_name` | Text? | höchstens 100 Zeichen |
+| `phone` | Text? | höchstens 50 Zeichen |
+| `email` | Text? | höchstens 254 Zeichen |
+| `circle` | Text? | höchstens 200 Zeichen |
+| `affiliation` | Text? | höchstens 200 Zeichen |
+| `note` | Text? | höchstens 20000 Zeichen |
+| `archived` | Bool? | archiviert |
+
+### MembersInput
+
+Body von `POST /g/{slug}/organisation/helpers/from-members`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `membership_ids` | Liste von UUID | ja | Mitgliedschaften der Gruppe, 1 bis 500 |
+| `circle` | Text? | nein | Kreis für alle, höchstens 200 Zeichen |
+
+### HelperSettingsOut
+
+Einstellungen der Helferkartei einer Gruppe.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `circles` | Liste von Text | Kreise in ihrer Reihenfolge, voreingestellt `Aktiv`, `Passiv`, `Extern` |
+| `retention_years` | Zahl | Jahre ohne Anfrage bis zum Löschvorschlag |
+
+### HelperSettingsPatch
+
+Body von `PATCH /g/{slug}/organisation/helpers/settings`. Beide Felder optional.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `circles` | Liste von Text? | neue Kreise, höchstens 100, eine leere Liste stellt die Voreinstellung wieder her |
+| `retention_years` | Zahl? | 1 bis 20 |
+
+### HelperProjectOut
+
+Ein Projekt, für das eine Person angefragt wurde, in `GET …/helpers/{helper_id}/requests`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `project_id` | UUID | Projekt |
+| `project_name` | Text | Name des Projekts |
+| `event_starts_on` | Datum? | erster Tag der Veranstaltung |
+| `request_id` | UUID | die Anfrage |
+| `status` | [RequestStatus](#requeststatus) | Antwort |
+| `shifts` | Zahl? | zugesagte Schichten |
+| `shifts_planned` | Zahl? | Schichten, in die die Person im Schichtplan des Projekts eingeteilt ist (#541), `null` solange das Projekt keine Schicht hat |
+
+### HelperRequestOut
+
+Eine Anfrage einer Person für ein Projekt. Telefon und E-Mail stammen aus der Kartei.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Projekt |
+| `person_id` | UUID? | Person, `null` nach dem Löschen der Person |
+| `name` | Text | Name der Person, „Person gelöscht“ nach dem Löschen |
+| `circle` | Text? | Kreis der Person |
+| `phone` | Text? | Telefon der Person |
+| `email` | Text? | E-Mail-Adresse der Person |
+| `status` | [RequestStatus](#requeststatus) | Antwort |
+| `requested_by_membership_id` | UUID? | Mitgliedschaft, die gefragt hat |
+| `requested_by_name` | Text? | Name des Fragenden, wie zum Zeitpunkt der Anfrage |
+| `requested_on` | Datum? | Tag der Anfrage |
+| `shifts` | Zahl? | zugesagte Schichten |
+| `wishes` | Text? | Wünsche der Person, `null` nach dem Löschen der Person |
+| `note` | Text? | Notiz zu dieser Anfrage, kommt nicht ins nächste Jahr mit; `null` nach dem Löschen der Person |
+| `previous_status` | [RequestStatus](#requeststatus)? | Antwort im Vorgängerprojekt |
+| `previous_shifts` | Zahl? | zugesagte Schichten im Vorgängerprojekt |
+| `shifts_planned` | Zahl? | Schichten, in die die Person im Schichtplan des Projekts eingeteilt ist (#541), `null` solange das Projekt keine Schicht hat |
+| `mismatch` | Text? | Zusage und Schichtplan passen nicht zusammen (#541): `not_assigned` (zugesagt, aber nicht eingeteilt), `not_promised` (eingeteilt ohne Zusage), `more_than_promised` (mehr Schichten als zugesagt); `null`, wenn sie zusammenpassen oder es keinen Plan gibt |
+| `created_at` | Zeitpunkt | angelegt |
+| `updated_at` | Zeitpunkt | zuletzt geändert |
+
+### HelperRequestInput
+
+Body von `POST /g/{slug}/organisation/projects/{project_id}/requests`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `person_ids` | Liste von UUID | ja | Personen der Kartei, 1 bis 500 |
+| `status` | [RequestStatus](#requeststatus) | nein | Antwort zum Start, Standard `open` |
+
+### HelperRequestPatch
+
+Body von `PATCH /g/{slug}/organisation/helper-requests/{helper_request_id}`. Alle Felder optional, nur gesendete ändern sich, `null` leert ein Feld (nicht `status`).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `status` | [RequestStatus](#requeststatus)? | Antwort |
+| `requested_by_membership_id` | UUID? | Mitgliedschaft der Gruppe, die gefragt hat |
+| `requested_on` | Datum? | Tag der Anfrage |
+| `shifts` | Zahl? | zugesagte Schichten, 0 bis 99 |
+| `wishes` | Text? | höchstens 20000 Zeichen |
+| `note` | Text? | höchstens 20000 Zeichen |
+
+### TakeOverOut
+
+Antwort von `POST …/projects/{project_id}/requests/previous`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `added` | Zahl | wie viele Anfragen neu auf der Liste stehen |
+
+### TemplateSummaryOut
+
+Eine Vorlage in der Liste (`GET /g/{slug}/organisation/templates`).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Vorlage |
+| `name` | Text | Name |
+| `kind` | [ProjectKind](#projectkind) | `event` mit Veranstaltungstagen, `project` ohne |
+| `description` | Text? | Beschreibung |
+| `event_days` | Zahl? | Zahl der Veranstaltungstage, `null` bei `project` |
+| `lead_role` | Text? | Funktion der Projektleitung |
+| `source_project_id` | UUID? | Projekt, aus dem sie zuletzt gespeichert wurde, `null` ohne eines oder wenn es gelöscht wurde |
+| `packages` | Zahl | Arbeitspakete |
+| `tasks` | Zahl | Aufgaben |
+| `milestones` | Zahl | Meilensteine |
+| `checklists` | Zahl | Checklisten |
+| `projects` | Zahl | daraus entstandene Projekte, die noch existieren |
+| `updated_at` | Zeitpunkt | letzte Änderung |
+
+### TemplateOut
+
+Eine Vorlage mit ihrem ganzen Inhalt.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Vorlage |
+| `source_project_id` | UUID? | wie in `TemplateSummaryOut` |
+| `created_at`, `updated_at` | Zeitpunkt | angelegt und zuletzt geändert |
+| `document` | [TemplateDocument](#templatedocument) | Inhalt, dasselbe wie die Datei des Exports |
+
+### TemplateDocument
+
+Eine ganze Vorlage. Export-Datei, Import-Datei und Body der API sind dasselbe Dokument. Unbekannte Felder lehnt die API mit `422` ab. Versätze sind ganze Tage zum Ankertag (Veranstaltungstag bei `event`, erster Tag bei `project`), negativ heißt davor, erlaubt ist ein begrenzter Bereich. Uhrzeiten sind `HH:MM` auf einer Viertelstunde. Schlüssel (`p1`, `t1`, `m1`, `c1`, …) gelten nur innerhalb des Dokuments und verbinden Einträge miteinander. Je Liste sind höchstens 1000 Einträge erlaubt, insgesamt höchstens 2000 Einträge und Checklistenpunkte zusammen; Abhängigkeiten dürfen keinen Kreis bilden.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `format` | Text | nein | immer `tutti.organisation.template` |
+| `version` | Zahl | nein | immer `1` |
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `kind` | [ProjectKind](#projectkind) | nein | Standard `event` |
+| `description` | Text? | nein | höchstens 20000 Zeichen |
+| `location` | Text? | nein | Ort, höchstens 200 Zeichen |
+| `event_days` | Zahl? | nein | Zahl der Veranstaltungstage, Standard 1, `null` bei `project` |
+| `starts_offset`, `ends_offset` | Zahl? | nein | erster und letzter Tag der Planung als Versatz; bei `project` ist `starts_offset` leer oder `0`, weil der erste Tag der Ankertag ist |
+| `lead_role` | Text? | nein | Funktion der Projektleitung, höchstens 200 Zeichen |
+| `packages` | Liste von [PackageDoc](#packagedoc) | nein | Arbeitspakete |
+| `tasks` | Liste von [TaskDoc](#taskdoc) | nein | Aufgaben |
+| `milestones` | Liste von [MilestoneDoc](#milestonedoc) | nein | Meilensteine |
+| `checklists` | Liste von [ChecklistDoc](#checklistdoc) | nein | Checklisten |
+| `extras` | Objekt | nein | Daten weiterer Teile nach ihrem Schlüssel, Unbekanntes fällt weg; `bring` (Mitbringliste, #544) hat `categories` mit `offset` (Tag als Abstand zum Ankertag), `name` und `needed` |
+
+### PackageDoc
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `key` | Text | ja | Schlüssel im Dokument, 1 bis 64 Zeichen |
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `description` | Text? | nein | Beschreibung |
+| `role` | Text? | nein | Funktion der verantwortlichen Person, z. B. `Kassier` |
+| `starts_offset`, `ends_offset` | Zahl? | nein | erster und letzter Tag als Versatz |
+
+### TaskDoc
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `key` | Text | ja | Schlüssel im Dokument |
+| `title` | Text | ja | 1 bis 200 Zeichen |
+| `package` | Text? | nein | Schlüssel seines Arbeitspakets |
+| `description` | Text? | nein | Beschreibung |
+| `role` | Text? | nein | Funktion der verantwortlichen Person |
+| `starts_offset` | Zahl? | nein | Beginn als Versatz |
+| `start_time` | Text? | nein | Uhrzeit `HH:MM` |
+| `due_offset` | Zahl? | nein | Fälligkeit als Versatz |
+| `due_time` | Text? | nein | Uhrzeit `HH:MM` |
+| `priority` | [TaskPriority](#taskpriority) | nein | Standard `normal` |
+| `depends_on` | Liste von Text | nein | Schlüssel von Aufgaben und Meilensteinen, von denen sie abhängt, höchstens 100 |
+
+### MilestoneDoc
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `key` | Text | ja | Schlüssel im Dokument |
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `due_offset` | Zahl | ja | Tag als Versatz |
+| `due_time` | Text? | nein | Uhrzeit `HH:MM` |
+| `package` | Text? | nein | Schlüssel seines Arbeitspakets |
+| `depends_on` | Liste von Text | nein | Schlüssel von Aufgaben und Meilensteinen |
+
+### ChecklistDoc
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `key` | Text | ja | Schlüssel im Dokument |
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `package` | Text? | nein | Schlüssel seines Arbeitspakets |
+| `items` | Liste von [ItemDoc](#itemdoc) | nein | Punkte in ihrer Reihenfolge |
+
+### ItemDoc
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `title` | Text | ja | 1 bis 200 Zeichen |
+| `role` | Text? | nein | Funktion der verantwortlichen Person |
+| `at_time` | Text? | nein | Uhrzeit `HH:MM` |
+
+### PersonInput
+
+Eine Person: Mitglied der Gruppe oder ein Name ohne Konto.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `membership_id` | UUID? | Mitgliedschaft der Gruppe, sonst `422` |
+| `name` | Text? | frei eingetragener Name, höchstens 200 Zeichen |
+
+### RolePersonInput
+
+Wie [PersonInput](#personinput), dazu `role` (Text, Pflicht): die Funktion der Vorlage, die die Person übernimmt.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `role` | Text | Funktion der Vorlage, 1 bis 200 Zeichen |
+| `membership_id` | UUID? | wie in `PersonInput` |
+| `name` | Text? | wie in `PersonInput` |
+
+### RolePersonOut
+
+Eine Funktion der Vorlage mit der vorgeschlagenen Person.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `role` | Text | Funktion der Vorlage |
+| `membership_id` | UUID? | vorgeschlagenes Mitglied |
+| `name` | Text? | vorgeschlagener Name ohne Konto, `null` bei einem Mitglied |
+
+### PreviewRowOut
+
+Ein Eintrag, wie er am Ankertag entstünde.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | Text | `package`, `task`, `milestone` oder `checklist` |
+| `name` | Text | Name oder Titel |
+| `package` | Text? | Name seines Arbeitspakets |
+| `starts_on` | Datum? | erster Tag |
+| `start_time` | Text? | Uhrzeit `HH:MM` |
+| `due_on` | Datum? | Fälligkeit, Tag des Meilensteins oder letzter Tag |
+| `due_time` | Text? | Uhrzeit `HH:MM` |
+| `role` | Text? | Funktion der verantwortlichen Person |
+| `items` | Zahl | Zahl der Punkte einer Checkliste |
+
+### PreviewOut
+
+Antwort von `GET …/templates/{template_id}/preview`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `anchor` | Datum | der gesendete Ankertag |
+| `starts_on`, `ends_on` | Datum? | erster und letzter Tag der Planung |
+| `event_starts_on`, `event_ends_on` | Datum? | Veranstaltungstage |
+| `previous_project_id` | UUID? | letztes Projekt der Vorlage, Quelle der Vorschläge |
+| `lead` | [RolePersonOut](#rolepersonout) | vorgeschlagene Leitung, `role` ist die Funktion der Leitung |
+| `people` | Liste von [RolePersonOut](#rolepersonout) | jede Funktion mit ihrer vorgeschlagenen Person |
+| `rows` | Liste von [PreviewRowOut](#previewrowout) | Einträge nach Tag, die ohne Tag zuletzt |
+
+### UseInput
+
+Body von `POST …/templates/{template_id}/projects`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | 1 bis 200 Zeichen |
+| `anchor` | Datum | ja | Veranstaltungstag bei `event`, erster Tag bei `project` |
+| `lead` | [PersonInput](#personinput)? | nein | Leitung; fehlt das Feld, gilt der Vorschlag, `{}` lässt sie leer |
+| `people` | Liste von [RolePersonInput](#rolepersoninput)? | nein | Person je Funktion, höchstens 200; fehlt das Feld, gelten die Vorschläge, eine nicht genannte Funktion bleibt ohne Person |
+
+### RoleOfPersonInput
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `person_key` | Text | `m:<Id der Mitgliedschaft>` für ein Mitglied, `n:<Name>` für einen Namen ohne Konto (aus `PersonOfProjectOut`) |
+| `role` | Text | Funktion in der Vorlage, leer für keine |
+
+### SaveInput
+
+Body von `POST …/projects/{project_id}/template`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | Name der Vorlage, 1 bis 200 Zeichen |
+| `template_id` | UUID? | nein | Vorlage, die ersetzt wird; fehlt sie, entsteht eine neue |
+| `lead_role` | Text? | nein | Funktion der Leitung |
+| `roles` | Liste von [RoleOfPersonInput](#roleofpersoninput) | nein | Funktion je Person, höchstens 200; eine nicht genannte Person behält die Funktion, die ihre Einträge schon haben |
+
+### CopyInput
+
+Body von `POST …/projects/{project_id}/copy`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | Name des neuen Projekts, 1 bis 200 Zeichen |
+| `anchor` | Datum | ja | neuer Veranstaltungstag bzw. erster Tag |
+| `keep_people` | Wahrheitswert | nein | Standard `true`: Einträge behalten ihre verantwortlichen Personen |
+| `requests` | Wahrheitswert | nein | Standard `false`: mit `true` kommen die Anfragen an Helfer als offene Anfragen mit (braucht zusätzlich `organisation.helfer`, sonst `403`) |
+
+### ShiftInput
+
+Body von `POST …/projects/{project_id}/shift`. Genau eines der beiden Felder.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `anchor` | Datum? | neuer Veranstaltungstag bzw. erster Tag; das Projekt braucht einen |
+| `days` | Zahl? | Tage, um die verschoben wird, negativ früher, nicht 0, begrenzter Bereich |
+
+### PersonOfProjectOut
+
+Eine verantwortliche Person eines Projekts, für `roles` beim Speichern als Vorlage.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `person_key` | Text | `m:<Id der Mitgliedschaft>` oder `n:<Name>` |
+| `name` | Text? | Name, wie gespeichert |
+| `role` | Text? | Funktion, die die Einträge bisher haben |
+
+### ItemReservationOut
+
+Eine Vormerkung eines Projekts für einen Gegenstand (#453), Antwort von `GET …/inventory/items/{item_id}/reservations`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Vormerkung |
+| `starts_on` | Datum | erster Tag |
+| `ends_on` | Datum | letzter Tag |
+| `quantity` | Zahl | vorgemerkte Einheiten, 1 bei einem Einzelstück |
+| `project_id` | UUID? | Projekt, `null` bei der Vormerkung einer anderen Gruppe oder ohne `organisation.lesen` |
+| `project_name` | Text? | Name des Projekts, `null` unter denselben Bedingungen |
+| `text` | Text | Zeile (Sprache der Anfrage) mit Projekt (wo erlaubt, sonst „eine andere Gruppe“) und Zeitraum |
+| `may_cancel` | Wahrheitswert | ob der Nutzer sie stornieren oder trotz ihr ausgeben darf (`inventar.schreiben` oder `organisation.schreiben`, in der Gruppe, die vorgemerkt hat) |
+
+### ReservationHintOut
+
+Ein Hinweis zu einer Vormerkung, warum der Gegenstand im Zeitraum fehlen könnte.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `text` | Text | Hinweis in der Sprache der Anfrage, zum Beispiel „ausgegeben bis 05.07.2027“, „in Reparatur“ oder „auch vorgemerkt: …“ |
+| `serious` | Wahrheitswert | `true`, wenn der Gegenstand sicher fehlt (ausgegeben, in Reparatur), `false` für einen bloßen Hinweis wie eine zweite Vormerkung |
+
+### ReservationOut
+
+Ein für einen Zeitraum eines Projekts vorgemerkter Gegenstand (#453). Antwort der Routen unter `…/organisation/…/reservations`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Vormerkung |
+| `project_id` | UUID | Projekt |
+| `kind` | Text | Art des Objekts, `inventar.item` |
+| `object_id` | UUID | der Gegenstand |
+| `object_label` | Text? | Inventarnummer und Name, `null`, wenn der Gegenstand fehlt oder der Gruppe nicht mehr freigegeben ist |
+| `object_path` | Text? | Seite des Gegenstands unterhalb von `/g/{slug}`, `null` ohne ihn |
+| `quantity` | Zahl | vorgemerkte Einheiten, über 1 nur bei einem Bestand |
+| `starts_on` | Datum | erster Tag |
+| `ends_on` | Datum | letzter Tag |
+| `note` | Text? | Notiz |
+| `hints` | Liste von [ReservationHintOut](#reservationhintout) | Hinweise zum Zeitraum |
+
+### ReservationInput
+
+Body von `POST …/projects/{project_id}/reservations`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `kind` | Text | nein | Art des Objekts, höchstens 64 Zeichen, Standard und bisher einziger Wert `inventar.item` |
+| `object_id` | UUID | ja | Gegenstand der Gruppe oder ihr freigegeben, sonst `422` |
+| `starts_on` | Datum | ja | erster Tag |
+| `ends_on` | Datum | ja | letzter Tag, nicht vor `starts_on`, höchstens ein Jahr danach, sonst `422` |
+| `quantity` | Zahl | nein | Einheiten, 1 bis 9999, Standard 1. Über 1 nur für einen Bestand, höchstens dessen Menge |
+| `note` | Text? | nein | Notiz, höchstens 500 Zeichen |
+
+### ReservationPatch
+
+Body von `PATCH …/reservations/{reservation_id}`. Nur gesendete Felder ändern sich.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `starts_on` | Datum? | erster Tag |
+| `ends_on` | Datum? | letzter Tag |
+| `quantity` | Zahl? | Einheiten, 1 bis 9999 |
+| `note` | Text? | Notiz, höchstens 500 Zeichen, leerer Text löscht sie |
+
+### MaterialChecklistOut
+
+Antwort von `POST …/projects/{project_id}/reservations/checklist`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `checklist_id` | UUID | die Checkliste „Material“ |
+| `added` | Zahl | ergänzte Punkte, 0, wenn sie jeden Gegenstand schon hatte |
+
+### ReferenceLinkOut
+
+Eine weitere Seite eines verknüpften Objekts.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `label` | Text | Name in der Sprache der Anfrage, zum Beispiel „Mappe“ |
+| `path` | Text | Pfad unterhalb von `/g/{slug}` |
+
+### ReferenceOut
+
+Eine mit einem Projekt verknüpfte Setlist (#453).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Verknüpfung |
+| `project_id` | UUID | Projekt |
+| `kind` | Text | Art des Objekts, `noten.setlist` |
+| `object_id` | UUID | die Setlist |
+| `label` | Text? | Name, `null`, wenn die Setlist gelöscht ist |
+| `detail` | Text? | Anlass, Tag und Ort, zum Beispiel „Konzert · 25.04.2027“ |
+| `day` | Datum? | Tag der Setlist |
+| `path` | Text? | Seite der Setlist unterhalb von `/g/{slug}` |
+| `links` | Liste von [ReferenceLinkOut](#referencelinkout) | weitere Seiten, zum Beispiel die Mappe |
+
+### ReferenceInput
+
+Body von `POST …/projects/{project_id}/setlists`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `setlist_id` | UUID | ja | Setlist der Gruppe, sonst `422` |

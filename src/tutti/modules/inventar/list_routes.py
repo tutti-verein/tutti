@@ -27,6 +27,7 @@ from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
+from tutti.i18n import _
 from tutti.modules.inventar.access import InventoryWriteAccess
 from tutti.modules.inventar.types import TYPES_BY_KEY
 from tutti.templating import templates
@@ -146,7 +147,7 @@ def save_locations(
         return render_locations(request, ctx, wanted, str(error))
     db.commit()
     if not (form.add_location or form.remove_location):
-        flash(request, "Standorte gespeichert.")
+        flash(request, _("Standorte gespeichert."))
     return redirect_to(locations_path(ctx))
 
 
@@ -176,7 +177,7 @@ def unknown_area(request: Request, ctx: GroupContext, db: DbSession) -> Response
 
     first = next(iter(TYPES_BY_KEY.values()))
     return render_categories(
-        request, ctx, db, first, error="Bitte einen Bereich wählen.", error_at="makers"
+        request, ctx, db, first, error=_("Bitte einen Bereich wählen."), error_at="makers"
     )
 
 
@@ -218,7 +219,7 @@ def save_makers(
         )
     db.commit()
     if not (form.add_manufacturer or form.remove_manufacturer):
-        flash(request, "Hersteller gespeichert.")
+        flash(request, _("Hersteller gespeichert."))
     return redirect_to(maker_page(ctx, area.key))
 
 
@@ -249,7 +250,7 @@ def save_models(
     anchor = f"models-{makers.index(maker) + 1}" if maker is not None else "makers"
     try:
         if maker is None:
-            raise ValueListError("Den Hersteller gibt es in der Liste nicht.", "manufacturer")
+            raise ValueListError(_("Den Hersteller gibt es in der Liste nicht."), "manufacturer")
         set_list(db, ctx.group.id, MODEL, model_scope(area.key, maker), wanted)
     except ValueListError as error:
         db.rollback()
@@ -264,5 +265,5 @@ def save_models(
         )
     db.commit()
     if not (form.add_model or form.remove_model):
-        flash(request, f"Modelle von „{maker}“ gespeichert.")
+        flash(request, _("Modelle von „{maker}“ gespeichert.").format(maker=maker))
     return redirect_to(maker_page(ctx, area.key, anchor))

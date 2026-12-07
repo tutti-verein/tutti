@@ -12,6 +12,7 @@ from collections.abc import Collection
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.i18n import _, _l
 from tutti.links.kinds import LinkKind, LinkTarget
 from tutti.models import ScoreSet
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
@@ -45,7 +46,7 @@ def score_set_target(score_set: ScoreSet) -> LinkTarget:
     :return: Page, API path and label lines.
     """
     piece = score_set.piece
-    arranger = f"Arr. {piece.arranger}" if piece.arranger else ""
+    arranger = _("Arr. {name}").format(name=piece.arranger) if piece.arranger else ""
     authors = " · ".join(part for part in (piece.composer, arranger) if part)
     return LinkTarget(
         path=f"/scores/{score_set.id}",
@@ -58,7 +59,7 @@ def score_set_target(score_set: ScoreSet) -> LinkTarget:
 
 LINK_KIND = LinkKind(
     key=SCORE_SET_KIND,
-    label="Notensatz",
+    label=_l("Notensatz"),
     permission=READ,
     resolve=resolve_score_sets,
 )

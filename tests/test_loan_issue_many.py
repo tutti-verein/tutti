@@ -24,6 +24,7 @@ from tests.helpers import log_in
 from tutti.access import load_group_context
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.i18n import LANGUAGE_COOKIE
 from tutti.loans.many import (
     NOT_FOUND,
     NOT_FOUND_LABEL,
@@ -891,7 +892,12 @@ def test_api_issues_and_reports_skipped_objects(
     assert data["loans"][0]["object_label"].endswith("Uniformjacke")
     assert data["parts"] == []
     assert data["skipped"] == [
-        {"object_id": str(made_up), "label": NOT_FOUND_LABEL, "reason": NOT_FOUND}
+        {
+            "object_id": str(made_up),
+            "label": NOT_FOUND_LABEL,
+            "reason": NOT_FOUND,
+            "reserved": False,
+        }
     ]
 
 
@@ -982,3 +988,34 @@ def test_api_is_403_without_the_permission_and_404_for_outsiders_and_unknown_kin
     assert outside.status_code == 404
     assert unknown.status_code == 404
     assert db_session.scalar(select(func.count()).select_from(Loan)) == 0
+
+
+@pytest.mark.parametrize(
+    ("language", "items", "scores"),
+    [
+        ("de", "Gegenstände ausgeben", "Notensätze ausleihen"),
+        ("en", "Issue items", "Lend score sets"),
+    ],
+)
+def test_batch_heading_and_person_buttons_are_whole_phrases(
+    client: TestClient,
+    settings: Settings,
+    keeper: User,
+    erika: Membership,
+    language: str,
+    items: str,
+    scores: str,
+) -> None:
+    """English shows "Issue items", never "issue Gegenstände" or "Items issue" (#580)."""
+    log_in(client, keeper, settings)
+    client.cookies.set(LANGUAGE_COOKIE, language)
+
+    batch = client.get(f"{WEB}?kind={ITEM}&membership_id={erika.id}")
+    person = client.get(f"/g/beispiel/loans/people/members/{erika.id}")
+
+    assert batch.status_code == 200
+    assert f"<h1>{items}</h1>" in batch.text
+    assert person.status_code == 200
+    page = " ".join(person.text.split())
+    assert f'aria-hidden="true"></i> {items}</a>' in page
+    assert f'aria-hidden="true"></i> {scores}</a>' in page

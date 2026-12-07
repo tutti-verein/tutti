@@ -1,12 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Stock import, step 1: upload a CSV or Excel file #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Bestandsimport{% endblock %}
+{% block admin_title %}{{ _("Bestandsimport") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Bestandsimport</h1>
-    <p>Lege den vorhandenen Bestand aus einer Tabelle an.</p>
+    <h1>{{ _("Bestandsimport") }}</h1>
+    <p>{{ _("Lege den vorhandenen Bestand aus einer Tabelle an.") }}</p>
   </div>
 </div>
 {% if error %}
@@ -14,10 +14,10 @@
 {% endif %}
 <form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card">
   {% include "_csrf.html" %}
-  <label class="form-label" for="file">CSV- oder Excel-Datei (.xlsx)</label>
+  <label class="form-label" for="file">{{ _("CSV- oder Excel-Datei (.xlsx)") }}</label>
   <input class="form-control" type="file" id="file" name="file" accept=".csv,.xlsx,text/csv" required>
-  <p class="form-text">Die erste Zeile enthält die Spaltenüberschriften, höchstens {{ MAX_ROWS }} Zeilen. Im nächsten Schritt ordnest du die Spalten zu und siehst, was passieren würde. Angelegt wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.</p>
-  <p class="form-text">Mögliche Felder: {% for label in FIELDS.values() %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
-  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> Datei prüfen</button>
+  <p class="form-text">{{ _("Die erste Zeile enthält die Spaltenüberschriften, höchstens %(max)s Zeilen. Im nächsten Schritt ordnest du die Spalten zu und siehst, was passieren würde. Angelegt wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.", max=MAX_ROWS) }}</p>
+  <p class="form-text">{{ _("Mögliche Felder:") }} {% for label in FIELDS.values() %}{{ label }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
+  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
 </form>
 {% endblock %}

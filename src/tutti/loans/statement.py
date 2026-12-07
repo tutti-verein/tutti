@@ -31,6 +31,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import condition_label
 from tutti.filestore import FileStore
+from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind
 from tutti.loans.people import Recipient
 from tutti.loans.slip import (
@@ -47,9 +48,9 @@ from tutti.models import Loan
 from tutti.print_design import BLACK, heading_font_ttf, hex_to_rgb
 
 # Heading of the sheet and start of its file name
-STATEMENT_TITLE = "Gesamtschein"
+STATEMENT_TITLE = N_("Gesamtschein")
 # Answer (409) when the person has nothing open in the kinds asked for
-NOTHING_OPEN = "Gerade ist nichts ausgeliehen, es gibt keinen Gesamtschein."
+NOTHING_OPEN = N_("Gerade ist nichts ausgeliehen, es gibt keinen Gesamtschein.")
 
 
 class StatementError(ValueError):
@@ -184,7 +185,7 @@ def join_words(words: Sequence[str]) -> str:
     """
     if len(words) < 2:
         return "".join(words)
-    return f"{', '.join(words[:-1])} und {words[-1]}"
+    return _("{rest} und {last}").format(rest=", ".join(words[:-1]), last=words[-1])
 
 
 def open_of(ctx: GroupContext, person: Recipient, kind: LoanKind) -> Select[tuple[Loan]]:
@@ -273,7 +274,10 @@ def build_statement(
         )
         sections.append(
             StatementSection(
-                label=kind.label, objects=kind.plural or kind.label, lines=lines, more=more
+                label=str(kind.label),
+                objects=str(kind.plural or kind.label),
+                lines=lines,
+                more=more,
             )
         )
         # Scopes belong to one kind each (``noten``, ``inventar.<area>``), so none comes twice
@@ -281,7 +285,7 @@ def build_statement(
             SlipTerms(label, text) for label, text in slip_terms(db, ctx.group, kind, object_ids)
         )
     if not sections:
-        raise StatementError(NOTHING_OPEN)
+        raise StatementError(_(NOTHING_OPEN))
     signing = slip_settings(ctx.group)
     return Statement(
         group_name=ctx.group.name,
@@ -295,6 +299,7 @@ def build_statement(
         terms=tuple(terms),
         signatures=signing.signatures,
         guardian_line=signing.effective_guardian_line,
+        title=_(STATEMENT_TITLE),
     )
 
 

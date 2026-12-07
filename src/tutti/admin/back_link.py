@@ -14,11 +14,14 @@ from typing import Any
 
 from starlette.requests import Request
 
+from tutti.i18n import N_, _
+
 # Session key with the id of the group the app administration was opened from
 BACK_KEY = "admin_back_group"
 
-BACK_TO_GROUP = "Zurück zur Gruppe"
-BACK_TO_START = "Zurück zur Startseite"
+# Marked with N_ and translated in back_label, the texts are module constants
+BACK_TO_GROUP = N_("Zurück zur Gruppe")
+BACK_TO_START = N_("Zurück zur Startseite")
 
 
 def remember_group(session: MutableMapping[str, Any], group_id: uuid.UUID | None) -> None:
@@ -51,4 +54,4 @@ def back_label(request: Request) -> str:
     :param request: Current request with the session.
     :return: "Zurück zur Gruppe" when a group is kept, else "Zurück zur Startseite".
     """
-    return BACK_TO_GROUP if remembered_group_id(request.session) else BACK_TO_START
+    return _(BACK_TO_GROUP) if remembered_group_id(request.session) else _(BACK_TO_START)

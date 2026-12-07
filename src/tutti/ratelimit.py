@@ -17,11 +17,13 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request, status
 
 from tutti.config import Settings
+from tutti.i18n import _l
 from tutti.shared_state import SharedState
 
 logger = logging.getLogger(__name__)
 
-TOO_MANY = "Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment und versuche es erneut."
+# Lazy: the scan page of the inventory shows it too
+TOO_MANY = _l("Zu viele Anfragen in kurzer Zeit. Bitte warte einen Moment und versuche es erneut.")
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,10 @@ DEFAULT_LIMITS = {
     "slips": Limit(30, 60),
     # Drawing tables of contents of setlists (web and API, #408), per user; each is a PDF
     "toc": Limit(30, 60),
+    # Drawing schedules of projects as PDF (web, #446), per user; each is a PDF of up to 60 pages
+    "timeline": Limit(30, 60),
+    # Drawing shift plans as PDF (web, #541), per user; each holds a page or two per day
+    "shifts": Limit(30, 60),
     # Downloading the inventory as CSV or Excel (web and API, #205), per user; each holds up to
     # 20,000 items
     "export": Limit(30, 60),
@@ -77,8 +83,8 @@ def parse_limits(text: str) -> dict[str, Limit]:
     """
     limits = dict(DEFAULT_LIMITS)
     for pair in filter(None, (part.strip() for part in text.split(","))):
-        name, _, value = pair.partition("=")
-        count, _, seconds = value.partition("/")
+        name, _sep, value = pair.partition("=")
+        count, _sep, seconds = value.partition("/")
         try:
             limit = Limit(int(count), int(seconds))
             if name.strip() not in limits or limit.count < 1 or limit.seconds < 1:

@@ -21,7 +21,9 @@ from sqlalchemy.orm import Session
 
 # German labels of the conditions, re-exported for the module; the list lives in the core (#492)
 from tutti.conditions import CONDITION_LABELS as CONDITION_LABELS
+from tutti.display_text import shown_unit
 from tutti.filestore import FileStore
+from tutti.i18n import _, ngettext
 from tutti.models import (
     Group,
     Instrument,
@@ -165,7 +167,10 @@ def _text(value: str | None, key: str, label: str) -> str | None:
         return None
     if len(value) > MAX_LENGTHS[key]:
         raise InventoryError(
-            f"{label} darf höchstens {MAX_LENGTHS[key]} Zeichen lang sein.", field=key
+            _("{label} darf höchstens {limit} Zeichen lang sein.").format(
+                label=label, limit=MAX_LENGTHS[key]
+            ),
+            field=key,
         )
     return value
 
@@ -181,17 +186,26 @@ def check_details(area: ItemType, details: dict[str, Any]) -> dict[str, str]:
     fields = {item_field.key: item_field for item_field in area.fields}
     unknown = sorted(set(details) - set(fields))
     if unknown:
-        raise InventoryError(f"Unbekanntes Feld für {area.label}: {', '.join(unknown)}.")
+        raise InventoryError(
+            _("Unbekanntes Feld für {area}: {fields}.").format(
+                area=area.label, fields=", ".join(unknown)
+            )
+        )
     checked: dict[str, str] = {}
     for key, value in details.items():
         if value is None:
             continue
         if not isinstance(value, str):
-            raise InventoryError(f"{fields[key].label} muss ein Text sein.", field=f"details.{key}")
+            raise InventoryError(
+                _("{label} muss ein Text sein.").format(label=fields[key].label),
+                field=f"details.{key}",
+            )
         value = value.strip()
         if len(value) > fields[key].max_length:
             raise InventoryError(
-                f"{fields[key].label} darf höchstens {fields[key].max_length} Zeichen lang sein.",
+                _("{label} darf höchstens {limit} Zeichen lang sein.").format(
+                    label=fields[key].label, limit=fields[key].max_length
+                ),
                 field=f"details.{key}",
             )
         if value:
@@ -208,7 +222,9 @@ def check_interval(months: int | None) -> int | None:
     """
     if months is not None and not 1 <= months <= MAX_CHECK_INTERVAL:
         raise InventoryError(
-            f"Das Prüfintervall muss zwischen 1 und {MAX_CHECK_INTERVAL} Monaten liegen.",
+            _("Das Prüfintervall muss zwischen 1 und {limit} Monaten liegen.").format(
+                limit=MAX_CHECK_INTERVAL
+            ),
             field="check_interval_months",
         )
     return months
@@ -224,8 +240,10 @@ def check_prefix(prefix: str) -> str:
     prefix = prefix.strip().upper()
     if not PREFIX.fullmatch(prefix):
         raise InventoryError(
-            "Das Kürzel besteht aus 1 bis 10 Buchstaben und Ziffern "
-            "und beginnt mit einem Buchstaben.",
+            _(
+                "Das Kürzel besteht aus 1 bis 10 Buchstaben und Ziffern "
+                "und beginnt mit einem Buchstaben."
+            ),
             field="prefix",
         )
     return prefix
@@ -333,10 +351,10 @@ def _check_category_name(
     """
     name = name.strip()
     if not name:
-        raise InventoryError("Die Kategorie braucht einen Namen.", field="name")
+        raise InventoryError(_("Die Kategorie braucht einen Namen."), field="name")
     if len(name) > 100:
         raise InventoryError(
-            "Der Name der Kategorie darf höchstens 100 Zeichen lang sein.", field="name"
+            _("Der Name der Kategorie darf höchstens 100 Zeichen lang sein."), field="name"
         )
     query = select(InventoryCategory.id).where(
         InventoryCategory.group_id == group.id,
@@ -346,7 +364,9 @@ def _check_category_name(
     if exclude is not None:
         query = query.where(InventoryCategory.id != exclude)
     if db.scalar(query) is not None:
-        raise InventoryConflict(f"Die Kategorie „{name}“ gibt es schon.", field="name")
+        raise InventoryConflict(
+            _("Die Kategorie „{name}“ gibt es schon.").format(name=name), field="name"
+        )
     return name
 
 
@@ -471,8 +491,13 @@ def delete_category(db: Session, category: InventoryCategory) -> None:
         .where(InventoryItem.category_id == category.id)
     )
     if used:
-        rest = "ist noch ein Gegenstand" if used == 1 else f"sind noch {used} Gegenstände"
-        raise InventoryError(f"In „{category.name}“ {rest}. Ordne sie zuerst neu zu.")
+        raise InventoryError(
+            ngettext(
+                "In „{name}“ ist noch ein Gegenstand. Ordne sie zuerst neu zu.",
+                "In „{name}“ sind noch {count} Gegenstände. Ordne sie zuerst neu zu.",
+                used,
+            ).format(name=category.name, count=used)
+        )
     # Imported here: sharing builds on this module
     from tutti.modules.inventar.sharing import revoke_grant
 
@@ -551,9 +576,9 @@ def _check_number(db: Session, group: Group, number: str, exclude: uuid.UUID | N
     :return: The number without surrounding spaces.
     :raises InventoryError: when it is too long; ``InventoryConflict`` when it is taken.
     """
-    checked = _text(number, "number", "Die Inventarnummer")
+    checked = _text(number, "number", _("Die Inventarnummer"))
     if checked is None:
-        raise InventoryError("Die Inventarnummer fehlt.", field="number")
+        raise InventoryError(_("Die Inventarnummer fehlt."), field="number")
     query = select(InventoryItem.id).where(
         InventoryItem.group_id == group.id,
         func.lower(InventoryItem.number) == checked.lower(),
@@ -561,7 +586,10 @@ def _check_number(db: Session, group: Group, number: str, exclude: uuid.UUID | N
     if exclude is not None:
         query = query.where(InventoryItem.id != exclude)
     if db.scalar(query) is not None:
-        raise InventoryConflict(f"Die Inventarnummer {checked} ist schon vergeben.", field="number")
+        raise InventoryConflict(
+            _("Die Inventarnummer {number} ist schon vergeben.").format(number=checked),
+            field="number",
+        )
     return checked
 
 
@@ -590,9 +618,9 @@ def _check_lists(
     :raises InventoryError: at ``manufacturer``, ``model``, ``location`` or ``purchase_shop`` for
         a value outside its list.
     """
-    maker = _text(values.manufacturer, "manufacturer", "Der Hersteller")
-    model = _text(values.model, "model", "Das Modell")
-    location = _text(values.location, "location", "Der Standort")
+    maker = _text(values.manufacturer, "manufacturer", _("Der Hersteller"))
+    model = _text(values.model, "model", _("Das Modell"))
+    location = _text(values.location, "location", _("Der Standort"))
     shop = values.purchase.purchase_shop
     try:
         maker = check_choice(
@@ -603,7 +631,7 @@ def _check_lists(
             # Only a legacy model that never had a maker may stay; clearing the maker drops it
             legacy = item.manufacturer is None and _same(model, item.model)
             if not extend_lists and not legacy:
-                raise ValueListError("Für ein Modell zuerst einen Hersteller wählen.", "model")
+                raise ValueListError(_("Für ein Modell zuerst einen Hersteller wählen."), "model")
         elif model is not None and maker is not None:
             # A model stays only together with the maker it had
             kept = item.model if _same(maker, item.manufacturer) else None
@@ -675,46 +703,53 @@ def _apply(
     # Lock the group row first: two items created at the same time must not both get the
     # next number (the change numbers lock the same row later in the flush anyway)
     db.execute(select(Group.id).where(Group.id == group.id).with_for_update())
-    name = _text(values.name, "name", "Die Bezeichnung")
+    name = _text(values.name, "name", _("Die Bezeichnung"))
     if name is None:
-        raise InventoryError("Die Bezeichnung fehlt.", field="name")
+        raise InventoryError(_("Die Bezeichnung fehlt."), field="name")
     category = None
     if values.category_id is not None:
         try:
             category = category_in_group(db, group, values.category_id)
         except LookupError:
             raise InventoryError(
-                "Die Kategorie gibt es in dieser Gruppe nicht.", field="category_id"
+                _("Die Kategorie gibt es in dieser Gruppe nicht."), field="category_id"
             ) from None
         if category.area != area.key:
             raise InventoryError(
-                f"Die Kategorie „{category.name}“ gehört nicht zu {area.label}.",
+                _("Die Kategorie „{name}“ gehört nicht zu {area}.").format(
+                    name=category.name, area=area.label
+                ),
                 field="category_id",
             )
     # 0 is an emptied stock (#483), e.g. after writing every unit off as lost
     if not 0 <= values.quantity <= MAX_QUANTITY:
         raise InventoryError(
-            f"Die Anzahl muss zwischen 0 und {MAX_QUANTITY:,} liegen.".replace(",", "."),
+            _("Die Anzahl muss zwischen 0 und {limit} liegen.").format(
+                limit=f"{MAX_QUANTITY:,}".replace(",", ".")
+            ),
             field="quantity",
         )
     if values.replacement_value is not None and not (
         Decimal(0) <= values.replacement_value <= MAX_COST
     ):
         raise InventoryError(
-            "Der Wiederbeschaffungswert muss zwischen 0 und 99.999.999,99 € liegen.",
+            _("Der Wiederbeschaffungswert muss zwischen 0 und 99.999.999,99 € liegen."),
             field="replacement_value",
         )
     if values.instrument_id is not None:
         if area.key != "instrument":
             raise InventoryError(
-                "Nur Instrumente können auf ein Instrument verweisen.", field="instrument_id"
+                _("Nur Instrumente können auf ein Instrument verweisen."), field="instrument_id"
             )
         if db.get(Instrument, values.instrument_id) is None:
-            raise InventoryError("Das Instrument gibt es nicht.", field="instrument_id")
+            raise InventoryError(_("Das Instrument gibt es nicht."), field="instrument_id")
     note = (values.note or "").strip() or None
     if note is not None and len(note) > MAX_NOTE_LENGTH:
         raise InventoryError(
-            f"Die Bemerkung darf höchstens {MAX_NOTE_LENGTH} Zeichen lang sein.", field="note"
+            _("Die Bemerkung darf höchstens {limit} Zeichen lang sein.").format(
+                limit=MAX_NOTE_LENGTH
+            ),
+            field="note",
         )
 
     maker, model, location, purchase = _check_lists(db, group, area, item, values, extend_lists)
@@ -728,9 +763,9 @@ def _apply(
     item.category_id = category.id if category else None
     item.manufacturer = maker
     item.model = model
-    item.serial_number = _text(values.serial_number, "serial_number", "Die Seriennummer")
+    item.serial_number = _text(values.serial_number, "serial_number", _("Die Seriennummer"))
     item.quantity = values.quantity
-    unit = _text(values.unit, "unit", "Die Einheit") or DEFAULT_UNIT
+    unit = _text(values.unit, "unit", _("Die Einheit")) or DEFAULT_UNIT
     item.condition = values.condition
     item.location = location
     item.last_checked_on = values.last_checked_on
@@ -827,8 +862,10 @@ def update_item(
         )
         if values.quantity < out:
             raise InventoryError(
-                f"{out} {item.unit or 'Stück'} sind ausgegeben, die Menge kann nicht darunter "
-                "liegen. Verlorene Einheiten bucht die Rücknahme als verloren aus.",
+                _(
+                    "{count} {unit} sind ausgegeben, die Menge kann nicht darunter "
+                    "liegen. Verlorene Einheiten bucht die Rücknahme als verloren aus."
+                ).format(count=out, unit=shown_unit(item.unit)),
                 field="quantity",
             )
     # The group lock above is also the lock of sets.py, so the item cannot join a set while it
@@ -838,7 +875,7 @@ def update_item(
         or db.scalar(select(InventoryItem.id).where(InventoryItem.parent_id == item.id).limit(1))
     ):
         raise InventoryError(
-            "Ein Satz besteht nur aus Einzelstücken. Nimm den Gegenstand zuerst aus dem Satz.",
+            _("Ein Satz besteht nur aus Einzelstücken. Nimm den Gegenstand zuerst aus dem Satz."),
             field="quantity",
         )
     _apply(db, group, item_type(item.area), item, values, extend_lists)
@@ -863,7 +900,7 @@ def retire_item(
         open loan would no longer say who has it).
     """
     if item.retired_on is not None:
-        raise InventoryError("Der Gegenstand ist schon ausgesondert.")
+        raise InventoryError(_("Der Gegenstand ist schon ausgesondert."))
     open_loan = db.scalar(
         select(Loan.id).where(
             Loan.kind == ITEM_LOAN_KIND, Loan.object_id == item.id, Loan.returned_on.is_(None)
@@ -871,10 +908,10 @@ def retire_item(
     )
     if open_loan is not None:
         raise InventoryConflict(
-            "Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück."
+            _("Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück.")
         )
     item.retired_on = on
-    item.retired_reason = _text(reason, "retired_reason", "Der Grund")
+    item.retired_reason = _text(reason, "retired_reason", _("Der Grund"))
     db.flush()
     if counted:
         group = db.get(Group, item.group_id)
@@ -894,7 +931,7 @@ def restore_item(db: Session, item: InventoryItem) -> InventoryItem:
     :raises InventoryError: when it is not retired.
     """
     if item.retired_on is None:
-        raise InventoryError("Der Gegenstand ist nicht ausgesondert.")
+        raise InventoryError(_("Der Gegenstand ist nicht ausgesondert."))
     item.retired_on = None
     item.retired_reason = None
     db.flush()

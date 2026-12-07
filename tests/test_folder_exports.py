@@ -913,7 +913,7 @@ def test_fourth_open_job_of_a_member_is_409_too_many(
     response = client.get(f"{BASE}/{setlist.id}/download", follow_redirects=False)
 
     assert response.status_code == 409
-    assert jobs.TOO_MANY in response.text
+    assert jobs.TOO_MANY.format(max=jobs.MAX_OPEN_JOBS) in response.text
     assert len(all_jobs(db_session)) == jobs.MAX_OPEN_JOBS
 
 

@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 <!doctype html>
-<html lang="de">
+<html lang="{{ current_language() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,33 +13,33 @@
 </head>
 <body>
   <div class="toolbar">
-    {% if back_url %}<a href="{{ back_url }}">Zurück</a>{% endif %}
-    <button type="button" data-print>Drucken</button>
+    {% if back_url %}<a href="{{ back_url }}">{{ _("Zurück") }}</a>{% endif %}
+    <button type="button" data-print>{{ _("Drucken") }}</button>
     {% if options.variant != "public" %}
-    <nav class="variants" aria-label="Variante">
+    <nav class="variants" aria-label="{{ _("Variante") }}">
       {% for key, label in VARIANT_LABELS.items() %}
       <a href="?variante={{ key }}{% if options.recordings %}&amp;aufnahmen=1{% endif %}"{% if options.variant == key %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <details class="custom"{% if options.variant == "custom" %} open{% endif %}>
-      <summary>Anpassen</summary>
+      <summary>{{ _("Anpassen") }}</summary>
       <form method="get" class="columns">
         <input type="hidden" name="anpassen" value="1">
         {% if options.recordings %}<input type="hidden" name="aufnahmen" value="1">{% endif %}
         {% for key, label in COLUMN_LABELS.items() %}
         <label><input type="checkbox" name="spalten" value="{{ key }}"{% if key in options.columns %} checked{% endif %}> {{ label }}</label>
         {% endfor %}
-        <button type="submit">Anwenden</button>
+        <button type="submit">{{ _("Anwenden") }}</button>
       </form>
     </details>
     {# Links to listen to the pieces, for the list that goes to the musicians (#530) #}
-    <a href="{{ recordings_toggle }}">{% if options.recordings %}Aufnahmen weglassen{% else %}Aufnahmen mitdrucken{% endif %}</a>
+    <a href="{{ recordings_toggle }}">{% if options.recordings %}{{ _("Aufnahmen weglassen") }}{% else %}{{ _("Aufnahmen mitdrucken") }}{% endif %}</a>
     {% endif %}
   </div>
   <main class="sheet">
     <div class="sheet-body" data-fit>
     <header class="sheet-header">
-      {% if group.logo_path %}<img src="{{ logo_url }}" alt="Logo {{ group.name }}">{% endif %}
+      {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _("Logo %(name)s", name=group.name) }}">{% endif %}
       <div>
         <p class="group-name">{{ group.name }}</p>
         <h1>{{ setlist.name }}</h1>
@@ -52,19 +52,19 @@
     <table>
       <thead>
         <tr>
-          <th class="number">Nr.</th>
-          <th>Titel</th>
-          {% if "musical" in options.columns %}<th class="musical">Tonart · Takt · Tempo</th>{% endif %}
-          {% if "publisher" in options.columns %}<th class="publisher">Verlag</th>{% endif %}
-          {% if "gema_work_number" in options.columns %}<th class="gema">GEMA-Nr.</th>{% endif %}
-          {% if "archive_number" in options.columns %}<th class="archive">Archiv</th>{% endif %}
-          {% if "duration" in options.columns %}<th class="time">Dauer</th>{% endif %}
+          <th class="number">{{ _("Nr.") }}</th>
+          <th>{{ _("Titel") }}</th>
+          {% if "musical" in options.columns %}<th class="musical">{{ _("Tonart · Takt · Tempo") }}</th>{% endif %}
+          {% if "publisher" in options.columns %}<th class="publisher">{{ _("Verlag") }}</th>{% endif %}
+          {% if "gema_work_number" in options.columns %}<th class="gema">{{ _("GEMA-Nr.") }}</th>{% endif %}
+          {% if "archive_number" in options.columns %}<th class="archive">{{ _("Archiv") }}</th>{% endif %}
+          {% if "duration" in options.columns %}<th class="time">{{ _("Dauer") }}</th>{% endif %}
         </tr>
       </thead>
       <tbody>
         {% for row in rows %}
         {% if row.kind.value == "heading" %}
-        <tr class="heading-row"><td colspan="{{ options.column_count }}">{{ row.text }}</td></tr>
+        <tr class="heading-row"><td colspan="{{ options.column_count }}">{{ row.text|setlist_heading }}</td></tr>
         {% else %}
         <tr>
           <td class="number">{{ row.number }}</td>
@@ -73,10 +73,10 @@
             {% set composer = row.composer if "composer" in options.columns else None %}
             {% set arranger = row.arranger if "arranger" in options.columns else None %}
             {% if composer or arranger %}
-            <span class="credits">{{ composer or "" }}{% if composer and arranger %} · {% endif %}{% if arranger %}Arr. {{ arranger }}{% endif %}</span>
+            <span class="credits">{{ composer or "" }}{% if composer and arranger %} · {% endif %}{% if arranger %}{{ _("Arr. %(name)s", name=arranger) }}{% endif %}</span>
             {% endif %}
             {% if options.recordings and row.recording_url %}
-            <a class="recording" href="{{ row.recording_url }}" rel="noopener noreferrer">Aufnahme: {{ row.recording_url|display_url }}</a>
+            <a class="recording" href="{{ row.recording_url }}" rel="noopener noreferrer">{{ _("Aufnahme: %(url)s", url=row.recording_url|display_url) }}</a>
             {% endif %}
           </td>
           {% if "musical" in options.columns %}<td class="musical">{{ row.musical_summary }}</td>{% endif %}
@@ -89,7 +89,7 @@
         {% endfor %}
       </tbody>
     </table>
-    {% if total_duration and "duration" in options.columns %}<p class="total">Gesamtdauer {{ total_duration|duration }}</p>{% endif %}
+    {% if total_duration and "duration" in options.columns %}<p class="total">{{ _("Gesamtdauer %(duration)s", duration=total_duration|duration) }}</p>{% endif %}
     </div>
   </main>
 </body>

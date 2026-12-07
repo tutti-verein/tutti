@@ -34,11 +34,13 @@ def test_server_describes_the_login_without_a_token(client: TestClient) -> None:
         "audience": "tutti-api",
         "scopes": ["openid", "profile", "email", "groups"],
         "deployment_mode": "selfhost",
-        "features": ["changes", "inventory_changes", "short_links"],
+        "features": ["changes", "inventory_changes", "organisation_changes", "short_links"],
         "source_url": "https://example.org/tutti",
         "short_link_url": "http://testserver/l/{code}",
         "app_redirect_uri": "tutti://oauth",
         "mcp": None,
+        "languages": ["de", "en"],
+        "default_language": "de",
     }
 
 

@@ -5,12 +5,12 @@
 <div class="d-md-none">
   {% if groups | length > 1 %}
   <section class="nw-section" aria-labelledby="phone-groups">
-    <h2 id="phone-groups">Gruppe wechseln</h2>
+    <h2 id="phone-groups">{{ _("Gruppe wechseln") }}</h2>
     <ul class="nw-list">
       {% for group in groups %}
       <li class="nw-row">
         <a class="nw-grow" href="/g/{{ group.slug }}"{% if group.id == ctx.group.id %} aria-current="true"{% endif %}>{{ group.name }}</a>
-        {% if group.id == ctx.group.id %}<i class="bi bi-check2 nw-check" aria-label="aktiv"></i>{% endif %}
+        {% if group.id == ctx.group.id %}<i class="bi bi-check2 nw-check" aria-label="{{ _("aktiv") }}"></i>{% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -18,18 +18,30 @@
   {% endif %}
 
   <section class="nw-section" aria-labelledby="phone-mode">
-    <h2 id="phone-mode">Farbmodus</h2>
+    <h2 id="phone-mode">{{ _("Farbmodus") }}</h2>
     <form method="post" action="/color-mode" class="nw-modes nw-card" role="group" aria-labelledby="phone-mode">
       {% include "_csrf.html" %}
       <input type="hidden" name="next" value="{{ request.url.path }}">
-      {% for value, label in [("light", "Hell"), ("dark", "Dunkel"), ("system", "System")] %}
+      {% for value, label in [("light", _("Hell")), ("dark", _("Dunkel")), ("system", _("System"))] %}
       <button type="submit" name="mode" value="{{ value }}" aria-pressed="{{ 'true' if color_mode(request) == value else 'false' }}">{{ label }}</button>
+      {% endfor %}
+    </form>
+  </section>
+
+  <section class="nw-section" aria-labelledby="phone-language">
+    <h2 id="phone-language">{{ _("Sprache") }}</h2>
+    <form method="post" action="/language" class="nw-modes nw-card" role="group" aria-labelledby="phone-language">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="next" value="{{ request.url.path }}">
+      {% set chosen_language = language_choice(request) %}
+      {% for value, label in [("auto", _("Automatisch")), ("de", "Deutsch"), ("en", "English")] %}
+      <button type="submit" name="language" value="{{ value }}" aria-pressed="{{ 'true' if chosen_language == value else 'false' }}"{% if value != "auto" %} lang="{{ value }}"{% endif %}>{{ label }}</button>
       {% endfor %}
     </form>
   </section>
 
   <form method="post" action="/auth/logout" class="mt-4">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-secondary w-100"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Abmelden</button>
+    <button class="btn btn-outline-secondary w-100"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> {{ _("Abmelden") }}</button>
   </form>
 </div>

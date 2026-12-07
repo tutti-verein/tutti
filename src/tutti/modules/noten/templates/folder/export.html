@@ -3,10 +3,10 @@
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% block content %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/folder/" ~ setlist.id, "Zurück zur Mappe") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/folder/" ~ setlist.id, _("Zurück zur Mappe")) }}
 <div class="nw-page-head">
   <div>
-    <h1>Mappe herunterladen</h1>
+    <h1>{{ _("Mappe herunterladen") }}</h1>
     <p>{{ setlist.name }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}</p>
   </div>
 </div>
@@ -17,6 +17,6 @@
 
 <p class="nw-muted nw-hint mt-3">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
-  Große Mappen baut Tutti im Hintergrund. Du kannst die Seite verlassen und später über denselben Link zurückkommen.
+  {{ _("Große Mappen baut Tutti im Hintergrund. Du kannst die Seite verlassen und später über denselben Link zurückkommen.") }}
 </p>
 {% endblock %}

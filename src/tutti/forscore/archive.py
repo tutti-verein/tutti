@@ -25,6 +25,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from tutti.i18n import _
+
 # Binary property lists start with this; XML ones are refused (smaller attack surface)
 BINARY_PLIST_MAGIC = b"bplist00"
 # Deepest nesting of references unarchive follows; forScore files use about five levels
@@ -74,11 +76,11 @@ def gunzip(data: bytes, max_bytes: int) -> bytes:
     try:
         output = decompressor.decompress(data, max_bytes + 1)
     except zlib.error as error:
-        raise ForscoreFileError("Die Datei ist keine forScore-Datei oder beschädigt.") from error
+        raise ForscoreFileError(_("Die Datei ist keine forScore-Datei oder beschädigt.")) from error
     if len(output) > max_bytes or decompressor.unconsumed_tail:
-        raise ForscoreFileError("Die Datei ist entpackt zu groß.")
+        raise ForscoreFileError(_("Die Datei ist entpackt zu groß."))
     if not decompressor.eof:
-        raise ForscoreFileError("Die Datei ist unvollständig.")
+        raise ForscoreFileError(_("Die Datei ist unvollständig."))
     return output
 
 
@@ -101,7 +103,7 @@ def load_plist(data: bytes) -> Any:
         for ``plistlib``.
     """
     if not data.startswith(BINARY_PLIST_MAGIC):
-        raise ForscoreFileError("Die Datei ist keine forScore-Datei.")
+        raise ForscoreFileError(_("Die Datei ist keine forScore-Datei."))
     try:
         return plistlib.loads(data, fmt=plistlib.FMT_BINARY)
     except (
@@ -112,7 +114,7 @@ def load_plist(data: bytes) -> Any:
         OverflowError,
         RecursionError,
     ) as error:
-        raise ForscoreFileError("Die forScore-Datei ist beschädigt.") from error
+        raise ForscoreFileError(_("Die forScore-Datei ist beschädigt.")) from error
 
 
 def unarchive(archive: Any) -> dict[str, Any]:
@@ -129,11 +131,11 @@ def unarchive(archive: Any) -> dict[str, Any]:
         ``MAX_NODES`` values.
     """
     if not isinstance(archive, dict) or archive.get("$archiver") != "NSKeyedArchiver":
-        raise ForscoreFileError("Die Datei ist keine forScore-Setlist.")
+        raise ForscoreFileError(_("Die Datei ist keine forScore-Setlist."))
     objects = archive.get("$objects")
     top = archive.get("$top")
     if not isinstance(objects, list) or not isinstance(top, dict):
-        raise ForscoreFileError("Die forScore-Setlist ist beschädigt.")
+        raise ForscoreFileError(_("Die forScore-Setlist ist beschädigt."))
     resolver = _Resolver(objects)
     return {str(key): resolver.resolve(value, 0, frozenset()) for key, value in top.items()}
 
@@ -168,9 +170,9 @@ class _Resolver:
         """
         self.visits += 1
         if self.visits > MAX_NODES:
-            raise ForscoreFileError("Die forScore-Setlist ist zu groß.")
+            raise ForscoreFileError(_("Die forScore-Setlist ist zu groß."))
         if depth > MAX_DEPTH:
-            raise ForscoreFileError("Die forScore-Setlist ist zu tief verschachtelt.")
+            raise ForscoreFileError(_("Die forScore-Setlist ist zu tief verschachtelt."))
         if isinstance(value, plistlib.UID):
             return self.resolve_reference(value.data, depth, path)
         if isinstance(value, dict):
@@ -179,7 +181,7 @@ class _Resolver:
             return [self.resolve(item, depth + 1, path) for item in value]
         if isinstance(value, (str, bytes, int, float, bool, datetime)):
             return value
-        raise ForscoreFileError("Die forScore-Setlist enthält unbekannte Werte.")
+        raise ForscoreFileError(_("Die forScore-Setlist enthält unbekannte Werte."))
 
     def resolve_reference(self, index: int, depth: int, path: frozenset[int]) -> Any:
         """Resolves the object at one index of ``$objects``, once.
@@ -193,9 +195,9 @@ class _Resolver:
         if index in self.cache:
             return self.cache[index]
         if not 0 <= index < len(self.objects):
-            raise ForscoreFileError("Die forScore-Setlist ist beschädigt.")
+            raise ForscoreFileError(_("Die forScore-Setlist ist beschädigt."))
         if index in path:
-            raise ForscoreFileError("Die forScore-Setlist enthält einen Zirkelverweis.")
+            raise ForscoreFileError(_("Die forScore-Setlist enthält einen Zirkelverweis."))
         target = self.objects[index]
         resolved = None if target == "$null" else self.resolve(target, depth + 1, path | {index})
         self.cache[index] = resolved
@@ -212,23 +214,23 @@ class _Resolver:
         """
         class_name = _class_name(self.objects, value.get("$class"))
         if class_name not in _KNOWN_CLASSES:
-            raise ForscoreFileError("Die forScore-Setlist enthält unbekannte Objekte.")
+            raise ForscoreFileError(_("Die forScore-Setlist enthält unbekannte Objekte."))
         if "NS.keys" in value:
             keys = value["NS.keys"]
             items = value.get("NS.objects")
             if not isinstance(keys, list) or not isinstance(items, list) or len(keys) != len(items):
-                raise ForscoreFileError("Die forScore-Setlist ist beschädigt.")
+                raise ForscoreFileError(_("Die forScore-Setlist ist beschädigt."))
             resolved: dict[Any, Any] = {}
             for key, item in zip(keys, items, strict=True):
                 name = self.resolve(key, depth + 1, path)
                 if not isinstance(name, str):
-                    raise ForscoreFileError("Die forScore-Setlist ist beschädigt.")
+                    raise ForscoreFileError(_("Die forScore-Setlist ist beschädigt."))
                 resolved[name] = self.resolve(item, depth + 1, path)
             return resolved
         if "NS.objects" in value:
             items = value["NS.objects"]
             if not isinstance(items, list):
-                raise ForscoreFileError("Die forScore-Setlist ist beschädigt.")
+                raise ForscoreFileError(_("Die forScore-Setlist ist beschädigt."))
             return [self.resolve(item, depth + 1, path) for item in items]
         if "NS.string" in value:
             return self.resolve(value["NS.string"], depth + 1, path)
@@ -236,7 +238,7 @@ class _Resolver:
             return self.resolve(value["NS.data"], depth + 1, path)
         if "NS.time" in value:
             return _nsdate(value["NS.time"])
-        raise ForscoreFileError("Die forScore-Setlist enthält unbekannte Objekte.")
+        raise ForscoreFileError(_("Die forScore-Setlist enthält unbekannte Objekte."))
 
 
 def _nsdate(seconds: Any) -> datetime:
@@ -247,11 +249,11 @@ def _nsdate(seconds: Any) -> datetime:
     :raises ForscoreFileError: when the value is no number or out of the range of dates.
     """
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
-        raise ForscoreFileError("Die forScore-Setlist enthält ein ungültiges Datum.")
+        raise ForscoreFileError(_("Die forScore-Setlist enthält ein ungültiges Datum."))
     try:
         return _NSDATE_EPOCH + timedelta(seconds=seconds)
     except (OverflowError, ValueError) as error:
-        raise ForscoreFileError("Die forScore-Setlist enthält ein ungültiges Datum.") from error
+        raise ForscoreFileError(_("Die forScore-Setlist enthält ein ungültiges Datum.")) from error
 
 
 def _class_name(objects: list[Any], reference: Any) -> str | None:

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from tutti.clock import end_of_day
+from tutti.i18n import _
 from tutti.models import (
     Account,
     AccountState,
@@ -230,7 +231,7 @@ def apply_details(setlist: Setlist, details: SetlistDetails) -> None:
     if setlist.kind is not None and (setlist.kind == SetlistKind.REPERTOIRE) != (
         details.kind == SetlistKind.REPERTOIRE
     ):
-        raise KindChangeError("Eine Mappe bleibt eine Mappe, eine Setlist bleibt eine Setlist.")
+        raise KindChangeError(_("Eine Mappe bleibt eine Mappe, eine Setlist bleibt eine Setlist."))
     setlist.name = details.name
     setlist.kind = details.kind
     if details.kind == SetlistKind.REPERTOIRE:
@@ -255,21 +256,21 @@ def parse_entry_drafts(kinds: Sequence[str], values: Sequence[str]) -> list[Entr
         no valid id or a heading has no text.
     """
     if len(kinds) != len(values):
-        raise InvalidEntryError("Die Einträge sind unvollständig.")
+        raise InvalidEntryError(_("Die Einträge sind unvollständig."))
     drafts: list[EntryDraft] = []
     for kind, value in zip(kinds, values, strict=True):
         if kind == SetlistEntryKind.HEADING.value:
             text = value.strip()
             if not text:
-                raise InvalidEntryError("Eine Überschrift braucht einen Text.")
+                raise InvalidEntryError(_("Eine Überschrift braucht einen Text."))
             drafts.append(EntryDraft(SetlistEntryKind.HEADING, text=text))
         elif kind == SetlistEntryKind.PIECE.value:
             try:
                 drafts.append(EntryDraft(SetlistEntryKind.PIECE, score_set_id=uuid.UUID(value)))
             except ValueError as error:
-                raise InvalidEntryError("Ein Stück ist nicht mehr vorhanden.") from error
+                raise InvalidEntryError(_("Ein Stück ist nicht mehr vorhanden.")) from error
         else:
-            raise InvalidEntryError("Unbekannte Art von Eintrag.")
+            raise InvalidEntryError(_("Unbekannte Art von Eintrag."))
     return drafts
 
 
@@ -302,7 +303,7 @@ def replace_entries(db: Session, setlist: Setlist, drafts: Sequence[EntryDraft])
     """
     piece_ids = [draft.score_set_id for draft in drafts if draft.score_set_id is not None]
     if is_repertoire(setlist) and len(piece_ids) != len(set(piece_ids)):
-        raise InvalidEntryError("Jeder Notensatz steht nur einmal in einer Mappe.")
+        raise InvalidEntryError(_("Jeder Notensatz steht nur einmal in einer Mappe."))
     score_sets = {
         score_set.id: score_set
         for score_set in db.scalars(
@@ -312,7 +313,7 @@ def replace_entries(db: Session, setlist: Setlist, drafts: Sequence[EntryDraft])
         )
     }
     if set(piece_ids) - score_sets.keys():
-        raise InvalidEntryError("Ein Stück ist nicht mehr vorhanden.")
+        raise InvalidEntryError(_("Ein Stück ist nicht mehr vorhanden."))
 
     if setlist.sort_mode == SetlistSortMode.ALPHABETICAL:
         drafts = sort_in_blocks(
@@ -356,7 +357,7 @@ def mark_played(db: Session, setlist: Setlist) -> None:
     :raises NotPlayableError: For a repertoire folder, which belongs to no single event.
     """
     if is_repertoire(setlist):
-        raise NotPlayableError("Eine Mappe wird nicht gespielt, nur eine Setlist.")
+        raise NotPlayableError(_("Eine Mappe wird nicht gespielt, nur eine Setlist."))
     setlist.played_snapshot = {"rows": [serialize_row(row) for row in live_rows(setlist)]}
     setlist.status = SetlistStatus.PLAYED
     setlist.played_at = utc_now()

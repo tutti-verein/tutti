@@ -7,7 +7,7 @@ cp .env.example .env
 make dev
 ```
 
-`make dev` startet Postgres und Dex in Docker, führt die Migrationen aus und startet die App auf <http://localhost:8000>. Dex ersetzt lokal PocketID, die Testnutzer und ihre Gruppen stehen in [dev/dex.yaml](../dev/dex.yaml). `admin@tutti.test` ist App-Admin und nach `make seed` in beiden Demo-Gruppen Mitglied, `editor@tutti.test` ist Notenwart in der Stadtkapelle Beispielstadt.
+`make dev` startet Postgres und Dex in Docker, führt die Migrationen aus und startet die App auf <http://localhost:8000>. Dex ersetzt lokal PocketID, die Testnutzer und ihre Gruppen stehen in [dev/dex.yaml](../dev/dex.yaml). `admin@tutti.test` ist App-Admin und nach `make seed` in allen Demo-Gruppen Mitglied (Beispielstadt, Musterhausen und die englische Exampleton Community Band), `editor@tutti.test` ist Notenwart in der Stadtkapelle Beispielstadt.
 
 | Befehl | Zweck |
 |---|---|
@@ -40,6 +40,45 @@ uv run python scripts/measure_import.py /pfad/zu/den/pdfs /pfad/zu/soll.csv
 ```
 
 Die Soll-Tabelle ist eine CSV mit Semikolon und den Spalten `datei;seiten;instrument;nummer`, eine Zeile je erwarteter Stimme (`seiten` wie `1-3` oder `1,2,5`, leer heißt alle Seiten, `instrument` als Name oder Synonym, `nummer` leer ohne Nummer). Das Skript braucht die Datenbank und für Scans Tesseract. Es gibt die Trefferquote je Stimme und je Dateityp aus und trennt sichere von unsicheren Ergebnissen: Ein falsches, aber als unsicher gemeldetes Ergebnis fängt die Prüfmaske ab, ein falsches, das sicher aussah, muss nachgebessert werden. **PDFs und Tabelle gehören nie ins Repo.**
+
+## Übersetzen
+
+Tutti läuft auf Deutsch und Englisch (#559). Deutsch ist die Ausgangssprache: Texte stehen deutsch im Code und in den Templates und sind die Schlüssel (msgid) von gettext. Die englischen Texte liegen in `src/tutti/locale/en/<bereich>.po`, eine Datei je Bereich (`core`, `admin`, `noten`, `inventar`, `organisation` …), damit gleichzeitige Änderungen nicht dieselbe Datei treffen. `tutti.i18n` liest beim Start alle Dateien einer Sprache, einen Build-Schritt gibt es nicht. Welche Sprache eine Anfrage bekommt, entscheiden in dieser Reihenfolge die Wahl im Benutzermenü (Cookie), der Browser (`Accept-Language`) und `DEFAULT_LANGUAGE`.
+
+Texte markieren:
+
+- Templates: `{{ _("Speichern") }}`, mit Werten `{{ _("%(count)s Stimmen", count=n) }}`, Mehrzahl mit `{{ ngettext("%(num)s Stimme", "%(num)s Stimmen", n) }}`, längere Absätze mit `{% trans name=x %}…{{ name }}…{% endtrans %}`. Ein Prozentzeichen im Text steht als `%%`, weil Jinja jede Übersetzung mit `%` formatiert.
+- Python: `from tutti.i18n import _, ngettext` und `_("Text {name}").format(name=…)` zur Laufzeit, also in Funktionen, Routen und beim Auslösen von Fehlern. f-Strings lassen sich nicht übersetzen. Texte, die beim Import entstehen (Beschriftungen in Konstanten, Modulbeschreibungen), bekommen `_l("…")` (wird beim Anzeigen übersetzt) oder `N_("…")` und an der Stelle der Anzeige `_()`. Ein `_l`-Wert ist kein `str`: Als Schlüssel, zum Vergleichen, Sortieren, Speichern oder in JSON und Pydantic vorher `str()` nehmen.
+- Nicht übersetzt werden: gespeicherte Werte (Datenbank, Protokoll, Aufzählungswerte), Log-Meldungen, Spaltennamen von Import und Export (CSV, Excel, JSON), Namen, die Nutzer selbst vergeben, und Texte, die nur Entwickler sehen.
+- Gespeichert werden Schlüssel und Rohwerte, keine Anzeigetexte (#581): ein Status als `done`, ein Betrag als Dezimaltext (`180.00`), eine Rolle oder ein Bereich als Schlüssel. Die Anzeige übersetzt sie in die Sprache des Betrachters, im Verlauf über `HistoryKind.present`, Beträge über `tutti.stored_text.amount_text`. Muss ein Text mit festem Rahmen gespeichert werden (Hinweiszeilen in Setlists, Änderungsprotokoll der Rollen), steht er deutsch mit einer `N_`-Vorlage und die Anzeige erkennt die Vorlage wieder (`translated_template`). Ältere Einträge mit deutschen Bezeichnungen werden nicht migriert, die Anzeige bildet bekannte deutsche Bezeichnungen auf ihren Schlüssel ab (`stored_label`) und zeigt Unbekanntes unverändert. Die API liefert in `data` des Verlaufs weiter wie bisher die deutschen Bezeichnungen; wo neue Ereignisse Rohwerte speichern, kommen diese als zusätzliche Felder hinzu (Inventur `counted`: `area`, `location`, `counted`, `expected`, `unit`, `single`).
+- Texte im JavaScript kommen über `data-`-Attribute aus dem Template, das sie übersetzt.
+
+Englisch eintragen: `uv run python -m tutti.i18n_tools` gibt die fehlenden Texte als `.po`-Einträge aus (mit `--path src/tutti/<ordner>` nur einen Bereich), sie kommen mit Übersetzung in die Datei des Bereichs. `tests/test_i18n.py` schlägt fehl, solange ein markierter Text kein Englisch hat, eine Übersetzung keinen Text mehr im Code hat (`--unused`) oder zwei Dateien denselben Text verschieden übersetzen. Platzhalter (`%(name)s`, `{name}`) und Markup bleiben in der Übersetzung gleich.
+
+Englisch: amerikanische Schreibweise, kurz und sachlich wie die deutsche Oberfläche, Anrede ohne „please“ in Knöpfen. Feste Begriffe:
+
+| Deutsch | Englisch |
+|---|---|
+| Gruppe, Konto | group, account |
+| Mitglied, Mitgliedschaft | member, membership |
+| Vorstand | board |
+| Rolle, Recht | role, permission |
+| Notenwart (Rolle) | music librarian |
+| Noten, Notensatz, Stimme | sheet music, score set, part |
+| Setlist, Mappe, Meine Mappe | setlist, folder, my folder |
+| Instrument, Besetzung | instrument, instrumentation |
+| Inventar, Gegenstand, Inventur | inventory, item, stocktaking |
+| Ausleihe, ausleihen, Rückgabe, Leihschein | loan, lend, return, loan slip |
+| Ausgeben (Inventar), Wartung, Prüftermin | issue, maintenance, inspection date |
+| Etikett, Kurzlink | label, short link |
+| Organisation, Projekt, Veranstaltung | organization, project, event |
+| Arbeitspaket, Aufgabe, Meilenstein, Zeitplan | work package, task, milestone, schedule |
+| Checkliste, Vorlage | checklist, template |
+| Schichtplan, Schicht, Helfer, Helferkartei, Anfrage | shift plan, shift, helper, helper directory, request |
+| Mitbringliste | bring list |
+| Verwaltung, Allgemein, Einstellungen | administration, general, settings |
+| Protokoll (Verlauf) | history |
+| Kontingent | quota |
 
 ## Lasttest
 
@@ -75,3 +114,27 @@ Die Fixture `app` baut die App nicht neu, sondern setzt eine pro Worker gebaute 
 nichts (`tests/test_shared_app.py`). Middleware behält die Werte des Builds (Upload-Grenze, Session-Cookie,
 IdP-Herkunft). Wer dort andere Werte braucht, baut seine eigene App mit `create_app(settings)`, wie
 `tests/test_api_server.py`. Dann gilt: Metriken und Logging sind global, die zuletzt gebaute App setzt sie.
+
+Daten, deren Aufbau teuer ist, baut ein Modul einmal statt für jeden Test (#564): die Welt des Routen-Sweeps
+(`module_world` in `tests/test_tenant_isolation.py`, auch für `tests/test_api_isolation.py`), den Demo-Seed
+(`tests/test_seed.py`) und den Lasttest-Seed in der Größe `SMALL` (`tests/test_loadtest_small_seed.py`). Solche
+Module tragen die Markierung `module_data`. Ihre Daten liegen in einer Transaktion pro Modul
+(`module_db_connection`), jeder Test läuft darin in einem Savepoint, der danach zurückgerollt wird. Auch ein
+erfolgreicher POST oder DELETE ist für den nächsten Test also weg. Was nicht in der Datenbank liegt, ist pro Test
+ohnehin frisch: `app.state.shared` (Caches, Rate-Limits) baut `apply_settings` neu, Dateien liegen im
+Verzeichnis des Tests, bei den Seeds als Kopie der einmal geschriebenen Dateien (`settings_with_copied_files`).
+Daraus folgen drei Regeln:
+
+- Neue Routen und neue Objekttypen kommen in `build_world` bzw. `tests/isolation_samples.py`, die Welt bleibt pro
+  Modul gebaut. Ein Sweep-Test darf Daten ändern, er sieht aber nur die Welt, nicht die Änderungen eines anderen.
+- Modul-Fixtures bauen ihre Daten mit `module_data_session`, nie mit `db_session`, sonst wären sie nach dem ersten
+  Test zurückgerollt.
+- Ein Test, der eine leere Datenbank braucht, den Seed selbst mehrmals oder kaputt aufruft oder eine andere Größe
+  seedet, gehört nicht in ein Modul mit `module_data` (`tests/test_seed_runs.py`, `tests/test_loadtest.py`). Die
+  noch nicht festgeschriebenen Zeilen der Modul-Transaktion sperren ihre eindeutigen Schlüssel, eine zweite
+  Verbindung im selben Modul würde auf sie warten.
+
+Jeder Test hat ein Zeitlimit von 120 Sekunden (`pytest-timeout`, `addopts` in `pyproject.toml`). Ein hängender
+Test endet so als Fehlschlag mit seinem Namen und Stacktrace, statt dass die CI den ganzen Job abbricht (#564).
+Braucht ein Test zu Recht länger, bekommt er `@pytest.mark.timeout(<sekunden>)` mit dem Grund im Kommentar
+darüber; zuerst lohnt aber der Blick, warum er so lange braucht (so #567).

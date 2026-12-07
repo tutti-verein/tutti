@@ -23,6 +23,7 @@ from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.design import design_css
 from tutti.groups.routes import heading_font_response, logo_response
+from tutti.i18n import N_, _
 from tutti.loans.service import open_loans_for
 from tutti.models import (
     Group,
@@ -76,9 +77,9 @@ repertoire_router = APIRouter(prefix="/g/{slug}/repertoire")
 share_router = APIRouter(prefix="/s/{token}")
 
 CANDIDATE_LIMIT = 10
-ALREADY_PLAYED = "Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern."
-NOT_PLAYABLE = "Eine Mappe wird nicht gespielt, nur eine Setlist."
-SHARE_INVALID = "Dieser Link ist nicht mehr gültig."
+ALREADY_PLAYED = N_("Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern.")
+NOT_PLAYABLE = N_("Eine Mappe wird nicht gespielt, nur eine Setlist.")
+SHARE_INVALID = N_("Dieser Link ist nicht mehr gültig.")
 # No caching, so that revoking takes effect at once; the token must not leak to other sites
 SHARE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
@@ -118,15 +119,6 @@ def nav_path(ctx: GroupContext, setlist: Setlist) -> str | None:
     return None
 
 
-def noun(setlist: Setlist) -> str:
-    """Names a setlist in messages.
-
-    :param setlist: The setlist.
-    :return: ``Mappe`` for a repertoire folder, otherwise ``Setlist``.
-    """
-    return "Mappe" if is_repertoire(setlist) else "Setlist"
-
-
 def get_setlist(setlist_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> Setlist:
     """Loads the setlist of the path with its entries, restricted to the group.
 
@@ -161,7 +153,7 @@ def get_planned_setlist(setlist: GroupSetlist) -> Setlist:
     :raises HTTPException: 409 when the setlist was played.
     """
     if setlist.status == SetlistStatus.PLAYED:
-        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_PLAYED)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(ALREADY_PLAYED))
     return setlist
 
 
@@ -313,7 +305,7 @@ def create_setlist(
     db.add(setlist)
     db.commit()
     # A new setlist is empty, so it opens in edit mode to add the pieces
-    flash(request, f"{noun(setlist)} angelegt.")
+    flash(request, _("Mappe angelegt.") if is_repertoire(setlist) else _("Setlist angelegt."))
     return RedirectResponse(setlist_path(ctx, setlist) + "/edit", status.HTTP_303_SEE_OTHER)
 
 
@@ -422,7 +414,7 @@ def update_setlist(
         db.rollback()
         return render_edit_page(request, ctx, setlist, str(error))
     db.commit()
-    flash(request, f"{noun(setlist)} gespeichert.")
+    flash(request, _("Mappe gespeichert.") if is_repertoire(setlist) else _("Setlist gespeichert."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
 
@@ -439,7 +431,7 @@ def delete_setlist(
     :return: Redirect to the list the setlist was on.
     """
     target = list_path(ctx, setlist)
-    message = f"{noun(setlist)} gelöscht."
+    message = _("Mappe gelöscht.") if is_repertoire(setlist) else _("Setlist gelöscht.")
     db.delete(setlist)
     db.commit()
     flash(request, message)
@@ -595,7 +587,7 @@ def share_setlist(
     :return: Redirect to the setlist.
     """
     grant_share(db, setlist, expires_on)
-    flash(request, "Öffentlicher Link erstellt.")
+    flash(request, _("Öffentlicher Link erstellt."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
 
@@ -612,7 +604,7 @@ def revoke_setlist_share(
     :return: Redirect to the setlist.
     """
     revoke_share(db, setlist)
-    flash(request, "Öffentlicher Link widerrufen.")
+    flash(request, _("Öffentlicher Link widerrufen."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
 
@@ -632,8 +624,8 @@ def mark_setlist_played(
     try:
         mark_played(db, setlist)
     except NotPlayableError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, NOT_PLAYABLE) from error
-    flash(request, "Als gespielt markiert.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _(NOT_PLAYABLE)) from error
+    flash(request, _("Als gespielt markiert."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
 
@@ -650,7 +642,7 @@ def reopen_setlist(
     :return: Redirect to the setlist.
     """
     reopen(db, setlist)
-    flash(request, "Setlist wieder geöffnet.")
+    flash(request, _("Setlist wieder geöffnet."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
 
@@ -666,7 +658,7 @@ def get_shared_setlist(token: str, db: DbSession) -> Setlist:
     # A group that switched the module off no longer shows its setlists, links included
     setlist = find_shared_setlist(db, token)
     if setlist is None or not module_enabled(db.get(Group, setlist.group_id), "noten"):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, SHARE_INVALID)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(SHARE_INVALID))
     return setlist
 
 

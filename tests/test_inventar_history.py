@@ -20,7 +20,7 @@ from tests.factories import add_member, list_values, make_group, make_inventory_
 from tests.helpers import log_in
 from tests.test_inventar_pages import member_with
 from tutti.config import Settings
-from tutti.history.service import ANONYMOUS, events_page
+from tutti.history.service import ANONYMOUS, events_page, record_event
 from tutti.loans.service import record_loan
 from tutti.models import (
     Group,
@@ -197,7 +197,7 @@ def test_changing_location_and_condition_records_updated_and_unchanged_save_noth
     assert len(updated) == 1
     assert updated[0].data["changes"] == {
         "location": [None, "Probenraum"],
-        "condition": [None, "Reparaturbedürftig"],
+        "condition": [None, "needs_repair"],
     }
     assert len(events_of(db_session, item.id, "updated")) == 1
 
@@ -622,3 +622,150 @@ def test_api_history_of_a_shared_item_is_404_for_the_receiving_group(
 
     assert (read.status_code, write.status_code) == (404, 404)
     assert events_of(db_session, item.id, "correction") == []
+
+
+def test_api_keeps_german_labels_and_amounts_for_any_language(
+    client: TestClient, idp: FakeIdp, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Keys of new events and German texts of old ones both come out as before #581."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    for data in (
+        {"kind": "repair", "status": "done", "description": "Neu", "cost": "180.00"},
+        {"kind": "Reparatur", "status": "Erledigt", "description": "Alt", "cost": "180,00 €"},
+    ):
+        record_event(
+            db_session,
+            group_id=group.id,
+            kind=ITEM_KIND,
+            object_id=item.id,
+            event="maintenance_added",
+            data=data,
+        )
+    db_session.commit()
+
+    body = client.get(
+        f"{API}/{item.id}/events",
+        params={"event": "maintenance_added"},
+        headers={**auth(idp, keeper), "Accept-Language": "en"},
+    ).json()
+
+    shown = {entry["data"]["description"]: entry for entry in body["items"]}
+    for description in ("Neu", "Alt"):
+        data = shown[description]["data"]
+        assert (data["kind"], data["status"], data["cost"]) == ("Reparatur", "Erledigt", "180,00 €")
+        assert shown[description]["label"] == "Maintenance added"
+
+
+def record_item_events(
+    db: Session, group: Group, item: InventoryItem, event: str, *datas: dict[str, object]
+) -> None:
+    """Stores events of an item directly, as older versions or an account import wrote them.
+
+    :param db: Database session of the test.
+    :param group: Group of the item.
+    :param item: The item.
+    :param event: Stored event.
+    :param datas: Details of one event each, in this order.
+    """
+    for data in datas:
+        record_event(
+            db, group_id=group.id, kind=ITEM_KIND, object_id=item.id, event=event, data=data
+        )
+    db.commit()
+
+
+@pytest.mark.parametrize(
+    ("event", "old", "new", "expected"),
+    [
+        (
+            "counted",
+            {"scope": "Instrumente · Probenraum", "result": "3 von 5 Stück", "condition": "Gut"},
+            {
+                "area": "instrument",
+                "location": "Probenraum",
+                "counted": 3,
+                "expected": 5,
+                "unit": "Stück",
+                "single": False,
+                "condition": "good",
+            },
+            {"scope": "Instrumente · Probenraum", "result": "3 von 5 Stück", "condition": "Gut"},
+        ),
+        (
+            "updated",
+            {"changes": {"condition": ["Gut", "Defekt"]}},
+            {"changes": {"condition": ["good", "defective"]}},
+            {"changes": {"condition": ["Gut", "Defekt"]}},
+        ),
+        (
+            "confirmed",
+            {"issued_on": "2026-12-01", "terms": "Instrumente"},
+            {"issued_on": "2026-12-01", "terms": "inventar.instrument"},
+            {"terms": "Instrumente"},
+        ),
+    ],
+)
+def test_api_names_counted_condition_and_terms_in_german_for_old_and_new_events(
+    client: TestClient,
+    idp: FakeIdp,
+    db_session: Session,
+    group: Group,
+    keeper: User,
+    event: str,
+    old: dict[str, object],
+    new: dict[str, object],
+    expected: dict[str, object],
+) -> None:
+    """German texts of old events and keys of new ones both come out German, in any language."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    record_item_events(db_session, group, item, event, old, new)
+
+    body = client.get(
+        f"{API}/{item.id}/events",
+        params={"event": event},
+        headers={**auth(idp, keeper), "Accept-Language": "en"},
+    ).json()
+
+    newest, oldest = body["items"]
+    for entry in (newest, oldest):
+        assert {key: entry["data"][key] for key in expected} == expected
+    if event == "counted":
+        # Raw values of new events come as additional fields
+        assert {key: newest["data"][key] for key in ("area", "counted", "single")} == {
+            "area": "instrument",
+            "counted": 3,
+            "single": False,
+        }
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"area": ["instrument"], "location": {"room": 1}, "counted": 1, "expected": 1},
+        {"area": {"key": "instrument"}, "single": True, "counted": 1, "expected": 1},
+        {"scope": ["Instrumente"], "result": {"text": "fehlt"}},
+    ],
+)
+def test_counted_events_with_values_that_are_no_text_still_show(
+    client: TestClient,
+    settings: Settings,
+    idp: FakeIdp,
+    db_session: Session,
+    group: Group,
+    keeper: User,
+    data: dict[str, object],
+) -> None:
+    """An imported history may hold lists or objects for area and scope: page and API answer 200."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    record_item_events(db_session, group, item, "counted", data)
+    log_in(client, keeper, settings)
+
+    page = client.get(f"{WEB}/{item.id}/history", params={"event": "counted"})
+    api = client.get(
+        f"{API}/{item.id}/events", params={"event": "counted"}, headers=auth(idp, keeper)
+    )
+
+    assert (page.status_code, api.status_code) == (200, 200)
+    assert api.json()["items"][0]["data"]["area" if "area" in data else "scope"] == (
+        data.get("area", data.get("scope"))
+    )

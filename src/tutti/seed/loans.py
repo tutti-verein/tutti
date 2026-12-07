@@ -10,9 +10,13 @@ In every group the member with the uniform set has confirmed it in the app (in B
 the terms, in Musterhausen without any), the clarinet waits for its confirmation.
 
 The standard role "Mitglied" does not hold ``inventar.eigene``; a group grants it itself. The
-demo does that like a group would on the roles page, with an own role "Ausrüstung" for the
-members something is issued to. Not on the standard role: ``sync_standard_roles`` sets standard
-roles back to the catalog at every start and would take the permission away again.
+demo does that like a group would on the roles page, with an own role "Ausrüstung" ("Equipment" in
+Exampleton) for the members something is issued to. Not on the standard role:
+``sync_standard_roles`` sets standard roles back to the catalog at every start and would take the
+permission away again.
+
+Exampleton (#576, ``language.english``) gets the same texts, author, role and confirmed items in
+English; the ``*_EN`` constants hold them next to the German ones.
 """
 
 from datetime import UTC, datetime, time, timedelta
@@ -27,6 +31,7 @@ from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import Group, InventoryItem, Loan, Membership, RecipientKind
 from tutti.modules.inventar.access import OWN
 from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOAN_KIND
+from tutti.seed.language import english
 
 # Name the page shows as the author of the demo texts
 AUTHOR = "Inventarwart (Demo)"
@@ -59,6 +64,32 @@ CLOTHING_TERMS = "\n\n".join(
 
 TERMS = {"inventar.instrument": INSTRUMENT_TERMS, "inventar.clothing": CLOTHING_TERMS}
 
+# The same texts in English, for Exampleton
+INSTRUMENT_TERMS_EN = "\n\n".join(
+    (
+        "# Use\n"
+        "The instrument remains the property of Exampleton Community Band. It is meant for"
+        " rehearsals, performances and practising at home and is not passed on to third parties.",
+        "# Care\n"
+        "Please dry it after playing and keep it in its case. Report damage or missing parts to"
+        " the inventory officer right away; the band arranges repairs.",
+        "# Return\n"
+        "Return the instrument complete and cleaned by the agreed day or when you leave the band.",
+    )
+)
+
+CLOTHING_TERMS_EN = "\n\n".join(
+    (
+        "# Wearing and care\n"
+        "The uniform is worn only at performances of Exampleton Community Band. Please clean"
+        " jacket and trousers only as the care label says, and agree small alterations with the"
+        " inventory officer beforehand.",
+        "# Return\nReturn all parts cleaned as soon as the band asks you to or when you leave.",
+    )
+)
+
+TERMS_EN = {"inventar.instrument": INSTRUMENT_TERMS_EN, "inventar.clothing": CLOTHING_TERMS_EN}
+
 # Items of the inventory seed whose issue the member has confirmed in the app; the others wait
 CONFIRMED_ITEMS = ("Uniformjacke", "Uniformhose")
 # Time of day of the demo confirmations, the evening after the issue
@@ -67,6 +98,13 @@ CONFIRMED_AT = time(19, 30)
 EQUIPMENT_ROLE = "Ausrüstung"
 ROLE_ACTOR = Actor(None, "Vorstand (Demo)")
 
+# The same for Exampleton: author, confirmed items (named like the inventory seed names them),
+# own role and who creates it
+AUTHOR_EN = "Inventory officer (demo)"
+CONFIRMED_ITEMS_EN = ("Uniform jacket", "Uniform trousers")
+EQUIPMENT_ROLE_EN = "Equipment"
+ROLE_ACTOR_EN = Actor(None, "Board (demo)")
+
 
 def seed_loan_terms(db: Session, group: Group) -> None:
     """Stores the demo loan terms of instruments and clothing for a group.
@@ -74,8 +112,11 @@ def seed_loan_terms(db: Session, group: Group) -> None:
     :param db: Database session, the caller commits.
     :param group: The demo group.
     """
-    for scope, text in TERMS.items():
-        store_terms(db, group, scope, clean_text(text), None, AUTHOR)
+    terms = TERMS_EN if english(group) else TERMS
+    for scope, text in terms.items():
+        store_terms(
+            db, group, scope, clean_text(text), None, AUTHOR_EN if english(group) else AUTHOR
+        )
 
 
 def seed_slip_signatures(group: Group) -> None:
@@ -104,7 +145,7 @@ def seed_confirmations(db: Session, group: Group) -> None:
             Loan.kind == ITEM_LOAN_KIND.key,
             Loan.returned_on.is_(None),
             Loan.recipient_kind == RecipientKind.MEMBER,
-            InventoryItem.name.in_(CONFIRMED_ITEMS),
+            InventoryItem.name.in_(CONFIRMED_ITEMS_EN if english(group) else CONFIRMED_ITEMS),
         )
         .order_by(InventoryItem.number)
     ).all()
@@ -120,7 +161,9 @@ def seed_confirmations(db: Session, group: Group) -> None:
 
 
 def seed_equipment_role(db: Session, group: Group) -> None:
-    """Gives the members something is issued to the own role "Ausrüstung" with ``inventar.eigene``.
+    """Gives the members something is issued to the own role "Ausrüstung" ("Equipment").
+
+    The role holds ``inventar.eigene``.
 
     Goes through the services of the roles page, so the audit log shows it like a change there.
     Groups without the inventory get nothing.
@@ -147,7 +190,10 @@ def seed_equipment_role(db: Session, group: Group) -> None:
     ).all()
     if not holders:
         return
-    role = create_role(db, group, EQUIPMENT_ROLE, [OWN], ROLE_ACTOR)
+    name, actor = (
+        (EQUIPMENT_ROLE_EN, ROLE_ACTOR_EN) if english(group) else (EQUIPMENT_ROLE, ROLE_ACTOR)
+    )
+    role = create_role(db, group, name, [OWN], actor)
     for membership in holders:
         roles = [held.id for held in membership.roles]
-        set_member_roles(db, group, membership, [*roles, role.id], ROLE_ACTOR)
+        set_member_roles(db, group, membership, [*roles, role.id], actor)

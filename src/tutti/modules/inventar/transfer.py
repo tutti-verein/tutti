@@ -35,6 +35,7 @@ from tutti.groups.transfer_kinds import (
     Objects,
 )
 from tutti.history.service import jsonable
+from tutti.i18n import _
 from tutti.models import (
     AttachmentKind,
     Group,
@@ -73,6 +74,7 @@ from tutti.modules.inventar.field_values import (
     options_of,
     with_unit,
 )
+from tutti.modules.inventar.german import german
 from tutti.modules.inventar.service import (
     CONDITION_LABELS,
     ITEM_LOAN_KIND,
@@ -388,8 +390,8 @@ def _reason(error: Exception) -> str:
     if isinstance(error, InventoryError | PurchaseError):
         return str(error)
     if isinstance(error, LookupError):
-        return "unbekannter Bereich."
-    return "ungültige Angaben."
+        return _("unbekannter Bereich.")
+    return _("ungültige Angaben.")
 
 
 def _import_categories(
@@ -430,7 +432,9 @@ def _import_categories(
                     # Broken lists cost only the lists (closed, with the defaults of the area
                     # from create_category), the category and its items stay
                     notes.append(
-                        f"Wertelisten der Kategorie „{name[:100]}“ verworfen: {_reason(error)}"
+                        _("Wertelisten der Kategorie „{name}“ verworfen: {reason}").format(
+                            name=name[:100], reason=_reason(error)
+                        )
                     )
                 else:
                     # A list the export names replaces the default of the area, also an empty
@@ -455,14 +459,19 @@ def _import_categories(
                 except BROKEN as error:
                     # Broken lists cost only the lists, as with the values; the default stays
                     notes.append(
-                        f"Prüfarten und -intervalle der Kategorie „{name[:100]}“ verworfen: "
-                        f"{_reason(error)}"
+                        _(
+                            "Prüfarten und -intervalle der Kategorie „{name}“ verworfen: {reason}"
+                        ).format(name=name[:100], reason=_reason(error))
                     )
                     set_checks(category, [], [], category.check_interval_months, learn_default=True)
                 category.position = position
                 db.flush()
         except BROKEN as error:
-            notes.append(f"Kategorie „{name[:100]}“ übersprungen: {_reason(error)}")
+            notes.append(
+                _("Kategorie „{name}“ übersprungen: {reason}").format(
+                    name=name[:100], reason=_reason(error)
+                )
+            )
             continue
         if entry.get("id") is not None:
             found[str(entry["id"])] = category.id
@@ -495,14 +504,25 @@ def _import_items(
                     db, group, entry, categories, instruments
                 )
         except BROKEN as error:
-            notes.append(f"Gegenstand {number or 'ohne Nummer'} übersprungen: {_reason(error)}")
+            notes.append(
+                _("Gegenstand {number} übersprungen: {reason}").format(
+                    number=number or _("ohne Nummer"), reason=_reason(error)
+                )
+            )
             continue
         if unknown_instrument:
-            notes.append(f"Instrument „{unknown_instrument[:100]}“ gibt es hier nicht ({number}).")
+            notes.append(
+                _("Instrument „{name}“ gibt es hier nicht ({number}).").format(
+                    name=unknown_instrument[:100], number=number
+                )
+            )
         for item_field, value, category_name in added:
             notes.append(
-                f"{item_field.label} „{value[:30]}“ zur Liste der Kategorie „{category_name}“ "
-                f"hinzugefügt ({number})."
+                _(
+                    "{label} „{value}“ zur Liste der Kategorie „{category}“ hinzugefügt ({number})."
+                ).format(
+                    label=item_field.label, value=value[:30], category=category_name, number=number
+                )
             )
         if entry.get("id") is not None:
             found[str(entry["id"])] = item
@@ -635,7 +655,11 @@ def _link_sets(
             and parent.quantity == 1
         )
         if not fits:
-            notes.append(f"{part.number} kommt ohne Satz, der Satz im Export passt nicht.")
+            notes.append(
+                _("{number} kommt ohne Satz, der Satz im Export passt nicht.").format(
+                    number=part.number
+                )
+            )
             continue
         part.parent_id = parent.id
 
@@ -675,7 +699,7 @@ def _import_maintenance(
                 # Like the items, the import teaches the category a kind it does not list (#488).
                 # A kind the list cannot take (no category, full list) stays as an old value:
                 # imports never refuse a value, so the record keeps its kind and all its data
-                check_kind, _ = learn_checks(item.category, check_kind, None)
+                check_kind, _learned = learn_checks(item.category, check_kind, None)
                 record.check_kind = check_kind
             # The checks of the form, without ``create_record``: it would add history and move
             # the last inspection, which the item already brings from the export
@@ -714,10 +738,16 @@ def _import_maintenance(
             # Attachments name their record by this id (#203)
             objects[(MAINTENANCE_KIND, str(entry["id"]))] = record.id
     if skipped:
-        notes.append(f"{skipped} Wartungseintrag/-einträge mit ungültigen Angaben übersprungen.")
+        notes.append(
+            _("{count} Wartungseintrag/-einträge mit ungültigen Angaben übersprungen.").format(
+                count=skipped
+            )
+        )
     if orphaned:
         notes.append(
-            f"{orphaned} Wartungseintrag/-einträge ohne übernommenen Gegenstand übersprungen."
+            _(
+                "{count} Wartungseintrag/-einträge ohne übernommenen Gegenstand übersprungen."
+            ).format(count=orphaned)
         )
 
 
@@ -771,7 +801,7 @@ def _import_counts(
                     )
                 )
         except BROKEN:
-            notes.append("Eine Inventur mit ungültigen Angaben wurde übersprungen.")
+            notes.append(_("Eine Inventur mit ungültigen Angaben wurde übersprungen."))
             continue
         db.add(count)
 
@@ -810,7 +840,11 @@ def import_shares(
                 or (category and category_id is None)
                 or (recipient.id, category_id) in scopes
             ):
-                notes.append(f"Eine Freigabe des Inventars von „{owner.name}“ wurde übersprungen.")
+                notes.append(
+                    _("Eine Freigabe des Inventars von „{name}“ wurde übersprungen.").format(
+                        name=owner.name
+                    )
+                )
                 continue
             scopes.add((recipient.id, category_id))
             share = InventoryShare(
@@ -868,14 +902,14 @@ def csv_rows(group_name: str, data: dict[str, Any]) -> list[list[Any]]:
                 group_name,
                 item["number"],
                 item["name"],
-                area.label if area else item["area"],
+                german(area.label) if area else item["area"],
                 categories.get(item["category"]),
                 item["manufacturer"],
                 item["model"],
                 item["serial_number"],
                 item["quantity"],
                 item["unit"],
-                CONDITION_LABELS.get(condition, condition) if condition else None,
+                german(CONDITION_LABELS.get(condition, condition)) if condition else None,
                 item["location"],
                 item["retired_on"],
             ]
@@ -974,7 +1008,11 @@ def import_files(
         except (*BROKEN, AttachmentFileError, LookupError):
             skipped += 1
     if skipped:
-        notes.append(f"{skipped} Foto(s) oder Dokument(e) von Gegenständen übersprungen.")
+        notes.append(
+            _("{count} Foto(s) oder Dokument(e) von Gegenständen übersprungen.").format(
+                count=skipped
+            )
+        )
 
 
 def list_scope(kind: str, scope: str) -> str | None:

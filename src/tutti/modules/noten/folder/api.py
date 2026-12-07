@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import FolderExport, FolderExportFormat, FolderExportStatus
 from tutti.modules.noten.api import GroupSetlist
 from tutti.modules.noten.folder.forscore import part_choices
@@ -90,7 +91,7 @@ def export_out(ctx: GroupContext, request: Request, job: FolderExport) -> Folder
         status=job.status,
         done_files=job.done_files,
         total_files=job.total_files,
-        message=job.message,
+        message=_(job.message) if job.message else job.message,
         created_at=job.created_at,
         finished_at=job.finished_at,
         status_path=base,

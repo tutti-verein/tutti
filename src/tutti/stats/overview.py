@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.display_text import shown
+from tutti.i18n import _
 from tutti.permissions import GROUP_ADMIN
 from tutti.stats.charts import OverviewChart, combine_charts
 from tutti.stats.figures import OverviewFigure
@@ -134,10 +136,10 @@ def stats_charts(db: Session, ctx: GroupContext) -> StatsCharts:
         charts = overview_charts(db, ctx, spec.key)
         if not charts:
             continue
-        sections.append(ChartSection(spec.label, charts))
+        sections.append(ChartSection(shown(spec.label), charts))
         for chart in charts:
             if chart.combine == "costs":
                 costs.append(chart)
-                cost_labels.append(spec.label)
-    combined = combine_charts(costs, "stats.costs", "Ausgaben aller Bereiche", cost_labels)
+                cost_labels.append(shown(spec.label))
+    combined = combine_charts(costs, "stats.costs", _("Ausgaben aller Bereiche"), cost_labels)
     return StatsCharts(combined, sections)

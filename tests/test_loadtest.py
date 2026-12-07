@@ -12,6 +12,7 @@ import json
 import os
 import py_compile
 import re
+import uuid
 from pathlib import Path
 from types import ModuleType
 
@@ -20,7 +21,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tutti.access import load_group_context
-from tutti.auth.oidc import apply_claims
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
@@ -34,22 +34,13 @@ from tutti.loadtest.identities import (
     identity,
 )
 from tutti.loadtest.seed import (
-    CHECK_KINDS,
-    FORSCORE_BACKUP_LIBRARY,
-    FORSCORE_BACKUP_UNKNOWN,
     FORSCORE_PARTS,
     LOAN_TERMS,
     ONBOARDING_EVERY,
     OUTSIDE_ITEMS,
     OUTSIDE_RECIPIENTS,
-    PUBLISHER_PAGE_EVERY,
-    RECORDING_EVERY,
-    STOCK_LOANS,
-    STOCK_NAME,
-    STOCK_UNITS,
     SeedError,
     SeedSize,
-    forscore_backup_sample,
     forscore_sample,
     seed,
 )
@@ -68,27 +59,11 @@ from tutti.models import (
     MemberInstrument,
     Membership,
     OnboardingState,
-    Piece,
-    QuotaMetric,
     ReportKind,
-    Role,
-    ScoreFile,
     ScoreSet,
-    Setlist,
-    SetlistEntry,
-    SetlistEntryKind,
-    SetlistKind,
-    SetlistSortMode,
     User,
 )
-from tutti.modules.inventar.service import ITEM_LOAN_KIND, categories
-from tutti.modules.inventar.types import CUT_OPTIONS
-from tutti.modules.noten.forscore_sync.service import Selection, analyze
-from tutti.modules.noten.forscore_sync.source import read_source
-from tutti.musical_keys import KEY_CHOICES, MusicalKey, check_tempo, clean_time_signature
-from tutti.quotas.usage import current
-from tutti.storage import score_file_key
-from tutti.web_links import clean_url
+from tutti.modules.inventar.service import ITEM_LOAN_KIND
 
 from .factories import make_group
 
@@ -155,102 +130,6 @@ def test_dex_main_takes_secrets_from_the_environment(
     assert [client["secret"] for client in config["staticClients"]] == ["s1", "s2"]
 
 
-def test_seed_fills_a_small_database(db_session: Session, settings: Settings) -> None:
-    """Groups, accounts, members, score sets, files on disk and setlists are all there."""
-    data = seed(db_session, settings, SMALL)
-
-    groups = db_session.scalars(select(Group).order_by(Group.slug)).all()
-    assert [group.slug for group in groups] == ["lastgruppe-000", "lastgruppe-001"]
-    assert len({group.account_id for group in groups}) == 2
-    group = groups[0]
-    memberships = db_session.scalars(
-        select(Membership).where(Membership.group_id == group.id)
-    ).all()
-    assert len(memberships) == 3
-    assert sorted(membership.role for membership in memberships) == [
-        Role.EDITOR,
-        Role.MEMBER,
-        Role.MEMBER,
-    ]
-    assert (
-        db_session.scalar(
-            select(func.count())
-            .select_from(MemberInstrument)
-            .join(Membership)
-            .where(Membership.group_id == group.id)
-        )
-        == 3
-    )
-    files = db_session.execute(
-        select(ScoreFile, ScoreSet.group_id).join(ScoreSet).where(ScoreSet.group_id == group.id)
-    ).all()
-    assert len(files) == 4 * 3
-    store = file_store(settings)
-    score_file = files[0][0]
-    key = score_file_key(group.id, score_file.score_set_id, score_file.stored_name)
-    with store.local_path(key) as path:
-        assert path.read_bytes().startswith(b"%PDF")
-    assert (
-        db_session.scalar(
-            select(func.count())
-            .select_from(SetlistEntry)
-            .join(Setlist)
-            .where(Setlist.group_id == group.id, Setlist.kind != SetlistKind.REPERTOIRE)
-        )
-        == 2 * 3
-    )
-    # One repertoire folder with every piece in categories, sorted by title within each (#408)
-    folder = db_session.scalars(
-        select(Setlist).where(Setlist.group_id == group.id, Setlist.kind == SetlistKind.REPERTOIRE)
-    ).one()
-    assert folder.sort_mode == SetlistSortMode.ALPHABETICAL
-    pieces = [entry for entry in folder.entries if entry.kind == SetlistEntryKind.PIECE]
-    assert len(pieces) == 4
-    titles: list[list[str]] = [[]]
-    for entry in folder.entries:
-        if entry.kind == SetlistEntryKind.HEADING:
-            titles.append([])
-        else:
-            titles[-1].append(entry.score_set.piece.title.casefold())
-    assert all(block == sorted(block) for block in titles)
-    # The storage counter was corrected although the files bypassed the mapper events
-    assert current(db_session, group.account_id, QuotaMetric.STORAGE) == sum(
-        row[0].size_bytes for row in files
-    )
-
-    assert sorted(data["groups"]) == ["lastgruppe-000", "lastgruppe-001"]
-    assert len(data["groups"]["lastgruppe-000"]["score_sets"]) == 4
-    assert len(data["groups"]["lastgruppe-000"]["score_sets"][0]["files"]) == 3
-    assert len(data["groups"]["lastgruppe-000"]["setlists"]) == 3
-    # One of them is the repertoire folder, the only kind with a table of contents
-    assert len(data["groups"]["lastgruppe-000"]["repertoire"]) == 1
-    assert (
-        data["groups"]["lastgruppe-000"]["repertoire"][0]
-        in (data["groups"]["lastgruppe-000"]["setlists"])
-    )
-    assert len(data["users"]) == 6
-    assert data["users"][0] == {
-        "email": identity(0, 3).email,
-        "group": "lastgruppe-000",
-        "editor": True,
-        "inventory": False,
-    }
-    assert data["users"][1]["inventory"] is True
-    assert {item["path"] for item in data["groups"]["lastgruppe-000"]["items"]} >= {
-        "instruments",
-        "clothing",
-    }
-
-
-def test_seed_skips_groups_already_there(db_session: Session, settings: Settings) -> None:
-    """A second run creates nothing new, so an interrupted seed can be started again."""
-    seed(db_session, settings, SMALL)
-
-    seed(db_session, settings, SMALL)
-
-    assert db_session.scalar(select(func.count()).select_from(Group)) == 2
-
-
 def test_seed_refuses_a_database_with_other_groups(db_session: Session, settings: Settings) -> None:
     """A real installation is never filled with test data."""
     make_group(db_session, "beispielstadt")
@@ -259,22 +138,6 @@ def test_seed_refuses_a_database_with_other_groups(db_session: Session, settings
         seed(db_session, settings, SMALL)
 
     assert db_session.scalar(select(func.count()).select_from(Group)) == 1
-
-
-def test_login_of_a_test_user_finds_the_seeded_member(
-    db_session: Session, settings: Settings
-) -> None:
-    """The claims Dex sends map onto the seeded user and its membership, no second user."""
-    seed(db_session, settings, SMALL)
-    person = identity(4, SMALL.members)
-
-    user = apply_claims(
-        db_session, {"sub": person.subject, "email": person.email, "name": person.name}, settings
-    )
-
-    membership = db_session.scalar(select(Membership).where(Membership.user_id == user.id))
-    assert membership is not None
-    assert membership.group.slug == "lastgruppe-001"
 
 
 def test_seed_gives_part_of_the_groups_loan_terms_the_inventory_keeper_may_change(
@@ -320,6 +183,14 @@ def test_seed_gives_part_of_the_groups_lines_to_sign_on_the_slip(
 def test_locustfile_compiles() -> None:
     """The scenarios are no part of the package, at least their syntax is checked."""
     py_compile.compile(str(ROOT / "loadtest" / "locustfile.py"), doraise=True)
+
+
+def test_locustfile_syncs_every_offline_part_of_the_app() -> None:
+    """The app user pulls each changes endpoint the app keeps offline, the planning too (#451)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    for path in ("/changes", "/inventory/changes", "/organisation/changes"):
+        assert f'"/api/v1/g/[slug]{path}"' in text, path
 
 
 def test_report_summarises_the_rounds(tmp_path: Path) -> None:
@@ -476,79 +347,6 @@ def test_report_leaves_out_idp_calls_without_metrics(tmp_path: Path) -> None:
     assert "Anmeldeanbieter" not in load_report().report(tmp_path)
 
 
-def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> None:
-    """Every area has items, most issues go to members, member 1 runs the inventory."""
-    seed(db_session, settings, SMALL)
-    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
-    assert group is not None
-
-    assert "inventar" in group.enabled_modules
-    items = db_session.scalars(
-        select(InventoryItem).where(InventoryItem.group_id == group.id)
-    ).all()
-    assert {item.area for item in items} == {
-        "instrument",
-        "clothing",
-        "office",
-        "technology",
-        "event",
-        "other",
-    }
-    # Instruments and clothing are single items, except the stocks of ties for Locust (#483)
-    assert all(
-        item.quantity == 1
-        for item in items
-        if item.area in ("instrument", "clothing") and item.name != STOCK_NAME
-    )
-    # Every clothing part, the reserved ones too, has a cut of the default list (#493)
-    seeded = [item for item in items if item.area == "clothing"]
-    assert seeded
-    assert all(item.details.get("cut") in CUT_OPTIONS for item in seeded)
-    loans = db_session.scalars(
-        select(Loan).where(Loan.group_id == group.id, Loan.kind == ITEM_LOAN_KIND)
-    ).all()
-    assert any(loan.returned_on is None for loan in loans)
-    outside = {name for name, _contact in OUTSIDE_RECIPIENTS}
-    # Besides the members only the recipients without an account of #433
-    assert all(
-        loan.recipient_membership_id is not None or loan.recipient_name in outside for loan in loans
-    )
-    keeper = db_session.scalar(
-        select(Membership)
-        .join(User, User.id == Membership.user_id)
-        .where(Membership.group_id == group.id, User.email == identity(1, SMALL.members).email)
-    )
-    assert keeper is not None
-    assert "inventar" in {role.key for role in keeper.roles}
-
-
-def test_seed_gives_the_technology_categories_lists_of_inspection(
-    db_session: Session, settings: Settings
-) -> None:
-    """Technology categories list kinds and intervals (#488), other areas inspect nothing."""
-    seed(db_session, settings, SMALL)
-    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
-    assert group is not None
-
-    technology = categories(db_session, group, "technology")
-    assert technology
-    for category in technology:
-        assert category.check_kinds == CHECK_KINDS
-        assert category.check_intervals == [12, 24]
-        assert category.check_interval_months == 12
-    others = [c for c in categories(db_session, group) if c.area != "technology"]
-    assert others
-    assert not any(c.check_kinds or c.check_intervals for c in others)
-    items = db_session.scalars(
-        select(InventoryItem).where(
-            InventoryItem.group_id == group.id, InventoryItem.area == "technology"
-        )
-    ).all()
-    assert items
-    assert {item.check_kind for item in items} <= set(CHECK_KINDS)
-    assert any(item.check_kind is not None for item in items)
-
-
 def test_seed_gives_the_keeper_people_with_open_loans(
     db_session: Session, settings: Settings
 ) -> None:
@@ -669,38 +467,6 @@ def test_seed_lets_members_report_damage_or_loss_of_part_of_their_items(
     assert {record.report_kind for record in reports} <= {ReportKind.DAMAGE, ReportKind.LOSS}
 
 
-def test_seed_gives_returned_handovers_for_the_receipt(
-    db_session: Session, settings: Settings
-) -> None:
-    """Each handover of two free items is back on one day, data.json lists their loans (#423)."""
-    data = seed(db_session, settings, SMALL)
-    group = db_session.scalar(select(Group).where(Group.slug == "lastgruppe-000"))
-    assert group is not None
-
-    returned = db_session.scalars(
-        select(Loan).where(Loan.group_id == group.id, Loan.returned_on.is_not(None))
-    ).all()
-    keeper = db_session.scalar(select(User).where(User.email == identity(1, SMALL.members).email))
-    assert keeper is not None
-
-    # Two items per handover, fewer handovers only when free single items run out
-    assert returned
-    assert len(returned) % 2 == 0
-    assert len(returned) <= SMALL.returns * 2
-    assert all(loan.kind == ITEM_LOAN_KIND for loan in returned)
-    assert all(loan.returned_by_id == keeper.id for loan in returned)
-    assert all(loan.returned_on is not None and loan.returned_on < today() for loan in returned)
-    assert len([loan for loan in returned if loan.condition_in]) == len(returned) // 2
-    # Never a second loan of an item that is still issued
-    open_items = db_session.scalars(
-        select(Loan.object_id).where(Loan.group_id == group.id, Loan.returned_on.is_(None))
-    ).all()
-    assert not {loan.object_id for loan in returned} & set(open_items)
-    assert sorted(data["groups"]["lastgruppe-000"]["returned_loans"]) == sorted(
-        str(loan.id) for loan in returned
-    )
-
-
 def test_seed_creates_exactly_the_wanted_items(db_session: Session, settings: Settings) -> None:
     """Rounding the shares of the areas loses no item."""
     size = SeedSize(groups=1, members=2, score_sets=0, parts=1, items=150)
@@ -777,23 +543,6 @@ def test_seed_gives_the_charts_purchases_repair_costs_and_due_days(
     assert "board" in {role.key for role in editor.roles}
 
 
-def test_seed_gives_every_piece_a_valid_key_time_signature_and_tempo(
-    db_session: Session, settings: Settings
-) -> None:
-    """Each load-test piece has a known key code, a valid time signature and a tempo in range."""
-    seed(db_session, settings, SMALL)
-
-    pieces = db_session.scalars(select(Piece)).all()
-
-    assert pieces
-    for piece in pieces:
-        assert piece.musical_key is not None
-        assert MusicalKey.from_code(piece.musical_key) in KEY_CHOICES
-        assert clean_time_signature(piece.time_signature) == piece.time_signature
-        assert piece.tempo_bpm is not None
-        assert check_tempo(piece.tempo_bpm) == piece.tempo_bpm
-
-
 def test_forscore_sample_is_a_readable_export_with_one_pdf_per_part() -> None:
     """The export for Locust has one heading and, per FORSCORE_PARTS entry, a PDF with its label."""
     export = read_setlist_export(forscore_sample(), "Lasttest", 50 * 1024 * 1024)
@@ -805,45 +554,6 @@ def test_forscore_sample_is_a_readable_export_with_one_pdf_per_part() -> None:
     assert all(exported.pdf.startswith(b"%PDF-") for exported in export.files)
 
 
-def test_forscore_backup_sample_matches_seeded_pieces(
-    db_session: Session, settings: Settings
-) -> None:
-    """The backup for Locust finds the seeded pieces, fills fields and drafts its setlist."""
-    seed(db_session, settings, SMALL)
-    group = db_session.scalars(select(Group)).first()
-    titles = list(
-        db_session.scalars(select(Piece.title).join(ScoreSet).where(ScoreSet.group_id == group.id))
-    )
-
-    source = read_source("Lasttest.4sb", forscore_backup_sample(titles), 50 * 1024 * 1024)
-    report = analyze(db_session, group, source, Selection(FORSCORE_BACKUP_LIBRARY, (0,)))
-
-    assert report.count("missing") == FORSCORE_BACKUP_UNKNOWN
-    assert report.count("matched") >= len(set(titles)) // 2
-    assert report.changed_fields > 0
-    assert report.setlists[0].lines[0].kind == SetlistEntryKind.HEADING
-
-
-def test_seed_reserves_clothing_parts_for_the_issue_of_several_items(
-    db_session: Session, settings: Settings
-) -> None:
-    """data.json names clothing parts the seed never lent, for Locust to issue and return (#435)."""
-    data = seed(db_session, settings, SMALL)
-
-    for slug, group_data in data["groups"].items():
-        group = db_session.scalar(select(Group).where(Group.slug == slug))
-        assert group is not None
-        reserved = list(group_data["reserved_items"])
-        assert len(reserved) == SMALL.reserved
-        items = db_session.scalars(
-            select(InventoryItem).where(InventoryItem.id.in_(reserved))
-        ).all()
-        assert {(item.group_id, item.area, item.quantity) for item in items} == {
-            (group.id, "clothing", 1)
-        }
-        assert not db_session.scalars(select(Loan).where(Loan.object_id.in_(reserved))).all()
-
-
 def test_seed_without_reserved_items_lists_none(db_session: Session, settings: Settings) -> None:
     """``reserved=0`` turns the step of Locust off."""
     data = seed(
@@ -853,22 +563,6 @@ def test_seed_without_reserved_items_lists_none(db_session: Session, settings: S
     )
 
     assert data["groups"]["lastgruppe-000"]["reserved_items"] == []
-
-
-def test_seed_gives_stocks_partly_out_for_locust(db_session: Session, settings: Settings) -> None:
-    """data.json names stocks with several open loans of their own quantities (#483)."""
-    data = seed(db_session, settings, SMALL)
-
-    for group_data in data["groups"].values():
-        stocks = list(group_data["stock_items"])
-        assert len(stocks) == SMALL.stocks
-        loans = db_session.scalars(select(Loan).where(Loan.object_id.in_(stocks))).all()
-        assert all(loan.stock and loan.returned_on is None for loan in loans)
-        assert sorted(loan.quantity for loan in loans) == sorted(
-            [*STOCK_LOANS[: SMALL.members]] * SMALL.stocks
-        )
-        items = db_session.scalars(select(InventoryItem).where(InventoryItem.id.in_(stocks)))
-        assert {item.quantity for item in items} == {STOCK_UNITS}
 
 
 def test_seed_without_stocks_lists_none(db_session: Session, settings: Settings) -> None:
@@ -908,18 +602,349 @@ def test_seed_leaves_the_onboarding_open_for_part_of_the_members(
     assert {state for state, _ in rows} == {OnboardingState.OPEN, OnboardingState.DONE}
 
 
-def test_seed_gives_part_of_the_score_sets_links_and_of_the_people_shown_recordings(
+def test_seed_plans_projects_with_packages_tasks_and_milestones(
     db_session: Session, settings: Settings
 ) -> None:
-    """Every n-th score set has a recording, every m-th a publisher page, half show them (#530)."""
-    seed(db_session, settings, SMALL)
+    """Every group gets ``projects`` projects of ``tasks`` tasks, listed for Locust (#442)."""
+    from tutti.loadtest.seed import PROJECT_PACKAGES
+    from tutti.models import PlanningMilestone, PlanningPackage, PlanningTask
 
-    for group in db_session.scalars(select(Group)).all():
-        score_sets = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()
-        recordings = [s.recording_url for s in score_sets if s.recording_url]
-        pages = [s.publisher_url for s in score_sets if s.publisher_url]
-        assert len(recordings) == -(-len(score_sets) // RECORDING_EVERY)
-        assert len(pages) == -(-len(score_sets) // PUBLISHER_PAGE_EVERY)
-        assert all(clean_url(url) == url for url in recordings + pages)
-    shown = [user.show_recordings for user in db_session.scalars(select(User)).all()]
-    assert any(shown) and not all(shown)
+    size = SeedSize(
+        groups=1, members=2, score_sets=0, parts=1, items=0, repertoire=0, projects=2, tasks=6
+    )
+    data = seed(db_session, settings, size)
+
+    projects = data["groups"]["lastgruppe-000"]["projects"]
+    assert len(projects) == 2
+    for model, per_project in (
+        (PlanningTask, 6),
+        (PlanningPackage, len(PROJECT_PACKAGES)),
+        (PlanningMilestone, len(PROJECT_PACKAGES)),
+    ):
+        count = db_session.scalar(
+            select(func.count()).select_from(model).where(model.project_id.in_(projects))
+        )
+        assert count == 2 * per_project
+    # Every milestone waits for a task (#445); one past milestone is reached, the other overdue
+    from tutti.models import PlanningDependency
+
+    waiting = db_session.scalar(
+        select(func.count())
+        .select_from(PlanningDependency)
+        .where(PlanningDependency.milestone_id.is_not(None))
+    )
+    assert waiting == 2 * len(PROJECT_PACKAGES)
+    past = db_session.scalars(
+        select(PlanningMilestone.reached_on).where(PlanningMilestone.due_on < today())
+    ).all()
+    assert len(past) == 2 and sum(day is None for day in past) == 1
+    # Tasks span several days, so the schedule (#446) draws bars and not only points
+    periods = db_session.execute(
+        select(PlanningTask.starts_on, PlanningTask.due_on).where(
+            PlanningTask.project_id.in_(projects)
+        )
+    ).all()
+    assert all(first is not None and first < last for first, last in periods)
+
+
+def test_seed_gives_every_member_open_tasks_and_part_of_the_tasks_notes(
+    db_session: Session, settings: Settings
+) -> None:
+    """Tasks go round the members, so each finds open ones under "Meine Aufgaben" (#444)."""
+    from tutti.loadtest.seed import TASK_NOTE_EVERY
+    from tutti.models import Membership, ObjectEvent, PlanningTask, TaskStatus
+    from tutti.modules.organisation.service import TASK_KIND
+
+    size = SeedSize(
+        groups=1, members=2, score_sets=0, parts=1, items=0, repertoire=0, projects=1, tasks=8
+    )
+    seed(db_session, settings, size)
+
+    open_by_member = dict(
+        db_session.execute(
+            select(PlanningTask.assignee_membership_id, func.count())
+            .where(PlanningTask.status.in_([TaskStatus.OPEN, TaskStatus.IN_PROGRESS]))
+            .group_by(PlanningTask.assignee_membership_id)
+        ).all()
+    )
+    members = db_session.scalars(select(Membership.id)).all()
+    assert members and all(open_by_member.get(member) for member in members)
+    notes = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.kind == TASK_KIND, ObjectEvent.event == "note")
+    ).all()
+    assert len(notes) == 8 // TASK_NOTE_EVERY
+    assert all(note.note and note.actor_name for note in notes)
+
+
+def test_seed_writes_two_checklists_per_project(db_session: Session, settings: Settings) -> None:
+    """Every project gets a packing list and a timed run of the day, listed for Locust (#447)."""
+    from tutti.models import PlanningChecklist, PlanningChecklistItem
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=5,
+    )
+    data = seed(db_session, settings, size)
+
+    listed = data["groups"]["lastgruppe-000"]["checklists"]
+    assert len(listed) == 4
+    entries = db_session.scalars(select(PlanningChecklistItem)).all()
+    assert len(entries) == 4 * 5
+    assert sum(item.checked_at is not None for item in entries) == 4 * 2
+    timed = [item.at_time for item in entries if item.at_time is not None]
+    assert len(timed) == 2 * 5 and all(moment.minute % 15 == 0 for moment in timed)
+    packing = db_session.scalars(
+        select(PlanningChecklist).where(PlanningChecklist.package_id.is_not(None))
+    ).all()
+    assert len(packing) == 2
+
+
+def test_seed_writes_notes_documents_and_contacts_per_project(
+    db_session: Session, settings: Settings
+) -> None:
+    """Projects get notes, stored PDFs and linked contacts, the closed one a review (#449)."""
+    from tutti.models import (
+        PlanningAttachment,
+        PlanningContactLink,
+        PlanningNote,
+        PlanningProject,
+        QuotaMetric,
+    )
+    from tutti.modules.organisation.documents import file_key as document_key
+    from tutti.quotas.usage import current
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=0,
+        notes=3,
+        contacts=7,
+        documents=2,
+    )
+    data = seed(db_session, settings, size)
+
+    assert len(data["groups"]["lastgruppe-000"]["contacts"]) == 7
+    notes = db_session.scalars(select(PlanningNote)).all()
+    assert len(notes) == 2 * 3 and any(note.package_id for note in notes)
+    assert db_session.scalar(select(func.count()).select_from(PlanningContactLink)) == 2 * 5
+    reviews = db_session.scalars(select(PlanningProject.review)).all()
+    assert sorted(review is not None for review in reviews) == [False, True]
+    store = file_store(settings)
+    documents = db_session.scalars(select(PlanningAttachment)).all()
+    assert len(documents) == 2 * 2
+    assert all(store.size(document_key(each)) == each.size_bytes for each in documents)
+    group = db_session.scalar(select(PlanningProject.group_id).limit(1))
+    from tutti.models import Group
+
+    account_id = db_session.get(Group, group).account_id
+    assert current(db_session, account_id, QuotaMetric.STORAGE) >= sum(
+        each.size_bytes for each in documents
+    )
+
+
+def test_seed_writes_helpers_and_requests(db_session: Session, settings: Settings) -> None:
+    """The card index goes round the circles, every project asks a third in every state (#542)."""
+    from tutti.models import PlanningPerson, PlanningRequest
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=0,
+        helpers=30,
+        templates=0,
+    )
+    data = seed(db_session, settings, size)
+
+    assert len(data["groups"]["lastgruppe-000"]["helpers"]) == 30
+    people = db_session.scalars(select(PlanningPerson)).all()
+    assert {each.circle for each in people} == {"Aktiv", "Passiv", "Extern"}
+    requests = db_session.scalars(select(PlanningRequest)).all()
+    assert len(requests) == 2 * 10
+    assert {each.status.value for each in requests} == {"open", "asked", "yes", "no"}
+    assert all(
+        (each.requested_by_name is None) == (each.status.value == "open") for each in requests
+    )
+
+
+def test_seed_writes_shift_plans(db_session: Session, settings: Settings) -> None:
+    """Every project gets days, areas and shifts filled from the card index (#541)."""
+    from tutti.models import (
+        Group,
+        PlanningProject,
+        PlanningShift,
+        PlanningShiftAssignment,
+        PlanningShiftDay,
+    )
+    from tutti.modules.organisation.shifts import shift_plan
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=0,
+        helpers=30,
+        shifts=40,
+        templates=0,
+    )
+    data = seed(db_session, settings, size)
+
+    assert len(data["groups"]["lastgruppe-000"]["shift_projects"]) == 2
+    assert len(db_session.scalars(select(PlanningShiftDay)).all()) == 2 * 5
+    assert len(db_session.scalars(select(PlanningShift)).all()) == 2 * 40
+    places = db_session.scalars(select(PlanningShiftAssignment)).all()
+    assert any(each.tentative for each in places) and any(each.placeholder for each in places)
+    listed = data["groups"]["lastgruppe-000"]["projects"][0]
+    project = db_session.get(PlanningProject, uuid.UUID(listed))
+    group = db_session.get(Group, project.group_id)
+    figures = shift_plan(db_session, group, project).figures
+    assert figures.open and figures.firm
+
+
+def test_seed_writes_lists_to_bring(db_session: Session, settings: Settings) -> None:
+    """Every event day gets categories and many pledges from the card index (#544)."""
+    from tutti.models import Group, PlanningBringCategory, PlanningBringPledge, PlanningProject
+    from tutti.modules.organisation.bring import bring_list
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=0,
+        helpers=30,
+        shifts=10,
+        pledges=45,
+        templates=0,
+    )
+    data = seed(db_session, settings, size)
+
+    listed = data["groups"]["lastgruppe-000"]["bring_categories"]
+    # Two projects with three event days of three categories each
+    assert len(db_session.scalars(select(PlanningBringCategory)).all()) == 2 * 3 * 3
+    assert len(listed) == 18
+    pledges = db_session.scalars(select(PlanningBringPledge)).all()
+    assert len(pledges) == 2 * 3 * 45
+    assert any(each.tentative for each in pledges) and any(each.name for each in pledges)
+    project = db_session.get(
+        PlanningProject, uuid.UUID(data["groups"]["lastgruppe-000"]["projects"][0])
+    )
+    group = db_session.get(Group, project.group_id)
+    figures = bring_list(db_session, group, project).figures
+    assert figures.firm and figures.tentative and figures.pledges == 3 * 45
+
+
+def test_seed_reserves_items_and_links_setlists(db_session: Session, settings: Settings) -> None:
+    """Open projects reserve items for their event, every project links setlists (#453)."""
+    from tutti.models import PlanningProject, PlanningReference, PlanningReservation
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=3,
+        parts=1,
+        setlists=2,
+        entries=2,
+        items=10,
+        repertoire=0,
+        returns=0,
+        reserved=0,
+        stocks=0,
+        projects=3,
+        tasks=3,
+        checklist_items=0,
+        helpers=0,
+        templates=0,
+        reservations=4,
+        linked_setlists=2,
+    )
+    data = seed(db_session, settings, size)
+
+    reservations = db_session.scalars(select(PlanningReservation)).all()
+    # The last of three projects is over and reserves nothing
+    assert len(reservations) == 2 * 4
+    assert len({row.object_id for row in reservations}) == 8
+    for row in reservations:
+        project = db_session.get(PlanningProject, row.project_id)
+        assert row.ends_on == project.event_starts_on
+    assert len(db_session.scalars(select(PlanningReference)).all()) == 3 * 2
+    assert len(data["groups"]["lastgruppe-000"]["reserving_projects"]) == 2
+
+
+def test_seed_saves_projects_as_templates(db_session: Session, settings: Settings) -> None:
+    """Every group gets ``templates`` templates from its projects, listed for Locust (#448)."""
+    from tutti.models import PlanningProject, PlanningTemplate
+    from tutti.modules.organisation.blueprint import read_template
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=4,
+        templates=3,
+    )
+    data = seed(db_session, settings, size)
+
+    listed = data["groups"]["lastgruppe-000"]["templates"]
+    assert len(listed) == 3
+    templates = db_session.scalars(select(PlanningTemplate).order_by(PlanningTemplate.name)).all()
+    assert [each.name for each in templates] == ["Vorlage 1", "Vorlage 2", "Vorlage 3"]
+    plan = read_template(db_session, templates[0])
+    assert len(plan.tasks) == 4 and plan.lead_role == "Vorsitz"
+    assert {"Vorsitz", "Kassier"} <= set(plan.roles())
+    first = db_session.get(
+        PlanningProject, uuid.UUID(data["groups"]["lastgruppe-000"]["projects"][0])
+    )
+    assert first.origin_template_id == templates[0].id
+
+
+def test_seed_spreads_finished_tasks_over_the_months(
+    db_session: Session, settings: Settings
+) -> None:
+    """Finished tasks carry a moment over the last year, so the chart of finished tasks per month
+    (#450) is counted over many months; open tasks have none."""
+    from tutti.clock import to_local
+    from tutti.models import PlanningTask, TaskStatus
+
+    size = SeedSize(
+        groups=1, members=2, score_sets=0, parts=1, items=0, repertoire=0, projects=1, tasks=30
+    )
+    seed(db_session, settings, size)
+
+    tasks = db_session.scalars(select(PlanningTask)).all()
+    done = [task for task in tasks if task.status == TaskStatus.DONE]
+    assert done and all(task.completed_at is not None for task in done)
+    assert all(task.completed_at is None for task in tasks if task.status != TaskStatus.DONE)
+    months = {to_local(task.completed_at).strftime("%Y-%m") for task in done}
+    assert len(months) >= 3

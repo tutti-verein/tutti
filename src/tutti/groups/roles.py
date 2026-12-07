@@ -3,11 +3,14 @@
 
 Every group has these ready-made roles:
 
-- "Mitglied" reads (the permissions marked ``for_members``),
+- "Mitglied" reads (the permissions marked ``for_members``) and ticks off its own organisation
+  tasks (``organisation.eigene``, #441),
 - "Vorstand" runs the group (settings, members, roles: the permissions of the core) and holds
   every permission of every module as well, so it sees and changes everything,
 - one role per module with every permission of that module, e.g. "Notenwart" for the score
-  archive and its import, "Inventarwart" for the inventory (``ModuleSpec.role``).
+  archive and its import, "Inventarwart" for the inventory, "Organisation" for projects and
+  events
+  (``ModuleSpec.role``).
 
 Their permissions are not edited by hand but derived from the catalog of the app, so a module
 that adds a permission reaches its role in every group at the next start
@@ -22,6 +25,8 @@ import uuid
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from tutti.display_text import shown
+from tutti.i18n import N_
 from tutti.models import Group, GroupRole, Membership, Role, RolePermission
 
 logger = logging.getLogger(__name__)
@@ -50,8 +55,8 @@ def standard_roles() -> dict[str, tuple[str, frozenset[str]]]:
     # The board may do everything (decisions of 26.11.2026): it runs the group and holds every
     # permission of every module, also of one added later, so it sees and changes all of it
     roles = {
-        Role.MEMBER.value: ("Mitglied", members),
-        BOARD_KEY: ("Vorstand", frozenset(permission.key for permission in all_permissions())),
+        Role.MEMBER.value: (N_("Mitglied"), members),
+        BOARD_KEY: (N_("Vorstand"), frozenset(permission.key for permission in all_permissions())),
     }
     roles.update(module_roles())
     return roles
@@ -117,6 +122,22 @@ def set_standard_role(db: Session, membership: Membership, role: Role) -> None:
     membership.roles = [*kept, wanted]
 
 
+def display_role_name(role: GroupRole) -> str:
+    """Names a role for display in the language of the request.
+
+    A standard role keeps the German name it was created with (it is stored); while the stored
+    name is still that default, the page shows it translated. A renamed standard role and the
+    group's own roles show the name as stored.
+
+    :param role: Role of a group.
+    :return: The name to show.
+    """
+    default = standard_roles().get(role.key) if role.key else None
+    if default is not None and role.name == str(default[0]):
+        return shown(default[0])
+    return role.name
+
+
 def held_role_names(roles: list[GroupRole]) -> list[str]:
     """Names the roles a member holds, for display, in the order of the role editor.
 
@@ -131,10 +152,10 @@ def held_role_names(roles: list[GroupRole]) -> list[str]:
     """
     others = [role for role in roles if role.key != Role.MEMBER.value]
     if not others:
-        return [role.name for role in roles]
+        return [display_role_name(role) for role in roles]
     order = {key: index for index, key in enumerate(standard_roles())}
     others.sort(key=lambda role: (order.get(role.key or "", len(order)), role.name.lower()))
-    return [role.name for role in others]
+    return [display_role_name(role) for role in others]
 
 
 def free_role_name(name: str, taken: set[str]) -> str:

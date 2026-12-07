@@ -63,6 +63,19 @@ MEMBERS = {
         SeedMember("Lutz Tief", "Tuba"),
         SeedMember("Mia Schlag", "Schlagwerk"),
     ],
+    # The English concert band (#576): instruments are names of the instrument list, which the
+    # interface translates itself
+    "exampleton": [
+        SeedMember("Claire Sample", "Klarinette", "B", "1", Role.EDITOR),
+        SeedMember("Lucy Example", "Flöte", None, "1"),
+        SeedMember("Tom Tester", "Klarinette", "B", "2"),
+        SeedMember("Ben Stage", "Altsaxophon", "Es", "1"),
+        SeedMember("Jane Tempo", "Trompete", "B", "1"),
+        SeedMember("Paul Sound", "Tenorhorn", "B", "2"),
+        SeedMember("Rita Slide", "Posaune", None, "2"),
+        SeedMember("Owen Low", "Tuba"),
+        SeedMember("Sarah Beat", "Schlagwerk"),
+    ],
 }
 
 

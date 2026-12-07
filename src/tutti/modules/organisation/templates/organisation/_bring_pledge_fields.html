@@ -1,0 +1,43 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fields of a pledge of the list to bring (#544), shared by the form on the category page and the page to change a
+   pledge: a person of the card index (with their pledges in the project) or a name in free text, sort, number, hint
+   with suggestions ("glutenfrei", "für Kinder") and "unsicher". Expects ``values`` (PledgeForm), ``choices``,
+   ``hints``, ``max_quantity``, ``prefix`` (part of the ids and of the error keys) and the macros ``invalid`` and
+   ``feedback`` of the including page. #}
+<div class="nw-shift-setup-row">
+  <div>
+    <label class="form-label" for="{{ prefix }}person">{{ _("Person aus der Helferkartei") }}</label>
+    <select class="form-select{{ invalid(prefix ~ 'person_id') }}" id="{{ prefix }}person" name="person_id">
+      <option value="">{{ _("– andere Person (Name unten) –") }}</option>
+      {% for person_id, name, count in choices %}<option value="{{ person_id }}"{% if values.person_id == person_id|string %} selected{% endif %}>{{ name }}{% if count %} ({{ _("%(count)s× zugesagt", count=count) }}){% endif %}</option>{% endfor %}
+    </select>
+    {{ feedback(prefix ~ "person_id") }}
+  </div>
+  <div>
+    <label class="form-label" for="{{ prefix }}name">{{ _("oder Name") }}</label>
+    <input class="form-control{{ invalid(prefix ~ 'name') }}" id="{{ prefix }}name" name="name" value="{{ values.name }}" maxlength="200" placeholder="{{ _('nicht in der Kartei') }}">
+    {{ feedback(prefix ~ "name") }}
+  </div>
+</div>
+<div class="nw-shift-setup-row mt-2">
+  <div>
+    <label class="form-label" for="{{ prefix }}variety">{{ _("Sorte") }}</label>
+    <input class="form-control{{ invalid(prefix ~ 'variety') }}" id="{{ prefix }}variety" name="variety" value="{{ values.variety }}" maxlength="200" placeholder="{{ _('z. B. Käsekuchen') }}">
+    {{ feedback(prefix ~ "variety") }}
+  </div>
+  <div>
+    <label class="form-label" for="{{ prefix }}quantity">{{ _("Anzahl") }}</label>
+    <input class="form-control{{ invalid(prefix ~ 'quantity') }}" type="number" min="1" max="{{ max_quantity }}" id="{{ prefix }}quantity" name="quantity" value="{{ values.quantity }}">
+    {{ feedback(prefix ~ "quantity") }}
+  </div>
+  <div>
+    <label class="form-label" for="{{ prefix }}hint">{{ _("Hinweis") }}</label>
+    <input class="form-control{{ invalid(prefix ~ 'hint') }}" id="{{ prefix }}hint" name="hint" value="{{ values.hint }}" maxlength="200" list="{{ prefix }}hints" placeholder="{{ _('z. B. glutenfrei') }}">
+    <datalist id="{{ prefix }}hints">{% for value in hints %}<option value="{{ value }}">{% endfor %}</datalist>
+    {{ feedback(prefix ~ "hint") }}
+  </div>
+</div>
+<div class="form-check mt-2">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}tentative" name="tentative" value="true"{% if values.tentative %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}tentative">{{ _("unsicher (?), zählt nicht zum Bedarf") }}</label>
+</div>

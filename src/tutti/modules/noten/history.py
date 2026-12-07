@@ -13,13 +13,17 @@ Like the sync events this relies on rows being written through the session; bulk
 
 import uuid
 from collections import defaultdict
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import event, inspect, select
 from sqlalchemy.orm import Session
 
+from tutti.display_text import shown
+from tutti.forscore.fields import DIFFICULTY
 from tutti.history.kinds import HistoryKind
 from tutti.history.service import is_suspended, jsonable, record_event
+from tutti.i18n import _l
 from tutti.links.service import forget_links
 from tutti.loans.service import forget_object
 from tutti.models import Instrument, Piece, ScoreFile, ScoreSet, ScoreSetLineupEntry
@@ -28,47 +32,74 @@ from tutti.parts import describe, parts_text
 
 # Fields of the piece that appear in the history, with their German names
 PIECE_FIELDS: dict[str, str] = {
-    "title": "Titel",
-    "composer": "Komponist",
-    "arranger": "Arrangeur",
-    "publisher": "Verlag",
-    "genre": "Gattung",
-    "gema_work_number": "GEMA-Werknummer",
-    "duration_seconds": "Dauer (Sekunden)",
-    "difficulty": "Schwierigkeit",
-    "tags": "Schlagwörter",
-    "tempo_bpm": "Tempo (BPM)",
-    "time_signature": "Taktart",
-    "musical_key": "Tonart",
+    "title": _l("Titel"),
+    "composer": _l("Komponist"),
+    "arranger": _l("Arrangeur"),
+    "publisher": _l("Verlag"),
+    "genre": _l("Gattung"),
+    "gema_work_number": _l("GEMA-Werknummer"),
+    "duration_seconds": _l("Dauer (Sekunden)"),
+    "difficulty": _l("Schwierigkeit"),
+    "tags": _l("Schlagwörter"),
+    "tempo_bpm": _l("Tempo (BPM)"),
+    "time_signature": _l("Taktart"),
+    "musical_key": _l("Tonart"),
 }
 
 # Fields of the score set that appear in the history; status, change number and file names of
 # the receipt are derived or technical
 SCORE_SET_FIELDS: dict[str, str] = {
-    "archive_number": "Archivnummer",
-    "storage_location": "Lagerort",
-    "publisher_url": "Verlagsseite",
-    "recording_url": "Aufnahme",
-    "purchase_date": "Kaufdatum",
-    "purchase_shop": "Shop",
-    "invoice_number": "Rechnungsnummer",
-    "purchase_cost": "Kosten",
-    "receipt_filename": "Beleg",
+    "archive_number": _l("Archivnummer"),
+    "storage_location": _l("Lagerort"),
+    "publisher_url": _l("Verlagsseite"),
+    "recording_url": _l("Aufnahme"),
+    "purchase_date": _l("Kaufdatum"),
+    "purchase_shop": _l("Shop"),
+    "invoice_number": _l("Rechnungsnummer"),
+    "purchase_cost": _l("Kosten"),
+    "receipt_filename": _l("Beleg"),
 }
+
+
+def _difficulty(value: Any) -> Any:
+    """Names a difficulty: the words of the forScore import in the language of the reader.
+
+    :param value: Stored value, free text of the form.
+    :return: ``leicht``, ``mittel`` or ``schwer`` translated, anything else unchanged.
+    """
+    return shown(value) if value in DIFFICULTY.values() else value
+
+
+def present_score_set_event(event: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    """Describes the details of an event of a score set in the language of the request (#581).
+
+    :param event: Stored event.
+    :param data: Stored details.
+    :return: A copy; a changed difficulty named in the language of the request.
+    """
+    result = dict(data)
+    changes = data.get("changes")
+    if event == "updated" and isinstance(changes, dict):
+        values = changes.get("difficulty")
+        if isinstance(values, list):
+            result["changes"] = {**changes, "difficulty": [_difficulty(v) for v in values]}
+    return result
+
 
 HISTORY_KIND = HistoryKind(
     key=SCORE_SET_KIND,
-    label="Notensatz",
+    label=_l("Notensatz"),
     read_permission="noten.schreiben",
     write_permission="noten.schreiben",
     events={
-        "files_added": "Stimmen hinzugefügt",
-        "files_removed": "Stimmen gelöscht",
-        "files_changed": "Stimmen geändert",
-        "lineup_changed": "Besetzung geändert",
+        "files_added": _l("Stimmen hinzugefügt"),
+        "files_removed": _l("Stimmen gelöscht"),
+        "files_changed": _l("Stimmen geändert"),
+        "lineup_changed": _l("Besetzung geändert"),
     },
     fields={**PIECE_FIELDS, **SCORE_SET_FIELDS},
     amounts=frozenset({"purchase_cost"}),
+    present=present_score_set_event,
 )
 
 

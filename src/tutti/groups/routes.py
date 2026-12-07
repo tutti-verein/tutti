@@ -33,6 +33,7 @@ from tutti.groups.design import (
 from tutti.groups.membership import leave_group
 from tutti.groups.role_admin import RoleError
 from tutti.groups.service import visible_groups
+from tutti.i18n import N_, _
 from tutti.loans.service import OpenLoansSummary, open_loans_of_member, summarise_open_loans
 from tutti.mcp_setup import mcp_setup_context
 from tutti.models import Group, Instrument, MemberInstrument, Membership, OnboardingState, User
@@ -251,11 +252,11 @@ def own_avatar(request: Request, user: CurrentUser) -> Response:
 
 # Messages after a choice in the onboarding (#534)
 ONBOARDING_MESSAGES = {
-    OnboardingState.OPEN: (
+    OnboardingState.OPEN: N_(
         "Alles klar. Dein Profil kannst du jederzeit unter „Mein Profil“ einrichten."
     ),
-    OnboardingState.DONE: "Dein Profil ist eingerichtet.",
-    OnboardingState.SKIPPED: (
+    OnboardingState.DONE: N_("Dein Profil ist eingerichtet."),
+    OnboardingState.SKIPPED: N_(
         "Der Hinweis erscheint nicht mehr. Dein Profil findest du unter „Mein Profil“."
     ),
 }
@@ -284,7 +285,7 @@ def set_onboarding(
     except ValueError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST) from error
     db.commit()
-    flash(request, ONBOARDING_MESSAGES[state])
+    flash(request, _(ONBOARDING_MESSAGES[state]))
     return redirect_to(safe_next_path(next_path))
 
 
@@ -356,11 +357,13 @@ def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Respon
     if still_open.total:
         flash(
             request,
-            f"Du hast {ctx.group.name} verlassen. Gib bitte noch {still_open.phrase} zurück.",
+            _("Du hast {name} verlassen. Gib bitte noch {phrase} zurück.").format(
+                name=ctx.group.name, phrase=still_open.phrase
+            ),
             "warning",
         )
     else:
-        flash(request, f"Du hast {ctx.group.name} verlassen.")
+        flash(request, _("Du hast {name} verlassen.").format(name=ctx.group.name))
     return redirect_to("/")
 
 
@@ -512,11 +515,11 @@ def set_start_group(
     assert user is not None
     if start:
         user.default_group_id = ctx.group.id
-        message = f"{ctx.group.name} öffnet sich jetzt beim Start."
+        message = _("{name} öffnet sich jetzt beim Start.").format(name=ctx.group.name)
     else:
         if user.default_group_id == ctx.group.id:
             user.default_group_id = None
-        message = "Beim Start erscheint wieder die Übersicht deiner Gruppen."
+        message = _("Beim Start erscheint wieder die Übersicht deiner Gruppen.")
     db.commit()
     flash(request, message)
     return redirect_to(f"/g/{ctx.group.slug}/profile")
@@ -561,12 +564,12 @@ def add_own_instrument(
         # The entry already exists, which is the state the user asked for
         db.rollback()
     else:
-        flash(request, "Instrument hinzugefügt.")
+        flash(request, _("Instrument hinzugefügt."))
     # The instrument is the step of the onboarding (#534); with it the profile is set up. The
     # user of the context belongs to this session, so the change is committed with it
     if finish_if_complete(db, ctx.user):
         db.commit()
-        flash(request, "Dein Profil ist eingerichtet.")
+        flash(request, _("Dein Profil ist eingerichtet."))
     return redirect_to(f"/g/{ctx.group.slug}/profile")
 
 
@@ -584,5 +587,5 @@ def remove_own_instrument(
     """
     db.delete(own)
     db.commit()
-    flash(request, "Instrument entfernt.")
+    flash(request, _("Instrument entfernt."))
     return redirect_to(f"/g/{ctx.group.slug}/profile")

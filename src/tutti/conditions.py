@@ -17,6 +17,8 @@ from typing import Annotated
 
 from pydantic import BeforeValidator
 
+from tutti.i18n import N_, _
+
 
 class Condition(StrEnum):
     """Condition of an object, the values of the inventory template.
@@ -32,14 +34,16 @@ class Condition(StrEnum):
     DEFECTIVE = "defective"
 
 
-# German labels of the conditions, in the order of the inventory template
+# German labels of the conditions, in the order of the inventory template. They stay German text:
+# imports match them and exports write them; pages show ``_(label)`` (``condition_label``,
+# ``condition_choices``).
 CONDITION_LABELS: dict[Condition, str] = {
-    Condition.NEW: "Neu",
-    Condition.VERY_GOOD: "Sehr gut",
-    Condition.GOOD: "Gut",
-    Condition.USED: "Gebraucht",
-    Condition.NEEDS_REPAIR: "Reparaturbedürftig",
-    Condition.DEFECTIVE: "Defekt",
+    Condition.NEW: N_("Neu"),
+    Condition.VERY_GOOD: N_("Sehr gut"),
+    Condition.GOOD: N_("Gut"),
+    Condition.USED: N_("Gebraucht"),
+    Condition.NEEDS_REPAIR: N_("Reparaturbedürftig"),
+    Condition.DEFECTIVE: N_("Defekt"),
 }
 
 # Characters left out when comparing: spaces, underscores, hyphens and dots
@@ -95,8 +99,10 @@ def clean_condition(value: str | None) -> Condition | None:
         return None
     condition = map_condition(value)
     if condition is None:
-        allowed = ", ".join(CONDITION_LABELS.values())
-        raise ConditionError(f"Unbekannter Zustand. Erlaubt sind: {allowed}.")
+        allowed = ", ".join(_(label) for label in CONDITION_LABELS.values())
+        raise ConditionError(
+            _("Unbekannter Zustand. Erlaubt sind: {allowed}.").format(allowed=allowed)
+        )
     return condition
 
 
@@ -110,7 +116,7 @@ def condition_label(value: object) -> str:
     if value is None:
         return ""
     condition = map_condition(value)
-    return CONDITION_LABELS[condition] if condition is not None else str(value)
+    return _(CONDITION_LABELS[condition]) if condition is not None else str(value)
 
 
 def condition_choices() -> list[tuple[str, str]]:
@@ -118,7 +124,7 @@ def condition_choices() -> list[tuple[str, str]]:
 
     :return: Pairs of key and German label.
     """
-    return [(condition.value, label) for condition, label in CONDITION_LABELS.items()]
+    return [(condition.value, _(label)) for condition, label in CONDITION_LABELS.items()]
 
 
 def _validate_input(value: object) -> object:

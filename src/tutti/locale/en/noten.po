@@ -1,0 +1,1655 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the sheet music module (scores, setlists, folder, forScore, stock import) and forscore/ (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Noten"
+msgstr "Sheet music"
+
+msgid "Notenarchiv mit PDF-Stimmen sowie Setlists zum Drucken und Teilen."
+msgstr "Sheet music archive with PDF parts and setlists to print and share."
+
+msgid "Noten, Setlists und Mappe ansehen"
+msgstr "View sheet music, setlists and folders"
+
+msgid "Noten und Setlists anlegen, ändern und löschen"
+msgstr "Create, change and delete sheet music and setlists"
+
+msgid "Notensätze ausleihen und zurücknehmen"
+msgstr "Lend and take back score sets"
+
+msgid "Übersicht"
+msgstr "Overview"
+
+msgid "Notensätze"
+msgstr "Score sets"
+
+msgid "Setlists"
+msgstr "Setlists"
+
+msgid "Repertoire"
+msgstr "Repertoire"
+
+msgid "Meine Mappe"
+msgstr "My folder"
+
+msgid "Unvollständige Notensätze"
+msgstr "Incomplete score sets"
+
+msgid "Bestandsimport"
+msgstr "Stock import"
+
+msgid "forScore-Abgleich"
+msgstr "forScore comparison"
+
+msgid "Dieser Notensatz steht noch auf: {names}."
+msgstr "This score set is still on: {names}."
+
+msgid "Der Kommentar ist leer."
+msgstr "The comment is empty."
+
+msgid "Diese Archivnummer ist in der Gruppe schon vergeben."
+msgstr "This archive number is already taken in the group."
+
+msgid "Diese Datei ist hier schon hochgeladen."
+msgstr "This file has already been uploaded here."
+
+msgid "Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern."
+msgstr "This setlist has been played. Reopen it to change it."
+
+msgid "Bitte einen Titel angeben."
+msgstr "Please enter a title."
+
+msgid "Eine Überschrift braucht einen Text."
+msgstr "A heading needs a text."
+
+msgid "Ein Stück braucht einen Notensatz."
+msgstr "A piece needs a score set."
+
+msgid "Dauer"
+msgstr "Duration"
+
+msgid "Tempo"
+msgstr "Tempo"
+
+msgid "Status"
+msgstr "Status"
+
+msgid "Korrektur eingetragen."
+msgstr "Correction entered."
+
+msgid "Höchstens {max} Etiketten auf einmal, bitte die Auswahl eingrenzen."
+msgstr "At most {max} labels at once, please narrow down the selection."
+
+msgid "Notensatz angelegt."
+msgstr "Score set created."
+
+msgid "Änderungen gespeichert."
+msgstr "Changes saved."
+
+msgid "Notensatz gelöscht."
+msgstr "Score set deleted."
+
+msgid "Kommentar gespeichert."
+msgstr "Comment saved."
+
+msgid "Kommentar gelöscht."
+msgstr "Comment deleted."
+
+msgid "Spalten gespeichert."
+msgstr "Columns saved."
+
+msgid "Besetzung gespeichert."
+msgstr "Instrumentation saved."
+
+msgid "Die Dauer bitte als Minuten:Sekunden angeben, zum Beispiel 3:30."
+msgstr "Please enter the duration as minutes:seconds, for example 3:30."
+
+msgid "Das Tempo bitte als Zahl von 1 bis 400 Schlägen pro Minute angeben."
+msgstr "Please enter the tempo as a number from 1 to 400 beats per minute."
+
+msgid "Die Taktart bitte als Bruch angeben, zum Beispiel 2/4 oder 6/8."
+msgstr "Please enter the time signature as a fraction, for example 2/4 or 6/8."
+
+msgid "Die Tonart bitte wie „Es-Dur“, „g-Moll“ oder „Eb“ angeben."
+msgstr "Please enter the key like \"E-flat major\", \"G minor\" or \"Eb\"."
+
+msgid "Dieser Notensatz ist ausgeliehen. Bitte erst zurücknehmen, dann löschen."
+msgstr "This score set is lent out. Please take it back first, then delete it."
+
+msgid "Die Datei fehlt im Speicher."
+msgstr "The file is missing from storage."
+
+msgid "Der Bau wurde mehrmals unterbrochen. Bitte versuche es später noch einmal."
+msgstr "The build was interrupted several times. Please try again later."
+
+msgid "Die Mappe konnte nicht gebaut werden."
+msgstr "The folder could not be built."
+
+msgid "Die Stimmen sind zusammen zu groß für einen Download."
+msgstr "The parts together are too large for one download."
+
+msgid "Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart."
+msgstr "A file is missing from storage. Please tell your music librarian."
+
+msgid "Du bist nicht mehr Mitglied der Gruppe."
+msgstr "You are no longer a member of the group."
+
+msgid "Die Mappe enthält keine Stimmen mehr."
+msgstr "The folder no longer contains any parts."
+
+msgid "Diese Stimme gibt es in der Setlist nicht mehr."
+msgstr "This part no longer exists in the setlist."
+
+msgid "Es sind schon {max} Mappen für dich in Arbeit. Warte, bis eine davon fertig ist."
+msgstr "You already have {max} folders in progress. Wait until one of them is done."
+
+msgid "Für diese Setlist gibt es keine Stimmen deiner Instrumente."
+msgstr "This setlist has no parts for your instruments."
+
+msgid "Nur Notenwarte können die Mappe einer anderen Stimme laden."
+msgstr "Only music librarians can download the folder of another part."
+
+msgid "Diese Stimme gibt es in der Setlist nicht."
+msgstr "This part does not exist in the setlist."
+
+msgid "Die Stimmen sind zusammen zu groß für eine forScore-Setlist. Lade die Setlist ohne PDFs oder teile sie auf."
+msgstr "The parts together are too large for one forScore setlist. Download the setlist without PDFs or split it up."
+
+msgid "Die Zuordnung ist nicht lesbar."
+msgstr "The assignment cannot be read."
+
+msgid "{fields} Angaben in {pieces} Stücken ergänzt"
+msgstr "{fields} values added to {pieces} pieces"
+
+msgid "{setlists} Setlist(s) als Entwurf angelegt"
+msgstr "{setlists} setlist(s) created as drafts"
+
+msgid "Es gibt nichts zu übernehmen. Wähle Setlists oder ordne Werke zu."
+msgstr "There is nothing to apply. Choose setlists or assign works."
+
+msgid "Nr. {number}"
+msgstr "No. {number}"
+
+msgid "Die Bibliothek „{library}“ gibt es in der Datei nicht."
+msgstr "The library \"{library}\" does not exist in the file."
+
+msgid "Die Setlist {index} gibt es in dieser Bibliothek nicht."
+msgstr "The setlist {index} does not exist in this library."
+
+msgid "Der Notensatz für „{title}“ gehört nicht zu dieser Gruppe."
+msgstr "The score set for \"{title}\" does not belong to this group."
+
+msgid "Stichwörter"
+msgstr "Keywords"
+
+msgid "{bpm} BPM"
+msgstr "{bpm} BPM"
+
+msgid "Nicht im Bestand: "
+msgstr "Not in stock: "
+
+msgid "Nicht zugeordnet: "
+msgstr "Not assigned: "
+
+msgid "Das ist keine forScore-Datei. Lade ein Backup (.4sb) oder eine Setlist (.4ss) hoch."
+msgstr "This is not a forScore file. Upload a backup (.4sb) or a setlist (.4ss)."
+
+msgid "Die Daten der forScore-Datei sind nicht mehr lesbar. Bitte lade die Datei neu hoch."
+msgstr "The data of the forScore file can no longer be read. Please upload the file again."
+
+msgid "Die forScore-Datei enthält zu viele Angaben für einen Abgleich. Exportiere einzelne Setlists."
+msgstr "The forScore file contains too much data for a comparison. Export individual setlists."
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Komponist"
+msgstr "Composer"
+
+msgid "Arrangeur"
+msgstr "Arranger"
+
+msgid "Verlag"
+msgstr "Publisher"
+
+msgid "Gattung"
+msgstr "Genre"
+
+msgid "GEMA-Werknummer"
+msgstr "GEMA work number"
+
+msgid "Dauer (Sekunden)"
+msgstr "Duration (seconds)"
+
+msgid "Schwierigkeit"
+msgstr "Difficulty"
+
+msgid "Schlagwörter"
+msgstr "Tags"
+
+msgid "Tempo (BPM)"
+msgstr "Tempo (BPM)"
+
+msgid "Taktart"
+msgstr "Time signature"
+
+msgid "Tonart"
+msgstr "Key"
+
+msgid "Archivnummer"
+msgstr "Archive number"
+
+msgid "Lagerort"
+msgstr "Storage location"
+
+msgid "Verlagsseite"
+msgstr "Publisher page"
+
+msgid "Aufnahme"
+msgstr "Recording"
+
+msgid "Kaufdatum"
+msgstr "Purchase date"
+
+msgid "Shop"
+msgstr "Shop"
+
+msgid "Rechnungsnummer"
+msgstr "Invoice number"
+
+msgid "Kosten"
+msgstr "Cost"
+
+msgid "Beleg"
+msgstr "Receipt"
+
+msgid "Notensatz"
+msgstr "Score set"
+
+msgid "Stimmen hinzugefügt"
+msgstr "Parts added"
+
+msgid "Stimmen gelöscht"
+msgstr "Parts deleted"
+
+msgid "Stimmen geändert"
+msgstr "Parts changed"
+
+msgid "Besetzung geändert"
+msgstr "Instrumentation changed"
+
+msgid "Unbekanntes Etikettenformat."
+msgstr "Unknown label format."
+
+msgid "Die Startposition liegt zwischen 1 und {max}."
+msgstr "The start position lies between 1 and {max}."
+
+msgid "Keine Notensätze in dieser Auswahl."
+msgstr "No score sets in this selection."
+
+msgid "Höchstens {max} Etiketten auf einmal."
+msgstr "At most {max} labels at once."
+
+msgid "Arr. {name}"
+msgstr "Arr. {name}"
+
+msgid "Ein ausgeliehener Notensatz bleibt im Archiv und ist in Listen markiert."
+msgstr "A lent score set stays in the archive and is marked in lists."
+
+msgid "z. B. Tenorhorn 2 fehlt"
+msgstr "e.g. Tenor horn 2 missing"
+
+msgid "Zu diesem Notensatz gibt es keinen Beleg."
+msgstr "There is no receipt for this score set."
+
+msgid "Bitte eine Notiz angeben."
+msgstr "Please enter a note."
+
+msgid "fehlt"
+msgstr "missing"
+
+msgid "Stimme {names} fehlt"
+msgid_plural "Stimmen {names} fehlen"
+msgstr[0] "Part {names} is missing"
+msgstr[1] "Parts {names} are missing"
+
+msgid "Eine Zeile der Besetzung hat höchstens {max} Stimmen."
+msgstr "A line of the instrumentation has at most {max} parts."
+
+msgid "Das Instrument gibt es nicht."
+msgstr "The instrument does not exist."
+
+msgid "Jedes Instrument darf je Stimmung nur einmal in der Besetzung stehen."
+msgstr "Each instrument may appear only once per tuning in the instrumentation."
+
+msgid "Beleg gelöscht."
+msgstr "Receipt deleted."
+
+msgid "Beleg gespeichert."
+msgstr "Receipt saved."
+
+msgid "Datei hochgeladen."
+msgstr "File uploaded."
+
+msgid "Stimme gespeichert: {label}."
+msgstr "Part saved: {label}."
+
+msgid "Keine Änderung."
+msgstr "No change."
+
+msgid "Datei gelöscht."
+msgstr "File deleted."
+
+msgid "Tonart, Taktart und Tempo"
+msgstr "Key, time signature and tempo"
+
+msgid "Musiker"
+msgstr "Musician"
+
+msgid "Organisation"
+msgstr "Organization"
+
+msgid "GEMA"
+msgstr "GEMA"
+
+msgid "Konzert"
+msgstr "Concert"
+
+msgid "Probe"
+msgstr "Rehearsal"
+
+msgid "Umzug"
+msgstr "Parade"
+
+msgid "Mappe"
+msgstr "Folder"
+
+msgid "Setlist"
+msgstr "Setlist"
+
+msgid "Mappe angelegt."
+msgstr "Folder created."
+
+msgid "Setlist angelegt."
+msgstr "Setlist created."
+
+msgid "Mappe gespeichert."
+msgstr "Folder saved."
+
+msgid "Setlist gespeichert."
+msgstr "Setlist saved."
+
+msgid "Mappe gelöscht."
+msgstr "Folder deleted."
+
+msgid "Setlist gelöscht."
+msgstr "Setlist deleted."
+
+msgid "Öffentlicher Link erstellt."
+msgstr "Public link created."
+
+msgid "Öffentlicher Link widerrufen."
+msgstr "Public link revoked."
+
+msgid "Als gespielt markiert."
+msgstr "Marked as played."
+
+msgid "Setlist wieder geöffnet."
+msgstr "Setlist reopened."
+
+msgid "Eine Mappe wird nicht gespielt, nur eine Setlist."
+msgstr "A folder is not played, only a setlist."
+
+msgid "Dieser Link ist nicht mehr gültig."
+msgstr "This link is no longer valid."
+
+msgid "Eine Mappe bleibt eine Mappe, eine Setlist bleibt eine Setlist."
+msgstr "A folder stays a folder, a setlist stays a setlist."
+
+msgid "Die Einträge sind unvollständig."
+msgstr "The entries are incomplete."
+
+msgid "Ein Stück ist nicht mehr vorhanden."
+msgstr "A piece no longer exists."
+
+msgid "Unbekannte Art von Eintrag."
+msgstr "Unknown kind of entry."
+
+msgid "Jeder Notensatz steht nur einmal in einer Mappe."
+msgstr "Each score set appears only once in a folder."
+
+msgid "Inhaltsverzeichnis"
+msgstr "Table of contents"
+
+msgid "{title} (Fortsetzung)"
+msgstr "{title} (continued)"
+
+msgid "Stand {month} {year}"
+msgstr "As of {month} {year}"
+
+msgid "Seite {number} von {count} · {stand}"
+msgstr "Page {number} of {count} · {stand}"
+
+msgid "vollständig"
+msgstr "complete"
+
+msgid "unvollständig"
+msgstr "incomplete"
+
+msgid "ohne Stimmen"
+msgstr "without parts"
+
+msgid "Stimmen"
+msgstr "Parts"
+
+msgid "ausgeliehen"
+msgstr "lent out"
+
+msgid "überfällig"
+msgstr "overdue"
+
+msgid "Ausgaben {year}"
+msgstr "Expenses {year}"
+
+msgid "ohne Kaufdaten"
+msgstr "without purchase data"
+
+msgid "Ausgaben für Noten"
+msgstr "Spending on sheet music"
+
+msgid "Nach Kaufdatum der Notensätze."
+msgstr "By purchase date of the score sets."
+
+msgid "Fällige Rückgaben"
+msgstr "Returns due"
+
+msgid "Ausgaben für Noten im laufenden Jahr (Euro)"
+msgstr "Spending on sheet music this year (euros)"
+
+msgid "Notensätze mit Kaufdaten"
+msgstr "Score sets with purchase data"
+
+msgid "Notensätze ohne Kaufdaten"
+msgstr "Score sets without purchase data"
+
+msgid "Eine Archivnummer wurde inzwischen vergeben."
+msgstr "An archive number has been taken in the meantime."
+
+msgid "Die Zuordnung muss ein JSON-Objekt sein."
+msgstr "The mapping must be a JSON object."
+
+msgid "Die Zuordnung ist kein JSON."
+msgstr "The mapping is not valid JSON."
+
+msgid "{count} Notensatz angelegt."
+msgid_plural "{count} Notensätze angelegt."
+msgstr[0] "{count} score set created."
+msgstr[1] "{count} score sets created."
+
+msgid "Es gibt nichts anzulegen. Prüfe die Zuordnung und die Hinweise."
+msgstr "There is nothing to create. Check the mapping and the notes."
+
+msgid "Unbekanntes Feld „{key}“."
+msgstr "Unknown field \"{key}\"."
+
+msgid "Ungültige Spalte für „{key}“."
+msgstr "Invalid column for \"{key}\"."
+
+msgid "Die Spalte „{column}“ gibt es nicht."
+msgstr "The column \"{column}\" does not exist."
+
+msgid "Die Spalte für „{key}“ gibt es nicht."
+msgstr "The column for \"{key}\" does not exist."
+
+msgid "Die Taktart ist in der Datei ein Datum. Bitte die Spalte in Excel als Text formatieren und die Taktarten neu eintragen."
+msgstr "The time signature is a date in the file. Please format the column as text in Excel and enter the time signatures again."
+
+msgid "Bitte ordne die Spalte „{field}“ zu."
+msgstr "Please assign the column \"{field}\"."
+
+msgid "Es fehlt der Titel."
+msgstr "The title is missing."
+
+msgid "Die Dauer ist weder Minuten noch Minuten:Sekunden."
+msgstr "The duration is neither minutes nor minutes:seconds."
+
+msgid "Die Archivnummer ist in der Gruppe schon vergeben."
+msgstr "The archive number is already taken in the group."
+
+msgid "Die Archivnummer steht in der Datei schon einmal."
+msgstr "The archive number appears more than once in the file."
+
+msgid "Das Stück steht ohne Archivnummer schon einmal in der Datei."
+msgstr "The piece appears more than once in the file without an archive number."
+
+msgid "Dieses Stück gibt es in der Gruppe schon."
+msgstr "This piece already exists in the group."
+
+msgid "Stück ist im Katalog, es wird verwendet."
+msgstr "Piece is in the catalog, it will be used."
+
+msgid "Schlagworte"
+msgstr "Keywords"
+
+msgid "Genre"
+msgstr "Genre"
+
+msgid "Empfänger"
+msgstr "Recipient"
+
+msgid "Der Stand ist zu alt. Bitte alles neu abgleichen."
+msgstr "The data is too old. Please sync everything again."
+
+msgid "Wartet auf den Start …"
+msgstr "Waiting to start …"
+
+msgid "In der Warteschlange"
+msgstr "In the queue"
+
+msgid "Fortschritt der Mappe"
+msgstr "Progress of the folder"
+
+msgid "Wartet"
+msgstr "Waiting"
+
+msgid "Datei %(done)s von %(total)s"
+msgstr "File %(done)s of %(total)s"
+
+msgid "Läuft"
+msgstr "Running"
+
+msgid "Deine Mappe ist fertig."
+msgstr "Your folder is ready."
+
+msgid "%(name)s laden"
+msgstr "Download %(name)s"
+
+msgid "Der Link bleibt einige Tage gültig. Ein abgebrochener Download lässt sich fortsetzen."
+msgstr "The link stays valid for a few days. An interrupted download can be resumed."
+
+msgid "Die Datei wurde aus dem Zwischenspeicher entfernt. Fordere sie noch einmal an."
+msgstr "The file was removed from the cache. Request it again."
+
+msgid "Erneut anfordern"
+msgstr "Request again"
+
+msgid "Wartet auf den Start."
+msgstr "Waiting to start."
+
+msgid "Datei %(done)s von %(total)s."
+msgstr "File %(done)s of %(total)s."
+
+msgid "Die Mappe ist fertig."
+msgstr "The folder is ready."
+
+msgid "Die Datei wurde entfernt."
+msgstr "The file was removed."
+
+msgid "Der Bau ist fehlgeschlagen."
+msgstr "The build failed."
+
+msgid "Große Mappen baut Tutti im Hintergrund. Du kannst die Seite verlassen und später über denselben Link zurückkommen."
+msgstr "Tutti builds large folders in the background. You can leave the page and come back later using the same link."
+
+msgid "Zurück zur Mappe"
+msgstr "Back to the folder"
+
+msgid "Mappe herunterladen"
+msgstr "Download folder"
+
+msgid "Du hast noch kein Instrument eingetragen. <a href=\"%(url)s\">Trage es in deinem Profil ein</a>, damit die Mappe deine Stimmen findet."
+msgstr "You have not entered an instrument yet. <a href=\"%(url)s\">Enter it in your profile</a> so the folder can find your parts."
+
+msgid "Noch keine Setlists."
+msgstr "No setlists yet."
+
+msgid "Sobald dein Notenwart eine Setlist anlegt, findest du hier deine Stimmen dazu."
+msgstr "As soon as your music librarian creates a setlist, you will find your parts for it here."
+
+msgid "Deine Stimmen für einen Auftritt, in der Reihenfolge der Setlist."
+msgstr "Your parts for a performance, in the order of the setlist."
+
+msgid "%(num)s Seite"
+msgid_plural "%(num)s Seiten"
+msgstr[0] "%(num)s page"
+msgstr[1] "%(num)s pages"
+
+msgid "Stimme fehlt"
+msgstr "Part missing"
+
+msgid "Aufnahme anhören"
+msgstr "Listen to recording"
+
+msgid "%(available)s von %(total)s Stücken, %(pages)s Seiten"
+msgstr "%(available)s of %(total)s pieces, %(pages)s pages"
+
+msgid "Seit %(date)s kam nichts dazu."
+msgstr "Nothing was added since %(date)s."
+
+msgid "Die Setlist hat noch keine Stücke."
+msgstr "The setlist has no pieces yet."
+
+msgid "Andere Setlist wählen"
+msgstr "Choose another setlist"
+
+msgid "Mappe für %(label)s"
+msgstr "Folder for %(label)s"
+
+msgid "Ein PDF laden"
+msgstr "Download one PDF"
+
+msgid "Weitere Formate"
+msgstr "More formats"
+
+msgid "Als ZIP laden"
+msgstr "Download as ZIP"
+
+msgid "forScore mit PDFs"
+msgstr "forScore with PDFs"
+
+msgid "forScore ohne PDFs"
+msgstr "forScore without PDFs"
+
+msgid "Mappe für Stimme"
+msgstr "Folder for part"
+
+msgid "Meine Instrumente"
+msgstr "My instruments"
+
+msgid "Anzeigen"
+msgstr "Show"
+
+msgid "Nur neue Stücke seit"
+msgstr "Only new pieces since"
+
+msgid "Stücke, die seit %(date)s in die Mappe kamen: <strong>%(count)s</strong>"
+msgstr "Pieces added to the folder since %(date)s: <strong>%(count)s</strong>"
+
+msgid "Für forScore lädst du zuerst „forScore mit PDFs“ für die neuen Stücke. Danach lädst du „forScore ohne PDFs“ für die ganze Mappe: Diese Setlist verweist auf alle PDFs, die forScore schon hat, und ist so vollständig."
+msgstr "For forScore, first download \"forScore with PDFs\" for the new pieces. Then download \"forScore without PDFs\" for the whole folder: this setlist refers to all PDFs that forScore already has and is therefore complete."
+
+msgid "forScore ohne PDFs, ganze Mappe"
+msgstr "forScore without PDFs, whole folder"
+
+msgid "Ganze Mappe anzeigen"
+msgstr "Show whole folder"
+
+msgid "„forScore mit PDFs“ legt die PDFs in forScore immer neu an, auch wenn sie schon da sind. Lade deshalb nur Stücke, die noch fehlen, mit PDFs. Für weitere Setlists mit denselben Stücken reicht „forScore ohne PDFs“: Sie verweist auf die PDFs, die forScore schon hat (gleiche Dateinamen „Stück – Stimme (Archivnummer).pdf“). Die Setlist landet in der Bibliothek, die in forScore gerade geöffnet ist."
+msgstr "\"forScore with PDFs\" always creates the PDFs in forScore anew, even if they are already there. So only download pieces that are still missing with PDFs. For further setlists with the same pieces, \"forScore without PDFs\" is enough: it refers to the PDFs that forScore already has (same file names \"Piece – Part (archive number).pdf\"). The setlist lands in the library that is currently open in forScore."
+
+msgid "Oder wähle oben die Stimme, deren Mappe du laden willst."
+msgstr "Or choose the part above whose folder you want to download."
+
+msgid "Zu %(num)s Stück fehlt die Stimme %(label)s."
+msgid_plural "Zu %(num)s Stücken fehlt die Stimme %(label)s."
+msgstr[0] "Your part %(label)s is missing for %(num)s piece."
+msgstr[1] "Your part %(label)s is missing for %(num)s pieces."
+
+msgid "Zu %(num)s Stück fehlt deine Stimme. Sag deinem Notenwart Bescheid."
+msgid_plural "Zu %(num)s Stücken fehlt deine Stimme. Sag deinem Notenwart Bescheid."
+msgstr[0] "Your part is missing for %(num)s piece. Tell your music librarian."
+msgstr[1] "Your part is missing for %(num)s pieces. Tell your music librarian."
+
+msgid "Aufnahmen ausblenden"
+msgstr "Hide recordings"
+
+msgid "Aufnahmen einblenden"
+msgstr "Show recordings"
+
+msgid "wird ergänzt"
+msgstr "will be filled in"
+
+msgid "forScore übernehmen"
+msgstr "Take forScore's value"
+
+msgid "Nicht im Bestand, wird nicht angelegt."
+msgstr "Not in stock, will not be created."
+
+msgid "Setlist übernehmen"
+msgstr "Import setlist"
+
+msgid "Die Setlists entstehen als Entwürfe und lassen sich danach bearbeiten. Unsichere Werke stehen als Hinweiszeile „Nicht zugeordnet: …“ darin, Werke ohne Notensatz im Bestand als „Nicht im Bestand: …“."
+msgstr "The setlists are created as drafts and can be edited afterwards. Uncertain works appear in them as a note line \"Not assigned: …\", works without a score set in stock as \"Not in stock: …\"."
+
+msgid "Setlist-Export"
+msgstr "Setlist export"
+
+msgid "Backup"
+msgstr "Backup"
+
+msgid "%(num)s PDF"
+msgid_plural "%(num)s PDFs"
+msgstr[0] "%(num)s PDF"
+msgstr[1] "%(num)s PDFs"
+
+msgid "%(num)s Setlist"
+msgid_plural "%(num)s Setlists"
+msgstr[0] "%(num)s setlist"
+msgstr[1] "%(num)s setlists"
+
+msgid "Neu prüfen"
+msgstr "Check again"
+
+msgid "Andere Datei wählen"
+msgstr "Choose another file"
+
+msgid "Auswahl"
+msgstr "Selection"
+
+msgid "Bibliothek"
+msgstr "Library"
+
+msgid "Alle PDFs"
+msgstr "All PDFs"
+
+msgid "Nach dem Wechsel der Bibliothek drückst du „Neu prüfen“."
+msgstr "After changing the library, press \"Check again\"."
+
+msgid "Setlists übernehmen"
+msgstr "Import setlists"
+
+msgid "%(num)s Zeile"
+msgid_plural "%(num)s Zeilen"
+msgstr[0] "%(num)s row"
+msgstr[1] "%(num)s rows"
+
+msgid "Die Datei enthält keine Setlists in dieser Bibliothek."
+msgstr "The file contains no setlists in this library."
+
+msgid "Die Datei enthält keine Setlists."
+msgstr "The file contains no setlists."
+
+msgid "Bei allen Abweichungen den Wert aus forScore übernehmen"
+msgstr "For all differences, take the value from forScore"
+
+msgid "Ohne Haken bleibt bei Abweichungen der Wert in Tutti stehen."
+msgstr "Without the check mark, the value in Tutti stays in place for differences."
+
+msgid "Werke"
+msgstr "Works"
+
+msgid "%(num)s zugeordnet"
+msgstr "%(num)s assigned"
+
+msgid "%(num)s unsicher"
+msgstr "%(num)s uncertain"
+
+msgid "%(num)s nicht im Bestand"
+msgstr "%(num)s not in stock"
+
+msgid "forScore-Abgleich prüfen"
+msgstr "Check forScore comparison"
+
+msgid "%(num)s Angabe wird ergänzt"
+msgid_plural "%(num)s Angaben werden ergänzt"
+msgstr[0] "%(num)s value will be filled in"
+msgstr[1] "%(num)s values will be filled in"
+
+msgid "%(num)s weiteres Werk ist zugeordnet und hat keine neuen Angaben."
+msgid_plural "%(num)s weitere Werke sind zugeordnet und haben keine neuen Angaben."
+msgstr[0] "%(num)s more work is assigned and has no new data."
+msgstr[1] "%(num)s more works are assigned and have no new data."
+
+msgid "%(num)s weiteres Werk hat hier keine Auswahl und behält den Vorschlag."
+msgid_plural "%(num)s weitere Werke haben hier keine Auswahl und behalten die Vorschläge."
+msgstr[0] "%(num)s more work has no choice here and keeps the suggestion."
+msgstr[1] "%(num)s more works have no choice here and keep the suggestions."
+
+msgid "Unsichere bleiben ohne Zuordnung, zugeordnete bekommen ihre leeren Felder gefüllt und behalten abweichende Werte."
+msgstr "Uncertain ones stay unassigned, assigned ones get their empty fields filled and keep differing values."
+
+msgid "Unsichere bleiben ohne Zuordnung, zugeordnete bekommen ihre leeren Felder gefüllt und behalten abweichende Werte, außer du setzt oben den Haken bei „Bei allen Abweichungen …“."
+msgstr "Uncertain ones stay unassigned, assigned ones get their empty fields filled and keep differing values, unless you tick \"For all differences …\" above."
+
+msgid "Alle Abweichungen werden übernommen, solange der Haken oben gesetzt ist."
+msgstr "All differences are taken as long as the box above is ticked."
+
+msgid "zugeordnet"
+msgstr "assigned"
+
+msgid "nicht im Bestand"
+msgstr "not in stock"
+
+msgid "Gleicher Notensatz wie „%(title)s“, die Angaben stehen dort."
+msgstr "Same score set as \"%(title)s\", the data is stored there."
+
+msgid "– keinem Notensatz zuordnen –"
+msgstr "– do not assign to any score set –"
+
+msgid "forScore-Datei (.4sb oder .4ss)"
+msgstr "forScore file (.4sb or .4ss)"
+
+msgid "Tempo, Taktart, Tonart, Genre, Stichwörter, Dauer, Schwierigkeit und Arrangeur ergänzen die Stücke. Gewählte Setlists entstehen als Entwürfe. Im nächsten Schritt siehst du, was passieren würde, übernommen wird erst nach deiner Bestätigung."
+msgstr "Tempo, time signature, key, genre, keywords, duration, difficulty and arranger complete the pieces. Chosen setlists are created as drafts. In the next step you see what would happen; nothing is applied until you confirm."
+
+msgid "Es entstehen keine neuen Notensätze."
+msgstr "No new score sets are created."
+
+msgid "Wenn du PDFs übernehmen willst, nimm den <a href=\"%(url)s\">Import-Assistenten</a>."
+msgstr "If you want to import PDFs, use the <a href=\"%(url)s\">import assistant</a>."
+
+msgid "PDFs übernimmt der Import-Assistent."
+msgstr "The import assistant imports PDFs."
+
+msgid "Persönliches aus forScore (Bewertung, Zeichnungen) wird nicht übernommen. Die Datei wird nicht gespeichert."
+msgstr "Personal data from forScore (ratings, drawings) is not imported. The file is not stored."
+
+msgid "Datei prüfen"
+msgstr "Check file"
+
+msgid "Ein forScore-Backup (.4sb) oder eine Setlist ohne PDFs (.4ss) wird mit den vorhandenen Notensätzen abgeglichen."
+msgstr "A forScore backup (.4sb) or a setlist without PDFs (.4ss) is compared with the existing score sets."
+
+msgid "Notensätze, Setlists und deine Mappe von %(name)s"
+msgstr "Score sets, setlists and your folder of %(name)s"
+
+msgid "Stücke mit Stimmen und Dateien suchen und verwalten"
+msgstr "Search and manage pieces with their parts and files"
+
+msgid "Programme für Auftritte und Proben zusammenstellen"
+msgstr "Put together programs for performances and rehearsals"
+
+msgid "Deine Stimmen zu den Setlists"
+msgstr "Your parts for the setlists"
+
+msgid "Etiketten drucken"
+msgstr "Print labels"
+
+msgid "QR-Etiketten für Notensätze und Mappen"
+msgstr "QR labels for score sets and folders"
+
+msgid "Vorhandene Notensätze aus einer Tabelle übernehmen"
+msgstr "Import existing score sets from a spreadsheet"
+
+msgid "Angaben und Setlists aus forScore übernehmen"
+msgstr "Import data and setlists from forScore"
+
+msgid "Noch keine Notensätze."
+msgstr "No score sets yet."
+
+msgid "Lege den ersten Notensatz an oder übernimm deinen Bestand aus einer Tabelle."
+msgstr "Create the first score set or import your stock from a spreadsheet."
+
+msgid "Nur meine Stimmen"
+msgstr "Only my parts"
+
+msgid "PDF-Datei (max. %(mb)s MB)"
+msgstr "PDF file (max. %(mb)s MB)"
+
+msgid "Hochladen"
+msgstr "Upload"
+
+msgid "Trage in deinem <a href=\"%(url)s\">Profil</a> deine Instrumente ein, dann siehst du hier zuerst deine Stimmen."
+msgstr "Enter your instruments in your <a href=\"%(url)s\">profile</a>, then you will see your parts first here."
+
+msgid "Ansehen"
+msgstr "View"
+
+msgid "%(label)s (neuer Tab)"
+msgstr "%(label)s (new tab)"
+
+msgid "Laden"
+msgstr "Download"
+
+msgid "%(label)s bearbeiten"
+msgstr "Edit %(label)s"
+
+msgid "Bearbeiten"
+msgstr "Edit"
+
+msgid "Instrument"
+msgstr "Instrument"
+
+msgid "Sonstiges"
+msgstr "Other"
+
+msgid "Stimmung"
+msgstr "Tuning"
+
+msgid "z. B. B"
+msgstr "e.g. B"
+
+msgid "Stimme"
+msgstr "Part"
+
+msgid "z. B. 2 oder Solo"
+msgstr "e.g. 2 or Solo"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "%(label)s löschen"
+msgstr "Delete %(label)s"
+
+msgid "Für dein Instrument gibt es hier noch keine Stimme."
+msgstr "There is no part for your instrument here yet."
+
+msgid "Noch keine Dateien hochgeladen."
+msgstr "No files uploaded yet."
+
+msgid "Alle Stimmen anzeigen (%(num)s)"
+msgstr "Show all parts (%(num)s)"
+
+msgid "Besetzung"
+msgstr "Instrumentation"
+
+msgid "Aus vorhandenen Stimmen übernehmen"
+msgstr "Take from existing parts"
+
+msgid "Der Status wird aus der Besetzung berechnet: vollständig, sobald jede Stimme da ist."
+msgstr "The status is calculated from the instrumentation: complete as soon as every part is there."
+
+msgid "%(instrument)s in %(tuning)s"
+msgstr "%(instrument)s in %(tuning)s"
+
+msgid "Stimmen %(parts)s"
+msgstr "Parts %(parts)s"
+
+msgid "1 Stimme"
+msgstr "1 part"
+
+msgid "da"
+msgstr "there"
+
+msgid "%(instrument)s in %(tuning)s aus der Besetzung entfernen"
+msgstr "Remove %(instrument)s in %(tuning)s from the instrumentation"
+
+msgid "%(instrument)s aus der Besetzung entfernen"
+msgstr "Remove %(instrument)s from the instrumentation"
+
+msgid "Noch keine Besetzung. Mit einer Besetzung erkennt Tutti selbst, ob der Notensatz vollständig ist. Bis dahin stellst du den Status von Hand ein."
+msgstr "No instrumentation yet. With an instrumentation, Tutti recognizes by itself whether the score set is complete. Until then, you set the status by hand."
+
+msgid "Stimmung (optional)"
+msgstr "Tuning (optional)"
+
+msgid "z. B. 3 oder 1, 2, Solo"
+msgstr "e.g. 3 or 1, 2, Solo"
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Eine Zahl heißt so viele nummerierte Stimmen, mehrere Angaben trennst du mit Komma. Steht das Instrument in dieser Stimmung schon in der Besetzung, ersetzt die Eingabe die alte Zeile."
+msgstr "A number means that many numbered parts, separate several entries with a comma. If the instrument is already in the instrumentation in this tuning, the entry replaces the old line."
+
+msgid "Felder der Notenübersicht wählen"
+msgstr "Choose fields of the score overview"
+
+msgid "Der Titel steht immer da. Gilt für dich in allen Gruppen. Auf dem Handy erscheinen die Felder als kleine Zeile unter dem Titel."
+msgstr "The title is always shown. Applies to you in all groups. On a phone, the fields appear as a small line under the title."
+
+msgid "Auf Standard zurücksetzen"
+msgstr "Reset to default"
+
+msgid "Spalten der Notenübersicht"
+msgstr "Columns of the score overview"
+
+msgid "%(num)s Notensatz"
+msgid_plural "%(num)s Notensätze"
+msgstr[0] "%(num)s score set"
+msgstr[1] "%(num)s score sets"
+
+msgid "%(title)s auswählen"
+msgstr "Select %(title)s"
+
+msgid "Keine Notensätze gefunden."
+msgstr "No score sets found."
+
+msgid "Probiere einen anderen Suchbegriff oder setze die Filter zurück."
+msgstr "Try another search term or reset the filters."
+
+msgid "Filter zurücksetzen"
+msgstr "Reset filters"
+
+msgid "Lege den ersten Notensatz eurer Gruppe an."
+msgstr "Create the first score set of your group."
+
+msgid "Notensatz anlegen"
+msgstr "Create score set"
+
+msgid "Sobald euer Notenwart Notensätze anlegt, erscheinen sie hier."
+msgstr "As soon as your music librarian creates score sets, they will appear here."
+
+msgid "Seiten"
+msgstr "Pages"
+
+msgid "Erste Seite"
+msgstr "First page"
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "Seite %(page)s von %(total)s"
+msgstr "Page %(page)s of %(total)s"
+
+msgid "Weiter"
+msgstr "Next"
+
+msgid "Letzte Seite"
+msgstr "Last page"
+
+msgid "Arr. %(name)s"
+msgstr "Arr. %(name)s"
+
+msgid "Gibt es dieses Stück schon? Dann bitte auswählen, statt es neu anzulegen:"
+msgstr "Does this piece already exist? Then please select it instead of creating a new one:"
+
+msgid "(öffnet in neuem Tab)"
+msgstr "(opens in a new tab)"
+
+msgid "Neue Notiz"
+msgstr "New note"
+
+msgid "Notiz speichern"
+msgstr "Save note"
+
+msgid "Verlauf wird geladen …"
+msgstr "Loading history …"
+
+msgid "Weitere Aktionen"
+msgstr "More actions"
+
+msgid "Stimmen importieren"
+msgstr "Import parts"
+
+msgid "Notensatz „%(title)s“ mit allen Stimmen wirklich löschen? Das lässt sich nicht rückgängig machen."
+msgstr "Really delete the score set \"%(title)s\" with all parts? This cannot be undone."
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "%(bpm)s BPM"
+msgstr "%(bpm)s BPM"
+
+msgid "Ausleihe"
+msgstr "Loans"
+
+msgid "Notizen"
+msgstr "Notes"
+
+msgid "Ehemaliges Mitglied"
+msgstr "Former member"
+
+msgid "Noch keine Notizen."
+msgstr "No notes yet."
+
+msgid "Notensatz der Gruppe"
+msgstr "Score set of the group"
+
+msgid "(aus der Besetzung berechnet)"
+msgstr "(calculated from the instrumentation)"
+
+msgid "Link zur Produktseite der Ausgabe beim Verlag."
+msgstr "Link to the product page of the edition at the publisher."
+
+msgid "Notensatz bearbeiten"
+msgstr "Edit score set"
+
+msgid "Link zu einer Aufnahme zum Anhören, etwa auf YouTube oder Spotify."
+msgstr "Link to a recording to listen to, for example on YouTube or Spotify."
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Anderes Stück wählen"
+msgstr "Choose another piece"
+
+msgid "Änderungen am Stück gelten für alle Gruppen, die es nutzen."
+msgstr "Changes to the piece apply to all groups that use it."
+
+msgid "Dauer (Minuten:Sekunden)"
+msgstr "Duration (minutes:seconds)"
+
+msgid "Schläge pro Minute"
+msgstr "Beats per minute"
+
+msgid "z. B. 2/4"
+msgstr "e.g. 2/4"
+
+msgid "Dur"
+msgstr "Major"
+
+msgid "Moll"
+msgstr "Minor"
+
+msgid "Schlagwörter (mit Komma getrennt)"
+msgstr "Tags (separated by commas)"
+
+msgid "QR-Etiketten für %(name)s"
+msgstr "QR labels for %(name)s"
+
+msgid "Zurück zu den Noten"
+msgstr "Back to the sheet music"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Startposition (1 bis %(max)s)"
+msgstr "Start position (1 to %(max)s)"
+
+msgid "Für angebrochene Bögen: Die ersten Plätze bleiben leer."
+msgstr "For partly used sheets: the first positions stay empty."
+
+msgid "Von"
+msgstr "From"
+
+msgid "Bis"
+msgstr "To"
+
+msgid "Vorschau aktualisieren"
+msgstr "Update preview"
+
+msgid "%(num)s Etikett"
+msgid_plural "%(num)s Etiketten"
+msgstr[0] "%(num)s label"
+msgstr[1] "%(num)s labels"
+
+msgid "Vorschau der ersten Seite mit %(label)s"
+msgstr "Preview of the first page with %(label)s"
+
+msgid "PDF herunterladen"
+msgstr "Download PDF"
+
+msgid "und %(num)s weitere"
+msgstr "and %(num)s more"
+
+msgid "Archiv von %(name)s"
+msgstr "Archive of %(name)s"
+
+msgid "Filtern"
+msgstr "Filter"
+
+msgid "Suche nach Titel, Komponist oder Arrangeur"
+msgstr "Search by title, composer or arranger"
+
+msgid "Titel, Komponist oder Arrangeur"
+msgstr "Title, composer or arranger"
+
+msgid "Alle"
+msgstr "All"
+
+msgid "Ausgeliehen"
+msgstr "Lent out"
+
+msgid "Überfällig"
+msgstr "Overdue"
+
+msgid "Sortierung"
+msgstr "Sort order"
+
+msgid "Kaufdatum, neueste zuerst"
+msgstr "Purchase date, newest first"
+
+msgid "Einträge pro Seite"
+msgstr "Entries per page"
+
+msgid "Mit Auswahl nehmen Etiketten und Ausleihen nur die gewählten Zeilen. Ohne Auswahl nehmen die Etiketten die Filter."
+msgstr "With a selection, labels and lending only use the selected rows. Without a selection, labels use the filters."
+
+msgid "Ausleihen nimmt die gewählten Zeilen."
+msgstr "Lending uses the selected rows."
+
+msgid "Nr. %(number)s"
+msgstr "No. %(number)s"
+
+msgid "nicht zurück bis zum Termin"
+msgstr "not back by the date"
+
+msgid "Nach oben"
+msgstr "Move up"
+
+msgid "Nach unten"
+msgstr "Move down"
+
+msgid "Kategorie entfernen"
+msgstr "Remove category"
+
+msgid "Überschrift entfernen"
+msgstr "Remove heading"
+
+msgid "Ziehen zum Sortieren"
+msgstr "Drag to sort"
+
+msgid "Name der Kategorie"
+msgstr "Name of the category"
+
+msgid "Text der Überschrift"
+msgstr "Text of the heading"
+
+msgid "Entfernen"
+msgstr "Remove"
+
+msgid "Noch keine Einträge."
+msgstr "No entries yet."
+
+msgid "Füge über „Bearbeiten“ Stücke und Kategorien hinzu."
+msgstr "Use \"Edit\" to add pieces and categories."
+
+msgid "Füge über „Bearbeiten“ Stücke und Zwischenüberschriften hinzu."
+msgstr "Use \"Edit\" to add pieces and subheadings."
+
+msgid "%(num)s Stück"
+msgid_plural "%(num)s Stücke"
+msgstr[0] "%(num)s piece"
+msgstr[1] "%(num)s pieces"
+
+msgid "Gesamtdauer %(duration)s"
+msgstr "Total duration %(duration)s"
+
+msgid "Gesamtdauer: %(duration)s"
+msgstr "Total duration: %(duration)s"
+
+msgid "%(num)s Stück ohne Angabe nicht mitgezählt"
+msgid_plural "%(num)s Stücke ohne Angabe nicht mitgezählt"
+msgstr[0] "%(num)s piece without a duration not counted"
+msgstr[1] "%(num)s pieces without a duration not counted"
+
+msgid "Wieder öffnen"
+msgstr "Reopen"
+
+msgid "Druckansicht (neuer Tab)"
+msgstr "Print view (new tab)"
+
+msgid "Druckansicht"
+msgstr "Print view"
+
+msgid "Inhaltsverzeichnis als PDF"
+msgstr "Table of contents as PDF"
+
+msgid "Als gespielt markieren"
+msgstr "Mark as played"
+
+msgid "GEMA-Musikfolge als CSV"
+msgstr "GEMA music sequence as CSV"
+
+msgid "Öffentlicher Link"
+msgstr "Public link"
+
+msgid "Mappe „%(name)s“ wirklich löschen? Das lässt sich nicht rückgängig machen."
+msgstr "Really delete the folder \"%(name)s\"? This cannot be undone."
+
+msgid "Setlist „%(name)s“ wirklich löschen? Das lässt sich nicht rückgängig machen."
+msgstr "Really delete the setlist \"%(name)s\"? This cannot be undone."
+
+msgid "Gespielt am %(date)s. Diese Ansicht zeigt den damaligen Stand."
+msgstr "Played on %(date)s. This view shows the state at that time."
+
+msgid "%(num)s Notensatz ist bis zum Termin voraussichtlich nicht zurück."
+msgid_plural "%(num)s Notensätze sind bis zum Termin voraussichtlich nicht zurück."
+msgstr[0] "%(num)s score set is probably not back by the date."
+msgstr[1] "%(num)s score sets are probably not back by the date."
+
+msgid "Zeigt nur diese Mappe, ohne Noten, Archivnummern und Kommentare. Eine Anmeldung ist nicht nötig."
+msgstr "Shows only this folder, without sheet music, archive numbers and comments. No login is needed."
+
+msgid "Zeigt nur diese Setlist, ohne Noten, Archivnummern und Kommentare. Eine Anmeldung ist nicht nötig."
+msgstr "Shows only this setlist, without sheet music, archive numbers and comments. No login is needed."
+
+msgid "Gültig bis %(date)s"
+msgstr "Valid until %(date)s"
+
+msgid "Link widerrufen"
+msgstr "Revoke link"
+
+msgid "Gültig bis (optional)"
+msgstr "Valid until (optional)"
+
+msgid "Link erzeugen"
+msgstr "Create link"
+
+msgid "Kategorie"
+msgstr "Category"
+
+msgid "Zwischenüberschrift"
+msgstr "Subheading"
+
+msgid "z. B. Marschbuch oder Kirchennoten"
+msgstr "e.g. March book or church music"
+
+msgid "z. B. Pause oder 2. Teil"
+msgstr "e.g. Break or 2nd half"
+
+msgid "Mappe bearbeiten"
+msgstr "Edit folder"
+
+msgid "Setlist bearbeiten"
+msgstr "Edit setlist"
+
+msgid "Ungespeicherte Änderungen"
+msgstr "Unsaved changes"
+
+msgid "Nichts wurde gespeichert."
+msgstr "Nothing was saved."
+
+msgid "Auftritt"
+msgstr "Performance"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Bei „Alphabetisch“ werden die Stücke beim Speichern je Kategorie nach Titel sortiert. Die Kategorien selbst lassen sich verschieben."
+msgstr "With \"Alphabetical\", the pieces are sorted by title within each category when saving. The categories themselves can be moved."
+
+msgid "Datum"
+msgstr "Date"
+
+msgid "Ort"
+msgstr "Place"
+
+msgid "Typ"
+msgstr "Type"
+
+msgid "Stücke"
+msgstr "Pieces"
+
+msgid "Programm"
+msgstr "Program"
+
+msgid "Am Griff ziehen, um die Reihenfolge zu ändern."
+msgstr "Drag the handle to change the order."
+
+msgid "Noch keine Einträge. Füge unten Stücke oder eine Kategorie hinzu."
+msgstr "No entries yet. Add pieces or a category below."
+
+msgid "Noch keine Einträge. Füge unten Stücke oder eine Zwischenüberschrift hinzu."
+msgstr "No entries yet. Add pieces or a subheading below."
+
+msgid "Notensatz suchen"
+msgstr "Search score set"
+
+msgid "Mappe anlegen"
+msgstr "Create folder"
+
+msgid "Setlist anlegen"
+msgstr "Create setlist"
+
+msgid "z. B. Unterhaltungsmappe"
+msgstr "e.g. Entertainment folder"
+
+msgid "z. B. Frühjahrskonzert"
+msgstr "e.g. Spring concert"
+
+msgid "Bei „Alphabetisch“ sortiert Tutti die Stücke beim Speichern innerhalb jeder Kategorie nach Titel."
+msgstr "With \"Alphabetical\", Tutti sorts the pieces by title within each category when saving."
+
+msgid "Anlegen und Stücke hinzufügen"
+msgstr "Create and add pieces"
+
+msgid "Lege eine Setlist für euren nächsten Auftritt an und füge Stücke aus den Noten hinzu."
+msgstr "Create a setlist for your next performance and add pieces from the sheet music."
+
+msgid "Dein Notenwart legt die Setlists für eure Auftritte an."
+msgstr "Your music librarian creates the setlists for your performances."
+
+msgid "Drucken"
+msgstr "Print"
+
+msgid "Variante"
+msgstr "Variant"
+
+msgid "Anpassen"
+msgstr "Customize"
+
+msgid "Anwenden"
+msgstr "Apply"
+
+msgid "Aufnahmen weglassen"
+msgstr "Leave out recordings"
+
+msgid "Aufnahmen mitdrucken"
+msgstr "Print recordings"
+
+msgid "Logo %(name)s"
+msgstr "%(name)s logo"
+
+msgid "Nr."
+msgstr "No."
+
+msgid "Tonart · Takt · Tempo"
+msgstr "Key · Time · Tempo"
+
+msgid "GEMA-Nr."
+msgstr "GEMA no."
+
+msgid "Archiv"
+msgstr "Archive"
+
+msgid "Aufnahme: %(url)s"
+msgstr "Recording: %(url)s"
+
+msgid "%(num)s Mappe"
+msgid_plural "%(num)s Mappen"
+msgstr[0] "%(num)s folder"
+msgstr[1] "%(num)s folders"
+
+msgid "Noch keine Mappen."
+msgstr "No folders yet."
+
+msgid "Eine Mappe ist das aktuelle Repertoire, zum Beispiel für eine Saison: ohne Datum, in Kategorien wie „Marschbuch“ oder „Kirchennoten“."
+msgstr "A folder is the current repertoire, for example for a season: without a date, in categories like \"March book\" or \"church music\"."
+
+msgid "%(rows)s Zeilen, %(columns)s Spalten"
+msgstr "%(rows)s rows, %(columns)s columns"
+
+msgid "Spalten zuordnen"
+msgstr "Map columns"
+
+msgid "– nicht importieren –"
+msgstr "– do not import –"
+
+msgid "(Spalte %(number)s)"
+msgstr "(column %(number)s)"
+
+msgid "Vorschau der ersten Zeilen"
+msgstr "Preview of the first rows"
+
+msgid "Prüfbericht"
+msgstr "Check report"
+
+msgid "%(num)s neu"
+msgstr "%(num)s new"
+
+msgid "%(num)s mit vorhandenem Stück"
+msgstr "%(num)s with an existing piece"
+
+msgid "%(num)s übersprungen"
+msgstr "%(num)s skipped"
+
+msgid "%(num)s mit Fehler"
+msgstr "%(num)s with errors"
+
+msgid "Bestandsimport prüfen"
+msgstr "Check stock import"
+
+msgid "Zeile %(number)s: %(title)s"
+msgstr "Row %(number)s: %(title)s"
+
+msgid "(ohne Titel)"
+msgstr "(untitled)"
+
+msgid "übersprungen"
+msgstr "skipped"
+
+msgid "Katalog"
+msgstr "Catalog"
+
+msgid "%(num)s Notensatz anlegen"
+msgid_plural "%(num)s Notensätze anlegen"
+msgstr[0] "Create %(num)s score set"
+msgstr[1] "Create %(num)s score sets"
+
+msgid "Zeilen mit Fehlern und übersprungene Zeilen werden nicht angelegt. Die Notensätze haben noch keine Stimmen und stehen auf „fehlt“."
+msgstr "Rows with errors and skipped rows are not created. The score sets have no parts yet and are set to \"missing\"."
+
+msgid "Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben."
+msgstr "Nothing results from this assignment. Check the columns and the notes above."
+
+msgid "CSV- oder Excel-Datei (.xlsx)"
+msgstr "CSV or Excel file (.xlsx)"
+
+msgid "Die erste Zeile enthält die Spaltenüberschriften, höchstens %(max)s Zeilen. Im nächsten Schritt ordnest du die Spalten zu und siehst, was passieren würde. Angelegt wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert."
+msgstr "The first row contains the column headings, at most %(max)s rows. In the next step you assign the columns and see what would happen. Nothing is created until you confirm; the file is not stored."
+
+msgid "Mögliche Felder:"
+msgstr "Possible fields:"
+
+msgid "Lege den vorhandenen Bestand aus einer Tabelle an."
+msgstr "Create the existing stock from a spreadsheet."
+
+msgid "Die Datei ist keine forScore-Datei."
+msgstr "The file is not a forScore file."
+
+msgid "Die forScore-Datei ist beschädigt."
+msgstr "The forScore file is damaged."
+
+msgid "Die Datei ist keine forScore-Setlist."
+msgstr "The file is not a forScore setlist."
+
+msgid "Die forScore-Setlist ist beschädigt."
+msgstr "The forScore setlist is damaged."
+
+msgid "Die forScore-Setlist ist zu groß."
+msgstr "The forScore setlist is too large."
+
+msgid "Die forScore-Setlist ist zu tief verschachtelt."
+msgstr "The forScore setlist is nested too deeply."
+
+msgid "Die forScore-Setlist enthält unbekannte Werte."
+msgstr "The forScore setlist contains unknown values."
+
+msgid "Die forScore-Setlist enthält einen Zirkelverweis."
+msgstr "The forScore setlist contains a circular reference."
+
+msgid "Die forScore-Setlist enthält unbekannte Objekte."
+msgstr "The forScore setlist contains unknown objects."
+
+msgid "Die forScore-Setlist enthält ein ungültiges Datum."
+msgstr "The forScore setlist contains an invalid date."
+
+msgid "Die Datei ist keine forScore-Datei oder beschädigt."
+msgstr "The file is not a forScore file or is damaged."
+
+msgid "Die Datei ist entpackt zu groß."
+msgstr "The file is too large once unpacked."
+
+msgid "Die Datei ist unvollständig."
+msgstr "The file is incomplete."
+
+msgid "Das forScore-Backup ist beschädigt."
+msgstr "The forScore backup is damaged."
+
+msgid "Das forScore-Backup enthält zu viele Dateien."
+msgstr "The forScore backup contains too many files."
+
+msgid "Die Datei ist kein forScore-Backup."
+msgstr "The file is not a forScore backup."
+
+msgid "Das forScore-Backup enthält keine Bibliothek."
+msgstr "The forScore backup contains no library."
+
+msgid "Die forScore-Setlist hat zu viele Einträge."
+msgstr "The forScore setlist has too many entries."
+
+msgid "Eine Datei der forScore-Setlist hat keinen Namen."
+msgstr "A file of the forScore setlist has no name."
+
+msgid "Eine Datei der forScore-Setlist enthält kein PDF."
+msgstr "A file of the forScore setlist contains no PDF."
+
+msgid "Die PDFs der forScore-Setlist sind zu groß."
+msgstr "The PDFs of the forScore setlist are too large."
+
+msgid "Das forScore-Backup enthält zu viele Setlists."
+msgstr "The forScore backup contains too many setlists."
+
+msgid "Die Setlists des forScore-Backups haben zu viele Einträge."
+msgstr "The setlists of the forScore backup have too many entries."
+
+msgid "Die Datei enthält keine forScore-Setlist."
+msgstr "The file contains no forScore setlist."
+
+msgid "Die Dateien der forScore-Setlist sind beschädigt."
+msgstr "The files of the forScore setlist are damaged."
+
+msgid "Vollständig"
+msgstr "Complete"
+
+msgid "Unvollständig"
+msgstr "Incomplete"
+
+msgid "Fehlt"
+msgstr "Missing"
+
+msgid "Manuell"
+msgstr "Manual"
+
+msgid "Alphabetisch je Kategorie"
+msgstr "Alphabetical by category"
+
+msgid "geplant"
+msgstr "planned"
+
+msgid "gespielt"
+msgstr "played"
+
+msgctxt "Noten"
+msgid "Übernehmen"
+msgstr "Apply"
+
+msgctxt "Noten"
+msgid "unsicher"
+msgstr "uncertain"
+
+msgctxt "Noten"
+msgid "Ausleihen"
+msgstr "Lend"
+
+msgctxt "Noten"
+msgid "Stück"
+msgstr "Piece"
+
+msgctxt "Noten"
+msgid "Fehler"
+msgstr "Error"
+
+msgid "1 Stück"
+msgstr "1 piece"
+
+msgid "%(count)s Stücke"
+msgstr "%(count)s pieces"
+
+msgid "leicht"
+msgstr "easy"
+
+msgid "mittel"
+msgstr "medium"
+
+msgid "schwer"
+msgstr "hard"
+
+msgid "Noch nicht importiert: "
+msgstr "Not imported yet: "
+
+msgid "Ohne PDF im Export: "
+msgstr "No PDF in the export: "
+
+# Headings of the loan pages, whole phrases (#580)
+msgid "Notensatz ausleihen"
+msgstr "Lend score set"
+
+msgid "Notensätze ausleihen"
+msgstr "Lend score sets"
+
+msgctxt "in a sentence"
+msgid "Notensatz"
+msgstr "score set"
+
+msgctxt "in a sentence"
+msgid "Notensätze"
+msgstr "score sets"

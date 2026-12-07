@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, staging_path
+from tutti.i18n import N_, _, current_language, reset_language, set_language
 from tutti.models import (
     FolderExport,
     FolderExportFormat,
@@ -102,16 +103,14 @@ HEARTBEAT_INTERVAL = 60.0
 # Jobs a member may have queued or running at once, so nobody fills the disk with builds
 MAX_OPEN_JOBS = 3
 
-ABANDONED = "Der Bau wurde mehrmals unterbrochen. Bitte versuche es später noch einmal."
-FAILED = "Die Mappe konnte nicht gebaut werden."
-TOO_LARGE = "Die Stimmen sind zusammen zu groß für einen Download."
-FILE_MISSING = "Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart."
-NOT_A_MEMBER = "Du bist nicht mehr Mitglied der Gruppe."
-NOTHING_LEFT = "Die Mappe enthält keine Stimmen mehr."
-PART_GONE = "Diese Stimme gibt es in der Setlist nicht mehr."
-TOO_MANY = (
-    f"Es sind schon {MAX_OPEN_JOBS} Mappen für dich in Arbeit. Warte, bis eine davon fertig ist."
-)
+ABANDONED = N_("Der Bau wurde mehrmals unterbrochen. Bitte versuche es später noch einmal.")
+FAILED = N_("Die Mappe konnte nicht gebaut werden.")
+TOO_LARGE = N_("Die Stimmen sind zusammen zu groß für einen Download.")
+FILE_MISSING = N_("Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart.")
+NOT_A_MEMBER = N_("Du bist nicht mehr Mitglied der Gruppe.")
+NOTHING_LEFT = N_("Die Mappe enthält keine Stimmen mehr.")
+PART_GONE = N_("Diese Stimme gibt es in der Setlist nicht mehr.")
+TOO_MANY = N_("Es sind schon {max} Mappen für dich in Arbeit. Warte, bis eine davon fertig ist.")
 
 # File endings of the cache files per format
 SUFFIXES = {
@@ -252,7 +251,7 @@ def queue_export(
         member already has ``MAX_OPEN_JOBS`` other jobs queued or running.
     """
     if plan.size_bytes > BACKGROUND_MAX_BYTES:
-        raise ExportFailedError(TOO_LARGE)
+        raise ExportFailedError(_(TOO_LARGE))
     setlist = plan.setlist
     key = cache_key_of(plan, fmt, group.name)
     earlier = db.scalars(
@@ -282,7 +281,7 @@ def queue_export(
         )
     )
     if open_jobs >= MAX_OPEN_JOBS:
-        raise ExportFailedError(TOO_MANY)
+        raise ExportFailedError(_(TOO_MANY).format(max=MAX_OPEN_JOBS))
     job = FolderExport(
         group_id=setlist.group_id,
         user_id=user.id,
@@ -291,6 +290,7 @@ def queue_export(
         part=part or None,
         since=plan.since,
         cache_key=key,
+        language=current_language(),
         total_files=plan.file_count,
     )
     db.add(job)
@@ -460,11 +460,11 @@ def _own_parts(db: Session, job: FolderExport, setlist: Setlist) -> list[OwnPart
     :raises ExportFailedError: When the member left the group or the chosen part is gone.
     """
     if job.user_id is None:
-        raise ExportFailedError(NOT_A_MEMBER)
+        raise ExportFailedError(_(NOT_A_MEMBER))
     if job.part:
         choice: PartChoice | None = choice_for(setlist, job.part)
         if choice is None:
-            raise ExportFailedError(PART_GONE)
+            raise ExportFailedError(_(PART_GONE))
         return [choice]
     membership = db.scalar(
         select(Membership)
@@ -472,7 +472,7 @@ def _own_parts(db: Session, job: FolderExport, setlist: Setlist) -> list[OwnPart
         .options(selectinload(Membership.instruments))
     )
     if membership is None:
-        raise ExportFailedError(NOT_A_MEMBER)
+        raise ExportFailedError(_(NOT_A_MEMBER))
     return list(membership.instruments)
 
 
@@ -494,7 +494,7 @@ def _load_setlist(db: Session, job: FolderExport) -> Setlist:
         )
     )
     if setlist is None:
-        raise ExportFailedError(NOTHING_LEFT)
+        raise ExportFailedError(_(NOTHING_LEFT))
     return setlist
 
 
@@ -518,9 +518,9 @@ def build_export(
     store = file_store(settings)
     plan = plan_download(store, group, setlist, _own_parts(db, job, setlist), job.since)
     if not plan.available:
-        raise ExportFailedError(NOTHING_LEFT)
+        raise ExportFailedError(_(NOTHING_LEFT))
     if plan.size_bytes > BACKGROUND_MAX_BYTES:
-        raise ExportFailedError(TOO_LARGE)
+        raise ExportFailedError(_(TOO_LARGE))
     job.cache_key = cache_key_of(plan, job.format, group.name)
     job.total_files = plan.file_count
     db.commit()
@@ -545,9 +545,9 @@ def build_export(
                 directory = folder_cache_directory(settings.data_dir, job.group_id)
                 built = cached_folder(plan, job.format.value, directory, path_of, progress=progress)
     except ForscoreTooLargeError as error:
-        raise ExportFailedError(TOO_LARGE) from error
+        raise ExportFailedError(_(TOO_LARGE)) from error
     except FolderFileMissingError as error:
-        raise ExportFailedError(FILE_MISSING) from error
+        raise ExportFailedError(_(FILE_MISSING)) from error
     publish(settings, store, job, built)
 
 
@@ -662,6 +662,9 @@ def run_one(factory: sessionmaker[Session], settings: Settings) -> bool:
         job_id, attempt = job.id, job.attempts
         reporter = _Reporter(factory, job_id, attempt)
         values: dict[str, object]
+        # The worker has no request: the job carries the language of the member who asked, so
+        # the table of contents and the cache key match what that member's next request expects
+        language = set_language(job.language)
         try:
             with _Heartbeat(reporter):
                 build_export(db, settings, job, reporter)
@@ -674,6 +677,8 @@ def run_one(factory: sessionmaker[Session], settings: Settings) -> bool:
             values = {"status": FolderExportStatus.FAILED, "message": FAILED}
         else:
             values = {"status": FolderExportStatus.DONE, "done_files": FolderExport.total_files}
+        finally:
+            reset_language(language)
         db.execute(
             update(FolderExport)
             .where(

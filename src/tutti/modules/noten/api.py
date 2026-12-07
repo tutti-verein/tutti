@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.i18n import N_, _
 from tutti.links.service import link_for, may_create_links
 from tutti.loans.service import is_overdue, open_loan, open_loans_for
 from tutti.models import (
@@ -123,10 +124,10 @@ from tutti.web_links import clean_url
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["noten"])
 
-ARCHIVE_NUMBER_TAKEN = "Diese Archivnummer ist in der Gruppe schon vergeben."
-ALREADY_UPLOADED = "Diese Datei ist hier schon hochgeladen."
-ALREADY_PLAYED = "Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern."
-TITLE_REQUIRED = "Bitte einen Titel angeben."
+ARCHIVE_NUMBER_TAKEN = N_("Diese Archivnummer ist in der Gruppe schon vergeben.")
+ALREADY_UPLOADED = N_("Diese Datei ist hier schon hochgeladen.")
+ALREADY_PLAYED = N_("Diese Setlist ist gespielt. Öffne sie wieder, um sie zu ändern.")
+TITLE_REQUIRED = N_("Bitte einen Titel angeben.")
 
 
 # --- Response and request models -------------------------------------------------------------
@@ -618,7 +619,7 @@ def get_planned_setlist(setlist: GroupSetlist) -> Setlist:
     :raises HTTPException: 409 when the setlist was played.
     """
     if setlist.status == SetlistStatus.PLAYED:
-        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_PLAYED)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(ALREADY_PLAYED))
     return setlist
 
 
@@ -981,7 +982,7 @@ def download_score_file(
     """
     store = file_store(request.app.state.settings)
     if store.size(file_key(score_set, score_file.stored_name)) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, FILE_MISSING)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(FILE_MISSING))
     count_download(db, ctx.group, score_set.id)
     db.commit()
     return part_response(request, score_set, score_file, metadata=metadata)
@@ -1017,7 +1018,7 @@ def create_score_set(ctx: ApiWriteAccess, db: DbSession, data: ScoreSetInput) ->
     if data.piece_id and chosen_piece is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     if chosen_piece is None and not data.title.strip():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, TITLE_REQUIRED)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _(TITLE_REQUIRED))
 
     piece = chosen_piece or new_piece(ctx.group)
     if chosen_piece is None:
@@ -1029,7 +1030,7 @@ def create_score_set(ctx: ApiWriteAccess, db: DbSession, data: ScoreSetInput) ->
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, ARCHIVE_NUMBER_TAKEN) from error
+        raise HTTPException(status.HTTP_409_CONFLICT, _(ARCHIVE_NUMBER_TAKEN)) from error
     return detail_of(score_set, ctx)
 
 
@@ -1047,7 +1048,7 @@ def update_score_set(
     :raises HTTPException: 422 without title, 409 for a taken archive number.
     """
     if not data.title.strip():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, TITLE_REQUIRED)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _(TITLE_REQUIRED))
     # Reaching this point proves that this group owns a score set of the piece
     apply_piece_fields(piece_for_editing(db, ctx.group, score_set), data)
     apply_score_set_fields(db, score_set, data)
@@ -1055,7 +1056,7 @@ def update_score_set(
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, ARCHIVE_NUMBER_TAKEN) from error
+        raise HTTPException(status.HTTP_409_CONFLICT, _(ARCHIVE_NUMBER_TAKEN)) from error
     refresh_status(db, score_set)
     return detail_of(score_set, ctx)
 
@@ -1083,10 +1084,11 @@ def delete_score_set_endpoint(
     ).all()
     if names:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, f"Dieser Notensatz steht noch auf: {', '.join(names)}."
+            status.HTTP_409_CONFLICT,
+            _("Dieser Notensatz steht noch auf: {names}.").format(names=", ".join(names)),
         )
     if open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, LENT_CANNOT_DELETE)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(LENT_CANNOT_DELETE))
     prefix = score_set_key(score_set.group_id, score_set.id)
     had_receipt = score_set.receipt_stored_name is not None
     delete_score_set(db, score_set)
@@ -1155,7 +1157,7 @@ def upload_score_file(
     )
     if is_duplicate:
         store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, ALREADY_UPLOADED)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED))
 
     score_file = ScoreFile(
         score_set_id=score_set.id,
@@ -1175,7 +1177,7 @@ def upload_score_file(
     except IntegrityError as error:
         db.rollback()
         store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, ALREADY_UPLOADED) from error
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED)) from error
     refresh_status(db, score_set)
     detail = detail_of(score_set, ctx)
     return next(f for f in detail.files if f.id == score_file.id)
@@ -1255,7 +1257,7 @@ def add_comment(
     """
     body = data.body.strip()
     if not body:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Der Kommentar ist leer.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Der Kommentar ist leer."))
     comment = ScoreSetComment(score_set_id=score_set.id, author_id=ctx.user.id, body=body)
     db.add(comment)
     db.commit()
@@ -1428,11 +1430,13 @@ def save_entries(db: Session, setlist: Setlist, entries: list[EntryInput]) -> No
             text = (entry.text or "").strip()
             if not text:
                 raise HTTPException(
-                    status.HTTP_400_BAD_REQUEST, "Eine Überschrift braucht einen Text."
+                    status.HTTP_400_BAD_REQUEST, _("Eine Überschrift braucht einen Text.")
                 )
             drafts.append(EntryDraft(SetlistEntryKind.HEADING, text=text))
         elif entry.score_set_id is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ein Stück braucht einen Notensatz.")
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, _("Ein Stück braucht einen Notensatz.")
+            )
         else:
             drafts.append(EntryDraft(SetlistEntryKind.PIECE, score_set_id=entry.score_set_id))
     try:

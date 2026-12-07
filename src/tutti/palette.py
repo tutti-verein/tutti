@@ -10,6 +10,17 @@ This module has no dependencies, so the icon script can import it without the ap
 from dataclasses import dataclass
 
 
+def N_(message: str) -> str:
+    """Marks a label for translation without translating it (``tutti.i18n.N_``).
+
+    Defined here so the module stays free of dependencies; templates translate with ``_()``.
+
+    :param message: German label.
+    :return: The label unchanged.
+    """
+    return message
+
+
 @dataclass(frozen=True)
 class Accent:
     """One accent of the palette.
@@ -28,12 +39,12 @@ DEFAULT_ACCENT = "petrol"
 
 # Order is the order of the choice under "Mein Profil"
 ACCENTS: tuple[Accent, ...] = (
-    Accent("petrol", "Petrol", "#0f766e"),
-    Accent("red", "Rot", "#ab383d"),
-    Accent("orange", "Orange", "#b2511e"),
-    Accent("yellow", "Gelb", "#976b15"),
-    Accent("blue", "Blau", "#2765a5"),
-    Accent("purple", "Lila", "#754d9e"),
+    Accent("petrol", N_("Petrol"), "#0f766e"),
+    Accent("red", N_("Rot"), "#ab383d"),
+    Accent("orange", N_("Orange"), "#b2511e"),
+    Accent("yellow", N_("Gelb"), "#976b15"),
+    Accent("blue", N_("Blau"), "#2765a5"),
+    Accent("purple", N_("Lila"), "#754d9e"),
 )
 
 

@@ -31,6 +31,7 @@ from tests.factories import (
 from tests.helpers import log_in
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.i18n import LANGUAGE_COOKIE
 from tutti.models import (
     Group,
     GroupRole,
@@ -277,6 +278,29 @@ def test_form_is_titled_gegenstand_ausgeben(
     assert "Tenorhorn" in response.text
     assert "z. B. mit Koffer und Mundstück" in response.text
     assert "Tenorhorn 2 fehlt" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("language", "heading"), [("de", "Gegenstand ausgeben"), ("en", "Issue item")]
+)
+def test_form_heading_follows_the_language(
+    client: TestClient,
+    settings: Settings,
+    keeper: User,
+    item: InventoryItem,
+    language: str,
+    heading: str,
+) -> None:
+    """The heading is one phrase per language, "Issue item" and never "issue Item" (#580)."""
+    log_in(client, keeper, settings)
+    client.cookies.set(LANGUAGE_COOKIE, language)
+
+    response = client.get(f"{WEB}/loans/new", params={"kind": KIND, "object_id": item.id})
+
+    assert response.status_code == 200
+    assert f"<h1>{heading}</h1>" in flat(response.text).replace("<h1> ", "<h1>").replace(
+        " </h1>", "</h1>"
+    )
 
 
 def test_issuing_stores_the_loan_and_flashes_ausgegeben_an(

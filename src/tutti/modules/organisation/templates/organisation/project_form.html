@@ -1,0 +1,122 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form to create or change a project (#443). Errors are shown at the field. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% block content %}
+{# Attributes tying an input to its error message #}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/organisation/projects" %}
+{% if project %}{{ back_link(back, project.name) }}{% else %}{{ back_link(back, _("Projekte")) }}{% endif %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Projekt bearbeiten") if project else _("Neues Projekt") }}</h1>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Allgemein") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-8">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="kind">{{ _("Art") }}</label>
+        <select class="form-select{{ invalid('kind') }}" id="kind" name="kind">
+          {% for value, label in kind_labels.items() %}
+          <option value="{{ value }}" {{ "selected" if value == values.kind }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("kind") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="location">{{ _("Ort") }}</label>
+        <input class="form-control{{ invalid('location') }}" id="location" name="location" value="{{ values.location }}" {{ suggest_attrs(ctx, "organisation.location", "location") }}>
+        {{ suggest_list("location") }}
+        {{ feedback("location") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="status">{{ _("Status") }}</label>
+        <select class="form-select{{ invalid('status') }}" id="status" name="status">
+          {% for value, label in status_labels.items() %}
+          <option value="{{ value }}" {{ "selected" if value == values.status }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("status") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
+        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="4">{{ values.description }}</textarea>
+        {{ feedback("description") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Zeitraum") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="starts_on">{{ _("Beginn der Planung") }}</label>
+        <input class="form-control{{ invalid('starts_on') }}" type="date" id="starts_on" name="starts_on" value="{{ values.starts_on }}">
+        {{ feedback("starts_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="ends_on">{{ _("Ende der Planung") }}</label>
+        <input class="form-control{{ invalid('ends_on') }}" type="date" id="ends_on" name="ends_on" value="{{ values.ends_on }}">
+        {{ feedback("ends_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="event_starts_on">{{ _("Veranstaltung von") }}</label>
+        <input class="form-control{{ invalid('event_starts_on') }}" type="date" id="event_starts_on" name="event_starts_on" value="{{ values.event_starts_on }}" aria-describedby="event-days-hint{% if errors.get('event_starts_on') %} event_starts_on-error{% endif %}">
+        {{ feedback("event_starts_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="event_ends_on">{{ _("Veranstaltung bis") }}</label>
+        <input class="form-control{{ invalid('event_ends_on') }}" type="date" id="event_ends_on" name="event_ends_on" value="{{ values.event_ends_on }}" aria-describedby="event-days-hint{% if errors.get('event_ends_on') %} event_ends_on-error{% endif %}">
+        {{ feedback("event_ends_on") }}
+      </div>
+      <div class="col-12">
+        <small class="form-text" id="event-days-hint">{{ _("Die Veranstaltungstage gelten nur bei der Art „Veranstaltung“.") }}</small>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="closed_on">{{ _("Abgeschlossen oder abgesagt am") }}</label>
+        <input class="form-control{{ invalid('closed_on') }}" type="date" id="closed_on" name="closed_on" value="{{ values.closed_on }}" aria-describedby="closed_on-hint{% if errors.get('closed_on') %} closed_on-error{% endif %}">
+        <small class="form-text" id="closed_on-hint">{{ _("Nur bei Abgeschlossen oder Abgesagt, leer: heute.") }}</small>
+        {{ feedback("closed_on") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Leitung") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="lead_membership_id">{{ _("Mitglied") }}</label>
+        <select class="form-select{{ invalid('lead') }}" id="lead_membership_id" name="lead_membership_id">
+          <option value="">{{ _("– kein Mitglied –") }}</option>
+          {% for membership_id, display_name in members %}
+          <option value="{{ membership_id }}" {{ "selected" if membership_id|string == values.lead_membership_id|string }}>{{ display_name }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("lead") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="lead_name">{{ _("oder Name ohne Konto") }}</label>
+        <input class="form-control" id="lead_name" name="lead_name" value="{{ values.lead_name }}" {{ suggest_attrs(ctx, "organisation.person", "lead_name") }}>
+        {{ suggest_list("lead_name") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

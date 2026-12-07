@@ -1,0 +1,140 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A category of the list to bring (#544, bring_routes.show_category): figures (need, firm, unsure, missing or
+   surplus), the pledges with name, sort, number, hint and "?" for unsure ones, then last year's pledges of the
+   category with the same name on the same day (#448) as orientation. Everybody who reads the project sees names
+   and sorts; phone numbers of the card index and the forms to add a pledge and to change or delete the category
+   need organisation.helfer. Context: project, view (CategoryView), plan_days, last_year, last_view, phones,
+   can_helpers, choices, pledge_values, category_values, errors, list_url, base, org_base and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "organisation/_bring_macros.html" import balance %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% set category = view.category %}
+{% set figures = view.figures %}
+{{ back_link(list_url, _("Mitbringliste")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ category.name }}</h1>
+    <p>{{ project.name }} · {{ view.day.day|date_de }} · {{ day_kind_labels[view.day.kind.value] }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ list_url }}/print?day={{ view.day.day.isoformat() }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Liste für die Theke") }}</a>
+  </div>
+</div>
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Bedarf") }}</dt><dd>{{ figures.needed or "–" }}</dd></div>
+  <div><dt>{{ _("Zugesagt") }}</dt><dd>{{ figures.firm }}</dd></div>
+  <div><dt>{{ _("Unsicher") }}</dt><dd>{{ figures.tentative }}</dd></div>
+  <div><dt>{{ _("Stand") }}</dt><dd>{{ balance(figures) }}</dd></div>
+  {% if last_view %}<div><dt>{{ _("Vorjahr") }}</dt><dd>{{ last_view.figures.firm }} / {{ last_view.figures.needed or "–" }}</dd></div>{% endif %}
+</dl>
+
+<section class="nw-section" id="zusagen" aria-labelledby="pledges-heading">
+  <h2 id="pledges-heading">{{ _("Zusagen") }}</h2>
+  {% if view.entries %}
+  <div class="nw-table">
+    <table class="table mb-0 nw-bring-pledges">
+      <thead>
+        <tr>
+          <th scope="col">{{ _("Name") }}</th>
+          <th scope="col">{{ _("Sorte") }}</th>
+          <th scope="col">{{ _("Anzahl") }}</th>
+          <th scope="col">{{ _("Hinweis") }}</th>
+          {% if can_helpers %}<th scope="col">{{ _("Telefon") }}</th>{% endif %}
+          {% if can_helpers %}<th scope="col"><span class="visually-hidden">{{ _("Aktionen") }}</span></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in view.entries %}
+        {% set pledge = entry.pledge %}
+        <tr{% if pledge.tentative %} class="nw-muted"{% endif %}>
+          <td>{% if entry.kind == "deleted" %}<em>{{ entry.name }}</em>{% else %}{{ entry.name }}{% endif %}{% if pledge.tentative %} <span class="nw-badge nw-badge-muted" title="{{ _('unsicher') }}">?</span>{% endif %}</td>
+          <td>{{ pledge.variety or "" }}</td>
+          <td class="nw-num">{{ pledge.quantity }}</td>
+          <td>{% if pledge.hint %}<span class="nw-badge nw-badge-accent">{{ pledge.hint }}</span>{% endif %}</td>
+          {% if can_helpers %}<td>{% if pledge.person_id and phones.get(pledge.person_id) %}<a href="tel:{{ phones[pledge.person_id] }}">{{ phones[pledge.person_id] }}</a>{% endif %}</td>{% endif %}
+          {% if can_helpers %}
+          <td class="text-nowrap text-end">
+            <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/bring-pledges/{{ pledge.id }}/edit" aria-label="{{ _("Zusage von %(name)s ändern", name=entry.name) }}" title="{{ _('Ändern') }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+            <form class="d-inline" method="post" action="{{ org_base }}/bring-pledges/{{ pledge.id }}/delete" data-confirm="{{ _("Zusage von %(name)s löschen?", name=entry.name) }}">
+              {% include "_csrf.html" %}
+              <button class="btn btn-sm btn-outline-danger" aria-label="{{ _("Zusage von %(name)s löschen", name=entry.name) }}" title="{{ _('Löschen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Zusagen.") }}</p>
+  {% endif %}
+
+  {% if can_helpers %}
+  <form class="nw-card mt-2" method="post" action="{{ base }}/pledges">
+    {% include "_csrf.html" %}
+    <fieldset>
+      <legend class="fs-6 fw-semibold">{{ _("Zusage eintragen") }}</legend>
+      {% with values=pledge_values, prefix="pledge_" %}{% include "organisation/_bring_pledge_fields.html" %}{% endwith %}
+      <div class="nw-actions mt-2"><button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Zusage") }}</button></div>
+    </fieldset>
+  </form>
+  {% endif %}
+</section>
+
+{% if last_view %}
+<section class="nw-section" id="vorjahr" aria-labelledby="last-year-heading">
+  <h2 id="last-year-heading">{{ _("Vorjahr") }}</h2>
+  <p class="nw-muted">{{ last_year.project.name }}, {{ last_view.day.day|date_de }}: {{ _("Bedarf %(needed)s, zugesagt %(firm)s", needed=last_view.figures.needed or "–", firm=last_view.figures.firm) }}{% if last_view.figures.tentative %}, {{ _("unsicher %(count)s", count=last_view.figures.tentative) }}{% endif %}.</p>
+  {% if last_view.entries %}
+  <ul class="nw-list">
+    {% for entry in last_view.entries %}
+    <li class="nw-card">{{ entry.name }}{% if entry.pledge.variety %}: {{ entry.pledge.variety }}{% endif %} ({{ entry.pledge.quantity }}){% if entry.pledge.hint %} · {{ entry.pledge.hint }}{% endif %}{% if entry.pledge.tentative %} ?{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_helpers %}
+<section class="nw-section" id="kategorie" aria-labelledby="category-heading">
+  <h2 id="category-heading">{{ _("Kategorie ändern") }}</h2>
+  <form class="nw-card" method="post" action="{{ base }}">
+    {% include "_csrf.html" %}
+    <div class="nw-shift-setup-row">
+      <div>
+        <label class="form-label" for="category-day">{{ _("Tag") }}</label>
+        <select class="form-select{{ invalid('category_day_id') }}" id="category-day" name="day_id">
+          {% for day in plan_days %}<option value="{{ day.id }}"{% if category_values.day_id == day.id|string %} selected{% endif %}>{{ day.day|date_de }} · {{ day_kind_labels[day.kind.value] }}</option>{% endfor %}
+        </select>
+        {{ feedback("category_day_id") }}
+      </div>
+      <div>
+        <label class="form-label" for="category-name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('category_name') }}" id="category-name" name="name" value="{{ category_values.name }}" maxlength="200" required>
+        {{ feedback("category_name") }}
+      </div>
+      <div>
+        <label class="form-label" for="category-needed">{{ _("Bedarf (Stück)") }}</label>
+        <input class="form-control{{ invalid('category_needed') }}" type="number" min="0" max="{{ max_needed }}" id="category-needed" name="needed" value="{{ category_values.needed }}">
+        {{ feedback("category_needed") }}
+      </div>
+      <div>
+        <label class="form-label" for="category-position">{{ _("Reihenfolge") }}</label>
+        <input class="form-control{{ invalid('category_position') }}" type="number" min="0" max="999" id="category-position" name="position" value="{{ category_values.position }}">
+        {{ feedback("category_position") }}
+      </div>
+      <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Speichern") }}</button></div>
+    </div>
+  </form>
+  <form class="mt-2" method="post" action="{{ base }}/delete" data-confirm="{{ _("Kategorie „%(name)s“ mit allen Zusagen löschen?", name=category.name) }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kategorie löschen") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

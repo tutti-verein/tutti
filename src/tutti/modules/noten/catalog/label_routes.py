@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from tutti.access import READ_ONLY_MESSAGE
 from tutti.db import DbSession
+from tutti.i18n import N_, _
 from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS
 from tutti.labels.render import MAX_LABELS, preview_png, render_labels
 from tutti.links.service import may_create_links
@@ -27,8 +28,8 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/scores/labels")
 
-TOO_MANY = f"Höchstens {MAX_LABELS} Etiketten auf einmal, bitte die Auswahl eingrenzen."
-NOTHING = "Keine Notensätze in dieser Auswahl."
+TOO_MANY = N_("Höchstens {max} Etiketten auf einmal, bitte die Auswahl eingrenzen.")
+NOTHING = N_("Keine Notensätze in dieser Auswahl.")
 
 
 def check_drawing(request: Request, ctx: WriteAccess) -> None:
@@ -120,9 +121,9 @@ def label_page(
     if not may_create_links(ctx.group):
         error: str | None = READ_ONLY_MESSAGE
     elif len(score_sets) > MAX_LABELS:
-        error = TOO_MANY
+        error = _(TOO_MANY).format(max=MAX_LABELS)
     else:
-        error = NOTHING if not score_sets else None
+        error = _(NOTHING) if not score_sets else None
     return templates.TemplateResponse(
         request,
         "scores/labels.html",
@@ -182,7 +183,8 @@ def label_pdf(
     score_sets = selected_score_sets(db, ctx.group.id, query.selection)
     if not score_sets or len(score_sets) > MAX_LABELS:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, NOTHING if not score_sets else TOO_MANY
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            _(NOTHING) if not score_sets else _(TOO_MANY).format(max=MAX_LABELS),
         )
     labels = score_set_labels(db, request.app.state.settings, ctx.group, score_sets)
     db.commit()

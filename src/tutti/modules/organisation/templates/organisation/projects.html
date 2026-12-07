@@ -1,0 +1,78 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# List of projects (#443): filter bar, one card per project with dates, lead, progress and next milestone.
+   Receives ``rows`` (ProjectRow), ``paths`` (project id -> url), ``q``, ``kind``, ``show`` and the label maps. #}
+{% extends "group_base.html" %}
+{% block content %}
+{% set filtered = q or kind or show %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Projekte") }}</h1>
+    <p>{{ _("Projekte und Veranstaltungen von %(group_name)s", group_name=ctx.group.name) }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    {% if can_use_templates %}
+    <a href="/g/{{ ctx.group.slug }}/organisation/templates" class="btn btn-outline-secondary"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Aus Vorlage") }}</a>
+    {% endif %}
+    <a href="/g/{{ ctx.group.slug }}/organisation/projects/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neues Projekt") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+<form method="get" action="/g/{{ ctx.group.slug }}/organisation/projects" class="nw-filters" role="search">
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="project-q">{{ _("Projekte durchsuchen") }}</label>
+    <input class="form-control" id="project-q" name="q" type="search" value="{{ q }}" placeholder="{{ _("Name, Ort oder Beschreibung suchen") }}">
+  </div>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="project-kind">{{ _("Art") }}</label>
+      <select class="form-select" id="project-kind" name="kind">
+        <option value="">{{ _("Alle Arten") }}</option>
+        {% for key, label in kind_labels.items() %}
+        <option value="{{ key }}" {{ "selected" if key == kind }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-5">
+      <label class="form-label" for="project-show">{{ _("Anzeigen") }}</label>
+      <select class="form-select" id="project-show" name="show">
+        {% for key, label in status_filters.items() %}
+        <option value="{{ key }}" {{ "selected" if key == show }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+<p class="nw-count">{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", rows | length) }}</p>
+{% if rows %}
+<div class="d-grid gap-3">
+  {% for row in rows %}
+  {% include "organisation/_project_card.html" %}
+  {% endfor %}
+</div>
+{% elif filtered %}
+<div class="nw-empty">
+  <i class="bi bi-search" aria-hidden="true"></i>
+  <strong>{{ _("Keine Treffer.") }}</strong>
+  <p>{{ _("Mit diesen Filtern gibt es keine Projekte. Ändere die Suche oder zeige alle an.") }}</p>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/organisation/projects">{{ _("Filter zurücksetzen") }}</a>
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-calendar-event" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Projekte.") }}</strong>
+  {% if can_write %}
+  <p>{{ _("Lege ein Projekt oder eine Veranstaltung an und plane Aufgaben, Meilensteine und Checklisten.") }}</p>
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/organisation/projects/new">{{ _("Neues Projekt") }}</a>
+  {% else %}
+  <p>{{ _("Hier erscheinen Projekte und Veranstaltungen, sobald jemand sie anlegt.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

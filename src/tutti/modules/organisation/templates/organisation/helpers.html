@@ -1,0 +1,95 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Card index of helpers of the group (#542, helper_routes.list_helpers), only with organisation.helfer: everybody
+   who helps or is asked at events, members and people without an account. Search and filters (circle, affiliation,
+   archived), a notice of people nobody asked for the retention years (stale) with the filter to delete them one by
+   one, phone and the latest request per person. Context: rows (PersonRow), filter, circles, affiliations,
+   stale_count, stale_since, is_stale, years, base. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Helfer") }}</h1>
+    <p>{{ _("Die Kartei aller Personen, die bei Festen helfen oder gefragt werden, auch ohne Konto. Telefonnummern und Notizen sehen nur Personen mit dem Recht, die Kartei zu pflegen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ base }}/new"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Person") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/members"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Mitglieder übernehmen") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/import"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Import") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/settings"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Einstellungen") }}</a>
+  </div>
+</div>
+
+{% if stale_count and not filter.stale %}
+<p class="alert alert-warning" role="status">
+  <i class="bi bi-clock-history" aria-hidden="true"></i>
+  {{ ngettext("%(num)s Person wurde", "%(num)s Personen wurden", stale_count) }} {{ ngettext("seit über %(num)s Jahr nicht mehr angefragt.", "seit über %(num)s Jahren nicht mehr angefragt.", years) }}
+  <a href="{{ base }}?stale=1">{{ _("Ansehen und löschen") }}</a>
+</p>
+{% endif %}
+{% if filter.stale %}
+<p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans date=stale_since|date_de, url=base %}Personen ohne Anfrage seit dem {{ date }}. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href="{{ url }}">Zurück zur Kartei</a>{% endtrans %}</p>
+{% endif %}
+
+<form class="row g-2 align-items-end mb-3" method="get" action="{{ base }}" role="search">
+  <div class="col-12 col-md-4">
+    <label class="form-label" for="helper-search">{{ _("Suche") }}</label>
+    <input class="form-control" type="search" id="helper-search" name="q" value="{{ filter.query }}" maxlength="200" placeholder="{{ _('Name, Zuordnung oder Telefon') }}">
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label" for="helper-circle">{{ _("Kreis") }}</label>
+    <select class="form-select" id="helper-circle" name="circle">
+      <option value="">{{ _("Alle") }}</option>
+      {% for value in circles %}<option{% if value == filter.circle %} selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label" for="helper-affiliation">{{ _("Zuordnung") }}</label>
+    <select class="form-select" id="helper-affiliation" name="affiliation">
+      <option value="">{{ _("Alle") }}</option>
+      {% for value in affiliations %}<option{% if value == filter.affiliation %} selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="checkbox" id="helper-archived" name="archived" value="true"{% if filter.archived %} checked{% endif %}>
+      <label class="form-check-label" for="helper-archived">{{ _("Archiv") }}</label>
+    </div>
+  </div>
+  {% if filter.stale %}<input type="hidden" name="stale" value="1">{% endif %}
+  <div class="col-auto">
+    <button class="btn btn-outline-secondary">{{ _("Filtern") }}</button>
+    {% if filter.query or filter.circle or filter.affiliation or filter.archived %}<a class="btn btn-link" href="{{ base }}">{{ _("Zurücksetzen") }}</a>{% endif %}
+  </div>
+</form>
+
+<p class="nw-muted"><small>{{ ngettext("%(num)s Person", "%(num)s Personen", rows|length) }}</small></p>
+{% if rows %}
+<ul class="nw-list">
+  {% for row in rows %}
+  <li>
+    <a href="{{ base }}/{{ row.person.id }}">
+      <i class="bi bi-{{ 'person-badge' if row.person.membership_id else 'person' }} nw-milestone-icon" aria-hidden="true"></i>
+      <div class="nw-grow">
+        <strong>{{ row.name }}</strong>
+        <small class="d-block">
+          {% if row.person.circle %}<span class="nw-badge nw-badge-muted">{{ row.person.circle }}</span>{% endif %}
+          {% if row.person.affiliation %}{{ row.person.affiliation }}{% endif %}
+        </small>
+        <small class="d-block nw-muted">
+          {% if row.person.phone %}{{ row.person.phone }} · {% endif %}
+          {% if row.last_asked %}{{ _("zuletzt angefragt %(date)s", date=row.last_asked|date_de) }}{% else %}{{ _("noch nie angefragt") }}{% endif %}
+          {% if is_stale(row, stale_since) %} · <span class="nw-badge nw-badge-warn">{{ _("Löschvorschlag") }}</span>{% endif %}
+        </small>
+      </div>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  {% if filter.query or filter.circle or filter.affiliation or filter.archived or filter.stale %}<strong>{{ _("Keine Person passt zum Filter.") }}</strong>{% else %}<strong>{{ _("Noch niemand in der Kartei.") }}</strong><p>{{ _("Lege Personen an, übernimm die Mitglieder der Gruppe oder importiere eure bisherige Liste aus Excel.") }}</p>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

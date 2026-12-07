@@ -10,21 +10,21 @@
 {# The chosen part is appended to every link: page, downloads and forScore export share it #}
 {% set part_q = ("&part=" ~ (choice.key | urlencode)) if choice else "" %}
 {% set since_q = ("&since=" ~ since.isoformat()) if since else "" %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/folder", "Meine Mappe") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/folder", _("Meine Mappe")) }}
 <div class="nw-page-head">
   <div>
     <h1>{{ setlist.name }}</h1>
-    <p>{% if choice %}Mappe für {{ choice.label }}{% else %}Meine Mappe{% endif %}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}</p>
+    <p>{% if choice %}{{ _("Mappe für %(label)s", label=choice.label) }}{% else %}{{ _("Meine Mappe") }}{% endif %}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}</p>
   </div>
   {% if plan.available %}
   <div class="nw-actions">
-    <a class="btn btn-primary" href="{{ base_url }}/download?format=pdf{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Ein PDF laden</a>
+    <a class="btn btn-primary" href="{{ base_url }}/download?format=pdf{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Ein PDF laden") }}</a>
     <div class="dropdown">
-      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-download" aria-hidden="true"></i> Weitere Formate</button>
+      <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Weitere Formate") }}</button>
       <div class="dropdown-menu dropdown-menu-end nw-menu">
-        <a class="dropdown-item" href="{{ base_url }}/download?format=zip{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-zip" aria-hidden="true"></i>Als ZIP laden</a>
-        <a class="dropdown-item" href="{{ base_url }}/forscore.4ss?pdfs=true{{ part_q }}{{ since_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i>forScore mit PDFs</a>
-        <a class="dropdown-item" href="{{ base_url }}/forscore.4ss?pdfs=false{{ part_q }}{{ since_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i>forScore ohne PDFs</a>
+        <a class="dropdown-item" href="{{ base_url }}/download?format=zip{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-zip" aria-hidden="true"></i>{{ _("Als ZIP laden") }}</a>
+        <a class="dropdown-item" href="{{ base_url }}/forscore.4ss?pdfs=true{{ part_q }}{{ since_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i>{{ _("forScore mit PDFs") }}</a>
+        <a class="dropdown-item" href="{{ base_url }}/forscore.4ss?pdfs=false{{ part_q }}{{ since_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i>{{ _("forScore ohne PDFs") }}</a>
       </div>
     </div>
   </div>
@@ -35,16 +35,16 @@
 {% if choices %}
 <form method="get" class="nw-inline mb-3">
   <div class="nw-grow">
-    <label class="form-label" for="folder-part">Mappe für Stimme</label>
+    <label class="form-label" for="folder-part">{{ _("Mappe für Stimme") }}</label>
     <select class="form-select" id="folder-part" name="part">
-      <option value="">Meine Instrumente</option>
+      <option value="">{{ _("Meine Instrumente") }}</option>
       {% for c in choices %}
       <option value="{{ c.key }}"{% if choice and choice.key == c.key %} selected{% endif %}>{{ c.label }}</option>
       {% endfor %}
     </select>
   </div>
   {% if since %}<input type="hidden" name="since" value="{{ since.isoformat() }}">{% endif %}
-  <button class="btn btn-outline-secondary align-self-end">Anzeigen</button>
+  <button class="btn btn-outline-secondary align-self-end">{{ _("Anzeigen") }}</button>
 </form>
 {% endif %}
 
@@ -52,36 +52,36 @@
 {% if setlist.kind.value == "repertoire" %}
 <form method="get" class="nw-inline mb-3">
   <div class="nw-grow">
-    <label class="form-label" for="folder-since">Nur neue Stücke seit</label>
+    <label class="form-label" for="folder-since">{{ _("Nur neue Stücke seit") }}</label>
     <input class="form-control" type="date" id="folder-since" name="since"{% if since %} value="{{ since.isoformat() }}"{% endif %}>
   </div>
   {% if choice %}<input type="hidden" name="part" value="{{ choice.key }}">{% endif %}
-  <button class="btn btn-outline-secondary align-self-end">Anzeigen</button>
+  <button class="btn btn-outline-secondary align-self-end">{{ _("Anzeigen") }}</button>
 </form>
 {% endif %}
 
 {% if since %}
 <div class="alert alert-info" role="note">
-  <p class="mb-2"><i class="bi bi-calendar-plus" aria-hidden="true"></i> Stücke, die seit {{ since|date_de }} in die Mappe kamen: <strong>{{ plan.items|length }}</strong></p>
+  <p class="mb-2"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {% trans date=since|date_de, count=plan.items|length %}Stücke, die seit {{ date }} in die Mappe kamen: <strong>{{ count }}</strong>{% endtrans %}</p>
   {% if plan.items %}
-  <p class="nw-hint mb-2">Für forScore lädst du zuerst „forScore mit PDFs“ für die neuen Stücke. Danach lädst du „forScore ohne PDFs“ für die ganze Mappe: Diese Setlist verweist auf alle PDFs, die forScore schon hat, und ist so vollständig.</p>
+  <p class="nw-hint mb-2">{{ _("Für forScore lädst du zuerst „forScore mit PDFs“ für die neuen Stücke. Danach lädst du „forScore ohne PDFs“ für die ganze Mappe: Diese Setlist verweist auf alle PDFs, die forScore schon hat, und ist so vollständig.") }}</p>
   {% endif %}
   {# Grey outline buttons are too pale on the info background, so a primary button and the alert link #}
   <div class="nw-actions">
-    <a class="btn btn-primary" href="{{ base_url }}/forscore.4ss?pdfs=false{{ part_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i> forScore ohne PDFs, ganze Mappe</a>
-    <a class="alert-link" href="{{ base_url }}{% if choice %}?part={{ choice.key | urlencode }}{% endif %}"><i class="bi bi-list-ul" aria-hidden="true"></i> Ganze Mappe anzeigen</a>
+    <a class="btn btn-primary" href="{{ base_url }}/forscore.4ss?pdfs=false{{ part_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i> {{ _("forScore ohne PDFs, ganze Mappe") }}</a>
+    <a class="alert-link" href="{{ base_url }}{% if choice %}?part={{ choice.key | urlencode }}{% endif %}"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Ganze Mappe anzeigen") }}</a>
   </div>
 </div>
 {% endif %}
 
 {% if plan.available %}
-<p class="nw-hint text-muted"><i class="bi bi-info-circle" aria-hidden="true"></i> „forScore mit PDFs“ legt die PDFs in forScore immer neu an, auch wenn sie schon da sind. Lade deshalb nur Stücke, die noch fehlen, mit PDFs. Für weitere Setlists mit denselben Stücken reicht „forScore ohne PDFs“: Sie verweist auf die PDFs, die forScore schon hat (gleiche Dateinamen „Stück – Stimme (Archivnummer).pdf“). Die Setlist landet in der Bibliothek, die in forScore gerade geöffnet ist.</p>
+<p class="nw-hint text-muted"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("„forScore mit PDFs“ legt die PDFs in forScore immer neu an, auch wenn sie schon da sind. Lade deshalb nur Stücke, die noch fehlen, mit PDFs. Für weitere Setlists mit denselben Stücken reicht „forScore ohne PDFs“: Sie verweist auf die PDFs, die forScore schon hat (gleiche Dateinamen „Stück – Stimme (Archivnummer).pdf“). Die Setlist landet in der Bibliothek, die in forScore gerade geöffnet ist.") }}</p>
 {% endif %}
 
 {% if not choice and not plan.has_instruments %}
-<p class="alert alert-warning"><i class="bi bi-info-circle" aria-hidden="true"></i> Du hast noch kein Instrument eingetragen. <a href="/g/{{ ctx.group.slug }}/profile">Trage es in deinem Profil ein</a>, damit die Mappe deine Stimmen findet.{% if choices %} Oder wähle oben die Stimme, deren Mappe du laden willst.{% endif %}</p>
+<p class="alert alert-warning"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans url="/g/" ~ ctx.group.slug ~ "/profile" %}Du hast noch kein Instrument eingetragen. <a href="{{ url }}">Trage es in deinem Profil ein</a>, damit die Mappe deine Stimmen findet.{% endtrans %}{% if choices %} {{ _("Oder wähle oben die Stimme, deren Mappe du laden willst.") }}{% endif %}</p>
 {% elif plan.missing %}
-<p class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Zu {{ plan.missing | length }} {{ "Stück" if plan.missing | length == 1 else "Stücken" }} fehlt {% if choice %}die Stimme {{ choice.label }}.{% else %}deine Stimme. Sag deinem Notenwart Bescheid.{% endif %}</p>
+<p class="alert alert-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {% if choice %}{{ ngettext("Zu %(num)s Stück fehlt die Stimme %(label)s.", "Zu %(num)s Stücken fehlt die Stimme %(label)s.", plan.missing | length, label=choice.label) }}{% else %}{{ ngettext("Zu %(num)s Stück fehlt deine Stimme. Sag deinem Notenwart Bescheid.", "Zu %(num)s Stücken fehlt deine Stimme. Sag deinem Notenwart Bescheid.", plan.missing | length) }}{% endif %}</p>
 {% endif %}
 
 {# Recording links are a choice of the user, stored for every device (#530); the switch only
@@ -92,7 +92,7 @@
   <input type="hidden" name="show" value="{{ "" if ctx.user.show_recordings else "1" }}">
   {% if choice %}<input type="hidden" name="part" value="{{ choice.key }}">{% endif %}
   {% if since %}<input type="hidden" name="since" value="{{ since.isoformat() }}">{% endif %}
-  <button class="btn btn-sm btn-outline-secondary">{% if ctx.user.show_recordings %}<i class="bi bi-eye-slash" aria-hidden="true"></i> Aufnahmen ausblenden{% else %}<i class="bi bi-play-circle" aria-hidden="true"></i> Aufnahmen einblenden{% endif %}</button>
+  <button class="btn btn-sm btn-outline-secondary">{% if ctx.user.show_recordings %}<i class="bi bi-eye-slash" aria-hidden="true"></i> {{ _("Aufnahmen ausblenden") }}{% else %}<i class="bi bi-play-circle" aria-hidden="true"></i> {{ _("Aufnahmen einblenden") }}{% endif %}</button>
 </form>
 {% endif %}
 
@@ -106,24 +106,24 @@
         {% if item.score_set.piece.musical_summary %}<small class="d-block">{{ item.score_set.piece.musical_summary }}</small>{% endif %}
         <small>
           {% if item.files %}
-          {% for file in item.files %}{{ file.label }} ({{ file.page_count }} {{ "Seite" if file.page_count == 1 else "Seiten" }}){% if not loop.last %} · {% endif %}{% endfor %}
+          {% for file in item.files %}{{ file.label }} ({{ ngettext("%(num)s Seite", "%(num)s Seiten", file.page_count) }}){% if not loop.last %} · {% endif %}{% endfor %}
           {% else %}
-          Stimme fehlt
+          {{ _("Stimme fehlt") }}
           {% endif %}
         </small>
-        {% if ctx.user.show_recordings and item.score_set.recording_url %}<small class="d-block">{{ web_link(item.score_set.recording_url, "Aufnahme anhören", icon="play-circle") }}</small>{% endif %}
+        {% if ctx.user.show_recordings and item.score_set.recording_url %}<small class="d-block">{{ web_link(item.score_set.recording_url, _("Aufnahme anhören"), icon="play-circle") }}</small>{% endif %}
       </span>
-      {% if not item.files %}<span class="nw-badge">fehlt</span>{% endif %}
+      {% if not item.files %}<span class="nw-badge">{{ _("fehlt") }}</span>{% endif %}
     </div>
   </li>
   {% endfor %}
 </ul>
-<p class="nw-count">{{ plan.available | length }} von {{ plan.items | length }} Stücken, {{ plan.page_count }} Seiten</p>
+<p class="nw-count">{{ _("%(available)s von %(total)s Stücken, %(pages)s Seiten", available=plan.available | length, total=plan.items | length, pages=plan.page_count) }}</p>
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-list-ol" aria-hidden="true"></i>
-  <strong>{% if since %}Seit {{ since|date_de }} kam nichts dazu.{% else %}Die Setlist hat noch keine Stücke.{% endif %}</strong>
+  <strong>{% if since %}{{ _("Seit %(date)s kam nichts dazu.", date=since|date_de) }}{% else %}{{ _("Die Setlist hat noch keine Stücke.") }}{% endif %}</strong>
 </div>
 {% endif %}
-<p><a href="/g/{{ ctx.group.slug }}/folder">Andere Setlist wählen</a></p>
+<p><a href="/g/{{ ctx.group.slug }}/folder">{{ _("Andere Setlist wählen") }}</a></p>
 {% endblock %}

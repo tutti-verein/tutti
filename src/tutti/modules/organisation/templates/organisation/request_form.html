@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One request of a project (#542): answer, who asked and when, shifts promised, wishes and a note about this request,
+   removing it from the list and its history (who changed the answer when, templates/_history.html via htmx).
+   Context: item, project, row (PersonRow or none for a deleted person), values, errors, members, asked_by_gone,
+   status_labels, action, back, helpers_base, history_url, today. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_terms.html" import terms_text %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, _("Helfer-Anfragen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{% if row %}{{ row.name }}{% else %}{{ _("Person gelöscht") }}{% endif %}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  {% if row %}<div class="nw-actions"><a class="btn btn-outline-secondary" href="{{ helpers_base }}/{{ row.person.id }}"><i class="bi bi-person" aria-hidden="true"></i> {{ _("Zur Person") }}</a></div>{% endif %}
+</div>
+{% if row %}
+<dl class="nw-facts">
+  {% if row.person.phone %}<div class="nw-facts-wide"><dt>{{ _("Telefon") }}</dt><dd><a href="tel:{{ row.person.phone|replace(' ', '') }}">{{ row.person.phone }}</a></dd></div>{% endif %}
+  {% if row.person.circle %}<div><dt>{{ _("Kreis") }}</dt><dd>{{ row.person.circle }}</dd></div>{% endif %}
+</dl>
+{% if row.person.note %}<div class="nw-card nw-muted mb-3"><small>{{ _("Notiz zur Person") }}</small>{{ terms_text(row.person.note) }}</div>{% endif %}
+{% endif %}
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Anfrage") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="status">{{ _("Antwort") }}</label>
+        <select class="form-select{{ invalid('status') }}" id="status" name="status">
+          {% for value, label in status_labels.items() %}<option value="{{ value }}"{% if value == values.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        {{ feedback("status") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="shifts">{{ _("Zugesagte Schichten") }}</label>
+        <input class="form-control{{ invalid('shifts') }}" type="number" id="shifts" name="shifts" min="0" max="99" value="{{ values.shifts }}">
+        {{ feedback("shifts") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="requested_by">{{ _("Angefragt von") }}</label>
+        <select class="form-select{{ invalid('requested_by') }}" id="requested_by" name="requested_by">
+          <option value="">{{ asked_by_gone or _("– niemand –") }}</option>
+          {% for membership_id, name in members %}<option value="{{ membership_id }}"{% if values.requested_by == membership_id|string %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        {{ feedback("requested_by") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="requested_on">{{ _("Angefragt am") }}</label>
+        <input class="form-control{{ invalid('requested_on') }}" type="date" id="requested_on" name="requested_on" value="{{ values.requested_on }}" max="{{ today.isoformat() }}">
+        {{ feedback("requested_on") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="wishes">{{ _("Wünsche") }}</label>
+        <textarea class="form-control{{ invalid('wishes') }}" id="wishes" name="wishes" rows="2" maxlength="20000" placeholder="{{ _('z. B. nur Samstag, gern an der Kasse') }}">{{ values.wishes }}</textarea>
+        {{ feedback("wishes") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">{{ _("Notiz zur Anfrage") }}</label>
+        <textarea class="form-control{{ invalid('note') }}" id="note" name="note" rows="3" maxlength="20000" aria-describedby="request_note_help">{{ values.note }}</textarea>
+        <div class="form-text" id="request_note_help">{{ _("Gilt nur für dieses Projekt und kommt beim Übernehmen ins nächste Jahr nicht mit.") }}</div>
+        {{ feedback("note") }}
+      </div>
+    </div>
+  </fieldset>
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Von der Liste nehmen") }}</h2>
+  <form method="post" action="{{ action }}/delete" class="nw-card" data-confirm="{{ _('Anfrage von der Liste nehmen?') }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Die Person bleibt in der Kartei.") }}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Von der Liste nehmen") }}</button>
+  </form>
+</section>
+
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endblock %}

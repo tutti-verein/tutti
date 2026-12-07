@@ -22,32 +22,48 @@ from decimal import ROUND_HALF_UP, Decimal
 from markupsafe import Markup, escape
 
 from tutti.clock import today
+from tutti.i18n import N_, _
 
-MONTH_SHORT = ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez")
+# Month names stay German text marked with ``N_``; ``month_labels`` translates them, other users
+# show ``_(MONTH_LONG[i])``
+MONTH_SHORT = (
+    N_("Jan"),
+    N_("Feb"),
+    N_("Mär"),
+    N_("Apr"),
+    N_("Mai"),
+    N_("Jun"),
+    N_("Jul"),
+    N_("Aug"),
+    N_("Sep"),
+    N_("Okt"),
+    N_("Nov"),
+    N_("Dez"),
+)
 MONTH_LONG = (
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
+    N_("Januar"),
+    N_("Februar"),
+    N_("März"),
+    N_("April"),
+    N_("Mai"),
+    N_("Juni"),
+    N_("Juli"),
+    N_("August"),
+    N_("September"),
+    N_("Oktober"),
+    N_("November"),
+    N_("Dezember"),
 )
 # Months of a cost chart, the current one last
 COST_MONTHS = 12
 # Due periods: first and last day from today (None = before today), short and long label
 DUE_PERIODS: tuple[tuple[int | None, int, str, str], ...] = (
-    (None, -1, "überfällig", "überfällig"),
-    (0, 7, "7 Tage", "in den nächsten 7 Tagen"),
-    (8, 14, "14 Tage", "in 8 bis 14 Tagen"),
-    (15, 30, "30 Tage", "in 15 bis 30 Tagen"),
-    (31, 60, "60 Tage", "in 31 bis 60 Tagen"),
-    (61, 90, "90 Tage", "in 61 bis 90 Tagen"),
+    (None, -1, N_("überfällig"), N_("überfällig")),
+    (0, 7, N_("7 Tage"), N_("in den nächsten 7 Tagen")),
+    (8, 14, N_("14 Tage"), N_("in 8 bis 14 Tagen")),
+    (15, 30, N_("30 Tage"), N_("in 15 bis 30 Tagen")),
+    (31, 60, N_("60 Tage"), N_("in 31 bis 60 Tagen")),
+    (61, 90, N_("90 Tage"), N_("in 61 bis 90 Tagen")),
 )
 # The series a chart may stack; a fourth would no longer be told apart (dataviz palette)
 MAX_SERIES = 3
@@ -181,8 +197,8 @@ def month_labels(starts: Sequence[date]) -> tuple[tuple[str, ...], tuple[str, ..
     :return: Short labels (``Jan``) and long ones (``Januar 2026``).
     """
     return (
-        tuple(MONTH_SHORT[start.month - 1] for start in starts),
-        tuple(f"{MONTH_LONG[start.month - 1]} {start.year}" for start in starts),
+        tuple(_(MONTH_SHORT[start.month - 1]) for start in starts),
+        tuple(f"{_(MONTH_LONG[start.month - 1])} {start.year}" for start in starts),
     )
 
 
@@ -222,8 +238,8 @@ def due_labels() -> tuple[tuple[str, ...], tuple[str, ...]]:
     :return: Short labels and long ones, in the order of ``DUE_PERIODS``.
     """
     return (
-        tuple(period[2] for period in DUE_PERIODS),
-        tuple(period[3] for period in DUE_PERIODS),
+        tuple(_(period[2]) for period in DUE_PERIODS),
+        tuple(_(period[3]) for period in DUE_PERIODS),
     )
 
 
@@ -241,7 +257,7 @@ def due_slot(day: date | None, now: date | None = None) -> int | None:
     if day < now:
         return 0
     days = (day - now).days
-    for index, (first, last, _, _) in enumerate(DUE_PERIODS):
+    for index, (first, last, _short, _long) in enumerate(DUE_PERIODS):
         if first is not None and first <= days <= last:
             return index
     return None

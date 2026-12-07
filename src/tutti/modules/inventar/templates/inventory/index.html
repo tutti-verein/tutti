@@ -6,8 +6,8 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Inventar</h1>
-    <p>Instrumente, Bekleidung, Technik sowie Zelt- und Festausrüstung von {{ ctx.group.name }}</p>
+    <h1>{{ _("Inventar") }}</h1>
+    <p>{{ _("Instrumente, Bekleidung, Technik sowie Zelt- und Festausrüstung von %(name)s", name=ctx.group.name) }}</p>
   </div>
 </div>
 
@@ -19,15 +19,15 @@
   <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/{{ t.path }}"><i class="bi bi-{{ t.icon }}" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ t.label }} <span class="nw-badge">{{ area_counts[t.key] }}</span></span><span class="nw-tile-desc">{{ t.description }}</span></span></a></li>
   {% endfor %}
   {% if ctx.can("inventar.schreiben") %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-tile-body"><span>Etiketten drucken</span><span class="nw-tile-desc">QR-Etiketten für Gegenstände und Koffer</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Etiketten drucken") }}</span><span class="nw-tile-desc">{{ _("QR-Etiketten für Gegenstände und Koffer") }}</span></span></a></li>
   {% endif %}
   {% if area_counts.values() | select | list %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/export?format=xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span class="nw-tile-body"><span>Bestand exportieren</span><span class="nw-tile-desc">Alle Gegenstände in Benutzung als Excel-Datei, einzelne Bereiche gefiltert in der Liste</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/export?format=csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i><span class="nw-tile-body"><span>Bestand als CSV</span><span class="nw-tile-desc">Dieselben Gegenstände als CSV-Datei mit Semikolon</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/export?format=xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Bestand exportieren") }}</span><span class="nw-tile-desc">{{ _("Alle Gegenstände in Benutzung als Excel-Datei, einzelne Bereiche gefiltert in der Liste") }}</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/export?format=csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Bestand als CSV") }}</span><span class="nw-tile-desc">{{ _("Dieselben Gegenstände als CSV-Datei mit Semikolon") }}</span></span></a></li>
   {% endif %}
 </ul>
 
 {% if not (area_counts.values() | select | list) %}
-<div class="nw-empty"><i class="bi bi-box-seam" aria-hidden="true"></i><strong>Noch keine Gegenstände.</strong><p>Das Inventar wird gerade aufgebaut: Gegenstände, Kategorien und der Import der bisherigen Liste folgen.</p></div>
+<div class="nw-empty"><i class="bi bi-box-seam" aria-hidden="true"></i><strong>{{ _("Noch keine Gegenstände.") }}</strong><p>{{ _("Das Inventar wird gerade aufgebaut: Gegenstände, Kategorien und der Import der bisherigen Liste folgen.") }}</p></div>
 {% endif %}
 {% endblock %}

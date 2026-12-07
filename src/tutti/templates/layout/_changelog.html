@@ -11,23 +11,23 @@
   <div class="modal-dialog modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 class="modal-title fs-5" id="nw-changelog-title">Was ist neu</h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+        <h2 class="modal-title fs-5" id="nw-changelog-title">{{ _("Was ist neu") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
       </div>
       <div class="modal-body">
         <p class="nw-changelog-meta">
-          Version <strong>{{ info.label }}</strong>{% if release_stage %} <span class="nw-stage-badge">{{ release_stage }}</span>{% endif %}
-          {%- if info.previous_tag %}, seit {{ info.previous_tag }}{% endif %}
-          {%- if info.created %}, gebaut am {{ german_date(info.created) }}{% endif %}
+          {{ _("Version") }} <strong>{{ _(info.label) }}</strong>{% if release_stage %} <span class="nw-stage-badge">{{ release_stage }}</span>{% endif %}
+          {%- if info.previous_tag %}, {{ _("seit %(tag)s", tag=info.previous_tag) }}{% endif %}
+          {%- if info.created %}, {{ _("gebaut am %(date)s", date=german_date(info.created)) }}{% endif %}
         </p>
         {{ change_list(info, source_url) }}
       </div>
       <div class="modal-footer">
-        {% if full_url %}<a href="{{ full_url }}" target="_blank" rel="noopener">Vollständiger Changelog</a>{% else %}<span></span>{% endif %}
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Schließen</button>
+        {% if full_url %}<a href="{{ full_url }}" target="_blank" rel="noopener">{{ _("Vollständiger Changelog") }}</a>{% else %}<span></span>{% endif %}
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Schließen") }}</button>
         <p class="nw-changelog-license">
-          {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener">Quellcode</a> · {% endif %}
-          {% if src_license_url %}<a href="{{ src_license_url }}" target="_blank" rel="noopener">Lizenz AGPL-3.0-or-later</a>{% else %}Lizenz AGPL-3.0-or-later{% endif %}
+          {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener">{{ _("Quellcode") }}</a> · {% endif %}
+          {% if src_license_url %}<a href="{{ src_license_url }}" target="_blank" rel="noopener">{{ _("Lizenz AGPL-3.0-or-later") }}</a>{% else %}{{ _("Lizenz AGPL-3.0-or-later") }}{% endif %}
         </p>
       </div>
     </div>

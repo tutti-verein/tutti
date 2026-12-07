@@ -17,41 +17,41 @@
   <div class="nw-card">
     {% if status == "queued" %}
     <div class="d-flex align-items-center gap-2 flex-wrap">
-      <strong>Wartet auf den Start …</strong>
-      <span class="nw-badge nw-badge-accent">In der Warteschlange</span>
+      <strong>{{ _("Wartet auf den Start …") }}</strong>
+      <span class="nw-badge nw-badge-accent">{{ _("In der Warteschlange") }}</span>
     </div>
-    <progress class="nw-progress" max="100" aria-label="Fortschritt der Mappe">Wartet</progress>
+    <progress class="nw-progress" max="100" aria-label="{{ _("Fortschritt der Mappe") }}">{{ _("Wartet") }}</progress>
 
     {% elif status == "running" %}
     <div class="d-flex align-items-center gap-2 flex-wrap">
-      <strong>Datei {{ job.done_files }} von {{ job.total_files }}</strong>
-      <span class="nw-badge nw-badge-accent">Läuft</span>
+      <strong>{{ _("Datei %(done)s von %(total)s", done=job.done_files, total=job.total_files) }}</strong>
+      <span class="nw-badge nw-badge-accent">{{ _("Läuft") }}</span>
     </div>
-    <progress class="nw-progress" max="{{ job.total_files or 1 }}" value="{{ job.done_files }}" aria-label="Fortschritt der Mappe">Datei {{ job.done_files }} von {{ job.total_files }}</progress>
+    <progress class="nw-progress" max="{{ job.total_files or 1 }}" value="{{ job.done_files }}" aria-label="{{ _("Fortschritt der Mappe") }}">{{ _("Datei %(done)s von %(total)s", done=job.done_files, total=job.total_files) }}</progress>
 
     {% elif status == "done" and ready %}
     <div class="alert alert-success" role="status">
-      <i class="bi bi-check-circle" aria-hidden="true"></i> Deine Mappe ist fertig.
+      <i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Deine Mappe ist fertig.") }}
     </div>
     <div class="nw-actions">
-      <a class="btn btn-primary" href="{{ page_url }}/file"><i class="bi {{ icon }}" aria-hidden="true"></i> {{ file_name }} laden</a>
+      <a class="btn btn-primary" href="{{ page_url }}/file"><i class="bi {{ icon }}" aria-hidden="true"></i> {{ _("%(name)s laden", name=file_name) }}</a>
     </div>
-    <p class="nw-muted nw-hint mt-3 mb-0">Der Link bleibt einige Tage gültig. Ein abgebrochener Download lässt sich fortsetzen.</p>
+    <p class="nw-muted nw-hint mt-3 mb-0">{{ _("Der Link bleibt einige Tage gültig. Ein abgebrochener Download lässt sich fortsetzen.") }}</p>
 
     {% elif status == "done" %}
     <div class="alert alert-warning" role="status">
-      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Die Datei wurde aus dem Zwischenspeicher entfernt. Fordere sie noch einmal an.
+      <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Die Datei wurde aus dem Zwischenspeicher entfernt. Fordere sie noch einmal an.") }}
     </div>
     <div class="nw-actions">
-      <a class="btn btn-primary" href="{{ retry_url }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Erneut anfordern</a>
+      <a class="btn btn-primary" href="{{ retry_url }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Erneut anfordern") }}</a>
     </div>
 
     {% else %}
     <div class="alert alert-danger" role="alert">
-      <i class="bi bi-x-octagon" aria-hidden="true"></i> {{ job.message or "Die Mappe konnte nicht gebaut werden." }}
+      <i class="bi bi-x-octagon" aria-hidden="true"></i> {{ _(job.message) if job.message else _("Die Mappe konnte nicht gebaut werden.") }}
     </div>
     <div class="nw-actions">
-      <a class="btn btn-primary" href="{{ retry_url }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Erneut anfordern</a>
+      <a class="btn btn-primary" href="{{ retry_url }}"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Erneut anfordern") }}</a>
     </div>
     {% endif %}
   </div>
@@ -60,11 +60,11 @@
      stays in place; a region swapped in with the block would not be announced #}
   {% if htmx %}
   <div id="folder-export-live" hx-swap-oob="innerHTML">
-    {%- if status == "queued" %}Wartet auf den Start.
-    {%- elif status == "running" %}Datei {{ job.done_files }} von {{ job.total_files }}.
-    {%- elif status == "done" and ready %}Die Mappe ist fertig.
-    {%- elif status == "done" %}Die Datei wurde entfernt.
-    {%- else %}Der Bau ist fehlgeschlagen.{% endif -%}
+    {%- if status == "queued" %}{{ _("Wartet auf den Start.") }}
+    {%- elif status == "running" %}{{ _("Datei %(done)s von %(total)s.", done=job.done_files, total=job.total_files) }}
+    {%- elif status == "done" and ready %}{{ _("Die Mappe ist fertig.") }}
+    {%- elif status == "done" %}{{ _("Die Datei wurde entfernt.") }}
+    {%- else %}{{ _("Der Bau ist fehlgeschlagen.") }}{% endif -%}
   </div>
   {% endif %}
 </div>

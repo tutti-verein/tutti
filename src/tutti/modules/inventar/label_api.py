@@ -14,6 +14,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS
 from tutti.labels.render import MAX_LABELS, render_labels
 from tutti.models import ItemCondition
@@ -77,15 +78,17 @@ def item_label_pdf(
     enforce(request, "labels", str(ctx.user.id))
     layout = LAYOUTS.get(data.layout)
     if layout is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unbekanntes Etikettenformat.")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekanntes Etikettenformat.")
+        )
     if data.start > layout.per_page:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            f"Die Startposition liegt zwischen 1 und {layout.per_page}.",
+            _("Die Startposition liegt zwischen 1 und {limit}.").format(limit=layout.per_page),
         )
     area = data.area or None
     if area is not None and area not in TYPES_BY_KEY:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unbekannter Bereich.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannter Bereich."))
     selection = LabelSelection(
         ids=tuple(data.item_ids),
         area=area,
@@ -105,11 +108,12 @@ def item_label_pdf(
     items = selected_items(db, ctx.group, selection)
     if not items:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Keine eigenen Gegenstände in dieser Auswahl."
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Keine eigenen Gegenstände in dieser Auswahl.")
         )
     if len(items) > MAX_LABELS:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, f"Höchstens {MAX_LABELS} Etiketten auf einmal."
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            _("Höchstens {limit} Etiketten auf einmal.").format(limit=MAX_LABELS),
         )
     labels = item_labels(db, request.app.state.settings, ctx.group, items)
     db.commit()

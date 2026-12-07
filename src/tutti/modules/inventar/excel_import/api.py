@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, s
 from pydantic import BaseModel, Field
 
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.modules.inventar.access import ISSUE, ApiInventoryWriteAccess
 from tutti.modules.inventar.excel_import.service import (
     ImportConflictError,
@@ -183,20 +184,22 @@ def _plan(sheets: tuple[Sheet, ...], raw: str) -> list[SheetPlan]:
     try:
         given: Any = json.loads(raw)
     except json.JSONDecodeError as error:
-        raise ImportFileError("Der Plan ist kein JSON.") from error
+        raise ImportFileError(_("Der Plan ist kein JSON.")) from error
     if not isinstance(given, dict):
-        raise ImportFileError("Der Plan muss ein JSON-Objekt sein.")
+        raise ImportFileError(_("Der Plan muss ein JSON-Objekt sein."))
     names = [sheet.name for sheet in sheets]
     for name, entry in given.items():
         if name not in names:
-            raise ImportFileError(f"Das Blatt „{name}“ gibt es nicht.")
+            raise ImportFileError(_("Das Blatt „{name}“ gibt es nicht.").format(name=name))
         if not isinstance(entry, dict):
-            raise ImportFileError(f"Der Plan für „{name}“ muss ein Objekt sein.")
+            raise ImportFileError(
+                _("Der Plan für „{name}“ muss ein Objekt sein.").format(name=name)
+            )
         index = names.index(name)
         sheet = sheets[index]
         role = entry.get("role", plans[index].role)
         if not isinstance(role, str) or role not in {key for key, _ in role_choices()}:
-            raise ImportFileError(f"Unbekannte Rolle für „{name}“.")
+            raise ImportFileError(_("Unbekannte Rolle für „{name}“.").format(name=name))
         columns = plans[index].columns
         if role != plans[index].role:
             # A new role needs other fields: guess them again unless the client names them
@@ -204,16 +207,24 @@ def _plan(sheets: tuple[Sheet, ...], raw: str) -> list[SheetPlan]:
         if "columns" in entry:
             columns = {}
             if not isinstance(entry["columns"], dict):
-                raise ImportFileError(f"Die Spalten für „{name}“ müssen ein Objekt sein.")
+                raise ImportFileError(
+                    _("Die Spalten für „{name}“ müssen ein Objekt sein.").format(name=name)
+                )
             for column, key in entry["columns"].items():
                 if column.isdigit() and int(column) < len(sheet.table.headers):
                     position = int(column)
                 elif column in sheet.table.headers:
                     position = sheet.table.headers.index(column)
                 else:
-                    raise ImportFileError(f"Die Spalte „{column}“ gibt es in „{name}“ nicht.")
+                    raise ImportFileError(
+                        _("Die Spalte „{column}“ gibt es in „{name}“ nicht.").format(
+                            column=column, name=name
+                        )
+                    )
                 if not isinstance(key, str):
-                    raise ImportFileError(f"Ungültiges Feld für die Spalte „{column}“.")
+                    raise ImportFileError(
+                        _("Ungültiges Feld für die Spalte „{column}“.").format(column=column)
+                    )
                 columns[position] = key
         plans[index] = SheetPlan(sheet.name, role, columns)
     return plans
@@ -412,7 +423,7 @@ def apply_workbook(
     except ImportConflictError as error:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Inzwischen hat sich im Inventar etwas geändert. Bitte neu prüfen.",
+            _("Inzwischen hat sich im Inventar etwas geändert. Bitte neu prüfen."),
         ) from error
     return _result(
         report,

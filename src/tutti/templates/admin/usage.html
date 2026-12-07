@@ -1,16 +1,16 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Usage of the account of the group for its admins. #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Verbrauch{% endblock %}
+{% block admin_title %}{{ _("Verbrauch") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Verbrauch</h1>
-    <p>Gezählt wird für das ganze Konto, nicht nur für diese Gruppe.</p>
+    <h1>{{ _("Verbrauch") }}</h1>
+    <p>{{ _("Gezählt wird für das ganze Konto, nicht nur für diese Gruppe.") }}</p>
   </div>
 </div>
 {% if not quotas_enabled %}
-<div class="alert alert-info" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i> Auf diesem Server gelten keine Grenzen, die Zähler laufen trotzdem.</div>
+<div class="alert alert-info" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Auf diesem Server gelten keine Grenzen, die Zähler laufen trotzdem.") }}</div>
 {% endif %}
 {% include "_usage.html" %}
 {% endblock %}

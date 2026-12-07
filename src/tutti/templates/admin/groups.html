@@ -2,14 +2,14 @@
 {# Groups the app admin is a member of (U4). Other groups stay invisible, tenant separation
    holds for app admins as well. #}
 {% extends "admin/app_base.html" %}
-{% block admin_title %}Gruppen{% endblock %}
+{% block admin_title %}{{ _("Gruppen") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Gruppen</h1>
-    <p>Gruppen, in denen du Mitglied bist</p>
+    <h1>{{ _("Gruppen") }}</h1>
+    <p>{{ _("Gruppen, in denen du Mitglied bist") }}</p>
   </div>
-  <a href="/admin/groups/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neue Gruppe</a>
+  <a href="/admin/groups/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Gruppe") }}</a>
 </div>
 {% if groups %}
 <ul class="nw-list">
@@ -28,9 +28,9 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-collection" aria-hidden="true"></i>
-  <strong>Du bist in keiner Gruppe Mitglied.</strong>
-  <p>Lege eine neue Gruppe an. Du wirst ihr erstes Mitglied und kannst danach die OIDC-Gruppen beim Anbieter anlegen.</p>
-  <a class="btn btn-primary" href="/admin/groups/new">Neue Gruppe</a>
+  <strong>{{ _("Du bist in keiner Gruppe Mitglied.") }}</strong>
+  <p>{{ _("Lege eine neue Gruppe an. Du wirst ihr erstes Mitglied und kannst danach die OIDC-Gruppen beim Anbieter anlegen.") }}</p>
+  <a class="btn btn-primary" href="/admin/groups/new">{{ _("Neue Gruppe") }}</a>
 </div>
 {% endif %}
 {% endblock %}

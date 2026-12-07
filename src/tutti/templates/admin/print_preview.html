@@ -2,12 +2,12 @@
 {# Print head with sample text, shown in a frame on the settings page. Uses the stylesheets of the
    print view, so it always looks like the printout and stays light in dark mode. #}
 <!doctype html>
-<html lang="de">
+<html lang="{{ current_language() }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Vorschau des Druckkopfs</title>
+  <title>{{ _("Vorschau des Druckkopfs") }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/print-preview.css') }}">
@@ -16,11 +16,11 @@
 <body>
   <main class="sheet">
     <header class="sheet-header">
-      {% if ctx.group.logo_path %}<img src="/g/{{ ctx.group.slug }}/logo" alt="Logo {{ ctx.group.name }}">{% endif %}
+      {% if ctx.group.logo_path %}<img src="/g/{{ ctx.group.slug }}/logo" alt="{{ _("Logo %(name)s", name=ctx.group.name) }}">{% endif %}
       <div>
         <p class="group-name">{{ ctx.group.name }}</p>
-        <h1>Beispiel-Setlist</h1>
-        <p class="event">Konzert · 12.06.2027 · Festplatz</p>
+        <h1>{{ _("Beispiel-Setlist") }}</h1>
+        <p class="event">{{ _("Konzert · 12.06.2027 · Festplatz") }}</p>
       </div>
     </header>
   </main>

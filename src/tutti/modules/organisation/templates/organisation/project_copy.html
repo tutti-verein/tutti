@@ -1,0 +1,70 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Nächstes Mal planen" (#448): a project, usually finished, copied onto a new day without a template. Shows the review
+   of the project first (#449), then name, new day and whether the responsible people come along. Contacts are copied,
+   statuses, ticks and done dates are not. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_terms.html" import terms_text %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Nächstes Mal planen") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+<section class="nw-section" aria-labelledby="review-heading">
+  <h2 id="review-heading">{{ _("Rückblick") }}</h2>
+  {% if review %}
+  <div class="nw-card">
+    {{ terms_text(review.text) }}
+    <p class="nw-muted mb-0 mt-2"><small>{% if review.updated_by %}{{ review.updated_by }}, {% endif %}{{ review.updated_at|date_de }}</small></p>
+  </div>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Zu diesem Projekt gibt es keinen Rückblick.") }}</p>
+  {% endif %}
+</section>
+
+{% if errors and not (errors.get("name") or errors.get("anchor")) %}
+<div class="alert alert-danger" role="alert">{{ errors.values()|first }}</div>
+{% endif %}
+<form method="post" class="nw-form" action="{{ action }}">
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Neues Projekt") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-7">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12 col-md-5">
+        <label class="form-label" for="anchor">{{ _("Neuer Veranstaltungstag") if event else _("Neuer erster Tag") }}</label>
+        <input class="form-control{{ invalid('anchor') }}" type="date" id="anchor" name="anchor" value="{{ values.anchor }}" required>
+        {{ feedback("anchor") }}
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="keep_people" name="keep_people" value="true" {{ "checked" if values.keep_people }}>
+          <label class="form-check-label" for="keep_people">{{ _("Zuständige übernehmen") }}</label>
+        </div>
+        {% if may_take_requests %}
+        {# Requests of helpers (#542): everybody on last time's list comes along as "offen" #}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="take_requests" name="take_requests" value="true" {{ "checked" if values.take_requests }}>
+          <label class="form-check-label" for="take_requests">{{ _("Helfer-Anfragen übernehmen (alle Personen der Anfrageliste, Antwort wieder „Offen“)") }}</label>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+    <p class="form-text mb-0">{{ _("Alle Termine wandern mit dem neuen Tag. Kontakte kommen mit, Status, Haken und Erledigt-Daten nicht.") }}</p>
+  </fieldset>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Projekt anlegen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

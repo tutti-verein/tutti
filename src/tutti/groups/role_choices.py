@@ -12,6 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from tutti.groups.roles import BOARD_KEY
+from tutti.i18n import _
 from tutti.models import Group, GroupRole, Role
 from tutti.modules import module_roles, permission_sections
 
@@ -63,14 +64,16 @@ def role_summary(group: Group, granted: Iterable[str]) -> str:
     ]
     held = [(label, mine, permissions) for label, mine, permissions in held if mine]
     if not held:
-        return "Keine Berechtigungen"
-    listed = [permission.label for _label, mine, _all in held for permission in mine]
+        return _("Keine Berechtigungen")
+    listed = [str(permission.label) for _label, mine, _all in held for permission in mine]
     if len(listed) <= MAX_LISTED:
         return " · ".join(listed)
     return " · ".join(
-        f"{label}: alle"
+        _("{label}: alle").format(label=label)
         if len(mine) == len(permissions)
-        else f"{label}: {len(mine)} von {len(permissions)}"
+        else _("{label}: {count} von {total}").format(
+            label=label, count=len(mine), total=len(permissions)
+        )
         for label, mine, permissions in held
     )
 
@@ -103,9 +106,17 @@ def role_groups(group: Group, roles: Sequence[GroupRole]) -> list[RoleGroup]:
     )
     own = sorted((role for role in roles if role.key is None), key=lambda r: r.name.lower())
     candidates = [
-        ("Grundrollen", "Mitglied liest, Vorstand verwaltet die Gruppe und darf alles.", base),
-        ("Module", "Alle Rechte eines Moduls, z. B. für Notenwart oder Inventarwart.", modules),
-        ("Eigene Rollen", "Von der Gruppe zusammengestellt unter „Rollen“.", own),
+        (
+            _("Grundrollen"),
+            _("Mitglied liest, Vorstand verwaltet die Gruppe und darf alles."),
+            base,
+        ),
+        (
+            _("Module"),
+            _("Alle Rechte eines Moduls, z. B. für Notenwart oder Inventarwart."),
+            modules,
+        ),
+        (_("Eigene Rollen"), _("Von der Gruppe zusammengestellt unter „Rollen“."), own),
     ]
     return [
         RoleGroup(label, hint, tuple(choice(role) for role in members))

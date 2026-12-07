@@ -22,6 +22,7 @@ from fastapi import Request, UploadFile
 from openpyxl import load_workbook
 
 from tutti.groups.service import slugify
+from tutti.i18n import _
 
 MAX_ROWS = 2000
 MAX_COLUMNS = 40
@@ -63,7 +64,7 @@ class Table:
             rows = tuple(tuple(str(c) for c in row) for row in data["rows"])  # type: ignore[index]
         except (TypeError, KeyError, ValueError) as error:
             raise ImportFileError(
-                "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+                _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
             ) from error
         return checked_table(headers, [list(row) for row in rows], allow_empty=allow_empty)
 
@@ -91,12 +92,14 @@ def sheets_from_json(data: object) -> tuple[Sheet, ...]:
     :raises ImportFileError: When the structure or the limits are wrong.
     """
     if not isinstance(data, list) or not data or len(data) > MAX_SHEETS:
-        raise ImportFileError("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
+        raise ImportFileError(
+            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
+        )
     sheets = []
     for entry in data:
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
             raise ImportFileError(
-                "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+                _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
             )
         table = Table.from_json(entry, allow_empty=True)
         sheets.append(Sheet(entry["name"].strip()[:MAX_SHEET_NAME_LENGTH], table))
@@ -135,9 +138,9 @@ def checked_table(
         width -= 1
     headers = list(headers[:width])
     if not width or not any(h.strip() for h in headers):
-        raise ImportFileError("Die Datei hat keine Kopfzeile.")
+        raise ImportFileError(_("Die Datei hat keine Kopfzeile."))
     if width > MAX_COLUMNS:
-        raise ImportFileError(f"Die Tabelle hat mehr als {MAX_COLUMNS} Spalten.")
+        raise ImportFileError(_("Die Tabelle hat mehr als {max} Spalten.").format(max=MAX_COLUMNS))
     cleaned = []
     for row in rows:
         cells = [cell.strip()[:MAX_CELL_LENGTH] for cell in row[:width]]
@@ -145,9 +148,11 @@ def checked_table(
         if any(cells):
             cleaned.append(tuple(cells))
     if len(cleaned) > MAX_ROWS:
-        raise ImportFileError(f"Die Tabelle hat mehr als {MAX_ROWS} Zeilen. Bitte teile sie auf.")
+        raise ImportFileError(
+            _("Die Tabelle hat mehr als {max} Zeilen. Bitte teile sie auf.").format(max=MAX_ROWS)
+        )
     if not cleaned and not allow_empty:
-        raise ImportFileError("Die Datei enthält keine Zeilen unter der Kopfzeile.")
+        raise ImportFileError(_("Die Datei enthält keine Zeilen unter der Kopfzeile."))
     return Table(tuple(h.strip()[:MAX_CELL_LENGTH] for h in headers), tuple(cleaned))
 
 
@@ -160,10 +165,12 @@ def _check_total(sheets: Sequence[Sheet]) -> None:
     total = sum(len(sheet.table.rows) for sheet in sheets)
     if total > MAX_ROWS:
         raise ImportFileError(
-            f"Die Datei hat mehr als {MAX_ROWS} Zeilen in allen Blättern. Bitte teile sie auf."
+            _("Die Datei hat mehr als {max} Zeilen in allen Blättern. Bitte teile sie auf.").format(
+                max=MAX_ROWS
+            )
         )
     if total == 0:
-        raise ImportFileError("Die Datei enthält keine Zeilen unter der Kopfzeile.")
+        raise ImportFileError(_("Die Datei enthält keine Zeilen unter der Kopfzeile."))
 
 
 def _decode(content: bytes) -> str:
@@ -192,7 +199,7 @@ def _csv_rows(content: bytes) -> list[list[str]]:
         delimiter = ";"
     rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
     if not rows:
-        raise ImportFileError("Die Datei ist leer.")
+        raise ImportFileError(_("Die Datei ist leer."))
     return rows
 
 
@@ -241,7 +248,7 @@ def _xlsx_sheets(content: bytes, first_only: bool) -> list[tuple[str, list[list[
         worksheets = workbook.worksheets[:1] if first_only else workbook.worksheets
         if len(worksheets) > MAX_SHEETS:
             workbook.close()
-            raise ImportFileError(f"Die Datei hat mehr als {MAX_SHEETS} Blätter.")
+            raise ImportFileError(_("Die Datei hat mehr als {max} Blätter.").format(max=MAX_SHEETS))
         sheets = []
         for sheet in worksheets:
             # Stop early: a sheet may claim millions of rows and thousands of columns, read only
@@ -257,9 +264,9 @@ def _xlsx_sheets(content: bytes, first_only: bool) -> list[tuple[str, list[list[
     except ImportFileError:
         raise
     except (zipfile.BadZipFile, KeyError, IndexError, ValueError, OSError, TypeError) as error:
-        raise ImportFileError("Die Excel-Datei lässt sich nicht lesen.") from error
+        raise ImportFileError(_("Die Excel-Datei lässt sich nicht lesen.")) from error
     except Exception as error:  # noqa: BLE001 - openpyxl raises its own errors for broken files
-        raise ImportFileError("Die Excel-Datei lässt sich nicht lesen.") from error
+        raise ImportFileError(_("Die Excel-Datei lässt sich nicht lesen.")) from error
     return sheets
 
 
@@ -272,7 +279,7 @@ def parse_xlsx(content: bytes) -> Table:
     """
     sheets = _xlsx_sheets(content, first_only=True)
     if not sheets or not sheets[0][1]:
-        raise ImportFileError("Die Datei ist leer.")
+        raise ImportFileError(_("Die Datei ist leer."))
     rows = sheets[0][1]
     return checked_table(rows[0], rows[1:])
 
@@ -288,7 +295,7 @@ def parse_table(filename: str, content: bytes) -> Table:
     if filename.lower().endswith(".xlsx"):
         return parse_xlsx(content)
     if filename.lower().endswith((".xls", ".ods")):
-        raise ImportFileError("Bitte speichere die Datei als .xlsx oder CSV.")
+        raise ImportFileError(_("Bitte speichere die Datei als .xlsx oder CSV."))
     return parse_csv(content)
 
 
@@ -306,7 +313,7 @@ def parse_workbook(filename: str, content: bytes, csv_name: str = "Tabelle") -> 
     """
     lower = filename.lower()
     if lower.endswith((".xls", ".ods")):
-        raise ImportFileError("Bitte speichere die Datei als .xlsx oder CSV.")
+        raise ImportFileError(_("Bitte speichere die Datei als .xlsx oder CSV."))
     if lower.endswith(".xlsx"):
         raw = _xlsx_sheets(content, first_only=False)
     else:
@@ -318,7 +325,7 @@ def parse_workbook(filename: str, content: bytes, csv_name: str = "Tabelle") -> 
         table = checked_table(rows[0], rows[1:], allow_empty=True)
         sheets.append(Sheet(name.strip()[:MAX_SHEET_NAME_LENGTH] or csv_name, table))
     if not sheets:
-        raise ImportFileError("Die Datei hat keine Kopfzeile.")
+        raise ImportFileError(_("Die Datei hat keine Kopfzeile."))
     _check_total(sheets)
     return tuple(sheets)
 
@@ -334,5 +341,5 @@ def read_upload(request: Request, file: UploadFile) -> bytes:
     limit = request.app.state.settings.max_upload_mb * 1024 * 1024
     content = file.file.read(limit + 1)
     if len(content) > limit:
-        raise ImportFileError("Die Datei ist zu groß.")
+        raise ImportFileError(_("Die Datei ist zu groß."))
     return content

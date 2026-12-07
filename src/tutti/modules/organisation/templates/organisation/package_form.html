@@ -1,0 +1,74 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form to create or change a work package of a project (#444). Errors are shown at the field. The responsible
+   person is a member of the group or a name without an account; without days the package takes them from its
+   tasks. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_suggest.html" import suggest_attrs, suggest_list %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Arbeitspaket bearbeiten") if package else _("Neues Arbeitspaket") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Arbeitspaket") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
+        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="3">{{ values.description }}</textarea>
+        {{ feedback("description") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="starts_on">{{ _("Beginn") }}</label>
+        <input class="form-control{{ invalid('starts_on') }}" type="date" id="starts_on" name="starts_on" value="{{ values.starts_on }}" aria-describedby="period-hint">
+        {{ feedback("starts_on") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="ends_on">{{ _("Ende") }}</label>
+        <input class="form-control{{ invalid('ends_on') }}" type="date" id="ends_on" name="ends_on" value="{{ values.ends_on }}" aria-describedby="period-hint">
+        {{ feedback("ends_on") }}
+      </div>
+      <div class="col-12"><small class="form-text" id="period-hint">{{ _("Leer: der Zeitraum ergibt sich aus den Aufgaben des Pakets.") }}</small></div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Zuständig") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="assignee_membership_id">{{ _("Mitglied") }}</label>
+        <select class="form-select{{ invalid('assignee') }}" id="assignee_membership_id" name="assignee_membership_id">
+          <option value="">{{ _("– kein Mitglied –") }}</option>
+          {% for membership_id, display_name in members %}
+          <option value="{{ membership_id }}" {{ "selected" if membership_id|string == values.assignee_membership_id|string }}>{{ display_name }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("assignee") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="assignee_name">{{ _("oder Name ohne Konto") }}</label>
+        <input class="form-control" id="assignee_name" name="assignee_name" value="{{ values.assignee_name }}" maxlength="200" {{ suggest_attrs(ctx, "organisation.person", "assignee_name") }}>
+        {{ suggest_list("assignee_name") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,12 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Error page (U6): the message of the failed request and the way back. #}
 {% extends "base.html" %}
-{% block title %}Fehler · Tutti{% endblock %}
+{% block title %}{{ _("Fehler") }} · Tutti{% endblock %}
 {% block content %}
 <div class="nw-empty nw-notice" role="alert">
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-  <h1>Das hat nicht geklappt</h1>
+  <h1>{{ _("Das hat nicht geklappt") }}</h1>
   <p>{{ message }}</p>
-  <a href="/" class="btn btn-primary">Zur Startseite</a>
+  <a href="/" class="btn btn-primary">{{ _("Zur Startseite") }}</a>
 </div>
 {% endblock %}

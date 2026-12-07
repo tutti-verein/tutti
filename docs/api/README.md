@@ -42,14 +42,15 @@ Aussteller, Client-ID und Audience sind je Installation verschieden. Die App lie
 
 ## Rechte
 
-Innerhalb einer Gruppe entscheiden **Berechtigungen** (zum Beispiel `noten.schreiben`). Eine Gruppe bündelt sie in Rollen, die Berechtigungen aller Rollen eines Mitglieds addieren sich. Jede Gruppe hat die Standardrollen Mitglied (`member`), Vorstand (`board`), Notenwart (`editor`) und Inventarwart (`inventar`), dazu eigene Rollen, die die Besitzer der Gruppe pflegen. Welche Berechtigungen der Benutzer hat, steht in `GET /api/v1/me` (je Gruppe `permissions`, dazu `role` als Zusammenfassung und `is_admin`). Die folgende Tabelle zeigt die Standardrollen und den App-Admin.
+Innerhalb einer Gruppe entscheiden **Berechtigungen** (zum Beispiel `noten.schreiben`). Eine Gruppe bündelt sie in Rollen, die Berechtigungen aller Rollen eines Mitglieds addieren sich. Jede Gruppe hat die Standardrollen Mitglied (`member`), Vorstand (`board`), Notenwart (`editor`), Inventarwart (`inventar`) und Organisation (`organisation`), dazu eigene Rollen, die die Besitzer der Gruppe pflegen. Welche Berechtigungen der Benutzer hat, steht in `GET /api/v1/me` (je Gruppe `permissions`, dazu `role` als Zusammenfassung und `is_admin`). Die folgende Tabelle zeigt die Standardrollen und den App-Admin.
 
 | Stufe | Bedeutung |
 |---|---|
-| Mitglied (`member`) | Liest alles in seiner Gruppe, schreibt Kommentare, lädt seine Mappe |
+| Mitglied (`member`) | Liest alles in seiner Gruppe, schreibt Kommentare, lädt seine Mappe, hakt eigene Aufgaben im Modul Organisation ab (`organisation.eigene`) |
 | Vorstand (`board`) | Führt die Gruppe und darf alles: alle Berechtigungen des Kerns (Einstellungen, Mitglieder, Rollen) und aller Module |
 | Notenwart (`editor`) | Alle Berechtigungen der Module `noten` und `import`: Notensätze, Stimmen, Setlists, Importe verwalten, Noten ausleihen (`noten.ausleihen`), Protokoll und Kaufdaten sehen |
 | Inventarwart (`inventar`) | Alle Berechtigungen des Moduls `inventar` |
+| Organisation (`organisation`) | Alle Berechtigungen des Moduls `organisation` |
 | App-Admin (`is_admin`) | Hält **jede Berechtigung in jeder Gruppe der Instanz**, auch ohne Mitgliedschaft. Dazu kommt Globales außerhalb der API (Gruppen anlegen, Instrumentenliste) |
 
 Die Berechtigungen der Rollen addieren sich. Die Standardrollen leitet der Server aus dem Katalog ab, ein neues Modul ergänzt sie in allen Gruppen. Der Wert `role` in `GET /me` fasst nur zusammen (`editor` bei Rolle Notenwart, sonst `member`), entscheidend sind die `permissions`.
@@ -71,6 +72,7 @@ Der Funktionsumfang einer Gruppe besteht aus Modulen, die der Notenwart einschal
 | `noten` | `/g/{slug}/scores…` (mit Etiketten `…/labels`, Protokoll `…/events` und Beleg `…/receipt`), `/g/{slug}/pieces/suggest`, `/g/{slug}/setlists…`, `/g/{slug}/folder…`, `/g/{slug}/stock-import`, `/g/{slug}/changes` |
 | `import` | `/g/{slug}/imports…` |
 | `inventar` | `/g/{slug}/inventory/items…` (Gegenstände), `/g/{slug}/inventory/categories…` (Bereiche und Kategorien), `/g/{slug}/inventory/shares…` (Freigaben an andere Gruppen des Kontos), `/g/{slug}/inventory/import…` (Import aus einer Arbeitsmappe), `/g/{slug}/inventory/loans…` (Ausgaben, auch `loans/batch` für mehrere Gegenstände auf einmal), `/g/{slug}/inventory/maintenance…` (Wartung, Reparaturen, Prüfungen), `/g/{slug}/inventory/mine` (Meine Ausrüstung: die an einen selbst ausgegebenen Gegenstände). Berechtigungen `inventar.lesen`, `inventar.schreiben`, `inventar.ausgeben`, `inventar.freigeben`, `inventar.eigene` (braucht nicht `inventar.lesen`, für die Rolle Mitglied standardmäßig aus; in `/g/{slug}/permissions` sichtbar, wenn die Gruppe das Modul eingeschaltet hat) |
+| `organisation` | `/g/{slug}/organisation…` (Projekte und Veranstaltungen unter `…/organisation/projects…`, Arbeitspakete und Aufgaben folgen). Berechtigungen `organisation.lesen`, `organisation.schreiben`, `organisation.vorlagen`, `organisation.schichten` (Schichtplan einrichten und Helfer einteilen, Rollen Organisation und Vorstand, unter `…/organisation/projects/{project_id}/shift-plan…`, `…/shift-days…`, `…/shift-areas…`, `…/shifts…`, `…/shift-assignments…` und `…/shift-roles…`; Lesen braucht nur `organisation.lesen`), `organisation.helfer` (Kontakte pflegen und deren Telefon, E-Mail und Notiz sehen; deckt auch die Helferkartei und die Anfragen an Helfer unter `…/organisation/helpers…`, `…/projects/{project_id}/requests…` und `…/helper-requests…`, jede Route braucht das Recht auch zum Lesen; ändert außerdem die Mitbringliste unter `…/projects/{project_id}/bring-list`, `…/bring-categories…` und `…/bring-pledges…`, die mit `organisation.lesen` lesbar ist), `organisation.eigene` (braucht nicht `organisation.lesen`); die Rolle Mitglied hat `organisation.lesen` und `organisation.eigene` |
 | Modul des Feldes | `/g/{slug}/suggest/{field}` (Vorschläge, `field` = `<modul>.<feld>`) |
 
 ## Konventionen
@@ -81,12 +83,21 @@ Der Funktionsumfang einer Gruppe besteht aus Modulen, die der Notenwart einschal
 - **Zeiten:** `date-time` nach ISO 8601 mit Zeitzone (UTC), `date` als `JJJJ-MM-TT`.
 - **Dauern:** immer ganze Sekunden (`duration_seconds`).
 - **Leere Werte:** Ein nicht vorhandener Wert ist `null`, nie ein leerer Text. In Anfragen werden leere oder nur aus Leerzeichen bestehende Texte zu `null`.
-- **Texte:** Vor und nach Texten werden Leerzeichen entfernt. Meldungen des Servers sind deutsch und für Menschen gedacht, die App zeigt sie an, wertet sie aber nicht aus. Maßgeblich ist der Statuscode.
+- **Texte:** Vor und nach Texten werden Leerzeichen entfernt. Meldungen des Servers sind für Menschen gedacht und kommen in der Sprache der Anfrage (siehe [Sprache](#sprache)), die App zeigt sie an, wertet sie aber nicht aus. Maßgeblich ist der Statuscode.
 - **Sortierung:** Listen nennen ihre Reihenfolge beim Endpunkt. Wo Texte sortiert werden, gilt deutsche Sortierung (Umlaute wie ihre Grundbuchstaben).
 - **Seiten:** Nur die Notensatz-Liste ist seitenweise (`page`, `per_page`), alle anderen Listen kommen vollständig.
 - **Zwischenspeicher:** PDFs kommen mit `Cache-Control: private, no-cache`, Profilbilder mit `ETag` (bedingter Abruf mit `If-None-Match` ergibt `304`).
 - **Größen:** Ein Upload darf höchstens `MAX_UPLOAD_MB` (Standard 100) groß sein. Größere Anfragen bricht der Server schon beim Empfang mit `413` ab.
 - **Ratenbegrenzung:** Der Server begrenzt die API je Nutzer, Standard 1200 Anfragen je Minute. Darüber antwortet er mit `429`, `Retry-After` nennt die Sekunden bis zum nächsten Versuch (siehe [Fehler](#fehler)). Betreiber schalten die Grenzen mit `RATE_LIMITS_ENABLED` ab oder ändern sie mit `RATE_LIMITS`, siehe [Konfiguration](../konfiguration.md).
+
+## Sprache
+
+Oberfläche und API sprechen Deutsch (`de`) und Englisch (`en`). Welche Sprachen der Server anbietet und welche er ohne Wunsch der Anfrage nimmt, steht in `languages` und `default_language` von [`GET /server`](endpunkte.md#get-apiv1server) (`DEFAULT_LANGUAGE`).
+
+- **Anfrage:** `Accept-Language` bestimmt die Sprache (`de` oder `en`, auch mit Gewichtung wie `en;q=0.8`). Fehlt der Header oder nennt er nur andere Sprachen, gilt `default_language`. Das Cookie `tutti_language` gilt nur für die Web-Oberfläche, die API ignoriert es.
+- **Antwort:** Jede Antwort trägt `Content-Language` mit der gewählten Sprache und `Vary: Accept-Language`.
+- **Übersetzt:** Fehlermeldungen (`detail`, `message`, `error`) und angezeigte Beschriftungen (`label`, `kind_label`, `description` und ähnliche Felder). Schlüssel, `code`-Werte (z. B. `quota_exceeded`) und Aufzählungswerte sind in jeder Sprache gleich.
+- **Nicht übersetzt:** Gespeicherte Daten wie Namen, Titel, Notizen und Standardwerte wie Rollennamen bleiben, wie sie angelegt wurden.
 
 ## Fehler
 
@@ -102,7 +113,7 @@ Bei `422` (ungültige Eingabe, etwa ein fehlendes Pflichtfeld oder ein falscher 
 {"detail": [{"loc": ["body", "title"], "msg": "Field required", "type": "missing"}]}
 ```
 
-Einzelne Endpunkte (Inventar) lehnen einen Wert, den der Dienst prüft, ebenfalls mit `422` ab, dann ist `detail` ein deutscher Text zum Anzeigen statt der Liste. Die App prüft deshalb den Typ von `detail`.
+Einzelne Endpunkte (Inventar) lehnen einen Wert, den der Dienst prüft, ebenfalls mit `422` ab, dann ist `detail` ein Text zum Anzeigen (in der Sprache der Anfrage) statt der Liste. Die App prüft deshalb den Typ von `detail`.
 
 | Status | Bedeutung |
 |---|---|

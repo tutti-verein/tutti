@@ -2,54 +2,54 @@
 {# Factory reset of the whole instance (#531): first the export of every account as a backup, then
    the variant and the name of the instance as confirmation. Only for app admins, not in the demo. #}
 {% extends "admin/app_base.html" %}
-{% block admin_title %}Zurücksetzen{% endblock %}
+{% block admin_title %}{{ _("Zurücksetzen") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Tutti zurücksetzen</h1>
-    <p>Setzt die ganze Installation in den Auslieferungszustand zurück. Einzelne Gruppen löschst du stattdessen in ihrer Verwaltung.</p>
+    <h1>{{ _("Tutti zurücksetzen") }}</h1>
+    <p>{{ _("Setzt die ganze Installation in den Auslieferungszustand zurück. Einzelne Gruppen löschst du stattdessen in ihrer Verwaltung.") }}</p>
   </div>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
 
 <section class="nw-section" aria-labelledby="reset-backup">
-  <h2 id="reset-backup">1. Vorher sichern</h2>
-  <p>Lade vor dem Zurücksetzen den Export jedes Kontos herunter. Er enthält alle Gruppen mit Noten, Setlists, Inventar und Dateien und lässt sich unter <a href="/admin/accounts/import">Konten → Importieren</a> wieder einspielen. Die Sicherung der Datenbank durch den Betreiber bleibt davon unberührt.</p>
+  <h2 id="reset-backup">{{ _("1. Vorher sichern") }}</h2>
+  <p>{% trans %}Lade vor dem Zurücksetzen den Export jedes Kontos herunter. Er enthält alle Gruppen mit Noten, Setlists, Inventar und Dateien und lässt sich unter <a href="/admin/accounts/import">Konten → Importieren</a> wieder einspielen. Die Sicherung der Datenbank durch den Betreiber bleibt davon unberührt.{% endtrans %}</p>
   {% if accounts %}
   <ul class="nw-list">
     {% for account in accounts %}
     <li class="nw-row">
       <span class="nw-grow"><strong>{{ account.name }}</strong></span>
-      <a class="btn btn-outline-secondary" href="/admin/accounts/{{ account.id }}"><i class="bi bi-box-arrow-down" aria-hidden="true"></i> Export</a>
+      <a class="btn btn-outline-secondary" href="/admin/accounts/{{ account.id }}"><i class="bi bi-box-arrow-down" aria-hidden="true"></i> {{ _("Export") }}</a>
     </li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="nw-muted">Es gibt kein Konto, das gesichert werden könnte.</p>
+  <p class="nw-muted">{{ _("Es gibt kein Konto, das gesichert werden könnte.") }}</p>
   {% endif %}
 </section>
 
 <section class="nw-section" aria-labelledby="reset-run">
-  <h2 id="reset-run">2. Zurücksetzen</h2>
-  <form method="post" action="/admin/reset" class="nw-card nw-form" data-confirm="Tutti jetzt zurücksetzen? Das lässt sich nicht rückgängig machen.">
+  <h2 id="reset-run">{{ _("2. Zurücksetzen") }}</h2>
+  <form method="post" action="/admin/reset" class="nw-card nw-form" data-confirm="{{ _("Tutti jetzt zurücksetzen? Das lässt sich nicht rückgängig machen.") }}">
     {% include "_csrf.html" %}
     <fieldset>
-      <legend class="form-label">Was soll gelöscht werden?</legend>
+      <legend class="form-label">{{ _("Was soll gelöscht werden?") }}</legend>
       <div class="form-check">
         <input class="form-check-input" type="radio" name="variant" value="{{ variants.CONTENT.value }}" id="variant-content" checked>
-        <label class="form-check-label" for="variant-content"><strong>Nur Inhalte</strong>: alle Gruppen mit ihren Daten und Dateien, alle Konten mit ihren Stücken und Exporten. Benutzer, Instrumente, Referenzkatalog und Kontingente bleiben.</label>
+        <label class="form-check-label" for="variant-content">{% trans %}<strong>Nur Inhalte</strong>: alle Gruppen mit ihren Daten und Dateien, alle Konten mit ihren Stücken und Exporten. Benutzer, Instrumente, Referenzkatalog und Kontingente bleiben.{% endtrans %}</label>
       </div>
       <div class="form-check">
         <input class="form-check-input" type="radio" name="variant" value="{{ variants.EVERYTHING.value }}" id="variant-everything">
-        <label class="form-check-label" for="variant-everything"><strong>Alles</strong>: auch Benutzer und Einstellungen. Danach ist Tutti wie frisch installiert.</label>
+        <label class="form-check-label" for="variant-everything">{% trans %}<strong>Alles</strong>: auch Benutzer und Einstellungen. Danach ist Tutti wie frisch installiert.{% endtrans %}</label>
       </div>
     </fieldset>
-    <p class="mb-0">Danach sind alle im Browser abgemeldet, auch du. Wer sich wieder anmeldet, beginnt wie nach einer neuen Installation. Apps und KI-Assistenten melden sich mit Tokens des Anmeldedienstes an, die bis zu ihrem Ablauf gültig bleiben. Sie sehen danach nur, was nach dem Zurücksetzen noch da ist.</p>
+    <p class="mb-0">{{ _("Danach sind alle im Browser abgemeldet, auch du. Wer sich wieder anmeldet, beginnt wie nach einer neuen Installation. Apps und KI-Assistenten melden sich mit Tokens des Anmeldedienstes an, die bis zu ihrem Ablauf gültig bleiben. Sie sehen danach nur, was nach dem Zurücksetzen noch da ist.") }}</p>
     <div>
-      <label class="form-label" for="reset-confirmation">Zum Bestätigen den Namen der Installation eingeben: <strong>{{ instance_name }}</strong></label>
+      <label class="form-label" for="reset-confirmation">{% trans name=instance_name %}Zum Bestätigen den Namen der Installation eingeben: <strong>{{ name }}</strong>{% endtrans %}</label>
       <input class="form-control" id="reset-confirmation" name="confirmation" autocomplete="off" required>
     </div>
-    <div><button class="btn btn-danger"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> Zurücksetzen</button></div>
+    <div><button class="btn btn-danger"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</button></div>
   </form>
 </section>
 {% endblock %}

@@ -20,6 +20,7 @@ from sqlalchemy import select
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import _, ngettext
 from tutti.models import InventoryCount, InventoryCountEntry, InventoryItem, ItemCondition, User
 from tutti.modules.inventar.access import ISSUE, InventoryWriteAccess
 from tutti.modules.inventar.counts import (
@@ -280,7 +281,7 @@ def issued_out(
     names = ctx.can(ISSUE)
     found: dict[uuid.UUID, str] = {}
     for item_id, loans in open_item_loans(db, list(by_item)).items():
-        text = f"{issued_units(loans)} ausgegeben"
+        text = _("{count} ausgegeben").format(count=issued_units(loans))
         shown = [
             f"{loan.recipient_name} {loan.quantity}"
             for loan in loans
@@ -344,7 +345,14 @@ def start_count_route(
         db.rollback()
         return render_list(request, ctx, db, form, {error.field or "location": str(error)})
     db.commit()
-    flash(request, f"Inventur begonnen: {len(count.entries)} Gegenstände.")
+    flash(
+        request,
+        ngettext(
+            "Inventur begonnen: {count} Gegenstand.",
+            "Inventur begonnen: {count} Gegenstände.",
+            len(count.entries),
+        ).format(count=len(count.entries)),
+    )
     return redirect_to(count_path(ctx, count))
 
 
@@ -396,11 +404,18 @@ def scan_route(
         return render_count(request, ctx, db, count, shown, str(error))
     db.commit()
     messages = {
-        SCAN_FOUND: f"{entry.number} gefunden.",
-        SCAN_ADDED: f"{entry.number} war nicht auf der Liste und ist jetzt dabei.",
-        SCAN_ALREADY: f"{entry.number} ist schon geprüft.",
+        SCAN_FOUND: _("{number} gefunden.").format(number=entry.number),
+        SCAN_ADDED: _("{number} war nicht auf der Liste und ist jetzt dabei.").format(
+            number=entry.number
+        ),
+        SCAN_ALREADY: _("{number} ist schon geprüft.").format(number=entry.number),
     }
-    flash(request, messages.get(outcome, f"{entry.number}: Bitte die gezählte Menge eintragen."))
+    flash(
+        request,
+        messages.get(
+            outcome, _("{number}: Bitte die gezählte Menge eintragen.").format(number=entry.number)
+        ),
+    )
     # The next scan goes into the focused input; only a stock still needs its quantity
     return redirect_to(_back(ctx, count, shown, entry.id if outcome == SCAN_QUANTITY else None))
 
@@ -419,17 +434,17 @@ def _entry_values(form: EntryForm, entry: InventoryCountEntry) -> EntryValues:
         try:
             condition = ItemCondition(form.condition)
         except ValueError:
-            raise InventoryError("Diesen Zustand gibt es nicht.", field="condition") from None
+            raise InventoryError(_("Diesen Zustand gibt es nicht."), field="condition") from None
     text = form.counted.strip()
     quantity = None
     if text:
         if not text.isdigit():
-            raise InventoryError("Die Menge bitte als ganze Zahl angeben.", field="counted")
+            raise InventoryError(_("Die Menge bitte als ganze Zahl angeben."), field="counted")
         quantity = int(text)
     if form.action == "found":
         quantity = 1 if entry.single else (quantity or entry.expected_quantity or None)
         if quantity is None:
-            raise InventoryError("Bitte die gezählte Menge eintragen.", field="counted")
+            raise InventoryError(_("Bitte die gezählte Menge eintragen."), field="counted")
     elif form.action == "missing":
         quantity = 0
     elif form.action == "reset":
@@ -497,7 +512,7 @@ def finish_route(
         db.rollback()
         return render_count(request, ctx, db, count, "all", str(error))
     db.commit()
-    flash(request, "Inventur abgeschlossen.")
+    flash(request, _("Inventur abgeschlossen."))
     return redirect_to(_back(ctx, count, "deviation"))
 
 
@@ -520,7 +535,7 @@ def retire_route(
     """
     if not entry:
         return render_count(
-            request, ctx, db, count, "deviation", "Bitte mindestens einen Gegenstand auswählen."
+            request, ctx, db, count, "deviation", _("Bitte mindestens einen Gegenstand auswählen.")
         )
     try:
         retired, problems = retire_missing(db, count, set(entry))
@@ -528,10 +543,10 @@ def retire_route(
         db.rollback()
         return render_count(request, ctx, db, count, "deviation", str(error))
     db.commit()
-    message = f"{len(retired)} ausgesondert."
+    message = _("{count} ausgesondert.").format(count=len(retired))
     if problems:
-        message += " Nicht ausgesondert: " + "; ".join(
-            f"{problem.entry.number} ({problem.message})" for problem in problems
+        message += _(" Nicht ausgesondert: {reasons}").format(
+            reasons="; ".join(f"{problem.entry.number} ({problem.message})" for problem in problems)
         )
     flash(request, message)
     return redirect_to(_back(ctx, count, "deviation"))
@@ -555,5 +570,5 @@ def delete_route(
         db.rollback()
         return render_count(request, ctx, db, count, "all", str(error))
     db.commit()
-    flash(request, "Inventur gelöscht.")
+    flash(request, _("Inventur gelöscht."))
     return redirect_to(f"/g/{ctx.group.slug}/inventory/counts")

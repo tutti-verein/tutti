@@ -1,0 +1,100 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form to reserve an inventory item for a project or to change a reservation (#453). A new reservation first searches
+   the items the group sees (GET form, ``query``) and offers them as a choice, the item chosen already stays on top.
+   Period, units of a stock and a note follow. In the period the item does not go out to others (decision of
+   05.12.2026). Changing a reservation keeps the item and also offers cancelling it. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Vormerkung ändern") if reservation else _("Material vormerken") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+{% if not reservation %}
+<form method="get" action="{{ search_action }}" class="nw-card nw-inline mb-3" role="search">
+  <input type="hidden" name="object_id" value="{{ chosen }}">
+  <div class="nw-grow">
+    <label class="form-label" for="q">{{ _("%(label)s suchen", label=kind.label_in_text) }}</label>
+    <input class="form-control" type="search" id="q" name="q" value="{{ query }}" maxlength="200" placeholder="{{ _('Nummer, Name, Seriennummer oder Hersteller') }}">
+  </div>
+  <button class="btn btn-outline-secondary align-self-end"><i class="bi bi-search" aria-hidden="true"></i> {{ _("Suchen") }}</button>
+</form>
+{% endif %}
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ kind.label }}</legend>
+    {% if reservation %}
+    <input type="hidden" name="object_id" value="{{ chosen }}">
+    <p class="mb-0">{% if results %}{{ results[0][1].label }}{% else %}{{ _("Nicht mehr vorhanden") }}{% endif %}</p>
+    {% elif results %}
+    <div class="nw-list" role="radiogroup" aria-label="{{ _("%(label)s wählen", label=kind.label_in_text) }}">
+      {% for object_id, target in results %}
+      {% set stock = stocks.get(object_id) %}
+      {# The row keeps its own padding; the check inside keeps room for the radio on narrow screens #}
+      <div class="nw-row">
+        <div class="form-check mb-0 nw-grow">
+        <input class="form-check-input{{ invalid('object_id') }}" type="radio" name="object_id" id="object-{{ loop.index }}" value="{{ object_id }}" {{ "checked" if object_id|string == chosen }} required>
+        <label class="form-check-label nw-grow" for="object-{{ loop.index }}">{{ target.label }}{% if stock %} <small class="nw-muted">· {{ _("Bestand %(quantity)s %(unit)s", quantity=stock.quantity, unit=stock.unit|unit_label) }}</small>{% endif %}</label>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="nw-muted mb-0">{% if query %}{{ _("Kein %(label)s gefunden.", label=kind.label_in_text) }}{% else %}{{ _("Oben nach Nummer oder Name suchen, z. B. „Zelt“ oder „Bierzeltgarnitur“.") }}{% endif %}</p>
+    {% endif %}
+    {{ feedback("object_id") }}
+    {{ feedback("kind") }}
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Zeitraum") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="starts_on">{{ _("Von") }}</label>
+        <input class="form-control{{ invalid('starts_on') }}" type="date" id="starts_on" name="starts_on" value="{{ values.starts_on }}" required>
+        {{ feedback("starts_on") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="ends_on">{{ _("Bis") }}</label>
+        <input class="form-control{{ invalid('ends_on') }}" type="date" id="ends_on" name="ends_on" value="{{ values.ends_on }}" required>
+        {{ feedback("ends_on") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="quantity">{{ _("Menge") }}</label>
+        <input class="form-control{{ invalid('quantity') }}" type="number" inputmode="numeric" id="quantity" name="quantity" min="1" max="9999" value="{{ values.quantity }}" aria-describedby="quantity-help">
+        <div class="form-text" id="quantity-help">{{ _("Mehr als 1 nur bei Beständen, etwa Bänken.") }}</div>
+        {{ feedback("quantity") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
+        <input class="form-control{{ invalid('note') }}" id="note" name="note" value="{{ values.note }}" maxlength="{{ max_note }}" placeholder="{{ _('z. B. mit Seitenwänden') }}">
+        {{ feedback("note") }}
+      </div>
+    </div>
+    <p class="form-text mb-0 mt-2">{{ _("Im Zeitraum geht der Gegenstand nicht an andere hinaus. Wer das Projekt oder das Inventar bearbeiten darf, kann die Vormerkung bei der Ausgabe bewusst übergehen.") }}</p>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") if reservation else _("Vormerken") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+
+{% if reservation %}
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Vormerkung aufheben") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/organisation/reservations/{{ reservation.id }}/delete" class="nw-card" data-confirm="{{ _("Vormerkung wirklich aufheben?") }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Vormerkung aufheben") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

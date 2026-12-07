@@ -1,8 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Fields of a reference piece; ``piece`` fills them when editing. #}
-<div><label class="form-label" for="title">Titel</label><input class="form-control" id="title" name="title" value="{{ piece.title if piece else '' }}" required></div>
-<div><label class="form-label" for="composer">Komponist</label><input class="form-control" id="composer" name="composer" value="{{ (piece.composer or '') if piece else '' }}"></div>
-<div><label class="form-label" for="arranger">Arrangeur</label><input class="form-control" id="arranger" name="arranger" value="{{ (piece.arranger or '') if piece else '' }}"></div>
-<div><label class="form-label" for="publisher">Verlag</label><input class="form-control" id="publisher" name="publisher" value="{{ (piece.publisher or '') if piece else '' }}"></div>
-<div><label class="form-label" for="genre">Genre</label><input class="form-control" id="genre" name="genre" value="{{ (piece.genre or '') if piece else '' }}"></div>
-<div><label class="form-label" for="gema_work_number">GEMA-Werknummer</label><input class="form-control" id="gema_work_number" name="gema_work_number" value="{{ (piece.gema_work_number or '') if piece else '' }}"></div>
+<div><label class="form-label" for="title">{{ _("Titel") }}</label><input class="form-control" id="title" name="title" value="{{ piece.title if piece else '' }}" required></div>
+<div><label class="form-label" for="composer">{{ _("Komponist") }}</label><input class="form-control" id="composer" name="composer" value="{{ (piece.composer or '') if piece else '' }}"></div>
+<div><label class="form-label" for="arranger">{{ _("Arrangeur") }}</label><input class="form-control" id="arranger" name="arranger" value="{{ (piece.arranger or '') if piece else '' }}"></div>
+<div><label class="form-label" for="publisher">{{ _("Verlag") }}</label><input class="form-control" id="publisher" name="publisher" value="{{ (piece.publisher or '') if piece else '' }}"></div>
+<div><label class="form-label" for="genre">{{ _("Genre") }}</label><input class="form-control" id="genre" name="genre" value="{{ (piece.genre or '') if piece else '' }}"></div>
+<div><label class="form-label" for="gema_work_number">{{ _("GEMA-Werknummer") }}</label><input class="form-control" id="gema_work_number" name="gema_work_number" value="{{ (piece.gema_work_number or '') if piece else '' }}"></div>

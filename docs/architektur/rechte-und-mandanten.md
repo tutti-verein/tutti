@@ -7,11 +7,11 @@ Wie Rechte, Rollen und Mandantentrennung im Code zusammenspielen.
   `AdminUser`. Routen und Templates fragen nur `ctx.can("…")`, nie eine Rolle.
 - **Berechtigungen und Rollen** (`permissions.py`, `ModuleSpec.permissions`, Tabellen `roles`,
   `role_permissions`, `membership_roles`): Rollen bündeln Berechtigungen, die eines Mitglieds addieren sich.
-  Standardrollen legt `groups/roles.py` an (`create_standard_roles`): „Mitglied“ (`member`, liest), „Vorstand“
+  Standardrollen legt `groups/roles.py` an (`create_standard_roles`): „Mitglied“ (`member`, liest, dazu `organisation.eigene` zum Abhaken eigener Aufgaben, #441), „Vorstand“
   (`board`, alle Kernrechte wie `gruppe.verwalten` und `gruppe.rollen`, dazu alle Rechte jedes Moduls (`all_permissions()`),
   auch später hinzukommender: Der Vorstand darf alles, Entscheidung vom 26.11.2026) und je Modul eine Rolle mit allen Rechten
   des Moduls (`ModuleSpec.role`, `ModuleRole`, `module_roles()` in `modules/__init__.py`): „Notenwart“ (`editor`,
-  Noten, Ausleihe, Import) und „Inventarwart“ (`inventar`). Module können sich eine Rolle teilen (Noten und Import
+  Noten, Ausleihe, Import) „Inventarwart“ (`inventar`) und „Organisation“ (`organisation`). Module können sich eine Rolle teilen (Noten und Import
   teilen `editor`). Zuordnen mit `set_standard_role` (setzt nur die Stufe Mitglied/Notenwart, `LEVEL_KEYS`, andere
   Rollen bleiben; nie `membership.roles` von Hand). `sync_standard_roles` gleicht bei jedem Start mit dem Katalog
   ab, entzieht dem Notenwart Verwaltungs- und Inventarrechte, legt fehlende Standardrollen in bestehenden Gruppen

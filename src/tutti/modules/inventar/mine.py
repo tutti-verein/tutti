@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.i18n import _
 from tutti.loans.service import confirm_loan
 from tutti.loans.terms import terms_by_object, terms_digest
 from tutti.models import InventoryItem, Loan
@@ -111,7 +112,7 @@ class MyItem:
         :return: German name of the area, the key when it is unknown.
         """
         area = TYPES_BY_KEY.get(self.item.area)
-        return area.label if area is not None else self.item.area
+        return str(area.label) if area is not None else self.item.area
 
     @property
     def details(self) -> list[tuple[str, str]]:
@@ -122,7 +123,9 @@ class MyItem:
         area = TYPES_BY_KEY.get(self.item.area)
         fields = area.fields if area is not None else ()
         values: dict[str, Any] = self.item.details or {}
-        return [(field.label, str(values[field.key])) for field in fields if values.get(field.key)]
+        return [
+            (str(field.label), str(values[field.key])) for field in fields if values.get(field.key)
+        ]
 
     @property
     def overdue(self) -> bool:
@@ -269,4 +272,6 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
     )
     if not count:
         return []
-    return [OverviewTile(f"Meine Ausrüstung ({count})", MINE_PATH, permission=OWN)]
+    return [
+        OverviewTile(_("Meine Ausrüstung ({count})").format(count=count), MINE_PATH, permission=OWN)
+    ]

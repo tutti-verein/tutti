@@ -9,7 +9,7 @@
 {% set profile_url = "/g/" ~ ctx.group.slug ~ "/profile" if ctx is defined and ctx.is_member else none %}
 {% set on_profile = profile_url is not none and request.url.path.startswith(profile_url) %}
 <details class="nw-side-user"{% if on_profile %} open{% endif %}>
-  <summary class="nw-side-summary nw-user-summary" title="{{ user.display_name }}" aria-label="Benutzermenü {{ user.display_name }}">
+  <summary class="nw-side-summary nw-user-summary" title="{{ user.display_name }}" aria-label="{{ _("Benutzermenü %(name)s", name=user.display_name) }}">
     {{ avatar(user, avatar_url(user)) }}
     {# Long names shrink to "M. Nachname" (sidebar.js), what is still too long ends with an ellipsis #}
     {% set name_parts = user.display_name.split() %}
@@ -20,20 +20,30 @@
     {% if user.email %}<p class="nw-side-user-head">{{ user.email }}</p>{% endif %}
     <ul class="nw-side-list">
       {% if profile_url %}
-      <li><a href="{{ profile_url }}" title="Mein Profil"{% if on_profile %} aria-current="page"{% endif %}><i class="bi bi-person" aria-hidden="true"></i><span class="nw-side-label">Mein Profil</span></a></li>
+      <li><a href="{{ profile_url }}" title="{{ _("Mein Profil") }}"{% if on_profile %} aria-current="page"{% endif %}><i class="bi bi-person" aria-hidden="true"></i><span class="nw-side-label">{{ _("Mein Profil") }}</span></a></li>
       {% endif %}
     </ul>
-    <p class="nw-side-heading" id="nw-mode-label"><span>Farbmodus</span></p>
+    <p class="nw-side-heading" id="nw-mode-label"><span>{{ _("Farbmodus") }}</span></p>
     <form method="post" action="/color-mode" class="nw-side-modes" role="group" aria-labelledby="nw-mode-label">
       {% include "_csrf.html" %}
       <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
-      {% for value, label, icon in [("light", "Hell", "sun"), ("dark", "Dunkel", "moon"), ("system", "System", "circle-half")] %}
+      {% for value, label, icon in [("light", _("Hell"), "sun"), ("dark", _("Dunkel"), "moon"), ("system", _("System"), "circle-half")] %}
       <button type="submit" name="mode" value="{{ value }}" title="{{ label }}" aria-pressed="{{ 'true' if mode == value else 'false' }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i><span class="nw-mode-text">{{ label }}</span></button>
+      {% endfor %}
+    </form>
+    {# Language (#559): automatic follows the browser, the other two set a cookie like the color mode #}
+    <p class="nw-side-heading" id="nw-language-label"><span>{{ _("Sprache") }}</span></p>
+    <form method="post" action="/language" class="nw-side-modes" role="group" aria-labelledby="nw-language-label">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}">
+      {% set chosen_language = language_choice(request) %}
+      {% for value, label, short in [("auto", _("Automatisch"), "Auto"), ("de", "Deutsch", "DE"), ("en", "English", "EN")] %}
+      <button type="submit" name="language" value="{{ value }}" title="{{ label }}" aria-pressed="{{ 'true' if chosen_language == value else 'false' }}"{% if value != "auto" %} lang="{{ value }}"{% endif %}>{% if value == "auto" %}<i class="bi bi-translate" aria-hidden="true"></i>{% endif %}<span class="nw-mode-text">{{ short }}</span></button>
       {% endfor %}
     </form>
     <form method="post" action="/auth/logout" class="nw-side-logout">
       {% include "_csrf.html" %}
-      <ul class="nw-side-list"><li><button type="submit" title="Abmelden"><i class="bi bi-box-arrow-right" aria-hidden="true"></i><span class="nw-side-label">Abmelden</span></button></li></ul>
+      <ul class="nw-side-list"><li><button type="submit" title="{{ _("Abmelden") }}"><i class="bi bi-box-arrow-right" aria-hidden="true"></i><span class="nw-side-label">{{ _("Abmelden") }}</span></button></li></ul>
     </form>
   </div>
 </details>
@@ -41,6 +51,6 @@
    changelog modal (layout/_changelog.html). The release stage (e.g. Alpha) follows as a small
    badge when set. In the icon rail only the symbol remains. #}
 {% set side_build = build_info() %}
-<button type="button" class="nw-side-version" data-bs-toggle="modal" data-bs-target="#nw-changelog" title="Version {{ side_build.label }}{% if release_stage %} ({{ release_stage }}){% endif %}" aria-label="Version {{ side_build.label }}{% if release_stage %} ({{ release_stage }}){% endif %} – Änderungen anzeigen">
-  <i class="bi bi-info-circle" aria-hidden="true"></i><span class="nw-side-version-text">{{ side_build.label }}</span>{% if release_stage %}<span class="nw-stage-badge">{{ release_stage }}</span>{% endif %}
+<button type="button" class="nw-side-version" data-bs-toggle="modal" data-bs-target="#nw-changelog" title="{{ _("Version %(label)s", label=_(side_build.label)) }}{% if release_stage %} ({{ release_stage }}){% endif %}" aria-label="{{ _("Version %(label)s", label=_(side_build.label)) }}{% if release_stage %} ({{ release_stage }}){% endif %} – {{ _("Änderungen anzeigen") }}">
+  <i class="bi bi-info-circle" aria-hidden="true"></i><span class="nw-side-version-text">{{ _(side_build.label) }}</span>{% if release_stage %}<span class="nw-stage-badge">{{ release_stage }}</span>{% endif %}
 </button>

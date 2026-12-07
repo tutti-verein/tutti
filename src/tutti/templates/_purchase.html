@@ -12,59 +12,59 @@
 
 {% macro purchase_fields(ctx, values, shop, receipt_hint=true, error=none) -%}
 <fieldset class="nw-card">
-  <legend>Kauf</legend>
+  <legend>{{ _("Kauf") }}</legend>
   <div class="row g-3">
     <div class="col-sm-6">
-      <label class="form-label" for="purchase_date">Kaufdatum</label>
+      <label class="form-label" for="purchase_date">{{ _("Kaufdatum") }}</label>
       <input class="form-control" type="date" id="purchase_date" name="purchase_date" value="{{ values.purchase_date }}">
     </div>
     <div class="col-sm-6">
-      <label class="form-label" for="purchase_cost">Kosten (Euro)</label>
-      <input class="form-control" id="purchase_cost" name="purchase_cost" inputmode="decimal" maxlength="20" placeholder="z. B. 49,90" value="{{ values.purchase_cost }}">
+      <label class="form-label" for="purchase_cost">{{ _("Kosten (Euro)") }}</label>
+      <input class="form-control" id="purchase_cost" name="purchase_cost" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 49,90") }}" value="{{ values.purchase_cost }}">
     </div>
     <div class="col-sm-6">
       {{ value_select("purchase_shop", shop.label, shop.options, shop.selected, error, shop.hint, shop.manage_url, shop.manage_label) }}
     </div>
     <div class="col-sm-6">
-      <label class="form-label" for="invoice_number">Rechnungsnummer</label>
+      <label class="form-label" for="invoice_number">{{ _("Rechnungsnummer") }}</label>
       <input class="form-control" id="invoice_number" name="invoice_number" maxlength="200" value="{{ values.invoice_number }}">
     </div>
   </div>
-  {% if receipt_hint %}<p class="form-text">Den Beleg lädst du auf der Seite des Eintrags hoch.</p>{% endif %}
+  {% if receipt_hint %}<p class="form-text">{{ _("Den Beleg lädst du auf der Seite des Eintrags hoch.") }}</p>{% endif %}
 </fieldset>
 {%- endmacro %}
 
 {% macro purchase_section(ctx, item, receipt_url) -%}
 <section class="nw-section" id="kauf" aria-labelledby="purchase-heading">
   <div class="nw-section-head">
-    <h2 id="purchase-heading">Kauf</h2>
+    <h2 id="purchase-heading">{{ _("Kauf") }}</h2>
   </div>
   {% if has_purchase(item) %}
   <dl class="nw-facts">
-    {% if item.purchase_date %}<div><dt>Kaufdatum</dt><dd>{{ item.purchase_date|date_de }}</dd></div>{% endif %}
-    {% if item.purchase_cost is not none %}<div><dt>Kosten</dt><dd>{{ format_cost(item.purchase_cost) }} €</dd></div>{% endif %}
-    {% if item.purchase_shop %}<div><dt>Shop</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
-    {% if item.invoice_number %}<div><dt>Rechnungsnummer</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
+    {% if item.purchase_date %}<div><dt>{{ _("Kaufdatum") }}</dt><dd>{{ item.purchase_date|date_de }}</dd></div>{% endif %}
+    {% if item.purchase_cost is not none %}<div><dt>{{ _("Kosten") }}</dt><dd>{{ item.purchase_cost|money }}</dd></div>{% endif %}
+    {% if item.purchase_shop %}<div><dt>{{ _("Shop") }}</dt><dd>{{ item.purchase_shop }}</dd></div>{% endif %}
+    {% if item.invoice_number %}<div><dt>{{ _("Rechnungsnummer") }}</dt><dd>{{ item.invoice_number }}</dd></div>{% endif %}
   </dl>
   {% else %}
-  <p class="nw-muted">Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.</p>
+  <p class="nw-muted">{{ _("Keine Kaufdaten. Du kannst sie unter „Bearbeiten“ eintragen.") }}</p>
   {% endif %}
   <div class="nw-card mt-3">
     {% if item.receipt_stored_name %}
     <div class="nw-note-head">
       <a href="{{ receipt_url }}"><i class="bi bi-receipt" aria-hidden="true"></i> {{ item.receipt_filename }}</a>
-      <form method="post" action="{{ receipt_url }}/delete" data-confirm="Beleg wirklich löschen?">
+      <form method="post" action="{{ receipt_url }}/delete" data-confirm="{{ _("Beleg wirklich löschen?") }}">
         {% include "_csrf.html" %}
-        <button class="btn btn-sm btn-link nw-danger-link">Löschen</button>
+        <button class="btn btn-sm btn-link nw-danger-link">{{ _("Löschen") }}</button>
       </form>
     </div>
     {% endif %}
     <form method="post" action="{{ receipt_url }}" enctype="multipart/form-data">
       {% include "_csrf.html" %}
-      <label class="form-label" for="receipt">{% if item.receipt_stored_name %}Beleg ersetzen{% else %}Beleg hochladen{% endif %}</label>
+      <label class="form-label" for="receipt">{% if item.receipt_stored_name %}{{ _("Beleg ersetzen") }}{% else %}{{ _("Beleg hochladen") }}{% endif %}</label>
       <input class="form-control" type="file" id="receipt" name="file" accept="application/pdf,image/jpeg,image/png" required>
-      <p class="form-text">PDF, JPEG oder PNG, höchstens 10 MB.</p>
-      <button class="btn btn-outline-secondary btn-sm">Speichern</button>
+      <p class="form-text">{{ _("PDF, JPEG oder PNG, höchstens 10 MB.") }}</p>
+      <button class="btn btn-outline-secondary btn-sm">{{ _("Speichern") }}</button>
     </form>
   </div>
 </section>

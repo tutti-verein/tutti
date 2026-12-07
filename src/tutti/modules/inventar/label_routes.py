@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from tutti.access import READ_ONLY_MESSAGE
 from tutti.db import DbSession
+from tutti.i18n import N_, _
 from tutti.labels.layouts import DEFAULT_LAYOUT, LAYOUTS
 from tutti.labels.render import MAX_LABELS, preview_png, render_labels
 from tutti.links.service import may_create_links
@@ -30,8 +31,16 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/inventory/labels", tags=["inventar"])
 
-TOO_MANY = f"Höchstens {MAX_LABELS} Etiketten auf einmal, bitte die Auswahl eingrenzen."
-NOTHING = "Keine eigenen Gegenstände in dieser Auswahl."
+TOO_MANY = N_("Höchstens {limit} Etiketten auf einmal, bitte die Auswahl eingrenzen.")
+NOTHING = N_("Keine eigenen Gegenstände in dieser Auswahl.")
+
+
+def too_many() -> str:
+    """Names the limit of one sheet run.
+
+    :return: The message in the language of the request.
+    """
+    return _(TOO_MANY).format(limit=MAX_LABELS)
 
 
 def check_drawing(request: Request, ctx: InventoryWriteAccess) -> None:
@@ -156,9 +165,9 @@ def label_page(
     if not may_create_links(ctx.group):
         error: str | None = READ_ONLY_MESSAGE
     elif len(items) > MAX_LABELS:
-        error = TOO_MANY
+        error = too_many()
     else:
-        error = NOTHING if not items else None
+        error = _(NOTHING) if not items else None
     area = TYPES_BY_KEY.get(query.values["area"])
     return templates.TemplateResponse(
         request,
@@ -174,7 +183,7 @@ def label_page(
             "areas": ITEM_TYPES,
             # Back to the list the labels came from, otherwise to the start page
             "back_path": f"/g/{ctx.group.slug}/inventory" + (f"/{area.path}" if area else ""),
-            "back_label": area.label if area else "Inventar",
+            "back_label": area.label if area else _("Inventar"),
         },
     )
 
@@ -229,7 +238,7 @@ def label_pdf(
     items = selected_items(db, ctx.group, query.selection)
     if not items or len(items) > MAX_LABELS:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, NOTHING if not items else TOO_MANY
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _(NOTHING) if not items else too_many()
         )
     labels = item_labels(db, request.app.state.settings, ctx.group, items)
     db.commit()

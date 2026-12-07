@@ -77,6 +77,8 @@ class FolderExport(Base):
     # Name of the cache file (``folder_cache_key`` or ``forscore_cache_key``); the worker sets
     # it again when the folder changed between the request and the build
     cache_key: Mapped[str] = mapped_column(String(64))
+    # Language of the member who asked (#559); the worker builds the table of contents in it
+    language: Mapped[str] = mapped_column(String(5), default="de", server_default="de")
     status: Mapped[FolderExportStatus] = mapped_column(
         string_enum(FolderExportStatus), default=FolderExportStatus.QUEUED
     )

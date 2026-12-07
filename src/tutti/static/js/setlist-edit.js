@@ -43,7 +43,10 @@
         label.textContent = number + ". ";
       }
     }
-    count.textContent = number === 1 ? "1 Stück" : number + " Stücke";
+    // The template translates both texts: data-label-one and data-label-many with %(count)s
+    const one = count.dataset.labelOne || "1 Stück";
+    const many = count.dataset.labelMany || "%(count)s Stücke";
+    count.textContent = number === 1 ? one : many.replace("%(count)s", number);
     emptyHint.hidden = entries.length > 0;
   }
 

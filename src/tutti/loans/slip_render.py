@@ -27,6 +27,8 @@ from typing import Protocol
 
 import pymupdf
 
+from tutti.i18n import N_, _
+from tutti.i18n import format_day as localized_day
 from tutti.labels.render import (
     FONT_NAMES,
     PT_PER_MM,
@@ -57,9 +59,10 @@ RULE = (0.7, 0.7, 0.7)
 SIZES = {"group": 13.0, "title": 20.0, "text": 10.0, "small": 8.0, "terms": 8.5}
 # Share of the width per column: object, state at issue, planned return
 COLUMNS = (0.58, 0.27, 0.15)
-LIST_HEADINGS = ("Gegenstand", "Zustand bei Ausgabe", "Zurück bis")
-RETURN_HEADING = "Rückgabe"
-TERMS_HEADING = "Leihbedingungen"
+# German texts of the sheet are marked with ``N_`` and translated when the page is drawn
+LIST_HEADINGS = (N_("Gegenstand"), N_("Zustand bei Ausgabe"), N_("Zurück bis"))
+RETURN_HEADING = N_("Rückgabe")
+TERMS_HEADING = N_("Leihbedingungen")
 # Line height of the terms relative to their size, and the space between two paragraphs
 TERMS_LEADING = 1.35
 PARAGRAPH_GAP = 0.6
@@ -67,13 +70,13 @@ PARAGRAPH_GAP = 0.6
 HEADING_SPACE = 0.3
 TITLE_GAP = 0.4
 # Heading of the block to sign (#420), above the confirmation from ``Slip.confirmation``
-SIGNATURE_HEADING = "Empfangsbestätigung"
+SIGNATURE_HEADING = N_("Empfangsbestätigung")
 # Labels below the lines to sign, in rows of two: place and date beside the recipient, the issuer
 # below (beside the guardian when that line is on)
-PLACE_LABEL = "Ort, Datum"
-RECIPIENT_LABEL = "Unterschrift Empfänger"
-ISSUER_LABEL = "Unterschrift Ausgebender"
-GUARDIAN_LABEL = "Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)"
+PLACE_LABEL = N_("Ort, Datum")
+RECIPIENT_LABEL = N_("Unterschrift Empfänger")
+ISSUER_LABEL = N_("Unterschrift Ausgebender")
+GUARDIAN_LABEL = N_("Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)")
 # Room above each line to write on, space between the two columns and below each row
 SIGN_SPACE = 14 * PT_PER_MM
 SIGN_GUTTER = 12 * PT_PER_MM
@@ -81,7 +84,7 @@ SIGN_ROW_GAP = 3 * PT_PER_MM
 # Line height of the confirmation and of the labels, relative to their sizes
 SENTENCE_LEADING = 1.4
 LABEL_LEADING = 1.3
-RETURN_TEXT = (
+RETURN_TEXT = N_(
     "Bitte bring diesen Schein zur Rückgabe mit. Wer die Sachen zurücknimmt, scannt den Code und "
     "sieht alles, was auf diesem Schein steht und noch nicht zurück ist."
 )
@@ -142,9 +145,10 @@ def format_day(value: date | None) -> str:
     """Formats a day for a printed sheet.
 
     :param value: A date or ``None``.
-    :return: ``DD.MM.YYYY``, ``offen`` for ``None``.
+    :return: The day as the language writes it (``DD.MM.YYYY`` in German), ``offen`` (translated)
+        for ``None``.
     """
-    return value.strftime("%d.%m.%Y") if value is not None else "offen"
+    return localized_day(value) if value is not None else _("offen")
 
 
 class Writer:
@@ -329,13 +333,13 @@ def _draw_facts(writer: Writer, slip: Slip) -> None:
     :param writer: Position on the page.
     :param slip: The slip.
     """
-    facts = [("Empfänger", slip.recipient)]
+    facts = [(_("Empfänger"), slip.recipient)]
     if slip.contact:
-        facts.append(("Kontakt", slip.contact))
-    facts.append(("Ausgabe am", format_day(slip.issued_on)))
-    facts.append(("Zurück bis", "siehe Liste" if slip.mixed_due else format_day(slip.due_on)))
+        facts.append((_("Kontakt"), slip.contact))
+    facts.append((_("Ausgabe am"), format_day(slip.issued_on)))
+    facts.append((_("Zurück bis"), _("siehe Liste") if slip.mixed_due else format_day(slip.due_on)))
     if slip.issued_by:
-        facts.append(("Ausgegeben von", slip.issued_by))
+        facts.append((_("Ausgegeben von"), slip.issued_by))
     draw_facts(writer, facts)
 
 
@@ -449,7 +453,7 @@ def draw_table(
         writer.y += line_height * 1.5
         writer.text(
             MARGIN,
-            f"… und {more} weitere, die hier nicht aufgeführt sind",
+            _("… und {more} weitere, die hier nicht aufgeführt sind").format(more=more),
             "bold",
             SIZES["text"],
             CONTENT_WIDTH,
@@ -469,7 +473,7 @@ def _draw_list(writer: Writer, slip: Slip) -> None:
         )
         for position, line in enumerate(slip.lines, start=1)
     ]
-    draw_table(writer, LIST_HEADINGS, COLUMNS, rows, slip.more)
+    draw_table(writer, tuple(_(heading) for heading in LIST_HEADINGS), COLUMNS, rows, slip.more)
 
 
 def draw_notes(writer: Writer, sheet: Sheet) -> None:
@@ -483,7 +487,7 @@ def draw_notes(writer: Writer, sheet: Sheet) -> None:
     writer.y += 6 * PT_PER_MM
     writer.ensure(SIZES["text"] * 3)
     writer.y += SIZES["text"]
-    writer.heading(MARGIN, "Notiz", SIZES["text"], CONTENT_WIDTH)
+    writer.heading(MARGIN, _("Notiz"), SIZES["text"], CONTENT_WIDTH)
     for note in sheet.notes:
         for line in wrap_text(note, "regular", SIZES["text"], CONTENT_WIDTH, 6):
             writer.ensure(SIZES["text"] * 1.4)
@@ -559,7 +563,8 @@ def _terms_heading(terms: SlipTerms, several: bool) -> str:
     :param several: Whether the slip has terms of more than one scope.
     :return: ``Leihbedingungen`` alone, with several scopes ``Leihbedingungen – Instrumente``.
     """
-    return f"{TERMS_HEADING} – {terms.label}" if several else TERMS_HEADING
+    heading = _(TERMS_HEADING)
+    return f"{heading} – {terms.label}" if several else heading
 
 
 def _keep_height(parts: list[tuple[str, str]], wrapped: list[list[str]], index: int) -> float:
@@ -661,7 +666,10 @@ def signature_labels(*, guardian_line: bool) -> list[tuple[str, ...]]:
     :return: Place and date beside the recipient, below them the issuer (and the guardian).
     """
     second = (ISSUER_LABEL, GUARDIAN_LABEL) if guardian_line else (ISSUER_LABEL,)
-    return [(PLACE_LABEL, RECIPIENT_LABEL), second]
+    return [
+        (_(PLACE_LABEL), _(RECIPIENT_LABEL)),
+        tuple(_(label) for label in second),
+    ]
 
 
 def _sign_column_width() -> float:
@@ -699,7 +707,7 @@ def _draw_signatures(writer: Writer, slip: Slip) -> None:
     :param slip: The slip.
     """
     if slip.signatures:
-        draw_signature_block(writer, SIGNATURE_HEADING, slip.confirmation, signature_rows(slip))
+        draw_signature_block(writer, _(SIGNATURE_HEADING), slip.confirmation, signature_rows(slip))
 
 
 def draw_signature_block(
@@ -753,8 +761,8 @@ def _draw_return(writer: Writer, slip: Slip) -> None:
     text_x = MARGIN + QR_EDGE + 6 * PT_PER_MM
     text_width = CONTENT_WIDTH - QR_EDGE - 6 * PT_PER_MM
     writer.y = top + 4 * PT_PER_MM + SIZES["text"]
-    writer.heading(text_x, RETURN_HEADING, SIZES["text"], text_width)
-    for line in wrap_text(RETURN_TEXT, "regular", SIZES["text"], text_width, 6):
+    writer.heading(text_x, _(RETURN_HEADING), SIZES["text"], text_width)
+    for line in wrap_text(_(RETURN_TEXT), "regular", SIZES["text"], text_width, 6):
         writer.y += SIZES["text"] * 1.4
         writer.text(text_x, line, "regular", SIZES["text"], text_width)
     writer.y = top + QR_EDGE
@@ -768,9 +776,15 @@ def draw_footers(document: pymupdf.Document, sheet: Sheet) -> None:
     """
     count = document.page_count
     for number, page in enumerate(document, start=1):
-        footer = f"{sheet.title} · {sheet.group_name} · erstellt am {format_day(sheet.created_on)}"
+        footer = " · ".join(
+            (
+                str(sheet.title),
+                sheet.group_name,
+                _("erstellt am {day}").format(day=format_day(sheet.created_on)),
+            )
+        )
         if count > 1:
-            footer += f" · Seite {number} von {count}"
+            footer += " · " + _("Seite {number} von {count}").format(number=number, count=count)
         page.insert_text(
             (MARGIN, PAGE_HEIGHT - MARGIN),
             fit_text(footer, "regular", SIZES["small"], CONTENT_WIDTH),

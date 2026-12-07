@@ -18,6 +18,7 @@ from typing import BinaryIO, Protocol
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store, staging_path
+from tutti.i18n import _
 from tutti.value_lists import ShopCheck, ValueListError
 
 CHUNK_BYTES = 1024 * 1024
@@ -105,11 +106,13 @@ def parse_cost(text: str) -> Decimal | None:
     try:
         amount = Decimal(value).quantize(Decimal("0.01"))
     except InvalidOperation as error:
-        raise PurchaseError("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.") from error
+        raise PurchaseError(
+            _("Die Kosten bitte als Betrag angeben, zum Beispiel 49,90.")
+        ) from error
     if not amount.is_finite() or amount < 0:
-        raise PurchaseError("Die Kosten können nicht negativ sein.")
+        raise PurchaseError(_("Die Kosten können nicht negativ sein."))
     if amount > MAX_COST:
-        raise PurchaseError("Die Kosten sind zu hoch.")
+        raise PurchaseError(_("Die Kosten sind zu hoch."))
     return amount
 
 
@@ -134,7 +137,11 @@ def _text(value: str | None, label: str) -> str | None:
     """
     text = (value or "").strip()
     if len(text) > MAX_TEXT_LENGTH:
-        raise PurchaseError(f"{label} ist zu lang (höchstens {MAX_TEXT_LENGTH} Zeichen).")
+        raise PurchaseError(
+            _("{label} ist zu lang (höchstens {max} Zeichen).").format(
+                label=label, max=MAX_TEXT_LENGTH
+            )
+        )
     return text or None
 
 
@@ -158,7 +165,7 @@ def parse_day(text: str | None) -> date | None:
             return date(year, month, day)
         return date.fromisoformat(value)
     except ValueError as error:
-        raise PurchaseError("Bitte ein gültiges Kaufdatum angeben.") from error
+        raise PurchaseError(_("Bitte ein gültiges Kaufdatum angeben.")) from error
 
 
 def parse_purchase(
@@ -182,12 +189,12 @@ def parse_purchase(
     """
     day = purchase_date if isinstance(purchase_date, date) else parse_day(purchase_date)
     if day is not None and day > today():
-        raise PurchaseError("Das Kaufdatum liegt in der Zukunft.")
+        raise PurchaseError(_("Das Kaufdatum liegt in der Zukunft."))
     if isinstance(purchase_cost, Decimal):
         cost = parse_cost(str(purchase_cost))
     else:
         cost = parse_cost(purchase_cost or "")
-    shop = _text(purchase_shop, "Der Shop")
+    shop = _text(purchase_shop, _("Der Shop"))
     if shops is not None:
         try:
             shop = shops(shop)
@@ -196,7 +203,7 @@ def parse_purchase(
     return PurchaseValues(
         purchase_date=day,
         purchase_shop=shop,
-        invoice_number=_text(invoice_number, "Die Rechnungsnummer"),
+        invoice_number=_text(invoice_number, _("Die Rechnungsnummer")),
         purchase_cost=cost,
     )
 
@@ -241,7 +248,7 @@ def receipt_type(head: bytes) -> tuple[str, str]:
     for magic, content_type, suffix in RECEIPT_TYPES:
         if head.startswith(magic):
             return content_type, suffix
-    raise PurchaseError("Als Beleg gehen nur PDF, JPEG und PNG.")
+    raise PurchaseError(_("Als Beleg gehen nur PDF, JPEG und PNG."))
 
 
 def clean_filename(name: str | None, suffix: str) -> str:
@@ -278,10 +285,10 @@ def store_receipt(
                     head += chunk[: 16 - len(head)]
                 size_bytes += len(chunk)
                 if size_bytes > MAX_RECEIPT_BYTES:
-                    raise PurchaseError("Der Beleg ist zu groß (höchstens 10 MB).")
+                    raise PurchaseError(_("Der Beleg ist zu groß (höchstens 10 MB)."))
                 partial_file.write(chunk)
         if size_bytes == 0:
-            raise PurchaseError("Der Beleg ist leer.")
+            raise PurchaseError(_("Der Beleg ist leer."))
         content_type, suffix = receipt_type(head)
         stored_name = f"{uuid.uuid4()}{suffix}"
         file_store(settings).save(f"{prefix}/{stored_name}", partial_path)

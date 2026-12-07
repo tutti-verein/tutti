@@ -1,0 +1,60 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Print view of a checklist (#447): an A4 sheet in the design of the group (print.css, like the setlist) with an
+   empty box per item to tick off on paper, time and responsible person beside it. Ticks already set are printed
+   as ticked, so a list reset before printing comes out empty. The toolbar never prints. #}
+<!doctype html>
+<html lang="{{ current_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ checklist.name }} · {{ group.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
+  <link rel="stylesheet" href="{{ design_url }}">
+  <script src="{{ url_for('static', path='js/print.js') }}" defer></script>
+</head>
+<body>
+  <div class="toolbar">
+    <a href="{{ base }}">{{ _("Zurück") }}</a>
+    <button type="button" data-print>{{ _("Drucken") }}</button>
+  </div>
+  <main class="sheet">
+    <header class="sheet-header">
+      {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _("Logo %(name)s", name=group.name) }}">{% endif %}
+      <div>
+        <p class="group-name">{{ group.name }}</p>
+        <h1>{{ checklist.name }}</h1>
+        <p class="event">
+          {{ project.name }}{% if package %} · {{ package.name }}{% endif %}{% if project.event_starts_on %} · {{ project.event_starts_on|date_de }}{% if project.event_ends_on and project.event_ends_on != project.event_starts_on %} – {{ project.event_ends_on|date_de }}{% endif %}{% endif %}{% if project.location %} · {{ project.location }}{% endif %}
+        </p>
+      </div>
+    </header>
+
+    {% if items %}
+    <table class="checklist">
+      <thead>
+        <tr>
+          <th class="box"><span class="visually-hidden">{{ _("Erledigt") }}</span></th>
+          <th class="time">{{ _("Uhrzeit") }}</th>
+          <th>{{ _("Punkt") }}</th>
+          <th class="person">{{ _("Zuständig") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="box"><span class="tick{% if item.checked_at %} is-checked{% endif %}" aria-label="{{ _('abgehakt') if item.checked_at else _('offen') }}">{% if item.checked_at %}✓{% endif %}</span></td>
+          <td class="time">{% if item.at_time %}{{ item.at_time.strftime("%H:%M") }}{% endif %}</td>
+          <td class="title">{{ item.title }}</td>
+          <td class="person">{{ item.assignee_name or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>{{ _("Diese Checkliste hat noch keine Punkte.") }}</p>
+    {% endif %}
+  </main>
+</body>
+</html>

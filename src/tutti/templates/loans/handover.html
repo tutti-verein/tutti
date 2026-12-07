@@ -9,11 +9,11 @@
 {% from "_condition.html" import condition_select %}
 {% block content %}
 {% set slug = ctx.group.slug %}
-{{ back_link("/g/" ~ slug ~ "/loans", "Ausleihe") }}
+{{ back_link("/g/" ~ slug ~ "/loans", _("Ausleihe")) }}
 <div class="nw-page-head">
   <div>
-    <h1>Rücknahme</h1>
-    <p>{{ kind.slip_title }} vom {{ loan.issued_on|date_de }} · {{ loan.recipient_name }}</p>
+    <h1>{{ _("Rücknahme") }}</h1>
+    <p>{{ _("%(slip)s vom %(date)s", slip=kind.slip_title, date=loan.issued_on|date_de) }} · {{ loan.recipient_name }}</p>
   </div>
 </div>
 {% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
@@ -35,23 +35,23 @@
           <label class="form-check-label fw-semibold" for="take-{{ loop.index }}">
             {% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{{ row.label }}
           </label>
-          {% if row.target %}<a class="ms-2" href="/g/{{ slug }}{{ row.target.path }}">Ansehen</a>{% endif %}
+          {% if row.target %}<a class="ms-2" href="/g/{{ slug }}{{ row.target.path }}">{{ _("Ansehen") }}</a>{% endif %}
         </div>
         <p class="form-text mb-0">
-          {% if row.loan.condition_out %}Zustand bei Ausgabe: {{ row.loan.condition_out|condition_label }} · {% endif %}
-          Zurück bis: {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}
-          {% if overdue %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+          {% if row.loan.condition_out %}{{ _("Zustand bei Ausgabe: %(condition)s", condition=row.loan.condition_out|condition_label) }} · {% endif %}
+          {{ _("Zurück bis: %(date)s", date=row.loan.due_on|date_de if row.loan.due_on else _("offen")) }}
+          {% if overdue %}<span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}
         </p>
       </div>
       {% if row.loan.quantity > 1 %}
       <div class="col-12 col-md-4">
-        <label class="form-label" for="quantity-{{ loop.index }}">Menge zurück</label>
+        <label class="form-label" for="quantity-{{ loop.index }}">{{ _("Menge zurück") }}</label>
         <input class="form-control" type="number" inputmode="numeric" id="quantity-{{ loop.index }}" name="quantity"
                min="1" max="{{ row.loan.quantity }}" value="{{ row.quantity }}">
       </div>
       {% endif %}
       <div class="col-12">
-        <label class="form-label" for="condition-{{ loop.index }}">Zustand bei Rückgabe (optional)</label>
+        <label class="form-label" for="condition-{{ loop.index }}">{{ _("Zustand bei Rückgabe (optional)") }}</label>
         {{ condition_select("condition-" ~ loop.index, "condition", row.condition) }}
       </div>
     </div>
@@ -61,24 +61,24 @@
   <div class="nw-card">
     <div class="row g-3">
       <div class="col-12 col-md-6">
-        <label class="form-label" for="returned_on">Zurück am</label>
+        <label class="form-label" for="returned_on">{{ _("Zurück am") }}</label>
         <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ values.get('returned_on', '') }}">
       </div>
       <div class="col-12">
-        <label class="form-label" for="note">Notiz (optional)</label>
+        <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
         <textarea class="form-control" id="note" name="note" rows="3" maxlength="2000">{{ values.get('note', '') }}</textarea>
       </div>
     </div>
   </div>
 
   <div class="nw-actions">
-    <button class="btn btn-primary">Ausgewählte zurücknehmen</button>
-    <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">Abbrechen</a>
+    <button class="btn btn-primary">{{ _("Ausgewählte zurücknehmen") }}</button>
+    <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">{{ _("Abbrechen") }}</a>
   </div>
   {% else %}
-  <div class="nw-card"><p class="mb-0">Alles von diesem Schein ist schon zurück.</p></div>
+  <div class="nw-card"><p class="mb-0">{{ _("Alles von diesem Schein ist schon zurück.") }}</p></div>
   <div class="nw-actions">
-    <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">Zur Liste</a>
+    <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">{{ _("Zur Liste") }}</a>
   </div>
   {% endif %}
 </form>

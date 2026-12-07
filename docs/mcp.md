@@ -1,6 +1,6 @@
 # MCP-Server für KI-Assistenten
 
-Der MCP-Server lässt KI-Assistenten mit Tutti arbeiten: Noten und Setlists suchen, Ausleihen verbuchen, das Inventar abfragen, Wartungen eintragen. Er spricht das [Model Context Protocol](https://modelcontextprotocol.io) und ist **optional**. Ohne ihn ändert sich nichts an der Installation.
+Der MCP-Server lässt KI-Assistenten mit Tutti arbeiten: Noten und Setlists suchen, Ausleihen verbuchen, das Inventar abfragen, Wartungen eintragen, Veranstaltungen planen. Er spricht das [Model Context Protocol](https://modelcontextprotocol.io) und ist **optional**. Ohne ihn ändert sich nichts an der Installation.
 
 Er läuft im selben Image wie die App, in einem eigenen Container (`sh scripts/start.sh mcp`, gestartet wird `python -m tutti.mcp_server`). Er braucht dieselbe Umgebung wie die App (Datenbank, Speicher, `SECRET_KEY` und so weiter), führt aber keine Migrationen aus und startet keinen Import-Worker. Nur `OIDC_CLIENT_SECRET` braucht er nicht: Er prüft nur Access-Tokens und meldet niemanden selbst an, die Variable darf fehlen, und ein gesetzter Wert wird verworfen. Der Dienst `mcp` der `compose.yaml` setzt sie deshalb leer, damit das Secret gar nicht erst in seinem Container steht.
 
@@ -142,6 +142,8 @@ Die Tools rufen die [API](api/README.md) (`/api/v1/g/<slug>/…`) im eigenen Pro
 - Ein Konto im Zustand „nur lesen“ lehnt Schreiben ab, ein Konto „zur Löschung“ antwortet mit `404`.
 - Routen außerhalb einer Gruppe (Konten, Kurzlinks) sind geschlossen, `list_groups` liest nur die eigenen Gruppen.
 
+Welche Rolle was braucht, steht unter [Rollen und Rechte](rollen-und-rechte.md). Für die Tools der Organisation (#455): Lesen (`list_projects`, `get_project`, `list_open_tasks`) dürfen mit `organisation.lesen` auch einfache Mitglieder; `create_tasks`, `update_task` und `check_items` brauchen `organisation.schreiben`, `plan_from_template` zusätzlich `organisation.vorlagen`. Beides haben die Standardrollen „Organisation“ und „Vorstand“. Ohne das Recht antwortet die API mit `403`, auch beim Trockenlauf, ist das Modul ausgeschaltet, mit `404`.
+
 Rechte kommen aus der Datenbank der App. Ein in der App entzogenes Recht wirkt beim nächsten Aufruf, eine im Anbieter entzogene Zulassung (`OIDC_REQUIRED_GROUPS`) spätestens mit dem Ablauf des Access-Tokens. Wer sich zum ersten Mal über einen Assistenten anmeldet, wird wie beim ersten Login angelegt, ohne Gruppe.
 
 Dienstbenutzer früherer Versionen (`oidc_subject` `mcp:<name>`) bleiben in der Datenbank, damit ältere Einträge im Protokoll ihren Namen behalten. Neue entstehen nicht mehr, und ein Login mit so einem Subject wird weiter abgelehnt.
@@ -167,6 +169,13 @@ Wo ein Tool ein `group` erwartet, darf es fehlen, wenn das Mitglied genau eine G
 | `list_maintenance` | Fällige und überfällige Prüfungen, Gegenstände in Reparatur, Kosten des Jahres |
 | `record_maintenance` | Wartung, Reparatur oder Prüfung eintragen |
 | `update_maintenance` | Einen Wartungseintrag ändern, etwa eine Reparatur abschließen |
+| `list_projects` | Projekte und Veranstaltungen der Organisation mit Status, Veranstaltungstagen, Fortschritt und nächstem Meilenstein (Suche, Art, Status) |
+| `get_project` | Ein Projekt kompakt: Arbeitspakete mit ihren Aufgaben, Aufgaben ohne Paket, Meilensteine, Checklisten mit Punkten und Stand |
+| `list_open_tasks` | Offene Aufgaben aller laufenden Projekte, Filter nach zuständiger Person (Teil des Namens, Mitgliedschaft oder `-` für niemanden), Projekt und „überfällig“ |
+| `create_tasks` | Mehrere Aufgaben auf einmal in ein Projekt eintragen, etwa aus einem Protokoll; fehlende Arbeitspakete werden angelegt. Standardmäßig ein Trockenlauf (`dry_run`), geschrieben wird erst mit `dry_run=false` (braucht `organisation.schreiben`) |
+| `update_task` | Eine Aufgabe direkt ändern: Status (abhaken mit `done`), Zuständige, Tage, Titel, Beschreibung, Priorität, Notiz (braucht `organisation.schreiben`) |
+| `check_items` | Punkte von Checklisten direkt abhaken oder den Haken entfernen (braucht `organisation.schreiben`) |
+| `plan_from_template` | Projekt aus einer Vorlage auf einen Ankertag planen, Personen aus dem letzten Projekt der Vorlage oder wie angegeben. Standardmäßig eine Vorschau, angelegt wird erst mit `dry_run=false` (braucht `organisation.vorlagen` und `organisation.schreiben`) |
 | `get_statistics` | Statistik einer Gruppe (braucht `gruppe.verwalten`) |
 | `describe_api` | Routen der API unterhalb einer Gruppe mit Methode, Pfad, Parametern und JSON-Schema |
 | `call_api` | Jede JSON-Route unterhalb einer Gruppe aufrufen, der Weg zu allem, was kein eigenes Tool hat |
@@ -179,6 +188,17 @@ Tutti selbst geht nicht ins Internet. Die Recherche macht der Assistent mit sein
 - Clients ohne Prompts (etwa hinter einem Gateway) finden dieselbe Anleitung in der Beschreibung von `update_score_set`, es reicht dann eine Bitte wie „Recherchiere Dauer und GEMA-Nummer von …“.
 
 Der Assistent soll nicht raten: Passen die Quellen nicht eindeutig zur Ausgabe, lässt er das Feld leer. Eine Bearbeitung kann trotzdem falsch sein, im Protokoll des Notensatzes steht jede Änderung unter dem Namen des Mitglieds.
+
+### Veranstaltungen planen
+
+Auch das Planen macht der Assistent, Tutti liefert Lesen, Eintragen und eine Anleitung (#455):
+
+- Der Prompt `plan_event` (Argumente `source`: Name einer Vorlage, Protokoll oder Beschreibung der Veranstaltung, optional `group` und `project`) gibt die Schritte vor: Projekt mit `get_project` lesen, damit nichts doppelt eingetragen wird, aus dem Text Aufgaben mit Person, Fälligkeit und Arbeitspaket machen, ohne Personen oder Tage zu erfinden, den Trockenlauf von `create_tasks` (oder `plan_from_template`) als Tabelle zeigen und erst nach Rückfrage mit `dry_run=false` eintragen. Clients ohne Prompts finden dieselbe Anleitung in der Beschreibung von `create_tasks`.
+- Tools mit vielen Änderungen (`create_tasks`, `plan_from_template`) laufen standardmäßig als Trockenlauf, einzelne Änderungen (`update_task`, `check_items`) schreiben sofort (Entscheidung vom 05.12.2026).
+- Schon der Trockenlauf von `create_tasks` prüft die Regeln einer Aufgabe (Uhrzeiten im 15-Minuten-Raster, eine Uhrzeit braucht ihren Tag, Fälligkeit nicht vor dem Beginn) und nennt Fehler unter `errors`. Mit einem Fehler oder einer offenen Rückfrage wird nichts geschrieben, auch nicht mit `dry_run=false`.
+- Teilweise geschrieben: Mit `dry_run=false` legt `create_tasks` erst die neuen Arbeitspakete an, dann die Aufgaben einzeln. Lehnt Tutti unterwegs eines davon ab, bleiben die vorherigen stehen. Die Antwort nennt die angelegten Pakete (`packages_created`), die angelegten Aufgaben (`tasks`) und die abgelehnten mit Grund (`failed`); `written` ist `true`, sobald etwas geschrieben wurde. Der Assistent schickt dann nur die abgelehnten noch einmal.
+- Zuständige per Name: Passt ein Name zu genau einem Mitglied (ganzer Name, sonst jedes Wort des Namens als Wort im Namen des Mitglieds, ohne Groß- und Kleinschreibung und Akzente), wird es diese Mitgliedschaft. Passt keines, bleibt der Name als Freitext. Passen mehrere, schreibt das Tool nichts und antwortet mit einer Rückfrage (`question`, `ambiguous` mit den passenden Mitgliedern); der Assistent ruft es dann mit `assignee_membership_id` noch einmal auf. Die Mitglieder liest das Tool über `GET …/organisation/members`.
+- „Meine Aufgaben“ hat kein eigenes Tool, der Assistent erreicht `…/organisation/mine` über `call_api` als das angemeldete Mitglied.
 
 Neue Routen der API erreicht `call_api` ohne weitere Änderung. Dateien werden nicht übertragen: Uploads sind nicht möglich, Downloads liefern keine Datei.
 

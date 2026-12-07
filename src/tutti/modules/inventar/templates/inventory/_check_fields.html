@@ -8,9 +8,9 @@
   <div class="row g-3">
     {% set kind_error = errors.get("check_kind") if errors else none %}
     <div class="col-12 col-md-6">
-      <label class="form-label" for="check_kind">Prüfart</label>
+      <label class="form-label" for="check_kind">{{ _("Prüfart") }}</label>
       <select class="form-select{{ ' is-invalid' if kind_error }}" id="check_kind" name="check_kind"{% if kind_error %} aria-describedby="check_kind-error"{% endif %}>
-        <option value="">– keine –</option>
+        <option value="">{{ _("– keine –") }}</option>
         {% for value, text in checks.kinds %}
         <option value="{{ value }}" {{ "selected" if value == checks.kind }}>{{ text }}</option>
         {% endfor %}
@@ -19,7 +19,7 @@
     </div>
     {% set interval_error = errors.get("check_interval_months") if errors else none %}
     <div class="col-sm-6 col-md-3">
-      <label class="form-label" for="check_interval_months">Prüfintervall</label>
+      <label class="form-label" for="check_interval_months">{{ _("Prüfintervall") }}</label>
       <select class="form-select{{ ' is-invalid' if interval_error }}" id="check_interval_months" name="check_interval_months"{% if interval_error %} aria-describedby="check_interval_months-error"{% endif %}>
         <option value="">{{ checks.default_label }}</option>
         {% for value, text in checks.intervals %}
@@ -30,7 +30,7 @@
     </div>
     {% set day_error = errors.get("last_checked_on") if errors else none %}
     <div class="col-sm-6 col-md-3">
-      <label class="form-label" for="last_checked_on">Zuletzt geprüft</label>
+      <label class="form-label" for="last_checked_on">{{ _("Zuletzt geprüft") }}</label>
       <input class="form-control{{ ' is-invalid' if day_error }}" type="date" id="last_checked_on" name="last_checked_on" value="{{ checks.last_checked_on }}"{% if day_error %} aria-describedby="last_checked_on-error"{% endif %}>
       {% if day_error %}<div class="invalid-feedback" id="last_checked_on-error">{{ day_error }}</div>{% endif %}
     </div>

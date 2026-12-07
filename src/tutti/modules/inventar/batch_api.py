@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from tutti.conditions import ConditionInput
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.loans.api import LoanOut
 from tutti.modules.inventar.access import ApiInventoryIssueAccess
 from tutti.modules.inventar.batch import (
@@ -77,6 +78,12 @@ class LoanBatchInput(BaseModel):
         description="Issue or take back the parts of sets with their main items (#211); a part "
         "in the list as well is not issued twice",
     )
+    override_reservation: bool = Field(
+        False,
+        description="Only when issuing: issue items a project reserved for the period too (#453); "
+        "only for those who may change the project or the item, otherwise such an item is one "
+        "of the problems",
+    )
 
     @model_validator(mode="after")
     def _recipient_to_issue(self) -> "LoanBatchInput":
@@ -109,14 +116,20 @@ def _refused(result: BatchResult) -> HTTPException:
     """Names every item of a batch that failed.
 
     :param result: The failed batch.
-    :return: 422 with ``message`` and ``problems`` (``item_id``, ``label``, ``error``).
+    :return: 422 with ``message`` and ``problems`` (``item_id``, ``label``, ``error``,
+        ``reserved`` for an item a project reserved that the user may override, #453).
     """
     return HTTPException(
         status.HTTP_422_UNPROCESSABLE_CONTENT,
         {
-            "message": "Nichts gespeichert, bei diesen Gegenständen geht es nicht.",
+            "message": _("Nichts gespeichert, bei diesen Gegenständen geht es nicht."),
             "problems": [
-                {"item_id": str(problem.item_id), "label": problem.label, "error": problem.error}
+                {
+                    "item_id": str(problem.item_id),
+                    "label": problem.label,
+                    "error": problem.error,
+                    "reserved": problem.reserved,
+                }
                 for problem in result.problems
             ],
         },
@@ -135,7 +148,8 @@ def post_loan_batch(
     :return: The loans written.
     :raises HTTPException: 403 without ``inventar.ausgeben``, 422 with the failing items when one
         cannot go out (unknown, issued already, retired, a quantity above the free units of a
-        stock or above 1 for a single item, without a grant) or come back (not issued by this
+        stock or above 1 for a single item, without a grant, reserved by a project in the period
+        without ``override_reservation``) or come back (not issued by this
         group, a stock out to several recipients), or for wrong dates.
     """
     kind = item_kind(ctx)
@@ -153,6 +167,7 @@ def post_loan_batch(
             note=data.note,
             with_parts=data.with_parts,
             quantities={line.item_id: line.quantity for line in data.items if line.quantity},
+            override_reservation=data.override_reservation,
         )
     else:
         result = return_batch(

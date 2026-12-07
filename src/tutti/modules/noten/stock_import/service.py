@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from tutti.i18n import N_, _, _l
 from tutti.models import Piece, ScoreSet, ScoreSetStatus
 from tutti.modules.noten.catalog.service import (
     InvalidDurationError,
@@ -47,24 +48,24 @@ from tutti.value_lists import shop_checker
 
 # Order is the order of the mapping form; ``required`` fields must be mapped
 FIELDS: dict[str, str] = {
-    "title": "Titel",
-    "composer": "Komponist",
-    "arranger": "Arrangeur",
-    "publisher": "Verlag",
-    "genre": "Genre",
-    "archive_number": "Archivnummer",
-    "storage_location": "Lagerort",
-    "duration": "Dauer",
-    "gema_work_number": "GEMA-Werknummer",
-    "difficulty": "Schwierigkeit",
-    "musical_key": "Tonart",
-    "time_signature": "Taktart",
-    "tempo": "Tempo",
-    "tags": "Schlagworte",
-    "purchase_date": "Kaufdatum",
-    "purchase_shop": "Shop",
-    "invoice_number": "Rechnungsnummer",
-    "purchase_cost": "Kosten",
+    "title": _l("Titel"),
+    "composer": _l("Komponist"),
+    "arranger": _l("Arrangeur"),
+    "publisher": _l("Verlag"),
+    "genre": _l("Genre"),
+    "archive_number": _l("Archivnummer"),
+    "storage_location": _l("Lagerort"),
+    "duration": _l("Dauer"),
+    "gema_work_number": _l("GEMA-Werknummer"),
+    "difficulty": _l("Schwierigkeit"),
+    "musical_key": _l("Tonart"),
+    "time_signature": _l("Taktart"),
+    "tempo": _l("Tempo"),
+    "tags": _l("Schlagworte"),
+    "purchase_date": _l("Kaufdatum"),
+    "purchase_shop": _l("Shop"),
+    "invoice_number": _l("Rechnungsnummer"),
+    "purchase_cost": _l("Kosten"),
 }
 REQUIRED_FIELDS = ("title",)
 
@@ -127,20 +128,22 @@ def resolve_mapping(headers: Sequence[str], raw: dict[str, object]) -> Mapping:
     mapping: Mapping = {}
     for key, column in raw.items():
         if key not in FIELDS:
-            raise ImportFileError(f"Unbekanntes Feld „{key}“.")
+            raise ImportFileError(_("Unbekanntes Feld „{key}“.").format(key=key))
         if column in (None, ""):
             continue
         if isinstance(column, bool) or not isinstance(column, int | str):
-            raise ImportFileError(f"Ungültige Spalte für „{key}“.")
+            raise ImportFileError(_("Ungültige Spalte für „{key}“.").format(key=key))
         if isinstance(column, int):
             index = column
         else:
             matches = [i for i, h in enumerate(headers) if h == column]
             if not matches:
-                raise ImportFileError(f"Die Spalte „{column}“ gibt es nicht.")
+                raise ImportFileError(
+                    _("Die Spalte „{column}“ gibt es nicht.").format(column=column)
+                )
             index = matches[0]
         if not 0 <= index < len(headers):
-            raise ImportFileError(f"Die Spalte für „{key}“ gibt es nicht.")
+            raise ImportFileError(_("Die Spalte für „{key}“ gibt es nicht.").format(key=key))
         mapping[key] = index
     return mapping
 
@@ -208,7 +211,7 @@ def _row_values(row: Sequence[str], mapping: Mapping) -> dict[str, str]:
 
 # Excel stores a typed "6/8" as a date, which arrives here as "2026-08-06"
 _DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}")
-TIME_SIGNATURE_AS_DATE = (
+TIME_SIGNATURE_AS_DATE = N_(
     "Die Taktart ist in der Datei ein Datum. Bitte die Spalte in Excel als Text formatieren und "
     "die Taktarten neu eintragen."
 )
@@ -224,7 +227,7 @@ def musical_values(values: dict[str, str]) -> dict[str, int | str | None]:
     :raises InvalidMusicalFieldError: When one of them cannot be read.
     """
     if _DATE_TEXT.fullmatch(values.get("time_signature", "").strip()):
-        raise InvalidMusicalFieldError(TIME_SIGNATURE_AS_DATE)
+        raise InvalidMusicalFieldError(_(TIME_SIGNATURE_AS_DATE))
     return {
         "tempo_bpm": parse_tempo(values.get("tempo", "")),
         "time_signature": parse_time_signature(values.get("time_signature", "")),
@@ -258,7 +261,9 @@ def analyze(
     """
     for key in REQUIRED_FIELDS:
         if key not in mapping:
-            raise ImportFileError(f"Bitte ordne die Spalte „{FIELDS[key]}“ zu.")
+            raise ImportFileError(
+                _("Bitte ordne die Spalte „{field}“ zu.").format(field=FIELDS[key])
+            )
 
     taken_numbers = set(
         db.scalars(
@@ -278,13 +283,13 @@ def analyze(
         values = result.values
         if not values.get("title"):
             result.action = "error"
-            result.messages.append("Es fehlt der Titel.")
+            result.messages.append(_("Es fehlt der Titel."))
         if "duration" in values:
             try:
                 parse_duration(values["duration"])
             except InvalidDurationError:
                 result.action = "error"
-                result.messages.append("Die Dauer ist weder Minuten noch Minuten:Sekunden.")
+                result.messages.append(_("Die Dauer ist weder Minuten noch Minuten:Sekunden."))
         try:
             musical_values(values)
         except InvalidMusicalFieldError as error:
@@ -299,10 +304,10 @@ def analyze(
         if number:
             if number in taken_numbers:
                 result.action = "error"
-                result.messages.append("Die Archivnummer ist in der Gruppe schon vergeben.")
+                result.messages.append(_("Die Archivnummer ist in der Gruppe schon vergeben."))
             elif number in seen_numbers:
                 result.action = "error"
-                result.messages.append("Die Archivnummer steht in der Datei schon einmal.")
+                result.messages.append(_("Die Archivnummer steht in der Datei schon einmal."))
             seen_numbers.add(number)
         if result.action == "error":
             continue
@@ -310,7 +315,9 @@ def analyze(
         key = _piece_key(values)
         if not number and key in seen_pieces:
             result.action = "skip"
-            result.messages.append("Das Stück steht ohne Archivnummer schon einmal in der Datei.")
+            result.messages.append(
+                _("Das Stück steht ohne Archivnummer schon einmal in der Datei.")
+            )
             continue
         seen_pieces.add(key)
         existing = db.scalar(
@@ -323,11 +330,11 @@ def analyze(
         if existing is not None:
             if existing in group_pieces and not number:
                 result.action = "skip"
-                result.messages.append("Dieses Stück gibt es in der Gruppe schon.")
+                result.messages.append(_("Dieses Stück gibt es in der Gruppe schon."))
             else:
                 result.action = "reuse"
                 result.piece_id = existing
-                result.messages.append("Stück ist im Katalog, es wird verwendet.")
+                result.messages.append(_("Stück ist im Katalog, es wird verwendet."))
     return ImportReport(results)
 
 

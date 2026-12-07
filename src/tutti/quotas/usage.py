@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today as local_today
 from tutti.config import Settings
+from tutti.i18n import N_, _
 from tutti.models import (
     Account,
     AccountUsage,
@@ -51,19 +52,19 @@ class QuotaExceededError(Exception):
         :param limit: Its limit.
         :param used: Its current value.
         """
-        super().__init__(MESSAGES[metric])
+        self.message = _(MESSAGES[metric])
+        super().__init__(self.message)
         self.metric = metric
         self.limit = limit
         self.used = used
-        self.message = MESSAGES[metric]
 
 
 MESSAGES = {
-    QuotaMetric.STORAGE: "Der Speicher des Kontos ist voll.",
-    QuotaMetric.MEMBERS: "Das Konto hat die Höchstzahl an Mitgliedern erreicht.",
-    QuotaMetric.GROUPS: "Das Konto hat die Höchstzahl an Gruppen erreicht.",
-    QuotaMetric.IMPORT_PAGES: "Die Importseiten dieses Monats sind aufgebraucht.",
-    QuotaMetric.VISION_PAGES: "Die Seiten für die Bildanalyse dieses Monats sind aufgebraucht.",
+    QuotaMetric.STORAGE: N_("Der Speicher des Kontos ist voll."),
+    QuotaMetric.MEMBERS: N_("Das Konto hat die Höchstzahl an Mitgliedern erreicht."),
+    QuotaMetric.GROUPS: N_("Das Konto hat die Höchstzahl an Gruppen erreicht."),
+    QuotaMetric.IMPORT_PAGES: N_("Die Importseiten dieses Monats sind aufgebraucht."),
+    QuotaMetric.VISION_PAGES: N_("Die Seiten für die Bildanalyse dieses Monats sind aufgebraucht."),
 }
 
 

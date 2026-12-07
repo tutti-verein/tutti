@@ -20,6 +20,7 @@ from tutti.access import AdminUser
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _, _l
 from tutti.models import Account, QuotaMetric, QuotaProfile
 from tutti.modules import MODULES
 from tutti.quotas.entitlements import PROFILE_FIELDS
@@ -28,14 +29,15 @@ from tutti.templating import templates
 router = APIRouter(prefix="/admin")
 
 GIB = 1024**3
-NAME_REQUIRED = "Der Name des Profils fehlt."
-NAME_TAKEN = "Es gibt schon ein Profil mit diesem Namen."
+# Marked with N_ and translated where shown, the texts are module constants
+NAME_REQUIRED = N_("Der Name des Profils fehlt.")
+NAME_TAKEN = N_("Es gibt schon ein Profil mit diesem Namen.")
 METRIC_LABELS = {
-    QuotaMetric.STORAGE: "Speicher",
-    QuotaMetric.MEMBERS: "Mitglieder",
-    QuotaMetric.GROUPS: "Gruppen",
-    QuotaMetric.IMPORT_PAGES: "Importseiten im Monat",
-    QuotaMetric.VISION_PAGES: "Seiten der Bildanalyse im Monat",
+    QuotaMetric.STORAGE: _l("Speicher"),
+    QuotaMetric.MEMBERS: _l("Mitglieder"),
+    QuotaMetric.GROUPS: _l("Gruppen"),
+    QuotaMetric.IMPORT_PAGES: _l("Importseiten im Monat"),
+    QuotaMetric.VISION_PAGES: _l("Seiten der Bildanalyse im Monat"),
 }
 
 
@@ -62,10 +64,10 @@ def parse_limit(text: str, metric: QuotaMetric) -> int | None:
     try:
         value = float(text)
     except ValueError as error:
-        raise InvalidLimitError(f"„{text}“ ist keine Zahl.") from error
+        raise InvalidLimitError(_("„{text}“ ist keine Zahl.").format(text=text)) from error
     ceiling = MAX_STORAGE_GIB if metric == QuotaMetric.STORAGE else MAX_COUNT
     if not math.isfinite(value) or value < 0 or value > ceiling:
-        raise InvalidLimitError(f"„{text}“ ist als Grenze nicht zulässig.")
+        raise InvalidLimitError(_("„{text}“ ist als Grenze nicht zulässig.").format(text=text))
     return int(value * GIB) if metric == QuotaMetric.STORAGE else int(value)
 
 
@@ -178,7 +180,7 @@ async def add_profile(request: Request, user: AdminUser, db: DbSession) -> Respo
     form = await request.form()
     name = str(form.get("name", ""))
     if not name.strip():
-        return render_list(request, user, db, NAME_REQUIRED)
+        return render_list(request, user, db, _(NAME_REQUIRED))
     profile = QuotaProfile(name="")
     try:
         apply_profile(
@@ -194,8 +196,8 @@ async def add_profile(request: Request, user: AdminUser, db: DbSession) -> Respo
         db.commit()
     except IntegrityError:
         db.rollback()
-        return render_list(request, user, db, NAME_TAKEN)
-    flash(request, "Profil angelegt.")
+        return render_list(request, user, db, _(NAME_TAKEN))
+    flash(request, _("Profil angelegt."))
     return redirect_to("/admin/quotas")
 
 
@@ -248,7 +250,7 @@ async def save_profile(
                 "MODULES": MODULES,
                 "display_limit": display_limit,
                 "PROFILE_FIELDS": PROFILE_FIELDS,
-                "error": NAME_REQUIRED,
+                "error": _(NAME_REQUIRED),
             },
             status_code=400,
         )
@@ -265,8 +267,8 @@ async def save_profile(
         db.commit()
     except IntegrityError:
         db.rollback()
-        return render_list(request, user, db, NAME_TAKEN)
-    flash(request, "Profil gespeichert.")
+        return render_list(request, user, db, _(NAME_TAKEN))
+    flash(request, _("Profil gespeichert."))
     return redirect_to("/admin/quotas")
 
 
@@ -284,7 +286,7 @@ def delete_profile(
     """
     db.delete(profile)
     db.commit()
-    flash(request, "Profil gelöscht.")
+    flash(request, _("Profil gelöscht."))
     return redirect_to("/admin/quotas")
 
 
@@ -326,5 +328,5 @@ async def set_account_quota(
     account.quota_profile_id = profile.id if profile else None
     account.quota_overrides = overrides or None
     db.commit()
-    flash(request, "Kontingent gespeichert.")
+    flash(request, _("Kontingent gespeichert."))
     return redirect_to(f"/admin/accounts/{account.id}")

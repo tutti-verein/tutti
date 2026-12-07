@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, status
 
+from tutti.i18n import _
+
 SESSION_CSRF_KEY = "csrf_token"
 CSRF_HEADER = "x-csrf-token"
 CSRF_FIELD = "csrf_token"
@@ -54,7 +56,7 @@ async def verify_csrf(request: Request) -> None:
 
     origin = request.headers.get("origin")
     if origin is not None and origin != origin_of(request.app.state.settings.base_url):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Anfrage von fremder Herkunft abgelehnt.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _("Anfrage von fremder Herkunft abgelehnt."))
 
     # The header comes first so that large uploads are not parsed before their own size check
     submitted_token = request.headers.get(CSRF_HEADER)
@@ -69,5 +71,5 @@ async def verify_csrf(request: Request) -> None:
         or not secrets.compare_digest(submitted_token, expected_token)
     ):
         raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Sitzung abgelaufen. Bitte die Seite neu laden."
+            status.HTTP_403_FORBIDDEN, _("Sitzung abgelaufen. Bitte die Seite neu laden.")
         )

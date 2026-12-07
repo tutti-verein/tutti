@@ -14,21 +14,21 @@
       <select class="form-select{{ ' is-invalid' if message }}" id="{{ choice.name }}" name="{{ choice.name }}"
               {% if choice.free %}data-other-field="{{ choice.name }}-other-box"{% endif %}
               {% if message or choice.hint %}aria-describedby="{% if message %}{{ choice.name }}-error {% endif %}{% if choice.hint %}{{ choice.name }}-hint{% endif %}"{% endif %}>
-        <option value="">– keine –</option>
+        <option value="">{{ _("– keine –") }}</option>
         {% for value, text in choice.options %}
         <option value="{{ value }}" {{ "selected" if value == choice.selected }}>{{ text }}</option>
         {% endfor %}
-        {% if choice.free %}<option value="__other__" {{ "selected" if choice.selected == "__other__" }}>Andere…</option>{% endif %}
+        {% if choice.free %}<option value="__other__" {{ "selected" if choice.selected == "__other__" }}>{{ _("Andere…") }}</option>{% endif %}
       </select>
       {% if message %}<div class="invalid-feedback" id="{{ choice.name }}-error">{{ message }}</div>{% endif %}
       {% if choice.free %}
       <div class="nw-other-value" id="{{ choice.name }}-other-box">
-        <label class="form-label nw-muted" for="{{ choice.name }}_other">{{ choice.label }}: anderer Wert</label>
+        <label class="form-label nw-muted" for="{{ choice.name }}_other">{{ _("%(label)s: anderer Wert", label=choice.label) }}</label>
         <input class="form-control" id="{{ choice.name }}_other" name="{{ choice.name }}_other" value="{{ choice.other }}" maxlength="{{ choice.field.max_length }}" autocomplete="off">
       </div>
       {% endif %}
       {% if choice.hint %}
-      <p class="form-text" id="{{ choice.name }}-hint">{{ choice.hint }}{% if choice.manage %} <a href="{% if listed.category_id %}/g/{{ ctx.group.slug }}/inventory/categories/{{ listed.category_id }}{% else %}/g/{{ ctx.group.slug }}/inventory/categories?area={{ listed.area }}{% endif %}">{{ choice.field.plural or "Werte" }} unter Kategorien anlegen</a>{% endif %}</p>
+      <p class="form-text" id="{{ choice.name }}-hint">{{ choice.hint }}{% if choice.manage %} <a href="{% if listed.category_id %}/g/{{ ctx.group.slug }}/inventory/categories/{{ listed.category_id }}{% else %}/g/{{ ctx.group.slug }}/inventory/categories?area={{ listed.area }}{% endif %}">{{ _("%(values)s unter Kategorien anlegen", values=choice.field.plural or _("Werte")) }}</a>{% endif %}</p>
       {% endif %}
     </div>
     {% endfor %}

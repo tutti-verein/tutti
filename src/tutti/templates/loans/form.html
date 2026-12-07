@@ -4,7 +4,9 @@
    ``companions`` are the parts of a set (#211) that go out or come back with the object.
    Stocks (#483): ``free`` (service.FreeUnits) adds the field "Menge" with "frei: X von Y <Einheit>" to issue and
    blocks the button without a free unit; a loan with several units gets "Menge zurück" (``unit``), and with
-   ``can_write_off`` a second form below writes lost units off (``write_off_error``). #}
+   ``can_write_off`` a second form below writes lost units off (``write_off_error``).
+   Reservations of projects (#453, ``notice``) are named before issuing and extending, with the confirmation to
+   override them for those who may. #}
 {% extends "group_base.html" %}
 {% from "_suggest.html" import suggest_attrs, suggest_list %}
 {% from "_back.html" import back_link %}
@@ -12,13 +14,13 @@
 {% block content %}
 {% set slug = ctx.group.slug %}
 {% set back_url = "/g/" ~ slug ~ target.path if target else "/g/" ~ slug ~ "/loans" %}
-{{ back_link(back_url, target.label if target else "Ausleihe") }}
+{{ back_link(back_url, target.label if target else _("Ausleihe")) }}
 <div class="nw-page-head">
   <div>
     <h1>
-      {%- if form_mode == "issue" %}{{ kind.label }} {{ kind.verb }}
-      {%- elif form_mode == "extend" %}Rückgabedatum ändern
-      {%- else %}Zurücknehmen{% endif -%}
+      {%- if form_mode == "issue" %}{{ kind.issue_heading() }}
+      {%- elif form_mode == "extend" %}{{ _("Rückgabedatum ändern") }}
+      {%- else %}{{ _("Zurücknehmen") }}{% endif -%}
     </h1>
     {% if target %}<p>{{ target.label }}</p>{% endif %}
   </div>
@@ -35,65 +37,65 @@
 
   <div class="nw-card">
     {% if form_mode != "issue" %}
-    <p class="fw-semibold">{% if loan.quantity > 1 %}{{ loan.quantity }} {{ unit or "Einheiten" }} {% endif %}bei {{ loan.recipient_name }} seit {{ loan.issued_on|date_de }}</p>
+    <p class="fw-semibold">{% if loan.quantity > 1 %}{{ _("%(count)s %(unit)s bei %(name)s seit %(date)s", count=loan.quantity, unit=unit or pgettext("unit", "Einheiten"), name=loan.recipient_name, date=loan.issued_on|date_de) }}{% else %}{{ _("bei %(name)s seit %(date)s", name=loan.recipient_name, date=loan.issued_on|date_de) }}{% endif %}</p>
     {% endif %}
     <div class="row g-3">
       {% if form_mode == "issue" and free %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="quantity">Menge</label>
+        <label class="form-label" for="quantity">{{ _("Menge") }}</label>
         <input class="form-control" type="number" inputmode="numeric" id="quantity" name="quantity" min="1"{% if free.free %} max="{{ free.free }}"{% endif %}
                value="{{ values.get('quantity', '1') }}" required aria-describedby="quantity-help">
-        <div class="form-text" id="quantity-help">frei: {{ free.free }} von {{ free.stock.quantity }} {{ free.stock.unit }}</div>
+        <div class="form-text" id="quantity-help">{{ _("frei: %(free)s von %(total)s %(unit)s", free=free.free, total=free.stock.quantity, unit=free.stock.unit|unit_label) }}</div>
       </div>
       {% endif %}
       {% if form_mode == "issue" %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="recipient">Empfänger</label>
+        <label class="form-label" for="recipient">{{ _("Empfänger") }}</label>
         <input class="form-control" id="recipient" name="recipient" value="{{ values.get('recipient', '') }}"
                required maxlength="200" aria-describedby="recipient-help"
                {{ suggest_attrs(ctx, kind.module ~ ".loan_recipient", "recipient") }}>
         {{ suggest_list("recipient") }}
-        <div class="form-text" id="recipient-help">Mitglied der Gruppe oder Name einer Person ohne Konto.</div>
+        <div class="form-text" id="recipient-help">{{ _("Mitglied der Gruppe oder Name einer Person ohne Konto.") }}</div>
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="contact">Kontakt (optional)</label>
+        <label class="form-label" for="contact">{{ _("Kontakt (optional)") }}</label>
         <input class="form-control" id="contact" name="contact" value="{{ values.get('contact', '') }}"
                maxlength="200" aria-describedby="contact-help">
-        <div class="form-text" id="contact-help">Nur für Personen ohne Konto, z. B. Telefon.</div>
+        <div class="form-text" id="contact-help">{{ _("Nur für Personen ohne Konto, z. B. Telefon.") }}</div>
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="issued_on">Ausgegeben am</label>
+        <label class="form-label" for="issued_on">{{ _("Ausgegeben am") }}</label>
         <input class="form-control" type="date" id="issued_on" name="issued_on" value="{{ values.get('issued_on', '') }}">
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="due_on">Zurück bis (optional)</label>
+        <label class="form-label" for="due_on">{{ _("Zurück bis (optional)") }}</label>
         <input class="form-control" type="date" id="due_on" name="due_on" value="{{ values.get('due_on', '') }}">
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="condition">Zustand bei Ausgabe (optional)</label>
+        <label class="form-label" for="condition">{{ _("Zustand bei Ausgabe (optional)") }}</label>
         {{ condition_select("condition", "condition", values.get("condition", "")) }}
       </div>
       {% elif form_mode == "extend" %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="due_on">Zurück bis</label>
+        <label class="form-label" for="due_on">{{ _("Zurück bis") }}</label>
         <input class="form-control" type="date" id="due_on" name="due_on" value="{{ values.get('due_on', '') }}" aria-describedby="due-help">
-        <div class="form-text" id="due-help">Leer lassen, wenn kein Datum feststeht.</div>
+        <div class="form-text" id="due-help">{{ _("Leer lassen, wenn kein Datum feststeht.") }}</div>
       </div>
       {% else %}
       {% if loan.quantity > 1 %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="quantity">Menge zurück</label>
+        <label class="form-label" for="quantity">{{ _("Menge zurück") }}</label>
         <input class="form-control" type="number" inputmode="numeric" id="quantity" name="quantity" min="1" max="{{ loan.quantity }}"
                value="{{ values.get('quantity', loan.quantity) }}" required aria-describedby="quantity-help">
-        <div class="form-text" id="quantity-help">Ausgegeben: {{ loan.quantity }} {{ unit or "Einheiten" }}. Der Rest bleibt ausgegeben.</div>
+        <div class="form-text" id="quantity-help">{{ _("Ausgegeben: %(count)s %(unit)s. Der Rest bleibt ausgegeben.", count=loan.quantity, unit=unit or pgettext("unit", "Einheiten")) }}</div>
       </div>
       {% endif %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="returned_on">Zurück am</label>
+        <label class="form-label" for="returned_on">{{ _("Zurück am") }}</label>
         <input class="form-control" type="date" id="returned_on" name="returned_on" value="{{ values.get('returned_on', '') }}">
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="condition">Zustand bei Rückgabe (optional)</label>
+        <label class="form-label" for="condition">{{ _("Zustand bei Rückgabe (optional)") }}</label>
         {{ condition_select("condition", "condition", values.get("condition", "")) }}
       </div>
       {% endif %}
@@ -103,18 +105,18 @@
           <input class="form-check-input" type="checkbox" id="with_parts" name="with_parts" value="1"
                  aria-describedby="with-parts-help" {% if values.get('with_parts') %}checked{% endif %}>
           <label class="form-check-label" for="with_parts">
-            {%- if form_mode == "issue" %}Mit allen Teilen {{ kind.verb }}{% else %}Teile mit zurücknehmen{% endif -%}
+            {%- if form_mode == "issue" %}{{ _("Mit allen Teilen %(verb)s", verb=kind.verb) }}{% else %}{{ _("Teile mit zurücknehmen") }}{% endif -%}
           </label>
         </div>
         <div class="form-text" id="with-parts-help">
-          {%- if form_mode == "issue" %}Jedes Teil bekommt eine eigene Ausgabe und kann einzeln zurückkommen. Teile, die schon {{ kind.done }} sind, bleiben, wo sie sind.
-          {%- else %}Alle Teile, die noch bei {{ loan.recipient_name }} sind.{% endif %}
-          Teile: {% for part in companions %}{% if not loop.first %}, {% endif %}{{ part.label }}{% endfor %}
+          {%- if form_mode == "issue" %}{{ _("Jedes Teil bekommt eine eigene Ausgabe und kann einzeln zurückkommen. Teile, die schon %(done)s sind, bleiben, wo sie sind.", done=kind.done) }}
+          {%- else %}{{ _("Alle Teile, die noch bei %(name)s sind.", name=loan.recipient_name) }}{% endif %}
+          {{ _("Teile:") }} {% for part in companions %}{% if not loop.first %}, {% endif %}{{ part.label }}{% endfor %}
         </div>
       </div>
       {% endif %}
       <div class="col-12">
-        <label class="form-label" for="note">Notiz (optional)</label>
+        <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
         <textarea class="form-control" id="note" name="note" rows="3" maxlength="2000"
                   {% if form_mode == "issue" and kind.note_placeholder %}placeholder="{{ kind.note_placeholder }}"{% endif %}
                   {% if form_mode == "issue" and kind.status_note %}aria-describedby="note-help"{% endif %}>{{ values.get('note', '') }}</textarea>
@@ -123,50 +125,71 @@
     </div>
   </div>
 
+  {% if form_mode in ("issue", "extend") and notice and notice.texts %}
+  {# Reservations of projects (#453): the object does not go out to others in their period, and a
+     loan may not be extended into it #}
+  <div class="alert alert-warning" role="status" id="reservations">
+    <p class="mb-1"><i class="bi bi-bookmark-star" aria-hidden="true"></i> <strong>{{ _("Vorgemerkt") }}</strong></p>
+    <ul class="mb-0">{% for text in notice.texts %}<li>{{ text }}</li>{% endfor %}</ul>
+    {% if notice.may_override %}
+    <div class="form-check mt-2">
+      <input class="form-check-input" type="checkbox" id="override_reservation" name="override_reservation" value="1"
+             aria-describedby="override-help" {% if values.get('override_reservation') %}checked{% endif %}>
+      <label class="form-check-label" for="override_reservation">
+        {%- if form_mode == "extend" %}{{ _("Vormerkung übergehen und trotzdem verlängern") }}{% else %}{{ _("Vormerkung übergehen und trotzdem %(verb)s", verb=kind.verb) }}{% endif -%}
+      </label>
+    </div>
+    <div class="form-text" id="override-help">
+      {%- if form_mode == "extend" %}{{ _("Nur nötig, wenn das neue Rückgabedatum in den vorgemerkten Zeitraum fällt; ohne Rückgabedatum ist das immer so.") }}
+      {%- else %}{{ _("Nur nötig, wenn die Ausgabe in den vorgemerkten Zeitraum fällt; ohne Rückgabedatum ist das immer so.") }}{% endif -%}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
   {% if form_mode == "issue" and free and not free.free %}
   <p class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i>
-    {%- if free.stock.quantity == 0 %} Der Bestand ist leer. Trag erst wieder eine Menge ein.
-    {%- else %} Alle {{ free.stock.quantity }} {{ free.stock.unit }} sind {{ kind.done }}. Erst nach einer Rückgabe lässt sich wieder etwas {{ kind.verb }}.{% endif %}</p>
+    {%- if free.stock.quantity == 0 %} {{ _("Der Bestand ist leer. Trag erst wieder eine Menge ein.") }}
+    {%- else %} {{ _("Alle %(count)s %(unit)s sind %(done)s. Erst nach einer Rückgabe lässt sich wieder etwas %(verb)s.", count=free.stock.quantity, unit=free.stock.unit|unit_label, done=kind.done, verb=kind.verb) }}{% endif %}</p>
   {% endif %}
   <div class="nw-actions">
     {% if not (form_mode == "issue" and free and not free.free) %}
     <button class="btn btn-primary">
-      {%- if form_mode == "issue" %}{{ kind.verb|capitalize }}{% elif form_mode == "extend" %}Speichern{% else %}Zurücknehmen{% endif -%}
+      {%- if form_mode == "issue" %}{{ kind.verb|capitalize }}{% elif form_mode == "extend" %}{{ _("Speichern") }}{% else %}{{ _("Zurücknehmen") }}{% endif -%}
     </button>
     {% endif %}
-    <a class="btn btn-outline-secondary" href="{{ back_url }}">Abbrechen</a>
+    <a class="btn btn-outline-secondary" href="{{ back_url }}">{{ _("Abbrechen") }}</a>
   </div>
 </form>
 
 {% if form_mode == "return" and can_write_off %}
 {# Lost units of a stock (#483): closes them on the loan and lowers the stock #}
 <section class="nw-section" id="verloren" aria-labelledby="write-off-heading">
-  <h2 id="write-off-heading" class="h5">Als verloren ausbuchen</h2>
+  <h2 id="write-off-heading" class="h5">{{ _("Als verloren ausbuchen") }}</h2>
   {% if write_off_error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ write_off_error }}</p>{% endif %}
   <form method="post" class="nw-form" action="/g/{{ slug }}/loans/{{ loan.id }}/write-off">
     {% include "_csrf.html" %}
     <div class="nw-card">
-      <p>Was nicht mehr zurückkommt, wird hier abgeschlossen und vom Bestand abgezogen. Der Verlauf des Gegenstands hält es fest.</p>
+      <p>{{ _("Was nicht mehr zurückkommt, wird hier abgeschlossen und vom Bestand abgezogen. Der Verlauf des Gegenstands hält es fest.") }}</p>
       <div class="row g-3">
         <div class="col-12 col-md-6">
-          <label class="form-label" for="lost_quantity">Menge verloren</label>
+          <label class="form-label" for="lost_quantity">{{ _("Menge verloren") }}</label>
           <input class="form-control" type="number" inputmode="numeric" id="lost_quantity" name="lost_quantity" min="1" max="{{ loan.quantity }}"
                  value="{{ values.get('lost_quantity', loan.quantity) }}" required>
         </div>
         <div class="col-12">
-          <label class="form-label" for="lost_note">Notiz (optional)</label>
-          <textarea class="form-control" id="lost_note" name="lost_note" rows="2" maxlength="2000" placeholder="z. B. beim Umzug verloren gegangen">{{ values.get('lost_note', '') }}</textarea>
+          <label class="form-label" for="lost_note">{{ _("Notiz (optional)") }}</label>
+          <textarea class="form-control" id="lost_note" name="lost_note" rows="2" maxlength="2000" placeholder="{{ _("z. B. beim Umzug verloren gegangen") }}">{{ values.get('lost_note', '') }}</textarea>
         </div>
         <div class="col-12">
           <div class="form-check">
             <input class="form-check-input" type="checkbox" id="confirm" name="confirm" value="1" required>
-            <label class="form-check-label" for="confirm">Ich bestätige, dass diese Einheiten verloren sind.</label>
+            <label class="form-check-label" for="confirm">{{ _("Ich bestätige, dass diese Einheiten verloren sind.") }}</label>
           </div>
         </div>
       </div>
     </div>
     <div class="nw-actions">
-      <button class="btn btn-outline-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> Als verloren ausbuchen</button>
+      <button class="btn btn-outline-danger"><i class="bi bi-x-octagon" aria-hidden="true"></i> {{ _("Als verloren ausbuchen") }}</button>
     </div>
   </form>
 </section>

@@ -1,0 +1,76 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Schedule of a project as a Gantt chart (#446): unit of the axis to choose, the PDF in A4 or A3 landscape, the
+   chart with the names in a column that stays put (_gantt.html), and the same rows as a table, the text alternative.
+   Dates are changed in the forms on the project page, every row links there. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "organisation/_gantt.html" import gantt_chart %}
+{% block scripts %}<script src="{{ url_for('static', path='js/gantt.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ back_link(base, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Zeitplan") }}</h1>
+    <p>{{ project.name }}{% if project.event_starts_on %} {{ _("· Veranstaltung am %(event_starts_on)s", event_starts_on=project.event_starts_on|date_de) }}{% endif %}</p>
+  </div>
+</div>
+
+{% if chart %}
+<div class="nw-gantt-tools">
+  <nav class="btn-group" aria-label="{{ _("Einheit der Zeitachse") }}">
+    <a class="btn btn-sm {{ 'btn-primary' if not scale else 'btn-outline-secondary' }}" href="?"{% if not scale %} aria-current="page"{% endif %}>{{ _("Automatisch") }}</a>
+    {% for key, label in scales.items() %}
+    <a class="btn btn-sm {{ 'btn-primary' if scale == key else 'btn-outline-secondary' }}" href="?scale={{ key }}"{% if scale == key %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <form class="nw-inline" method="get" action="{{ base }}/timeline.pdf">
+    {% if scale %}<input type="hidden" name="scale" value="{{ scale }}">{% endif %}
+    <label class="visually-hidden" for="paper">{{ _("Papierformat") }}</label>
+    <select class="form-select form-select-sm nw-gantt-paper" id="paper" name="paper">
+      {% for key, label in papers.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</button>
+  </form>
+</div>
+<p class="nw-muted nw-gantt-hint">{{ _("Einheit: %(v)s. Termine änderst du in den Formularen der Aufgaben, Arbeitspakete und Meilensteine; jede Zeile führt dorthin.", v=scales[shown_scale]) }}</p>
+{{ gantt_chart(chart, timeline.rows, href, legend, _("Zeilen des Zeitplans")) }}
+
+<section class="nw-section" aria-labelledby="table-heading">
+  <h2 id="table-heading">{{ _("Als Tabelle") }}</h2>
+  <div class="table-responsive">
+    <table class="table table-sm nw-gantt-table">
+      <caption class="visually-hidden">{{ _("Zeitplan von %(project_name)s", project_name=project.name) }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">{{ _("Eintrag") }}</th>
+          <th scope="col">{{ _("Art") }}</th>
+          <th scope="col">{{ _("Zeitraum") }}</th>
+          <th scope="col">{{ _("Stand") }}</th>
+          <th scope="col">{{ _("Verantwortlich") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in timeline.rows %}
+        <tr>
+          <th scope="row"{% if row.level %} class="nw-gantt-cell-indent"{% endif %}><a href="{{ href(row) }}">{{ row.name }}</a>
+            {% if row.late %}<span class="d-block nw-gantt-late"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("Beginnt, bevor „%(late)s“ fertig ist.", late=row.late|join("“, „")) }}</span>{% endif %}
+          </th>
+          <td>{{ kind_labels[row.kind] }}</td>
+          <td>{{ period_text(row) }}</td>
+          <td>{{ row.status_label }}</td>
+          <td>{{ row.assignee or "–" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-bar-chart-steps" aria-hidden="true"></i>
+  <strong>{{ _("Noch nichts mit Termin.") }}</strong>
+  <p>{{ _("Sobald Aufgaben, Arbeitspakete oder Meilensteine einen Tag haben, zeigt der Zeitplan sie als Balken über der Zeit.") }}</p>
+  <p><a href="{{ base }}#aufgaben">{{ _("Zu den Aufgaben") }}</a></p>
+</div>
+{% endif %}
+{% endblock %}

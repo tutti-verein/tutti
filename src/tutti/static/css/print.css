@@ -262,3 +262,157 @@ tr {
     padding: 0;
   }
 }
+
+/* Checklist (#447): an empty box per item to tick off on paper, ticks set in the app print as ticked */
+.checklist .box {
+  width: 9mm;
+  padding-right: 0;
+}
+
+.checklist .tick {
+  display: inline-block;
+  width: 5mm;
+  height: 5mm;
+  border: 0.35mm solid var(--print-primary);
+  font-size: 10pt;
+  line-height: 4.4mm;
+  text-align: center;
+}
+
+/* A tick set in the app: the mark sits in the box, bold so it survives a grey printer */
+.checklist .tick.is-checked {
+  font-weight: 700;
+}
+
+.checklist .time {
+  width: 16mm;
+  text-align: left;
+}
+
+.checklist .person {
+  width: 45mm;
+}
+
+.checklist .title {
+  font-weight: 400;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media screen and (max-width: 800px) {
+  .checklist .person {
+    width: auto;
+  }
+}
+
+/* Shift plan (#541): a landscape sheet per day, a column per area, "?" for open places, "?" behind unsure names */
+@page shiftplan {
+  size: A4 landscape;
+  margin: 10mm;
+}
+
+.shift-sheet {
+  page: shiftplan;
+  width: 297mm;
+  min-height: 210mm;
+  padding: 10mm;
+  break-after: page;
+}
+
+.shift-sheet:last-child {
+  break-after: auto;
+}
+
+.shift-sheet .event-roles {
+  margin: 3mm 0 0;
+  font-size: 10pt;
+}
+
+.shift-plan th,
+.shift-plan td {
+  border: 0.2mm solid #d6d3d1;
+  font-size: 9pt;
+}
+
+.shift-plan th small {
+  display: block;
+  font-weight: 400;
+}
+
+.shift-plan .slot {
+  width: 22mm;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.shift-plan ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shift-plan .label {
+  font-weight: 700;
+}
+
+.shift-plan .open {
+  color: #78716c;
+  font-weight: 700;
+  letter-spacing: 1mm;
+}
+
+@media screen and (max-width: 800px) {
+  .shift-sheet {
+    width: auto;
+    min-height: 0;
+    padding: 16px;
+    overflow-x: auto;
+  }
+}
+
+@media print {
+  .shift-sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
+
+/* List to bring (#544): an A4 sheet per day for the cake counter, a block per category with a box to tick off */
+.bring-sheet {
+  break-after: page;
+}
+
+.bring-sheet:last-child {
+  break-after: auto;
+}
+
+.bring-category {
+  margin: 6mm 0 2mm;
+  font-size: 13pt;
+}
+
+.bring-category small {
+  display: block;
+  font-size: 9pt;
+  font-weight: 400;
+}
+
+.bring-list .count {
+  width: 16mm;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.bring-list .hint {
+  width: 35mm;
+}

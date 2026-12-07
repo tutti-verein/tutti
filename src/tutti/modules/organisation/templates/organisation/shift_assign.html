@@ -1,0 +1,18 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One cell of the shift plan with the forms to fill it (#541, shift_routes.assign_form), the page for browsers without
+   JavaScript; with htmx the same box (_shift_cell.html) opens in place on the plan. Context: project, day, area, back
+   and the cell context. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(back, _("Schichtplan")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ area.name }}{% if view.shift.label %} · {{ view.shift.label }}{% endif %}</h1>
+    <p>{{ project.name }} · {{ day.day|date_de }} · {{ view.time_text }}</p>
+  </div>
+</div>
+<div class="nw-card">
+  {% include "organisation/_shift_cell.html" %}
+</div>
+{% endblock %}

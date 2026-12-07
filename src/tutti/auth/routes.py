@@ -28,6 +28,7 @@ from tutti.auth.session import (
     safe_next_path,
 )
 from tutti.db import DbSession
+from tutti.i18n import N_, _
 from tutti.observability import count_idp_call
 from tutti.ratelimit import client_address, enforce
 from tutti.templating import templates
@@ -43,9 +44,9 @@ SESSION_LOGGED_OUT_KEY = "logged_out"
 # logout identifies the app by its client id instead.
 MAX_ID_TOKEN_LENGTH = 2000
 
-LOGIN_FAILED = "Die Anmeldung ist fehlgeschlagen. Bitte versuche es noch einmal."
+LOGIN_FAILED = N_("Die Anmeldung ist fehlgeschlagen. Bitte versuche es noch einmal.")
 # Shown while the IdP cannot be reached; sessions that already exist go on working (#143)
-IDP_UNREACHABLE = (
+IDP_UNREACHABLE = N_(
     "Der Anmeldedienst ist gerade nicht erreichbar. "
     "Bitte versuche es in ein paar Minuten noch einmal."
 )
@@ -56,7 +57,7 @@ UNREACHABLE_ERRORS = (httpx2.TransportError,)
 # Statuses that say the IdP is busy, like a server error
 BUSY_STATUSES = frozenset({408, 429})
 # Says nothing about which groups exist or would have been needed
-LOGIN_NOT_ALLOWED = (
+LOGIN_NOT_ALLOWED = N_(
     "Mit diesem Konto ist keine Anmeldung bei Tutti möglich. "
     "Wende dich an die Verwaltung deines Vereins, wenn du Zugang brauchst."
 )
@@ -86,7 +87,7 @@ def idp_unreachable(purpose: str, error: httpx2.HTTPError) -> HTTPException:
     logger.warning("IdP not reachable during the %s: %r", purpose, error)
     return HTTPException(
         status.HTTP_503_SERVICE_UNAVAILABLE,
-        IDP_UNREACHABLE,
+        _(IDP_UNREACHABLE),
         {"Retry-After": str(LOGIN_RETRY_AFTER_SECONDS)},
     )
 
@@ -126,12 +127,12 @@ async def login(request: Request, next: str = "/") -> Response:
             raise idp_unreachable("login", error) from error
         count_idp_call("web", "login", "error")
         logger.warning("Login not started: %r", error)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, LOGIN_FAILED) from error
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, _(LOGIN_FAILED)) from error
     except (OAuthError, ValueError, KeyError, RuntimeError) as error:
         # A discovery document that is no JSON or lacks endpoints: set up wrong, not down
         count_idp_call("web", "login", "error")
         logger.warning("Login not started: %r", error)
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, LOGIN_FAILED) from error
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, _(LOGIN_FAILED)) from error
     count_idp_call("web", "login", "ok")
     return response
 
@@ -162,19 +163,19 @@ async def callback(request: Request, db: DbSession) -> Response:
         if should_retry_login(request, client):
             return restart_login(request)
         logger.warning("Login failed: %r", error)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, LOGIN_FAILED) from error
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(LOGIN_FAILED)) from error
     except httpx2.HTTPError as error:
         if is_unreachable(error):
             raise idp_unreachable("callback", error) from error
         # The answer, not the IdP, was wrong (cancelled, used twice, bad signature)
         count_idp_call("web", "callback", "rejected")
         logger.warning("Login failed: %r", error)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, LOGIN_FAILED) from error
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(LOGIN_FAILED)) from error
     except (OAuthError, JoseError, ValueError, KeyError) as error:
         # The answer, not the IdP, was wrong (cancelled, used twice, bad signature)
         count_idp_call("web", "callback", "rejected")
         logger.warning("Login failed: %r", error)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, LOGIN_FAILED) from error
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(LOGIN_FAILED)) from error
     count_idp_call("web", "callback", "ok")
 
     try:
@@ -184,7 +185,7 @@ async def callback(request: Request, db: DbSession) -> Response:
         request.session.clear()
         request.session[SESSION_LOGGED_OUT_KEY] = True
         logger.info("Login refused, none of the required groups")
-        raise HTTPException(status.HTTP_403_FORBIDDEN, LOGIN_NOT_ALLOWED) from error
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(LOGIN_NOT_ALLOWED)) from error
 
     # Checked again on the way out: the session only ever holds a checked path, but the redirect
     # must not depend on every writer of the key having done so

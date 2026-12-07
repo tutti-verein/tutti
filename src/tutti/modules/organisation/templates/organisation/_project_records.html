@@ -1,0 +1,219 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Notes, documents and contacts of a project (#449), included by organisation/project.html with its context.
+   Notes show their plain text with headings and paragraphs through the macro terms_text (#437), never as HTML.
+   Documents follow the attachments of the inventory (#203): photos as tiles with previews, documents as rows; the
+   upload, the title and the task of a document for organisation.schreiben. Contacts show name, company and role in
+   the project for everyone who reads; phone and email only with organisation.helfer (show_contact_details). #}
+{% from "_terms.html" import terms_text %}
+{% macro file_size(a) %}{% if a.size_bytes >= 1048576 %}{{ _("%(size)s MB", size=format_number(a.size_bytes / 1048576, 1)) }}{% else %}{{ _("%(size)s KB", size=((a.size_bytes / 1024)|round(0, "ceil"))|int) }}{% endif %}{% endmacro %}
+{% macro document_manage(a) %}
+{# Title and task of one document and its removal, in a native details element (no JS) #}
+<details class="nw-file-edit">
+  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("%(v)s verwalten", v=a.title or a.filename) }}"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Verwalten") }}</span></summary>
+  <form method="post" action="{{ org_base }}/documents/{{ a.id }}" class="nw-file-edit-form">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="doc_title_{{ a.id }}">{{ _("Titel") }}</label>
+    <input class="form-control" id="doc_title_{{ a.id }}" name="title" maxlength="200" value="{{ a.title or '' }}" placeholder="{{ a.filename }}">
+    {% if task_names %}
+    <label class="form-label mt-3" for="doc_task_{{ a.id }}">{{ _("Aufgabe") }}</label>
+    <select class="form-select" id="doc_task_{{ a.id }}" name="task_id">
+      <option value="">{{ _("– keine –") }}</option>
+      {% for task_id, title in task_names.items() %}<option value="{{ task_id }}"{% if task_id == a.task_id %} selected{% endif %}>{{ title }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <button class="btn btn-primary mt-3">{{ _("Speichern") }}</button>
+  </form>
+  <div class="nw-att-actions">
+    <form method="post" action="{{ org_base }}/documents/{{ a.id }}/delete" data-confirm="{{ _("„%(v)s“ löschen?", v=a.title or a.filename) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+    </form>
+  </div>
+</details>
+{% endmacro %}
+
+<section class="nw-section" id="notizen" aria-labelledby="notes-heading">
+  <div class="nw-section-head">
+    <h2 id="notes-heading">{{ _("Notizen") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/notes/new"><i class="bi bi-journal-plus" aria-hidden="true"></i> {{ _("Notiz") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if notes %}
+  <ul class="nw-list">
+    {% for note in notes %}
+    {% set package_name = package_names.get(note.package_id) %}
+    <li class="nw-pnote" id="note-{{ note.id }}">
+      <details{% if loop.first %} open{% endif %}>
+        <summary>
+          <strong>{{ note.title }}</strong>
+          <small class="d-block nw-muted">{{ note.noted_on|date_de }}{% if note.author_name %} · {{ note.author_name }}{% endif %}{% if package_name %} · <i class="bi bi-folder" aria-hidden="true"></i> {{ package_name }}{% endif %}</small>
+        </summary>
+        {% if note.body %}{{ terms_text(note.body, "mt-2") }}{% endif %}
+        {% if can_write %}
+        <div class="nw-inline mt-2">
+          <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/notes/{{ note.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+        </div>
+        {% endif %}
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Notizen.") }}{% if can_write %} {{ _("Halte Besprechungsergebnisse und Absprachen fest, damit sie beim nächsten Mal nicht fehlen.") }}{% endif %}</p>
+  {% endif %}
+</section>
+
+{% set photos = documents|selectattr("kind.value", "equalto", "photo")|list %}
+{% set papers = documents|selectattr("kind.value", "equalto", "document")|list %}
+<section class="nw-section" id="dokumente" aria-labelledby="documents-heading">
+  <div class="nw-section-head">
+    <h2 id="documents-heading">{{ _("Dokumente und Fotos") }}</h2>
+  </div>
+  {% if papers %}
+  <ul class="nw-list" aria-label="{{ _("Dokumente") }}">
+    {% for doc in papers %}
+    <li class="nw-row nw-file-row">
+      <span class="nw-att-doc-thumb">
+        {% if doc.preview_stored_name %}<img src="{{ org_base }}/documents/{{ doc.id }}/preview" alt="" loading="lazy">{% else %}<i class="bi bi-file-earmark-text" aria-hidden="true"></i>{% endif %}
+      </span>
+      <span class="nw-grow">
+        <strong class="nw-att-name">{{ doc.title or doc.filename }}</strong>
+        <small>{{ file_size(doc) }} · {{ doc.created_at|date_de }}{% if task_names.get(doc.task_id) %} · <i class="bi bi-check2-square" aria-hidden="true"></i> {{ task_names[doc.task_id] }}{% endif %}</small>
+      </span>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/documents/{{ doc.id }}/file" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Öffnen") }}</span><span class="visually-hidden"> {{ _("%(v)s (neuer Tab)", v=doc.title or doc.filename) }}</span></a>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/documents/{{ doc.id }}/file?download=1"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Herunterladen") }}</span><span class="visually-hidden"> {{ doc.title or doc.filename }}</span></a>
+      {% if can_write %}{{ document_manage(doc) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if photos %}
+  <ul class="nw-att-grid{% if papers %} mt-3{% endif %}" aria-label="{{ _("Fotos") }}">
+    {% for photo in photos %}
+    <li class="nw-att-tile">
+      <a class="nw-att-thumb" href="{{ org_base }}/documents/{{ photo.id }}/file" target="_blank" rel="noopener">
+        {% if photo.preview_stored_name %}<img src="{{ org_base }}/documents/{{ photo.id }}/preview" alt="{{ photo.title or photo.filename }}" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden">{{ photo.title or photo.filename }}</span>{% endif %}
+        <span class="visually-hidden">{{ _("(neuer Tab)") }}</span>
+      </a>
+      <div class="nw-att-caption">
+        <span class="nw-att-name">{{ photo.title or photo.filename }}</span>
+      </div>
+      {% if can_write %}{{ document_manage(photo) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if not documents %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Dokumente oder Fotos.") }}{% if can_write %} {{ _("Lade etwa Genehmigung, Vertrag, Lageplan, Angebot, Plakat oder Fotos vom Tag hoch.") }}{% endif %}</p>
+  {% endif %}
+  {% if can_write %}
+  <form method="post" action="{{ base }}/documents" enctype="multipart/form-data" class="nw-card nw-att-upload mt-3">
+    {% include "_csrf.html" %}
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="document_files">{{ _("Dateien hinzufügen") }}</label>
+        <input class="form-control" type="file" id="document_files" name="files" multiple required accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif" aria-describedby="document_files_help">
+        <div class="form-text" id="document_files_help">{{ _("PDF oder Bild. Fotos werden ohne Standort und Kameradaten gespeichert.") }}</div>
+      </div>
+      <div class="col-12 col-md-6">
+        <fieldset>
+          <legend class="form-label fs-6">{{ _("Art") }}</legend>
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" id="document_kind_document" name="kind" value="document" checked>
+            <label class="form-check-label" for="document_kind_document">{{ _("Dokument") }}</label>
+          </div>
+          <div class="form-check form-check-inline">
+            <input class="form-check-input" type="radio" id="document_kind_photo" name="kind" value="photo">
+            <label class="form-check-label" for="document_kind_photo">{{ _("Foto") }}</label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="document_title">{{ _("Titel (optional, nur bei einer Datei)") }}</label>
+        <input class="form-control" id="document_title" name="title" maxlength="200">
+      </div>
+      {% if task_names %}
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="document_task">{{ _("Aufgabe (optional)") }}</label>
+        <select class="form-select" id="document_task" name="task_id">
+          <option value="">{{ _("– keine –") }}</option>
+          {% for task_id, title in task_names.items() %}<option value="{{ task_id }}">{{ title }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+    </div>
+    <button class="btn btn-outline-secondary mt-3"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="nw-section" id="kontakte" aria-labelledby="contacts-heading">
+  <div class="nw-section-head">
+    <h2 id="contacts-heading">{{ _("Kontakte") }}</h2>
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ org_base }}/contacts"><i class="bi bi-person-lines-fill" aria-hidden="true"></i> {{ _("Alle Kontakte") }}</a>
+    </div>
+  </div>
+  {% if contact_links %}
+  <ul class="nw-list">
+    {% for row in contact_links %}
+    <li class="nw-row nw-contact-row" id="contact-link-{{ row.link.id }}">
+      <i class="bi bi-person{{ '-x' if not row.contact }} nw-milestone-icon" aria-hidden="true"></i>
+      <span class="nw-grow">
+        {% if row.contact %}<a href="{{ org_base }}/contacts/{{ row.contact.id }}"><strong>{{ row.contact.name }}</strong></a>{% if row.contact.company %}<small class="d-block nw-muted">{{ row.contact.company }}</small>{% endif %}{% else %}<span class="nw-muted">{{ row.name }}</span>{% endif %}
+        {% if row.link.role %}<small class="d-block">{{ row.link.role }}</small>{% endif %}
+        {% if show_contact_details and row.contact and (row.contact.phone or row.contact.email) %}
+        <small class="d-block nw-contact-details">
+          {% if row.contact.phone %}<a href="tel:{{ row.contact.phone|replace(' ', '') }}"><i class="bi bi-telephone" aria-hidden="true"></i> {{ row.contact.phone }}</a>{% endif %}
+          {% if row.contact.email %}<a href="mailto:{{ row.contact.email }}"><i class="bi bi-envelope" aria-hidden="true"></i> {{ row.contact.email }}</a>{% endif %}
+        </small>
+        {% endif %}
+      </span>
+      {% if can_write %}
+      <details class="nw-file-edit">
+        <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("Rolle von %(row_name)s ändern oder entfernen", row_name=row.name) }}"><i class="bi bi-three-dots" aria-hidden="true"></i></summary>
+        <form method="post" action="{{ org_base }}/contact-links/{{ row.link.id }}" class="nw-file-edit-form">
+          {% include "_csrf.html" %}
+          <label class="form-label" for="link_role_{{ row.link.id }}">{{ _("Rolle im Projekt") }}</label>
+          <input class="form-control" id="link_role_{{ row.link.id }}" name="role" maxlength="200" value="{{ row.link.role or '' }}">
+          <button class="btn btn-primary mt-3">{{ _("Speichern") }}</button>
+        </form>
+        <div class="nw-att-actions">
+          <form method="post" action="{{ org_base }}/contact-links/{{ row.link.id }}/delete">
+            {% include "_csrf.html" %}
+            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Aus dem Projekt entfernen") }}</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Kontakte.") }}{% if can_write %} {{ _("Verknüpfe Lieferanten, Behörden oder Künstler mit ihrer Rolle, etwa „Liefert Getränke“.") }}{% endif %}</p>
+  {% endif %}
+  {% if can_write %}
+  {% if contact_choices %}
+  <form method="post" action="{{ base }}/contacts" class="nw-card nw-inline nw-contact-link-form mt-3">
+    {% include "_csrf.html" %}
+    <div>
+      <label class="form-label" for="link_contact">{{ _("Kontakt") }}</label>
+      <select class="form-select" id="link_contact" name="contact_id" required>
+        <option value="">{{ _("– wählen –") }}</option>
+        {% for contact in contact_choices %}<option value="{{ contact.id }}">{{ contact.name }}{% if contact.company %} ({{ contact.company }}){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="nw-grow">
+      <label class="form-label" for="link_role">{{ _("Rolle im Projekt") }}</label>
+      <input class="form-control" id="link_role" name="role" maxlength="200" placeholder="{{ _("z. B. Liefert Getränke") }}">
+    </div>
+    <button class="btn btn-outline-secondary align-self-end"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Verknüpfen") }}</button>
+  </form>
+  {% else %}
+  <p class="nw-muted mt-2 mb-0">{{ _("Die Gruppe hat noch keine Kontakte.") }}{% if ctx.can("organisation.helfer") %} <a href="{{ org_base }}/contacts/new">{{ _("Kontakt anlegen") }}</a>{% endif %}</p>
+  {% endif %}
+  {% endif %}
+</section>

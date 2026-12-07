@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.conditions import Condition, ConditionInput
 from tutti.db import DbSession
+from tutti.loans.reservations import ReservedError
 from tutti.loans.routes import receipt_response, require_some_kind, slip_response
 from tutti.loans.service import (
     PAGE_SIZE,
@@ -123,6 +124,12 @@ class LoanInput(BaseModel):
     quantity: int = Field(
         1, ge=1, description="Units to lend; above 1 only for a stock, at most its free units"
     )
+    override_reservation: bool = Field(
+        False,
+        description="Issue even though a project reserved the object for the period (#453); only "
+        "for those who may change the project or the object in the group that reserved it, "
+        "otherwise 409",
+    )
 
 
 class ExtendInput(BaseModel):
@@ -130,6 +137,12 @@ class ExtendInput(BaseModel):
 
     due_on: date | None = Field(description="Empty for open-ended")
     note: str | None = Field(None, max_length=2000)
+    override_reservation: bool = Field(
+        False,
+        description="Move the return into a period a project reserved the object for (#453); "
+        "only for those who may change the project or the object in the group that reserved it, "
+        "otherwise 409",
+    )
 
 
 class ReturnInput(BaseModel):
@@ -219,11 +232,12 @@ def _unprocessable(error: LoanError) -> HTTPException:
     """Turns a failed step into the answer of the API.
 
     :param error: The error.
-    :return: 409 for an object lent already, 422 otherwise.
+    :return: 409 for an object lent already or reserved by a project in the period (#453), 422
+        otherwise.
     """
     code = (
         status.HTTP_409_CONFLICT
-        if isinstance(error, AlreadyLentError)
+        if isinstance(error, AlreadyLentError | ReservedError)
         else status.HTTP_422_UNPROCESSABLE_CONTENT
     )
     return HTTPException(code, str(error))
@@ -275,7 +289,7 @@ def create_loan(ctx: ApiGroupAccess, db: DbSession, data: LoanInput) -> LoanOut:
     :param data: The loan.
     :return: The new loan.
     :raises HTTPException: 404 for objects of other groups, 403 without the permission of the
-        kind, 409 when it is lent already, 422 for wrong values.
+        kind, 409 when it is lent already or reserved in the period (#453), 422 for wrong values.
     """
     kind = loan_kind_for(ctx, data.kind)
     target = object_for(db, ctx, kind, data.object_id)
@@ -292,6 +306,7 @@ def create_loan(ctx: ApiGroupAccess, db: DbSession, data: LoanInput) -> LoanOut:
             condition=data.condition,
             note=data.note,
             quantity=data.quantity,
+            override_reservation=data.override_reservation,
         )
     except LoanError as error:
         db.rollback()
@@ -321,10 +336,18 @@ def extend(ctx: ApiGroupAccess, db: DbSession, loan: GroupLoan, data: ExtendInpu
     :param loan: Loan from the path, already checked against the group.
     :param data: New return date.
     :return: The loan.
-    :raises HTTPException: 422 when it is returned already or the date is wrong.
+    :raises HTTPException: 422 when it is returned already or the date is wrong, 409 when the
+        new return reaches into a reservation of a project (#453) not overridden.
     """
     try:
-        extend_loan(db, ctx, loan, due_on=data.due_on, note=data.note)
+        extend_loan(
+            db,
+            ctx,
+            loan,
+            due_on=data.due_on,
+            note=data.note,
+            override_reservation=data.override_reservation,
+        )
     except LoanError as error:
         db.rollback()
         raise _unprocessable(error) from error

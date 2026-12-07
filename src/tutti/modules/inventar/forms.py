@@ -27,6 +27,8 @@ from pydantic import BaseModel, create_model
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.display_text import shown_unit
+from tutti.i18n import _
 from tutti.models import InventoryCategory, InventoryItem, ItemCondition
 from tutti.modules.inventar.checks import intervals_of, kinds_of, months_label
 from tutti.modules.inventar.field_values import (
@@ -213,8 +215,9 @@ def _choice(
     :param other: Text of the field "Andere…".
     :param previous: Value of the item before the change, ``None`` for none.
     :param own_category: Whether the hint may link to the page "Kategorien".
-    :param first: Value always offered first, outside the list (the unit "Stück", #527);
-        ``None`` for a select that starts with "– keine –".
+    :param first: Value always offered first, outside the list (the unit "Stück", #527); its
+        text is translated (``shown_unit``, #579), its value stays as stored. ``None`` for a
+        select that starts with "– keine –".
     :return: The select.
     """
     options = options_of(category, item_field.key)
@@ -222,7 +225,10 @@ def _choice(
     value = value.strip()
     other = other.strip()
     offered = [first, *options] if first is not None else options
-    choices = [(option, option) for option in offered]
+    choices = [(option, option) for option in options]
+    if first is not None:
+        # The stored default "Stück" keeps its value, only its text follows the language (#579)
+        choices.insert(0, (first, shown_unit(first)))
     selected = ""
     if other and free:
         selected = OTHER
@@ -234,7 +240,7 @@ def _choice(
             selected, other = OTHER, value
         else:
             # The value the item has (or a refused one): shown, so saving keeps it
-            choices.append((value, f"{value} (nicht in der Liste)"))
+            choices.append((value, _("{value} (nicht in der Liste)").format(value=value)))
             selected = value
     elif value == OTHER and free:
         selected = OTHER
@@ -243,16 +249,22 @@ def _choice(
     if not free:
         if category is None:
             hint = (
-                f"Ohne Kategorie nur „{first}“." if first is not None else "Erst Kategorie wählen."
+                _("Ohne Kategorie nur „{value}“.").format(value=shown_unit(first))
+                if first is not None
+                else _("Erst Kategorie wählen.")
             )
         elif not options:
             if first is None:
-                hint = f"Die Kategorie hat noch keine {item_field.plural or 'Werte'}."
+                hint = _("Die Kategorie hat noch keine {values}.").format(
+                    values=item_field.plural or _("Werte")
+                )
             else:
-                hint = f"Die Kategorie hat keine weiteren {item_field.plural}."
+                hint = _("Die Kategorie hat keine weiteren {values}.").format(
+                    values=item_field.plural
+                )
             manage = own_category
     return ListedChoice(
-        item_field, name, item_field.label, choices, selected, free, other, hint, manage
+        item_field, name, str(item_field.label), choices, selected, free, other, hint, manage
     )
 
 
@@ -314,18 +326,18 @@ def check_choices(
             kind = listed
         else:
             # The kind the item has (or a refused one): shown, so saving keeps it
-            kind_options.append((kind, f"{kind} (nicht in der Liste)"))
+            kind_options.append((kind, _("{value} (nicht in der Liste)").format(value=kind)))
     intervals = intervals_of(category)
     interval = str(values.get("check_interval_months") or "").strip()
     interval_options = [(str(months), months_label(months)) for months in intervals]
-    if interval and interval not in {value for value, _ in interval_options}:
+    if interval and interval not in {value for value, _label in interval_options}:
         text = f"{months_label(int(interval))}" if interval.isdecimal() else interval
-        interval_options.append((interval, f"{text} (nicht in der Liste)"))
+        interval_options.append((interval, _("{value} (nicht in der Liste)").format(value=text)))
     default = category.check_interval_months
     default_label = (
-        f"Standard der Kategorie ({months_label(default)})"
+        _("Standard der Kategorie ({interval})").format(interval=months_label(default))
         if default is not None
-        else "Standard der Kategorie (kein Intervall)"
+        else _("Standard der Kategorie (kein Intervall)")
     )
     return CheckFields(
         enabled=True,
@@ -392,27 +404,27 @@ def maker_choices(
         if not kept:
             model = ""
     link = f"/g/{slug}/inventory/categories?area={area.key}#makers" if manage else None
-    model_hint = "Erst einen Hersteller wählen."
+    model_hint = _("Erst einen Hersteller wählen.")
     if maker:
-        model_hint = f"Für „{maker}“ sind noch keine Modelle angelegt."
+        model_hint = _("Für „{maker}“ sind noch keine Modelle angelegt.").format(maker=maker)
     model_choice = build_choice(
         "model",
-        "Modell",
+        _("Modell"),
         models,
         model,
         empty_hint=model_hint,
         manage_url=link if maker else None,
-        manage_label="Modelle anlegen",
+        manage_label=_("Modelle anlegen"),
     )
     return MakerChoices(
         build_choice(
             "manufacturer",
-            "Hersteller",
+            _("Hersteller"),
             makers,
             maker,
-            empty_hint="Noch kein Hersteller angelegt.",
+            empty_hint=_("Noch kein Hersteller angelegt."),
             manage_url=link,
-            manage_label="Hersteller anlegen",
+            manage_label=_("Hersteller anlegen"),
         ),
         model_choice,
     )
@@ -432,12 +444,12 @@ def location_choice(
     """
     return build_choice(
         "location",
-        "Standort",
+        _("Standort"),
         read_list(db, list_group_id, LOCATION),
         current,
-        empty_hint="Noch kein Standort angelegt.",
+        empty_hint=_("Noch kein Standort angelegt."),
         manage_url=f"/g/{slug}/inventory/locations" if manage else None,
-        manage_label="Standorte anlegen",
+        manage_label=_("Standorte anlegen"),
     )
 
 
@@ -470,7 +482,9 @@ def form_day(value: str, field: str, label: str) -> date | None:
     try:
         return parse_day(value)
     except PurchaseError:
-        raise InventoryError(f"Bitte für „{label}“ ein gültiges Datum angeben.", field) from None
+        raise InventoryError(
+            _("Bitte für „{label}“ ein gültiges Datum angeben.").format(label=label), field
+        ) from None
 
 
 def parse_interval(value: str) -> int | None:
@@ -485,7 +499,7 @@ def parse_interval(value: str) -> int | None:
         return None
     if not (text.isascii() and text.isdecimal() and len(text) <= 4):
         raise InventoryError(
-            "Das Prüfintervall bitte in ganzen Monaten angeben.", field="check_interval_months"
+            _("Das Prüfintervall bitte in ganzen Monaten angeben."), field="check_interval_months"
         )
     return int(text)
 
@@ -502,23 +516,23 @@ def read_form(form: BaseModel, area: ItemType) -> ItemValues:
     quantity_text = values["quantity"].strip() or "1"
     # isdecimal alone lets other scripts' digits through; the length keeps int() cheap
     if not (quantity_text.isascii() and quantity_text.isdecimal() and len(quantity_text) <= 9):
-        raise InventoryError("Die Anzahl bitte als ganze Zahl angeben.", field="quantity")
+        raise InventoryError(_("Die Anzahl bitte als ganze Zahl angeben."), field="quantity")
     condition = None
     if values["condition"]:
         try:
             condition = ItemCondition(values["condition"])
         except ValueError:
-            raise InventoryError("Diesen Zustand gibt es nicht.", field="condition") from None
+            raise InventoryError(_("Diesen Zustand gibt es nicht."), field="condition") from None
     try:
         replacement_value = parse_cost(values["replacement_value"])
     except PurchaseError:
         raise InventoryError(
-            "Den Wiederbeschaffungswert bitte als Betrag angeben, zum Beispiel 1.200,00.",
+            _("Den Wiederbeschaffungswert bitte als Betrag angeben, zum Beispiel 1.200,00."),
             field="replacement_value",
         ) from None
-    last_checked_on = form_day(values["last_checked_on"], "last_checked_on", "Letzte Prüfung")
+    last_checked_on = form_day(values["last_checked_on"], "last_checked_on", _("Letzte Prüfung"))
     if last_checked_on is not None and last_checked_on > today():
-        raise InventoryError("Die letzte Prüfung liegt in der Zukunft.", field="last_checked_on")
+        raise InventoryError(_("Die letzte Prüfung liegt in der Zukunft."), field="last_checked_on")
     try:
         purchase = parse_purchase(
             values["purchase_date"],
@@ -531,7 +545,9 @@ def read_form(form: BaseModel, area: ItemType) -> ItemValues:
     return ItemValues(
         name=values["name"],
         number=values["number"],
-        category_id=_uuid(values["category_id"], "category_id", "Diese Kategorie gibt es nicht."),
+        category_id=_uuid(
+            values["category_id"], "category_id", _("Diese Kategorie gibt es nicht.")
+        ),
         manufacturer=values["manufacturer"],
         model=values["model"],
         serial_number=values["serial_number"],
@@ -545,7 +561,7 @@ def read_form(form: BaseModel, area: ItemType) -> ItemValues:
         replacement_value=replacement_value,
         details={field.key: _detail(values, field) for field in area.fields},
         instrument_id=_uuid(
-            values["instrument_id"], "instrument_id", "Dieses Instrument gibt es nicht."
+            values["instrument_id"], "instrument_id", _("Dieses Instrument gibt es nicht.")
         )
         if area.key == "instrument"
         else None,

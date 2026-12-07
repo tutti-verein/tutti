@@ -1,15 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the demo data of ``make seed``."""
+"""Tests for the demo data of ``make seed``.
 
+The demo is seeded once for the module (``module_seed``), every test runs in a savepoint inside the
+transaction of the module and with its own copy of the seeded files (#564). Tests that need an
+empty database or a broken step of the seed are in ``tests/test_seed_runs.py``.
+"""
+
+import re
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import JSON, Connection, Enum, String, Text, func, or_, select
 from sqlalchemy.orm import Session
 
-from tests.factories import make_group, make_user
+from tests.conftest import build_settings, module_data_session, settings_with_copied_files
+from tests.factories import make_user
 from tests.helpers import log_in
 from tutti.access import load_group_context
 from tutti.clock import today
@@ -58,7 +66,7 @@ from tutti.models import (
     UsageDaily,
     User,
 )
-from tutti.models.base import utc_now
+from tutti.models.base import Base, utc_now
 from tutti.modules.importer.forscore import NO_PDF_PREFIX, PENDING_PREFIX
 from tutti.modules.inventar.attachment_storage import file_key
 from tutti.modules.inventar.loans import LOAN_KIND as ITEM_LOAN_KIND
@@ -70,16 +78,63 @@ from tutti.modules.noten.forscore_sync.service import MISSING_PREFIX
 from tutti.modules.noten.setlists.service import setlist_rows
 from tutti.quotas.reconcile import storage_total
 from tutti.quotas.usage import current
-from tutti.seed import seed
-from tutti.seed.forscore import NOT_IN_STOCK
+from tutti.seed import FULL_GROUPS, seed
+from tutti.seed.forscore import NOT_IN_STOCK, TEXTS_EN
 from tutti.seed.forscore import SETLIST as SYNC_SETLIST
-from tutti.seed.importer import FORSCORE_SETLIST
-from tutti.seed.inventar import CHECKED_TECHNOLOGY, ELECTRICAL_CHECK
-from tutti.seed.loans import CLOTHING_TERMS, EQUIPMENT_ROLE
+from tutti.seed.importer import FORSCORE_SETLIST, IMPORT_FILE_EN
+from tutti.seed.inventar import CHECKED_TECHNOLOGY, ELECTRICAL_CHECK, text
+from tutti.seed.language import english
+from tutti.seed.loans import CLOTHING_TERMS, CLOTHING_TERMS_EN, EQUIPMENT_ROLE
 from tutti.seed.members import MEMBERS
-from tutti.seed.noten import WEB_LINKS
+from tutti.seed.noten import ENGLISH_PIECES, MISSING_COMMENT_EN, PIECES, WEB_LINKS
 from tutti.storage import receipt_key, score_file_key
 from tutti.web_links import clean_url
+
+# Groups with German content; the English group Exampleton has tests of its own below
+GERMAN_SLUGS = ("beispielstadt", "musterhausen")
+
+# Every test starts with the demo of the module, see the docstring of the module
+pytestmark = [pytest.mark.module_data, pytest.mark.usefixtures("seeded")]
+
+
+@pytest.fixture(scope="module")
+def module_seed(
+    module_db_connection: Connection, database_url: str, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[int, Path]:
+    """Seeds the demo once for the module, in its transaction; each run took 8 to 10 s (#564).
+
+    :param module_db_connection: Connection of the module, its transaction holds the demo.
+    :param database_url: URL of the test database.
+    :param tmp_path_factory: Factory for the data directory of the seeded files.
+    :return: Number of groups the seed created and the directory of its files.
+    """
+    data_dir = tmp_path_factory.mktemp("seed")
+    with module_data_session(module_db_connection) as session:
+        created = seed(session, build_settings(database_url, data_dir))
+    return created, data_dir
+
+
+@pytest.fixture
+def settings(module_seed: tuple[int, Path], database_url: str, tmp_path: Path) -> Settings:
+    """Settings of the test, with a copy of the files of the seeded demo.
+
+    :param module_seed: The demo seeded for the module.
+    :param database_url: URL of the test database.
+    :param tmp_path: Temporary directory of the test.
+    :return: Settings whose data directory holds the seeded files.
+    """
+    return settings_with_copied_files(database_url, module_seed[1], tmp_path)
+
+
+@pytest.fixture
+def seeded(module_seed: tuple[int, Path], db_session: Session) -> int:
+    """Gives a test the seeded demo, in the savepoint of the test.
+
+    :param module_seed: The demo seeded for the module.
+    :param db_session: Database session of the test, opened in its savepoint.
+    :return: Number of groups the seed created for the module.
+    """
+    return module_seed[0]
 
 
 def count(db: Session, model: type) -> int:
@@ -92,44 +147,68 @@ def count(db: Session, model: type) -> int:
     return db.scalar(select(func.count()).select_from(model))
 
 
-def test_seed_creates_both_groups_with_a_setlist(db_session: Session, settings: Settings) -> None:
-    """Both groups share the pieces and get their own score sets and setlist."""
-    created_groups = seed(db_session, settings)
+def german_groups(db: Session) -> list[Group]:
+    """Loads the German demo groups, the ones most tests check; Exampleton is English (#576).
 
-    assert created_groups == 2
-    assert count(db_session, Group) == 2
-    assert count(db_session, Piece) == 5
-    assert count(db_session, ScoreSet) == 10
+    :param db: Database session.
+    :return: Beispielstadt and Musterhausen.
+    """
+    return list(db.scalars(select(Group).where(Group.slug.in_(GERMAN_SLUGS)).order_by(Group.id)))
+
+
+def all_groups(db: Session) -> list[Group]:
+    """Loads all demo groups, German and English, for tests that name items with ``text``.
+
+    :param db: Database session.
+    :return: Beispielstadt, Musterhausen and Exampleton.
+    """
+    return list(db.scalars(select(Group).order_by(Group.id)))
+
+
+def count_in(db: Session, model: type, group_ids: list[int] | None) -> int:
+    """Counts the rows of a model that belong to groups.
+
+    :param db: Database session.
+    :param model: Model class with a ``group_id``.
+    :param group_ids: Groups to count in, ``None`` for all.
+    :return: Number of rows.
+    """
+    query = select(func.count()).select_from(model)
+    if group_ids is not None:
+        query = query.where(model.group_id.in_(group_ids))
+    return db.scalar(query)
+
+
+def test_seed_creates_the_groups_with_a_setlist(db_session: Session, seeded: int) -> None:
+    """The German groups share the pieces and get their own score sets and setlist."""
+    created_groups = seeded
+
+    assert created_groups == 3
+    assert count(db_session, Group) == 3
+    german_ids = [group.id for group in german_groups(db_session)]
+    assert count(db_session, Piece) == 10
+    assert count_in(db_session, ScoreSet, german_ids) == 10
+    assert count_in(db_session, ScoreSet, None) == 15
     setlist = db_session.scalars(select(Setlist).where(Setlist.name == "Jahreskonzert")).first()
     assert [row.title or row.text for row in setlist_rows(setlist)][2] == "Pause"
 
 
 def test_seed_shows_the_incomplete_filter(db_session: Session, settings: Settings) -> None:
     """Each group has an incomplete score set with a comment explaining what is missing."""
-    seed(db_session, settings)
 
     incomplete = db_session.scalars(
         select(ScoreSet).where(ScoreSet.status == ScoreSetStatus.INCOMPLETE)
     ).all()
 
-    assert len(incomplete) == 2
+    assert len(incomplete) == 3
     assert all(score_set.comments for score_set in incomplete)
 
 
 def test_running_seed_twice_changes_nothing(db_session: Session, settings: Settings) -> None:
     """A second run finds all groups and adds nothing."""
-    seed(db_session, settings)
 
     assert seed(db_session, settings) == 0
-    assert count(db_session, ScoreSet) == 10
-
-
-def test_seed_only_adds_missing_groups(db_session: Session, settings: Settings) -> None:
-    """An existing group is skipped and its pieces are reused, not duplicated."""
-    make_group(db_session, "musterhausen", "Brassband Musterhausen")
-
-    assert seed(db_session, settings) == 1
-    assert count(db_session, Piece) == 5
+    assert count(db_session, ScoreSet) == 15
 
 
 def group_named(db: Session, slug: str) -> Group:
@@ -163,10 +242,10 @@ def test_seeded_score_sets_have_stored_files_and_a_status_from_the_lineup(
     db_session: Session, settings: Settings
 ) -> None:
     """Per group 3 sets are complete, 1 lacks Tenorhorn 2 and 1 has a lineup but no files."""
-    seed(db_session, settings)
     store = file_store(settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
+        comment = MISSING_COMMENT_EN if english(group) else "Tenorhorn 2 fehlt"
         score_sets = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()
         statuses = [score_set.status for score_set in score_sets]
         assert statuses.count(ScoreSetStatus.COMPLETE) == 3
@@ -182,14 +261,13 @@ def test_seeded_score_sets_have_stored_files_and_a_status_from_the_lineup(
                 key = score_file_key(group.id, score_set.id, file.stored_name)
                 assert store.size(key) is not None
             if score_set.status == ScoreSetStatus.INCOMPLETE:
-                assert [comment.body for comment in score_set.comments] == ["Tenorhorn 2 fehlt"]
+                assert [comment.body for comment in score_set.comments] == [comment]
 
 
 def test_seeded_members_have_one_instrument_and_the_first_is_notenwart(
     db_session: Session, settings: Settings
 ) -> None:
     """Invented members carry a ``seed:`` subject and one instrument, the first is an editor."""
-    seed(db_session, settings)
 
     for slug, people in MEMBERS.items():
         group = group_named(db_session, slug)
@@ -219,15 +297,15 @@ def test_seed_records_overdue_returned_and_issued_loans(
     db_session: Session, settings: Settings
 ) -> None:
     """Each group has two overdue and a returned score set loan and open item loans."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
+        band_name = "Sampletown Youth Band" if english(group) else "Jugendkapelle Musterdorf"
         loans = db_session.scalars(select(Loan).where(Loan.group_id == group.id)).all()
         sets = [loan for loan in loans if loan.kind == "noten.score_set"]
         overdue = [loan for loan in sets if loan.returned_on is None]
         assert len(overdue) == 2
         assert all(loan.due_on < today() for loan in overdue)
-        band = [loan for loan in overdue if loan.recipient_name == "Jugendkapelle Musterdorf"]
+        band = [loan for loan in overdue if loan.recipient_name == band_name]
         assert band[0].recipient_contact
         assert len([loan for loan in sets if loan.returned_on is not None]) == 1
 
@@ -237,7 +315,7 @@ def test_seed_records_overdue_returned_and_issued_loans(
             if loan.kind == "inventar.item" and loan.returned_on is None
         }
         wanted = {
-            items_named(db_session, group, name)[0].id
+            items_named(db_session, group, text(group, name))[0].id
             for name in ("Uniformjacke", "Uniformhose", "Klarinette")
         }
         assert wanted <= open_items
@@ -250,18 +328,17 @@ def test_seeded_issued_items_show_their_facts_on_the_slip(
 
     Sizes since #422, cuts since #493.
     """
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         names = ("Klarinette", "Uniformjacke", "Uniformhose")
-        ids = [items_named(db_session, group, name)[0].id for name in names]
+        ids = [items_named(db_session, group, text(group, name))[0].id for name in names]
 
         found = slip_details(db_session, group.id, ids)
 
         assert [found[item_id] for item_id in ids] == [
-            "Holzklang Muster KL-20 · Seriennr. HM-20417",
-            "Trachten Beispiel · Größe 52 · Schnitt Herren",
-            "Trachten Beispiel · Größe 50 · Schnitt Damen",
+            f"{text(group, 'Holzklang Muster')} KL-20 · Seriennr. HM-20417",
+            f"{text(group, 'Trachten Beispiel')} · Größe 52 · Schnitt {text(group, 'Herren')}",
+            f"{text(group, 'Trachten Beispiel')} · Größe 50 · Schnitt {text(group, 'Damen')}",
         ]
 
 
@@ -269,25 +346,36 @@ def test_seed_gives_the_clothing_categories_value_lists(
     db_session: Session, settings: Settings
 ) -> None:
     """Uniforms list sizes and colours as a closed list, head wear also takes other sizes (#485)."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
-        found = {c.name: c for c in categories(db_session, group, "clothing")}
+    for group in all_groups(db_session):
+        by_name = {c.name: c for c in categories(db_session, group, "clothing")}
+        # Keyed by the German name, so one test covers Exampleton's English categories too
+        found = {
+            german: by_name[text(group, german)]
+            for german in ("Uniform", "Kopfbedeckung", "Vereinskleidung")
+        }
+        cut_options = [text(group, cut) for cut in CUT_OPTIONS]
 
         assert found["Uniform"].free_fields == []
-        assert found["Uniform"].value_options["colour"] == ["Dunkelblau", "Schwarz"]
+        assert found["Uniform"].value_options["colour"] == [
+            text(group, "Dunkelblau"),
+            text(group, "Schwarz"),
+        ]
         # Both categories list the default cuts, the parts carry them (#493)
-        assert found["Uniform"].value_options["cut"] == list(CUT_OPTIONS)
-        assert found["Kopfbedeckung"].value_options["cut"] == list(CUT_OPTIONS)
-        cuts = {item.details.get("cut") for item in items_named(db_session, group, "Uniformjacke")}
-        assert cuts == {"Herren", "Damen"}
+        assert found["Uniform"].value_options["cut"] == cut_options
+        assert found["Kopfbedeckung"].value_options["cut"] == cut_options
+        jackets = items_named(db_session, group, text(group, "Uniformjacke"))
+        assert {item.details.get("cut") for item in jackets} == {
+            text(group, "Herren"),
+            text(group, "Damen"),
+        }
         assert found["Kopfbedeckung"].free_fields == ["size"]
         assert found["Kopfbedeckung"].size_options == ["55", "56", "57", "58", "59"]
-        assert items_named(db_session, group, "Uniformmütze")[0].details["size"] == "57"
-        assert items_named(db_session, group, "Uniformmütze")[0].details["cut"] == "Unisex"
+        (cap, *_more) = items_named(db_session, group, text(group, "Uniformmütze"))
+        assert (cap.details["size"], cap.details["cut"]) == ("57", "Unisex")
         # Clothing is more than the uniform (#494): a stock of polo shirts in its own category
         assert found["Vereinskleidung"].size_options == ["S", "M", "L", "XL", "XXL"]
-        (polo,) = items_named(db_session, group, "Poloshirt")
+        (polo,) = items_named(db_session, group, text(group, "Poloshirt"))
         assert (polo.area, polo.quantity, polo.details["size"]) == ("clothing", 12, "L")
         assert polo.category_id == found["Vereinskleidung"].id
 
@@ -296,14 +384,15 @@ def test_seed_gives_sound_and_light_kinds_and_intervals_of_inspection(
     db_session: Session, settings: Settings
 ) -> None:
     """Beschallung and Licht inspect their items (#488), the clothing categories do not."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         technology = {c.name: c for c in categories(db_session, group, "technology")}
+        kinds = [text(group, ELECTRICAL_CHECK), text(group, "Sichtprüfung")]
         for name in CHECKED_TECHNOLOGY:
-            assert technology[name].check_kinds == [ELECTRICAL_CHECK, "Sichtprüfung"]
-            assert technology[name].check_intervals == [12, 24]
-            assert technology[name].check_interval_months == 12
+            category = technology[text(group, name)]
+            assert category.check_kinds == kinds
+            assert category.check_intervals == [12, 24]
+            assert category.check_interval_months == 12
         clothing = categories(db_session, group, "clothing")
         assert clothing
         for category in clothing:
@@ -316,12 +405,11 @@ def test_seed_has_a_half_returned_handover_for_the_receipt(
     db_session: Session, settings: Settings
 ) -> None:
     """The tuba is back with both states, the jacket of its handover is still out (#423)."""
-    seed(db_session, settings)
     admin = make_user(db_session, "Ada Admin")
     admin.is_admin = True
     db_session.commit()
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         tuba = items_named(db_session, group, "Tuba")[0]
         loan = db_session.scalars(select(Loan).where(Loan.object_id == tuba.id)).one()
         ctx = load_group_context(group.slug, admin, db_session)
@@ -332,19 +420,20 @@ def test_seed_has_a_half_returned_handover_for_the_receipt(
         assert [line.label.endswith("Tuba") for line in receipt.lines] == [True]
         assert receipt.lines[0].condition_out
         assert receipt.lines[0].condition_in
-        assert [line.label.endswith("Uniformjacke") for line in receipt.open_lines] == [True]
+        assert [
+            line.label.endswith(text(group, "Uniformjacke")) for line in receipt.open_lines
+        ] == [True]
         assert not receipt.complete
 
 
 def test_seed_has_a_uniform_handed_over_in_one_go(db_session: Session, settings: Settings) -> None:
     """Jacket, trousers and cap went to one member on one day, each with its state (#435)."""
-    seed(db_session, settings)
     admin = make_user(db_session, "Ada Admin")
     admin.is_admin = True
     db_session.commit()
 
-    for group in db_session.scalars(select(Group)):
-        cap = items_named(db_session, group, "Uniformmütze")[0]
+    for group in all_groups(db_session):
+        cap = items_named(db_session, group, text(group, "Uniformmütze"))[0]
         loan = db_session.scalars(select(Loan).where(Loan.object_id == cap.id)).one()
         ctx = load_group_context(group.slug, admin, db_session)
 
@@ -356,7 +445,9 @@ def test_seed_has_a_uniform_handed_over_in_one_go(db_session: Session, settings:
                 select(InventoryItem).where(InventoryItem.id.in_([h.object_id for h in handover]))
             )
         }
-        assert set(names) == {"Uniformjacke", "Uniformhose", "Uniformmütze"}
+        assert set(names) == {
+            text(group, name) for name in ("Uniformjacke", "Uniformhose", "Uniformmütze")
+        }
         assert len({entry.condition_out for entry in handover}) == 3
         assert {entry.recipient_membership_id for entry in handover} == {
             loan.recipient_membership_id
@@ -367,12 +458,11 @@ def test_seed_fills_the_overview_by_person(
     client: TestClient, db_session: Session, settings: Settings
 ) -> None:
     """A member has scores and items with one overdue, the band has a contact (#433)."""
-    seed(db_session, settings)
     admin = make_user(db_session, "Ada Admin")
     admin.is_admin = True
     db_session.commit()
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         ctx = load_group_context(group.slug, admin, db_session)
         rows, _total = recipients(db_session, ctx)
 
@@ -397,14 +487,13 @@ def test_seed_gives_beispielstadt_loan_terms_for_instruments_and_clothing(
     db_session: Session, settings: Settings
 ) -> None:
     """Beispielstadt has invented terms with headings, the issued items' slips print them (#419)."""
-    seed(db_session, settings)
 
-    groups = {group.slug: group for group in db_session.scalars(select(Group))}
+    groups = {group.slug: group for group in german_groups(db_session)}
     terms = terms_for(db_session, groups["beispielstadt"])
     assert sorted(terms) == ["inventar.clothing", "inventar.instrument"]
-    for text in terms.values():
-        assert text.startswith("# ")
-        assert "\n\n# " in text
+    for terms_text in terms.values():
+        assert terms_text.startswith("# ")
+        assert "\n\n# " in terms_text
     assert terms_for(db_session, groups["musterhausen"]) == {}
     group = groups["beispielstadt"]
     ids = [items_named(db_session, group, name)[0].id for name in ("Klarinette", "Uniformjacke")]
@@ -418,10 +507,13 @@ def test_seed_confirms_the_uniform_set_and_leaves_the_clarinet_open(
     db_session: Session, settings: Settings
 ) -> None:
     """The uniform set is confirmed in the app, with the terms where the group has any (#421)."""
-    seed(db_session, settings)
 
-    groups = {group.slug: group for group in db_session.scalars(select(Group))}
-    for slug, terms in (("beispielstadt", CLOTHING_TERMS.strip()), ("musterhausen", None)):
+    groups = {group.slug: group for group in all_groups(db_session)}
+    for slug, terms in (
+        ("beispielstadt", CLOTHING_TERMS.strip()),
+        ("musterhausen", None),
+        ("exampleton", CLOTHING_TERMS_EN.strip()),
+    ):
         group = groups[slug]
         loans = {
             loan.object_id: loan
@@ -430,7 +522,7 @@ def test_seed_confirms_the_uniform_set_and_leaves_the_clarinet_open(
             )
         }
         for name in ("Uniformjacke", "Uniformhose"):
-            loan = loans[items_named(db_session, group, name)[0].id]
+            loan = loans[items_named(db_session, group, text(group, name))[0].id]
             assert loan.confirmed_at is not None
             assert loan.confirmed_terms == terms
             assert db_session.scalar(
@@ -438,7 +530,7 @@ def test_seed_confirms_the_uniform_set_and_leaves_the_clarinet_open(
                     ObjectEvent.object_id == loan.object_id, ObjectEvent.event == "confirmed"
                 )
             )
-        clarinet = loans[items_named(db_session, group, "Klarinette")[0].id]
+        clarinet = loans[items_named(db_session, group, text(group, "Klarinette"))[0].id]
         assert clarinet.confirmed_at is None
 
 
@@ -446,16 +538,18 @@ def test_seed_has_an_open_damage_report_with_photo_in_beispielstadt(
     db_session: Session, settings: Settings
 ) -> None:
     """The member with the clarinet reported damage with a photo in Beispielstadt only (#425)."""
-    seed(db_session, settings)
 
-    groups = {group.slug: group for group in db_session.scalars(select(Group))}
+    groups = {group.slug: group for group in german_groups(db_session)}
     group = groups["beispielstadt"]
     clarinet = items_named(db_session, group, "Klarinette")[0]
     loan = db_session.scalars(
         select(Loan).where(Loan.object_id == clarinet.id, Loan.returned_on.is_(None))
     ).one()
     record = db_session.scalars(
-        select(InventoryMaintenance).where(InventoryMaintenance.report_kind.is_not(None))
+        select(InventoryMaintenance).where(
+            InventoryMaintenance.report_kind.is_not(None),
+            InventoryMaintenance.group_id.in_([g.id for g in groups.values()]),
+        )
     ).one()
     assert record.item_id == clarinet.id
     assert record.group_id == group.id
@@ -480,7 +574,6 @@ def test_seed_lets_members_with_issued_items_open_their_equipment(
     client: TestClient, db_session: Session, settings: Settings
 ) -> None:
     """Members with issued items hold "Ausrüstung", which survives the next start (#421)."""
-    seed(db_session, settings)
     sync_standard_roles(db_session)
     db_session.commit()
 
@@ -520,31 +613,31 @@ def test_seed_lets_members_with_issued_items_open_their_equipment(
 def test_seed_prints_lines_to_sign_in_beispielstadt_only(
     db_session: Session, settings: Settings
 ) -> None:
-    """Beispielstadt signs its slips with the guardian line, Musterhausen does not (#420)."""
-    seed(db_session, settings)
+    """Beispielstadt and Exampleton sign their slips with the guardian line, Musterhausen does not
+    (#420)."""
 
-    groups = {group.slug: group for group in db_session.scalars(select(Group))}
-    beispielstadt, musterhausen = groups["beispielstadt"], groups["musterhausen"]
-    assert (beispielstadt.slip_signatures, beispielstadt.slip_guardian_line) == (True, True)
-    assert (musterhausen.slip_signatures, musterhausen.slip_guardian_line) == (False, False)
+    for group in all_groups(db_session):
+        wanted = group.slug in FULL_GROUPS
+        assert (group.slip_signatures, group.slip_guardian_line) == (wanted, wanted)
 
 
 def test_seed_stores_the_purchase_receipts(db_session: Session, settings: Settings) -> None:
     """The Ouvertüre has a stored receipt, the Tenorhorn costs and has a receipt document."""
-    seed(db_session, settings)
     store = file_store(settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
+        # The overture is the fourth piece in both languages
+        overture = (ENGLISH_PIECES if english(group) else PIECES)[3][0]
         score_set = db_session.scalars(
             select(ScoreSet)
             .join(Piece)
-            .where(ScoreSet.group_id == group.id, Piece.title == "Ouvertüre zur Hauptprobe")
+            .where(ScoreSet.group_id == group.id, Piece.title == overture)
         ).one()
         assert score_set.receipt_stored_name
         key = receipt_key(group.id, score_set.id, score_set.receipt_stored_name)
         assert store.size(key) is not None
 
-        horn = items_named(db_session, group, "Tenorhorn")[0]
+        horn = items_named(db_session, group, text(group, "Tenorhorn"))[0]
         assert horn.purchase_cost is not None
         receipts = db_session.scalars(
             select(InventoryAttachment).where(
@@ -556,9 +649,8 @@ def test_seed_stores_the_purchase_receipts(db_session: Session, settings: Settin
 
 def test_seed_adds_photos_with_a_cover(db_session: Session, settings: Settings) -> None:
     """Items have photos and at least one of them is the cover picture."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         photos = db_session.scalars(
             select(InventoryAttachment).where(
                 InventoryAttachment.group_id == group.id,
@@ -573,11 +665,10 @@ def test_seed_makes_the_trousers_a_part_of_the_jacket(
     db_session: Session, settings: Settings
 ) -> None:
     """The first Uniformhose is a part of the first Uniformjacke of the same group."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
-        jacket = items_named(db_session, group, "Uniformjacke")[0]
-        trousers = items_named(db_session, group, "Uniformhose")[0]
+    for group in all_groups(db_session):
+        jacket = items_named(db_session, group, text(group, "Uniformjacke"))[0]
+        trousers = items_named(db_session, group, text(group, "Uniformhose"))[0]
         assert trousers.parent_id == jacket.id
 
 
@@ -585,7 +676,6 @@ def test_seed_shares_the_sound_equipment_with_the_partner_group(
     db_session: Session, settings: Settings
 ) -> None:
     """Beispielstadt lets Musterhausen issue the category Beschallung."""
-    seed(db_session, settings)
     owner = group_named(db_session, "beispielstadt")
     recipient = group_named(db_session, "musterhausen")
 
@@ -603,9 +693,8 @@ def test_seed_writes_download_history_and_weekly_snapshots(
     db_session: Session, settings: Settings
 ) -> None:
     """Downloads exist for many days and snapshots for today and a week ago."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         days = db_session.scalar(
             select(func.count(func.distinct(UsageDaily.day))).where(
                 UsageDaily.group_id == group.id, UsageDaily.metric == "downloads"
@@ -624,7 +713,6 @@ def test_seed_writes_download_history_and_weekly_snapshots(
 
 def test_seed_import_job_is_done_with_found_parts(db_session: Session, settings: Settings) -> None:
     """Beispielstadt has a finished import job with recognised parts to review."""
-    seed(db_session, settings)
     group = group_named(db_session, "beispielstadt")
 
     job = db_session.scalars(
@@ -642,7 +730,6 @@ def test_seed_forscore_export_leaves_draft_setlist_and_jobs(
     db_session: Session, settings: Settings
 ) -> None:
     """The forScore export becomes a draft setlist with hints and two jobs with forScore fields."""
-    seed(db_session, settings)
     group = group_named(db_session, "beispielstadt")
 
     setlist = db_session.scalars(
@@ -678,8 +765,7 @@ def test_seed_forscore_export_leaves_draft_setlist_and_jobs(
 def test_demo_user_gets_the_instrument_once_per_group(
     db_session: Session, settings: Settings
 ) -> None:
-    """Max Mitglied plays Posaune in each group and a second call adds no second instrument."""
-    seed(db_session, settings)
+    """Max Mitglied plays Posaune in each of the three groups, a second call adds no more."""
 
     def instruments_of_max() -> list[str]:
         """Lists the instrument names of Max Mitglied's memberships.
@@ -696,18 +782,17 @@ def test_demo_user_gets_the_instrument_once_per_group(
         ]
 
     ensure_demo_users(db_session)
-    assert instruments_of_max() == ["Posaune", "Posaune"]
+    assert instruments_of_max() == ["Posaune"] * 3
 
     ensure_demo_users(db_session)
     db_session.expire_all()
-    assert instruments_of_max() == ["Posaune", "Posaune"]
+    assert instruments_of_max() == ["Posaune"] * 3
 
 
 def test_demo_newcomer_starts_the_onboarding_without_an_instrument(
     db_session: Session, settings: Settings
 ) -> None:
     """Nora Neu shows the onboarding (#534): no instrument, ``welcome``, kept on a second call."""
-    seed(db_session, settings)
     ensure_demo_users(db_session)
     user = db_session.scalars(select(User).where(User.oidc_subject == "demo:neu")).one()
     others = db_session.scalars(
@@ -728,7 +813,6 @@ def test_seed_books_all_stored_files_on_the_storage_counter(
     db_session: Session, settings: Settings
 ) -> None:
     """Parts, receipts, photos and the import count; the counter matches what is stored."""
-    seed(db_session, settings)
     account_id = db_session.scalars(select(Group.account_id)).first()
 
     booked = current(db_session, account_id, QuotaMetric.STORAGE)
@@ -741,7 +825,6 @@ def test_seed_freezes_the_concert_of_last_month_as_played(
     db_session: Session, settings: Settings
 ) -> None:
     """The past concert is played on its evening with a snapshot, the next one is planned."""
-    seed(db_session, settings)
 
     played = db_session.scalars(select(Setlist).where(Setlist.name == "Kirchenkonzert")).all()
     planned = db_session.scalars(select(Setlist).where(Setlist.name == "Jahreskonzert")).all()
@@ -758,14 +841,13 @@ def test_seed_creates_a_repertoire_folder_per_group(
     db_session: Session, settings: Settings
 ) -> None:
     """Beispielstadt sorts its folder by title per category, Musterhausen keeps its order (#408)."""
-    seed(db_session, settings)
 
     by_slug = {
         slug: folder
         for folder, slug in db_session.execute(
             select(Setlist, Group.slug)
             .join(Group, Group.id == Setlist.group_id)
-            .where(Setlist.kind == SetlistKind.REPERTOIRE)
+            .where(Setlist.kind == SetlistKind.REPERTOIRE, Group.slug.in_(GERMAN_SLUGS))
         )
     }
     assert set(by_slug) == {"beispielstadt", "musterhausen"}
@@ -799,49 +881,12 @@ def test_seed_creates_a_repertoire_folder_per_group(
     assert [entry.score_set.piece.title for entry in recent] == ["Ouvertüre zur Hauptprobe"]
 
 
-def test_failed_seed_leaves_no_half_demo(
-    db_session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A failure late in the seed rolls everything back and removes the files it wrote."""
-
-    def broken(*args: object, **kwargs: object) -> None:
-        """Fails like an unexpected error after the files are written."""
-        raise RuntimeError("kaputt")
-
-    monkeypatch.setattr("tutti.seed.seed_history", broken)
-
-    with pytest.raises(RuntimeError):
-        seed(db_session, settings)
-
-    assert count(db_session, Group) == 0
-    assert count(db_session, ScoreSet) == 0
-    assert not any(path.is_file() for path in settings.data_dir.rglob("*.pdf"))
-
-
-def test_failed_import_keeps_the_rest_of_the_demo(
-    db_session: Session, settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The sample import is optional: it ends as failed, the groups are there."""
-
-    def broken(*args: object, **kwargs: object) -> None:
-        """Fails like an unreadable PDF."""
-        raise RuntimeError("kaputt")
-
-    monkeypatch.setattr("tutti.seed.importer.process_job", broken)
-
-    assert seed(db_session, settings) == 2
-    job = db_session.scalars(select(ImportJob)).one()
-    assert job.status == ImportJobStatus.FAILED
-    assert count(db_session, ScoreSet) == 10
-
-
 def test_seed_gives_the_charts_purchases_repair_cost_and_due_days(
     db_session: Session, settings: Settings
 ) -> None:
     """The demo has purchases, a paid tuba repair and issued items with a due day (#373)."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
+    for group in all_groups(db_session):
         costs = {
             piece_set.purchase_cost
             for piece_set in db_session.scalars(
@@ -851,12 +896,12 @@ def test_seed_gives_the_charts_purchases_repair_cost_and_due_days(
         }
         assert {Decimal("89.90"), Decimal("42.00")} <= costs
 
-        # Musterhausen borrows the speakers, so only Beispielstadt owns them
+        # Musterhausen borrows the speakers, the others own them
         owned = [("Klarinette", "1290.00")]
-        if group.slug == "beispielstadt":
+        if group.slug != "musterhausen":
             owned.append(("Aktivlautsprecher", "890.00"))
         for name, cost in owned:
-            item = items_named(db_session, group, name)[0]
+            item = items_named(db_session, group, text(group, name))[0]
             assert item.purchase_cost == Decimal(cost)
             assert item.purchase_date is not None
             assert item.purchase_date <= today()
@@ -885,7 +930,6 @@ def test_seed_gives_demo_pieces_key_time_signature_and_tempo(
     db_session: Session, settings: Settings
 ) -> None:
     """The march has Eb, 2/4 and 116 BPM, the choral stays without the three values."""
-    seed(db_session, settings)
 
     march = db_session.scalars(select(Piece).where(Piece.title == "Marsch der Probenmuffel")).one()
     choral = db_session.scalars(
@@ -898,7 +942,6 @@ def test_seed_gives_demo_pieces_key_time_signature_and_tempo(
 
 def test_seed_takes_over_a_forscore_backup(db_session: Session, settings: Settings) -> None:
     """The backup fills difficulty and keywords, keeps Tutti's tempo and drafts its setlist."""
-    seed(db_session, settings)
     group = group_named(db_session, "beispielstadt")
 
     march = db_session.scalars(select(Piece).where(Piece.title == "Marsch der Probenmuffel")).one()
@@ -925,7 +968,6 @@ def test_seed_gives_the_first_member_an_expired_and_a_failed_folder_export(
     db_session: Session, settings: Settings
 ) -> None:
     """The first member of each group has an expired done export and a failed one (#408)."""
-    seed(db_session, settings)
 
     for slug in MEMBERS:
         group = group_named(db_session, slug)
@@ -951,10 +993,9 @@ def test_seed_gives_the_first_member_an_expired_and_a_failed_folder_export(
 
 def test_seed_issues_parts_of_the_stock_of_ties(db_session: Session, settings: Settings) -> None:
     """20 ties: 2 and 1 out to two members, one more came back already (#483)."""
-    seed(db_session, settings)
 
-    for group in db_session.scalars(select(Group)):
-        ties = items_named(db_session, group, "Krawatte")[0]
+    for group in all_groups(db_session):
+        ties = items_named(db_session, group, text(group, "Krawatte"))[0]
         loans = db_session.scalars(select(Loan).where(Loan.object_id == ties.id)).all()
 
         assert ties.quantity == 20
@@ -968,7 +1009,6 @@ def test_seed_gives_score_sets_links_and_one_member_shown_recordings(
     db_session: Session, settings: Settings
 ) -> None:
     """Both links, only one and none appear, all valid; one member shows recordings (#530)."""
-    seed(db_session, settings)
 
     for score_set in db_session.scalars(select(ScoreSet)).all():
         wanted = WEB_LINKS.get(score_set.piece.title, (None, None))
@@ -980,3 +1020,681 @@ def test_seed_gives_score_sets_links_and_one_member_shown_recordings(
     users = db_session.scalars(select(User).where(User.oidc_subject.like("%:%"))).all()
     assert any(user.show_recordings for user in users)
     assert not all(user.show_recordings for user in users)
+
+
+def test_seed_plans_the_summer_festival_in_beispielstadt(
+    db_session: Session, settings: Settings
+) -> None:
+    """Beispielstadt plans its festival copied from last year, Musterhausen a draft (#442)."""
+    from tutti.models import PlanningProject, PlanningTask, ProjectStatus
+
+    beispielstadt = db_session.scalar(select(Group).where(Group.slug == "beispielstadt"))
+    projects = {
+        project.name: project
+        for project in db_session.scalars(
+            select(PlanningProject).where(PlanningProject.group_id == beispielstadt.id)
+        )
+    }
+    festival = projects["Sommerfest Beispielstadt"]
+    last_year = projects["Sommerfest (Vorjahr)"]
+    assert festival.origin_project_id == last_year.id
+    assert last_year.status == ProjectStatus.DONE
+    tasks = db_session.scalars(
+        select(PlanningTask).where(PlanningTask.project_id == festival.id)
+    ).all()
+    assert {task.status for task in tasks} >= {"open", "in_progress", "done"}
+    assert any(task.assignee_membership_id is None and task.assignee_name for task in tasks)
+    assert any(task.start_time is not None and task.start_time.minute == 45 for task in tasks)
+    musterhausen = db_session.scalar(select(Group).where(Group.slug == "musterhausen"))
+    statuses = db_session.scalars(
+        select(PlanningProject.status).where(PlanningProject.group_id == musterhausen.id)
+    ).all()
+    assert sorted(statuses) == [ProjectStatus.CANCELLED, ProjectStatus.DRAFT]
+    assert last_year.closed_on is not None
+
+
+def test_seed_distributes_tasks_with_notes_for_my_tasks(
+    db_session: Session, settings: Settings
+) -> None:
+    """This year's festival shows overdue, running and dropped tasks with members' notes (#444)."""
+    from tutti.models import Membership, ObjectEvent, PlanningProject, PlanningTask, TaskStatus
+    from tutti.modules.organisation.service import TASK_KIND
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    tasks = db_session.scalars(
+        select(PlanningTask).where(PlanningTask.project_id == festival.id)
+    ).all()
+    assert any(task.status == TaskStatus.DROPPED for task in tasks)
+    assert any(
+        task.status == TaskStatus.OPEN and task.due_on is not None and task.due_on < today()
+        for task in tasks
+    )
+    # One member carries several open tasks, so "Meine Aufgaben" has a list to show
+    busy = [
+        task.assignee_membership_id
+        for task in tasks
+        if task.status in (TaskStatus.OPEN, TaskStatus.IN_PROGRESS) and task.assignee_membership_id
+    ]
+    assert max(busy.count(member) for member in busy) >= 3
+    assert db_session.get(Membership, busy[0]) is not None
+    notes = db_session.scalars(
+        select(ObjectEvent).where(
+            ObjectEvent.kind == TASK_KIND,
+            ObjectEvent.event == "note",
+            ObjectEvent.object_id.in_([task.id for task in tasks]),
+        )
+    ).all()
+    assert len(notes) >= 3
+    assert all(note.actor_name for note in notes)
+
+
+def test_seed_shows_milestones_in_every_state(db_session: Session, settings: Settings) -> None:
+    """This year's festival has milestones in every state, a chain and a date hint (#445)."""
+    from tutti.models import PlanningProject
+    from tutti.modules.organisation.milestones import (
+        EVENT_DAY_NAME,
+        MilestoneState,
+        project_milestones,
+        task_plans,
+    )
+    from tutti.modules.organisation.service import tasks
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    views = {view.name: view for view in project_milestones(db_session, festival)}
+    assert views["Lageplan genehmigt"].state == MilestoneState.OVERDUE
+    assert views["Lageplan genehmigt"].open_tasks
+    assert views["Programm steht"].state == MilestoneState.REACHED
+    assert len(views["Plakate gedruckt"].open_tasks) == 2
+    assert views[EVENT_DAY_NAME].fixed
+    plans = task_plans(db_session, tasks(db_session, festival))
+    assert any(plan.late for plan in plans.values())
+
+
+def test_seed_has_checklists_for_the_festival(db_session: Session, settings: Settings) -> None:
+    """This year's festival has a packing list and the run of the day (#447)."""
+    from tutti.models import PlanningProject
+    from tutti.modules.organisation.checklists import checklists, items, progress_of
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    lists = {each.name: each for each in checklists(db_session, festival)}
+    assert set(lists) == {"Packliste", "Ablauf am Festtag", "Material"}
+    assert lists["Packliste"].package_id is not None
+    # "Material" is made from the reservations (#453) and not ticked off yet
+    progress = progress_of(
+        db_session, [each.id for name, each in lists.items() if name != "Material"]
+    )
+    assert all(0 < entry.checked < entry.total for entry in progress.values())
+    run = items(db_session, lists["Ablauf am Festtag"])
+    times = [item.at_time for item in run]
+    assert all(times) and times == sorted(times)
+    assert any(item.assignee_membership_id for item in run)
+    assert any(item.assignee_membership_id is None and item.assignee_name for item in run)
+
+
+def test_seed_has_notes_documents_and_contacts_for_the_festival(
+    db_session: Session, settings: Settings
+) -> None:
+    """Last year's festival has a review, both festivals notes, files and contacts (#449)."""
+    from tutti.models import PlanningAttachment, PlanningProject
+    from tutti.modules.organisation.contacts import project_links
+    from tutti.modules.organisation.documents import documents
+    from tutti.modules.organisation.documents import file_key as document_key
+    from tutti.modules.organisation.notes import notes, project_review
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    last_year = db_session.get(PlanningProject, festival.origin_project_id)
+    group = db_session.get(Group, festival.group_id)
+    review = project_review(db_session, group, last_year.id)
+    assert review is not None and "# Was wir ändern" in review.text
+    assert notes(db_session, last_year) and len(notes(db_session, festival)) == 2
+    assert any(note.package_id for note in notes(db_session, festival))
+    files = documents(db_session, festival)
+    assert {each.kind for each in files} == {AttachmentKind.DOCUMENT, AttachmentKind.PHOTO}
+    assert any(each.task_id for each in files)
+    store = file_store(settings)
+    for each in db_session.scalars(select(PlanningAttachment)):
+        assert store.size(document_key(each)) == each.size_bytes
+    roles = {row.link.role for row in project_links(db_session, festival)}
+    assert {"Liefert Getränke", "Festzelt", "Grillgut"} <= roles
+    assert len(project_links(db_session, last_year)) == 3
+
+
+def test_seed_has_helpers_and_requests_for_the_festival(
+    db_session: Session, settings: Settings
+) -> None:
+    """Every circle, a linked member, an archived and a stale person, both request lists (#542)."""
+    from tutti.models import PlanningPerson, PlanningProject, RequestStatus
+    from tutti.modules.organisation.helpers import PeopleFilter, people, project_requests
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    group = db_session.get(Group, festival.group_id)
+    persons = list(db_session.scalars(select(PlanningPerson)))
+    assert {each.circle for each in persons} >= {"Aktiv", "Passiv", "Extern"}
+    assert any(each.membership_id for each in persons)
+    assert any(each.archived for each in persons)
+    assert [row.name for row in people(db_session, group, PeopleFilter(stale=True))] == [
+        "Fritz Vergessen"
+    ]
+    current = project_requests(db_session, group, festival)
+    last_year = project_requests(
+        db_session, group, db_session.get(PlanningProject, festival.origin_project_id)
+    )
+    assert {row.request.status for row in current} == set(RequestStatus)
+    assert {row.request.status for row in last_year} >= {RequestStatus.YES, RequestStatus.NO}
+    assert any(row.previous is not None for row in current)
+    assert any(row.request.wishes for row in current) and any(row.request.note for row in current)
+
+
+def test_seed_has_a_shift_plan_for_the_festival(db_session: Session, settings: Settings) -> None:
+    """Set-up, three days, tear-down, five areas and every state of a place (#541)."""
+    from tutti.models import PlanningProject, ShiftDayKind
+    from tutti.modules.organisation.helpers import project_requests
+    from tutti.modules.organisation.shifts import people_duties, shift_plan
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    group = db_session.get(Group, festival.group_id)
+    plan = shift_plan(db_session, group, festival)
+    assert [day.kind for day in plan.days] == [
+        ShiftDayKind.SETUP,
+        ShiftDayKind.EVENT,
+        ShiftDayKind.EVENT,
+        ShiftDayKind.EVENT,
+        ShiftDayKind.TEARDOWN,
+    ]
+    assert len(plan.areas) == 5
+    figures = plan.figures
+    assert figures.firm and figures.tentative and figures.placeholders and figures.open
+    assert any(view.shift.until_close for view in plan.views)
+    assert any(entry.own_time for view in plan.views for entry in view.entries)
+    assert {entry.role.kind.value for entry in plan.roles} == {"lead", "first", "last"}
+    assert any(row.overlaps for row in people_duties(plan))
+    mismatches = {row.mismatch for row in project_requests(db_session, group, festival)}
+    assert {"not_promised", "more_than_promised"} <= mismatches
+
+
+def test_seed_has_a_list_to_bring_for_the_festival(db_session: Session, settings: Settings) -> None:
+    """Missing cakes, surplus, no target, hints, unsure, free and deleted names (#544)."""
+    from tutti.models import PlanningProject
+    from tutti.modules.organisation.bring import bring_list, last_year
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    group = db_session.get(Group, festival.group_id)
+    current = bring_list(db_session, group, festival)
+    views = current.views
+    assert {view.category.name for view in views} == {"Kuchen", "Salat", "Fingerfood"}
+    assert any(view.figures.missing for view in views)
+    assert any(view.figures.surplus for view in views)
+    assert any(view.category.needed == 0 for view in views)
+    entries = [entry for view in views for entry in view.entries]
+    assert {entry.kind for entry in entries} == {"person", "free", "deleted"}
+    assert any(entry.pledge.tentative for entry in entries)
+    assert {"glutenfrei", "für Kinder"} <= {entry.pledge.hint for entry in entries}
+    before = last_year(db_session, group, current)
+    assert before is not None and before.matches
+
+
+def test_seed_has_templates_and_the_festival_planned_from_one(
+    db_session: Session, settings: Settings
+) -> None:
+    """Last year's festival became "Sommerfest", this year's names it; a second template (#448)."""
+    from tutti.models import PlanningProject, PlanningTemplate
+    from tutti.modules.organisation.blueprint import read_template
+    from tutti.modules.organisation.plan_templates import last_project_of, suggest_people
+
+    german_ids = [group.id for group in german_groups(db_session)]
+    templates = {
+        each.name: each
+        for each in db_session.scalars(
+            select(PlanningTemplate).where(PlanningTemplate.group_id.in_(german_ids))
+        )
+    }
+    assert set(templates) == {"Sommerfest", "Frühjahrskonzert"}
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    summer = templates["Sommerfest"]
+    assert festival.origin_template_id == summer.id
+    assert summer.source_project_id == festival.origin_project_id
+    plan = read_template(db_session, summer)
+    assert plan.lead_role == "Vorsitz" and "Getränkewart" in plan.roles()
+    assert plan.tasks and plan.milestones and plan.packages
+    # The festival of last year names a person for the functions, so the preview suggests them
+    suggested = suggest_people(db_session, last_project_of(db_session, summer), plan.roles())
+    assert suggested
+    concert = read_template(db_session, templates["Frühjahrskonzert"])
+    assert any(task.depends_on for task in concert.tasks)
+
+
+def test_seed_reserves_material_and_links_a_setlist_for_the_festival(
+    db_session: Session, settings: Settings
+) -> None:
+    """The festival reserves drum, tuba and cable, has "Material" and the setlist (#453)."""
+    from dataclasses import replace
+
+    from tutti.access import load_group_context
+    from tutti.clock import today
+    from tutti.loans.reservations import ReservedError
+    from tutti.loans.service import issue_loan, loan_kind_for
+    from tutti.models import PlanningChecklist, PlanningProject
+    from tutti.modules import all_permissions
+    from tutti.modules.organisation.module_links import reference_rows, reservation_rows
+
+    group = group_named(db_session, "beispielstadt")
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    editor = db_session.scalars(
+        select(User).where(User.oidc_subject == "seed:beispielstadt:0")
+    ).one()
+    # The demo member holds only the level of a Notenwart; read and issue as the board would
+    ctx = replace(
+        load_group_context(group.slug, editor, db_session),
+        permissions=frozenset(each.key for each in all_permissions()),
+    )
+    rows = {row.label.split(" ", 1)[1]: row for row in reservation_rows(db_session, ctx, festival)}
+    assert set(rows) == {"Große Trommel", "Tuba", "Lautsprecherkabel"}
+    assert rows["Lautsprecherkabel"].reservation.quantity == 20
+    assert rows["Tuba"].problem
+    assert db_session.scalar(
+        select(PlanningChecklist).where(
+            PlanningChecklist.project_id == festival.id, PlanningChecklist.name == "Material"
+        )
+    )
+    [linked] = reference_rows(db_session, ctx, festival)
+    assert linked.target is not None and linked.target.label == "Jahreskonzert"
+    drum = rows["Große Trommel"].reservation
+    # Out until the last day of the festival: refused with the project
+    with pytest.raises(ReservedError, match="Sommerfest Beispielstadt"):
+        issue_loan(
+            db_session,
+            ctx,
+            loan_kind_for(ctx, "inventar.item"),
+            drum.object_id,
+            recipient="Paul Gast",
+            issued_on=today(),
+            due_on=drum.ends_on,
+        )
+
+
+def test_seed_fills_the_figures_and_charts_of_the_organisation_start_page(
+    db_session: Session, settings: Settings
+) -> None:
+    """Beispielstadt has overdue tasks, coming milestones and finished tasks in several months
+    (#450), so the start page and the statistics show every figure and both charts."""
+    from tutti.modules.organisation import stats as org_stats
+
+    group = db_session.scalar(select(Group).where(Group.slug == "beispielstadt"))
+
+    values = org_stats.counts(db_session, group)
+    assert values["organisation.projects_open"] >= 1
+    assert values["organisation.tasks_overdue"] >= 1
+    assert values["organisation.milestones_next"] >= 1
+    charts = org_stats.overview_charts(db_session, group, lambda _permission: True)
+    due, done = (chart.series[0].values for chart in charts)
+    assert due[0] >= 1 and sum(due) > due[0]
+    assert sum(1 for value in done if value) >= 2
+
+
+# Exampleton, the English demo group (#576)
+
+# German words that must not show up in the names of Exampleton's data
+GERMAN_WORDS = (
+    "Sommerfest",
+    "Klarinette",
+    "Uniformjacke",
+    "Beschallung",
+    "Frühjahrskonzert",
+    "Leihbedingungen",
+    "Jahreskonzert",
+    "Ausrüstung",
+    "Lautsprecher",
+    "Notenständer",
+    "Vorsitz",
+    "Getränke",
+)
+
+
+def exampleton(db: Session) -> Group:
+    """Loads the English demo group.
+
+    :param db: Database session.
+    :return: Exampleton.
+    """
+    return group_named(db, "exampleton")
+
+
+def test_seed_creates_exampleton_with_every_module(db_session: Session, settings: Settings) -> None:
+    """The English group exists next to the German ones and shows every module."""
+    from tutti.modules import MODULES
+
+    group = exampleton(db_session)
+
+    assert group.name == "Exampleton Community Band"
+    assert sorted(group.enabled_modules) == sorted(module.key for module in MODULES)
+    assert len(group.enabled_modules) > 1
+
+
+def test_seed_gives_exampleton_members_with_english_names(
+    db_session: Session, settings: Settings
+) -> None:
+    """Exampleton's members are the invented English ones, the first is an editor."""
+    group = exampleton(db_session)
+
+    memberships = db_session.scalars(
+        select(Membership)
+        .join(User)
+        .where(Membership.group_id == group.id, User.oidc_subject.like("seed:%"))
+    ).all()
+
+    names = {membership.user.display_name for membership in memberships}
+    assert names == {person.name for person in MEMBERS["exampleton"]}
+    assert "Claire Sample" in names
+    assert not names & {person.name for person in MEMBERS["beispielstadt"]}
+    first = db_session.scalars(
+        select(Membership).join(User).where(User.oidc_subject == "seed:exampleton:0")
+    ).one()
+    assert first.role == Role.EDITOR
+
+
+def test_seed_gives_exampleton_english_pieces_and_setlists(
+    db_session: Session, settings: Settings
+) -> None:
+    """Exampleton has English score sets, an upcoming and a played setlist and a folder."""
+    group = exampleton(db_session)
+
+    score_sets = db_session.scalars(select(ScoreSet).where(ScoreSet.group_id == group.id)).all()
+    titles = {score_set.piece.title for score_set in score_sets}
+    setlists = {
+        each.name: each
+        for each in db_session.scalars(select(Setlist).where(Setlist.group_id == group.id))
+    }
+
+    assert len(score_sets) == 5
+    assert "March of the Rehearsal Rascals" in titles
+    assert "Marsch der Probenmuffel" not in titles
+    assert {"Annual Concert", "Church Concert"} <= set(setlists)
+    annual = setlists["Annual Concert"]
+    assert [row.title or row.text for row in setlist_rows(annual)][2] == "Intermission"
+    assert any(each.kind == SetlistKind.REPERTOIRE for each in setlists.values())
+    incomplete = [s for s in score_sets if s.status == ScoreSetStatus.INCOMPLETE]
+    assert [[c.body for c in s.comments] for s in incomplete] == [["Tenor horn 2 is missing"]]
+    assert db_session.scalar(
+        select(Setlist).where(Setlist.group_id == group.id, Setlist.name == TEXTS_EN.setlist)
+    )
+
+
+def test_seed_gives_exampleton_an_inventory_in_english(
+    db_session: Session, settings: Settings
+) -> None:
+    """Items, default categories, locations and shops of Exampleton are English."""
+    group = exampleton(db_session)
+
+    names = set(
+        db_session.scalars(select(InventoryItem.name).where(InventoryItem.group_id == group.id))
+    )
+    category_names = set(
+        db_session.scalars(
+            select(InventoryCategory.name).where(InventoryCategory.group_id == group.id)
+        )
+    )
+
+    assert {"Clarinet", "Uniform jacket", "Uniform trousers", "Tuba", "Tie"} <= names
+    assert not names & {"Klarinette", "Uniformjacke", "Uniformhose", "Krawatte"}
+    assert {"Brass instrument", "Woodwind instrument", "Uniform", "Sound", "Lighting"} <= (
+        category_names
+    )
+    assert not category_names & {"Blechblasinstrument", "Beschallung", "Licht", "Kopfbedeckung"}
+    assert not items_named(db_session, group, "Klarinette")
+    (clarinet,) = items_named(db_session, group, "Clarinet")
+    assert clarinet.name == "Clarinet"
+    assert db_session.scalar(
+        select(Loan).where(Loan.object_id == clarinet.id, Loan.returned_on.is_(None))
+    )
+
+
+def test_seed_gives_exampleton_english_loan_terms_and_the_equipment_role(
+    db_session: Session, settings: Settings
+) -> None:
+    """The terms are English, the slips print them, holders of issued items get "Equipment"."""
+    group = exampleton(db_session)
+
+    terms = terms_for(db_session, group)
+    ids = [items_named(db_session, group, name)[0].id for name in ("Clarinet", "Uniform jacket")]
+    labels = [label for label, _text in slip_terms(db_session, group, ITEM_LOAN_KIND, ids)]
+    holders = {
+        role.name
+        for member in db_session.scalars(select(Membership).where(Membership.group_id == group.id))
+        for role in member.roles
+        if role.permission_keys == {"inventar.eigene"}
+    }
+
+    assert sorted(terms) == ["inventar.clothing", "inventar.instrument"]
+    assert terms["inventar.instrument"].startswith("# Use")
+    assert "Exampleton Community Band" in terms["inventar.instrument"]
+    assert "Leihbedingungen" not in " ".join(terms.values())
+    assert len(labels) == 2
+    assert holders == {"Equipment"}
+
+
+def test_seed_has_an_open_damage_report_in_exampleton(
+    db_session: Session, settings: Settings
+) -> None:
+    """The member with the clarinet reported damage with a photo, in English, still open."""
+    group = exampleton(db_session)
+    (clarinet,) = items_named(db_session, group, "Clarinet")
+
+    record = db_session.scalars(
+        select(InventoryMaintenance).where(
+            InventoryMaintenance.group_id == group.id,
+            InventoryMaintenance.report_kind.is_not(None),
+        )
+    ).one()
+    photo = db_session.scalars(
+        select(InventoryAttachment).where(InventoryAttachment.maintenance_id == record.id)
+    ).one()
+
+    assert record.item_id == clarinet.id
+    assert record.report_kind == ReportKind.DAMAGE
+    assert record.status == MaintenanceStatus.OPEN
+    assert photo.kind == AttachmentKind.PHOTO
+    assert photo.filename == "clarinet-key.jpg"
+    assert file_store(settings).size(file_key(photo)) == photo.size_bytes
+    assert "E-flat key" in record.description
+
+
+def test_seed_plans_the_summer_fair_in_exampleton(db_session: Session, settings: Settings) -> None:
+    """Exampleton plans its "Summer Fair" copied from last year, with English templates."""
+    from tutti.models import PlanningProject, PlanningTask, PlanningTemplate, ProjectStatus
+
+    group = exampleton(db_session)
+    projects = {
+        project.name: project
+        for project in db_session.scalars(
+            select(PlanningProject).where(PlanningProject.group_id == group.id)
+        )
+    }
+    fair = projects["Summer Fair Exampleton"]
+    last_year = projects["Summer Fair (last year)"]
+    tasks = db_session.scalars(select(PlanningTask).where(PlanningTask.project_id == fair.id)).all()
+    templates = {
+        each.name
+        for each in db_session.scalars(
+            select(PlanningTemplate).where(PlanningTemplate.group_id == group.id)
+        )
+    }
+
+    assert fair.origin_project_id == last_year.id
+    assert last_year.status == ProjectStatus.DONE
+    assert {task.status for task in tasks} >= {"open", "in_progress", "done"}
+    assert "Register the bar with the town council" in {task.title for task in tasks}
+    assert "Summer Fair" in templates
+    assert "Sommerfest Beispielstadt" not in projects
+
+
+def test_seed_import_job_of_exampleton_is_done_with_found_parts(
+    db_session: Session, settings: Settings
+) -> None:
+    """Exampleton has a finished import job with recognised parts, titled in English."""
+    group = exampleton(db_session)
+
+    job = db_session.scalars(
+        select(ImportJob).where(ImportJob.group_id == group.id, ImportJob.source_metadata.is_(None))
+    ).one()
+    parts = db_session.scalar(
+        select(func.count()).select_from(ImportPart).where(ImportPart.job_id == job.id)
+    )
+
+    assert job.status == ImportJobStatus.DONE
+    assert parts > 0
+    assert job.filename == IMPORT_FILE_EN
+
+
+def test_seed_leaves_no_german_names_in_exampleton(db_session: Session, settings: Settings) -> None:
+    """Typical German words appear in no name of Exampleton's data; the instrument list is
+    excluded, the interface translates it."""
+    from tutti.models import PlanningProject, PlanningTemplate
+
+    group = exampleton(db_session)
+    in_group = {
+        "project": select(PlanningProject.name).where(PlanningProject.group_id == group.id),
+        "item": select(InventoryItem.name).where(InventoryItem.group_id == group.id),
+        "category": select(InventoryCategory.name).where(InventoryCategory.group_id == group.id),
+        "setlist": select(Setlist.name).where(Setlist.group_id == group.id),
+        "score set": select(Piece.title)
+        .join(ScoreSet, ScoreSet.piece_id == Piece.id)
+        .where(ScoreSet.group_id == group.id),
+        "template": select(PlanningTemplate.name).where(PlanningTemplate.group_id == group.id),
+    }
+
+    for kind, query in in_group.items():
+        names = list(db_session.scalars(query))
+        assert names, kind
+        for name in names:
+            for word in GERMAN_WORDS:
+                assert word.lower() not in name.lower(), (kind, name, word)
+
+
+# Rows the core writes in German for every group, translated on display or out of the seed's hands:
+# the history (``object_events``), the role log, the standard roles (named by key on the page) and
+# the usage counters
+CORE_TABLES = frozenset({"object_events", "role_audit_log", "roles", "role_permissions"})
+# Columns holding codes rather than words: tunings are German note names ("Es"), the status text
+# of an import is translated on display
+CODE_COLUMNS = frozenset({("score_set_lineup", "tuning"), ("member_instruments", "tuning")}) | {
+    ("import_parts", "tuning"),
+    ("import_jobs", "message"),
+}
+# Hint lines the core writes into setlists (forScore import and comparison), not seed text
+CORE_PREFIXES = (PENDING_PREFIX, NO_PDF_PREFIX, MISSING_PREFIX)
+# Whole German words that give away a German free text
+GERMAN_TEXT = re.compile(
+    r"[äöüÄÖÜß]|\b(und|der|die|das|mit|für|nicht|fehlt|ist|im|vom|zum|bei|Seite|Rechnung"
+    r"|Schrank|Fach|Probe|Stück|Beispieldaten|Tenorhorn|Posaune|Trompete)\b"
+)
+
+
+def flat_strings(value: object) -> list[str]:
+    """Collects the strings of a column value, also inside JSON lists and objects (their values).
+
+    :param value: Value of a column.
+    :return: The strings in it.
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [found for each in value.values() for found in flat_strings(each)]
+    if isinstance(value, list):
+        return [found for each in value for found in flat_strings(each)]
+    return []
+
+
+def texts_of_group(db: Session, group: Group) -> list[tuple[str, str, str]]:
+    """Collects every text a group's rows hold, following foreign keys from the group outwards.
+
+    A row belongs to the group when it points to the group or to a row that belongs to it, e.g.
+    a task through its package and project. So comments, notes, contacts, shift areas, value
+    lists and whatever a new module adds are checked without naming them here.
+
+    :param db: Database session.
+    :param group: The group.
+    :return: Table, column and text of each string, also those inside JSON columns.
+    """
+    owned: dict[str, set] = {"groups": {group.id}}
+    found: dict[str, list[tuple[str, str, str]]] = {}
+    # Each round reaches one foreign key further; no chain of the schema is longer than this
+    for _round in range(8):
+        before = sum(len(ids) for ids in owned.values())
+        for table in Base.metadata.sorted_tables:
+            if table.name == "groups" or table.name in CORE_TABLES:
+                continue
+            links = [
+                key.parent.in_(owned[key.column.table.name])
+                for key in table.foreign_keys
+                if key.column.name == "id" and owned.get(key.column.table.name)
+            ]
+            if not links:
+                continue
+            rows = db.execute(select(table).where(or_(*links))).mappings().all()
+            if "id" in table.c:
+                owned[table.name] = {row["id"] for row in rows}
+            columns = [
+                column.name
+                for column in table.c
+                if isinstance(column.type, String | Text | JSON)
+                and not isinstance(column.type, Enum)
+                and (table.name, column.name) not in CODE_COLUMNS
+            ]
+            found[table.name] = [
+                (table.name, name, value)
+                for row in rows
+                for name in columns
+                for value in flat_strings(row[name])
+            ]
+        if sum(len(ids) for ids in owned.values()) == before:
+            break
+    return [entry for entries in found.values() for entry in entries]
+
+
+def test_seed_leaves_no_german_texts_in_exampleton(db_session: Session, settings: Settings) -> None:
+    """No name or free text of Exampleton's data is German: comments, notes, loans, records,
+    tasks, contacts, shift areas, value lists and the rest (#576).
+
+    The instrument list, the standard roles and the history are the core's and translated on
+    display; the hint lines of forScore setlists are written by the core too. The default unit
+    "Stück" is stored as "pcs" (#579), the demo users keep their names.
+    """
+    group = exampleton(db_session)
+
+    texts = texts_of_group(db_session, group)
+    tables = {table for table, _column, _text in texts}
+
+    assert {
+        "score_set_comments",
+        "loans",
+        "inventory_maintenance",
+        "planning_tasks",
+        "planning_contacts",
+        "planning_shift_areas",
+        "value_lists",
+        "planning_notes",
+    } <= tables
+    for table, column, value in texts:
+        for prefix in CORE_PREFIXES:
+            value = value.removeprefix(str(prefix))
+        assert not GERMAN_TEXT.search(value), (table, column, value)
+        for word in GERMAN_WORDS:
+            assert word.lower() not in value.lower(), (table, column, value, word)

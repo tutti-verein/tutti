@@ -20,13 +20,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from tutti.db import DbSession
+from tutti.i18n import N_, _
 from tutti.models import Instrument, InstrumentSynonym
 from tutti.parts import split_tuned_name
 
-INSTRUMENT_EXISTS = "Dieses Instrument gibt es schon."
-INSTRUMENT_IN_USE = "Dieses Instrument wird noch verwendet."
-SYNONYM_TAKEN = "Dieses Synonym ist schon vergeben."
-TUNED_NAME = (
+# Marked with N_ and translated where raised: the texts are module constants
+INSTRUMENT_EXISTS = N_("Dieses Instrument gibt es schon.")
+INSTRUMENT_IN_USE = N_("Dieses Instrument wird noch verwendet.")
+SYNONYM_TAKEN = N_("Dieses Synonym ist schon vergeben.")
+TUNED_NAME = N_(
     "Die Stimmung gehört zur Stimme, nicht zum Instrument. Lege „{name}“ an und gib die Stimmung "
     "„{tuning}“ bei den Stimmen an."
 )
@@ -41,7 +43,7 @@ def _refuse_tuned_name(name: str) -> None:
     split = split_tuned_name(name)
     if split is not None:
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, TUNED_NAME.format(name=split[0], tuning=split[1])
+            status.HTTP_400_BAD_REQUEST, _(TUNED_NAME).format(name=split[0], tuning=split[1])
         )
 
 
@@ -104,7 +106,7 @@ def commit_or_reject(db: Session, message: str) -> None:
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, message) from error
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(message)) from error
 
 
 def _spelling_in_use(db: Session, text: str) -> bool:
@@ -136,7 +138,7 @@ def add_instrument(db: Session, name: str) -> None:
     """
     _refuse_tuned_name(name)
     if _spelling_in_use(db, name):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, INSTRUMENT_EXISTS)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(INSTRUMENT_EXISTS))
     highest_sort_order = db.scalar(select(func.max(Instrument.sort_order))) or 0
     db.add(Instrument(name=name.strip(), sort_order=highest_sort_order + 10))
     commit_or_reject(db, INSTRUMENT_EXISTS)
@@ -168,7 +170,7 @@ def add_synonym(
     taken = db.scalar(select(InstrumentSynonym.id).where(*conditions).limit(1))
     name_clash = db.scalar(select(Instrument.id).where(func.lower(Instrument.name) == text.lower()))
     if taken is not None or name_clash is not None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, SYNONYM_TAKEN)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(SYNONYM_TAKEN))
     split = split_tuned_name(text)
     db.add(
         InstrumentSynonym(
@@ -191,7 +193,7 @@ def rename_instrument(db: Session, instrument: Instrument, name: str) -> None:
     """
     _refuse_tuned_name(name)
     if name.strip().lower() != instrument.name.lower() and _spelling_in_use(db, name):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, INSTRUMENT_EXISTS)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(INSTRUMENT_EXISTS))
     instrument.name = name.strip()
     commit_or_reject(db, INSTRUMENT_EXISTS)
 

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from tutti.filestore import FileStore
 from tutti.history.service import record_event
+from tutti.i18n import _, _l, ngettext
 from tutti.models import (
     Group,
     InventoryCategory,
@@ -36,6 +37,7 @@ from tutti.models import (
 )
 from tutti.modules.inventar.access import ISSUE, READ, WRITE
 from tutti.modules.inventar.attachment_storage import has_attachments, move_files
+from tutti.modules.inventar.german import german
 from tutti.modules.inventar.maintenance import OPEN_STATUSES
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
@@ -51,9 +53,9 @@ MODULE_KEY = "inventar"
 SHARE_HISTORY_KIND = "inventar.share"
 # German names of the levels, in rising order
 LEVEL_LABELS = {
-    ShareLevel.READ: "Ansehen",
-    ShareLevel.ISSUE: "Ansehen und ausgeben",
-    ShareLevel.WRITE: "Ansehen, ausgeben und bearbeiten",
+    ShareLevel.READ: _l("Ansehen"),
+    ShareLevel.ISSUE: _l("Ansehen und ausgeben"),
+    ShareLevel.WRITE: _l("Ansehen, ausgeben und bearbeiten"),
 }
 # Inventory permissions a level allows at most
 LEVEL_PERMISSIONS = {
@@ -70,25 +72,25 @@ PAGE_SIZE = 25
 MAX_PAGE = 100_000
 # Sort orders of the lists with their German names
 SORTS = {
-    "number": "Inventarnummer",
-    "name": "Bezeichnung",
-    "category": "Kategorie",
-    "condition": "Zustand",
-    "location": "Standort",
-    "checked": "Letzte Prüfung",
+    "number": _l("Inventarnummer"),
+    "name": _l("Bezeichnung"),
+    "category": _l("Kategorie"),
+    "condition": _l("Zustand"),
+    "location": _l("Standort"),
+    "checked": _l("Letzte Prüfung"),
 }
 # Which items a list shows: in use (default), of those the issued or the not issued ones (#209)
 # or those in repair (#212), retired ones, or all
 STATUSES = {
-    "": "In Benutzung",
-    "issued": "Ausgegeben",
-    "available": "Verfügbar",
-    "repair": "In Reparatur",
-    "retired": "Ausgesondert",
-    "all": "Alle",
+    "": _l("In Benutzung"),
+    "issued": _l("Ausgegeben"),
+    "available": _l("Verfügbar"),
+    "repair": _l("In Reparatur"),
+    "retired": _l("Ausgesondert"),
+    "all": _l("Alle"),
 }
 # Own items or those other groups share
-ORIGINS = {"": "Alle", "own": "Eigene", "shared": "Von anderen Gruppen"}
+ORIGINS = {"": _l("Alle"), "own": _l("Eigene"), "shared": _l("Von anderen Gruppen")}
 
 
 @dataclass(frozen=True)
@@ -706,7 +708,7 @@ def _partner(db: Session, group: Group, partner_id: uuid.UUID) -> Group:
     """
     partner = db.get(Group, partner_id)
     if partner is None or partner.id == group.id or partner.account_id != group.account_id:
-        raise InventoryError("Diese Gruppe gibt es in diesem Konto nicht.")
+        raise InventoryError(_("Diese Gruppe gibt es in diesem Konto nicht."))
     return partner
 
 
@@ -720,7 +722,11 @@ def _describe(share: InventoryShare, recipient: Group) -> dict[str, str]:
     :return: Fields of the history event.
     """
     category = share.category.name if share.category is not None else "Gesamter Bestand"
-    return {"recipient": recipient.name, "category": category, "level": LEVEL_LABELS[share.level]}
+    return {
+        "recipient": recipient.name,
+        "category": category,
+        "level": german(LEVEL_LABELS[share.level]),
+    }
 
 
 def set_grant(
@@ -766,7 +772,7 @@ def set_grant(
                 event="updated",
                 data={
                     **_describe(share, recipient),
-                    "level": [LEVEL_LABELS[old], LEVEL_LABELS[level]],
+                    "level": [german(LEVEL_LABELS[old]), german(LEVEL_LABELS[level])],
                 },
             )
         return share
@@ -813,10 +819,14 @@ def revoke_grant(db: Session, share: InventoryShare, note: str | None = None) ->
         issued = issued.where(InventoryItem.category_id == share.category_id)
     count = db.scalar(issued) or 0
     if count:
-        things = "einen Gegenstand" if count == 1 else f"{count} Gegenstände"
         raise InventoryConflict(
-            f"Die Gruppe hat aus dieser Freigabe noch {things} ausgegeben. Sie muss sie zuerst"
-            " zurücknehmen."
+            ngettext(
+                "Die Gruppe hat aus dieser Freigabe noch einen Gegenstand ausgegeben. "
+                "Sie muss ihn zuerst zurücknehmen.",
+                "Die Gruppe hat aus dieser Freigabe noch {count} Gegenstände ausgegeben. "
+                "Sie muss sie zuerst zurücknehmen.",
+                count,
+            ).format(count=count)
         )
     recipient = db.get(Group, share.recipient_group_id)
     record_event(
@@ -868,12 +878,12 @@ def move_item(
     if item.group_id != source.id:
         raise LookupError(item.id)
     if target.id == source.id or target.account_id != source.account_id:
-        raise InventoryError("Diese Gruppe gibt es in diesem Konto nicht.")
+        raise InventoryError(_("Diese Gruppe gibt es in diesem Konto nicht."))
     category: InventoryCategory | None = None
     if category_id is not None:
         category = category_in_group(db, target, category_id)
         if category.area != item.area:
-            raise InventoryError("Die Kategorie gehört zu einem anderen Bereich.")
+            raise InventoryError(_("Die Kategorie gehört zu einem anderen Bereich."))
     # The same lock as when numbering, so no item takes the number in the new group meanwhile;
     # the old group too, so no part joins the set while it moves (sets.py locks it), both in a
     # fixed order against deadlocks
@@ -896,8 +906,9 @@ def move_item(
     )
     if taken is not None:
         raise InventoryError(
-            f"Die Inventarnummer {numbers[taken.lower()]} gibt es in der Gruppe {target.name} "
-            "schon."
+            _("Die Inventarnummer {number} gibt es in der Gruppe {group} schon.").format(
+                number=numbers[taken.lower()], group=target.name
+            )
         )
     moving_ids = [moving.id for moving in (item, *parts)]
     # A loan to a member points at the membership in this group, which the new group does not
@@ -916,8 +927,10 @@ def move_item(
     )
     if issued is not None:
         raise InventoryConflict(
-            f"{issued} ist an ein Mitglied ausgegeben. Nimm den Gegenstand zuerst zurück, dann "
-            "lässt er sich umbuchen."
+            _(
+                "{number} ist an ein Mitglied ausgegeben. Nimm den Gegenstand zuerst zurück, "
+                "dann lässt er sich umbuchen."
+            ).format(number=issued)
         )
     if store is not None:
         move_files(db, store, moving_ids, target.id)

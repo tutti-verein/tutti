@@ -16,6 +16,7 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.i18n import N_, _
 from tutti.links.service import link_for, link_url, may_create_links
 from tutti.loans.service import last_return, open_loan, open_loans_for
 from tutti.models import (
@@ -76,9 +77,9 @@ from tutti.web_links import InvalidUrlError, clean_url
 
 router = APIRouter(prefix="/g/{slug}")
 
-ARCHIVE_NUMBER_TAKEN = "Diese Archivnummer ist in der Gruppe schon vergeben."
-INVALID_DURATION = "Die Dauer bitte als Minuten:Sekunden angeben, zum Beispiel 3:30."
-TITLE_REQUIRED = "Bitte einen Titel angeben."
+ARCHIVE_NUMBER_TAKEN = N_("Diese Archivnummer ist in der Gruppe schon vergeben.")
+INVALID_DURATION = N_("Die Dauer bitte als Minuten:Sekunden angeben, zum Beispiel 3:30.")
+TITLE_REQUIRED = N_("Bitte einen Titel angeben.")
 
 
 class ScoreSetForm(BaseModel):
@@ -383,14 +384,14 @@ def create_score_set(
     if form.piece_id and chosen_piece is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     if chosen_piece is None and not form.title.strip():
-        return render_form(request, ctx, db, form, error=TITLE_REQUIRED)
+        return render_form(request, ctx, db, form, error=_(TITLE_REQUIRED))
 
     piece = chosen_piece or new_piece(ctx.group)
     try:
         if chosen_piece is None:
             apply_piece_fields(piece, form)
     except InvalidDurationError:
-        return render_form(request, ctx, db, form, error=INVALID_DURATION)
+        return render_form(request, ctx, db, form, error=_(INVALID_DURATION))
     except InvalidMusicalFieldError as error:
         return render_form(request, ctx, db, form, error=str(error))
 
@@ -406,9 +407,9 @@ def create_score_set(
     except IntegrityError:
         db.rollback()
         return render_form(
-            request, ctx, db, form, chosen_piece=chosen_piece, error=ARCHIVE_NUMBER_TAKEN
+            request, ctx, db, form, chosen_piece=chosen_piece, error=_(ARCHIVE_NUMBER_TAKEN)
         )
-    flash(request, "Notensatz angelegt.")
+    flash(request, _("Notensatz angelegt."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
 
 
@@ -496,13 +497,13 @@ def update_score_set(
     :return: Redirect to the score set, or the form with an error.
     """
     if not form.title.strip():
-        return render_form(request, ctx, db, form, score_set=score_set, error=TITLE_REQUIRED)
+        return render_form(request, ctx, db, form, score_set=score_set, error=_(TITLE_REQUIRED))
     try:
         # Reaching this point proves that this group owns a score set of the piece
         apply_piece_fields(piece_for_editing(db, ctx.group, score_set), form)
     except InvalidDurationError:
         db.rollback()
-        return render_form(request, ctx, db, form, score_set=score_set, error=INVALID_DURATION)
+        return render_form(request, ctx, db, form, score_set=score_set, error=_(INVALID_DURATION))
     except InvalidMusicalFieldError as error:
         db.rollback()
         return render_form(request, ctx, db, form, score_set=score_set, error=str(error))
@@ -516,9 +517,11 @@ def update_score_set(
         db.commit()
     except IntegrityError:
         db.rollback()
-        return render_form(request, ctx, db, form, score_set=score_set, error=ARCHIVE_NUMBER_TAKEN)
+        return render_form(
+            request, ctx, db, form, score_set=score_set, error=_(ARCHIVE_NUMBER_TAKEN)
+        )
     refresh_status(db, score_set)
-    flash(request, "Änderungen gespeichert.")
+    flash(request, _("Änderungen gespeichert."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
 
 
@@ -546,10 +549,10 @@ def delete_score_set_route(
     if setlist_names:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Dieser Notensatz steht noch auf: {', '.join(setlist_names)}.",
+            _("Dieser Notensatz steht noch auf: {names}.").format(names=", ".join(setlist_names)),
         )
     if open_loan(db, ctx.group.id, SCORE_SET_KIND, score_set.id) is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, LENT_CANNOT_DELETE)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(LENT_CANNOT_DELETE))
 
     prefix = score_set_key(score_set.group_id, score_set.id)
     had_receipt = score_set.receipt_stored_name is not None
@@ -560,7 +563,7 @@ def delete_score_set_route(
         # No row event sees the receipt, its bytes leave the counter here
         refresh_storage(db, store, ctx.group.account_id)
         db.commit()
-    flash(request, "Notensatz gelöscht.")
+    flash(request, _("Notensatz gelöscht."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores", status.HTTP_303_SEE_OTHER)
 
 
@@ -584,7 +587,7 @@ def add_comment(
     if body.strip():
         db.add(ScoreSetComment(score_set_id=score_set.id, author_id=ctx.user.id, body=body.strip()))
         db.commit()
-        flash(request, "Kommentar gespeichert.")
+        flash(request, _("Kommentar gespeichert."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
 
 
@@ -610,7 +613,7 @@ def delete_comment(
         raise HTTPException(status.HTTP_403_FORBIDDEN)
     db.delete(comment)
     db.commit()
-    flash(request, "Kommentar gelöscht.")
+    flash(request, _("Kommentar gelöscht."))
     return RedirectResponse(f"/g/{ctx.group.slug}/scores/{score_set.id}", status.HTTP_303_SEE_OTHER)
 
 
@@ -656,7 +659,7 @@ def set_score_columns(
     """
     ctx.user.score_columns = None if reset else normalize_column_keys(columns or [])
     db.commit()
-    flash(request, "Spalten gespeichert.")
+    flash(request, _("Spalten gespeichert."))
     return RedirectResponse(f"/g/{ctx.group.slug}/profile", status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -697,7 +700,7 @@ def save_lineup(
         db.rollback()
         flash(request, str(error))
     else:
-        flash(request, "Besetzung gespeichert.")
+        flash(request, _("Besetzung gespeichert."))
     return lineup_redirect(ctx, score_set)
 
 

@@ -9,19 +9,19 @@
     <h1>{{ ctx.group.name }}</h1>
     {% if ctx.is_member %}
     {# A membership always holds a role; should it hold none, it still is a member #}
-    {% set names = ctx.role_names or ["Mitglied"] %}
-    <p class="d-flex flex-wrap align-items-center gap-1"><span>{{ "Deine Rolle:" if names | length == 1 else "Deine Rollen:" }}</span>{% for name in names %}<span class="nw-badge">{{ name }}</span>{% endfor %}</p>
+    {% set names = ctx.role_names or [_("Mitglied")] %}
+    <p class="d-flex flex-wrap align-items-center gap-1"><span>{{ _("Deine Rolle:") if names | length == 1 else _("Deine Rollen:") }}</span>{% for name in names %}<span class="nw-badge">{{ name }}</span>{% endfor %}</p>
     {% else %}
-    <p>Du bist kein Mitglied, als App-Admin hast du alle Rechte.</p>
+    <p>{{ _("Du bist kein Mitglied, als App-Admin hast du alle Rechte.") }}</p>
     {% endif %}
   </div>
 </div>
 {% if usage_warnings %}
 <div class="alert alert-warning" role="alert">
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-  Das Kontingent des Kontos wird knapp.
-  {% for line in usage_warnings %}{{ {"storage": "Speicher", "members": "Mitglieder", "groups": "Gruppen", "import_pages": "Importseiten", "vision_pages": "Bildanalyse"}[line.metric.value] }} {{ line.percent }} %{{ ", " if not loop.last }}{% endfor %}.
-  <a href="/g/{{ ctx.group.slug }}/admin/usage">Verbrauch ansehen</a>
+  {{ _("Das Kontingent des Kontos wird knapp.") }}
+  {% for line in usage_warnings %}{{ {"storage": _("Speicher"), "members": _("Mitglieder"), "groups": _("Gruppen"), "import_pages": _("Importseiten"), "vision_pages": _("Bildanalyse")}[line.metric.value] }} {{ line.percent }} %{{ ", " if not loop.last }}{% endfor %}.
+  <a href="/g/{{ ctx.group.slug }}/admin/usage">{{ _("Verbrauch ansehen") }}</a>
 </div>
 {% endif %}
 {% set tiles = group_tiles(ctx) + personal_tiles %}
@@ -30,8 +30,8 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-grid" aria-hidden="true"></i>
-  <strong>Hier gibt es noch nichts zu tun.</strong>
-  <p>Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier.</p>
+  <strong>{{ _("Hier gibt es noch nichts zu tun.") }}</strong>
+  <p>{{ _("Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier.") }}</p>
 </div>
 {% endif %}
 {% endblock %}

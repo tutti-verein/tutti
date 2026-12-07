@@ -1,0 +1,59 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One contact of the group (#449) with the projects it is linked to and its role there. Phone, email and note only
+   with organisation.helfer (show_details); changing and deleting it as well (can_manage). Deleting keeps the roles
+   in the projects without the contact. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_terms.html" import terms_text %}
+{% block admin_title %}{{ contact.name }}{% endblock %}
+{% block admin_content %}
+{{ back_link(base, _("Kontakte")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ contact.name }}</h1>
+    {% if contact.company %}<p>{{ contact.company }}</p>{% endif %}
+  </div>
+  {% if can_manage %}
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ base }}/{{ contact.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if show_details %}
+<dl class="nw-facts">
+  {% if contact.phone %}<div class="nw-facts-wide"><dt>{{ _("Telefon") }}</dt><dd><a href="tel:{{ contact.phone|replace(' ', '') }}">{{ contact.phone }}</a></dd></div>{% endif %}
+  {% if contact.email %}<div class="nw-facts-wide"><dt class="text-nowrap">{{ _("E-Mail") }}</dt><dd><a href="mailto:{{ contact.email }}">{{ contact.email }}</a></dd></div>{% endif %}
+</dl>
+{% if contact.note %}
+<section class="nw-section" aria-labelledby="note-heading">
+  <h2 id="note-heading">{{ _("Notiz") }}</h2>
+  {{ terms_text(contact.note) }}
+</section>
+{% endif %}
+{% else %}
+<p class="nw-muted">{{ _("Telefon, E-Mail und Notizen sehen nur Personen, die Kontakte pflegen.") }}</p>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="projects-heading">
+  <h2 id="projects-heading">{{ _("Projekte") }}</h2>
+  {% if projects %}
+  <ul class="nw-list">
+    {% for project, role in projects %}
+    <li>
+      <a href="/g/{{ ctx.group.slug }}/organisation/projects/{{ project.id }}#kontakte">
+        <i class="bi bi-calendar-event nw-milestone-icon" aria-hidden="true"></i>
+        <div class="nw-grow">
+          <strong>{{ project.name }}</strong>
+          {% if role %}<small class="d-block">{{ role }}</small>{% endif %}
+        </div>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch in keinem Projekt verknüpft.") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

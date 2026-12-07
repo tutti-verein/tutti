@@ -1,0 +1,1412 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Web pages of the shift plan of a project (#541).
+
+Below ``/g/{slug}/organisation``:
+
+- ``/projects/{project_id}/shifts`` the grid of a day (``?day=YYYY-MM-DD``): columns are the
+  areas with their responsible people, first and last, rows the shift blocks, in each cell the
+  people, placeholders and open places; ``?open=1`` (and ``&area=<id>``) shows only cells with
+  open places, the project page links there. ``…/shifts/people`` lists every person with their
+  shifts and duties and warns of overlaps, ``…/shifts/print`` and ``…/shifts.pdf`` give a day
+  (or every day) to hang up at the event, without phone numbers.
+- ``…/shifts/setup`` days and areas, ``…/shifts/new`` and ``/shifts/{shift_id}/edit`` a shift,
+  ``…/shifts/roles`` the responsible people, first and last of a day.
+- ``/shifts/{shift_id}/cell`` one cell, ``/shifts/{shift_id}/assign`` the cell to fill (htmx swaps
+  it in place; without JavaScript it is a page of its own), ``/shifts/{shift_id}/assignments``
+  adds a person or placeholder, ``/shift-assignments/{shift_assignment_id}`` changes or frees a
+  place. Every change sends the version of the shift the page showed; when somebody else changed
+  the cell meanwhile, the cell comes back fresh with a note instead of overwriting.
+
+Reading needs the read permission of the module (checked by the registry) and shows names only;
+everything that changes the plan needs ``organisation.schichten``. A day, area, shift,
+assignment, role or project of another group answers 404.
+"""
+
+import uuid
+from datetime import date
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi.responses import HTMLResponse, Response
+from pydantic import BaseModel, Field
+
+from tutti.access import GroupAccess, GroupContext
+from tutti.clock import today
+from tutti.db import DbSession
+from tutti.flash import flash
+from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import _
+from tutti.models import (
+    PlanningProject,
+    PlanningShift,
+    PlanningShiftArea,
+    PlanningShiftAssignment,
+    PlanningShiftDay,
+    PlanningShiftRole,
+    ShiftDayKind,
+    ShiftRoleKind,
+)
+from tutti.modules.organisation.access import HELPERS, SHIFTS, OrganisationShiftsAccess
+from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
+from tutti.modules.organisation.service import PlanningError, member_choices
+from tutti.modules.organisation.shift_pdf import render_shift_plan
+from tutti.modules.organisation.shifts import (
+    AREA_COLORS,
+    DAY_KIND_LABELS,
+    MAX_NEEDED,
+    MAX_PLACES,
+    ROLE_KIND_LABELS,
+    AreaValues,
+    AssignmentValues,
+    DayValues,
+    Duty,
+    RoleValues,
+    ShiftConflict,
+    ShiftPlan,
+    ShiftValues,
+    ShiftView,
+    add_assignment,
+    area_in_group,
+    assignment_in_group,
+    create_area,
+    create_day,
+    create_role,
+    create_shift,
+    day_in_group,
+    delete_area,
+    delete_day,
+    delete_role,
+    delete_shift,
+    overlaps_of,
+    people_duties,
+    person_choices,
+    remove_assignment,
+    role_in_group,
+    shift_in_group,
+    shift_plan,
+    shift_view,
+    update_area,
+    update_assignment,
+    update_day,
+    update_shift,
+)
+from tutti.modules.organisation.task_routes import _text, _time, _uuid, is_htmx
+from tutti.ratelimit import enforce
+from tutti.templating import templates
+
+router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
+
+
+class DayForm(BaseModel):
+    """Fields of a day of the plan, as text."""
+
+    day: str = Field("", max_length=20)
+    kind: str = Field(ShiftDayKind.EVENT.value, max_length=16)
+    title: str = Field("", max_length=1000)
+
+
+class AreaForm(BaseModel):
+    """Fields of an area, as text."""
+
+    name: str = Field("", max_length=1000)
+    position: str = Field("", max_length=10)
+    color: str = Field("", max_length=16)
+
+
+class ShiftForm(BaseModel):
+    """Fields of a shift, as text; ``version`` is the version the form was filled with."""
+
+    area_id: str = Field("", max_length=50)
+    day_id: str = Field("", max_length=50)
+    starts_at: str = Field("", max_length=10)
+    ends_at: str = Field("", max_length=10)
+    until_close: bool = False
+    needed: str = Field("1", max_length=10)
+    label: str = Field("", max_length=1000)
+    version: str = Field("", max_length=10)
+
+
+class AssignForm(BaseModel):
+    """A place filled from a cell: a person or a placeholder with places, the version seen."""
+
+    person_id: str = Field("", max_length=50)
+    placeholder: str = Field("", max_length=1000)
+    places: str = Field("1", max_length=10)
+    starts_at: str = Field("", max_length=10)
+    ends_at: str = Field("", max_length=10)
+    tentative: bool = False
+    version: str = Field("", max_length=10)
+
+
+class VersionForm(BaseModel):
+    """Only the version of the shift the page showed, e.g. to free a place."""
+
+    version: str = Field("", max_length=10)
+
+
+class RoleForm(BaseModel):
+    """A duty of a day: kind, area, person (``p:<id>`` of the card index or ``m:<id>`` member)."""
+
+    day_id: str = Field("", max_length=50)
+    kind: str = Field(ShiftRoleKind.LEAD.value, max_length=16)
+    area_id: str = Field("", max_length=50)
+    person: str = Field("", max_length=60)
+    role: str = Field("", max_length=1000)
+
+
+# --- Paths and loading --------------------------------------------------------------------------
+
+
+def org_path(ctx: GroupContext) -> str:
+    """Builds the path of the module.
+
+    :param ctx: Group context.
+    :return: ``/g/<slug>/organisation``.
+    """
+    return f"/g/{ctx.group.slug}/organisation"
+
+
+def plan_path(ctx: GroupContext, project_id: uuid.UUID, day: date | None = None) -> str:
+    """Builds the path of the shift plan of a project, optionally on a day.
+
+    :param ctx: Group context.
+    :param project_id: Id of the project.
+    :param day: Day to show.
+    :return: ``/g/<slug>/organisation/projects/<id>/shifts[?day=…]``.
+    """
+    path = f"{org_path(ctx)}/projects/{project_id}/shifts"
+    return f"{path}?day={day.isoformat()}" if day else path
+
+
+def _load[T](load: object, db: DbSession, ctx: GroupContext, object_id: uuid.UUID) -> T:
+    """Loads a row of the shift plan of the group or answers 404.
+
+    :param load: One of the ``*_in_group`` functions of ``shifts``.
+    :param db: Database session.
+    :param ctx: Group context.
+    :param object_id: Id from the path.
+    :return: The row.
+    :raises HTTPException: 404 for a row of another group.
+    """
+    try:
+        return load(db, ctx.group, object_id)  # type: ignore[operator]
+    except LookupError:
+        raise not_found() from None
+
+
+def get_day(shift_day_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> PlanningShiftDay:
+    """Loads the day of the path.
+
+    :param shift_day_id: Id from the path.
+    :param ctx: Group context.
+    :param db: Database session.
+    :return: The day.
+    :raises HTTPException: 404 for a day of another group.
+    """
+    return _load(day_in_group, db, ctx, shift_day_id)
+
+
+def get_area(shift_area_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> PlanningShiftArea:
+    """Loads the area of the path.
+
+    :param shift_area_id: Id from the path.
+    :param ctx: Group context.
+    :param db: Database session.
+    :return: The area.
+    :raises HTTPException: 404 for an area of another group.
+    """
+    return _load(area_in_group, db, ctx, shift_area_id)
+
+
+def get_shift(shift_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> PlanningShift:
+    """Loads the shift of the path.
+
+    :param shift_id: Id from the path.
+    :param ctx: Group context.
+    :param db: Database session.
+    :return: The shift.
+    :raises HTTPException: 404 for a shift of another group.
+    """
+    return _load(shift_in_group, db, ctx, shift_id)
+
+
+def get_assignment(
+    shift_assignment_id: uuid.UUID, ctx: GroupAccess, db: DbSession
+) -> PlanningShiftAssignment:
+    """Loads the assignment of the path.
+
+    :param shift_assignment_id: Id from the path.
+    :param ctx: Group context.
+    :param db: Database session.
+    :return: The assignment.
+    :raises HTTPException: 404 for an assignment of another group.
+    """
+    return _load(assignment_in_group, db, ctx, shift_assignment_id)
+
+
+def get_role(shift_role_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> PlanningShiftRole:
+    """Loads the role of the path.
+
+    :param shift_role_id: Id from the path.
+    :param ctx: Group context.
+    :param db: Database session.
+    :return: The role.
+    :raises HTTPException: 404 for a role of another group.
+    """
+    return _load(role_in_group, db, ctx, shift_role_id)
+
+
+DayByPath = Annotated[PlanningShiftDay, Depends(get_day)]
+AreaByPath = Annotated[PlanningShiftArea, Depends(get_area)]
+ShiftByPath = Annotated[PlanningShift, Depends(get_shift)]
+AssignmentByPath = Annotated[PlanningShiftAssignment, Depends(get_assignment)]
+RoleByPath = Annotated[PlanningShiftRole, Depends(get_role)]
+
+
+def _project(db: DbSession, project_id: uuid.UUID) -> PlanningProject:
+    """Loads the project of a row already checked against the group.
+
+    :param db: Database session.
+    :param project_id: Id of the project.
+    :return: The project.
+    """
+    project = db.get(PlanningProject, project_id)
+    assert project is not None
+    return project
+
+
+def _version(value: str) -> int | None:
+    """Reads the version of a form.
+
+    :param value: The text, empty for no check.
+    :return: The version, ``None`` when empty or no number.
+    """
+    try:
+        return int(value) if value.strip() else None
+    except ValueError:
+        return None
+
+
+def _number(value: str, field: str, low: int, high: int) -> int:
+    """Reads a whole number of a form.
+
+    :param value: The text.
+    :param field: Form field for the message.
+    :param low: Smallest value.
+    :param high: Largest value.
+    :return: The number.
+    :raises PlanningError: for anything else or a number outside.
+    """
+    try:
+        number = int(value.strip())
+    except ValueError:
+        raise PlanningError(
+            _("Bitte eine Zahl von {low} bis {high} eingeben.").format(low=low, high=high), field
+        ) from None
+    if not low <= number <= high:
+        raise PlanningError(
+            _("Bitte eine Zahl von {low} bis {high} eingeben.").format(low=low, high=high), field
+        )
+    return number
+
+
+def _labels() -> dict[str, object]:
+    """Gives the German names the templates of the plan need.
+
+    :return: Kinds of days and roles, colours.
+    """
+    return {
+        "day_kind_labels": {key.value: label for key, label in DAY_KIND_LABELS.items()},
+        "role_kind_labels": {key.value: label for key, label in ROLE_KIND_LABELS.items()},
+        "area_colors": AREA_COLORS,
+    }
+
+
+def cell_context(
+    ctx: GroupContext,
+    db: DbSession,
+    project: PlanningProject,
+    view: ShiftView,
+    editing: bool = False,
+    message: str | None = None,
+    warnings: list[Duty] | None = None,
+) -> dict[str, object]:
+    """Gives what the partial of a cell needs.
+
+    :param ctx: Group context.
+    :param db: Database session.
+    :param project: Project of the shift.
+    :param view: The shift with entries.
+    :param editing: Whether the cell shows the forms to fill it.
+    :param message: Note shown in the cell, e.g. after a conflict.
+    :param warnings: Other shifts of the person just assigned that overlap.
+    :return: The context.
+    """
+    taken = {each.assignment.person_id for each in view.entries if each.assignment.person_id}
+    day = db.get(PlanningShiftDay, view.shift.day_id)
+    return {
+        # Where "Fertig" leads without JavaScript: the day of the shift on the plan
+        "plan_url": f"{plan_path(ctx, project.id, day.day if day else None)}#shift-{view.shift.id}",
+        "ctx": ctx,
+        "view": view,
+        "editing": editing,
+        "message": message,
+        "warnings": warnings or [],
+        "can_shifts": ctx.can(SHIFTS),
+        "org_base": org_path(ctx),
+        "choices": [each for each in person_choices(db, ctx.group, project) if each[0] not in taken]
+        if editing
+        else [],
+        "max_places": MAX_PLACES,
+    }
+
+
+def render_cell(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    shift: PlanningShift,
+    editing: bool = False,
+    message: str | None = None,
+    warnings: list[Duty] | None = None,
+) -> HTMLResponse:
+    """Renders one cell alone, for htmx.
+
+    :param request: Current request.
+    :param ctx: Group context.
+    :param db: Database session.
+    :param shift: The shift.
+    :param editing: Whether the forms to fill it are shown.
+    :param message: Note in the cell.
+    :param warnings: Overlaps of the person just assigned.
+    :return: The partial.
+    """
+    project = _project(db, shift.project_id)
+    view = shift_view(db, ctx.group, shift)
+    return templates.TemplateResponse(
+        request,
+        "organisation/_shift_cell.html",
+        cell_context(ctx, db, project, view, editing, message, warnings),
+    )
+
+
+def _overlap_message(warnings: list[Duty]) -> str:
+    """Writes the warning about overlaps for a flash message.
+
+    :param warnings: The overlapping shifts.
+    :return: The text.
+    """
+    listed = ", ".join(f"{each.title} {each.day.day:%d.%m.} {each.time_text}" for each in warnings)
+    return _("Achtung, überschneidet sich mit: {listed}.").format(listed=listed)
+
+
+# --- The grid -----------------------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/shifts", response_class=HTMLResponse)
+def show_shift_plan(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    day: Annotated[str, Query(max_length=20)] = "",
+    open_only: Annotated[bool, Query(alias="open")] = False,
+    area: Annotated[str, Query(max_length=50)] = "",
+) -> HTMLResponse:
+    """Shows the grid of one day of the shift plan.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param day: Day to show, ``YYYY-MM-DD``; else the next day of the plan.
+    :param open_only: Only cells with open places; without a day the first day that has some.
+    :param area: Only this area (with ``open``, from the figures per area).
+    :return: The page.
+    """
+    plan = shift_plan(db, ctx.group, project)
+    try:
+        chosen_day = _day(day, "day")
+    except PlanningError:
+        chosen_day = None
+    try:
+        area_id = _uuid(area, "area", "")
+    except PlanningError:
+        area_id = None
+
+    def has_open(view: ShiftView) -> bool:
+        """Tells whether a shift is shown with the filter "open".
+
+        :param view: The shift.
+        :return: ``True`` when it has open places and lies in the area asked for.
+        """
+        return view.figures.open > 0 and (area_id is None or view.shift.area_id == area_id)
+
+    if open_only and chosen_day is None:
+        open_days = {each.shift.day_id for each in plan.views if has_open(each)}
+        first = next((each for each in plan.days if each.id in open_days), None)
+        chosen_day = first.day if first else None
+    current = plan.day_of(chosen_day)
+    grid = plan.grid(current) if current else None
+    if grid is not None and (open_only or area_id):
+        grid.rows = [
+            (slot, cells)
+            for slot, cells in (
+                (
+                    slot,
+                    {
+                        key: [view for view in views if (not open_only or has_open(view))]
+                        for key, views in cells.items()
+                        if area_id is None or key == area_id
+                    },
+                )
+                for slot, cells in grid.rows
+            )
+            if any(cells.values())
+        ]
+        if area_id is not None:
+            grid.areas = [each for each in grid.areas if each.id == area_id]
+    return templates.TemplateResponse(
+        request,
+        "organisation/shifts.html",
+        {
+            "ctx": ctx,
+            "project": project,
+            "plan": plan,
+            "grid": grid,
+            "open_only": open_only,
+            "area_id": area_id,
+            "can_shifts": ctx.can(SHIFTS),
+            "project_url": project_path(ctx, project),
+            "base": plan_path(ctx, project.id),
+            "org_base": org_path(ctx),
+            **_labels(),
+        },
+    )
+
+
+@router.get("/shifts/{shift_id}/cell", response_class=HTMLResponse)
+def shift_cell(
+    request: Request, ctx: GroupAccess, db: DbSession, shift: ShiftByPath
+) -> HTMLResponse:
+    """Sends one cell as it is now, e.g. after "Fertig" or a conflict.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param shift: Shift from the path.
+    :return: The partial.
+    """
+    return render_cell(request, ctx, db, shift)
+
+
+@router.get("/shifts/{shift_id}/assign", response_class=HTMLResponse)
+def assign_form(
+    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, shift: ShiftByPath
+) -> HTMLResponse:
+    """Shows the cell with the forms to fill it: in place for htmx, else as a page.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param shift: Shift from the path.
+    :return: The partial or the page.
+    """
+    if is_htmx(request):
+        return render_cell(request, ctx, db, shift, editing=True)
+    project = _project(db, shift.project_id)
+    day = db.get(PlanningShiftDay, shift.day_id)
+    area = db.get(PlanningShiftArea, shift.area_id)
+    return templates.TemplateResponse(
+        request,
+        "organisation/shift_assign.html",
+        {
+            **cell_context(ctx, db, project, shift_view(db, ctx.group, shift), editing=True),
+            "project": project,
+            "day": day,
+            "area": area,
+            "back": f"{plan_path(ctx, project.id, day.day if day else None)}#shift-{shift.id}",
+            **_labels(),
+        },
+    )
+
+
+def _after_cell_change(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    shift_id: uuid.UUID,
+    error: PlanningError | None = None,
+    warnings: list[Duty] | None = None,
+    done: str = "",
+) -> Response:
+    """Answers a change of a cell: the cell for htmx, else a redirect to the page of the cell.
+
+    :param request: Current request.
+    :param ctx: Group context.
+    :param db: Database session, committed or rolled back.
+    :param shift_id: The shift.
+    :param error: A refused change, shown in the cell or as message.
+    :param warnings: Overlaps of the person just assigned.
+    :param done: Message after a change without htmx.
+    :return: The answer.
+    """
+    shift = db.get(PlanningShift, shift_id)
+    if shift is None:
+        return Response(status_code=404)
+    project_page = f"{org_path(ctx)}/shifts/{shift.id}/assign"
+    message = str(error) if error is not None else None
+    if is_htmx(request):
+        return render_cell(request, ctx, db, shift, True, message, warnings)
+    if error is not None:
+        flash(request, str(error), "danger")
+    elif warnings:
+        flash(request, _overlap_message(warnings), "warning")
+    elif done:
+        flash(request, done)
+    return redirect_to(project_page)
+
+
+@router.post("/shifts/{shift_id}/assignments", response_model=None)
+def add_assignment_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    shift: ShiftByPath,
+    form: Annotated[AssignForm, Form()],
+) -> Response:
+    """Fills a place of a shift with a person or places with a placeholder.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param shift: Shift from the path.
+    :param form: Person or placeholder, own time, "vorläufig" and the version seen.
+    :return: The cell for htmx, else a redirect; a conflict shows the fresh cell with a note.
+    """
+    try:
+        values = AssignmentValues(
+            person_id=_uuid(form.person_id, "person_id", _("Bitte eine Person der Liste wählen.")),
+            placeholder=form.placeholder,
+            places=_number(form.places or "1", "places", 1, MAX_PLACES),
+            starts_at=_time(form.starts_at, "starts_at"),
+            ends_at=_time(form.ends_at, "ends_at"),
+            tentative=form.tentative,
+        )
+        assignment = add_assignment(db, ctx.group, shift, values, _version(form.version))
+    except PlanningError as error:
+        db.rollback()
+        return _after_cell_change(request, ctx, db, shift.id, error)
+    db.commit()
+    warnings: list[Duty] = []
+    if assignment.person_id is not None:
+        plan = shift_plan(db, ctx.group, _project(db, shift.project_id))
+        warnings = overlaps_of(plan, assignment.person_id, shift.id)
+    return _after_cell_change(request, ctx, db, shift.id, warnings=warnings, done=_("Eingeteilt."))
+
+
+@router.post("/shift-assignments/{shift_assignment_id}", response_model=None)
+def update_assignment_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    assignment: AssignmentByPath,
+    form: Annotated[AssignForm, Form()],
+) -> Response:
+    """Changes own time, "vorläufig" or the places of an assignment.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param assignment: Assignment from the path.
+    :param form: The values and the version seen; the person stays.
+    :return: The cell for htmx, else a redirect.
+    """
+    shift_id = assignment.shift_id
+    try:
+        values = AssignmentValues(
+            person_id=assignment.person_id,
+            placeholder=form.placeholder if assignment.placeholder is not None else None,
+            places=_number(form.places or "1", "places", 1, MAX_PLACES),
+            starts_at=_time(form.starts_at, "starts_at"),
+            ends_at=_time(form.ends_at, "ends_at"),
+            tentative=form.tentative,
+        )
+        update_assignment(db, ctx.group, assignment, values, _version(form.version))
+    except PlanningError as error:
+        db.rollback()
+        return _after_cell_change(request, ctx, db, shift_id, error)
+    db.commit()
+    return _after_cell_change(request, ctx, db, shift_id, done=_("Gespeichert."))
+
+
+@router.post("/shift-assignments/{shift_assignment_id}/delete", response_model=None)
+def remove_assignment_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    assignment: AssignmentByPath,
+    form: Annotated[VersionForm, Form()],
+) -> Response:
+    """Frees the place of an assignment.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param assignment: Assignment from the path.
+    :param form: The version seen.
+    :return: The cell for htmx, else a redirect.
+    """
+    shift_id = assignment.shift_id
+    try:
+        remove_assignment(db, assignment, _version(form.version))
+    except ShiftConflict as error:
+        db.rollback()
+        return _after_cell_change(request, ctx, db, shift_id, error)
+    db.commit()
+    return _after_cell_change(request, ctx, db, shift_id, done=_("Platz frei."))
+
+
+# --- Shifts -------------------------------------------------------------------------------------
+
+
+def _shift_values(form: ShiftForm) -> ShiftValues:
+    """Turns the sent form of a shift into values.
+
+    :param form: The sent form.
+    :return: The values.
+    :raises PlanningError: for a field that cannot be read.
+    """
+    return ShiftValues(
+        area_id=_uuid(form.area_id, "area_id", _("Bitte einen Bereich der Liste wählen.")),
+        day_id=_uuid(form.day_id, "day_id", _("Bitte einen Tag der Liste wählen.")),
+        starts_at=_time(form.starts_at, "starts_at"),
+        ends_at=None if form.until_close else _time(form.ends_at, "ends_at"),
+        until_close=form.until_close,
+        needed=_number(form.needed, "needed", 1, MAX_NEEDED),
+        label=form.label,
+    )
+
+
+def render_shift_form(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    project: PlanningProject,
+    form: ShiftForm,
+    shift: PlanningShift | None = None,
+    errors: dict[str, str] | None = None,
+) -> HTMLResponse:
+    """Renders the form of a shift.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: The project.
+    :param form: Values to show.
+    :param shift: The shift when changing one.
+    :param errors: Messages by field.
+    :return: The page, 422 with errors.
+    """
+    plan = shift_plan(db, ctx.group, project)
+    chosen = next((each for each in plan.days if str(each.id) == form.day_id), None)
+    base = plan_path(ctx, project.id)
+    return templates.TemplateResponse(
+        request,
+        "organisation/shift_form.html",
+        {
+            "ctx": ctx,
+            "project": project,
+            "plan": plan,
+            "shift": shift,
+            "values": form,
+            "errors": errors or {},
+            "action": f"{org_path(ctx)}/shifts/{shift.id}" if shift else base,
+            "back": plan_path(ctx, project.id, chosen.day if chosen else None),
+            "setup_url": f"{base}/setup",
+            "max_needed": MAX_NEEDED,
+            **_labels(),
+        },
+        status_code=422 if errors else 200,
+    )
+
+
+@router.get("/projects/{project_id}/shifts/new", response_class=HTMLResponse)
+def new_shift(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    day: Annotated[str, Query(max_length=50)] = "",
+    area: Annotated[str, Query(max_length=50)] = "",
+) -> HTMLResponse:
+    """Shows the form of a new shift, day and area chosen when the link names them.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param day: Id of the day to preselect.
+    :param area: Id of the area to preselect.
+    :return: The page.
+    """
+    return render_shift_form(request, ctx, db, project, ShiftForm(day_id=day, area_id=area))
+
+
+@router.post("/projects/{project_id}/shifts", response_model=None)
+def create_shift_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    form: Annotated[ShiftForm, Form()],
+) -> Response:
+    """Creates a shift.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param form: The sent form.
+    :return: Redirect to the day of the shift, or the form with the message.
+    """
+    try:
+        shift = create_shift(db, ctx.group, project, _shift_values(form))
+    except PlanningError as error:
+        db.rollback()
+        return render_shift_form(
+            request, ctx, db, project, form, errors={error.field or "starts_at": str(error)}
+        )
+    db.commit()
+    day = db.get(PlanningShiftDay, shift.day_id)
+    flash(request, _("Schicht angelegt."))
+    return redirect_to(f"{plan_path(ctx, project.id, day.day if day else None)}#shift-{shift.id}")
+
+
+@router.get("/shifts/{shift_id}/edit", response_class=HTMLResponse)
+def edit_shift(
+    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, shift: ShiftByPath
+) -> HTMLResponse:
+    """Shows the form of a shift with its values.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param shift: Shift from the path.
+    :return: The page.
+    """
+    form = ShiftForm(
+        area_id=str(shift.area_id),
+        day_id=str(shift.day_id),
+        starts_at=_text(shift.starts_at),
+        ends_at=_text(shift.ends_at),
+        until_close=shift.until_close,
+        needed=str(shift.needed),
+        label=shift.label or "",
+        version=str(shift.version),
+    )
+    return render_shift_form(request, ctx, db, _project(db, shift.project_id), form, shift)
+
+
+@router.post("/shifts/{shift_id}", response_model=None)
+def update_shift_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    shift: ShiftByPath,
+    form: Annotated[ShiftForm, Form()],
+) -> Response:
+    """Changes a shift; somebody else's change in between shows the form again with a note.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param shift: Shift from the path.
+    :param form: The sent form with the version seen.
+    :return: Redirect to the day of the shift, or the form with the message.
+    """
+    project = _project(db, shift.project_id)
+    try:
+        update_shift(db, ctx.group, project, shift, _shift_values(form), _version(form.version))
+    except PlanningError as error:
+        db.rollback()
+        if isinstance(error, ShiftConflict):
+            fresh = db.get(PlanningShift, shift.id)
+            form.version = str(fresh.version if fresh else "")
+        return render_shift_form(
+            request, ctx, db, project, form, shift, {error.field or "starts_at": str(error)}
+        )
+    db.commit()
+    day = db.get(PlanningShiftDay, shift.day_id)
+    flash(request, _("Schicht gespeichert."))
+    return redirect_to(f"{plan_path(ctx, project.id, day.day if day else None)}#shift-{shift.id}")
+
+
+@router.post("/shifts/{shift_id}/delete", response_model=None)
+def delete_shift_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    shift: ShiftByPath,
+    form: Annotated[VersionForm, Form()],
+) -> Response:
+    """Deletes a shift with its assignments.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param shift: Shift from the path.
+    :param form: The version seen.
+    :return: Redirect to the day of the shift.
+    """
+    day = db.get(PlanningShiftDay, shift.day_id)
+    back = plan_path(ctx, shift.project_id, day.day if day else None)
+    try:
+        delete_shift(db, shift, _version(form.version))
+    except ShiftConflict as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(f"{org_path(ctx)}/shifts/{shift.id}/edit")
+    db.commit()
+    flash(request, _("Schicht gelöscht."))
+    return redirect_to(back)
+
+
+# --- Days and areas -----------------------------------------------------------------------------
+
+
+def _kind(value: str) -> ShiftDayKind:
+    """Reads the kind of a day.
+
+    :param value: Text of the form.
+    :return: The kind.
+    :raises PlanningError: for an unknown kind.
+    """
+    try:
+        return ShiftDayKind(value)
+    except ValueError:
+        raise PlanningError(_("Bitte eine Art des Tages wählen."), "kind") from None
+
+
+def render_setup(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    project: PlanningProject,
+    day_form: DayForm | None = None,
+    area_form: AreaForm | None = None,
+    errors: dict[str, str] | None = None,
+) -> HTMLResponse:
+    """Renders the page with the days and areas of the plan.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: The project.
+    :param day_form: Values of the form of a new day.
+    :param area_form: Values of the form of a new area.
+    :param errors: Messages by field, ``day_*`` or ``area_*``.
+    :return: The page, 422 with errors.
+    """
+    plan = shift_plan(db, ctx.group, project)
+    default_day = project.event_starts_on.isoformat() if project.event_starts_on else ""
+    return templates.TemplateResponse(
+        request,
+        "organisation/shift_setup.html",
+        {
+            "ctx": ctx,
+            "project": project,
+            "plan": plan,
+            "day_values": day_form or DayForm(day="" if plan.days else default_day),
+            "area_values": area_form or AreaForm(),
+            "errors": errors or {},
+            "base": plan_path(ctx, project.id),
+            "org_base": org_path(ctx),
+            **_labels(),
+        },
+        status_code=422 if errors else 200,
+    )
+
+
+@router.get("/projects/{project_id}/shifts/setup", response_class=HTMLResponse)
+def shift_setup(
+    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, project: ProjectByPath
+) -> HTMLResponse:
+    """Shows the days and areas of the plan to add, change and delete.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :return: The page.
+    """
+    return render_setup(request, ctx, db, project)
+
+
+@router.post("/projects/{project_id}/shift-days", response_model=None)
+def create_day_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    form: Annotated[DayForm, Form()],
+) -> Response:
+    """Adds a day to the plan.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param form: The sent form.
+    :return: Redirect to the setup, or the page with the message.
+    """
+    try:
+        create_day(
+            db, ctx.group, project, DayValues(_day(form.day, "day"), _kind(form.kind), form.title)
+        )
+    except PlanningError as error:
+        db.rollback()
+        return render_setup(
+            request, ctx, db, project, day_form=form, errors={f"day_{error.field}": str(error)}
+        )
+    db.commit()
+    flash(request, _("Tag angelegt."))
+    return redirect_to(f"{plan_path(ctx, project.id)}/setup#tage")
+
+
+@router.post("/shift-days/{shift_day_id}", response_model=None)
+def update_day_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    day: DayByPath,
+    form: Annotated[DayForm, Form()],
+) -> Response:
+    """Changes a day of the plan.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param day: Day from the path.
+    :param form: The sent form.
+    :return: Redirect to the setup; an error comes as a message.
+    """
+    project = _project(db, day.project_id)
+    try:
+        update_day(db, project, day, DayValues(_day(form.day, "day"), _kind(form.kind), form.title))
+    except PlanningError as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(f"{plan_path(ctx, project.id)}/setup#tage")
+    db.commit()
+    flash(request, _("Tag gespeichert."))
+    return redirect_to(f"{plan_path(ctx, project.id)}/setup#tage")
+
+
+@router.post("/shift-days/{shift_day_id}/delete", response_model=None)
+def delete_day_route(
+    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, day: DayByPath
+) -> Response:
+    """Deletes a day with its shifts and duties.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param day: Day from the path.
+    :return: Redirect to the setup.
+    """
+    project_id = day.project_id
+    try:
+        delete_day(db, day)
+    except PlanningError as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(f"{plan_path(ctx, project_id)}/setup#tage")
+    db.commit()
+    flash(request, _("Tag gelöscht."))
+    return redirect_to(f"{plan_path(ctx, project_id)}/setup#tage")
+
+
+def _area_values(form: AreaForm) -> AreaValues:
+    """Turns the sent form of an area into values.
+
+    :param form: The sent form.
+    :return: The values.
+    :raises PlanningError: for a place that is no number.
+    """
+    position = _number(form.position, "position", 0, 999) if form.position.strip() else None
+    return AreaValues(form.name, position, form.color)
+
+
+@router.post("/projects/{project_id}/shift-areas", response_model=None)
+def create_area_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    form: Annotated[AreaForm, Form()],
+) -> Response:
+    """Adds an area to the plan.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param form: The sent form.
+    :return: Redirect to the setup, or the page with the message.
+    """
+    try:
+        create_area(db, ctx.group, project, _area_values(form))
+    except PlanningError as error:
+        db.rollback()
+        return render_setup(
+            request, ctx, db, project, area_form=form, errors={f"area_{error.field}": str(error)}
+        )
+    db.commit()
+    flash(request, _("Bereich angelegt."))
+    return redirect_to(f"{plan_path(ctx, project.id)}/setup#bereiche")
+
+
+@router.post("/shift-areas/{shift_area_id}", response_model=None)
+def update_area_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    area: AreaByPath,
+    form: Annotated[AreaForm, Form()],
+) -> Response:
+    """Changes an area of the plan.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param area: Area from the path.
+    :param form: The sent form.
+    :return: Redirect to the setup; an error comes as a message.
+    """
+    project = _project(db, area.project_id)
+    try:
+        update_area(db, project, area, _area_values(form))
+    except PlanningError as error:
+        db.rollback()
+        flash(request, str(error), "danger")
+        return redirect_to(f"{plan_path(ctx, project.id)}/setup#bereiche")
+    db.commit()
+    flash(request, _("Bereich gespeichert."))
+    return redirect_to(f"{plan_path(ctx, project.id)}/setup#bereiche")
+
+
+@router.post("/shift-areas/{shift_area_id}/delete", response_model=None)
+def delete_area_route(
+    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, area: AreaByPath
+) -> Response:
+    """Deletes an area with its shifts and responsible people.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param area: Area from the path.
+    :return: Redirect to the setup.
+    """
+    project_id = area.project_id
+    delete_area(db, area)
+    db.commit()
+    flash(request, _("Bereich gelöscht."))
+    return redirect_to(f"{plan_path(ctx, project_id)}/setup#bereiche")
+
+
+# --- Roles of a day -----------------------------------------------------------------------------
+
+
+def _role_person(value: str) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Reads the person of a role: ``p:<id>`` of the card index or ``m:<id>`` a member.
+
+    :param value: Text of the selection, empty for nobody.
+    :return: Person and membership.
+    :raises PlanningError: for anything else.
+    """
+    text = value.strip()
+    if not text:
+        return None, None
+    prefix, _sep, raw = text.partition(":")
+    found = _uuid(raw, "person", _("Bitte eine Person der Liste wählen."))
+    if prefix == "p":
+        return found, None
+    if prefix == "m":
+        return None, found
+    raise PlanningError(_("Bitte eine Person der Liste wählen."), "person")
+
+
+def render_roles(
+    request: Request,
+    ctx: GroupContext,
+    db: DbSession,
+    project: PlanningProject,
+    day: PlanningShiftDay | None,
+    form: RoleForm | None = None,
+    errors: dict[str, str] | None = None,
+) -> HTMLResponse:
+    """Renders the duties of a day: responsible people, first and last.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: The project.
+    :param day: The day, ``None`` while the plan has none.
+    :param form: Values of the form of a new duty.
+    :param errors: Messages by field.
+    :return: The page, 422 with errors.
+    """
+    plan = shift_plan(db, ctx.group, project)
+    return templates.TemplateResponse(
+        request,
+        "organisation/shift_roles.html",
+        {
+            "ctx": ctx,
+            "project": project,
+            "plan": plan,
+            "day": day,
+            "roles": [each for each in plan.roles if day and each.role.day_id == day.id],
+            "values": form or RoleForm(day_id=str(day.id) if day else ""),
+            "errors": errors or {},
+            "people": person_choices(db, ctx.group, project),
+            "members": member_choices(db, ctx.group),
+            "base": plan_path(ctx, project.id),
+            "org_base": org_path(ctx),
+            **_labels(),
+        },
+        status_code=422 if errors else 200,
+    )
+
+
+@router.get("/projects/{project_id}/shifts/roles", response_class=HTMLResponse)
+def shift_roles(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    day: Annotated[str, Query(max_length=20)] = "",
+) -> HTMLResponse:
+    """Shows the duties of a day of the plan.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param day: Day ``YYYY-MM-DD``, else the next day of the plan.
+    :return: The page.
+    """
+    try:
+        chosen = _day(day, "day")
+    except PlanningError:
+        chosen = None
+    plan = shift_plan(db, ctx.group, project)
+    return render_roles(request, ctx, db, project, plan.day_of(chosen))
+
+
+@router.post("/projects/{project_id}/shift-roles", response_model=None)
+def create_role_route(
+    request: Request,
+    ctx: OrganisationShiftsAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    form: Annotated[RoleForm, Form()],
+) -> Response:
+    """Adds a duty to a day.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param form: The sent form.
+    :return: Redirect to the duties of the day, or the page with the message.
+    """
+    try:
+        try:
+            kind = ShiftRoleKind(form.kind)
+        except ValueError:
+            raise PlanningError(_("Bitte eine Art des Dienstes wählen."), "kind") from None
+        person_id, membership_id = _role_person(form.person)
+        role = create_role(
+            db,
+            ctx.group,
+            project,
+            RoleValues(
+                day_id=_uuid(form.day_id, "day_id", _("Bitte einen Tag der Liste wählen.")),
+                kind=kind,
+                area_id=_uuid(form.area_id, "area_id", _("Bitte einen Bereich der Liste wählen.")),
+                person_id=person_id,
+                membership_id=membership_id,
+                role=form.role,
+            ),
+        )
+    except PlanningError as error:
+        db.rollback()
+        plan = shift_plan(db, ctx.group, project)
+        day = next((each for each in plan.days if str(each.id) == form.day_id), None)
+        return render_roles(
+            request,
+            ctx,
+            db,
+            project,
+            day or plan.day_of(None),
+            form,
+            {error.field or "kind": str(error)},
+        )
+    db.commit()
+    day = db.get(PlanningShiftDay, role.day_id)
+    flash(request, _("Dienst eingetragen."))
+    return redirect_to(
+        f"{plan_path(ctx, project.id)}/roles?day={day.day.isoformat() if day else ''}"
+    )
+
+
+@router.post("/shift-roles/{shift_role_id}/delete", response_model=None)
+def delete_role_route(
+    request: Request, ctx: OrganisationShiftsAccess, db: DbSession, role: RoleByPath
+) -> Response:
+    """Deletes a duty of a day.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.schichten``.
+    :param db: Database session.
+    :param role: Role from the path.
+    :return: Redirect to the duties of the day.
+    """
+    day = db.get(PlanningShiftDay, role.day_id)
+    project_id = role.project_id
+    delete_role(db, role)
+    db.commit()
+    flash(request, _("Dienst gelöscht."))
+    return redirect_to(
+        f"{plan_path(ctx, project_id)}/roles?day={day.day.isoformat() if day else ''}"
+    )
+
+
+# --- People, print and PDF ----------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/shifts/people", response_class=HTMLResponse)
+def shift_people(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    overlaps: Annotated[bool, Query()] = False,
+) -> HTMLResponse:
+    """Lists every person of the plan with their shifts and duties and warns of overlaps.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param overlaps: Only people with overlapping shifts.
+    :return: The page.
+    """
+    rows = people_duties(shift_plan(db, ctx.group, project))
+    if overlaps:
+        rows = [each for each in rows if each.overlaps]
+    return templates.TemplateResponse(
+        request,
+        "organisation/shift_people.html",
+        {
+            "ctx": ctx,
+            "project": project,
+            "rows": rows,
+            "overlaps": overlaps,
+            # Links to the card index only for those who may open it
+            "helpers_base": f"{org_path(ctx)}/helpers" if ctx.can(HELPERS) else None,
+            "base": plan_path(ctx, project.id),
+            **_labels(),
+        },
+    )
+
+
+def _print_days(plan: ShiftPlan, day: str) -> list[PlanningShiftDay]:
+    """Picks the days of a print: one day asked for, else every day.
+
+    :param plan: The plan.
+    :param day: ``YYYY-MM-DD`` or empty.
+    :return: The days.
+    """
+    try:
+        chosen = _day(day, "day")
+    except PlanningError:
+        chosen = None
+    if chosen is None:
+        return plan.days
+    return [each for each in plan.days if each.day == chosen]
+
+
+@router.get("/projects/{project_id}/shifts/print", response_class=HTMLResponse)
+def print_shift_plan(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    day: Annotated[str, Query(max_length=20)] = "",
+) -> HTMLResponse:
+    """Shows the print view of a day (or every day) to hang up at the event.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param day: Day ``YYYY-MM-DD``, empty for every day.
+    :return: The page, a sheet per day without the frame of the app.
+    """
+    plan = shift_plan(db, ctx.group, project)
+    chosen = _print_days(plan, day)
+    return templates.TemplateResponse(
+        request,
+        "organisation/shift_print.html",
+        {
+            "project": project,
+            "group": ctx.group,
+            "grids": [plan.grid(each) for each in chosen],
+            "back": plan_path(ctx, project.id, chosen[0].day if len(chosen) == 1 else None),
+            "pdf_url": f"{plan_path(ctx, project.id)}.pdf"
+            + (f"?day={chosen[0].day.isoformat()}" if len(chosen) == 1 else ""),
+            "design_url": f"/g/{ctx.group.slug}/design.css",
+            "logo_url": f"/g/{ctx.group.slug}/logo",
+            "drawn_on": today(),
+            **_labels(),
+        },
+    )
+
+
+@router.get("/projects/{project_id}/shifts.pdf")
+def shift_plan_pdf(
+    request: Request,
+    ctx: GroupAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    day: Annotated[str, Query(max_length=20)] = "",
+) -> Response:
+    """Sends a day (or every day) of the shift plan as PDF, A4 landscape, a page per day.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param day: Day ``YYYY-MM-DD``, empty for every day.
+    :return: The PDF as download.
+    :raises HTTPException: 429 above the limit ``shifts``.
+    """
+    enforce(request, "shifts", str(ctx.user.id))
+    plan = shift_plan(db, ctx.group, project)
+    chosen = _print_days(plan, day)
+    pdf = render_shift_plan(
+        [plan.grid(each) for each in chosen], project.name, ctx.group.name, today()
+    )
+    suffix = f" {chosen[0].day.isoformat()}" if len(chosen) == 1 else ""
+    file_name = _("Schichtplan {project}").format(project=project.name) + f"{suffix}.pdf"
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{quote(file_name)}",
+            "Cache-Control": "private, no-store",
+        },
+    )

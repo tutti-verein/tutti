@@ -1,0 +1,47 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Take members of the group into the card index of helpers (#542, helper_routes.members_form): the members not yet in
+   it with a tick each and one circle for all. They stay linked, the card index shows their current display name.
+   Context: members (membership id, name), circles, base. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(base, _("Helfer")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Mitglieder übernehmen") }}</h1>
+    <p>{{ _("Mitglieder bleiben mit ihrem Konto verknüpft. Ändert sich ihr Name, zeigt die Kartei den neuen.") }}</p>
+  </div>
+</div>
+{% if members %}
+<form method="post" action="{{ base }}/members" class="nw-form">
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Mitglieder (%(count)s)", count=members|length) }}</legend>
+    <ul class="list-unstyled mb-0">
+      {% for membership_id, name in members %}
+      <li class="form-check">
+        <input class="form-check-input" type="checkbox" id="member-{{ membership_id }}" name="membership_id" value="{{ membership_id }}" checked>
+        <label class="form-check-label" for="member-{{ membership_id }}">{{ name }}</label>
+      </li>
+      {% endfor %}
+    </ul>
+  </fieldset>
+  <div class="nw-card">
+    <label class="form-label" for="circle">{{ _("Kreis") }}</label>
+    <select class="form-select" id="circle" name="circle">
+      <option value="">{{ _("– keiner –") }}</option>
+      {% for value in circles %}<option{% if loop.first %} selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Übernehmen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{{ _("Alle Mitglieder stehen schon in der Kartei.") }}</strong>
+</div>
+{% endif %}
+{% endblock %}

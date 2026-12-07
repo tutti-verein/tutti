@@ -4,11 +4,11 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Setlists</h1>
-    <p>{{ setlists | length }} {{ "Setlist" if setlists | length == 1 else "Setlists" }}</p>
+    <h1>{{ _("Setlists") }}</h1>
+    <p>{{ ngettext("%(num)s Setlist", "%(num)s Setlists", setlists | length) }}</p>
   </div>
   {% if ctx.can("noten.schreiben") %}
-  <a href="/g/{{ ctx.group.slug }}/setlists/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Setlist anlegen</a>
+  <a href="/g/{{ ctx.group.slug }}/setlists/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Setlist anlegen") }}</a>
   {% endif %}
 </div>
 {% if setlists %}
@@ -29,12 +29,12 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-list-ol" aria-hidden="true"></i>
-  <strong>Noch keine Setlists.</strong>
+  <strong>{{ _("Noch keine Setlists.") }}</strong>
   {% if ctx.can("noten.schreiben") %}
-  <p>Lege eine Setlist für euren nächsten Auftritt an und füge Stücke aus den Noten hinzu.</p>
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/setlists/new">Setlist anlegen</a>
+  <p>{{ _("Lege eine Setlist für euren nächsten Auftritt an und füge Stücke aus den Noten hinzu.") }}</p>
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/setlists/new">{{ _("Setlist anlegen") }}</a>
   {% else %}
-  <p>Dein Notenwart legt die Setlists für eure Auftritte an.</p>
+  <p>{{ _("Dein Notenwart legt die Setlists für eure Auftritte an.") }}</p>
   {% endif %}
 </div>
 {% endif %}

@@ -25,13 +25,14 @@ from tutti.config import Settings
 from tutti.db import DbSession
 from tutti.demo.tokens import issue_token
 from tutti.demo.users import DEMO_USERS, USERS_BY_KEY, DemoUser, ensure_demo_users
+from tutti.i18n import N_, _
 from tutti.models import User
 from tutti.ratelimit import client_address, enforce
 from tutti.templating import templates
 
 router = APIRouter(tags=["demo"])
 
-UNKNOWN_USER = "Diesen Demo-Zugang gibt es nicht."
+UNKNOWN_USER = N_("Diesen Demo-Zugang gibt es nicht.")
 
 
 def require_demo(request: Request, *, api: bool = False) -> Settings:
@@ -107,7 +108,7 @@ def demo_login(
     enforce(request, "login", client_address(request))
     demo = USERS_BY_KEY.get(user)
     if demo is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, UNKNOWN_USER)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(UNKNOWN_USER))
     stored = demo_user(db, demo)
     request.session.clear()
     request.session[SESSION_USER_KEY] = str(stored.id)
@@ -146,7 +147,10 @@ def _info(demo: DemoUser) -> DemoUserInfo:
     :return: Its public fields.
     """
     return DemoUserInfo(
-        key=demo.key, name=demo.name, label=demo.label, description=demo.description
+        key=demo.key,
+        name=demo.name,
+        label=str(demo.label),
+        description=str(demo.description),
     )
 
 
@@ -177,7 +181,7 @@ def demo_token(request: Request, db: DbSession, body: DemoTokenRequest) -> DemoT
     enforce(request, "login", client_address(request))
     demo = USERS_BY_KEY.get(body.user)
     if demo is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, UNKNOWN_USER)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _(UNKNOWN_USER))
     demo_user(db, demo)
     token, seconds = issue_token(settings, demo)
     return DemoToken(access_token=token, expires_in=seconds, user=_info(demo))

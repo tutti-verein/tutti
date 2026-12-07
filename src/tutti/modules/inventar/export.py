@@ -28,8 +28,10 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.groups.account_export import csv_bytes
+from tutti.i18n import _
 from tutti.models import Loan
 from tutti.modules.inventar.access import ISSUE, WRITE
+from tutti.modules.inventar.german import german
 from tutti.modules.inventar.loans import issued_units, open_item_loans
 from tutti.modules.inventar.maintenance import repair_items
 from tutti.modules.inventar.service import CONDITION_LABELS
@@ -120,7 +122,7 @@ def columns_for(area: ItemType | None) -> list[tuple[str, str]]:
     details: dict[str, str] = {}
     for item_type in areas:
         for item_field in item_type.fields:
-            details.setdefault(f"details.{item_field.key}", item_field.label)
+            details.setdefault(f"details.{item_field.key}", german(item_field.label))
     return [*IMPORT_COLUMNS, *details.items(), *EXTRA_COLUMNS]
 
 
@@ -174,7 +176,7 @@ def _row(
     stock = any(found.stock for found in loans) or item.quantity != 1
     values: dict[str, Cell] = {
         "number": item.number,
-        "area": TYPES_BY_KEY[item.area].label if item.area in TYPES_BY_KEY else item.area,
+        "area": german(TYPES_BY_KEY[item.area].label) if item.area in TYPES_BY_KEY else item.area,
         "category": item.category.name if item.category is not None else None,
         "name": item.name,
         "manufacturer": item.manufacturer,
@@ -182,7 +184,7 @@ def _row(
         "serial_number": item.serial_number,
         "quantity": item.quantity,
         "unit": item.unit,
-        "condition": CONDITION_LABELS.get(item.condition) if item.condition else None,
+        "condition": german(CONDITION_LABELS[item.condition]) if item.condition else None,
         "location": item.location,
         "last_checked_on": item.last_checked_on,
         "check_kind": item.check_kind,
@@ -229,15 +231,16 @@ def build_export(
     :raises ExportTooLargeError: When more than ``MAX_EXPORT`` items match.
     """
     columns = columns_for(area)
-    keys = [key for key, _ in columns]
+    keys = [key for key, _label in columns]
     found, total = search_items(
         db, ctx.group, area.key if area else None, replace(filters, page=1, per_page=MAX_EXPORT)
     )
     # Also with ticked rows: they are picked from the first MAX_EXPORT matches only
     if total > MAX_EXPORT:
         raise ExportTooLargeError(
-            f"Es passen höchstens {MAX_EXPORT:,} Gegenstände in eine Datei, bitte die Liste "
-            "filtern.".replace(",", ".")
+            _(
+                "Es passen höchstens {limit} Gegenstände in eine Datei, bitte die Liste filtern."
+            ).format(limit=f"{MAX_EXPORT:,}".replace(",", "."))
         )
     if ids:
         wanted = set(ids)
@@ -249,7 +252,7 @@ def build_export(
         _row(ctx, visible, keys, loans.get(visible.item.id, []), visible.item.id in repairs)
         for visible in found
     ]
-    return Export(keys=keys, headers=[label for _, label in columns], rows=rows)
+    return Export(keys=keys, headers=[label for _key, label in columns], rows=rows)
 
 
 def _csv_cell(key: str, value: Cell) -> str | int:

@@ -23,6 +23,7 @@ from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
+from tutti.i18n import _
 from tutti.loans.slip_settings import (
     SIGNATURES_ANCHOR,
     may_change_slip_settings,
@@ -157,9 +158,9 @@ def save_terms(
     db.commit()
     label = next(entry.label for entry in available_scopes(ctx.group) if entry.key == scope)
     if stored:
-        flash(request, f"Leihbedingungen „{label}“ gespeichert.")
+        flash(request, _("Leihbedingungen „{label}“ gespeichert.").format(label=label))
     else:
-        flash(request, f"Leihbedingungen „{label}“ entfernt.")
+        flash(request, _("Leihbedingungen „{label}“ entfernt.").format(label=label))
     return redirect_to(f"{page_path(ctx)}#{anchor(scope)}")
 
 
@@ -189,9 +190,9 @@ def save_signatures(
     settings = store_slip_settings(ctx.group, signatures=signatures, guardian_line=guardian_line)
     db.commit()
     if not settings.signatures:
-        flash(request, "Der Schein druckt keine Unterschriftszeilen.")
+        flash(request, _("Der Schein druckt keine Unterschriftszeilen."))
     elif settings.guardian_line:
-        flash(request, "Der Schein druckt Unterschriftszeilen, auch für Erziehungsberechtigte.")
+        flash(request, _("Der Schein druckt Unterschriftszeilen, auch für Erziehungsberechtigte."))
     else:
-        flash(request, "Der Schein druckt Unterschriftszeilen.")
+        flash(request, _("Der Schein druckt Unterschriftszeilen."))
     return redirect_to(f"{page_path(ctx)}#{SIGNATURES_ANCHOR}")

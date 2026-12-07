@@ -20,6 +20,7 @@ from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
+from tutti.i18n import _
 from tutti.modules import may_manage_shops
 from tutti.templating import templates
 from tutti.value_lists import MAX_LENGTH, SHOP, ValueListError, read_list, sent_values, set_list
@@ -120,5 +121,5 @@ def save_shops(
         return render_page(request, ctx, wanted, str(error))
     db.commit()
     if not (form.add_shop or form.remove_shop):
-        flash(request, "Shops gespeichert.")
+        flash(request, _("Shops gespeichert."))
     return redirect_to(f"/g/{ctx.group.slug}/admin/shops")

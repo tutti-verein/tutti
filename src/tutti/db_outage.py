@@ -26,6 +26,7 @@ from sqlalchemy.exc import DBAPIError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from tutti.errors import is_api_request
+from tutti.i18n import N_, _
 from tutti.templating import templates
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ MARKER_HEADER = b"x-tutti-database-unavailable"
 # 08P01 (protocol violation) is a bug that a repeat would only hit again.
 UNAVAILABLE_SQLSTATES = ("08", "57P", "25006")
 NOT_UNAVAILABLE_SQLSTATES = ("08P01",)
-MESSAGE = (
+MESSAGE = N_(
     "Die Datenbank ist gerade nicht erreichbar. Bitte in ein paar Sekunden noch einmal versuchen."
 )
 
@@ -94,12 +95,12 @@ async def database_unavailable(request: Request, error: Exception) -> Response:
     )
     headers = {"Retry-After": str(RETRY_AFTER_SECONDS), MARKER_HEADER.decode(): "1"}
     if is_api_request(request) or request.url.path.startswith("/health"):
-        return JSONResponse({"detail": MESSAGE}, status_code=503, headers=headers)
+        return JSONResponse({"detail": _(MESSAGE)}, status_code=503, headers=headers)
     # A failed flush or commit expired the objects of the session, and get_db has closed it by
     # now; the layout must not touch the signed-in user any more
     request.state.user = None
     return templates.TemplateResponse(
-        request, "error.html", {"message": MESSAGE}, status_code=503, headers=headers
+        request, "error.html", {"message": _(MESSAGE)}, status_code=503, headers=headers
     )
 
 

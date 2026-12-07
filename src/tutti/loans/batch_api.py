@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.conditions import ConditionInput
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.loans.api import LoanOut, loan_out
 from tutti.loans.kinds import LoanKind
 from tutti.loans.many import MAX_MANY, NOTHING_ISSUED, IssueLine, SkippedLine, issue_many
@@ -73,6 +74,11 @@ class LoanManyInput(BaseModel):
         "as well goes with it once, with its own condition",
     )
     items: list[LoanManyLineInput] = Field(min_length=1, max_length=MAX_MANY)
+    override_reservation: bool = Field(
+        False,
+        description="Issue reserved objects too (#453); only for those who may change the "
+        "project or the object in the group that reserved it, others stay skipped",
+    )
 
     @model_validator(mode="after")
     def _someone(self) -> "LoanManyInput":
@@ -94,6 +100,11 @@ class LoanSkippedOut(BaseModel):
         description="Name of the object; 'Unbekanntes Objekt' for one the group does not see"
     )
     reason: str = Field(description="German reason, e.g. lent already, retired, not found")
+    reserved: bool = Field(
+        False,
+        description="A project reserved it for the period (#453) and the user may override that "
+        "with override_reservation; the reason names project and period",
+    )
 
 
 class LoanManyOut(BaseModel):
@@ -117,7 +128,12 @@ def skipped_out(lines: list[SkippedLine]) -> list[LoanSkippedOut]:
     :param lines: Skipped objects.
     :return: The models.
     """
-    return [LoanSkippedOut(object_id=s.object_id, label=s.label, reason=s.reason) for s in lines]
+    return [
+        LoanSkippedOut(
+            object_id=line.object_id, label=line.label, reason=line.reason, reserved=line.reserved
+        )
+        for line in lines
+    ]
 
 
 def described(db: Session, ctx: GroupContext, kind: LoanKind, loans: list[Loan]) -> list[LoanOut]:
@@ -162,6 +178,7 @@ def post_loans_many(ctx: ApiGroupAccess, db: DbSession, data: LoanManyInput) -> 
             due_on=data.due_on,
             note=data.note,
             with_parts=data.with_parts,
+            override_reservation=data.override_reservation,
         )
     except LoanError as error:
         db.rollback()
@@ -171,7 +188,7 @@ def post_loans_many(ctx: ApiGroupAccess, db: DbSession, data: LoanManyInput) -> 
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             {
-                "message": NOTHING_ISSUED.format(done=kind.done),
+                "message": _(NOTHING_ISSUED).format(done=kind.done),
                 "skipped": [line.model_dump(mode="json") for line in skipped_out(result.skipped)],
             },
         )

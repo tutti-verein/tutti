@@ -24,6 +24,7 @@ from tutti.access import ApiGroupAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.i18n import N_, _
 from tutti.links.service import links_for, may_create_links
 from tutti.loans.api import LoanOut, loan_out
 from tutti.models import (
@@ -94,9 +95,9 @@ from tutti.purchase import PurchaseError, parse_purchase
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
-ONLY_PRIMARY_GROUP = "Nur die Gruppe, der der Gegenstand gehört, kann ihn löschen."
-NO_WRITE_GRANT = "Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand zu ändern."
-WRONG_CATEGORY = "In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben."
+ONLY_PRIMARY_GROUP = N_("Nur die Gruppe, der der Gegenstand gehört, kann ihn löschen.")
+NO_WRITE_GRANT = N_("Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand zu ändern.")
+WRONG_CATEGORY = N_("In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben.")
 
 
 # --- models ---------------------------------------------------------------------------------
@@ -614,7 +615,7 @@ def field_out(area: ItemType) -> list[ItemFieldOut]:
     return [
         ItemFieldOut(
             key=field.key,
-            label=field.label,
+            label=str(field.label),
             max_length=field.max_length,
             listed=field.listed,
             default_options=list(field.default_options),
@@ -827,7 +828,9 @@ def area_or_422(key: str) -> ItemType:
     """
     found = TYPES_BY_KEY.get(key)
     if found is None:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Diesen Bereich gibt es nicht.")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
+        )
     return found
 
 
@@ -857,7 +860,7 @@ def check_checked_on(day: date | None) -> None:
     :raises InventoryError: for a day after today.
     """
     if day is not None and day > today():
-        raise InventoryError("Die letzte Prüfung liegt in der Zukunft.", field="last_checked_on")
+        raise InventoryError(_("Die letzte Prüfung liegt in der Zukunft."), field="last_checked_on")
 
 
 def may_store(group: Group) -> bool:
@@ -895,7 +898,7 @@ def require_write(ctx: GroupContext, visible: VisibleItem) -> None:
     :raises HTTPException: 403 when the grant only allows reading or issuing.
     """
     if WRITE not in allowed_permissions(visible, ctx.permissions):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_WRITE_GRANT)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(NO_WRITE_GRANT))
 
 
 def get_category(
@@ -961,14 +964,16 @@ def list_items(
     :raises HTTPException: 422 for an unknown area, origin, status, sort order or page size.
     """
     if area is not None and area not in TYPES_BY_KEY:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Diesen Bereich gibt es nicht.")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
+        )
     if origin not in ORIGINS or status_filter not in STATUSES or sort not in SORTS:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unbekannte Herkunft, Status oder Sortierung."
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannte Herkunft, Status oder Sortierung.")
         )
     if per_page not in PAGE_SIZES:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "per_page muss 10, 25, 50 oder 100 sein."
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("per_page muss 10, 25, 50 oder 100 sein.")
         )
     filters = ItemFilters(
         query=q.strip(),
@@ -1030,7 +1035,10 @@ def get_item_by_number(ctx: ApiGroupAccess, db: DbSession, inventory_number: str
     if len(found) > 1 and found[0].shared:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Mehrere Gruppen haben einen Gegenstand mit dieser Nummer. Bitte in der Liste suchen.",
+            _(
+                "Mehrere Gruppen haben einen Gegenstand mit dieser Nummer. "
+                "Bitte in der Liste suchen."
+            ),
         )
     return item_out_of(db, ctx, found[0])
 
@@ -1111,7 +1119,7 @@ def patch_item(
     item = visible.item
     sent = data.model_fields_set
     if "parent_id" in sent and visible.shared:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_PRIMARY)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY))
 
     def pick(name: str, current: Any) -> Any:
         """Takes the sent value of a field, or the current one when it was left out."""
@@ -1120,10 +1128,10 @@ def patch_item(
     try:
         name = pick("name", item.name)
         if name is None:
-            raise InventoryError("Die Bezeichnung fehlt.", field="name")
+            raise InventoryError(_("Die Bezeichnung fehlt."), field="name")
         quantity = pick("quantity", item.quantity)
         if quantity is None:
-            raise InventoryError("Die Anzahl fehlt.", field="quantity")
+            raise InventoryError(_("Die Anzahl fehlt."), field="quantity")
         number = pick("number", item.number)
         last_checked_on = pick("last_checked_on", item.last_checked_on)
         check_checked_on(last_checked_on)
@@ -1149,7 +1157,7 @@ def patch_item(
             purchase=purchase_values(data.purchase if "purchase" in sent else None, item),
         )
         if not may_categorise(db, ctx.group, visible, values.category_id):
-            raise InventoryError(WRONG_CATEGORY, field="category_id")
+            raise InventoryError(_(WRONG_CATEGORY), field="category_id")
         # The set first: a quantity is refused for items of a set, so taking an item out and
         # giving it a quantity work in one request
         if "parent_id" in sent:
@@ -1180,7 +1188,7 @@ def post_retire(
     day = data.retired_on or today()
     if day > today():
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "Das Datum liegt in der Zukunft."
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Datum liegt in der Zukunft.")
         )
     try:
         retire_item(db, visible.item, day, data.reason)
@@ -1224,7 +1232,7 @@ def remove_item(
     :raises HTTPException: 403 for an item another group shares.
     """
     if visible.shared:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_PRIMARY_GROUP)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY_GROUP))
     delete_item(db, visible.item, file_store(request.app.state.settings))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -1248,7 +1256,7 @@ def list_categories(ctx: ApiGroupAccess, db: DbSession) -> CategoriesOut:
         db.commit()
     return CategoriesOut(
         areas=[
-            AreaOut(key=area.key, label=area.label, prefix=area.prefix, fields=field_out(area))
+            AreaOut(key=area.key, label=str(area.label), prefix=area.prefix, fields=field_out(area))
             for area in TYPES_BY_KEY.values()
         ],
         categories=[category_out(category) for category in categories(db, ctx.group)],

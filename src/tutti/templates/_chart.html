@@ -8,32 +8,32 @@
 <figure class="nw-chart">
   <figcaption class="nw-chart-head">
     <span class="nw-chart-title">{% if c.path %}<a href="/g/{{ slug }}{{ c.path }}">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</span>
-    <span class="nw-chart-total">{{ v.total }} gesamt</span>
+    <span class="nw-chart-total">{{ _("%(total)s gesamt", total=v.total) }}</span>
   </figcaption>
   {# One series needs no legend, the title says what it is #}
   {% if c.series | length > 1 %}
-  <ul class="nw-chart-legend" aria-label="Legende">
+  <ul class="nw-chart-legend" aria-label="{{ _("Legende") }}">
     {% for s in c.series %}
     <li><span class="nw-chart-swatch {{ swatch[loop.index0] }}" aria-hidden="true"></span>{{ s.label }}</li>
     {% endfor %}
   </ul>
   {% endif %}
   {% if v.empty %}
-  <p class="nw-chart-empty">Keine Werte in diesem Zeitraum.</p>
+  <p class="nw-chart-empty">{{ _("Keine Werte in diesem Zeitraum.") }}</p>
   {% else %}
   {{ v.svg }}
   {% endif %}
   {% if c.note %}<p class="nw-chart-note">{{ c.note }}</p>{% endif %}
   <details class="nw-chart-table">
-    <summary>Als Tabelle</summary>
+    <summary>{{ _("Als Tabelle") }}</summary>
     <div class="table-responsive">
       <table class="table table-sm">
         <caption class="visually-hidden">{{ c.title }}</caption>
         <thead>
           <tr>
-            <th scope="col">Zeitraum</th>
+            <th scope="col">{{ _("Zeitraum") }}</th>
             {% for s in c.series %}<th scope="col">{{ s.label }}</th>{% endfor %}
-            {% if c.series | length > 1 %}<th scope="col">Summe</th>{% endif %}
+            {% if c.series | length > 1 %}<th scope="col">{{ _("Summe") }}</th>{% endif %}
           </tr>
         </thead>
         <tbody>

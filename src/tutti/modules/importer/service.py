@@ -15,6 +15,7 @@ of an editor.
 """
 
 import logging
+import re
 import threading
 import time
 import uuid
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from tutti.config import Settings
 from tutti.filestore import file_store
+from tutti.i18n import N_, _
 from tutti.models import (
     Account,
     AccountState,
@@ -75,7 +77,9 @@ STALE_AFTER = timedelta(minutes=5)
 MAX_ATTEMPTS = 3
 # Key of the advisory lock the workers take while claiming a job ("nw-import" as a number)
 CLAIM_LOCK = 0x6E772D696D706F72
-ABANDONED = "Die Verarbeitung wurde unterbrochen und zu oft wiederholt."
+# Messages of the worker are stored German (``ImportJob.message``) and marked with ``N_``;
+# ``display_message`` translates them for the list and the API
+ABANDONED = N_("Die Verarbeitung wurde unterbrochen und zu oft wiederholt.")
 
 
 def import_key(group_id: uuid.UUID, job_id: uuid.UUID) -> str:
@@ -169,7 +173,7 @@ def create_job(
         source_metadata=source_metadata,
         setlist_id=setlist_id,
         setlist_placeholder=setlist_placeholder,
-        message="Wartet auf die Verarbeitung",
+        message=N_("Wartet auf die Verarbeitung"),
     )
     db.add(job)
     db.commit()
@@ -358,7 +362,7 @@ def requeue_stale(db: Session) -> int:
         if job.attempts >= MAX_ATTEMPTS:
             job.status, job.message, job.finished_at = ImportJobStatus.FAILED, ABANDONED, utc_now()
         else:
-            job.status, job.progress, job.message = ImportJobStatus.QUEUED, 0, "Wartet erneut"
+            job.status, job.progress, job.message = ImportJobStatus.QUEUED, 0, N_("Wartet erneut")
     db.commit()
     return len(stale)
 
@@ -468,7 +472,7 @@ def claim_next(db: Session, max_running_per_group: int = 0) -> ImportJob | None:
     now = utc_now()
     job.status, job.started_at, job.heartbeat_at = ImportJobStatus.RUNNING, now, now
     job.attempts += 1
-    job.progress, job.message = 0, "Wird verarbeitet"
+    job.progress, job.message = 0, N_("Wird verarbeitet")
     db.commit()
     return job
 
@@ -506,8 +510,26 @@ def report(db: Session, job: ImportJob, progress: int, message: str) -> None:
     db.commit()
 
 
+# "Seite 3 von 12 gelesen", the progress message of the reading step
+PAGE_PROGRESS = re.compile(r"^Seite (\d+) von (\d+) gelesen$")
+
+
+def display_message(message: str) -> str:
+    """Translates a stored message of a job for the list.
+
+    :param message: ``ImportJob.message`` as stored, German.
+    :return: The message in the language of the request; unknown texts stay as they are.
+    """
+    match = PAGE_PROGRESS.match(message)
+    if match:
+        return _("Seite {done} von {total} gelesen").format(
+            done=match.group(1), total=match.group(2)
+        )
+    return _(message) if message else ""
+
+
 class JobFailedError(Exception):
-    """A job cannot be done; the message is German and shown in the list."""
+    """A job cannot be done; the message is German (marked with ``N_``) and shown in the list."""
 
 
 def recognize_pages(
@@ -536,7 +558,7 @@ def recognize_pages(
         with job_pdf(settings, job) as pdf:
             pages = read_document(str(pdf), ocr or run_tesseract, step)
     except OcrUnavailableError as error:
-        raise JobFailedError("Die Texterkennung (Tesseract) ist nicht installiert.") from error
+        raise JobFailedError(N_("Die Texterkennung (Tesseract) ist nicht installiert.")) from error
     db.add_all(
         ImportPage(
             job_id=job.id,
@@ -659,7 +681,7 @@ def process_job(db: Session, settings: Settings, job: ImportJob) -> None:
     :raises JobFailedError: When the job cannot be done for a known reason.
     """
     recognize_pages(db, settings, job)
-    report(db, job, 99, "Stimmen werden zugeordnet")
+    report(db, job, 99, N_("Stimmen werden zugeordnet"))
     assign_parts(db, settings, job)
     suggest_for(db, job)
     if job.source_metadata:
@@ -713,10 +735,13 @@ def run_one(factory: sessionmaker[Session], settings: Settings) -> bool:
         except Exception:  # noqa: BLE001 - one broken PDF must not stop the queue
             logger.exception("Import job %s failed", job.id)
             db.rollback()
-            job.status, job.message = ImportJobStatus.FAILED, "Die Verarbeitung ist fehlgeschlagen."
+            job.status, job.message = (
+                ImportJobStatus.FAILED,
+                N_("Die Verarbeitung ist fehlgeschlagen."),
+            )
             IMPORT_FAILED.inc()
         else:
-            job.status, job.progress, job.message = ImportJobStatus.DONE, 100, "Fertig"
+            job.status, job.progress, job.message = ImportJobStatus.DONE, 100, N_("Fertig")
             IMPORT_PAGES.inc(job.page_count)
         job.finished_at = utc_now()
         db.commit()

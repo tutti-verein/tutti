@@ -9,6 +9,9 @@ worker of the app runs as well; whoever locks a queued job first processes it.
 The forScore setlist export (#390) is invented like everything else: a separator, two parts with
 key, time signature and tempo, and a line whose PDF is missing. It leaves a draft setlist with
 hint lines and two jobs whose review shows the fields from forScore.
+
+The English group (#576) gets the same with English titles, headers, names and file names; the
+status texts of a job are translated by the interface and stay as they are.
 """
 
 import io
@@ -24,6 +27,7 @@ from tutti.models.base import utc_now
 from tutti.modules.importer.forscore_upload import import_setlist_export
 from tutti.modules.importer.service import count_finished, create_job, process_job
 from tutti.musical_keys import MusicalKey
+from tutti.seed.language import english
 from tutti.seed.members import SUBJECT_PREFIX
 from tutti.seed.samples import forscore_export, part_pdf, parts_pdf
 
@@ -43,6 +47,7 @@ IMPORT_HEADERS = [
 # An invented forScore setlist: name, then per PDF its name, title (with the part, as musicians
 # name them in forScore), composer field, label, page header, genre, tempo, time signature, key
 FORSCORE_SETLIST = "Frühjahrskonzert aus forScore"
+FORSCORE_SETLIST_EN = "Spring Concert from forScore"
 FORSCORE_PIECES = [
     (
         "Beispielmarsch Trompete 1.pdf",
@@ -67,8 +72,47 @@ FORSCORE_PIECES = [
         "Eb",
     ),
 ]
+# The same two parts for the English group
+FORSCORE_PIECES_EN = [
+    (
+        "Example March Trumpet 1.pdf",
+        "Example March Trumpet 1",
+        join_composer("Erica Sample", "Max Example"),
+        "Trumpet",
+        "Trumpet in Bb 1",
+        "March",
+        116,
+        "2/4",
+        "Bb",
+    ),
+    (
+        "Polka from Sampletown Tenor Horn 1.pdf",
+        "Polka from Sampletown Tenor Horn 1",
+        "Hans Example",
+        "Tenor Horn",
+        "Tenor Horn 1",
+        "Polka",
+        132,
+        "2/4",
+        "Eb",
+    ),
+]
 # A line whose PDF the musician did not export
 FORSCORE_MISSING = "Abendlied"
+FORSCORE_MISSING_EN = "Evening Hymn"
+# The first import job of the English group (#576): title, headers, file name and the separator
+IMPORT_TITLE_EN = "Festival March for Exampleton"
+IMPORT_HEADERS_EN = [
+    "Score",
+    "Flute 1",
+    "Clarinet in Bb 1",
+    "Clarinet in Bb 2",
+    "Trumpet in Bb 1",
+    "Tenor Horn 1",
+    "Trombone",
+    "Tuba",
+]
+IMPORT_FILE_EN = "New scores Festival March.pdf"
 
 
 def seed_import(db: Session, settings: Settings, group: Group) -> None:
@@ -83,10 +127,14 @@ def seed_import(db: Session, settings: Settings, group: Group) -> None:
     editor_id = db.scalar(
         select(User.id).where(User.oidc_subject == f"{SUBJECT_PREFIX}{group.slug}:0")
     )
-    content = parts_pdf(IMPORT_HEADERS, IMPORT_TITLE)
-    job_id = create_job(
-        db, settings, group.id, editor_id, "Neue Noten Festmarsch.pdf", io.BytesIO(content)
-    ).id
+    in_english = english(group)
+    content = parts_pdf(
+        IMPORT_HEADERS_EN if in_english else IMPORT_HEADERS,
+        IMPORT_TITLE_EN if in_english else IMPORT_TITLE,
+        "Page" if in_english else "Seite",
+    )
+    file_name = IMPORT_FILE_EN if in_english else "Neue Noten Festmarsch.pdf"
+    job_id = create_job(db, settings, group.id, editor_id, file_name, io.BytesIO(content)).id
     run_job(db, settings, job_id)
     seed_forscore_import(db, settings, group, editor_id)
 
@@ -102,19 +150,23 @@ def seed_forscore_import(
     :param editor_id: The Notenwart the upload runs in the name of.
     :raises JobFailedError: When a job fails; it is then marked as failed.
     """
+    in_english = english(group)
+    name = FORSCORE_SETLIST_EN if in_english else FORSCORE_SETLIST
     outcome = import_setlist_export(
-        db, settings, group.id, editor_id, read_setlist(FORSCORE_SETLIST)
+        db, settings, group.id, editor_id, read_setlist(name, in_english=in_english)
     )
     for job in outcome.jobs:
         run_job(db, settings, job.id)
 
 
-def read_setlist(name: str) -> SetlistExport:
+def read_setlist(name: str, *, in_english: bool = False) -> SetlistExport:
     """Builds and reads the invented forScore export, the way the upload reads a file.
 
     :param name: Name of the setlist.
+    :param in_english: Use the English titles and texts (#576).
     :return: The read export.
     """
+    pieces = FORSCORE_PIECES_EN if in_english else FORSCORE_PIECES
     files = [
         (
             path,
@@ -128,17 +180,26 @@ def read_setlist(name: str) -> SetlistExport:
                 "key": encode_key(MusicalKey.from_code(key)),
                 "difficulty": 2,
             },
-            part_pdf(header, title, pages=1),
+            part_pdf(header, title, pages=1, page_word="Page" if in_english else "Seite"),
         )
-        for path, title, composer, label, header, genre, bpm, signature, key in FORSCORE_PIECES
+        for path, title, composer, label, header, genre, bpm, signature, key in pieces
     ]
     lines = [
-        {"Title": "Erster Teil", "FilePath": "", "Identifier": "fs-0", "Placeholder": 1},
+        {
+            "Title": "First Half" if in_english else "Erster Teil",
+            "FilePath": "",
+            "Identifier": "fs-0",
+            "Placeholder": 1,
+        },
         *(
             {"Title": title, "FilePath": path, "Identifier": f"fs-{number}"}
-            for number, (path, title, *_) in enumerate(FORSCORE_PIECES, start=1)
+            for number, (path, title, *_) in enumerate(pieces, start=1)
         ),
-        {"Title": FORSCORE_MISSING, "FilePath": "Abendlied.pdf", "Identifier": "fs-9"},
+        {
+            "Title": FORSCORE_MISSING_EN if in_english else FORSCORE_MISSING,
+            "FilePath": "Evening Hymn.pdf" if in_english else "Abendlied.pdf",
+            "Identifier": "fs-9",
+        },
     ]
     return read_setlist_export(forscore_export(lines, files), name)
 

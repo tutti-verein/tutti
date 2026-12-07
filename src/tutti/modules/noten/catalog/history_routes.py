@@ -15,6 +15,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.history.service import add_correction, history_kind_for
 from tutti.history.views import render_history
+from tutti.i18n import _
 from tutti.modules.noten.catalog.routes import GroupScoreSet
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 
@@ -87,7 +88,7 @@ def add_score_set_correction(
     if note.strip():
         add_correction(db, ctx, kind, score_set.id, note.strip())
         db.commit()
-        flash(request, "Korrektur eingetragen.")
+        flash(request, _("Korrektur eingetragen."))
     return RedirectResponse(
         f"/g/{ctx.group.slug}/scores/{score_set.id}#verlauf", status.HTTP_303_SEE_OTHER
     )

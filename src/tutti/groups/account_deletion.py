@@ -34,6 +34,7 @@ from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.account_export import export_directory_key
 from tutti.groups.accounts import AccountError
+from tutti.i18n import N_, _
 from tutti.models import (
     Account,
     AccountExport,
@@ -50,10 +51,10 @@ from tutti.models import (
 
 logger = logging.getLogger(__name__)
 
-NOT_MARKED = "Nur Konten im Zustand „Zur Löschung“ lassen sich endgültig löschen."
-LAST_ACCOUNT = "Das letzte Konto lässt sich nicht löschen."
-WRONG_NAME = "Der eingegebene Name stimmt nicht mit dem Namen des Kontos überein."
-BUSY = (
+NOT_MARKED = N_("Nur Konten im Zustand „Zur Löschung“ lassen sich endgültig löschen.")
+LAST_ACCOUNT = N_("Das letzte Konto lässt sich nicht löschen.")
+WRONG_NAME = N_("Der eingegebene Name stimmt nicht mit dem Namen des Kontos überein.")
+BUSY = N_(
     "Für dieses Konto läuft noch ein Import oder Export. Bitte warte, bis er fertig ist, "
     "und lösche das Konto dann."
 )
@@ -94,11 +95,11 @@ def check_deletable(db: Session, account: Account, confirm_name: str) -> None:
         does not match, or an import or export of the account is still at work.
     """
     if account.state != AccountState.DELETION:
-        raise AccountError(NOT_MARKED)
+        raise AccountError(_(NOT_MARKED))
     if db.scalar(select(func.count()).select_from(Account)) <= 1:
-        raise AccountError(LAST_ACCOUNT)
+        raise AccountError(_(LAST_ACCOUNT))
     if confirm_name.strip() != account.name:
-        raise AccountError(WRONG_NAME)
+        raise AccountError(_(WRONG_NAME))
     # A worker still at work would write files below a prefix that is about to go
     busy_import = db.scalar(
         select(ImportJob.id)
@@ -115,7 +116,7 @@ def check_deletable(db: Session, account: Account, confirm_name: str) -> None:
         .limit(1)
     )
     if busy_import is not None or busy_export is not None:
-        raise AccountError(BUSY)
+        raise AccountError(_(BUSY))
 
 
 def delete_account(

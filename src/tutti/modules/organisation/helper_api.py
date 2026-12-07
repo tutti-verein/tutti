@@ -1,0 +1,819 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""JSON routes for the card index of helpers and the requests per project (#542).
+
+Below ``/api/v1/g/{slug}/organisation``:
+
+- ``GET|POST …/helpers`` list (search and filters) and add people, ``POST …/helpers/from-members``
+  takes members over, ``GET|PATCH …/helpers/settings`` reads and changes circles and the years
+  after which a person is suggested for deletion.
+- ``GET|PATCH|DELETE …/helpers/{helper_id}`` one person (deleting anonymises their requests),
+  ``GET …/helpers/{helper_id}/requests`` the projects the person was asked for.
+- ``GET|POST …/projects/{project_id}/requests`` the request list of a project and new requests,
+  ``POST …/requests/previous`` takes over last year's list, ``GET …/requests/export`` downloads it.
+- ``GET|PATCH|DELETE …/helper-requests/{helper_request_id}`` one request,
+  ``GET|POST …/helper-requests/{helper_request_id}/events`` its history and corrections.
+
+Every route needs ``organisation.helfer`` besides the read permission of the module (checked by
+the registry): the card index holds phone numbers, emails and notes of people without an account.
+A person, request or project of another group answers 404, a value that breaks a rule 422.
+"""
+
+import uuid
+from datetime import date, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field
+
+from tutti.access import GroupContext
+from tutti.clock import today
+from tutti.db import DbSession
+from tutti.history.service import add_correction, events_page, history_kind_for
+from tutti.history.views import (
+    CorrectionInput,
+    EventOut,
+    EventPageOut,
+    event_out,
+    event_page_out,
+    may_see_recipients,
+)
+from tutti.i18n import _
+from tutti.models import PlanningPerson, PlanningProject, PlanningRequest, RequestStatus
+from tutti.modules.organisation.access import ApiOrganisationHelpersAccess
+from tutti.modules.organisation.api import ProjectByPath, unprocessable
+from tutti.modules.organisation.contacts import MAX_EMAIL, MAX_PHONE
+from tutti.modules.organisation.helper_export import FORMATS, file_name, render
+from tutti.modules.organisation.helpers import (
+    MAX_PERSON_NAME,
+    MAX_RETENTION_YEARS,
+    MAX_SHIFTS,
+    REQUEST_KIND,
+    Asker,
+    PeopleFilter,
+    PersonRow,
+    PersonValues,
+    RequestFilter,
+    RequestRow,
+    RequestValues,
+    _previous_requests,
+    add_members,
+    add_requests,
+    circles,
+    create_person,
+    delete_person,
+    delete_request,
+    is_stale,
+    people,
+    person_in_group,
+    person_projects,
+    person_row,
+    project_requests,
+    projects_with_shifts,
+    request_in_group,
+    retention_years,
+    set_circles,
+    set_retention_years,
+    shift_counts,
+    stale_since,
+    take_over_previous,
+    update_person,
+    update_request,
+)
+from tutti.modules.organisation.service import MAX_DESCRIPTION, MAX_NAME, PlanningError
+from tutti.ratelimit import enforce
+
+router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
+
+
+class HelperOut(BaseModel):
+    """A person of the card index with phone, email and note."""
+
+    id: uuid.UUID
+    name: str = Field(
+        description="Name to show: display name of a linked member, else first and last name"
+    )
+    first_name: str | None
+    last_name: str
+    phone: str | None
+    email: str | None
+    circle: str | None = Field(description="Circle from the list of the group, e.g. `Aktiv`")
+    affiliation: str | None = Field(description="Where the person is known from")
+    note: str | None = Field(description="Note on the person, plain text")
+    archived: bool
+    membership_id: uuid.UUID | None = Field(description="Linked member, `null` for others")
+    last_asked: date | None = Field(description="Day of the latest request, `null` without one")
+    stale: bool = Field(description="Not asked for longer than the retention years of the group")
+    created_at: datetime
+    updated_at: datetime
+
+
+class HelperInput(BaseModel):
+    """A new person of the card index."""
+
+    last_name: str = Field(min_length=1, max_length=MAX_PERSON_NAME)
+    first_name: str | None = Field(None, max_length=MAX_PERSON_NAME)
+    phone: str | None = Field(None, max_length=MAX_PHONE)
+    email: str | None = Field(None, max_length=MAX_EMAIL)
+    circle: str | None = Field(None, max_length=MAX_NAME)
+    affiliation: str | None = Field(None, max_length=MAX_NAME)
+    note: str | None = Field(None, max_length=MAX_DESCRIPTION)
+    archived: bool = False
+
+
+class HelperPatch(BaseModel):
+    """Changes to a person; only the fields sent change."""
+
+    last_name: str | None = Field(None, min_length=1, max_length=MAX_PERSON_NAME)
+    first_name: str | None = Field(None, max_length=MAX_PERSON_NAME)
+    phone: str | None = Field(None, max_length=MAX_PHONE)
+    email: str | None = Field(None, max_length=MAX_EMAIL)
+    circle: str | None = Field(None, max_length=MAX_NAME)
+    affiliation: str | None = Field(None, max_length=MAX_NAME)
+    note: str | None = Field(None, max_length=MAX_DESCRIPTION)
+    archived: bool | None = None
+
+
+class MembersInput(BaseModel):
+    """Members taken into the card index."""
+
+    membership_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    circle: str | None = Field(None, max_length=MAX_NAME, description="Circle of all of them")
+
+
+class HelperSettingsOut(BaseModel):
+    """Settings of the card index of a group."""
+
+    circles: list[str] = Field(
+        description="Circles in their order, preset `Aktiv`, `Passiv`, `Extern`"
+    )
+    retention_years: int = Field(description="Years without a request until the deletion hint")
+
+
+class HelperSettingsPatch(BaseModel):
+    """Changed settings; only the fields sent change."""
+
+    circles: list[str] | None = Field(
+        None, max_length=100, description="Empty brings back the preset"
+    )
+    retention_years: int | None = Field(None, ge=1, le=MAX_RETENTION_YEARS)
+
+
+class HelperProjectOut(BaseModel):
+    """A project a person was asked for, with the answer."""
+
+    project_id: uuid.UUID
+    project_name: str
+    event_starts_on: date | None
+    request_id: uuid.UUID
+    status: RequestStatus
+    shifts: int | None = Field(description="Shifts promised")
+    shifts_planned: int | None = Field(
+        description="Shifts the person is assigned to in the shift plan of the project (#541), "
+        "`null` while the project has no shift"
+    )
+
+
+class HelperRequestOut(BaseModel):
+    """A request of a person for a project."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    person_id: uuid.UUID | None = Field(description="The person, `null` once deleted")
+    name: str = Field(description="Name of the person, `Person gelöscht` once deleted")
+    circle: str | None
+    phone: str | None
+    email: str | None
+    status: RequestStatus
+    requested_by_membership_id: uuid.UUID | None
+    requested_by_name: str | None = Field(description="Member who asked, as at the time")
+    requested_on: date | None
+    shifts: int | None = Field(description="Shifts promised")
+    wishes: str | None
+    note: str | None = Field(description="Note on this request, does not come along to next year")
+    previous_status: RequestStatus | None = Field(description="Answer in the previous project")
+    previous_shifts: int | None = Field(description="Shifts promised in the previous project")
+    shifts_planned: int | None = Field(
+        description="Shifts the person is assigned to in the shift plan of the project (#541), "
+        "`null` while the project has no shift"
+    )
+    mismatch: str | None = Field(
+        description="Promise and shift plan disagree (#541): `not_assigned` (promised, not "
+        "assigned), `not_promised` (assigned without a yes), `more_than_promised`; `null` when "
+        "they agree or there is no plan"
+    )
+    created_at: datetime
+    updated_at: datetime
+
+
+class HelperRequestInput(BaseModel):
+    """People put on the request list of a project."""
+
+    person_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    status: RequestStatus = RequestStatus.OPEN
+
+
+class HelperRequestPatch(BaseModel):
+    """Changes to a request; only the fields sent change."""
+
+    status: RequestStatus | None = None
+    requested_by_membership_id: uuid.UUID | None = None
+    requested_on: date | None = None
+    shifts: int | None = Field(None, ge=0, le=MAX_SHIFTS)
+    wishes: str | None = Field(None, max_length=MAX_DESCRIPTION)
+    note: str | None = Field(None, max_length=MAX_DESCRIPTION)
+
+
+class TakeOverOut(BaseModel):
+    """Result of taking over last year's list."""
+
+    added: int = Field(description="Requests added")
+
+
+def helper_out(row: PersonRow, since: date) -> HelperOut:
+    """Converts a person of the card index.
+
+    :param row: The person with member name and latest request.
+    :param since: Day from ``stale_since``.
+    :return: The answer.
+    """
+    person = row.person
+    return HelperOut(
+        id=person.id,
+        name=row.name,
+        first_name=person.first_name,
+        last_name=person.last_name,
+        phone=person.phone,
+        email=person.email,
+        circle=person.circle,
+        affiliation=person.affiliation,
+        note=person.note,
+        archived=person.archived,
+        membership_id=person.membership_id,
+        last_asked=row.last_asked,
+        stale=is_stale(row, since),
+        created_at=person.created_at,
+        updated_at=person.updated_at,
+    )
+
+
+def request_out(row: RequestRow) -> HelperRequestOut:
+    """Converts a request with its person and last year's answer.
+
+    :param row: The request row.
+    :return: The answer.
+    """
+    request = row.request
+    person = row.person.person if row.person is not None else None
+    return HelperRequestOut(
+        id=request.id,
+        project_id=request.project_id,
+        person_id=request.person_id,
+        name=row.name,
+        circle=person.circle if person else None,
+        phone=person.phone if person else None,
+        email=person.email if person else None,
+        status=request.status,
+        requested_by_membership_id=request.requested_by_membership_id,
+        requested_by_name=request.requested_by_name,
+        requested_on=request.requested_on,
+        shifts=request.shifts,
+        wishes=request.wishes,
+        note=request.note,
+        previous_status=row.previous.status if row.previous is not None else None,
+        previous_shifts=row.previous.shifts if row.previous is not None else None,
+        shifts_planned=row.shifts_planned,
+        mismatch=row.mismatch,
+        created_at=request.created_at,
+        updated_at=request.updated_at,
+    )
+
+
+def _asker(ctx: GroupContext) -> Asker:
+    """Names the caller as the one who asked.
+
+    :param ctx: Group context.
+    :return: Membership (none for an app admin without one) and display name.
+    """
+    return Asker(ctx.membership.id if ctx.is_member else None, ctx.user.display_name)
+
+
+def _single_request(db: DbSession, ctx: GroupContext, request: PlanningRequest) -> HelperRequestOut:
+    """Converts one request, loading its person and last year's request.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :param request: The request.
+    :return: The answer.
+    """
+    row = None
+    previous = None
+    planned = None
+    if projects_with_shifts(db, [request.project_id]):
+        planned = 0
+    if request.person_id is not None:
+        person = db.get(PlanningPerson, request.person_id)
+        if person is not None:
+            row = person_row(db, ctx.group, person)
+        project = db.get(PlanningProject, request.project_id)
+        if project is not None:
+            previous = _previous_requests(db, project).get(request.person_id)
+        if planned is not None:
+            planned = shift_counts(db, [request.project_id]).get(
+                (request.project_id, request.person_id), 0
+            )
+    return request_out(RequestRow(request, row, previous, planned))
+
+
+def get_helper(
+    helper_id: uuid.UUID, ctx: ApiOrganisationHelpersAccess, db: DbSession
+) -> PlanningPerson:
+    """Loads the person of the path from the group.
+
+    :param helper_id: Id from the path.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :return: The person.
+    :raises HTTPException: 404 for a person of another group.
+    """
+    try:
+        return person_in_group(db, ctx.group, helper_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+
+
+def get_helper_request(
+    helper_request_id: uuid.UUID, ctx: ApiOrganisationHelpersAccess, db: DbSession
+) -> PlanningRequest:
+    """Loads the request of the path from the group.
+
+    :param helper_request_id: Id from the path.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :return: The request.
+    :raises HTTPException: 404 for a request of another group.
+    """
+    try:
+        return request_in_group(db, ctx.group, helper_request_id)
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+
+
+HelperByPath = Annotated[PlanningPerson, Depends(get_helper)]
+HelperRequestByPath = Annotated[PlanningRequest, Depends(get_helper_request)]
+
+
+# --- Card index -----------------------------------------------------------------------------
+
+
+@router.get("/helpers")
+def list_helpers(
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    q: Annotated[
+        str, Query(max_length=200, description="Search in name, affiliation, phone, email")
+    ] = "",
+    circle: Annotated[str, Query(max_length=200, description="Only this circle")] = "",
+    affiliation: Annotated[str, Query(max_length=200, description="Only this affiliation")] = "",
+    archived: Annotated[bool, Query(description="Archived people instead of active ones")] = False,
+    stale: Annotated[bool, Query(description="Only people suggested for deletion")] = False,
+) -> list[HelperOut]:
+    """Lists the card index of the group by last name.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param q: Search text.
+    :param circle: Only this circle.
+    :param affiliation: Only this affiliation.
+    :param archived: Archived people instead of active ones.
+    :param stale: Only people not asked for longer than the retention years.
+    :return: The people.
+    """
+    rows = people(db, ctx.group, PeopleFilter(q, circle, affiliation, archived, stale))
+    since = stale_since(db, ctx.group)
+    return [helper_out(row, since) for row in sorted(rows, key=lambda row: row.sort_key)]
+
+
+@router.post("/helpers", status_code=status.HTTP_201_CREATED)
+def create_helper(body: HelperInput, ctx: ApiOrganisationHelpersAccess, db: DbSession) -> HelperOut:
+    """Adds a person to the card index.
+
+    :param body: The person.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :return: The new person.
+    :raises HTTPException: 422 for a value that breaks a rule or an unknown circle.
+    """
+    try:
+        person = create_person(db, ctx.group, PersonValues(**body.model_dump()))
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    return helper_out(person_row(db, ctx.group, person), stale_since(db, ctx.group))
+
+
+@router.post("/helpers/from-members", status_code=status.HTTP_201_CREATED)
+def add_helpers_from_members(
+    body: MembersInput, ctx: ApiOrganisationHelpersAccess, db: DbSession
+) -> list[HelperOut]:
+    """Takes members into the card index, linked so their name follows the display name.
+
+    Members already in the card index are skipped.
+
+    :param body: Members and their circle.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :return: The new people.
+    :raises HTTPException: 422 for a member of another group or an unknown circle.
+    """
+    try:
+        created = add_members(db, ctx.group, body.membership_ids, body.circle)
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    since = stale_since(db, ctx.group)
+    return [helper_out(person_row(db, ctx.group, person), since) for person in created]
+
+
+def _settings_out(db: DbSession, ctx: GroupContext) -> HelperSettingsOut:
+    """Reads the settings of the card index.
+
+    :param db: Database session.
+    :param ctx: Group context.
+    :return: The answer.
+    """
+    return HelperSettingsOut(
+        circles=circles(db, ctx.group), retention_years=retention_years(db, ctx.group)
+    )
+
+
+@router.get("/helpers/settings")
+def get_helper_settings(ctx: ApiOrganisationHelpersAccess, db: DbSession) -> HelperSettingsOut:
+    """Reads circles and retention years of the card index.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :return: The settings.
+    """
+    return _settings_out(db, ctx)
+
+
+@router.patch("/helpers/settings")
+def update_helper_settings(
+    body: HelperSettingsPatch, ctx: ApiOrganisationHelpersAccess, db: DbSession
+) -> HelperSettingsOut:
+    """Changes circles and retention years; people keep a circle that leaves the list.
+
+    :param body: Fields to change.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :return: The settings as stored.
+    :raises HTTPException: 422 for a circle that is too long or a number out of range.
+    """
+    try:
+        if body.circles is not None:
+            set_circles(db, ctx.group, body.circles)
+        if body.retention_years is not None:
+            set_retention_years(db, ctx.group, body.retention_years)
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    return _settings_out(db, ctx)
+
+
+@router.get("/helpers/{helper_id}")
+def get_helper_api(
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, person: HelperByPath
+) -> HelperOut:
+    """Reads one person of the card index.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param person: Person from the path.
+    :return: The person.
+    """
+    return helper_out(person_row(db, ctx.group, person), stale_since(db, ctx.group))
+
+
+@router.patch("/helpers/{helper_id}")
+def update_helper(
+    body: HelperPatch, ctx: ApiOrganisationHelpersAccess, db: DbSession, person: HelperByPath
+) -> HelperOut:
+    """Changes a person; only the fields sent change.
+
+    :param body: Fields to change.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param person: Person from the path.
+    :return: The changed person.
+    :raises HTTPException: 422 for a value that breaks a rule or an emptied last name.
+    """
+    sent = body.model_fields_set
+    for required in ("last_name", "archived"):
+        if required in sent and getattr(body, required) is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                _("Das Feld {name} braucht einen Wert.").format(name=required),
+            )
+    fields = (
+        "last_name",
+        "first_name",
+        "phone",
+        "email",
+        "circle",
+        "affiliation",
+        "note",
+        "archived",
+    )
+    values = PersonValues(
+        **{name: getattr(body if name in sent else person, name) for name in fields}
+    )
+    try:
+        update_person(db, ctx.group, person, values)
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    return helper_out(person_row(db, ctx.group, person), stale_since(db, ctx.group))
+
+
+@router.delete("/helpers/{helper_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_helper(
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, person: HelperByPath
+) -> Response:
+    """Deletes a person; their requests stay without name, note and wishes.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param person: Person from the path.
+    :return: Empty answer.
+    """
+    delete_person(db, person)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/helpers/{helper_id}/requests")
+def list_helper_projects(
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, person: HelperByPath
+) -> list[HelperProjectOut]:
+    """Lists the projects a person was asked for, newest first.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param person: Person from the path.
+    :return: Project and answer per project.
+    """
+    return [
+        HelperProjectOut(
+            project_id=row.project.id,
+            project_name=row.project.name,
+            event_starts_on=row.project.event_starts_on,
+            request_id=row.request.id,
+            status=row.request.status,
+            shifts=row.request.shifts,
+            shifts_planned=row.shifts_planned,
+        )
+        for row in person_projects(db, person)
+    ]
+
+
+# --- Requests of a project ------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/requests")
+def list_helper_requests(
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    answer: Annotated[
+        RequestStatus | None, Query(alias="status", description="Only this answer")
+    ] = None,
+    mine: Annotated[bool, Query(description="Only requests the caller asked")] = False,
+    circle: Annotated[str, Query(max_length=200, description="Only this circle")] = "",
+    q: Annotated[str, Query(max_length=200, description="Search in the names")] = "",
+) -> list[HelperRequestOut]:
+    """Lists the request list of a project with last year's answers.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param project: Project from the path.
+    :param answer: Only this answer.
+    :param mine: Only requests the caller asked ("von mir angefragt").
+    :param circle: Only people of this circle.
+    :param q: Search text.
+    :return: The requests by name.
+    """
+    chosen = RequestFilter(
+        answer.value if answer else "",
+        ctx.membership.id if mine and ctx.is_member else None,
+        circle,
+        q,
+    )
+    if mine and not ctx.is_member:
+        return []
+    return [request_out(row) for row in project_requests(db, ctx.group, project, chosen)]
+
+
+@router.post("/projects/{project_id}/requests", status_code=status.HTTP_201_CREATED)
+def create_helper_requests(
+    body: HelperRequestInput,
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    project: ProjectByPath,
+) -> list[HelperRequestOut]:
+    """Puts people of the card index on the request list; people already on it are skipped.
+
+    :param body: People and the answer to start with.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param project: Project from the path.
+    :return: The new requests.
+    :raises HTTPException: 422 for a person of another group.
+    """
+    try:
+        created = add_requests(db, ctx.group, project, body.person_ids, body.status, _asker(ctx))
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    return [_single_request(db, ctx, request) for request in created]
+
+
+@router.post("/projects/{project_id}/requests/previous")
+def take_over_previous_requests(
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, project: ProjectByPath
+) -> TakeOverOut:
+    """Puts every person of the previous project on the list, open ("Vorjahr übernehmen").
+
+    The notes of the people stay, notes and wishes of last year's requests do not come along.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param project: Project from the path.
+    :return: How many requests were added.
+    :raises HTTPException: 422 when the project has no previous project.
+    """
+    try:
+        added = take_over_previous(db, ctx.group, project)
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    return TakeOverOut(added=added)
+
+
+@router.get(
+    "/projects/{project_id}/requests/export",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {media: {} for media in FORMATS.values()},
+            "description": "The request list as file",
+        }
+    },
+)
+def export_helper_requests(
+    request: Request,
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    file_format: Annotated[
+        str, Query(alias="format", pattern="^(xlsx|csv)$", description="`xlsx` or `csv`")
+    ] = "xlsx",
+) -> Response:
+    """Downloads the request list of a project as Excel or CSV file.
+
+    :param request: Current request, for the rate limit.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param project: Project from the path.
+    :param file_format: ``xlsx`` or ``csv``.
+    :return: The file.
+    """
+    enforce(request, "export", str(ctx.user.id))
+    content = render(project_requests(db, ctx.group, project), file_format, project)
+    name = file_name(ctx.group.slug, project, file_format, today())
+    return Response(
+        content,
+        media_type=FORMATS[file_format],
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+# --- One request ----------------------------------------------------------------------------
+
+
+@router.get("/helper-requests/{helper_request_id}")
+def get_helper_request_api(
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, item: HelperRequestByPath
+) -> HelperRequestOut:
+    """Reads one request.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param item: Request from the path.
+    :return: The request.
+    """
+    return _single_request(db, ctx, item)
+
+
+@router.patch("/helper-requests/{helper_request_id}")
+def update_helper_request(
+    body: HelperRequestPatch,
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    item: HelperRequestByPath,
+) -> HelperRequestOut:
+    """Changes a request; only the fields sent change.
+
+    Leaving "open" without naming who asked records the caller and today.
+
+    :param body: Fields to change.
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param item: Request from the path.
+    :return: The changed request.
+    :raises HTTPException: 422 for a value that breaks a rule or an emptied status.
+    """
+    sent = body.model_fields_set
+    if "status" in sent and body.status is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Das Feld status braucht einen Wert.")
+        )
+    fields = ("status", "requested_by_membership_id", "requested_on", "shifts", "wishes", "note")
+    values = RequestValues(
+        **{name: getattr(body if name in sent else item, name) for name in fields}
+    )
+    try:
+        update_request(db, ctx.group, item, values, _asker(ctx))
+    except PlanningError as error:
+        db.rollback()
+        raise unprocessable(error) from None
+    db.commit()
+    return _single_request(db, ctx, item)
+
+
+@router.delete("/helper-requests/{helper_request_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_helper_request(
+    ctx: ApiOrganisationHelpersAccess, db: DbSession, item: HelperRequestByPath
+) -> Response:
+    """Takes a request off the list; the person stays in the card index.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param item: Request from the path.
+    :return: Empty answer.
+    """
+    delete_request(db, item)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/helper-requests/{helper_request_id}/events")
+def list_helper_request_events(
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    item: HelperRequestByPath,
+    event: Annotated[str | None, Query(max_length=32, description="Only this event")] = None,
+    page: Annotated[int, Query(ge=1, le=10000)] = 1,
+) -> EventPageOut:
+    """Returns the history of a request, newest first, 25 events per page.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param item: Request from the path.
+    :param event: Only this event.
+    :param page: Page from 1; beyond the last the last is returned.
+    :return: The page.
+    """
+    kind = history_kind_for(ctx, REQUEST_KIND)
+    page_data = events_page(db, ctx.group.id, kind.key, item.id, event=event, page=page)
+    return event_page_out(page_data, kind, may_see_recipients(ctx, kind))
+
+
+@router.post("/helper-requests/{helper_request_id}/events", status_code=status.HTTP_201_CREATED)
+def add_helper_request_correction(
+    ctx: ApiOrganisationHelpersAccess,
+    db: DbSession,
+    item: HelperRequestByPath,
+    data: CorrectionInput,
+) -> EventOut:
+    """Adds a correction to the history of a request; earlier events stay unchanged.
+
+    :param ctx: Group context with ``organisation.helfer``.
+    :param db: Database session of the request.
+    :param item: Request from the path.
+    :param data: Text of the correction.
+    :return: The new event.
+    :raises HTTPException: 422 for a blank note.
+    """
+    kind = history_kind_for(ctx, REQUEST_KIND, write=True)
+    note = data.note.strip()
+    if not note:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
+    entry = add_correction(db, ctx, kind, item.id, note)
+    db.commit()
+    return event_out(kind, entry, may_see_recipients(ctx, kind))

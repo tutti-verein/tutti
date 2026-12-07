@@ -30,6 +30,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.display_text import shown
+from tutti.i18n import N_, _, format_number
 from tutti.loans.kinds import LoanKind, TermsScope
 from tutti.models import Group, LoanTerms
 from tutti.models.base import utc_now
@@ -43,7 +45,8 @@ RAW_LIMIT = 4 * MAX_LENGTH
 HEADING_PREFIX = "# "
 # Blank lines (with nothing but white space) separate the paragraphs of the terms
 PARAGRAPH_BREAK = re.compile(r"\n[ \t]*\n")
-TOO_LONG = f"Höchstens {MAX_LENGTH:,} Zeichen.".replace(",", ".")
+# ``{max}`` is filled after translating, with the separator of the language
+TOO_LONG = N_("Höchstens {max} Zeichen.")
 # More than one blank line in a row says nothing more than one
 BLANK_LINES = re.compile(r"\n{3,}")
 
@@ -215,6 +218,14 @@ def scope_terms(db: Session, ctx: GroupContext) -> list[tuple[str, list[ScopeTer
     return sections
 
 
+def too_long() -> str:
+    """Words the message for a text above ``MAX_LENGTH``, in the language of the request.
+
+    :return: ``Höchstens 20.000 Zeichen.`` (German), ``At most 20,000 characters.`` (English).
+    """
+    return _(TOO_LONG).format(max=format_number(MAX_LENGTH))
+
+
 def clean_text(text: str) -> str:
     """Tidies a text from a form: unified line breaks, no white space at line ends or around.
 
@@ -224,11 +235,11 @@ def clean_text(text: str) -> str:
         before cleaning.
     """
     if len(text) > RAW_LIMIT:
-        raise TermsError(TOO_LONG)
+        raise TermsError(too_long())
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     cleaned = BLANK_LINES.sub("\n\n", "\n".join(line.rstrip() for line in lines)).strip()
     if len(cleaned) > MAX_LENGTH:
-        raise TermsError(TOO_LONG)
+        raise TermsError(too_long())
     return cleaned
 
 
@@ -364,3 +375,37 @@ def terms_digest(text: str | None) -> str:
         empty text.
     """
     return hashlib.sha256((text or "").encode()).hexdigest()
+
+
+def terms_scope_key(label: object) -> str:
+    """Finds the key of the scope a terms label belongs to, for the history (#581).
+
+    ``terms_by_object`` names terms by label; the history stores the key, so the page can name
+    the scope in the language of whoever reads it.
+
+    :param label: Label of a scope as ``terms_by_object`` returned it.
+    :return: The key of the scope, the label as text when no scope has it.
+    """
+    # Imported here: the module registry imports the loans package
+    from tutti.modules import all_terms_scopes
+
+    for scope in all_terms_scopes().values():
+        if scope.label is label or str(scope.label) == str(label):
+            return scope.key
+    return str(label)
+
+
+def terms_scope_label(value: object) -> object:
+    """Names the scope of confirmed terms stored in the history, in the language of the request.
+
+    :param value: Key of the scope (also a former one), or its German label in events before
+        #581.
+    :return: The label of the scope; unknown values and ``None`` unchanged.
+    """
+    from tutti.modules import all_terms_scopes
+    from tutti.stored_text import stored_label
+
+    scopes = all_terms_scopes()
+    if isinstance(value, str) and value in scopes:
+        return shown(scopes[value].label)
+    return stored_label(value, {key: scope.label for key, scope in scopes.items()})

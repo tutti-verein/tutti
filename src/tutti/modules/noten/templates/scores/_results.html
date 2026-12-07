@@ -8,21 +8,21 @@
 {% from "_loan.html" import loan_badge with context %}
 {% set query = "q=" ~ (filters.query|urlencode) ~ "&composer=" ~ (filters.composer|urlencode) ~ "&genre=" ~ (filters.genre|urlencode) ~ "&status=" ~ (filters.status.value if filters.status else "") ~ "&loan=" ~ (filters.loan or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
 {% set has_status_column = (columns | selectattr("key", "equalto", "status") | list) | length > 0 %}
-<p class="nw-count">{{ total }} {{ "Notensatz" if total == 1 else "Notensätze" }}</p>
+<p class="nw-count">{{ ngettext("%(num)s Notensatz", "%(num)s Notensätze", total) }}</p>
 {% if score_sets %}
 <div class="nw-table d-none d-md-block">
   <table class="table mb-0">
     <thead>
       <tr>
-        {% if can_lend %}<th scope="col"><span class="visually-hidden">Auswahl</span></th>{% endif %}
-        <th scope="col">Titel</th>
+        {% if can_lend %}<th scope="col"><span class="visually-hidden">{{ _("Auswahl") }}</span></th>{% endif %}
+        <th scope="col">{{ _("Titel") }}</th>
         {% for column in columns %}<th scope="col">{{ column.label }}</th>{% endfor %}
       </tr>
     </thead>
     <tbody>
       {% for score_set in score_sets %}
       <tr>
-        {% if can_lend %}<td><input class="form-check-input" type="checkbox" name="id" value="{{ score_set.id }}" form="score-filters" aria-label="{{ score_set.piece.title }} auswählen"></td>{% endif %}
+        {% if can_lend %}<td><input class="form-check-input" type="checkbox" name="id" value="{{ score_set.id }}" form="score-filters" aria-label="{{ _("%(title)s auswählen", title=score_set.piece.title) }}"></td>{% endif %}
         <td><a href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}">{{ score_set.piece.title }}</a>{% if not has_status_column %} {{ loan_badge(loans.get(score_set.id), show_name=can_lend) }}{% endif %}</td>
         {% for column in columns %}
         <td{% if column.nowrap %} class="text-nowrap"{% endif %}>{% if column.key == "status" %}{% include "scores/_status.html" %} {{ loan_badge(loans.get(score_set.id), show_name=can_lend) }}{% else %}{{ cell_text(column, score_set, columns) }}{% endif %}</td>
@@ -36,12 +36,12 @@
   {% for score_set in score_sets %}
   {# Same checkbox as in the table, beside the link and never inside it #}
   <li{% if can_lend %} class="nw-list-pick"{% endif %}>
-    {% if can_lend %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="id" value="{{ score_set.id }}" form="score-filters" aria-label="{{ score_set.piece.title }} auswählen"></label>{% endif %}
+    {% if can_lend %}<label class="nw-list-pick-box"><input class="form-check-input" type="checkbox" name="id" value="{{ score_set.id }}" form="score-filters" aria-label="{{ _("%(title)s auswählen", title=score_set.piece.title) }}"></label>{% endif %}
     <a href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}">
       <span class="nw-grow">
         <strong>{{ score_set.piece.title }}</strong>
         {% set details = [] %}
-        {% for column in columns if column.key != "status" %}{% set text = cell_text(column, score_set, columns) %}{% if text %}{% set _ = details.append(text if column.key == "composer" else column.label ~ ": " ~ text) %}{% endif %}{% endfor %}
+        {% for column in columns if column.key != "status" %}{% set text = cell_text(column, score_set, columns) %}{% if text %}{% set _unused = details.append(text if column.key == "composer" else column.label ~ ": " ~ text) %}{% endif %}{% endfor %}
         {% if details %}<small>{{ details | join(" · ") }}</small>{% endif %}
       </span>
       {% set loan = loans.get(score_set.id) %}
@@ -59,28 +59,28 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-music-note-list" aria-hidden="true"></i>
-  <strong>Keine Notensätze gefunden.</strong>
+  <strong>{{ _("Keine Notensätze gefunden.") }}</strong>
   {% if filters.query or filters.composer or filters.genre or filters.status or filters.loan %}
-  <p>Probiere einen anderen Suchbegriff oder setze die Filter zurück.</p>
-  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores">Filter zurücksetzen</a>
+  <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores">{{ _("Filter zurücksetzen") }}</a>
   {% elif ctx.can("noten.schreiben") %}
-  <p>Lege den ersten Notensatz eurer Gruppe an.</p>
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/new">Notensatz anlegen</a>
+  <p>{{ _("Lege den ersten Notensatz eurer Gruppe an.") }}</p>
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/new">{{ _("Notensatz anlegen") }}</a>
   {% else %}
-  <p>Sobald euer Notenwart Notensätze anlegt, erscheinen sie hier.</p>
+  <p>{{ _("Sobald euer Notenwart Notensätze anlegt, erscheinen sie hier.") }}</p>
   {% endif %}
 </div>
 {% endif %}
 {% if filters.page > 1 or has_next_page %}
-<nav class="nw-pager" aria-label="Seiten">
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
   {% if filters.page > 1 %}
-  <a class="btn btn-outline-secondary" href="?{{ query }}&page=1" aria-label="Erste Seite"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
-  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ filters.page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Zurück</a>
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page=1" aria-label="{{ _("Erste Seite") }}"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ filters.page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>
   {% endif %}
-  <span class="nw-pager-info">Seite {{ filters.page }} von {{ page_count }}</span>
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(total)s", page=filters.page, total=page_count) }}</span>
   {% if has_next_page %}
-  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ filters.page + 1 }}">Weiter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
-  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ page_count }}" aria-label="Letzte Seite"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ filters.page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="?{{ query }}&page={{ page_count }}" aria-label="{{ _("Letzte Seite") }}"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
   {% endif %}
 </nav>
 {% endif %}

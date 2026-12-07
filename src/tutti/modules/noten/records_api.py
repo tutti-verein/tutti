@@ -20,6 +20,7 @@ from tutti.history.views import (
     event_page_out,
     may_see_recipients,
 )
+from tutti.i18n import N_, _
 from tutti.modules.noten.access import ApiWriteAccess
 from tutti.modules.noten.api import GroupScoreSet, PurchaseOut, purchase_of
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
@@ -36,7 +37,7 @@ from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/scores/{score_set_id}", tags=["noten"])
 
-RECEIPT_MISSING = "Zu diesem Notensatz gibt es keinen Beleg."
+RECEIPT_MISSING = N_("Zu diesem Notensatz gibt es keinen Beleg.")
 
 
 @router.get("/events")
@@ -77,7 +78,7 @@ def add_score_set_correction(
     kind = history_kind_for(ctx, SCORE_SET_KIND, write=True)
     note = data.note.strip()
     if not note:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Bitte eine Notiz angeben.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
     entry = add_correction(db, ctx, kind, score_set.id, note)
     db.commit()
     return event_out(kind, entry, may_see_recipients(ctx, kind))
@@ -135,7 +136,7 @@ def download_receipt(request: Request, ctx: ApiWriteAccess, score_set: GroupScor
     try:
         return receipt_response(request, request.app.state.settings, score_set)
     except ReceiptMissingError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, RECEIPT_MISSING) from error
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(RECEIPT_MISSING)) from error
 
 
 @router.delete("/receipt", status_code=status.HTTP_204_NO_CONTENT)
@@ -154,5 +155,5 @@ def delete_receipt(
     try:
         remove_receipt(db, request.app.state.settings, ctx.group.account_id, score_set)
     except ReceiptMissingError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, RECEIPT_MISSING) from error
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(RECEIPT_MISSING)) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)

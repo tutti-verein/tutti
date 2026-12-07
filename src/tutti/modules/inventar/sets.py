@@ -20,6 +20,7 @@ from collections.abc import Collection
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tutti.i18n import N_, _
 from tutti.models import Group, InventoryItem
 from tutti.modules.inventar.service import InventoryConflict, InventoryError
 from tutti.modules.inventar.sharing import items_by_id
@@ -28,9 +29,9 @@ from tutti.modules.inventar.sharing import items_by_id
 PART_FIELD = "part_number"
 
 # Refusal for a group that sees the item through a grant (web and API answer 403)
-ONLY_PRIMARY = "Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern."
+ONLY_PRIMARY = N_("Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern.")
 
-ONLY_SINGLE = "Ein Satz besteht nur aus Einzelstücken, {number} hat eine Menge."
+ONLY_SINGLE = N_("Ein Satz besteht nur aus Einzelstücken, {number} hat eine Menge.")
 
 
 def parts_by_parent(
@@ -105,34 +106,42 @@ def add_part(db: Session, parent: InventoryItem, part: InventoryItem) -> Invento
     db.refresh(parent)
     db.refresh(part)
     if part.id == parent.id:
-        raise InventoryError("Ein Gegenstand kann nicht Teil von sich selbst sein.", PART_FIELD)
+        raise InventoryError(_("Ein Gegenstand kann nicht Teil von sich selbst sein."), PART_FIELD)
     if part.group_id != parent.group_id:
         raise InventoryError(
-            "Teile eines Satzes gehören zur selben Gruppe wie der Hauptgegenstand.", PART_FIELD
+            _("Teile eines Satzes gehören zur selben Gruppe wie der Hauptgegenstand."), PART_FIELD
         )
     if parent.parent_id is not None:
         raise InventoryError(
-            f"{parent.number} ist selbst Teil eines Satzes. Ein Satz hat nur eine Ebene.",
+            _("{number} ist selbst Teil eines Satzes. Ein Satz hat nur eine Ebene.").format(
+                number=parent.number
+            ),
             PART_FIELD,
         )
     if part.parent_id == parent.id:
-        raise InventoryError(f"{part.number} gehört schon zu diesem Satz.", PART_FIELD)
+        raise InventoryError(
+            _("{number} gehört schon zu diesem Satz.").format(number=part.number), PART_FIELD
+        )
     if part.parent_id is not None:
         other = db.get(InventoryItem, part.parent_id)
         raise InventoryConflict(
-            f"{part.number} gehört schon zum Satz {other.number if other else ''}. "
-            "Nimm es dort zuerst heraus.",
+            _("{number} gehört schon zum Satz {other}. Nimm es dort zuerst heraus.").format(
+                number=part.number, other=other.number if other else ""
+            ),
             PART_FIELD,
         )
     if has_parts(db, part.id):
         raise InventoryError(
-            f"{part.number} hat selbst Teile. Ein Satz hat nur eine Ebene.", PART_FIELD
+            _("{number} hat selbst Teile. Ein Satz hat nur eine Ebene.").format(number=part.number),
+            PART_FIELD,
         )
     for item in (parent, part):
         if item.quantity != 1:
-            raise InventoryError(ONLY_SINGLE.format(number=item.number), PART_FIELD)
+            raise InventoryError(_(ONLY_SINGLE).format(number=item.number), PART_FIELD)
         if item.retired_on is not None:
-            raise InventoryError(f"{item.number} ist ausgesondert.", PART_FIELD)
+            raise InventoryError(
+                _("{number} ist ausgesondert.").format(number=item.number), PART_FIELD
+            )
     part.parent_id = parent.id
     db.flush()
     return part
@@ -150,7 +159,7 @@ def add_part_by_number(db: Session, parent: InventoryItem, number: str) -> Inven
     """
     text = number.strip()
     if not text:
-        raise InventoryError("Bitte die Inventarnummer des Teils angeben.", PART_FIELD)
+        raise InventoryError(_("Bitte die Inventarnummer des Teils angeben."), PART_FIELD)
     part = db.scalar(
         select(InventoryItem).where(
             InventoryItem.group_id == parent.group_id,
@@ -159,7 +168,8 @@ def add_part_by_number(db: Session, parent: InventoryItem, number: str) -> Inven
     )
     if part is None:
         raise InventoryError(
-            f"Die Inventarnummer {text} gibt es in dieser Gruppe nicht.", PART_FIELD
+            _("Die Inventarnummer {number} gibt es in dieser Gruppe nicht.").format(number=text),
+            PART_FIELD,
         )
     return add_part(db, parent, part)
 
@@ -173,7 +183,7 @@ def remove_part(db: Session, part: InventoryItem) -> InventoryItem:
     :raises InventoryError: when it is no part of a set.
     """
     if part.parent_id is None:
-        raise InventoryError("Der Gegenstand gehört zu keinem Satz.")
+        raise InventoryError(_("Der Gegenstand gehört zu keinem Satz."))
     part.parent_id = None
     db.flush()
     return part
@@ -203,7 +213,9 @@ def set_parent(
         return item
     parent = db.get(InventoryItem, parent_id)
     if parent is None or parent.group_id != group.id:
-        raise InventoryError("Diesen Hauptgegenstand gibt es in dieser Gruppe nicht.", "parent_id")
+        raise InventoryError(
+            _("Diesen Hauptgegenstand gibt es in dieser Gruppe nicht."), "parent_id"
+        )
     return add_part(db, parent, item)
 
 

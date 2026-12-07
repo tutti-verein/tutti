@@ -1,0 +1,35 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Settings of the card index of helpers (#542): the circles (value list of the group, chips like the locations of the
+   inventory, #490; empty brings back Aktiv, Passiv, Extern) and the years without a request after which the card
+   index suggests deleting a person (3 unless changed, deleting stays a click per person).
+   Context: circles, years, max_years, max_length, error, base. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_value_chips.html" import value_chips %}
+{% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ back_link(base, _("Helfer")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Einstellungen der Kartei") }}</h1>
+  </div>
+</div>
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+<form method="post" action="{{ base }}/settings" class="nw-form">
+  {% include "_csrf.html" %}
+  {# First submit button of the form: Enter in a field saves instead of pressing the first × of the list #}
+  <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
+  <div class="nw-card">
+    {{ value_chips("circle", _("Kreise"), circles, "helpers", max_length, true, false, _("z. B. Feuerwehr")) }}
+    <p class="form-text mb-0">{{ _("Personen behalten ihren Kreis, auch wenn du ihn hier entfernst. Eine leere Liste stellt Aktiv, Passiv und Extern wieder her.") }}</p>
+  </div>
+  <div class="nw-card">
+    <label class="form-label" for="retention_years">{{ _("Löschvorschlag nach Jahren ohne Anfrage") }}</label>
+    <input class="form-control" type="number" id="retention_years" name="retention_years" min="1" max="{{ max_years }}" value="{{ years }}" required aria-describedby="retention_help">
+    <p class="form-text mb-0" id="retention_help">{{ _("Wer so lange nicht angefragt wurde, erscheint in der Kartei als Löschvorschlag. Gelöscht wird nur auf Klick.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  </div>
+</form>
+{% endblock %}

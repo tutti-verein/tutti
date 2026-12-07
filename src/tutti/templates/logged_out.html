@@ -1,12 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Page after logout (U6), shown without a session. #}
 {% extends "base.html" %}
-{% block title %}Abgemeldet · Tutti{% endblock %}
+{% block title %}{{ _("Abgemeldet") }} · Tutti{% endblock %}
 {% block content %}
 <div class="nw-empty nw-notice">
   <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
-  <h1>Du bist abgemeldet</h1>
-  <p>Bis zum nächsten Mal. Auf diesem Gerät ist jetzt niemand mehr angemeldet.</p>
-  <a href="/auth/login" class="btn btn-primary">Wieder anmelden</a>
+  <h1>{{ _("Du bist abgemeldet") }}</h1>
+  <p>{{ _("Bis zum nächsten Mal. Auf diesem Gerät ist jetzt niemand mehr angemeldet.") }}</p>
+  <a href="/auth/login" class="btn btn-primary">{{ _("Wieder anmelden") }}</a>
 </div>
 {% endblock %}

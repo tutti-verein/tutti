@@ -1,0 +1,111 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A project from a template (#448). Step 1 (GET form): name and event day, "Vorschau" reloads the page with the day.
+   Step 2: the preview lists every computed day; a person per function of the template, suggested from the previous
+   project (``previous``), can be changed or left empty; "Projekt anlegen" sends everything. Receives ``preview``
+   (plan_templates.PlanPreview or None), ``people`` (function, membership id, name), ``lead`` and ``members``. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% macro person(prefix, index, label, member_value, name_value, member_field, name_field) %}
+<div class="row g-2 align-items-end">
+  <div class="col-12 col-md-4"><strong>{{ label }}</strong></div>
+  <div class="col-12 col-md-4">
+    <label class="form-label visually-hidden" for="{{ prefix }}-member-{{ index }}">{{ _("%(label)s: Mitglied", label=label) }}</label>
+    <select class="form-select" id="{{ prefix }}-member-{{ index }}" name="{{ member_field }}">
+      <option value="">{{ _("– niemand –") }}</option>
+      {% for membership_id, display_name in members %}
+      <option value="{{ membership_id }}" {{ "selected" if membership_id|string == member_value }}>{{ display_name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-md-4">
+    <label class="form-label visually-hidden" for="{{ prefix }}-name-{{ index }}">{{ _("%(label)s: Name ohne Konto", label=label) }}</label>
+    <input class="form-control" id="{{ prefix }}-name-{{ index }}" name="{{ name_field }}" value="{{ name_value }}" maxlength="200" placeholder="{{ _('oder Name ohne Konto') }}">
+  </div>
+</div>
+{% endmacro %}
+{{ back_link(back, template.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Projekt aus Vorlage") }}</h1>
+    <p>{{ template.name }}</p>
+  </div>
+</div>
+
+<form method="get" action="{{ preview_action }}" class="nw-card nw-form">
+  <div class="row g-3 align-items-end">
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="use-name">{{ _("Name des Projekts") }}</label>
+      <input class="form-control{{ invalid('name') }}" id="use-name" name="name" value="{{ values.name }}" required maxlength="200">
+      {{ feedback("name") }}
+    </div>
+    <div class="col-8 col-md-4">
+      <label class="form-label" for="use-anchor">{{ _("Veranstaltungstag") if plan.kind.value == "event" else _("Erster Tag") }}</label>
+      <input class="form-control{{ invalid('anchor') }}" type="date" id="use-anchor" name="anchor" value="{{ values.anchor }}" required>
+      {{ feedback("anchor") }}
+    </div>
+    <div class="col-4 col-md-2">
+      <button class="btn btn-outline-secondary w-100"><i class="bi bi-eye" aria-hidden="true"></i> {{ _("Vorschau") }}</button>
+    </div>
+  </div>
+</form>
+
+{% if preview %}
+<form method="post" action="{{ action }}" class="nw-form">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="name" value="{{ values.name }}">
+  <input type="hidden" name="anchor" value="{{ values.anchor }}">
+
+  <section class="nw-section" aria-labelledby="people-heading">
+    <h2 id="people-heading">{{ _("Zuständige") }}</h2>
+    <div class="nw-card d-grid gap-3">
+      <p class="nw-muted mb-0">
+        {% if previous %}{{ _("Vorschläge aus „%(name)s“.", name=previous.name) }} {% endif %}{{ _("Jede Funktion bekommt eine Person oder bleibt leer.") }}
+      </p>
+      {{ person("lead", 0, _("%(label)s (Leitung)", label=lead_label), lead[0], lead[1], "lead_membership_id", "lead_name") }}
+      {% for role, member_value, name_value in people %}
+      <input type="hidden" name="roles" value="{{ role }}">
+      {{ person("role", loop.index, role, member_value, name_value, "members", "names") }}
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="nw-section" aria-labelledby="preview-heading">
+    <h2 id="preview-heading">{{ _("Vorschau") }}</h2>
+    <dl class="nw-facts">
+      {% if preview.event_starts_on %}<div><dt>{{ _("Veranstaltung") }}</dt><dd>{{ preview.event_starts_on|date_de }}{% if preview.event_ends_on %} – {{ preview.event_ends_on|date_de }}{% endif %}</dd></div>{% endif %}
+      <div><dt>{{ _("Planungszeitraum") }}</dt><dd>{% if preview.starts_on %}{{ preview.starts_on|date_de }}{% else %}{{ _("offen") }}{% endif %} – {% if preview.ends_on %}{{ preview.ends_on|date_de }}{% else %}{{ _("offen") }}{% endif %}</dd></div>
+    </dl>
+    {% if preview.rows %}
+    <ul class="nw-list">
+      {% for row in preview.rows %}
+      <li><div class="nw-row">
+        <i class="bi bi-{{ {'package': 'box', 'task': 'check2-square', 'milestone': 'flag', 'checklist': 'list-check'}[row.kind] }}" aria-hidden="true"></i>
+        <span class="visually-hidden">{{ {"package": _("Arbeitspaket"), "task": _("Aufgabe"), "milestone": _("Meilenstein"), "checklist": _("Checkliste")}[row.kind] }}:</span>
+        <div class="nw-grow">
+          <strong>{{ row.name }}</strong>
+          <small class="d-block nw-muted">
+            {% if row.starts_on %}{{ row.starts_on|date_de }}{% if row.start_time %} {{ row.start_time.strftime("%H:%M") }}{% endif %}{% if row.due_on %} – {% endif %}{% endif %}
+            {% if row.due_on %}{{ row.due_on|date_de }}{% if row.due_time %} {{ row.due_time.strftime("%H:%M") }}{% endif %}{% endif %}
+            {% if not row.starts_on and not row.due_on %}{% if row.kind == "checklist" %}{{ ngettext("%(num)s Punkt", "%(num)s Punkte", row.items) }}{% else %}{{ _("ohne Termin") }}{% endif %}{% endif %}
+            {% if row.package %} · {{ row.package }}{% endif %}
+            {% if row.role %} · {{ row.role }}{% endif %}
+          </small>
+        </div>
+      </div></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="nw-muted">{{ _("Die Vorlage ist noch leer, das Projekt bekommt nur Name und Termine.") }}</p>
+    {% endif %}
+  </section>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Projekt anlegen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -15,6 +15,7 @@ from collections.abc import Collection
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.i18n import _l, lazy_pgettext
 from tutti.loans.kinds import LoanKind, LoanObject, TermsScope
 from tutti.models import Loan, ScoreSet
 from tutti.modules.noten.access import WRITE
@@ -24,7 +25,7 @@ from tutti.modules.noten.sync.events import mark_changed
 # Permission to lend score sets and to see who has them
 LEND = "noten.ausleihen"
 # The one scope of loan terms for score sets (#419); those who write in the module keep its text
-TERMS_SCOPE = TermsScope("noten", "Noten", WRITE)
+TERMS_SCOPE = TermsScope("noten", _l("Noten"), WRITE)
 
 
 def describe_score_sets(
@@ -81,16 +82,21 @@ def find_score_sets(
 
 LOAN_KIND = LoanKind(
     key=SCORE_SET_KIND,
-    label="Notensatz",
-    plural="Notensätze",
+    label=_l("Notensatz"),
+    plural=_l("Notensätze"),
     # Members see the names of their own score sets with the right to read the scores (#424)
     own_permission="noten.lesen",
     permission=LEND,
     describe=describe_score_sets,
-    status_note="Ein ausgeliehener Notensatz bleibt im Archiv und ist in Listen markiert.",
-    note_placeholder="z. B. Tenorhorn 2 fehlt",
+    status_note=_l("Ein ausgeliehener Notensatz bleibt im Archiv und ist in Listen markiert."),
+    note_placeholder=_l("z. B. Tenorhorn 2 fehlt"),
     terms_scopes=(TERMS_SCOPE,),
     search=find_score_sets,
+    # Whole phrases, so English can write "Lend score set" (#580)
+    issue_title=_l("Notensatz ausleihen"),
+    issue_title_plural=_l("Notensätze ausleihen"),
+    label_in_text=lazy_pgettext("in a sentence", "Notensatz"),
+    plural_in_text=lazy_pgettext("in a sentence", "Notensätze"),
 )
 
 

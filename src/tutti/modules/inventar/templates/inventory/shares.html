@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Sharing page of the inventory: grants this group gave other groups of the account, a form to add or change one, and grants received (#227). #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Freigaben{% endblock %}
+{% block admin_title %}{{ _("Freigaben") }}{% endblock %}
 
 {# Scope of a grant: the whole inventory or "area · category". #}
 {% macro scope(share) -%}
@@ -9,32 +9,32 @@
     {%- set item_type = types_by_key.get(share.category.area) -%}
     {{ item_type.label ~ " · " if item_type }}{{ share.category.name }}
   {%- else -%}
-    Gesamter Bestand
+    {{ _("Gesamter Bestand") }}
   {%- endif -%}
 {%- endmacro %}
 
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Freigaben</h1>
-    <p>Gib anderen Gruppen deines Kontos Zugriff auf das Inventar von {{ ctx.group.name }}, ganz oder für einzelne Kategorien. Ein Mitglied der anderen Gruppe darf höchstens, was die Stufe erlaubt, und nie mehr als seine eigenen Rechte dort.</p>
+    <h1>{{ _("Freigaben") }}</h1>
+    <p>{{ _("Gib anderen Gruppen deines Kontos Zugriff auf das Inventar von %(group)s, ganz oder für einzelne Kategorien. Ein Mitglied der anderen Gruppe darf höchstens, was die Stufe erlaubt, und nie mehr als seine eigenen Rechte dort.", group=ctx.group.name) }}</p>
   </div>
 </div>
 
 <section class="nw-section" aria-labelledby="shares-given">
-  <h2 id="shares-given">Freigegeben für</h2>
+  <h2 id="shares-given">{{ _("Freigegeben für") }}</h2>
   {% if given %}
   <ul class="nw-list">
     {% for share in given %}
     <li class="nw-row nw-member">
       <span class="nw-grow">
-        <strong>{{ group_names.get(share.recipient_group_id, "Unbekannte Gruppe") }}</strong>
+        <strong>{{ group_names.get(share.recipient_group_id, _("Unbekannte Gruppe")) }}</strong>
         <small>{{ scope(share) }} · {{ levels.get(share.level, share.level) }}</small>
       </span>
       <div class="nw-actions">
-        <form method="post" action="/g/{{ ctx.group.slug }}/inventory/shares/{{ share.id }}/delete" data-confirm="Freigabe für {{ group_names.get(share.recipient_group_id, 'diese Gruppe') }} ({{ scope(share) }}) wirklich widerrufen?">
+        <form method="post" action="/g/{{ ctx.group.slug }}/inventory/shares/{{ share.id }}/delete" data-confirm="{{ _("Freigabe für %(group)s (%(scope)s) wirklich widerrufen?", group=group_names.get(share.recipient_group_id, _("diese Gruppe")), scope=scope(share)) }}">
           {% include "_csrf.html" %}
-          <button class="btn btn-outline-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> Widerrufen</button>
+          <button class="btn btn-outline-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Widerrufen") }}</button>
         </form>
       </div>
     </li>
@@ -43,8 +43,8 @@
   {% else %}
   <div class="nw-empty">
     <i class="bi bi-share" aria-hidden="true"></i>
-    <strong>Noch keine Freigaben.</strong>
-    <p>Andere Gruppen sehen das Inventar erst, wenn du es unten freigibst.</p>
+    <strong>{{ _("Noch keine Freigaben.") }}</strong>
+    <p>{{ _("Andere Gruppen sehen das Inventar erst, wenn du es unten freigibst.") }}</p>
   </div>
   {% endif %}
 </section>
@@ -54,10 +54,10 @@
 {% set chosen = form or {} %}
 <form method="post" action="/g/{{ ctx.group.slug }}/inventory/shares" class="nw-card nw-section nw-form">
   {% include "_csrf.html" %}
-  <h2>Freigabe hinzufügen oder ändern</h2>
+  <h2>{{ _("Freigabe hinzufügen oder ändern") }}</h2>
   {% if error %}<div class="alert alert-danger mb-0" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
   <div>
-    <label class="form-label" for="share-recipient">Gruppe</label>
+    <label class="form-label" for="share-recipient">{{ _("Gruppe") }}</label>
     <select class="form-select" id="share-recipient" name="recipient_id" required>
       {% for partner in partners %}
       <option value="{{ partner.id }}" {{ "selected" if chosen.get("recipient_id") == partner.id | string }}>{{ partner.name }}</option>
@@ -65,11 +65,11 @@
     </select>
   </div>
   <div>
-    <label class="form-label" for="share-category">Umfang</label>
+    <label class="form-label" for="share-category">{{ _("Umfang") }}</label>
     {# No preselected scope: a refused category must never turn silently into the whole inventory #}
     <select class="form-select" id="share-category" name="category_id" required>
-      <option value="" disabled {{ "selected" if not chosen.get("category_id") }}>Bitte wählen</option>
-      <option value="all" {{ "selected" if chosen.get("category_id") == "all" }}>Gesamter Bestand</option>
+      <option value="" disabled {{ "selected" if not chosen.get("category_id") }}>{{ _("Bitte wählen") }}</option>
+      <option value="all" {{ "selected" if chosen.get("category_id") == "all" }}>{{ _("Gesamter Bestand") }}</option>
       {% for key, item_type in types_by_key.items() %}
       {% set area_categories = categories | selectattr("area", "equalto", key) | list %}
       {% if area_categories %}
@@ -83,40 +83,40 @@
     </select>
   </div>
   <div>
-    <label class="form-label" for="share-level">Stufe</label>
+    <label class="form-label" for="share-level">{{ _("Stufe") }}</label>
     <select class="form-select" id="share-level" name="level" required>
       {% for level, label in levels.items() %}
       <option value="{{ level.value }}" {{ "selected" if chosen.get("level") == level.value }}>{{ label }}</option>
       {% endfor %}
     </select>
   </div>
-  <p class="nw-hint nw-muted mb-0">Gibt es für dieselbe Gruppe und denselben Umfang schon eine Freigabe, ändert sich nur ihre Stufe.</p>
+  <p class="nw-hint nw-muted mb-0">{{ _("Gibt es für dieselbe Gruppe und denselben Umfang schon eine Freigabe, ändert sich nur ihre Stufe.") }}</p>
   <div>
-    <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> Freigabe speichern</button>
+    <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Freigabe speichern") }}</button>
   </div>
 </form>
 {% else %}
 <div class="nw-section">
   {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
-  <p class="nw-muted mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> In diesem Konto gibt es keine weitere Gruppe.</p>
+  <p class="nw-muted mb-0"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("In diesem Konto gibt es keine weitere Gruppe.") }}</p>
 </div>
 {% endif %}
 
 <section class="nw-section" aria-labelledby="shares-received">
-  <h2 id="shares-received">Für euch freigegeben</h2>
+  <h2 id="shares-received">{{ _("Für euch freigegeben") }}</h2>
   {% if received %}
   <ul class="nw-list">
     {% for share in received %}
     <li class="nw-row">
       <span class="nw-grow">
-        <strong>{{ group_names.get(share.group_id, "Unbekannte Gruppe") }}</strong>
+        <strong>{{ group_names.get(share.group_id, _("Unbekannte Gruppe")) }}</strong>
         <small>{{ scope(share) }} · {{ levels.get(share.level, share.level) }}</small>
       </span>
     </li>
     {% endfor %}
   </ul>
   {% else %}
-  <p class="nw-muted mb-0">Keine andere Gruppe hat ihr Inventar für euch freigegeben.</p>
+  <p class="nw-muted mb-0">{{ _("Keine andere Gruppe hat ihr Inventar für euch freigegeben.") }}</p>
   {% endif %}
 </section>
 {% endblock %}

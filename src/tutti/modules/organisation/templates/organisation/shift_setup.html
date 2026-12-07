@@ -1,0 +1,141 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Days and areas of a shift plan (#541, shift_routes.render_setup), with organisation.schichten: each day (date, set-up,
+   event or tear-down, title) and each area (name, place in the order, colour from the tokens of the app) is a row
+   to change or delete; deleting takes the shifts and duties along. A form below each list adds one. Errors of the
+   forms to add come back at their field (keys ``day_*`` and ``area_*``). Context: project, plan, day_values,
+   area_values, errors, base, org_base and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(base, _("Schichtplan")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Tage und Bereiche") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+<section class="nw-section" id="tage" aria-labelledby="days-heading">
+  <h2 id="days-heading">{{ _("Tage") }}</h2>
+  {% if plan.days %}
+  <ul class="nw-list">
+    {% for day in plan.days %}
+    <li class="nw-card">
+      <div class="nw-shift-setup-row">
+        <form class="nw-shift-setup-row nw-grow" method="post" action="{{ org_base }}/shift-days/{{ day.id }}">
+          {% include "_csrf.html" %}
+          <div>
+            <label class="form-label" for="day-{{ day.id }}">{{ _("Datum") }}</label>
+            <input class="form-control" type="date" id="day-{{ day.id }}" name="day" value="{{ day.day.isoformat() }}" required>
+          </div>
+          <div>
+            <label class="form-label" for="kind-{{ day.id }}">{{ _("Art") }}</label>
+            <select class="form-select" id="kind-{{ day.id }}" name="kind">
+              {% for value, label in day_kind_labels.items() %}<option value="{{ value }}"{% if value == day.kind.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="title-{{ day.id }}">{{ _("Titel") }}</label>
+            <input class="form-control" id="title-{{ day.id }}" name="title" value="{{ day.title or '' }}" maxlength="200">
+          </div>
+          <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Speichern") }}</button></div>
+        </form>
+        <form method="post" action="{{ org_base }}/shift-days/{{ day.id }}/delete" data-confirm="{{ _('Tag %(day)s mit allen Schichten, Einteilungen und Diensten löschen?', day=day.day|date_de) }}">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger" aria-label="{{ _('Tag %(day)s löschen', day=day.day|date_de) }}" title="{{ _('Löschen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form class="nw-card mt-2" method="post" action="{{ org_base }}/projects/{{ project.id }}/shift-days">
+    {% include "_csrf.html" %}
+    <fieldset>
+      <legend class="fs-6 fw-semibold">{{ _("Tag hinzufügen") }}</legend>
+      <div class="nw-shift-setup-row">
+        <div>
+          <label class="form-label" for="new-day">{{ _("Datum") }}</label>
+          <input class="form-control{{ invalid('day_day') }}" type="date" id="new-day" name="day" value="{{ day_values.day }}" required>
+          {{ feedback("day_day") }}
+        </div>
+        <div>
+          <label class="form-label" for="new-kind">{{ _("Art") }}</label>
+          <select class="form-select{{ invalid('day_kind') }}" id="new-kind" name="kind">
+            {% for value, label in day_kind_labels.items() %}<option value="{{ value }}"{% if value == day_values.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          {{ feedback("day_kind") }}
+        </div>
+        <div>
+          <label class="form-label" for="new-title">{{ _("Titel (optional)") }}</label>
+          <input class="form-control{{ invalid('day_title') }}" id="new-title" name="title" value="{{ day_values.title }}" maxlength="200" placeholder="{{ _('z. B. Schilder aufstellen') }}">
+          {{ feedback("day_title") }}
+        </div>
+        <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Tag") }}</button></div>
+      </div>
+    </fieldset>
+  </form>
+</section>
+
+<section class="nw-section" id="bereiche" aria-labelledby="areas-heading">
+  <h2 id="areas-heading">{{ _("Bereiche") }}</h2>
+  <p class="nw-muted">{{ _("Ein Bereich gilt an allen Tagen, an denen er Schichten hat. Sonderdienste ohne festen Ort wie Spülen oder Nachtwache sind ebenfalls Bereiche.") }}</p>
+  {% if plan.areas %}
+  <ul class="nw-list">
+    {% for area in plan.areas %}
+    <li class="nw-card{% if area.color %} nw-shift-color-{{ area.color }}{% endif %}">
+      <div class="nw-shift-setup-row">
+        <form class="nw-shift-setup-row nw-grow" method="post" action="{{ org_base }}/shift-areas/{{ area.id }}">
+          {% include "_csrf.html" %}
+          <div>
+            <label class="form-label" for="name-{{ area.id }}">{{ _("Name") }}</label>
+            <input class="form-control" id="name-{{ area.id }}" name="name" value="{{ area.name }}" maxlength="200" required>
+          </div>
+          <div>
+            <label class="form-label" for="position-{{ area.id }}">{{ _("Reihenfolge") }}</label>
+            <input class="form-control" type="number" min="0" max="999" id="position-{{ area.id }}" name="position" value="{{ area.position }}">
+          </div>
+          <div>
+            <label class="form-label" for="color-{{ area.id }}">{{ _("Farbe") }}</label>
+            <select class="form-select" id="color-{{ area.id }}" name="color">
+              <option value="">{{ _("keine") }}</option>
+              {% for value, label in area_colors.items() %}<option value="{{ value }}"{% if value == area.color %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Speichern") }}</button></div>
+        </form>
+        <form method="post" action="{{ org_base }}/shift-areas/{{ area.id }}/delete" data-confirm="{{ _('Bereich „%(name)s“ mit allen Schichten, Einteilungen und Verantwortlichen löschen?', name=area.name) }}">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger" aria-label="{{ _('Bereich %(name)s löschen', name=area.name) }}" title="{{ _('Löschen') }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form class="nw-card mt-2" method="post" action="{{ org_base }}/projects/{{ project.id }}/shift-areas">
+    {% include "_csrf.html" %}
+    <fieldset>
+      <legend class="fs-6 fw-semibold">{{ _("Bereich hinzufügen") }}</legend>
+      <div class="nw-shift-setup-row">
+        <div>
+          <label class="form-label" for="new-name">{{ _("Name") }}</label>
+          <input class="form-control{{ invalid('area_name') }}" id="new-name" name="name" value="{{ area_values.name }}" maxlength="200" required placeholder="{{ _('z. B. Kasse, Getränke, Spülen') }}">
+          {{ feedback("area_name") }}
+        </div>
+        <div>
+          <label class="form-label" for="new-color">{{ _("Farbe") }}</label>
+          <select class="form-select{{ invalid('area_color') }}" id="new-color" name="color">
+            <option value="">{{ _("keine") }}</option>
+            {% for value, label in area_colors.items() %}<option value="{{ value }}"{% if value == area_values.color %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          {{ feedback("area_color") }}
+        </div>
+        <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Bereich") }}</button></div>
+      </div>
+    </fieldset>
+  </form>
+</section>
+{% endblock %}

@@ -8,19 +8,19 @@
       <div class="nw-row">
         <span class="nw-grow">
           <strong>{{ job.filename }}</strong>
-          <small>{{ job.page_count }} {{ "Seite" if job.page_count == 1 else "Seiten" }} · {{ job.message or "" }}{% if positions[job.id] %} · Platz {{ positions[job.id] }} in der Warteschlange{% endif %}{% if deleted_on[job.id] %} · wird ab dem {{ deleted_on[job.id] | date_de }} automatisch gelöscht{% endif %}</small>
+          <small>{{ ngettext("%(num)s Seite", "%(num)s Seiten", job.page_count) }} · {{ messages[job.id] }}{% if positions[job.id] %} · {{ _("Platz %(position)s in der Warteschlange", position=positions[job.id]) }}{% endif %}{% if deleted_on[job.id] %} · {{ _("wird ab dem %(date)s automatisch gelöscht", date=deleted_on[job.id] | date_de) }}{% endif %}</small>
           {% if job.status.value in ("queued", "running") %}
-          <progress class="nw-progress" max="100" value="{{ job.progress }}" aria-label="Fortschritt">{{ job.progress }} %</progress>
+          <progress class="nw-progress" max="100" value="{{ job.progress }}" aria-label="{{ _("Fortschritt") }}">{{ job.progress }} %</progress>
           {% endif %}
         </span>
         <span class="nw-badge{% if job.status.value in ('queued', 'running') %} nw-badge-accent{% endif %}">{{ IMPORT_JOB_LABELS[job.status] }}</span>
         {% if job.status.value == "done" %}
-        <a class="btn btn-primary btn-sm" href="{{ base }}/{{ job.id }}"><i class="bi bi-eye" aria-hidden="true"></i> Prüfen</a>
+        <a class="btn btn-primary btn-sm" href="{{ base }}/{{ job.id }}"><i class="bi bi-eye" aria-hidden="true"></i> {{ _("Prüfen") }}</a>
         {% endif %}
         {% if job.status.value != "running" %}
-        <form method="post" action="{{ base }}/{{ job.id }}/delete" data-confirm="Import „{{ job.filename }}“ wirklich löschen?">
+        <form method="post" action="{{ base }}/{{ job.id }}/delete" data-confirm="{{ _("Import „%(name)s“ wirklich löschen?", name=job.filename) }}">
           {% include "_csrf.html" %}
-          <button class="btn btn-outline-secondary btn-sm" aria-label="Import {{ job.filename }} löschen" title="Löschen"><i class="bi bi-trash" aria-hidden="true"></i></button>
+          <button class="btn btn-outline-secondary btn-sm" aria-label="{{ _("Import %(name)s löschen", name=job.filename) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
         </form>
         {% endif %}
       </div>
@@ -30,8 +30,8 @@
   {% else %}
   <div class="nw-empty">
     <i class="bi bi-cloud-upload" aria-hidden="true"></i>
-    <strong>Noch keine Importe.</strong>
-    <p>Lade oben ein PDF hoch, um zu beginnen.</p>
+    <strong>{{ _("Noch keine Importe.") }}</strong>
+    <p>{{ _("Lade oben ein PDF hoch, um zu beginnen.") }}</p>
   </div>
   {% endif %}
 </div>

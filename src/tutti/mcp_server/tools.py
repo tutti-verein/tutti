@@ -30,6 +30,7 @@ from pydantic import Field, ValidationError
 from tutti.api.schema import build_schema
 from tutti.loans.api import ExtendInput, LoanInput, ReturnInput
 from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
+from tutti.mcp_server.organisation_tools import register_organisation_tools
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
 from tutti.modules.noten.api import ScoreSetInput
 
@@ -574,6 +575,9 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         return await call(
             ctx, group, "PATCH", f"/inventory/maintenance/{maintenance_id}", body=body
         )
+
+    # Projects, tasks and checklists of the organisation module (#455)
+    register_organisation_tools(server, call)
 
     @server.tool(annotations=READ)
     async def get_statistics(ctx: Context, group: GroupArg = None) -> Any:

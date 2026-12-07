@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import (
     InventoryItem,
     InventoryMaintenance,
@@ -342,7 +343,7 @@ def patch_record(
         # A record always has these; ``reported_on`` would silently become today otherwise
         for required in ("kind", "status", "description", "reported_on"):
             if merged[required] is None:
-                raise InventoryError("Dieses Feld lässt sich nicht leeren.", field=required)
+                raise InventoryError(_("Dieses Feld lässt sich nicht leeren."), field=required)
         update_record(db, record, MaintenanceValues(**merged))
     except InventoryError as error:
         db.rollback()

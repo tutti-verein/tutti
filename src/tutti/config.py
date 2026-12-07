@@ -107,12 +107,34 @@ class Settings(BaseSettings):
     mcp_assistants: Annotated[list[str], NoDecode] = []
     # Name of the installation the native app shows in its server list
     instance_name: str = "Tutti"
+    # Language of the interface and API texts when neither the user menu nor the browser names a
+    # supported one (#559): de (default) or en
+    default_language: Literal["de", "en"] = "de"
     # Fetch the profile picture (claim "picture") of the IdP at login and serve it itself. Off keeps
     # the initials and deletes stored pictures at the next login.
     oidc_fetch_picture: bool = True
     # Without a picture from the IdP (Entra has none), fetch the Gravatar of the email address on
     # the server side. Off by default: Gravatar learns the hash of the address at every login.
     gravatar_fallback: bool = False
+
+    # Outgoing email over an external SMTP relay (#547), see tutti.mail. Empty SMTP_HOST switches
+    # email off. SMTP_PORT 0 takes the usual port of SMTP_SECURITY (587, 465 or 25).
+    smtp_host: str = ""
+    smtp_port: int = Field(default=0, ge=0, le=65535)
+    # starttls (default), ssl (implicit TLS, "SMTPS") or none (internal relay without encryption)
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    # Both empty sends without logging in, e.g. to a relay in the internal network. The password
+    # belongs in .env.local.
+    smtp_user: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    # Sender of every email; required as soon as SMTP_HOST is set
+    smtp_from_address: str = ""
+    # Display name of the sender; empty takes INSTANCE_NAME
+    smtp_from_name: str = ""
+    smtp_timeout: int = Field(default=10, ge=1, le=300)
+    # False accepts any certificate of the relay (self-signed in a home lab). Only on a trusted
+    # network: the connection is then encrypted but not authenticated.
+    smtp_verify_tls: bool = True
 
     # Accent of the interface from the fixed palette (tutti.palette), e.g. petrol or blue.
     # Unknown keys fall back to petrol.
@@ -201,6 +223,29 @@ class Settings(BaseSettings):
         if value and not value.startswith("https://"):
             raise ValueError("Store-Links müssen mit https:// beginnen")
         return value
+
+    @model_validator(mode="after")
+    def check_smtp(self) -> "Settings":
+        """Stops the start when the SMTP relay is only half configured (#547).
+
+        A relay without sender address, or a user without password (and the other way round),
+        would only fail at the first email; the start is the place to notice it.
+
+        :return: The settings, unchanged.
+        :raises ValueError: when SMTP_HOST is set without SMTP_FROM_ADDRESS, or exactly one of
+            SMTP_USER and SMTP_PASSWORD is set.
+        """
+        if not self.smtp_host.strip():
+            return self
+        if "@" not in self.smtp_from_address:
+            raise ValueError(
+                "SMTP_HOST ist gesetzt, SMTP_FROM_ADDRESS fehlt oder ist keine Adresse"
+            )
+        if bool(self.smtp_user.strip()) != bool(self.smtp_password.get_secret_value()):
+            raise ValueError(
+                "SMTP_USER und SMTP_PASSWORD nur gemeinsam setzen (oder beide leer lassen)"
+            )
+        return self
 
     @field_validator(
         "oidc_admin_groups",

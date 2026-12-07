@@ -1,0 +1,82 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of the head of a template (#448): name, kind, place, description, number of event days, planning period as
+   days to the event day and the function of the lead. Errors are shown at the field. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ _("Vorlage bearbeiten") if template else _("Neue Vorlage") }}{% endblock %}
+{% block admin_content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, template.name if template else _("Vorlagen")) }}
+<div class="nw-page-head">
+  <div><h1>{{ _("Vorlage bearbeiten") if template else _("Neue Vorlage") }}</h1></div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Allgemein") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-8">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200" placeholder="{{ _('z. B. Sommerfest') }}">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="kind">{{ _("Art") }}</label>
+        <select class="form-select{{ invalid('kind') }}" id="kind" name="kind">
+          {% for value, label in kind_labels.items() %}
+          <option value="{{ value }}" {{ "selected" if value == values.kind }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("kind") }}
+      </div>
+      <div class="col-12 col-md-8">
+        <label class="form-label" for="location">{{ _("Ort") }}</label>
+        <input class="form-control{{ invalid('location') }}" id="location" name="location" value="{{ values.location }}" maxlength="200">
+        {{ feedback("location") }}
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="event_days">{{ _("Veranstaltungstage") }}</label>
+        <input class="form-control{{ invalid('event_days') }}" type="number" min="1" max="60" step="1" id="event_days" name="event_days" value="{{ values.event_days }}">
+        {{ feedback("event_days") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
+        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="3">{{ values.description }}</textarea>
+        {{ feedback("description") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Planungszeitraum") }}</legend>
+    <p class="form-text mt-0" id="offset-hint">{{ offset_hint }} {{ _("Bei einem Projekt ohne Veranstaltung zählen die Tage ab seinem ersten Tag.") }}</p>
+    <div class="row g-3">
+      <div class="col-6">
+        <label class="form-label" for="starts">{{ _("Beginn (Tage)") }}</label>
+        <input class="form-control{{ invalid('starts') }}" type="number" step="1" id="starts" name="starts" value="{{ values.starts }}" aria-describedby="offset-hint" placeholder="{{ _('z. B. -90') }}">
+        {{ feedback("starts") }}
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="ends">{{ _("Ende (Tage)") }}</label>
+        <input class="form-control{{ invalid('ends') }}" type="number" step="1" id="ends" name="ends" value="{{ values.ends }}" aria-describedby="offset-hint" placeholder="{{ _('z. B. 14') }}">
+        {{ feedback("ends") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card">
+    <legend>{{ _("Leitung") }}</legend>
+    <label class="form-label" for="lead_role">{{ _("Funktion") }}</label>
+    <input class="form-control{{ invalid('lead_role') }}" id="lead_role" name="lead_role" value="{{ values.lead_role }}" maxlength="200" placeholder="{{ _('z. B. Vorsitz') }}" aria-describedby="lead-role-hint">
+    <small class="form-text" id="lead-role-hint">{{ _("Vorlagen nennen Funktionen, keine Personen. Wer sie übernimmt, wählst du beim Anlegen des Projekts.") }}</small>
+    {{ feedback("lead_role") }}
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") if template else _("Anlegen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

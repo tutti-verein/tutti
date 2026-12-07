@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from tutti.i18n import _
 from tutti.models import Group, InventoryCategory, InventoryItem
 from tutti.modules.inventar.field_values import SIZE_KEY, check_values
 from tutti.modules.inventar.loans import ISSUING_LEVELS, free_of, issued_units, open_item_loans
@@ -109,7 +110,9 @@ def set_sizes(category: InventoryCategory, options: Iterable[str]) -> InventoryC
     options = list(options)
     if not has_sizes(category.area):
         if any(o.strip() for o in options):
-            raise InventoryError("In diesem Bereich haben Gegenstände keine Größe.", field="size")
+            raise InventoryError(
+                _("In diesem Bereich haben Gegenstände keine Größe."), field="size"
+            )
         return category
     category.size_options = check_options(category.area, options)
     return category

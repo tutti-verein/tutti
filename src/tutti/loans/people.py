@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.i18n import _
 from tutti.loans.kinds import LoanKind
 from tutti.loans.service import PAGE_SIZE, LoanRow, group_loans, loan_kinds
 from tutti.loans.slip import DEFAULT_PLURAL
@@ -304,7 +305,7 @@ class KindLoans:
 
         :return: ``LoanKind.plural`` (``Notensätze``); the slip's word for kinds without one.
         """
-        return self.kind.plural or DEFAULT_PLURAL
+        return str(self.kind.plural or _(DEFAULT_PLURAL))
 
 
 def _handovers(rows: list[LoanRow]) -> list[Handover]:

@@ -4,18 +4,18 @@
    back sits at the top of the sidebar as in the group administration (#475): to the group the
    administration was opened from (``/admin/back``), otherwise to the start page. #}
 {% extends "base.html" %}
-{% block title %}{% block admin_title %}{% endblock %} · App-Verwaltung · Tutti{% endblock %}
-{% block topbar_title %}App-Verwaltung{% endblock %}
+{% block title %}{% block admin_title %}{% endblock %} · {{ _("App-Verwaltung") }} · Tutti{% endblock %}
+{% block topbar_title %}{{ _("App-Verwaltung") }}{% endblock %}
 {# The app administration is the area itself here, its entries are the navigation #}
 {% block side_admin %}{% endblock %}
 {% block nav %}
 {% set admin_links = app_admin_nav(request.url.path) %}
 {% set back = admin_back_label(request) %}
-<nav aria-label="App-Verwaltung">
+<nav aria-label="{{ _("App-Verwaltung") }}">
   <ul class="nw-side-list">
     <li><a href="/admin/back" title="{{ back }}"><i class="bi bi-arrow-left" aria-hidden="true"></i><span class="nw-side-label">{{ back }}</span></a></li>
   </ul>
-  <p class="nw-side-heading"><span>App-Verwaltung</span></p>
+  <p class="nw-side-heading"><span>{{ _("App-Verwaltung") }}</span></p>
   <ul class="nw-side-list">
     {% for link in admin_links %}
     <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>

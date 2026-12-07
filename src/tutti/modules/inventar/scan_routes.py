@@ -31,7 +31,9 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
+from tutti.i18n import N_, _, ngettext
 from tutti.loans.kinds import LoanKind
+from tutti.loans.reservations import IssueNotice, issue_notice
 from tutti.loans.routes import aligned, parse_day, parse_quantity
 from tutti.loans.service import LoanError, loan_kind_for
 from tutti.models import ItemCondition, Loan
@@ -41,13 +43,13 @@ from tutti.modules.inventar.batch import (
     ISSUE_MODE,
     MAX_BATCH,
     RETURN_MODE,
-    TOO_MANY,
     UNKNOWN,
     BatchResult,
     ReturnLine,
     find_scanned,
     issue_batch,
     return_batch,
+    too_many,
 )
 from tutti.modules.inventar.loans import free_of, label_of, open_item_loans, path_of
 from tutti.modules.inventar.service import CONDITION_LABELS, ITEM_LOAN_KIND
@@ -60,8 +62,8 @@ ADD = "add"
 CONFIRM = "confirm"
 # Longest text taken as a scan, like the input of a stocktaking
 MAX_SCAN = 300
-NOTHING_SCANNED = "Bitte zuerst etwas scannen."
-NO_RECIPIENT = "Bitte den Empfänger angeben."
+NOTHING_SCANNED = N_("Bitte zuerst etwas scannen.")
+NO_RECIPIENT = N_("Bitte den Empfänger angeben.")
 
 
 class ScanForm(BaseModel):
@@ -89,6 +91,8 @@ class ScanForm(BaseModel):
     note: str = Field("", max_length=2000)
     returned_on: str = Field("", max_length=20)
     with_parts: bool = False
+    # Confirmation to issue items a project reserved (#453), offered to those who may
+    override_reservation: bool = False
 
 
 @dataclass(frozen=True)
@@ -280,6 +284,11 @@ def render_scan(
     :return: The page.
     """
     mode = _mode(form.mode)
+    kind = loan_kind_for(ctx, ITEM_LOAN_KIND)
+    # Reservations of projects (#453) per scanned item, named before the list is confirmed
+    notice = (
+        issue_notice(db, ctx, kind, ids, today()) if mode == ISSUE_MODE else IssueNotice([], False)
+    )
     return templates.TemplateResponse(
         request,
         "inventory/scan.html",
@@ -295,6 +304,7 @@ def render_scan(
             "error": error,
             "max_batch": MAX_BATCH,
             "slip_loan_id": slip_loan_id,
+            "notice": notice,
         },
         status_code=status_code,
     )
@@ -362,7 +372,7 @@ def scan_post(
             db,
             form,
             ids,
-            error=NOTHING_SCANNED,
+            error=_(NOTHING_SCANNED),
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     try:
@@ -386,7 +396,7 @@ def scan_post(
             db,
             form,
             ids,
-            error="Nichts gespeichert, bei diesen Gegenständen geht es nicht.",
+            error=_("Nichts gespeichert, bei diesen Gegenständen geht es nicht."),
             problems={problem.item_id: problem.error for problem in result.problems},
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
@@ -431,14 +441,14 @@ def _add(
             db,
             shown,
             ids,
-            error=f"{text[:40]}…: {UNKNOWN}",
+            error=f"{text[:40]}…: {_(UNKNOWN)}",
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         )
     visible, reason = find_scanned(db, ctx, text, mode)
     if visible is not None and visible.item.id in ids:
-        reason = ALREADY_LISTED
+        reason = _(ALREADY_LISTED)
     elif reason is None and len(ids) >= MAX_BATCH:
-        reason = TOO_MANY
+        reason = too_many()
     if reason is not None:
         name = f"{label_of(visible.item)}: " if visible is not None else f"{text[:40]}: "
         return render_scan(
@@ -453,7 +463,12 @@ def _add(
     if visible is None:
         return render_scan(request, ctx, db, shown, ids)
     return render_scan(
-        request, ctx, db, shown, [*ids, visible.item.id], message=f"{label_of(visible.item)} dazu."
+        request,
+        ctx,
+        db,
+        shown,
+        [*ids, visible.item.id],
+        message=_("{label} dazu.").format(label=label_of(visible.item)),
     )
 
 
@@ -475,7 +490,7 @@ def _confirm(
     quantities = {item_id: parse_quantity(typed.get(str(item_id), "")) for item_id in ids}
     if mode == ISSUE_MODE:
         if not form.recipient.strip():
-            raise LoanError(NO_RECIPIENT)
+            raise LoanError(_(NO_RECIPIENT))
         return issue_batch(
             db,
             ctx,
@@ -489,6 +504,7 @@ def _confirm(
             note=form.note,
             with_parts=form.with_parts,
             quantities={item_id: units for item_id, units in quantities.items() if units},
+            override_reservation=form.override_reservation,
         )
     lines = _line_values(form)
     return return_batch(
@@ -518,14 +534,21 @@ def _done(mode: str, form: ScanForm, result: BatchResult) -> str:
     :return: German message for the toast.
     """
     count = len(result.loans)
-    things = "Gegenstand" if count == 1 else "Gegenstände"
     if mode == ISSUE_MODE:
-        message = f"{count} {things} an {form.recipient.strip()} ausgegeben"
+        message = ngettext(
+            "{count} Gegenstand an {recipient} ausgegeben",
+            "{count} Gegenstände an {recipient} ausgegeben",
+            count,
+        ).format(count=count, recipient=form.recipient.strip())
     else:
-        message = f"{count} {things} zurückgenommen"
+        message = ngettext(
+            "{count} Gegenstand zurückgenommen", "{count} Gegenstände zurückgenommen", count
+        ).format(count=count)
     if result.parts:
-        message += f", dazu {len(result.parts)} {'Teil' if len(result.parts) == 1 else 'Teile'}"
+        message += ngettext(
+            ", dazu {count} Teil", ", dazu {count} Teile", len(result.parts)
+        ).format(count=len(result.parts))
     message += "."
     if result.skipped:
-        message += f" Nicht ausgegeben: {'; '.join(result.skipped)}"
+        message += _(" Nicht ausgegeben: {reasons}").format(reasons="; ".join(result.skipped))
     return message

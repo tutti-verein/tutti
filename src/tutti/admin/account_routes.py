@@ -36,6 +36,7 @@ from tutti.groups.accounts import (
     user_by_email,
 )
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _, _l, ngettext
 from tutti.models import Account, AccountState, Group, QuotaProfile
 from tutti.quotas.entitlements import PROFILE_FIELDS
 from tutti.quotas.usage import usage_of
@@ -48,11 +49,12 @@ router = APIRouter(prefix="/admin/accounts")
 stats_router = APIRouter(prefix="/admin")
 
 STATE_LABELS = {
-    AccountState.ACTIVE: "aktiv",
-    AccountState.READ_ONLY: "nur lesen",
-    AccountState.DELETION: "zur Löschung",
+    AccountState.ACTIVE: _l("aktiv"),
+    AccountState.READ_ONLY: _l("nur lesen"),
+    AccountState.DELETION: _l("zur Löschung"),
 }
-NO_SUCH_USER = (
+# Marked with N_ and translated where shown, the text is a module constant
+NO_SUCH_USER = N_(
     "Es gibt keinen Benutzer mit dieser E-Mail-Adresse. Er muss sich schon einmal angemeldet haben."
 )
 
@@ -166,13 +168,13 @@ def add_account(
     """
     owner = user_by_email(db, owner_email)
     if owner is None:
-        return render_list(request, user, db, NO_SUCH_USER)
+        return render_list(request, user, db, _(NO_SUCH_USER))
     try:
         account = create_account(db, name, [owner])
     except AccountError as error:
         return render_list(request, user, db, str(error))
     db.commit()
-    flash(request, "Konto angelegt.")
+    flash(request, _("Konto angelegt."))
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -242,7 +244,7 @@ def import_account(
     """
     owner = user_by_email(db, owner_email) if owner_email.strip() else user
     if owner is None:
-        return render_import(request, user, NO_SUCH_USER)
+        return render_import(request, user, _(NO_SUCH_USER))
     with tempfile.NamedTemporaryFile(suffix=".zip") as upload:
         shutil.copyfileobj(file.file, upload)
         upload.flush()
@@ -256,11 +258,11 @@ def import_account(
         except Exception:
             db.rollback()
             logger.exception("Account import failed")
-            return render_import(request, user, "Der Import ist fehlgeschlagen.")
+            return render_import(request, user, _("Der Import ist fehlgeschlagen."))
     db.commit()
     if notes:
         return render_import(request, user, None, notes)
-    flash(request, "Konto importiert.")
+    flash(request, _("Konto importiert."))
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -301,7 +303,7 @@ def rename(
     except AccountError as error:
         return render_account(request, user, db, account, str(error))
     db.commit()
-    flash(request, "Konto umbenannt.")
+    flash(request, _("Konto umbenannt."))
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -324,7 +326,7 @@ def change_state(
     """
     set_state(db, account, state)
     db.commit()
-    flash(request, f"Zustand geändert: {STATE_LABELS[state]}.")
+    flash(request, _("Zustand geändert: {state}.").format(state=STATE_LABELS[state]))
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -350,13 +352,18 @@ def delete_for_good(
     except AccountGoneError:
         # A second click or another admin was faster; the result is what was asked for
         db.rollback()
-        flash(request, "Das Konto ist bereits gelöscht.")
+        flash(request, _("Das Konto ist bereits gelöscht."))
         return redirect_to("/admin/accounts")
     except AccountError as error:
         db.rollback()
         return render_account(request, user, db, account, str(error))
-    groups = "einer Gruppe" if deleted.groups == 1 else f"{deleted.groups} Gruppen"
-    flash(request, f"Konto „{deleted.name}“ mit {groups} endgültig gelöscht.")
+    groups = ngettext("einer Gruppe", "{num} Gruppen", deleted.groups).format(num=deleted.groups)
+    flash(
+        request,
+        _("Konto „{name}“ mit {groups} endgültig gelöscht.").format(
+            name=deleted.name, groups=groups
+        ),
+    )
     return redirect_to("/admin/accounts")
 
 
@@ -383,7 +390,7 @@ def add_group(
         raise not_found()
     move_group(db, group, account)
     db.commit()
-    flash(request, "Gruppe zugeordnet.")
+    flash(request, _("Gruppe zugeordnet."))
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -406,10 +413,10 @@ def add_account_owner(
     """
     owner = user_by_email(db, email)
     if owner is None:
-        return render_account(request, user, db, account, NO_SUCH_USER)
+        return render_account(request, user, db, account, _(NO_SUCH_USER))
     add_owner(db, account, owner)
     db.commit()
-    flash(request, "Besitzer hinzugefügt.")
+    flash(request, _("Besitzer hinzugefügt."))
     return redirect_to(f"/admin/accounts/{account.id}")
 
 
@@ -439,5 +446,5 @@ def remove_account_owner(
     except AccountError as error:
         return render_account(request, user, db, account, str(error))
     db.commit()
-    flash(request, "Besitzer entfernt.")
+    flash(request, _("Besitzer entfernt."))
     return redirect_to(f"/admin/accounts/{account.id}")

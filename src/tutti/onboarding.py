@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session, object_session
 
+from tutti.i18n import _l
 from tutti.models import MemberInstrument, Membership, OnboardingState, User
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ class OnboardingStep:
 
 
 # Steps in their order (decision of 05.12.2026 in #534: only the instruments)
-STEPS = (OnboardingStep("instruments", "Instrumente wählen"),)
+STEPS = (OnboardingStep("instruments", _l("Instrumente wählen")),)
 
 
 @dataclass(frozen=True)

@@ -216,7 +216,7 @@ def test_page_shows_terms_and_confirms_them_with_one_click(
     events = confirmed_events(db_session, tuba)
     assert len(events) == 1
     assert events[0].actor_name == "Erika Eigene"
-    assert events[0].data["terms"] == "Instrumente"
+    assert events[0].data["terms"] == "inventar.instrument"
     assert "nicht bestätigt" not in client.get(MINE).text
 
 
@@ -586,7 +586,7 @@ def test_history_hides_the_recipient_from_who_may_not_issue(
 
     shown = visible_event(event, show_recipients=False)
 
-    assert shown.data == {"due_on": due_on.isoformat(), "terms": "Instrumente"}
+    assert shown.data == {"due_on": due_on.isoformat(), "terms": "inventar.instrument"}
 
 
 def test_partner_member_confirms_without_their_name_in_the_owners_history(

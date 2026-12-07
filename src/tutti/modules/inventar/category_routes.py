@@ -48,6 +48,7 @@ from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import _
 from tutti.models import InventoryCategory, InventoryItem
 from tutti.modules.inventar.access import InventoryWriteAccess
 from tutti.modules.inventar.checks import (
@@ -577,7 +578,7 @@ def add_category(
             ctx,
             db,
             ITEM_TYPES[0],
-            error="Bitte einen Bereich wählen.",
+            error=_("Bitte einen Bereich wählen."),
             error_at="list",
         )
     try:
@@ -601,7 +602,7 @@ def add_category(
         )
     path = category_page_path(ctx, category)
     db.commit()
-    flash(request, f"Kategorie „{values['name'].strip()}“ angelegt.")
+    flash(request, _("Kategorie „{name}“ angelegt.").format(name=values["name"].strip()))
     return redirect_to(path)
 
 
@@ -651,7 +652,7 @@ def change_category(
     path = category_page_path(ctx, category)
     db.commit()
     if not _added(form):
-        flash(request, "Kategorie gespeichert.")
+        flash(request, _("Kategorie gespeichert."))
     return redirect_to(path)
 
 
@@ -676,5 +677,5 @@ def remove_category(
         db.rollback()
         return render_category_form(request, ctx, db, area, category, error=str(error))
     db.commit()
-    flash(request, f"Kategorie „{name}“ gelöscht.")
+    flash(request, _("Kategorie „{name}“ gelöscht.").format(name=name))
     return redirect_to(categories_path(ctx, area.key))

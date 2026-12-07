@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from types import EllipsisType
 
+from babel.support import LazyProxy
 from fastapi import HTTPException, status
 from sqlalchemy import ColumnElement, Connection, Select, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -40,10 +41,12 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import Condition, ConditionError, clean_condition
+from tutti.display_text import shown_unit
 from tutti.history.actor import anonymous_actor
 from tutti.history.service import ANONYMOUS, anonymise_recipients, record_event
+from tutti.i18n import N_, _, _l
 from tutti.loans.kinds import LoanKind, LoanObject, Stock
-from tutti.loans.terms import object_terms, terms_digest
+from tutti.loans.terms import object_terms, terms_digest, terms_scope_key
 from tutti.models import Group, Loan, Membership, RecipientKind, User
 from tutti.models.base import utc_now
 from tutti.stats.daily import bump
@@ -56,15 +59,17 @@ PAGE_SIZE = 50
 # Longest name and contact of a recipient
 MAX_NAME_LENGTH = 200
 
-ALREADY_LENT = "Das ist schon {done}."
-ALL_OUT = "Alle Einheiten sind schon {done}."
-NOT_A_STOCK = "Nur von Beständen lässt sich mehr als eine Einheit {verb}."
-BAD_QUANTITY = "Die Menge muss mindestens 1 sein."
-CLOSED = "Die Ausleihe ist schon abgeschlossen."
+# Messages are marked with ``N_`` and translated where they are raised (``_(CLOSED)``), so the
+# language of the request decides; the ``{done}``/``{verb}`` fields are filled after translating.
+ALREADY_LENT = N_("Das ist schon {done}.")
+ALL_OUT = N_("Alle Einheiten sind schon {done}.")
+NOT_A_STOCK = N_("Nur von Beständen lässt sich mehr als eine Einheit {verb}.")
+BAD_QUANTITY = N_("Die Menge muss mindestens 1 sein.")
+CLOSED = N_("Die Ausleihe ist schon abgeschlossen.")
 # A stock whose units were all written off as lost (#483); refilled by changing its quantity
-EMPTY_STOCK = "Der Bestand ist leer. Trag erst wieder eine Menge ein."
+EMPTY_STOCK = N_("Der Bestand ist leer. Trag erst wieder eine Menge ein.")
 # Writing off lowers the stock, the module asks for the right to change the object (#483)
-WRITE_OFF_DENIED = "Als verloren ausbuchen darf nur, wer den Bestand bearbeiten darf."
+WRITE_OFF_DENIED = N_("Als verloren ausbuchen darf nur, wer den Bestand bearbeiten darf.")
 
 
 class LoanError(ValueError):
@@ -83,7 +88,7 @@ class TermsChangedError(LoanError):
     """The loan terms changed after the member read them, the confirmation waits (API 409)."""
 
 
-TERMS_CHANGED = (
+TERMS_CHANGED = N_(
     "Die Leihbedingungen wurden inzwischen geändert. Bitte lies sie noch einmal und bestätige dann."
 )
 
@@ -381,13 +386,17 @@ def _clean(text: str | None, label: str) -> str | None:
     """Trims a text field and checks its length.
 
     :param text: Raw text.
-    :param label: German name of the field for the message.
+    :param label: German name of the field for the message (marked with ``N_`` by the caller).
     :return: The trimmed text, ``None`` when empty.
     :raises LoanError: When it is too long.
     """
     value = (text or "").strip()
     if len(value) > MAX_NAME_LENGTH:
-        raise LoanError(f"{label} ist zu lang (höchstens {MAX_NAME_LENGTH} Zeichen).")
+        raise LoanError(
+            _("{label} ist zu lang (höchstens {max} Zeichen).").format(
+                label=_(label), max=MAX_NAME_LENGTH
+            )
+        )
     return value or None
 
 
@@ -411,7 +420,7 @@ def _check_quantity(quantity: int) -> None:
     :raises LoanError: When it is below 1.
     """
     if quantity < 1:
-        raise LoanError(BAD_QUANTITY)
+        raise LoanError(_(BAD_QUANTITY))
 
 
 def resolve_recipient(
@@ -510,10 +519,10 @@ def _check_dates(issued_on: date, due_on: date | None) -> None:
     :raises LoanError: When it does.
     """
     if due_on is not None and due_on < issued_on:
-        raise LoanError("Die Rückgabe kann nicht vor der Ausgabe liegen.")
+        raise LoanError(_("Die Rückgabe kann nicht vor der Ausgabe liegen."))
 
 
-UNKNOWN_MEMBER = "Dieses Mitglied gibt es in der Gruppe nicht."
+UNKNOWN_MEMBER = N_("Dieses Mitglied gibt es in der Gruppe nicht.")
 
 
 def chosen_recipient(
@@ -538,11 +547,11 @@ def chosen_recipient(
             )
         )
         if member is None:
-            raise LoanError(UNKNOWN_MEMBER)
+            raise LoanError(_(UNKNOWN_MEMBER))
         return member.user.display_name[:MAX_NAME_LENGTH], RecipientKind.MEMBER, member.id
-    name = _clean(recipient, "Der Name")
+    name = _clean(recipient, N_("Der Name"))
     if name is None:
-        raise LoanError("Bitte angeben, wer es bekommt.")
+        raise LoanError(_("Bitte angeben, wer es bekommt."))
     recipient_kind, found = resolve_recipient(db, group, name)
     return name, recipient_kind, found
 
@@ -561,6 +570,7 @@ def issue_loan(
     condition: str | None = None,
     note: str | None = None,
     quantity: int = 1,
+    override_reservation: bool = False,
 ) -> Loan:
     """Lends an object of the group, or some units of a stock (#483).
 
@@ -577,12 +587,19 @@ def issue_loan(
     :param condition: State at issue, key or German label of a condition (``tutti.conditions``).
     :param note: Free text, e.g. which parts are missing.
     :param quantity: Units to issue; more than 1 only for a stock, at most its free units.
+    :param override_reservation: Issue even though a reservation of another module (#453, a
+        project) covers the period; only for users who may override it (``reservations``).
     :return: The new loan.
     :raises LoanError: Without recipient, for a membership of another group, with wrong dates,
         an unknown condition, when the kind refuses the object (``LoanKind.check``) or for a
         quantity below 1, above 1 for a single object or above the free units of a stock.
     :raises AlreadyLentError: When the object is lent already, a stock when no unit is free.
+    :raises ReservedError: When a reservation covers the period (``reservations.check_issue``),
+        a ``LoanError`` as well.
     """
+    # Imported here: reservations builds on the errors of this module
+    from tutti.loans.reservations import check_issue, overridden_data
+
     name, recipient_kind, member_id = chosen_recipient(db, ctx.group, recipient, membership_id)
     condition_out = _condition(condition)
     refused = kind.check(db, ctx.group.id, object_id) if kind.check is not None else None
@@ -594,19 +611,36 @@ def issue_loan(
     # Locks the row of a stock, so a second issue at once waits and then counts this loan too
     stock = stock_of(db, kind, object_id, lock=True)
     out = issued_quantities(db, kind.key, [object_id]).get(object_id, 0)
+    free: int | None = None
     if stock is None:
         if quantity != 1:
-            raise LoanError(NOT_A_STOCK.format(verb=kind.verb))
+            raise LoanError(_(NOT_A_STOCK).format(verb=kind.verb))
         if out:
-            raise AlreadyLentError(ALREADY_LENT.format(done=kind.done))
+            raise AlreadyLentError(_(ALREADY_LENT).format(done=kind.done))
     else:
         free = stock.quantity - out
         if stock.quantity == 0:
-            raise LoanError(EMPTY_STOCK)
+            raise LoanError(_(EMPTY_STOCK))
         if free <= 0:
-            raise AlreadyLentError(ALL_OUT.format(done=kind.done))
+            raise AlreadyLentError(_(ALL_OUT).format(done=kind.done))
         if quantity > free:
-            raise LoanError(f"Es sind nur noch {free} {stock.unit} frei.")
+            raise LoanError(
+                _("Es sind nur noch {free} {unit} frei.").format(
+                    free=free, unit=shown_unit(stock.unit)
+                )
+            )
+    # A reservation of a project (#453) keeps the object for its period; checked after the lock
+    overridden = check_issue(
+        db,
+        ctx,
+        kind,
+        object_id,
+        issued_on=issued,
+        due_on=due_on,
+        quantity=quantity,
+        free=free,
+        override=override_reservation,
+    )
     loan = Loan(
         id=uuid.uuid4(),
         group_id=ctx.group.id,
@@ -615,7 +649,7 @@ def issue_loan(
         recipient_kind=recipient_kind,
         recipient_membership_id=member_id,
         recipient_name=name,
-        recipient_contact=_clean(contact, "Der Kontakt")
+        recipient_contact=_clean(contact, N_("Der Kontakt"))
         if recipient_kind == RecipientKind.TEXT
         else None,
         issued_on=issued,
@@ -635,15 +669,12 @@ def issue_loan(
             db.flush()
     except IntegrityError as error:
         # Someone else lent it in the meantime; the partial unique index caught it
-        raise AlreadyLentError(ALREADY_LENT.format(done=kind.done)) from error
-    _record_loan_event(
-        db,
-        ctx,
-        loan,
-        "loaned",
-        {**_loan_data(loan), "issued_on": issued, "condition": loan.condition_out},
-        loan.note,
-    )
+        raise AlreadyLentError(_(ALREADY_LENT).format(done=kind.done)) from error
+    data = {**_loan_data(loan), "issued_on": issued, "condition": loan.condition_out}
+    if overridden:
+        # The history shows that a reservation was set aside on purpose, and which
+        data["overridden_reservations"] = overridden_data(overridden)
+    _record_loan_event(db, ctx, loan, "loaned", data, loan.note)
     bump(db, ctx.group.account_id, ctx.group.id, f"{kind.module}.loans_out")
     return loan
 
@@ -731,32 +762,89 @@ def record_loan(
 
 
 def extend_loan(
-    db: Session, ctx: GroupContext, loan: Loan, *, due_on: date | None, note: str | None = None
+    db: Session,
+    ctx: GroupContext,
+    loan: Loan,
+    *,
+    due_on: date | None,
+    note: str | None = None,
+    override_reservation: bool = False,
 ) -> Loan:
     """Changes the planned return of an open loan.
+
+    A later return is checked like an issue (#453): it may not reach into a reservation of a
+    project without the override, which only who may issue despite it can use. An earlier return
+    or the same one needs no check.
 
     :param db: Database session, the caller commits.
     :param ctx: Group context of the request.
     :param loan: An open loan of the group.
     :param due_on: New planned return, ``None`` for open-ended.
     :param note: Why, optional.
+    :param override_reservation: Extend into a reservation anyway, like issuing despite it.
     :return: The loan.
-    :raises LoanError: When it is returned already or the date lies before the issue.
+    :raises LoanError: When it is returned already or the date lies before the issue;
+        ``ReservedError`` when the new period reaches into a reservation not overridden.
     """
     if loan.returned_on is not None:
-        raise LoanError(CLOSED)
+        raise LoanError(_(CLOSED))
     _check_dates(loan.issued_on, due_on)
     before = loan.due_on
+    overridden = _check_extension(db, ctx, loan, due_on, override_reservation)
     loan.due_on = due_on
-    _record_loan_event(
+    data = {**_loan_data(loan), "due_on": [before, due_on]}
+    if overridden:
+        # Imported here: reservations builds on LoanError of this file
+        from tutti.loans.reservations import overridden_data
+
+        data["overridden_reservations"] = overridden_data(overridden)
+    _record_loan_event(db, ctx, loan, "extended", data, (note or "").strip() or None)
+    return loan
+
+
+def _check_extension(
+    db: Session, ctx: GroupContext, loan: Loan, due_on: date | None, override: bool
+) -> list:
+    """Checks a new planned return against reservations of projects (#453).
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param loan: The open loan, still with its old return.
+    :param due_on: New planned return, ``None`` for open-ended.
+    :param override: Extend anyway.
+    :return: The reservations overridden, empty when none was in the way or nothing got later.
+    :raises ReservedError: When the longer period meets a reservation not overridden.
+    """
+    # Imported here: reservations builds on LoanError of this file
+    from tutti.loans.reservations import check_issue
+    from tutti.modules import MODULES
+
+    later = loan.due_on is not None and (due_on is None or due_on > loan.due_on)
+    if not later:
+        return []
+    kind = next(
+        (each for module in MODULES for each in module.loan_kinds if each.key == loan.kind), None
+    )
+    if kind is None:
+        return []
+    free: int | None = None
+    if loan.stock:
+        stock = stock_of(db, kind, loan.object_id, lock=True)
+        if stock is not None:
+            out = issued_quantities(db, kind.key, [loan.object_id]).get(loan.object_id, 0)
+            # The units of this loan stay out, they count as free for its own extension
+            free = stock.quantity - out + loan.quantity
+    return check_issue(
         db,
         ctx,
-        loan,
-        "extended",
-        {**_loan_data(loan), "due_on": [before, due_on]},
-        (note or "").strip() or None,
+        kind,
+        loan.object_id,
+        issued_on=loan.issued_on,
+        due_on=due_on,
+        quantity=loan.quantity,
+        free=free,
+        override=override,
     )
-    return loan
 
 
 def _part_to_close(loan: Loan, quantity: int | None) -> tuple[Loan, int]:
@@ -776,7 +864,7 @@ def _part_to_close(loan: Loan, quantity: int | None) -> tuple[Loan, int]:
         return loan, 0
     _check_quantity(quantity)
     if quantity > loan.quantity:
-        raise LoanError(f"Es sind nur {loan.quantity} Einheiten ausgegeben.")
+        raise LoanError(_("Es sind nur {count} Einheiten ausgegeben.").format(count=loan.quantity))
     part = Loan(
         id=uuid.uuid4(),
         group_id=loan.group_id,
@@ -839,10 +927,10 @@ def return_loan(
         quantity does not fit or the condition is unknown.
     """
     if loan.returned_on is not None:
-        raise LoanError(CLOSED)
+        raise LoanError(_(CLOSED))
     back = returned_on or today()
     if back < loan.issued_on:
-        raise LoanError("Die Rückgabe kann nicht vor der Ausgabe liegen.")
+        raise LoanError(_("Die Rückgabe kann nicht vor der Ausgabe liegen."))
     condition_in = _condition(condition)
     closed, remaining = _part_to_close(loan, quantity)
     text = (note or "").strip()
@@ -885,15 +973,15 @@ def write_off_loan(
         (``may_write_off``), the quantity does not fit or the module refuses to lower the stock.
     """
     if loan.returned_on is not None:
-        raise LoanError(CLOSED)
+        raise LoanError(_(CLOSED))
     if not loan.stock or kind.write_off is None or loan.kind != kind.key:
-        raise LoanError("Nur Bestände lassen sich als verloren ausbuchen.")
+        raise LoanError(_("Nur Bestände lassen sich als verloren ausbuchen."))
     if not may_write_off(db, ctx, kind, loan):
-        raise WriteOffDeniedError(WRITE_OFF_DENIED)
+        raise WriteOffDeniedError(_(WRITE_OFF_DENIED))
     lost = loan.quantity if quantity is None else quantity
     _check_quantity(lost)
     if lost > loan.quantity:
-        raise LoanError(f"Es sind nur {loan.quantity} Einheiten ausgegeben.")
+        raise LoanError(_("Es sind nur {count} Einheiten ausgegeben.").format(count=loan.quantity))
     try:
         # First, so a refusal leaves the loan as it was
         kind.write_off(db, loan.object_id, lost)
@@ -952,10 +1040,11 @@ def _confirmed_data(loan: Loan, terms: tuple[str, str] | None) -> dict[str, obje
 
     :param loan: The confirmed loan.
     :param terms: Label and text of the confirmed terms, ``None`` without terms.
-    :return: Recipient as for every loan event and the label of the terms, empty without terms;
-        the text itself stays on the loan.
+    :return: Recipient as for every loan event and the key of the scope of the terms (#581, the
+        page names it in the language of the reader), empty without terms; the text itself stays
+        on the loan.
     """
-    return {**_loan_data(loan), "terms": terms[0] if terms else None}
+    return {**_loan_data(loan), "terms": terms_scope_key(terms[0]) if terms else None}
 
 
 def _store_confirmation(
@@ -1002,7 +1091,7 @@ def confirm_loan(
     :raises TermsChangedError: When the terms differ from those shown.
     """
     if not kind.confirmable or loan.kind != kind.key:
-        raise LoanError("Diese Ausleihe wird nicht in der App bestätigt.")
+        raise LoanError(_("Diese Ausleihe wird nicht in der App bestätigt."))
     # Locked and read again, so two clicks at once write one confirmation and one event
     locked = db.scalar(
         select(Loan)
@@ -1017,7 +1106,7 @@ def confirm_loan(
     current = object_terms(db, ctx.group, kind, locked.object_id) if terms is ... else terms
     # Compared only now, under the lock, so a loan confirmed meanwhile never reports changed terms
     if digest != terms_digest(current[1] if current else None):
-        raise TermsChangedError(TERMS_CHANGED)
+        raise TermsChangedError(_(TERMS_CHANGED))
     _store_confirmation(locked, current, None)
     # The member's name stays with their own group, the owner of a shared item sees no actor
     _record_loan_event(
@@ -1070,7 +1159,12 @@ def companions_of(
 
 
 def issue_companions(
-    db: Session, ctx: GroupContext, kind: LoanKind, loan: Loan
+    db: Session,
+    ctx: GroupContext,
+    kind: LoanKind,
+    loan: Loan,
+    *,
+    override_reservation: bool = False,
 ) -> tuple[list[Loan], list[str]]:
     """Lends the companions of an object to the recipient of its new loan, as far as possible.
 
@@ -1082,6 +1176,8 @@ def issue_companions(
     :param ctx: Group context of the lending group.
     :param kind: Kind of the object.
     :param loan: The new loan of the main object.
+    :param override_reservation: Set reservations of the companions aside as well (#453), the
+        same confirmation as for the main object.
     :return: The new loans of the companions and a German line for each one skipped.
     """
     loans: list[Loan] = []
@@ -1098,6 +1194,7 @@ def issue_companions(
                     contact=loan.recipient_contact,
                     issued_on=loan.issued_on,
                     due_on=loan.due_on,
+                    override_reservation=override_reservation,
                 )
             )
         except LoanError as error:
@@ -1298,7 +1395,7 @@ class OpenLoansOfKind:
 
     @property
     def counted(self) -> str:
-        """Writes the number in German.
+        """Writes the number in the language of the request.
 
         :return: For example ``2 Notensätze``.
         """
@@ -1331,7 +1428,7 @@ class OpenLoansSummary:
         parts = [entry.counted for entry in self.kinds]
         if len(parts) < 2:
             return "".join(parts)
-        return f"{', '.join(parts[:-1])} und {parts[-1]}"
+        return _("{rest} und {last}").format(rest=", ".join(parts[:-1]), last=parts[-1])
 
 
 def member_loan_kinds(group: Group) -> dict[str, LoanKind]:
@@ -1505,8 +1602,27 @@ def anonymise_object(connection: Connection, kind: str, object_id: uuid.UUID) ->
     )
 
 
+def _lazy_text(template: str, **values: object) -> LazyProxy:
+    """Translates a template when it is shown and fills its fields then.
+
+    :param template: German text with ``{name}`` fields, marked with ``N_`` by the caller.
+    :param values: Field values; texts among them are translated as well (they may be German
+        words a module passes in, such as ``"Notensätze"``).
+    :return: Proxy that behaves like the finished text.
+    """
+    return LazyProxy(
+        lambda: _(template).format(
+            **{
+                name: _(str(value)) if isinstance(value, str) else value
+                for name, value in values.items()
+            }
+        ),
+        enable_cache=False,
+    )
+
+
 def loan_figures(
-    module: str, label: str, done: str = "ausgeliehen", out: str = "Ausleihen"
+    module: str, label: str, done: str = N_("ausgeliehen"), out: str = N_("Ausleihen")
 ) -> tuple[StatFigure, ...]:
     """Lists the loan figures a module announces for its kinds.
 
@@ -1517,10 +1633,12 @@ def loan_figures(
     :return: Open and overdue loans (snapshot), loans and returns per day (counting).
     """
     return (
-        StatFigure(f"{module}.loans_open", f"{label} {done}"),
-        StatFigure(f"{module}.loans_overdue", f"{label} überfällig"),
-        StatFigure(f"{module}.loans_out", out, additive=True),
-        StatFigure(f"{module}.loans_returned", "Rückgaben", additive=True),
+        StatFigure(
+            f"{module}.loans_open", _lazy_text(N_("{label} {done}"), label=label, done=done)
+        ),
+        StatFigure(f"{module}.loans_overdue", _lazy_text(N_("{label} überfällig"), label=label)),
+        StatFigure(f"{module}.loans_out", _l(str(out)), additive=True),
+        StatFigure(f"{module}.loans_returned", _l("Rückgaben"), additive=True),
     )
 
 
@@ -1572,4 +1690,6 @@ def undated_note(days: Iterable[date | None], one: str, many: str) -> str:
     missing = sum(1 for day in days if day is None)
     if not missing:
         return ""
-    return f"{missing} {one if missing == 1 else many} ohne Rückgabedatum nicht gezählt."
+    return _("{count} {what} ohne Rückgabedatum nicht gezählt.").format(
+        count=missing, what=_(one if missing == 1 else many)
+    )

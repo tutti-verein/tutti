@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiUser
 from tutti.db import DbSession
+from tutti.display_text import shown
 from tutti.links.qr import MAX_PNG_SIZE, MIN_PNG_SIZE, qr_png, qr_svg
 from tutti.links.routes import QR_CACHE
 from tutti.links.service import count_open, link_url, resolve_code
@@ -61,7 +62,7 @@ def resolve_link(request: Request, user: ApiUser, db: DbSession, code: str) -> L
         code=resolved.link.code,
         url=link_url(request.app.state.settings, resolved.link.code),
         kind=resolved.kind.key,
-        kind_label=resolved.kind.label,
+        kind_label=shown(resolved.kind.label),
         group=group.slug,
         group_name=group.name,
         object_id=resolved.link.object_id,

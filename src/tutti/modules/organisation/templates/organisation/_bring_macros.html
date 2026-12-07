@@ -1,0 +1,10 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Macros of the list to bring (#544): ``balance`` shows what a category or day still lacks or has too much: a warning
+   badge "fehlt N", an accent badge "+N" for a surplus, "passt" when firm pledges meet the need exactly, a dash
+   without a need. Unsure pledges never count here; the pages show them in a column of their own. #}
+{% macro balance(figures) -%}
+{%- if figures.missing -%}<span class="nw-badge nw-badge-warn">{{ _("fehlt %(count)s", count=figures.missing) }}</span>
+{%- elif figures.surplus -%}<span class="nw-badge nw-badge-accent">+{{ figures.surplus }}</span>
+{%- elif figures.needed -%}<span class="nw-badge nw-badge-ok">{{ _("passt") }}</span>
+{%- else -%}<span class="nw-muted">–</span>{%- endif -%}
+{%- endmacro %}

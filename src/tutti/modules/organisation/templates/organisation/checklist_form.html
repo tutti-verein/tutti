@@ -1,0 +1,70 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form to create or change a checklist (#447): name and optionally a work package of the project. Items are added on
+   the page of the list afterwards. Changing a list also offers moving it among the lists of the project and
+   deleting it with its items. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, checklist.name if checklist else project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Checkliste bearbeiten") if checklist else _("Neue Checkliste") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Checkliste") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="name">{{ _("Name") }}</label>
+        <input class="form-control{{ invalid('name') }}" id="name" name="name" value="{{ values.name }}" required maxlength="200" placeholder="{{ _('z. B. Packliste, Ablauf am Festtag') }}">
+        {{ feedback("name") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="package_id">{{ _("Arbeitspaket") }}</label>
+        <select class="form-select{{ invalid('package_id') }}" id="package_id" name="package_id">
+          <option value="">{{ _("– ohne Arbeitspaket –") }}</option>
+          {% for package in packages %}
+          <option value="{{ package.id }}" {{ "selected" if package.id|string == values.package_id }}>{{ package.name }}</option>
+          {% endfor %}
+        </select>
+        {{ feedback("package_id") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") if checklist else _("Anlegen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+
+{% if checklist %}
+<section class="nw-section" aria-labelledby="order-heading">
+  <h2 id="order-heading">{{ _("Reihenfolge im Projekt") }}</h2>
+  <div class="nw-card nw-inline">
+    {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
+    <form method="post" action="/g/{{ ctx.group.slug }}/organisation/checklists/{{ checklist.id }}/move">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="direction" value="{{ direction }}">
+      <button class="btn btn-outline-secondary"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Checkliste löschen") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/organisation/checklists/{{ checklist.id }}/delete" class="nw-card" data-confirm="{{ _("Checkliste „%(name)s“ mit allen Punkten wirklich löschen?", name=checklist.name) }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Löscht die Liste mit allen Punkten und Haken.") }}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Checkliste löschen") }}</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

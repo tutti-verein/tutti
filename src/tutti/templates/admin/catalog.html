@@ -1,30 +1,30 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# The reference catalog of the operator: pieces every group may use but none may change. #}
 {% extends "admin/app_base.html" %}
-{% block admin_title %}Referenzkatalog{% endblock %}
+{% block admin_title %}{{ _("Referenzkatalog") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Referenzkatalog</h1>
-    <p>Stücke, die jede Gruppe nutzen, aber keine ändern kann. Bearbeitet eine Gruppe ein Referenzstück, entsteht eine Kopie in ihrem Konto. Es gibt {{ total }} {{ "Stück" if total == 1 else "Stücke" }}.</p>
+    <h1>{{ _("Referenzkatalog") }}</h1>
+    <p>{{ _("Stücke, die jede Gruppe nutzen, aber keine ändern kann. Bearbeitet eine Gruppe ein Referenzstück, entsteht eine Kopie in ihrem Konto.") }} {{ ngettext("Es gibt %(num)s Stück.", "Es gibt %(num)s Stücke.", total) }}</p>
   </div>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
 <form method="get" action="/admin/catalog" class="nw-inline" role="search">
-  <input class="form-control" name="q" value="{{ q }}" placeholder="Titel, Komponist …" aria-label="Suche im Referenzkatalog">
-  <button class="btn btn-outline-secondary">Suchen</button>
+  <input class="form-control" name="q" value="{{ q }}" placeholder="{{ _("Titel, Komponist …") }}" aria-label="{{ _("Suche im Referenzkatalog") }}">
+  <button class="btn btn-outline-secondary">{{ _("Suchen") }}</button>
 </form>
 <ul class="nw-list nw-section">
   {% for piece in pieces %}
   <li class="nw-row"><a class="nw-grow" href="/admin/catalog/{{ piece.id }}"><strong>{{ piece.title }}</strong><small>{{ piece.composer or "" }}{% if piece.arranger %} · {{ piece.arranger }}{% endif %}</small></a></li>
   {% else %}
-  <li class="nw-row">Keine Stücke.</li>
+  <li class="nw-row">{{ _("Keine Stücke.") }}</li>
   {% endfor %}
 </ul>
 <form method="post" action="/admin/catalog" class="nw-card nw-form nw-section">
   {% include "_csrf.html" %}
-  <h2>Neues Referenzstück</h2>
+  <h2>{{ _("Neues Referenzstück") }}</h2>
   {% include "admin/_catalog_fields.html" %}
-  <div><button class="btn btn-primary">Aufnehmen</button></div>
+  <div><button class="btn btn-primary">{{ _("Aufnehmen") }}</button></div>
 </form>
 {% endblock %}

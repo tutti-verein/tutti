@@ -22,6 +22,7 @@ from tests.test_inventar_pages import member_with
 from tutti.access import GroupContext, all_permission_keys
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.i18n import LANGUAGE_COOKIE
 from tutti.loans.kinds import LoanKind
 from tutti.loans.service import (
     issue_loan,
@@ -304,6 +305,13 @@ def test_remove_without_open_loans_needs_no_confirmation(
     assert db_session.get(Membership, membership.id) is None
 
 
+@pytest.mark.parametrize(
+    ("language", "sentence"),
+    [
+        ("de", "Welche es sind, sieht nur, wer Gegenstände ausgeben darf."),
+        ("en", "Only those who may issue items see which ones they are."),
+    ],
+)
 def test_admin_sees_objects_only_of_kinds_with_loan_right(
     client: TestClient,
     settings: Settings,
@@ -311,6 +319,8 @@ def test_admin_sees_objects_only_of_kinds_with_loan_right(
     group: Group,
     holder: User,
     score_set: ScoreSet,
+    language: str,
+    sentence: str,
 ) -> None:
     """``gruppe.verwalten`` alone removes, but learns only how many objects of each kind."""
     item = make_inventory_item(db_session, group, "Tenorhorn", number="IN-0012")
@@ -319,14 +329,17 @@ def test_admin_sees_objects_only_of_kinds_with_loan_right(
     admin = member_with(db_session, group, [GROUP_ADMIN, "noten.ausleihen"], "Anna Admin")
     membership = membership_of(db_session, group, holder)
     log_in(client, admin, settings)
+    client.cookies.set(LANGUAGE_COOKIE, language)
 
     page = client.get(f"{MEMBERS}/{membership.id}/remove")
 
     assert page.status_code == 200
-    assert "1 Notensatz und 1 Gegenstand" in page.text
+    counted = {"de": "1 Notensatz und 1 Gegenstand", "en": "1 score set and 1 item"}[language]
+    assert counted in page.text
     assert "A-12 Böhmischer Traum" in page.text
     assert "IN-0012 Tenorhorn" not in page.text
-    assert "Welche es sind, sieht nur, wer Gegenstände ausgeben darf." in page.text
+    # The noun stands in lower case inside the English sentence (#580)
+    assert sentence in page.text
 
 
 def test_board_sees_every_object_on_the_confirmation_page(

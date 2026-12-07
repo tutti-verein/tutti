@@ -11,6 +11,7 @@ from typing import BinaryIO
 from fontTools.ttLib import TTFont
 
 from tutti.filestore import FileStore
+from tutti.i18n import N_, _
 from tutti.models import Group
 from tutti.storage import RejectedUploadError
 
@@ -23,7 +24,7 @@ MAX_FONT_UNPACKED_BYTES = 16 * 1024 * 1024
 FS_TYPE_RESTRICTED = 0x0002
 HEADING_FONT_FAMILY = "Tutti Heading"
 HEADING_FONT_MEDIA_TYPE = "font/woff2"
-NOT_A_FONT = "Das ist keine gültige Schrift. Erlaubt sind WOFF2, WOFF, TTF und OTF."
+NOT_A_FONT = N_("Das ist keine gültige Schrift. Erlaubt sind WOFF2, WOFF, TTF und OTF.")
 # Longest font name shown in the settings; longer names are cut
 MAX_FONT_NAME_LENGTH = 80
 # The browser asks again each time, the ETag of the file answers with 304 while it is unchanged
@@ -106,7 +107,7 @@ def detect_logo_type(content: bytes) -> str:
         return "webp"
     if b"<svg" in content[:SVG_SNIFF_BYTES].lower():
         return "svg"
-    raise RejectedUploadError("Bitte eine SVG-, PNG-, JPEG- oder WebP-Datei hochladen.")
+    raise RejectedUploadError(_("Bitte eine SVG-, PNG-, JPEG- oder WebP-Datei hochladen."))
 
 
 def store_logo(upload: BinaryIO, store: FileStore, prefix: str) -> str:
@@ -120,7 +121,7 @@ def store_logo(upload: BinaryIO, store: FileStore, prefix: str) -> str:
     """
     content = upload.read(MAX_LOGO_BYTES + 1)
     if len(content) > MAX_LOGO_BYTES:
-        raise RejectedUploadError("Das Logo ist zu groß, erlaubt sind 2 MB.")
+        raise RejectedUploadError(_("Das Logo ist zu groß, erlaubt sind 2 MB."))
 
     logo_name = f"logo-{uuid.uuid4()}.{detect_logo_type(content)}"
     store.write_bytes(f"{prefix}/{logo_name}", content)
@@ -151,12 +152,12 @@ def read_font(content: bytes) -> TTFont:
         has_outlines = any(table in font for table in ("glyf", "CFF ", "CFF2"))
         fs_type = font["OS/2"].fsType if "OS/2" in font else 0
     except Exception as error:  # fontTools raises many kinds of errors for broken files
-        raise RejectedUploadError(NOT_A_FONT) from error
+        raise RejectedUploadError(_(NOT_A_FONT)) from error
     if unpacked > MAX_FONT_UNPACKED_BYTES or not has_outlines:
-        raise RejectedUploadError(NOT_A_FONT)
+        raise RejectedUploadError(_(NOT_A_FONT))
     if fs_type & FS_TYPE_RESTRICTED:
         raise RejectedUploadError(
-            "Der Hersteller erlaubt das Einbetten dieser Schrift nicht (Lizenz „Restricted“)."
+            _("Der Hersteller erlaubt das Einbetten dieser Schrift nicht (Lizenz „Restricted“).")
         )
     return font
 
@@ -229,7 +230,7 @@ def store_heading_font(
     """
     content = upload.read(MAX_FONT_BYTES + 1)
     if len(content) > MAX_FONT_BYTES:
-        raise RejectedUploadError("Die Schrift ist zu groß, erlaubt sind 2 MB.")
+        raise RejectedUploadError(_("Die Schrift ist zu groß, erlaubt sind 2 MB."))
 
     font = read_font(content)
     display_name = font_display_name(font, original_name)
@@ -238,7 +239,7 @@ def store_heading_font(
         font.flavor = "woff2"
         font.save(converted)
     except Exception as error:  # a broken table only shows up while unpacking it
-        raise RejectedUploadError(NOT_A_FONT) from error
+        raise RejectedUploadError(_(NOT_A_FONT)) from error
 
     font_name = f"heading-{uuid.uuid4()}.woff2"
     store.write_bytes(f"{prefix}/{font_name}", converted.getvalue())

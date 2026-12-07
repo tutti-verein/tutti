@@ -3,13 +3,13 @@
    ``table_json`` carries the parsed table to the next step, the file itself is never stored. #}
 {% extends "admin/group_base.html" %}
 {% from "_back.html" import back_link %}
-{% block admin_title %}Bestandsimport prüfen{% endblock %}
+{% block admin_title %}{{ _("Bestandsimport prüfen") }}{% endblock %}
 {% block admin_content %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/stock-import", "Bestandsimport") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/stock-import", _("Bestandsimport")) }}
 <div class="nw-page-head">
   <div>
-    <h1>Bestandsimport prüfen</h1>
-    <p>{{ table.rows | length }} Zeilen, {{ table.headers | length }} Spalten</p>
+    <h1>{{ _("Bestandsimport prüfen") }}</h1>
+    <p>{{ _("%(rows)s Zeilen, %(columns)s Spalten", rows=table.rows | length, columns=table.headers | length) }}</p>
   </div>
 </div>
 {% if error %}
@@ -19,25 +19,25 @@
 <form method="post" action="{{ base }}/check" class="nw-card">
   {% include "_csrf.html" %}
   <input type="hidden" name="table" value="{{ table_json }}">
-  <h2>Spalten zuordnen</h2>
+  <h2>{{ _("Spalten zuordnen") }}</h2>
   <div class="row g-3">
     {% for key, label in FIELDS.items() %}
     <div class="col-md-4">
       <label class="form-label" for="map_{{ key }}">{{ label }}{% if key == "title" %} *{% endif %}</label>
       <select class="form-select" id="map_{{ key }}" name="map_{{ key }}">
-        <option value="">– nicht importieren –</option>
+        <option value="">{{ _("– nicht importieren –") }}</option>
         {% for header in table.headers %}
-        <option value="{{ loop.index0 }}"{% if mapping.get(key) == loop.index0 %} selected{% endif %}>{{ header or "(Spalte " ~ loop.index ~ ")" }}</option>
+        <option value="{{ loop.index0 }}"{% if mapping.get(key) == loop.index0 %} selected{% endif %}>{{ header or _("(Spalte %(number)s)", number=loop.index) }}</option>
         {% endfor %}
       </select>
     </div>
     {% endfor %}
   </div>
-  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Neu prüfen</button>
+  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
 </form>
 
 <section class="nw-section" aria-labelledby="preview-heading">
-  <h2 id="preview-heading">Vorschau der ersten Zeilen</h2>
+  <h2 id="preview-heading">{{ _("Vorschau der ersten Zeilen") }}</h2>
   <div class="table-responsive">
     <table class="table">
       <thead><tr>{% for header in table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
@@ -50,12 +50,12 @@
 
 {% if report %}
 <section class="nw-section" aria-labelledby="report-heading">
-  <h2 id="report-heading">Prüfbericht</h2>
+  <h2 id="report-heading">{{ _("Prüfbericht") }}</h2>
   <p>
-    <span class="nw-badge nw-badge-accent">{{ report.count("create") }} neu</span>
-    <span class="nw-badge">{{ report.count("reuse") }} mit vorhandenem Stück</span>
-    <span class="nw-badge">{{ report.count("skip") }} übersprungen</span>
-    <span class="nw-badge">{{ report.count("error") }} mit Fehler</span>
+    <span class="nw-badge nw-badge-accent">{{ _("%(num)s neu", num=report.count("create")) }}</span>
+    <span class="nw-badge">{{ _("%(num)s mit vorhandenem Stück", num=report.count("reuse")) }}</span>
+    <span class="nw-badge">{{ _("%(num)s übersprungen", num=report.count("skip")) }}</span>
+    <span class="nw-badge">{{ _("%(num)s mit Fehler", num=report.count("error")) }}</span>
   </p>
   {% set problems = report.rows | rejectattr("action", "in", ["create"]) | list %}
   {% if problems %}
@@ -64,10 +64,10 @@
     <li>
       <div class="nw-row">
         <span class="nw-grow">
-          <strong>Zeile {{ row.number }}: {{ row.values.get("title", "(ohne Titel)") }}</strong>
+          <strong>{{ _("Zeile %(number)s: %(title)s", number=row.number, title=row.values.get("title", _("(ohne Titel)"))) }}</strong>
           <small>{{ row.messages | join(" ") }}</small>
         </span>
-        <span class="nw-badge">{% if row.action == "error" %}Fehler{% elif row.action == "skip" %}übersprungen{% else %}Katalog{% endif %}</span>
+        <span class="nw-badge">{% if row.action == "error" %}{{ pgettext("Noten", "Fehler") }}{% elif row.action == "skip" %}{{ _("übersprungen") }}{% else %}{{ _("Katalog") }}{% endif %}</span>
       </div>
     </li>
     {% endfor %}
@@ -78,13 +78,13 @@
     {% include "_csrf.html" %}
     <input type="hidden" name="table" value="{{ table_json }}">
     {% for key, index in mapping.items() %}<input type="hidden" name="map_{{ key }}" value="{{ index }}">{% endfor %}
-    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ report.importable }} Notensätze anlegen</button>
-    {% if report.count("error") or report.count("skip") %}<p class="form-text">Zeilen mit Fehlern und übersprungene Zeilen werden nicht angelegt. Die Notensätze haben noch keine Stimmen und stehen auf „fehlt“.</p>{% endif %}
+    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Notensatz anlegen", "%(num)s Notensätze anlegen", report.importable) }}</button>
+    {% if report.count("error") or report.count("skip") %}<p class="form-text">{{ _("Zeilen mit Fehlern und übersprungene Zeilen werden nicht angelegt. Die Notensätze haben noch keine Stimmen und stehen auf „fehlt“.") }}</p>{% endif %}
   </form>
   {% else %}
-  <p class="alert alert-warning">Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben.</p>
+  <p class="alert alert-warning">{{ _("Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben.") }}</p>
   {% endif %}
 </section>
 {% endif %}
-<p><a href="{{ base }}">Andere Datei wählen</a></p>
+<p><a href="{{ base }}">{{ _("Andere Datei wählen") }}</a></p>
 {% endblock %}

@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Tasks of a section of "Meine Aufgaben" (#444): ``section.entries`` are ``mine.MyTask``s, each a row with tick,
+   status and note (``_task_row.html``, view "mine"). #}
+<ul class="nw-list nw-task-list">
+  {% for entry in section.entries %}
+  {% set task = entry.task %}
+  {% set task_project = entry.project %}
+  {% set notes = entry.notes %}
+  {% set overdue = entry.overdue %}
+  {% include "organisation/_task_row.html" %}
+  {% endfor %}
+</ul>

@@ -3,53 +3,53 @@
    ``form`` holds the submitted values after an error, so the editor's input is kept. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
-{% block title %}Import prüfen · {{ ctx.group.name }} · Tutti{% endblock %}
+{% block title %}{{ _("Import prüfen") }} · {{ ctx.group.name }} · Tutti{% endblock %}
 {% block content %}
 {% set f = form if form is defined else {} %}
-{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/imports", "PDF-Import") }}
+{{ back_link("/g/" ~ ctx.group.slug ~ "/admin/imports", _("PDF-Import")) }}
 <div class="nw-page-head">
   <div>
-    <h1>Import prüfen</h1>
-    <p>{{ job.filename }} · {{ job.page_count }} {{ "Seite" if job.page_count == 1 else "Seiten" }}</p>
+    <h1>{{ _("Import prüfen") }}</h1>
+    <p>{{ job.filename }} · {{ ngettext("%(num)s Seite", "%(num)s Seiten", job.page_count) }}</p>
   </div>
 </div>
 {% if error %}
 <p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
 {% endif %}
-<p class="alert alert-info"><i class="bi bi-info-circle" aria-hidden="true"></i> Das ist nur ein Vorschlag. Erst „Notensatz anlegen“ oder „Anlegen und weiter importieren“ speichert etwas, bis dahin kannst du alles ändern oder den Import verwerfen.</p>
+<p class="alert alert-info"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Das ist nur ein Vorschlag. Erst „Notensatz anlegen“ oder „Anlegen und weiter importieren“ speichert etwas, bis dahin kannst du alles ändern oder den Import verwerfen.") }}</p>
 
 <form method="post" action="{{ base }}/{{ job.id }}/confirm">
   {% include "_csrf.html" %}
 
   <section class="nw-card" aria-labelledby="piece-heading">
-    <h2 id="piece-heading">Stück</h2>
+    <h2 id="piece-heading">{{ pgettext("Noten", "Stück") }}</h2>
     {% if job.suggestion_confidence is not none and job.suggestion_confidence < CONFIDENCE_THRESHOLD %}
-    <p class="form-text">Die Angaben sind geraten (Sicherheit {{ (job.suggestion_confidence * 100)|round|int }} %), bitte prüfen.</p>
+    <p class="form-text">{{ _("Die Angaben sind geraten (Sicherheit %(percent)s %%), bitte prüfen.", percent=(job.suggestion_confidence * 100)|round|int) }}</p>
     {% endif %}
     {% set chosen = f.get("target", ("set:" ~ target_sets[0].id) if target_sets else (("piece:" ~ suggested_piece.id) if suggested_piece else "")) %}
     <div class="mb-3">
-      <label class="form-label" for="target">Wohin?</label>
+      <label class="form-label" for="target">{{ _("Wohin?") }}</label>
       <div id="target-box">{% include "importer/_target_select.html" %}</div>
       {# The input belongs to no form on purpose (form="…" names none): Enter must not save the import #}
-      <label class="form-label mt-2" for="target-search">Anderen Notensatz suchen</label>
-      <input class="form-control" type="search" id="target-search" name="q" form="target-search-form" autocomplete="off" placeholder="Titel, Komponist oder Arrangeur" hx-get="{{ base }}/{{ job.id }}/targets" hx-trigger="input changed delay:300ms, search" hx-target="#target-box" hx-swap="innerHTML">
-      <div class="form-text" id="target-hint">Hier lassen sich Stimmen auch zu einem Notensatz hinzufügen, den die Erkennung nicht gefunden hat.</div>
+      <label class="form-label mt-2" for="target-search">{{ _("Anderen Notensatz suchen") }}</label>
+      <input class="form-control" type="search" id="target-search" name="q" form="target-search-form" autocomplete="off" placeholder="{{ _("Titel, Komponist oder Arrangeur") }}" hx-get="{{ base }}/{{ job.id }}/targets" hx-trigger="input changed delay:300ms, search" hx-target="#target-box" hx-swap="innerHTML">
+      <div class="form-text" id="target-hint">{{ _("Hier lassen sich Stimmen auch zu einem Notensatz hinzufügen, den die Erkennung nicht gefunden hat.") }}</div>
     </div>
     <div class="row g-3">
       <div class="col-md-6">
-        <label class="form-label" for="title">Titel</label>
+        <label class="form-label" for="title">{{ _("Titel") }}</label>
         <input class="form-control" id="title" name="title" value="{{ f.get('title', job.suggested_title or '') }}">
       </div>
       <div class="col-md-6">
-        <label class="form-label" for="archive_number">Archivnummer</label>
+        <label class="form-label" for="archive_number">{{ _("Archivnummer") }}</label>
         <input class="form-control" id="archive_number" name="archive_number" value="{{ f.get('archive_number', '') }}">
       </div>
       <div class="col-md-6">
-        <label class="form-label" for="composer">Komponist</label>
+        <label class="form-label" for="composer">{{ _("Komponist") }}</label>
         <input class="form-control" id="composer" name="composer" value="{{ f.get('composer', job.suggested_composer or '') }}">
       </div>
       <div class="col-md-6">
-        <label class="form-label" for="arranger">Arrangeur</label>
+        <label class="form-label" for="arranger">{{ _("Arrangeur") }}</label>
         <input class="form-control" id="arranger" name="arranger" value="{{ f.get('arranger', job.suggested_arranger or '') }}">
       </div>
     </div>
@@ -57,32 +57,32 @@
 
   {% if forscore_details %}
   <section class="nw-card mt-3" aria-labelledby="forscore-heading">
-    <h2 id="forscore-heading">Aus forScore</h2>
+    <h2 id="forscore-heading">{{ _("Aus forScore") }}</h2>
     <dl class="nw-facts">
       {% for label, text in forscore_details %}
       {# Long values (title, keywords, libraries) span every column, short ones line up #}
       <div{% if text|length > 24 %} class="nw-facts-wide"{% endif %}><dt>{{ label }}</dt><dd>{{ text }}</dd></div>
       {% endfor %}
     </dl>
-    <p class="form-text mt-3">Titel, Komponist und Arrangeur sind aus forScore übernommen. Tonart, Taktart, Tempo, Dauer, Genre, Schwierigkeit und Stichwörter kommen beim Bestätigen ins Stück, bei einem vorhandenen Stück nur in leere Felder.</p>
+    <p class="form-text mt-3">{{ _("Titel, Komponist und Arrangeur sind aus forScore übernommen. Tonart, Taktart, Tempo, Dauer, Genre, Schwierigkeit und Stichwörter kommen beim Bestätigen ins Stück, bei einem vorhandenen Stück nur in leere Felder.") }}</p>
     {% if job.setlist_id and job.setlist_placeholder %}
-    <p class="form-text">Nach dem Bestätigen steht der Notensatz in der Setlist an der Stelle der Zeile „{{ job.setlist_placeholder }}“. <a href="/g/{{ ctx.group.slug }}/setlists/{{ job.setlist_id }}">Zur Setlist</a></p>
+    <p class="form-text">{% trans line=job.setlist_placeholder, slug=ctx.group.slug, setlist=job.setlist_id %}Nach dem Bestätigen steht der Notensatz in der Setlist an der Stelle der Zeile „{{ line }}“. <a href="/g/{{ slug }}/setlists/{{ setlist }}">Zur Setlist</a>{% endtrans %}</p>
     {% endif %}
   </section>
   {% endif %}
 
   <section class="nw-section" aria-labelledby="parts-heading">
-    <h2 id="parts-heading">Gefundene Stimmen</h2>
+    <h2 id="parts-heading">{{ _("Gefundene Stimmen") }}</h2>
     {% set datalist_id = "review_tunings" %}{% include "_tunings_datalist.html" %}
     {% for part in parts %}
     {% set first = pages.get(part.pages[0]) %}
     {% set key = "part_" ~ part.id ~ "_" %}
-    <article class="nw-card nw-part{% if part.uncertain %} nw-part-uncertain{% endif %}" aria-label="Stimme {{ loop.index }}">
+    <article class="nw-card nw-part{% if part.uncertain %} nw-part-uncertain{% endif %}" aria-label="{{ _("Stimme %(number)s", number=loop.index) }}">
       <div class="row g-3 align-items-end">
         <div class="col-md-3">
-          <label class="form-label" for="{{ key }}instrument">Instrument</label>
+          <label class="form-label" for="{{ key }}instrument">{{ _("Instrument") }}</label>
           <select class="form-select" id="{{ key }}instrument" name="{{ key }}instrument">
-            <option value="">– wählen –</option>
+            <option value="">{{ _("– wählen –") }}</option>
             {% for i in instruments %}
             {% set picked = f.get(key ~ "instrument", part.instrument_id|string) %}
             <option value="{{ i.id }}"{% if picked == i.id|string %} selected{% endif %}>{{ i.name }}</option>
@@ -90,77 +90,77 @@
           </select>
         </div>
         <div class="col-6 col-md-2">
-          <label class="form-label" for="{{ key }}tuning">Stimmung</label>
+          <label class="form-label" for="{{ key }}tuning">{{ _("Stimmung") }}</label>
           <input class="form-control" id="{{ key }}tuning" name="{{ key }}tuning" maxlength="20" list="review_tunings" value="{{ f.get(key ~ 'tuning', part.tuning or '') }}">
         </div>
         <div class="col-6 col-md-2">
-          <label class="form-label" for="{{ key }}part">Stimme</label>
+          <label class="form-label" for="{{ key }}part">{{ _("Stimme") }}</label>
           <input class="form-control" id="{{ key }}part" name="{{ key }}part" maxlength="20" value="{{ f.get(key ~ 'part', part.part or '') }}">
         </div>
         <div class="col-md-3">
           {% if part.vision_suggested %}
-          <span class="nw-badge" title="Dieses Instrument hat die Bildanalyse vorgeschlagen"><i class="bi bi-eye" aria-hidden="true"></i> Vorschlag der Bildanalyse</span><br>
+          <span class="nw-badge" title="{{ _("Dieses Instrument hat die Bildanalyse vorgeschlagen") }}"><i class="bi bi-eye" aria-hidden="true"></i> {{ _("Vorschlag der Bildanalyse") }}</span><br>
           {% endif %}
           {% if part.uncertain %}
-          <span class="nw-badge" title="Bitte prüfen"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> unsicher ({{ (part.confidence * 100)|round|int }} %)</span>
+          <span class="nw-badge" title="{{ _("Bitte prüfen") }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("unsicher (%(percent)s %%)", percent=(part.confidence * 100)|round|int) }}</span>
           {% else %}
-          <span class="nw-badge nw-badge-accent">sicher ({{ (part.confidence * 100)|round|int }} %)</span>
+          <span class="nw-badge nw-badge-accent">{{ _("sicher (%(percent)s %%)", percent=(part.confidence * 100)|round|int) }}</span>
           {% endif %}
         </div>
         <div class="col-md-2">
           <div class="form-check">
             <input class="form-check-input" type="checkbox" id="{{ key }}discard" name="{{ key }}discard"{% if (key ~ "discard") in f %} checked{% endif %}>
-            <label class="form-check-label" for="{{ key }}discard">Verwerfen</label>
+            <label class="form-check-label" for="{{ key }}discard">{{ _("Verwerfen") }}</label>
           </div>
         </div>
       </div>
       {% if not loop.first %}
       <div class="form-check nw-section">
         <input class="form-check-input" type="checkbox" id="{{ key }}merge" name="{{ key }}merge"{% if (key ~ "merge") in f %} checked{% endif %}>
-        <label class="form-check-label" for="{{ key }}merge">Mit der vorherigen Stimme verbinden (gleiche Stimme auf mehreren Seiten)</label>
+        <label class="form-check-label" for="{{ key }}merge">{{ _("Mit der vorherigen Stimme verbinden (gleiche Stimme auf mehreren Seiten)") }}</label>
       </div>
       {% endif %}
       {% if first and first.header_text %}
       <div class="row g-3 nw-section">
         <div class="col-md-8">
-          <label class="form-label" for="{{ key }}synonym">Gelesener Text der Kopfzeile</label>
+          <label class="form-label" for="{{ key }}synonym">{{ _("Gelesener Text der Kopfzeile") }}</label>
           <input class="form-control" id="{{ key }}synonym" name="{{ key }}synonym" maxlength="60" value="{{ f.get(key ~ 'synonym', first.header_text.splitlines()[0]) }}">
         </div>
         <div class="col-md-4 align-self-end">
           <div class="form-check">
             <input class="form-check-input" type="checkbox" id="{{ key }}learn" name="{{ key }}learn"{% if (key ~ "learn") in f %} checked{% endif %}>
-            <label class="form-check-label" for="{{ key }}learn">Als Synonym merken</label>
+            <label class="form-check-label" for="{{ key }}learn">{{ _("Als Synonym merken") }}</label>
           </div>
         </div>
       </div>
       {% endif %}
-      <ul class="nw-pages" aria-label="Seiten der Stimme">
+      <ul class="nw-pages" aria-label="{{ _("Seiten der Stimme") }}">
         {% for number in part.pages %}
         <li>
-          <img src="{{ base }}/{{ job.id }}/pages/{{ number }}/preview.png" alt="Vorschau Seite {{ number }}" width="90" loading="lazy">
-          <label class="form-label" for="page_{{ number }}_part">Seite {{ number }} in</label>
+          <img src="{{ base }}/{{ job.id }}/pages/{{ number }}/preview.png" alt="{{ _("Vorschau Seite %(number)s", number=number) }}" width="90" loading="lazy">
+          <label class="form-label" for="page_{{ number }}_part">{{ _("Seite %(number)s in", number=number) }}</label>
           <select class="form-select form-select-sm" id="page_{{ number }}_part" name="page_{{ number }}_part">
             {% for other in parts %}
             {% set picked = f.get("page_" ~ number ~ "_part", part.id|string) %}
-            <option value="{{ other.id }}"{% if picked == other.id|string %} selected{% endif %}>Stimme {{ loop.index }}{% if other.instrument_id %} ({{ (instruments | selectattr("id", "equalto", other.instrument_id) | first).name }}){% endif %}</option>
+            <option value="{{ other.id }}"{% if picked == other.id|string %} selected{% endif %}>{% if other.instrument_id %}{{ _("Stimme %(number)s (%(instrument)s)", number=loop.index, instrument=(instruments | selectattr("id", "equalto", other.instrument_id) | first).name) }}{% else %}{{ _("Stimme %(number)s", number=loop.index) }}{% endif %}</option>
             {% endfor %}
-            <option value=""{% if f.get("page_" ~ number ~ "_part", part.id|string) == "" %} selected{% endif %}>Seite verwerfen</option>
+            <option value=""{% if f.get("page_" ~ number ~ "_part", part.id|string) == "" %} selected{% endif %}>{{ _("Seite verwerfen") }}</option>
           </select>
         </li>
         {% endfor %}
       </ul>
     </article>
     {% else %}
-    <div class="nw-empty"><strong>Es wurden keine Stimmen gefunden.</strong></div>
+    <div class="nw-empty"><strong>{{ _("Es wurden keine Stimmen gefunden.") }}</strong></div>
     {% endfor %}
   </section>
 
   <div class="nw-actions nw-section">
     {# Enter submits the first button and opens the score set; the second returns to the imports,
        for a set imported file by file (#253) #}
-    <button class="btn btn-primary" name="after" value="score_set"><i class="bi bi-check2-circle" aria-hidden="true"></i> Notensatz anlegen</button>
-    <button class="btn btn-outline-secondary" name="after" value="imports"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Anlegen und weiter importieren</button>
-    <a class="btn btn-outline-secondary" href="{{ base }}">Abbrechen</a>
+    <button class="btn btn-primary" name="after" value="score_set"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("Notensatz anlegen") }}</button>
+    <button class="btn btn-outline-secondary" name="after" value="imports"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Anlegen und weiter importieren") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Abbrechen") }}</a>
   </div>
 </form>
 {% endblock %}

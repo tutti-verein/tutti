@@ -26,6 +26,7 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import _
 from tutti.models import InventoryMaintenance, MaintenanceKind, MaintenanceStatus
 from tutti.modules.inventar.access import WRITE, InventoryWriteAccess
 from tutti.modules.inventar.damage import open_reports
@@ -84,28 +85,28 @@ def read_maintenance_form(form: MaintenanceForm) -> MaintenanceValues:
     try:
         kind = MaintenanceKind(form.kind)
     except ValueError:
-        raise InventoryError("Diese Art gibt es nicht.", field="kind") from None
+        raise InventoryError(_("Diese Art gibt es nicht."), field="kind") from None
     try:
         record_status = MaintenanceStatus(form.status)
     except ValueError:
-        raise InventoryError("Diesen Status gibt es nicht.", field="status") from None
+        raise InventoryError(_("Diesen Status gibt es nicht."), field="status") from None
     try:
         cost = parse_cost(form.cost)
     except PurchaseError:
         raise InventoryError(
-            "Die Kosten bitte als Betrag angeben, zum Beispiel 120,00.", field="cost"
+            _("Die Kosten bitte als Betrag angeben, zum Beispiel 120,00."), field="cost"
         ) from None
     return MaintenanceValues(
         kind=kind,
         status=record_status,
         description=form.description,
-        reported_on=form_day(form.reported_on, "reported_on", "Gemeldet am"),
-        done_on=form_day(form.done_on, "done_on", "Erledigt am"),
+        reported_on=form_day(form.reported_on, "reported_on", _("Gemeldet am")),
+        done_on=form_day(form.done_on, "done_on", _("Erledigt am")),
         result=form.result,
         provider=form.provider,
         invoice_number=form.invoice_number,
         cost=cost,
-        next_due_on=form_day(form.next_due_on, "next_due_on", "Nächste Prüfung"),
+        next_due_on=form_day(form.next_due_on, "next_due_on", _("Nächste Prüfung")),
         note=form.note,
         check_kind=form.check_kind,
     )
@@ -319,7 +320,7 @@ def create_record_route(
         db.rollback()
         return render_form(request, ctx, area, visible, form, error=error)
     db.commit()
-    flash(request, f"{KIND_LABELS[record.kind]} eingetragen.")
+    flash(request, _("{kind} eingetragen.").format(kind=KIND_LABELS[record.kind]))
     return redirect_to(f"{item_path(ctx, area, visible.item.id)}#wartung")
 
 
@@ -370,7 +371,7 @@ def update_record_route(
         db.rollback()
         return render_form(request, ctx, area, visible, form, record=record, error=error)
     db.commit()
-    flash(request, "Eintrag gespeichert.")
+    flash(request, _("Eintrag gespeichert."))
     return redirect_to(f"{item_path(ctx, area, visible.item.id)}#wartung")
 
 
@@ -395,5 +396,5 @@ def delete_record_route(
     """
     delete_record(db, record)
     db.commit()
-    flash(request, "Eintrag gelöscht.")
+    flash(request, _("Eintrag gelöscht."))
     return redirect_to(f"{item_path(ctx, area, visible.item.id)}#wartung")

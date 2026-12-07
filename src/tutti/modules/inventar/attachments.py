@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 from tutti.config import Settings
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import file_store
+from tutti.i18n import _, _l
 from tutti.models import (
     AttachmentKind,
     Group,
@@ -49,7 +50,7 @@ from tutti.quotas.usage import ensure_room
 MAX_ATTACHMENTS = 50
 TITLE_LENGTH = 200
 CHUNK_BYTES = 1024 * 1024
-KIND_LABELS = {AttachmentKind.PHOTO: "Foto", AttachmentKind.DOCUMENT: "Dokument"}
+KIND_LABELS = {AttachmentKind.PHOTO: _l("Foto"), AttachmentKind.DOCUMENT: _l("Dokument")}
 
 
 class AttachmentError(AttachmentFileError):
@@ -82,7 +83,11 @@ def read_upload(upload: BinaryIO, settings: Settings) -> bytes:
     while chunk := upload.read(CHUNK_BYTES):
         size += len(chunk)
         if size > limit:
-            raise AttachmentError(f"Die Datei ist zu groß (höchstens {settings.max_upload_mb} MB).")
+            raise AttachmentError(
+                _("Die Datei ist zu groß (höchstens {size} MB).").format(
+                    size=settings.max_upload_mb
+                )
+            )
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -96,7 +101,9 @@ def clean_title(title: str | None) -> str | None:
     """
     title = (title or "").strip()
     if len(title) > TITLE_LENGTH:
-        raise AttachmentError(f"Der Titel darf höchstens {TITLE_LENGTH} Zeichen haben.")
+        raise AttachmentError(
+            _("Der Titel darf höchstens {limit} Zeichen haben.").format(limit=TITLE_LENGTH)
+        )
     return title or None
 
 
@@ -272,7 +279,7 @@ def add_attachment(
     """
     title = clean_title(title)
     if purchase_receipt and kind is not AttachmentKind.DOCUMENT:
-        raise AttachmentError("Nur ein Dokument kann die Rechnung des Kaufs sein.")
+        raise AttachmentError(_("Nur ein Dokument kann die Rechnung des Kaufs sein."))
     lock_item(db, item.id)
     count, last, has_cover = db.execute(
         select(
@@ -282,7 +289,9 @@ def add_attachment(
         ).where(InventoryAttachment.item_id == item.id)
     ).one()
     if count >= MAX_ATTACHMENTS:
-        raise AttachmentError(f"Ein Gegenstand hat höchstens {MAX_ATTACHMENTS} Anhänge.")
+        raise AttachmentError(
+            _("Ein Gegenstand hat höchstens {limit} Anhänge.").format(limit=MAX_ATTACHMENTS)
+        )
     if check_quota:
         group = db.get(Group, item.group_id)
         ensure_room(db, settings, group.account_id, QuotaMetric.STORAGE)
@@ -377,11 +386,11 @@ def set_cover(db: Session, attachment: InventoryAttachment) -> None:
     :raises LookupError: When the item or the photo was deleted in the meantime.
     """
     if attachment.kind is not AttachmentKind.PHOTO:
-        raise AttachmentError("Nur ein Foto kann das Titelbild sein.")
+        raise AttachmentError(_("Nur ein Foto kann das Titelbild sein."))
     lock_item(db, attachment.item_id)
     _reload(db, attachment)
     if _is_report_photo(db, attachment):
-        raise AttachmentError("Ein Foto aus einer Schadensmeldung wird nicht Titelbild.")
+        raise AttachmentError(_("Ein Foto aus einer Schadensmeldung wird nicht Titelbild."))
     if attachment.is_cover:
         return
     _clear(db, attachment.item_id, InventoryAttachment.is_cover, "is_cover")
@@ -399,7 +408,7 @@ def set_purchase_receipt(db: Session, attachment: InventoryAttachment, value: bo
     :raises LookupError: When the item or the document was deleted in the meantime.
     """
     if value and attachment.kind is not AttachmentKind.DOCUMENT:
-        raise AttachmentError("Nur ein Dokument kann die Rechnung des Kaufs sein.")
+        raise AttachmentError(_("Nur ein Dokument kann die Rechnung des Kaufs sein."))
     lock_item(db, attachment.item_id)
     _reload(db, attachment)
     if attachment.purchase_receipt == value:

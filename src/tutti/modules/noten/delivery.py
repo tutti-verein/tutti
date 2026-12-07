@@ -39,6 +39,7 @@ from fastapi.responses import FileResponse, Response
 
 from tutti.filestore import file_store
 from tutti.forscore import name_list
+from tutti.i18n import N_, _
 from tutti.models import ScoreFile, ScoreSet
 from tutti.modules.noten.scores.service import download_filename
 from tutti.storage import score_file_key
@@ -56,7 +57,7 @@ TOUCH_INTERVAL = timedelta(days=1)
 MAX_VALUE_LENGTH = 300
 # Commas separate entries in forScore, control characters have no place in the info dictionary
 SEPARATORS = re.compile(r"[,\x00-\x1f\x7f]+")
-FILE_MISSING = "Die Datei fehlt im Speicher."
+FILE_MISSING = N_("Die Datei fehlt im Speicher.")
 
 
 @dataclass(frozen=True)
@@ -345,7 +346,7 @@ def part_response(
             )
         path = cached_part(settings.data_dir, score_set, score_file, lambda: store.local_path(key))
     except FileNotFoundError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, FILE_MISSING) from error
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(FILE_MISSING)) from error
     return FileResponse(
         path,
         media_type="application/pdf",

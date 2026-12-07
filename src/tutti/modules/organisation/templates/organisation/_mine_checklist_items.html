@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Checklist items of "Meine Aufgaben" (#447): ``section.entries`` are ``mine.MyChecklistItem``s, open ones first, each
+   a row to tick off (``_checklist_item.html``, view "mine") that names its list and project. #}
+<ul class="nw-list">
+  {% for entry in section.entries %}
+  {% set item = entry.item %}
+  {% set checklist = entry.checklist %}
+  {% set item_project = entry.project %}
+  {% set checked_by = entry.checked_by %}
+  {% include "organisation/_checklist_item.html" %}
+  {% endfor %}
+</ul>

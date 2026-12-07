@@ -14,6 +14,7 @@ from fastapi.responses import Response
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.modules.inventar.export_routes import ExportQuery, export_response
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory/export", tags=["inventar"])
@@ -48,6 +49,6 @@ def export_items(
     if query.invalid:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Unbekannter Wert für: " + ", ".join(query.invalid) + ".",
+            _("Unbekannter Wert für: {fields}.").format(fields=", ".join(query.invalid)),
         )
     return export_response(request, db, ctx, query)

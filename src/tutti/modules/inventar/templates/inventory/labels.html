@@ -9,20 +9,20 @@
 {{ back_link(back_path, back_label) }}
 {# Query string shared by preview and PDF, built from the values of the route #}
 {% set parts = [] %}
-{% for item_id in values.id %}{% set _ = parts.append("id=" ~ (item_id | urlencode)) %}{% endfor %}
-{% if values.area %}{% set _ = parts.append("area=" ~ (values.area | urlencode)) %}{% endif %}
+{% for item_id in values.id %}{% set ignored = parts.append("id=" ~ (item_id | urlencode)) %}{% endfor %}
+{% if values.area %}{% set ignored = parts.append("area=" ~ (values.area | urlencode)) %}{% endif %}
 {% for key in ["q", "category", "condition", "location", "size", "cut", "name", "status", "number_from", "number_to"] %}
   {% if values[key] and not (values.id and key in ["number_from", "number_to"]) %}
-  {% set _ = parts.append(key ~ "=" ~ (values[key] | urlencode)) %}
+  {% set ignored = parts.append(key ~ "=" ~ (values[key] | urlencode)) %}
   {% endif %}
 {% endfor %}
-{% set _ = parts.append("layout=" ~ (values.layout | urlencode)) %}
-{% set _ = parts.append("start=" ~ values.start) %}
+{% set ignored = parts.append("layout=" ~ (values.layout | urlencode)) %}
+{% set ignored = parts.append("start=" ~ values.start) %}
 {% set query = parts | join("&") %}
 <div class="nw-page-head">
   <div>
-    <h1>Etiketten drucken</h1>
-    <p>QR-Etiketten für {{ ctx.group.name }}</p>
+    <h1>{{ _("Etiketten drucken") }}</h1>
+    <p>{{ _("QR-Etiketten für %(group)s", group=ctx.group.name) }}</p>
   </div>
 </div>
 
@@ -34,9 +34,9 @@
     {% endfor %}
     {% if not values.id %}
     <div class="mb-3">
-      <label class="form-label" for="area">Bereich</label>
+      <label class="form-label" for="area">{{ _("Bereich") }}</label>
       <select class="form-select" id="area" name="area">
-        <option value="">Alle Bereiche</option>
+        <option value="">{{ _("Alle Bereiche") }}</option>
         {% for a in areas %}
         <option value="{{ a.key }}" {{ "selected" if a.key == values.area }}>{{ a.label }}</option>
         {% endfor %}
@@ -44,7 +44,7 @@
     </div>
     {% endif %}
     <div class="mb-3">
-      <label class="form-label" for="layout">Format</label>
+      <label class="form-label" for="layout">{{ _("Format") }}</label>
       <select class="form-select" id="layout" name="layout">
         {% for item in layouts %}
         <option value="{{ item.key }}" {{ "selected" if item.key == layout.key }}>{{ item.label }}</option>
@@ -53,47 +53,47 @@
     </div>
     {% if layout.is_sheet %}
     <div class="mb-3">
-      <label class="form-label" for="start">Startposition (1 bis {{ layout.per_page }})</label>
+      <label class="form-label" for="start">{{ _("Startposition (1 bis %(max)s)", max=layout.per_page) }}</label>
       <input class="form-control" id="start" name="start" type="number" inputmode="numeric"
              min="1" max="{{ layout.per_page }}" value="{{ values.start }}" aria-describedby="start-hint">
-      <div class="form-text" id="start-hint">Für angebrochene Bögen: Die ersten Plätze bleiben leer.</div>
+      <div class="form-text" id="start-hint">{{ _("Für angebrochene Bögen: Die ersten Plätze bleiben leer.") }}</div>
     </div>
     {% endif %}
     {% if not values.id %}
     <fieldset class="mb-3">
-      <legend class="form-label">Inventarnummer</legend>
+      <legend class="form-label">{{ _("Inventarnummer") }}</legend>
       <div class="row g-2">
         <div class="col-6">
-          <label class="form-label" for="number_from">Von</label>
+          <label class="form-label" for="number_from">{{ _("Von") }}</label>
           <input class="form-control" id="number_from" name="number_from" value="{{ values.number_from }}">
         </div>
         <div class="col-6">
-          <label class="form-label" for="number_to">Bis</label>
+          <label class="form-label" for="number_to">{{ _("Bis") }}</label>
           <input class="form-control" id="number_to" name="number_to" value="{{ values.number_to }}">
         </div>
       </div>
     </fieldset>
     {% endif %}
-    <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Vorschau aktualisieren</button>
-    <p class="nw-muted mt-3 mb-0">Etiketten gibt es nur für eigene Gegenstände. Gegenstände, die andere Gruppen freigeben, bekommen ihr Etikett von der Gruppe, der sie gehören.</p>
+    <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Vorschau aktualisieren") }}</button>
+    <p class="nw-muted mt-3 mb-0">{{ _("Etiketten gibt es nur für eigene Gegenstände. Gegenstände, die andere Gruppen freigeben, bekommen ihr Etikett von der Gruppe, der sie gehören.") }}</p>
   </form>
 
   <div class="nw-labels-result">
     {% if error %}
     <p class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
     {% else %}
-    <p><strong>{{ count }} {{ "Etikett" if count == 1 else "Etiketten" }}</strong></p>
+    <p><strong>{{ ngettext("%(num)s Etikett", "%(num)s Etiketten", count) }}</strong></p>
     <img class="nw-labels-preview" src="{{ base }}/labels/preview.png?{{ query }}"
-         alt="Vorschau der ersten Seite mit {{ layout.label }}">
+         alt="{{ _("Vorschau der ersten Seite mit %(layout)s", layout=layout.label) }}">
     <div class="nw-actions mt-3">
-      <a class="btn btn-primary" href="{{ base }}/labels.pdf?{{ query }}"><i class="bi bi-download" aria-hidden="true"></i> PDF herunterladen</a>
+      <a class="btn btn-primary" href="{{ base }}/labels.pdf?{{ query }}"><i class="bi bi-download" aria-hidden="true"></i> {{ _("PDF herunterladen") }}</a>
     </div>
-    <h2 class="nw-labels-list-title">Auswahl</h2>
+    <h2 class="nw-labels-list-title">{{ _("Auswahl") }}</h2>
     <ul class="nw-labels-list">
       {% for item in items[:10] %}
       <li><span class="nw-muted">{{ item.number }}</span> {{ item.name }}</li>
       {% endfor %}
-      {% if count > 10 %}<li class="nw-muted">und {{ count - 10 }} weitere</li>{% endif %}
+      {% if count > 10 %}<li class="nw-muted">{{ _("und %(count)s weitere", count=count - 10) }}</li>{% endif %}
     </ul>
     {% endif %}
   </div>

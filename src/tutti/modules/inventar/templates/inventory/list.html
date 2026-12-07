@@ -15,12 +15,12 @@
   </div>
   <div class="nw-actions">
     {% if can_write %}
-    <a href="{{ list_path }}/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neu</a>
+    <a href="{{ list_path }}/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neu") }}</a>
     {% endif %}
   </div>
 </div>
 
-<nav aria-label="Bereiche">
+<nav aria-label="{{ _("Bereiche") }}">
   <ul class="nw-area-tabs">
     {% for t, tab_path in area_tabs %}
     <li><a href="{{ tab_path }}"{% if t.key == area.key %} aria-current="page"{% endif %}><i class="bi bi-{{ t.icon }}" aria-hidden="true"></i> {{ t.label }}</a></li>
@@ -34,39 +34,39 @@
   {% if filters.name %}
   {# Exact name (filter `name`, #211); stays while the other filters change #}
   <input type="hidden" name="name" value="{{ filters.name }}">
-  <p class="nw-muted">Nur „{{ filters.name }}“ · <a href="{{ list_path }}">alle anzeigen</a></p>
+  <p class="nw-muted">{{ _("Nur „%(name)s“", name=filters.name) }} · <a href="{{ list_path }}">{{ _("alle anzeigen") }}</a></p>
   {% endif %}
   {# Default button for Enter in a field #}
-  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Filtern</button>
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Filtern") }}</button>
   <div class="nw-search">
     <i class="bi bi-search" aria-hidden="true"></i>
-    <label class="visually-hidden" for="q">Suche nach Nummer, Bezeichnung, Seriennummer oder Hersteller</label>
+    <label class="visually-hidden" for="q">{{ _("Suche nach Nummer, Bezeichnung, Seriennummer oder Hersteller") }}</label>
     <input class="form-control" id="q" name="q" type="search" value="{{ filters.query }}"
-           placeholder="Nummer, Name, Hersteller …">
+           placeholder="{{ _("Nummer, Name, Hersteller …") }}">
   </div>
   <div class="row g-2">
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="category">Kategorie</label>
+      <label class="form-label" for="category">{{ _("Kategorie") }}</label>
       <select class="form-select" id="category" name="category">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for category in categories %}
         <option value="{{ category.id }}" {{ "selected" if filters.category_id == category.id }}>{{ category.label }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="condition">Zustand</label>
+      <label class="form-label" for="condition">{{ _("Zustand") }}</label>
       <select class="form-select" id="condition" name="condition">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for cond, label in condition_labels.items() %}
         <option value="{{ cond.value }}" {{ "selected" if cond == filters.condition }}>{{ label }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="location">Standort</label>
+      <label class="form-label" for="location">{{ _("Standort") }}</label>
       <select class="form-select" id="location" name="location">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for location in locations %}
         <option {{ "selected" if location == filters.location }}>{{ location }}</option>
         {% endfor %}
@@ -74,9 +74,9 @@
     </div>
     {% if sizes %}
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="size">Größe</label>
+      <label class="form-label" for="size">{{ _("Größe") }}</label>
       <select class="form-select" id="size" name="size">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for value in sizes %}
         <option {{ "selected" if value == filters.size }}>{{ value }}</option>
         {% endfor %}
@@ -85,9 +85,9 @@
     {% endif %}
     {% if cuts %}
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="cut">Schnitt</label>
+      <label class="form-label" for="cut">{{ _("Schnitt") }}</label>
       <select class="form-select" id="cut" name="cut">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for value in cuts %}
         <option {{ "selected" if value == filters.cut }}>{{ value }}</option>
         {% endfor %}
@@ -95,7 +95,7 @@
     </div>
     {% endif %}
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="status">Status</label>
+      <label class="form-label" for="status">{{ _("Status") }}</label>
       <select class="form-select" id="status" name="status">
         {% for key, label in statuses.items() %}
         <option value="{{ key }}" {{ "selected" if key == (filters.status or "") }}>{{ label }}</option>
@@ -104,7 +104,7 @@
     </div>
     {% if has_received %}
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="origin">Herkunft</label>
+      <label class="form-label" for="origin">{{ _("Herkunft") }}</label>
       <select class="form-select" id="origin" name="origin">
         {% for key, label in origins.items() %}
         <option value="{{ key }}" {{ "selected" if key == (filters.origin or "") }}>{{ label }}</option>
@@ -113,7 +113,7 @@
     </div>
     {% endif %}
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="sort">Sortierung</label>
+      <label class="form-label" for="sort">{{ _("Sortierung") }}</label>
       <select class="form-select" id="sort" name="sort">
         {% for key, label in sorts.items() %}
         <option value="{{ key }}" {{ "selected" if key == filters.sort }}>{{ label }}</option>
@@ -121,7 +121,7 @@
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="per_page">Einträge pro Seite</label>
+      <label class="form-label" for="per_page">{{ _("Einträge pro Seite") }}</label>
       <select class="form-select" id="per_page" name="per_page">
         {% for size in page_sizes %}
         <option value="{{ size }}" {{ "selected" if size == filters.per_page }}>{{ size }}</option>
@@ -131,22 +131,22 @@
   </div>
   <div class="nw-actions mt-2">
     {# Only needed without JavaScript, htmx filters while typing #}
-    <noscript><button class="btn btn-outline-secondary">Filtern</button></noscript>
+    <noscript><button class="btn btn-outline-secondary">{{ _("Filtern") }}</button></noscript>
     {# Same form, other targets: checked rows (name=id, form attribute) or the current filters go to the label page or the export #}
     <input type="hidden" name="area" value="{{ area.key }}">
     {% if can_write %}
-    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> Etiketten drucken</button>
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> {{ _("Etiketten drucken") }}</button>
     {% endif %}
     {% if can_issue %}
-    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="inventar.item"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ausgeben</button>
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="inventar.item"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _("Ausgeben") }}</button>
     {% endif %}
     {# One group, so the two formats wrap together on a phone #}
-    <span class="btn-group" role="group" aria-label="Liste exportieren">
+    <span class="btn-group" role="group" aria-label="{{ _("Liste exportieren") }}">
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/export" name="format" value="xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</button>
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/export" name="format" value="csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</button>
     </span>
   </div>
-  <div class="form-text">{% if can_write and can_issue %}Mit Auswahl nehmen Etiketten und Ausgeben nur die gewählten Zeilen. {% elif can_issue %}Ausgeben nimmt die gewählten Zeilen. {% elif can_write %}Mit Auswahl nehmen die Etiketten nur die gewählten Zeilen. {% endif %}{% if can_write %}Ohne Auswahl nehmen die Etiketten die Filter. {% endif %}Der Export nimmt alle Seiten der Liste.</div>
+  <div class="form-text">{% if can_write and can_issue %}{{ _("Mit Auswahl nehmen Etiketten und Ausgeben nur die gewählten Zeilen.") }} {% elif can_issue %}{{ _("Ausgeben nimmt die gewählten Zeilen.") }} {% elif can_write %}{{ _("Mit Auswahl nehmen die Etiketten nur die gewählten Zeilen.") }} {% endif %}{% if can_write %}{{ _("Ohne Auswahl nehmen die Etiketten die Filter.") }} {% endif %}{{ _("Der Export nimmt alle Seiten der Liste.") }}</div>
 </form>
 
 <div id="inventory-results" aria-live="polite">

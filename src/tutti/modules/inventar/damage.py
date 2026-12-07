@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.history.actor import anonymous_actor
+from tutti.i18n import _
 from tutti.models import (
     AttachmentKind,
     Group,
@@ -109,7 +110,7 @@ class MyReport:
 
         :return: ``Schaden`` or ``Verlust``.
         """
-        return REPORT_LABELS[self.kind]
+        return str(REPORT_LABELS[self.kind])
 
     @property
     def text(self) -> str:
@@ -143,7 +144,7 @@ class MyReport:
 
         :return: e.g. ``Offen`` or ``Erledigt``.
         """
-        return STATUS_LABELS[self.record.status]
+        return str(STATUS_LABELS[self.record.status])
 
     @property
     def is_open(self) -> bool:
@@ -296,8 +297,10 @@ def _check_limits(
     )
     if open_count >= MAX_OPEN_REPORTS:
         raise ReportLimitError(
-            f"Zu diesem Gegenstand sind schon {MAX_OPEN_REPORTS} Meldungen von dir offen. "
-            "Bitte warte, bis das Inventar sie bearbeitet hat.",
+            _(
+                "Zu diesem Gegenstand sind schon {count} Meldungen von dir offen. "
+                "Bitte warte, bis das Inventar sie bearbeitet hat."
+            ).format(count=MAX_OPEN_REPORTS),
             field="description",
         )
     if not with_photo:
@@ -314,8 +317,10 @@ def _check_limits(
     )
     if photo_count >= MAX_REPORT_PHOTOS:
         raise ReportLimitError(
-            f"Zu diesem Gegenstand gibt es schon {MAX_REPORT_PHOTOS} Fotos aus Meldungen. "
-            "Bitte melde ohne Foto.",
+            _(
+                "Zu diesem Gegenstand gibt es schon {count} Fotos aus Meldungen. "
+                "Bitte melde ohne Foto."
+            ).format(count=MAX_REPORT_PHOTOS),
             field="photo",
         )
 

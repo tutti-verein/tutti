@@ -28,6 +28,7 @@ from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _
 from tutti.loans.people import Recipient
 from tutti.loans.service import TermsChangedError, own_loan_kinds
 from tutti.loans.statement import count_open
@@ -58,7 +59,7 @@ router = APIRouter(prefix="/g/{slug}/inventory", tags=["inventar"])
 # Values of the field ``report_kind``
 REPORT_VALUES = frozenset(kind.value for kind in ReportKind)
 # Warning when an item of the form is no longer issued to the member (taken back meanwhile).
-NOT_ISSUED = "Ein Gegenstand ist nicht mehr an dich ausgegeben, bitte prüf die Liste."
+NOT_ISSUED = N_("Ein Gegenstand ist nicht mehr an dich ausgegeben, bitte prüf die Liste.")
 
 
 @router.get("/mine", response_class=HTMLResponse)
@@ -138,12 +139,12 @@ def confirm_my_equipment(
     items = item or []
     digests = terms or []
     if len(items) != len(digests) or len(items) > MAX_CONFIRM:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Die Auswahl passt nicht.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Die Auswahl passt nicht."))
     target = f"/g/{ctx.group.slug}{MINE_PATH}"
     if back == "item" and len(items) == 1:
         target = f"{target}/{items[0]}"
     if not items:
-        flash(request, "Es gibt nichts zu bestätigen.", "info")
+        flash(request, _("Es gibt nichts zu bestätigen."), "info")
         return redirect_to(target)
     try:
         confirmed = confirm_items(db, ctx, list(zip(items, digests, strict=True)))
@@ -151,7 +152,7 @@ def confirm_my_equipment(
         # An item was taken back or reissued since the page was shown: nothing is confirmed,
         # and the list (the detail page of that item would be 404 now) shows the current state.
         db.rollback()
-        flash(request, NOT_ISSUED, "warning")
+        flash(request, _(NOT_ISSUED), "warning")
         return redirect_to(f"/g/{ctx.group.slug}{MINE_PATH}")
     except TermsChangedError as error:
         db.rollback()
@@ -161,7 +162,7 @@ def confirm_my_equipment(
     with_terms = any(entry.terms is not None for entry in confirmed)
     flash(
         request,
-        "Empfang und Leihbedingungen bestätigt." if with_terms else "Empfang bestätigt.",
+        _("Empfang und Leihbedingungen bestätigt.") if with_terms else _("Empfang bestätigt."),
     )
     return redirect_to(target)
 
@@ -273,7 +274,7 @@ def report_my_item(
     try:
         kind = ReportKind(report_kind) if report_kind in REPORT_VALUES else None
         if kind is None:
-            error, error_field = "Bitte Schaden oder Verlust wählen.", "report_kind"
+            error, error_field = _("Bitte Schaden oder Verlust wählen."), "report_kind"
         else:
             report(
                 db,
@@ -312,5 +313,5 @@ def report_my_item(
             error_field=error_field,
         )
     db.commit()
-    flash(request, "Danke, deine Meldung ist beim Inventar eingegangen.")
+    flash(request, _("Danke, deine Meldung ist beim Inventar eingegangen."))
     return redirect_to(f"/g/{ctx.group.slug}{MINE_PATH}/{entry.item.id}#meldungen")

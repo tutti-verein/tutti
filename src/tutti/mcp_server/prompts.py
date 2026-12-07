@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Prompts of the MCP server (#378): ready-made tasks a user picks in the client.
+"""Prompts of the MCP server (#378, #455): ready-made tasks a user picks in the client.
 
 Tutti itself never goes to the internet. Research runs in the client with its own web search;
 the prompt tells the assistant where to look and how to write the result back with the tools of
@@ -11,6 +11,8 @@ from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
+
+from tutti.mcp_server.organisation_tools import PLAN_STEPS
 
 RESEARCH_STEPS = """\
 Research the missing details of the score set {target} and fill them in.
@@ -47,6 +49,22 @@ def research_text(score_set: str, group: str | None = None) -> str:
     return RESEARCH_STEPS.format(target=target, group_hint=group_hint)
 
 
+def plan_text(source: str, group: str | None = None, project: str | None = None) -> str:
+    """Builds the planning task for an event or a project (#455).
+
+    :param source: What to plan from: a template, minutes or a description of the event.
+    :param group: Slug of the group, ``None`` when the client reaches only one.
+    :param project: Project to plan into, ``None`` to find or create it.
+    :return: The instructions for the assistant.
+    """
+    lines = [f"Plan from this: {source}"]
+    if group:
+        lines.append(f"Group: {group}")
+    if project:
+        lines.append(f"Project: {project}")
+    return "\n".join(lines) + "\n\n" + PLAN_STEPS
+
+
 def register_prompts(server: MCPServer) -> None:
     """Registers the prompts of Tutti on the MCP server.
 
@@ -67,3 +85,21 @@ def register_prompts(server: MCPServer) -> None:
         """Research duration, GEMA work number, genre and grade of a score set on the web and
         fill them in."""
         return research_text(score_set, group)
+
+    @server.prompt(title="Veranstaltung planen")
+    def plan_event(
+        source: Annotated[
+            str,
+            Field(
+                description="What to plan from: name of a template, minutes of a meeting or a "
+                "description of the event"
+            ),
+        ],
+        group: Annotated[str | None, Field(description="Slug of the group, optional")] = None,
+        project: Annotated[
+            str | None, Field(description="Name or UUID of the project, optional")
+        ] = None,
+    ) -> str:
+        """Turn a template, minutes or a description into tasks of a project: show the plan as
+        a table first and enter it only after asking."""
+        return plan_text(source, group, project)

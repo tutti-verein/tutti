@@ -25,12 +25,12 @@
 {% if editing %}{{ back_link(list_path ~ "/" ~ visible.item.id, visible.item.name) }}{% else %}{{ back_link(list_path, area.label) }}{% endif %}
 <div class="nw-page-head">
   <div>
-    <h1>{% if editing %}{{ visible.item.number }} bearbeiten{% else %}Neuer Gegenstand · {{ area.label }}{% endif %}</h1>
+    <h1>{% if editing %}{{ _("%(number)s bearbeiten", number=visible.item.number) }}{% else %}{{ _("Neuer Gegenstand · %(area)s", area=area.label) }}{% endif %}</h1>
     {% if editing %}<p>{{ visible.item.name }}</p>{% endif %}
   </div>
 </div>
 {% if editing and visible.shared %}
-<p class="alert alert-info" role="status"><i class="bi bi-share" aria-hidden="true"></i> Dieser Gegenstand gehört {{ visible.owner_name }}.</p>
+<p class="alert alert-info" role="status"><i class="bi bi-share" aria-hidden="true"></i> {{ _("Dieser Gegenstand gehört %(name)s.", name=visible.owner_name) }}</p>
 {% endif %}
 {% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
 
@@ -38,27 +38,27 @@
   {% include "_csrf.html" %}
 
   <fieldset class="nw-card">
-    <legend>Gegenstand</legend>
+    <legend>{{ _("Gegenstand") }}</legend>
     <div class="row g-3">
       <div class="col-12 col-md-8">
-        <label class="form-label" for="name">Bezeichnung</label>
+        <label class="form-label" for="name">{{ _("Bezeichnung") }}</label>
         <input class="form-control {{ invalid(errors, 'name') }}" id="name" name="name" value="{{ values.name }}" maxlength="200" required>
         {{ field_error(errors, "name") }}
       </div>
       <div class="col-12 col-md-4">
-        <label class="form-label" for="number">Inventarnummer</label>
+        <label class="form-label" for="number">{{ _("Inventarnummer") }}</label>
         <input class="form-control {{ invalid(errors, 'number') }}" id="number" name="number" value="{{ values.number }}" maxlength="32" autocomplete="off">
         {{ field_error(errors, "number") }}
         {% if not editing %}
-        <p class="form-text">Leer lassen für die nächste freie Nummer der Kategorie (z. B. {{ area.prefix }}-0001).</p>
+        <p class="form-text">{{ _("Leer lassen für die nächste freie Nummer der Kategorie (z. B. %(example)s).", example=area.prefix ~ "-0001") }}</p>
         {% endif %}
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="category_id">Kategorie</label>
+        <label class="form-label" for="category_id">{{ _("Kategorie") }}</label>
         {# The listed fields (size, colour, #485), the unit (#527) and the inspection fields (#488) follow the category: htmx asks for them again on a change #}
         <select class="form-select {{ invalid(errors, 'category_id') }}" id="category_id" name="category_id"
                 hx-get="{{ fields_url }}" hx-trigger="change" hx-target="#check-fields" hx-swap="outerHTML" hx-include="#listed-fields, #unit-field, #check-fields">
-          {% if uncategorised %}<option value="">– ohne –</option>{% endif %}
+          {% if uncategorised %}<option value="">{{ _("– ohne –") }}</option>{% endif %}
           {% for category in categories %}
           <option value="{{ category.id }}" {{ "selected" if category.id|string == values.category_id }}>{{ category.name }}</option>
           {% endfor %}
@@ -67,9 +67,9 @@
       </div>
       {% if area.key == "instrument" %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="instrument_id">Instrument (Liste der Noten)</label>
+        <label class="form-label" for="instrument_id">{{ _("Instrument (Liste der Noten)") }}</label>
         <select class="form-select {{ invalid(errors, 'instrument_id') }}" id="instrument_id" name="instrument_id">
-          <option value="">– ohne –</option>
+          <option value="">{{ _("– ohne –") }}</option>
           {% for instrument in instruments %}
           <option value="{{ instrument.id }}" {{ "selected" if instrument.id|string == values.instrument_id }}>{{ instrument.name }}</option>
           {% endfor %}
@@ -78,15 +78,15 @@
       </div>
       {% endif %}
     </div>
-    {% if not editing %}<p class="form-text mt-3 mb-0" data-lock-hint hidden><i class="bi bi-info-circle" aria-hidden="true"></i> Erst Bezeichnung und Kategorie angeben, dann lassen sich die übrigen Felder ausfüllen.</p>{% endif %}
+    {% if not editing %}<p class="form-text mt-3 mb-0" data-lock-hint hidden><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Erst Bezeichnung und Kategorie angeben, dann lassen sich die übrigen Felder ausfüllen.") }}</p>{% endif %}
   </fieldset>
 
   <fieldset class="nw-card" data-locked-section>
-    <legend>Hersteller und Modell</legend>
+    <legend>{{ _("Hersteller und Modell") }}</legend>
     <div class="row g-3">
       {% include "inventory/_maker_fields.html" %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="serial_number">Seriennummer</label>
+        <label class="form-label" for="serial_number">{{ _("Seriennummer") }}</label>
         <input class="form-control {{ invalid(errors, 'serial_number') }}" id="serial_number" name="serial_number" value="{{ values.serial_number }}" maxlength="200" autocomplete="off">
         {{ field_error(errors, "serial_number") }}
       </div>
@@ -105,19 +105,19 @@
   </fieldset>
 
   <fieldset class="nw-card" data-locked-section>
-    <legend>Bestand</legend>
+    <legend>{{ _("Bestand") }}</legend>
     <div class="row g-3">
       <div class="col-6 col-md-3">
-        <label class="form-label" for="quantity">Menge</label>
+        <label class="form-label" for="quantity">{{ _("Menge") }}</label>
         <input class="form-control {{ invalid(errors, 'quantity') }}" type="number" min="0" id="quantity" name="quantity" value="{{ values.quantity }}" inputmode="numeric">
         {{ field_error(errors, "quantity") }}
       </div>
       {# The units of the chosen category (#527); follows the category like the listed fields #}
       {% include "inventory/_unit_field.html" %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="condition">Zustand</label>
+        <label class="form-label" for="condition">{{ _("Zustand") }}</label>
         <select class="form-select {{ invalid(errors, 'condition') }}" id="condition" name="condition">
-          <option value="">– unbekannt –</option>
+          <option value="">{{ _("– unbekannt –") }}</option>
           {% for c, label in condition_labels.items() %}
           <option value="{{ c.value }}" {{ "selected" if c.value == values.condition }}>{{ label }}</option>
           {% endfor %}
@@ -128,8 +128,8 @@
         {{ value_select("location", location.label, location.options, location.selected, errors.get("location") if errors, location.hint, location.manage_url, location.manage_label) }}
       </div>
       <div class="col-sm-12 col-md-6">
-        <label class="form-label" for="replacement_value">Wiederbeschaffungs&shy;wert (Euro)</label>
-        <input class="form-control {{ invalid(errors, 'replacement_value') }}" id="replacement_value" name="replacement_value" value="{{ values.replacement_value }}" inputmode="decimal" maxlength="20" placeholder="z. B. 1.200,00">
+        <label class="form-label" for="replacement_value">{% trans %}Wiederbeschaffungs&shy;wert (Euro){% endtrans %}</label>
+        <input class="form-control {{ invalid(errors, 'replacement_value') }}" id="replacement_value" name="replacement_value" value="{{ values.replacement_value }}" inputmode="decimal" maxlength="20" placeholder="{{ _("z. B. 1.200,00") }}">
         {{ field_error(errors, "replacement_value") }}
       </div>
       {% include "inventory/_check_fields.html" %}
@@ -146,15 +146,15 @@
   {% endif %}
 
   <fieldset class="nw-card" data-locked-section>
-    <legend>Bemerkung</legend>
-    <label class="form-label visually-hidden" for="note">Bemerkung</label>
+    <legend>{{ _("Bemerkung") }}</legend>
+    <label class="form-label visually-hidden" for="note">{{ _("Bemerkung") }}</label>
     <textarea class="form-control {{ invalid(errors, 'note') }}" id="note" name="note" rows="4" maxlength="5000">{{ values.note }}</textarea>
     {{ field_error(errors, "note") }}
   </fieldset>
 
   <div class="nw-actions">
-    <button class="btn btn-primary">Speichern</button>
-    <a class="btn btn-outline-secondary" href="{{ list_path ~ ('/' ~ visible.item.id if editing else '') }}">Abbrechen</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ list_path ~ ('/' ~ visible.item.id if editing else '') }}">{{ _("Abbrechen") }}</a>
   </div>
 </form>
 {% endblock %}

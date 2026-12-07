@@ -13,6 +13,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, s
 from pydantic import BaseModel, Field
 
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.modules.noten.access import ApiWriteAccess
 from tutti.modules.noten.stock_import.service import (
     FIELDS,
@@ -83,13 +84,15 @@ def run_import(
         if mapping.strip():
             raw = json.loads(mapping)
             if not isinstance(raw, dict):
-                raise ImportFileError("Die Zuordnung muss ein JSON-Objekt sein.")
+                raise ImportFileError(_("Die Zuordnung muss ein JSON-Objekt sein."))
             columns = resolve_mapping(table.headers, raw)
         else:
             columns = suggest_mapping(table.headers)
         report = analyze(db, ctx.group.id, ctx.group.account_id, table, columns)
     except json.JSONDecodeError as error:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Die Zuordnung ist kein JSON.") from error
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, _("Die Zuordnung ist kein JSON.")
+        ) from error
     except ImportFileError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
 
@@ -99,7 +102,7 @@ def run_import(
             created = apply_import(db, ctx.group.id, ctx.group.account_id, report)
         except ImportConflictError as error:
             raise HTTPException(
-                status.HTTP_409_CONFLICT, "Eine Archivnummer wurde inzwischen vergeben."
+                status.HTTP_409_CONFLICT, _("Eine Archivnummer wurde inzwischen vergeben.")
             ) from error
     return ImportResult(
         headers=list(table.headers),

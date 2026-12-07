@@ -2,10 +2,11 @@
 """App administration below ``/admin`` for app admins (U4).
 
 Covers what belongs to the whole app: the general page (installation, version, changelog, source
-code and licence), every group of the instance, creating a group, the global instrument list
-with renaming and deleting, and the factory reset of the instance (#531). All routes depend on
-``AdminUser``. No route here names a group; the groups themselves are run below ``/g/{slug}``,
-where the app admin holds every right (one instance per club, see ``access.load_group_context``).
+code and licence, the email relay with a test email, #547), every group of the instance,
+creating a group, the global instrument list with renaming and deleting, and the factory reset of
+the instance (#531). All routes depend on ``AdminUser``. No route here names a group; the groups
+themselves are run below ``/g/{slug}``, where the app admin holds every right (one instance per
+club, see ``access.load_group_context``).
 """
 
 import uuid
@@ -33,6 +34,8 @@ from tutti.groups.accounts import accounts_visible, default_account, list_accoun
 from tutti.groups.roles import create_standard_roles
 from tutti.groups.routes import not_found, redirect_to
 from tutti.groups.service import slugify, visible_groups
+from tutti.i18n import N_, _
+from tutti.mail import MailError, mail_status, send_test_mail
 from tutti.models import Account, Group, Membership, QuotaMetric, Role
 from tutti.modules import APP_ADMIN_ENTRIES, default_enabled_modules
 from tutti.quotas.usage import QuotaExceededError, ensure_room
@@ -40,7 +43,8 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/admin")
 
-SLUG_UNAVAILABLE = "Dieser Kurzname ist nicht verfügbar."
+# Marked with N_ and translated where shown, the text is a module constant
+SLUG_UNAVAILABLE = N_("Dieser Kurzname ist nicht verfügbar.")
 
 
 # Names of the login providers (OIDC_PROVIDER) for the general page
@@ -123,8 +127,34 @@ def general_page(request: Request, user: AdminUser) -> HTMLResponse:
             "base_url": settings.base_url,
             "provider_label": PROVIDER_LABELS.get(settings.oidc_provider, settings.oidc_provider),
             "source_url": settings.source_url,
+            "mail": mail_status(settings),
         },
     )
+
+
+@router.post("/general/test-mail")
+def general_test_mail(
+    request: Request, user: AdminUser, address: Annotated[str, Form(max_length=320)] = ""
+) -> Response:
+    """Sends a test email over the configured SMTP relay (#547).
+
+    The result comes back as a message on the general page; a failure names what to check but
+    no secret. Without SMTP_HOST the page shows that email is switched off.
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in app admin.
+    :param address: Recipient; empty takes the address of the admin.
+    :return: Redirect to the general page.
+    """
+    settings: Settings = request.app.state.settings
+    recipient = address.strip() or (user.email or "")
+    try:
+        send_test_mail(settings, recipient)
+    except MailError as error:
+        flash(request, str(error), "danger")
+    else:
+        flash(request, _("Test-E-Mail an {recipient} verschickt.").format(recipient=recipient))
+    return redirect_to("/admin/general")
 
 
 @router.get("/groups", response_class=HTMLResponse)
@@ -208,10 +238,10 @@ def create_group(
     slug_taken = db.scalar(select(Group.id).where(Group.slug == group_slug)) is not None
     error = None
     if not group_slug or slug_taken:
-        error = SLUG_UNAVAILABLE
+        error = _(SLUG_UNAVAILABLE)
     chosen = db.get(Account, account) if account else default_account(db)
     if chosen is None:
-        error = "Das Konto gibt es nicht."
+        error = _("Das Konto gibt es nicht.")
     else:
         try:
             ensure_room(db, request.app.state.settings, chosen.id, QuotaMetric.GROUPS)
@@ -234,7 +264,7 @@ def create_group(
     db.add(Membership(user_id=user.id, group_id=group.id, roles=[roles[Role.EDITOR]]))
     db.commit()
     # Taking the members in is the next step for the admin
-    flash(request, "Gruppe angelegt.")
+    flash(request, _("Gruppe angelegt."))
     return redirect_to(f"/g/{group_slug}/admin/members")
 
 
@@ -274,7 +304,7 @@ def add_instrument(
     :return: Redirect to the instrument page.
     """
     instruments.add_instrument(db, name)
-    flash(request, "Instrument hinzugefügt.")
+    flash(request, _("Instrument hinzugefügt."))
     return redirect_to("/admin/instruments")
 
 
@@ -296,7 +326,7 @@ def add_synonym(
     :return: Redirect to the instrument page.
     """
     instruments.add_synonym(db, instrument, synonym, None)
-    flash(request, "Schreibweise hinzugefügt.")
+    flash(request, _("Schreibweise hinzugefügt."))
     return redirect_to("/admin/instruments")
 
 
@@ -318,7 +348,7 @@ def rename_instrument(
     :return: Redirect to the instrument page.
     """
     instruments.rename_instrument(db, instrument, name)
-    flash(request, "Instrument umbenannt.")
+    flash(request, _("Instrument umbenannt."))
     return redirect_to("/admin/instruments")
 
 
@@ -335,7 +365,7 @@ def delete_instrument(
     :return: Redirect to the instrument page.
     """
     instruments.delete_instrument(db, instrument)
-    flash(request, "Instrument gelöscht.")
+    flash(request, _("Instrument gelöscht."))
     return redirect_to("/admin/instruments")
 
 
@@ -355,7 +385,7 @@ def delete_synonym(
         # Synonyms of an account belong to its owners, the operator manages the standard ones
         raise not_found()
     instruments.delete_synonym(db, synonym)
-    flash(request, "Schreibweise entfernt.")
+    flash(request, _("Schreibweise entfernt."))
     return redirect_to("/admin/instruments")
 
 

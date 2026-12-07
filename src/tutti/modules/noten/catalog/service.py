@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import Session, contains_eager
 
 from tutti.clock import today
+from tutti.i18n import N_, _
 from tutti.models import Group, Loan, Piece, ScoreSet, ScoreSetStatus
 from tutti.musical_keys import MusicalKey, check_tempo, clean_time_signature, parse_key
 
@@ -32,16 +33,16 @@ class InvalidMusicalFieldError(ValueError):
     """Tempo, time signature or key that cannot be read; the message is German (#388)."""
 
 
-INVALID_TEMPO = "Das Tempo bitte als Zahl von 1 bis 400 Schlägen pro Minute angeben."
-INVALID_TIME_SIGNATURE = "Die Taktart bitte als Bruch angeben, zum Beispiel 2/4 oder 6/8."
-INVALID_KEY = "Die Tonart bitte wie „Es-Dur“, „g-Moll“ oder „Eb“ angeben."
+INVALID_TEMPO = N_("Das Tempo bitte als Zahl von 1 bis 400 Schlägen pro Minute angeben.")
+INVALID_TIME_SIGNATURE = N_("Die Taktart bitte als Bruch angeben, zum Beispiel 2/4 oder 6/8.")
+INVALID_KEY = N_("Die Tonart bitte wie „Es-Dur“, „g-Moll“ oder „Eb“ angeben.")
 
 
 # Kind of score sets in loans and history, as in tutti.modules.noten.history
 SCORE_SET_KIND = "noten.score_set"
 
 # A lent score set stays until it is back
-LENT_CANNOT_DELETE = "Dieser Notensatz ist ausgeliehen. Bitte erst zurücknehmen, dann löschen."
+LENT_CANNOT_DELETE = N_("Dieser Notensatz ist ausgeliehen. Bitte erst zurücknehmen, dann löschen.")
 
 # Values of the loan filter of the score list
 LOAN_FILTERS = ("lent", "overdue")
@@ -110,11 +111,11 @@ def parse_tempo(value: str) -> int | None:
     if not text:
         return None
     if not (text.isascii() and text.isdigit() and len(text) <= 3):
-        raise InvalidMusicalFieldError(INVALID_TEMPO)
+        raise InvalidMusicalFieldError(_(INVALID_TEMPO))
     try:
         return check_tempo(int(text))
     except ValueError as error:
-        raise InvalidMusicalFieldError(INVALID_TEMPO) from error
+        raise InvalidMusicalFieldError(_(INVALID_TEMPO)) from error
 
 
 def parse_time_signature(value: str) -> str | None:
@@ -127,7 +128,7 @@ def parse_time_signature(value: str) -> str | None:
     try:
         return clean_time_signature(value)
     except ValueError as error:
-        raise InvalidMusicalFieldError(INVALID_TIME_SIGNATURE) from error
+        raise InvalidMusicalFieldError(_(INVALID_TIME_SIGNATURE)) from error
 
 
 def parse_musical_key(value: str, *, code_only: bool = False) -> str | None:
@@ -145,7 +146,7 @@ def parse_musical_key(value: str, *, code_only: bool = False) -> str | None:
     try:
         key = MusicalKey.from_code(text) if code_only else parse_key(text)
     except ValueError as error:
-        raise InvalidMusicalFieldError(INVALID_KEY) from error
+        raise InvalidMusicalFieldError(_(INVALID_KEY)) from error
     return key.code if key else None
 
 

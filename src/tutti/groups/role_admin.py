@@ -15,6 +15,8 @@ from enum import StrEnum
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.display_text import shown
+from tutti.i18n import N_, _
 from tutti.models import (
     Group,
     GroupRole,
@@ -25,8 +27,22 @@ from tutti.models import (
     membership_roles,
 )
 from tutti.permissions import ROLES_ADMIN
+from tutti.stored_text import source_text, translated_template
 
 MAX_NAME_LENGTH = 60
+
+# Details of the audit log. They are stored in German like the names of the standard roles,
+# whatever language the user has, and ``log_detail`` shows them translated (#581); the API keeps
+# the stored text. Each is the German template the log is written with and read back by.
+ROLES_DETAIL = N_("Rollen: {names}")
+NO_PERMISSIONS = N_("keine Berechtigungen")
+UNCHANGED = N_("unverändert")
+RENAMED = N_("umbenannt von „{name}“")
+ADDED = N_("hinzu: {keys}")
+REMOVED = N_("entfernt: {keys}")
+# Between the changes of one entry of ``role.update``, and between names and keys in a list
+CHANGE_SEPARATOR = "; "
+LIST_SEPARATOR = ", "
 
 
 class RoleProblem(StrEnum):
@@ -43,16 +59,18 @@ class RoleProblem(StrEnum):
 
 
 MESSAGES = {
-    RoleProblem.NAME_EMPTY: "Der Name der Rolle fehlt oder ist zu lang.",
-    RoleProblem.NAME_TAKEN: "Es gibt schon eine Rolle mit diesem Namen.",
-    RoleProblem.UNKNOWN_PERMISSION: "Unbekannte Berechtigung.",
-    RoleProblem.STANDARD_ROLE: "Standardrollen verwaltet die App, sie lassen sich nicht ändern.",
-    RoleProblem.ROLE_IN_USE: "Die Rolle ist noch Mitgliedern zugewiesen.",
-    RoleProblem.LAST_OWNER: (
+    RoleProblem.NAME_EMPTY: N_("Der Name der Rolle fehlt oder ist zu lang."),
+    RoleProblem.NAME_TAKEN: N_("Es gibt schon eine Rolle mit diesem Namen."),
+    RoleProblem.UNKNOWN_PERMISSION: N_("Unbekannte Berechtigung."),
+    RoleProblem.STANDARD_ROLE: N_(
+        "Standardrollen verwaltet die App, sie lassen sich nicht ändern."
+    ),
+    RoleProblem.ROLE_IN_USE: N_("Die Rolle ist noch Mitgliedern zugewiesen."),
+    RoleProblem.LAST_OWNER: N_(
         "Die Gruppe braucht mindestens einen Besitzer (Recht „Rollen und Rechte verwalten“)."
     ),
-    RoleProblem.NO_ROLE: "Ein Mitglied braucht mindestens eine Rolle.",
-    RoleProblem.UNKNOWN_ROLE: "Unbekannte Rolle.",
+    RoleProblem.NO_ROLE: N_("Ein Mitglied braucht mindestens eine Rolle."),
+    RoleProblem.UNKNOWN_ROLE: N_("Unbekannte Rolle."),
 }
 
 
@@ -67,9 +85,9 @@ class RoleError(Exception):
 
         :param problem: Reason of the refusal.
         """
-        super().__init__(MESSAGES[problem])
+        self.message = _(MESSAGES[problem])
+        super().__init__(self.message)
         self.problem = problem
-        self.message = MESSAGES[problem]
 
 
 @dataclass(frozen=True)
@@ -306,7 +324,7 @@ def create_role(
     role = GroupRole(group_id=group.id, name=clean)
     role.permissions = [RolePermission(permission=key) for key in keys]
     db.add(role)
-    _log(db, group, actor, "role.create", clean, ", ".join(keys) or "keine Berechtigungen")
+    _log(db, group, actor, "role.create", clean, LIST_SEPARATOR.join(keys) or NO_PERMISSIONS)
     db.flush()
     return role
 
@@ -343,12 +361,12 @@ def update_role(
     role.permissions = [RolePermission(permission=key) for key in keys]
     changes = []
     if old_name != clean:
-        changes.append(f"umbenannt von „{old_name}“")
+        changes.append(RENAMED.format(name=old_name))
     if added := sorted(set(keys) - before):
-        changes.append("hinzu: " + ", ".join(added))
+        changes.append(ADDED.format(keys=LIST_SEPARATOR.join(added)))
     if removed := sorted(before - set(keys)):
-        changes.append("entfernt: " + ", ".join(removed))
-    _log(db, group, actor, "role.update", clean, "; ".join(changes) or "unverändert")
+        changes.append(REMOVED.format(keys=LIST_SEPARATOR.join(removed)))
+    _log(db, group, actor, "role.update", clean, CHANGE_SEPARATOR.join(changes) or UNCHANGED)
     db.flush()
 
 
@@ -398,8 +416,9 @@ def set_member_roles(
     if would_lose_last_owner(db, group, member_roles={membership.id: wanted}):
         raise RoleError(RoleProblem.LAST_OWNER)
     membership.roles = [roles[role_id] for role_id in wanted]
-    names = ", ".join(sorted(roles[role_id].name for role_id in wanted))
-    _log(db, group, actor, "member.roles", membership.user.display_name, f"Rollen: {names}")
+    names = LIST_SEPARATOR.join(sorted(roles[role_id].name for role_id in wanted))
+    detail = ROLES_DETAIL.format(names=names)
+    _log(db, group, actor, "member.roles", membership.user.display_name, detail)
     db.flush()
 
 
@@ -515,3 +534,63 @@ def recent_log(db: Session, group: Group, limit: int = 100) -> Sequence[RoleAudi
         .order_by(RoleAuditEntry.at.desc(), RoleAuditEntry.id)
         .limit(limit)
     ).all()
+
+
+def _role_name(name: str) -> str:
+    """Names a role of the log: a standard role under its default name in the request's language.
+
+    :param name: Name stored in the log.
+    :return: The translated default name, other names as stored.
+    """
+    # Imported here: the module registry imports ``access``, which imports the groups package
+    from tutti.groups.roles import standard_roles
+
+    for label, _permissions in standard_roles().values():
+        if name == source_text(label):
+            return shown(label)
+    return name
+
+
+def _change_text(change: str) -> str:
+    """Shows one change of ``role.update`` in the language of the request.
+
+    :param change: A part of the stored detail.
+    :return: The translated part; unknown text unchanged.
+    """
+    if change == UNCHANGED:
+        return shown(UNCHANGED)
+    for template in (RENAMED, ADDED, REMOVED):
+        text = translated_template(template, change)
+        if text is not None:
+            return text
+    return change
+
+
+def log_detail(entry: RoleAuditEntry) -> str:
+    """Shows the detail of an audit log entry in the language of the request (#581).
+
+    The log stores German texts with role names as stored; standard roles under their default
+    name are translated, own roles keep their name, unknown texts stay as they are. The text is
+    split at the separators (``"; "`` between changes, ``", "`` between names), so a role name
+    that contains one of them is only partly translated.
+
+    :param entry: The entry.
+    :return: The detail to show, ``""`` without one.
+    """
+    detail = entry.detail or ""
+    if entry.action in ("member.add", "member.roles"):
+        text = translated_template(
+            ROLES_DETAIL,
+            detail,
+            lambda _name, names: LIST_SEPARATOR.join(
+                _role_name(name) for name in names.split(LIST_SEPARATOR)
+            ),
+        )
+        return text if text is not None else detail
+    if entry.action == "role.create" and detail == NO_PERMISSIONS:
+        return shown(NO_PERMISSIONS)
+    if entry.action == "role.update":
+        return CHANGE_SEPARATOR.join(
+            _change_text(change) for change in detail.split(CHANGE_SEPARATOR)
+        )
+    return detail

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.modules.inventar.access import ApiInventoryWriteAccess
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
 from tutti.value_lists import (
@@ -138,11 +139,11 @@ def put_value_list(
     area = body.area
     if kind == LOCATION:
         if area is not None or body.manufacturer is not None:
-            raise HTTPException(unprocessable, "Die Standorte gelten für die ganze Gruppe.")
+            raise HTTPException(unprocessable, _("Die Standorte gelten für die ganze Gruppe."))
     elif area is None or area not in TYPES_BY_KEY:
-        raise HTTPException(unprocessable, "Diesen Bereich gibt es nicht.")
+        raise HTTPException(unprocessable, _("Diesen Bereich gibt es nicht."))
     elif kind == MANUFACTURER and body.manufacturer is not None:
-        raise HTTPException(unprocessable, "Die Hersteller gelten für den ganzen Bereich.")
+        raise HTTPException(unprocessable, _("Die Hersteller gelten für den ganzen Bereich."))
     try:
         if kind == LOCATION:
             values = set_list(db, ctx.group.id, LOCATION, "", body.values, field="values")
@@ -156,7 +157,7 @@ def put_value_list(
             makers = read_list(db, ctx.group.id, MANUFACTURER, area)
             maker = find_value(makers, body.manufacturer or "")
             if maker is None:
-                raise ValueListError("Der Hersteller steht nicht in der Liste.", "manufacturer")
+                raise ValueListError(_("Der Hersteller steht nicht in der Liste."), "manufacturer")
             values = set_list(
                 db, ctx.group.id, MODEL, model_scope(area, maker), body.values, field="values"
             )

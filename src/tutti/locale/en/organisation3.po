@@ -1,0 +1,1307 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the organisation module, part 3: shift plan, helper directory, requests (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Das Feld {name} braucht einen Wert."
+msgstr "The field {name} needs a value."
+
+msgid "Das Feld status braucht einen Wert."
+msgstr "The field status needs a value."
+
+msgid "Bitte eine Notiz angeben."
+msgstr "Please enter a note."
+
+msgid "(ohne Namen)"
+msgstr "(no name)"
+
+msgid "Bitte ordne mindestens eine Spalte mit dem Namen zu."
+msgstr "Please assign at least one column to the name."
+
+msgid "Zeile ohne Namen."
+msgstr "Row without a name."
+
+msgid "Neuer Kreis „{name}“."
+msgstr "New circle “{name}”."
+
+msgid "Antwort „{answer}“ unbekannt, gilt als offen."
+msgstr "Answer “{answer}” unknown, counts as open."
+
+msgid "Name steht schon weiter oben."
+msgstr "Name already appears further up."
+
+msgid "Steht schon in der Kartei."
+msgstr "Already in the directory."
+
+msgid "Steht schon auf der Anfrageliste."
+msgstr "Already on the request list."
+
+msgid "Kommt auf die Anfrageliste."
+msgstr "Will be added to the request list."
+
+msgid "Der Nachname"
+msgstr "The last name"
+
+msgid "Der Vorname"
+msgstr "The first name"
+
+msgid "Die Zuordnung"
+msgstr "The affiliation"
+
+msgid "Der Kommentar"
+msgstr "The comment"
+
+msgid "Vorname"
+msgstr "First name"
+
+msgid "Nachname"
+msgstr "Last name"
+
+msgid "Name (Vor- und Nachname in einer Spalte)"
+msgstr "Name (first and last name in one column)"
+
+msgid "Telefon"
+msgstr "Phone"
+
+msgid "E-Mail"
+msgstr "Email"
+
+msgid "Kreis (Status)"
+msgstr "Circle (status)"
+
+msgid "Zuordnung"
+msgstr "Affiliation"
+
+msgid "Kommentar"
+msgstr "Comment"
+
+msgid "Antwort"
+msgstr "Answer"
+
+msgid "{count} Person auf die Anfrageliste gesetzt."
+msgid_plural "{count} Personen auf die Anfrageliste gesetzt."
+msgstr[0] "{count} person added to the request list."
+msgstr[1] "{count} people added to the request list."
+
+msgid "{count} Person aus dem Vorjahr übernommen."
+msgid_plural "{count} Personen aus dem Vorjahr übernommen."
+msgstr[0] "{count} person taken over from last year."
+msgstr[1] "{count} people taken over from last year."
+
+msgid "Bitte ein Mitglied der Liste wählen."
+msgstr "Please choose a member from the list."
+
+msgid "Bitte ein gültiges Datum eingeben."
+msgstr "Please enter a valid date."
+
+msgid "Bitte eine ganze Zahl eingeben."
+msgstr "Please enter a whole number."
+
+msgid "Anfrage gespeichert."
+msgstr "Request saved."
+
+msgid "Von der Anfrageliste genommen."
+msgstr "Removed from the request list."
+
+msgid "Korrektur eingetragen."
+msgstr "Correction entered."
+
+msgid "Bitte eine Antwort der Liste wählen."
+msgstr "Please choose an answer from the list."
+
+msgid "Person angelegt."
+msgstr "Person created."
+
+msgid "{count} Mitglied in die Kartei übernommen."
+msgid_plural "{count} Mitglieder in die Kartei übernommen."
+msgstr[0] "{count} member added to the directory."
+msgstr[1] "{count} members added to the directory."
+
+msgid "Bitte eine ganze Zahl von Jahren eingeben."
+msgstr "Please enter a whole number of years."
+
+msgid "Einstellungen gespeichert."
+msgstr "Settings saved."
+
+msgid "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+msgstr "The table can no longer be read. Please upload the file again."
+
+msgid "Es gibt nichts zu übernehmen. Prüfe die Zuordnung und die Hinweise."
+msgstr "There is nothing to import. Check the mapping and the notes."
+
+msgid "{count} Person angelegt"
+msgid_plural "{count} Personen angelegt"
+msgstr[0] "{count} person created"
+msgstr[1] "{count} people created"
+
+msgid "{count} Anfrage für „{project}“"
+msgid_plural "{count} Anfragen für „{project}“"
+msgstr[0] "{count} request for “{project}”"
+msgstr[1] "{count} requests for “{project}”"
+
+msgid "{count} Zeile übersprungen"
+msgid_plural "{count} Zeilen übersprungen"
+msgstr[0] "{count} row skipped"
+msgstr[1] "{count} rows skipped"
+
+msgid "Import abgeschlossen: {parts}."
+msgstr "Import finished: {parts}."
+
+msgid "Person gespeichert."
+msgstr "Person saved."
+
+msgid "„{name}“ aus der Kartei gelöscht, die Anfragen sind anonymisiert."
+msgstr "“{name}” deleted from the directory, the requests are anonymized."
+
+msgid "Diese Person gibt es in der Kartei nicht."
+msgstr "This person is not in the directory."
+
+msgid "Das Projekt hat kein Vorjahresprojekt."
+msgstr "The project has no previous-year project."
+
+msgid "Bitte eine Zahl von 0 bis {max} eingeben."
+msgstr "Please enter a number from 0 to {max}."
+
+msgid "Das Datum darf nicht in der Zukunft liegen."
+msgstr "The date must not be in the future."
+
+msgid "Die Wünsche"
+msgstr "The wishes"
+
+msgid "Zugesagt, nicht eingeteilt"
+msgstr "Accepted, not assigned"
+
+msgid "Eingeteilt, nicht zugesagt"
+msgstr "Assigned, not accepted"
+
+msgid "Mehr eingeteilt als zugesagt"
+msgstr "More assigned than accepted"
+
+msgid "{label} darf höchstens {limit} Zeichen lang sein."
+msgstr "{label} must be at most {limit} characters long."
+
+msgid "Bitte eine Zahl von 1 bis {max} Jahren eingeben."
+msgstr "Please enter a number of years from 1 to {max}."
+
+msgid "Diesen Kreis gibt es in der Liste der Gruppe nicht."
+msgstr "This circle is not in the group's list."
+
+msgid "Der Name fehlt."
+msgstr "The name is missing."
+
+msgid "Die Telefonnummer"
+msgstr "The phone number"
+
+msgid "Bitte eine Telefonnummer aus Ziffern eingeben."
+msgstr "Please enter a phone number made of digits."
+
+msgid "Die E-Mail-Adresse"
+msgstr "The email address"
+
+msgid "Bitte eine gültige E-Mail-Adresse eingeben."
+msgstr "Please enter a valid email address."
+
+msgid "Die Notiz"
+msgstr "The note"
+
+msgid "Person gelöscht"
+msgstr "Person deleted"
+
+msgid "Dieses Mitglied gehört nicht zur Gruppe."
+msgstr "This member does not belong to the group."
+
+msgid "Offen"
+msgstr "Open"
+
+msgid "Angefragt"
+msgstr "Asked"
+
+msgctxt "request answer"
+msgid "Zusage"
+msgstr "Accepted"
+
+msgid "Absage"
+msgstr "Declined"
+
+msgid "Angefragt am"
+msgstr "Asked on"
+
+msgid "Zugesagte Schichten"
+msgstr "Shifts accepted"
+
+msgid "Antwort geändert"
+msgstr "Answer changed"
+
+msgid "Diese Felder dürfen nicht leer sein: {fields}."
+msgstr "These fields must not be empty: {fields}."
+
+msgid "Schichtplan {project}"
+msgstr "Shift plan {project}"
+
+msgid "Stand {date}"
+msgstr "As of {date}"
+
+msgid "Erster"
+msgstr "First"
+
+msgid "Letzter"
+msgstr "Last"
+
+msgid "Verantw."
+msgstr "Lead"
+
+msgid "Zeit"
+msgstr "Time"
+
+msgid "Fortsetzung"
+msgstr "Continued"
+
+msgid "Keine Schichten an diesem Tag."
+msgstr "No shifts on this day."
+
+msgid "Der Schichtplan hat noch keine Tage."
+msgstr "The shift plan has no days yet."
+
+msgid "Mo"
+msgstr "Mon"
+
+msgid "Di"
+msgstr "Tue"
+
+msgid "Mi"
+msgstr "Wed"
+
+msgid "Do"
+msgstr "Thu"
+
+msgid "Fr"
+msgstr "Fri"
+
+msgid "Sa"
+msgstr "Sat"
+
+msgid "So"
+msgstr "Sun"
+
+msgid "Tag gespeichert."
+msgstr "Day saved."
+
+msgid "Tag gelöscht."
+msgstr "Day deleted."
+
+msgid "Bereich angelegt."
+msgstr "Area created."
+
+msgid "Bereich gespeichert."
+msgstr "Area saved."
+
+msgid "Bereich gelöscht."
+msgstr "Area deleted."
+
+msgid "Bitte eine Art des Dienstes wählen."
+msgstr "Please choose a kind of duty."
+
+msgid "Dienst eingetragen."
+msgstr "Duty entered."
+
+msgid "Dienst gelöscht."
+msgstr "Duty deleted."
+
+msgid "Bitte eine Zahl von {low} bis {high} eingeben."
+msgstr "Please enter a number from {low} to {high}."
+
+msgid "Achtung, überschneidet sich mit: {listed}."
+msgstr "Attention, overlaps with: {listed}."
+
+msgid "Bitte eine Person der Liste wählen."
+msgstr "Please choose a person from the list."
+
+msgid "Eingeteilt."
+msgstr "Assigned."
+
+msgid "Gespeichert."
+msgstr "Saved."
+
+msgid "Platz frei."
+msgstr "Place freed."
+
+msgid "Bitte einen Bereich der Liste wählen."
+msgstr "Please choose an area from the list."
+
+msgid "Bitte einen Tag der Liste wählen."
+msgstr "Please choose a day from the list."
+
+msgid "Schicht angelegt."
+msgstr "Shift created."
+
+msgid "Schicht gespeichert."
+msgstr "Shift saved."
+
+msgid "Schicht gelöscht."
+msgstr "Shift deleted."
+
+msgid "Bitte eine Art des Tages wählen."
+msgstr "Please choose a kind of day."
+
+msgid "Tag angelegt."
+msgstr "Day created."
+
+msgid "Blau"
+msgstr "Blue"
+
+msgid "Orange"
+msgstr "Orange"
+
+msgid "Grün"
+msgstr "Green"
+
+msgid "Akzentfarbe"
+msgstr "Accent color"
+
+msgid "Verantwortliche gehören zu einem Bereich."
+msgstr "People in charge belong to an area."
+
+msgid "Entweder eine Person der Kartei oder ein Mitglied."
+msgstr "Either a person from the directory or a member."
+
+msgid "Die Funktion"
+msgstr "The function"
+
+msgid "Bitte eine Person wählen oder eine Funktion eingeben."
+msgstr "Please choose a person or enter a function."
+
+msgid "Ein Tag hat höchstens {max} Dienste."
+msgstr "A day has at most {max} duties."
+
+msgid "Die Schicht wurde inzwischen von jemand anderem geändert. Sie ist neu geladen, bitte prüfen und noch einmal versuchen."
+msgstr "Somebody else has changed the shift in the meantime. It has been reloaded, please check and try again."
+
+msgid "{role} (offen)"
+msgstr "{role} (open)"
+
+msgid "ganze Veranstaltung"
+msgstr "whole event"
+
+msgid "„{value}“ ist keine Uhrzeit (HH:MM)."
+msgstr "“{value}” is not a time of day (HH:MM)."
+
+msgid "Der Schichtplan der Vorlage ist kein Objekt."
+msgstr "The shift plan of the template is not an object."
+
+msgid "„{name}“ ist keine Liste von Objekten."
+msgstr "“{name}” is not a list of objects."
+
+msgid "Höchstens {limit} Einträge in „{name}“."
+msgstr "At most {limit} entries in “{name}”."
+
+msgid "Jeder Tag braucht einen eigenen Schlüssel."
+msgstr "Every day needs its own key."
+
+msgid "Der Abstand eines Tages muss eine ganze Zahl sein."
+msgstr "The offset of a day must be a whole number."
+
+msgid "Zwei Tage liegen auf demselben Abstand."
+msgstr "Two days have the same offset."
+
+msgid "Unbekannte Art eines Tages."
+msgstr "Unknown kind of day."
+
+msgid "Jeder Bereich braucht einen eigenen Schlüssel."
+msgstr "Every area needs its own key."
+
+msgid "Jeder Bereich braucht einen eigenen Namen."
+msgstr "Every area needs its own name."
+
+msgid "Eine Schicht nennt einen unbekannten Bereich oder Tag."
+msgstr "A shift names an unknown area or day."
+
+msgid "Eine Schicht braucht Beginn und Ende oder „bis Schluss“."
+msgstr "A shift needs a start and an end or “until close”."
+
+msgid "Benötigte Helfer: eine Zahl von 1 bis {max}."
+msgstr "Helpers needed: a number from 1 to {max}."
+
+msgid "Ein Verantwortlicher nennt einen unbekannten Bereich oder Tag."
+msgstr "A person in charge names an unknown area or day."
+
+msgid "Bitte ein Datum eingeben."
+msgstr "Please enter a date."
+
+msgid "Der Tag liegt zu weit vom Projekt entfernt."
+msgstr "The day is too far from the project."
+
+msgid "Diesen Tag hat der Schichtplan schon."
+msgstr "The shift plan already has this day."
+
+msgid "Der Titel"
+msgstr "The title"
+
+msgid "Ein Schichtplan hat höchstens {max} Tage."
+msgstr "A shift plan has at most {max} days."
+
+msgid "Der Tag hat Kategorien in der Mitbringliste. Bitte sie zuerst löschen oder auf einen anderen Tag legen."
+msgstr "The day has categories in the bring list. Please delete them first or move them to another day."
+
+msgid "Der Name"
+msgstr "The name"
+
+msgid "Diesen Bereich hat der Schichtplan schon."
+msgstr "The shift plan already has this area."
+
+msgid "Diese Farbe gibt es nicht."
+msgstr "This color does not exist."
+
+msgid "Bitte eine Zahl von 0 bis 999 eingeben."
+msgstr "Please enter a number from 0 to 999."
+
+msgid "Ein Schichtplan hat höchstens {max} Bereiche."
+msgstr "A shift plan has at most {max} areas."
+
+msgid "Bitte einen Bereich des Schichtplans wählen."
+msgstr "Please choose an area of the shift plan."
+
+msgid "Bitte einen Tag des Schichtplans wählen."
+msgstr "Please choose a day of the shift plan."
+
+msgid "Bitte den Beginn eingeben."
+msgstr "Please enter the start."
+
+msgid "Bitte das Ende eingeben oder „bis Schluss“ wählen."
+msgstr "Please enter the end or choose “until close”."
+
+msgid "Beginn und Ende dürfen nicht gleich sein."
+msgstr "Start and end must not be the same."
+
+msgid "Bitte eine Zahl von 1 bis {max} eingeben."
+msgstr "Please enter a number from 1 to {max}."
+
+msgid "Die Bezeichnung"
+msgstr "The name"
+
+msgid "Ein Schichtplan hat höchstens {max} Schichten."
+msgstr "A shift plan has at most {max} shifts."
+
+msgid "Schluss"
+msgstr "close"
+
+msgid "Die eigene Zeit muss in der Schicht liegen."
+msgstr "The own time must lie within the shift."
+
+msgid "Der Platzhalter"
+msgstr "The placeholder"
+
+msgid "Bitte eine Person oder einen Platzhalter wählen."
+msgstr "Please choose a person or a placeholder."
+
+msgid "Entweder eine Person oder ein Platzhalter."
+msgstr "Either a person or a placeholder."
+
+msgid "Diese Person ist archiviert."
+msgstr "This person is archived."
+
+msgid "Aufbau"
+msgstr "Setup"
+
+msgid "Diese Person ist schon in der Schicht."
+msgstr "This person is already in the shift."
+
+msgid "Veranstaltung"
+msgstr "Event"
+
+msgid "Abbau"
+msgstr "Teardown"
+
+msgid "Eine Schicht hat höchstens {max} Einträge."
+msgstr "A shift has at most {max} entries."
+
+msgid "Verantwortlich"
+msgstr "In charge"
+
+msgid "vorläufig"
+msgstr "tentative"
+
+msgid "angefragt von %(name)s am %(date)s"
+msgstr "asked by %(name)s on %(date)s"
+
+msgid "angefragt von %(name)s"
+msgstr "asked by %(name)s"
+
+msgid "noch nicht angefragt"
+msgstr "not asked yet"
+
+msgid "%(num)s Schicht zugesagt"
+msgid_plural "%(num)s Schichten zugesagt"
+msgstr[0] "%(num)s shift accepted"
+msgstr[1] "%(num)s shifts accepted"
+
+msgid "%(count)s eingeteilt"
+msgstr "%(count)s assigned"
+
+msgid "Wünsche: %(wishes)s"
+msgstr "Wishes: %(wishes)s"
+
+msgid "Vorjahr:"
+msgstr "Last year:"
+
+msgid "%(num)s Schicht"
+msgid_plural "%(num)s Schichten"
+msgstr[0] "%(num)s shift"
+msgstr[1] "%(num)s shifts"
+
+msgid "Antwort von %(name)s"
+msgstr "Answer of %(name)s"
+
+msgid "Setzen"
+msgstr "Set"
+
+msgid "Anfrage an %(name)s bearbeiten"
+msgstr "Edit request to %(name)s"
+
+msgid "Schicht ändern"
+msgstr "Change shift"
+
+msgid "besetzt von benötigt"
+msgstr "filled of needed"
+
+msgid "Überschneidung mit"
+msgstr "Overlaps with"
+
+msgid "%(num)s Platz"
+msgid_plural "%(num)s Plätze"
+msgstr[0] "%(num)s place"
+msgstr[1] "%(num)s places"
+
+msgid "fest einteilen"
+msgstr "assign firmly"
+
+msgid "als vorläufig markieren"
+msgstr "mark as tentative"
+
+msgid "Fest"
+msgstr "Firm"
+
+msgid "Vorläufig"
+msgstr "Tentative"
+
+msgid "fest"
+msgstr "firm"
+
+msgid "%(name)s austragen"
+msgstr "Remove %(name)s"
+
+msgid "Austragen"
+msgstr "Remove"
+
+msgid "%(num)s Platz offen"
+msgid_plural "%(num)s Plätze offen"
+msgstr[0] "%(num)s place open"
+msgstr[1] "%(num)s places open"
+
+msgid "Person"
+msgstr "Person"
+
+msgid "– Person aus der Kartei –"
+msgstr "– Person from the directory –"
+
+msgid "%(count)s× eingeteilt"
+msgstr "assigned %(count)s×"
+
+msgid "Platzhalter für eine Gruppe"
+msgstr "Placeholder for a group"
+
+msgid "Gruppe"
+msgstr "Group"
+
+msgid "z. B. Brassband Musterhausen"
+msgstr "e.g. Musterhausen Brass Band"
+
+msgid "Plätze"
+msgstr "Places"
+
+msgid "Eigene Zeit von"
+msgstr "Own time from"
+
+msgid "bis"
+msgstr "to"
+
+msgid "vorläufig (?)"
+msgstr "tentative (?)"
+
+msgid "Einteilen"
+msgstr "Assign"
+
+msgid "Fertig"
+msgstr "Done"
+
+msgid "Helfer"
+msgstr "Helpers"
+
+msgid "Mitglied"
+msgstr "Member"
+
+msgid "Archiviert"
+msgstr "Archived"
+
+msgid "Bearbeiten"
+msgstr "Edit"
+
+msgid "Seit über %(num)s Jahr nicht mehr angefragt."
+msgid_plural "Seit über %(num)s Jahren nicht mehr angefragt."
+msgstr[0] "Not asked for over %(num)s year."
+msgstr[1] "Not asked for over %(num)s years."
+
+msgid "Wird die Person nicht mehr gefragt, lösche sie unten aus der Kartei."
+msgstr "If the person is no longer asked, delete them from the directory below."
+
+msgid "Zuletzt angefragt"
+msgstr "Last asked"
+
+msgid "noch nie"
+msgstr "never"
+
+msgid "Notiz"
+msgstr "Note"
+
+msgid "Projekte"
+msgstr "Projects"
+
+msgid "Noch für kein Projekt angefragt."
+msgstr "Not asked for any project yet."
+
+msgid "Aus der Kartei löschen"
+msgstr "Delete from the directory"
+
+msgid "„%(name)s“ aus der Kartei löschen? Die Anfragen in alten Projekten bleiben ohne Namen und Notizen stehen."
+msgstr "Delete “%(name)s” from the directory? The requests in old projects stay without names and notes."
+
+msgid "Telefon, E-Mail und Notizen sind danach weg. Alte Projekte zählen die Anfrage weiter, zeigen aber nicht mehr, wer es war."
+msgstr "Phone, email and notes are gone afterwards. Old projects still count the request but no longer show who it was."
+
+msgid "Person löschen"
+msgstr "Delete person"
+
+msgid "Person bearbeiten"
+msgstr "Edit person"
+
+msgid "Neue Person"
+msgstr "New person"
+
+msgid "Mitglied der Gruppe: Die Kartei zeigt immer den aktuellen Namen „%(name)s“."
+msgstr "Member of the group: The directory always shows the current name “%(name)s”."
+
+msgid "Kreis"
+msgstr "Circle"
+
+msgid "– keiner –"
+msgstr "– none –"
+
+msgid "z. B. Feuerwehr, Mutter von …"
+msgstr "e.g. fire brigade, mother of …"
+
+msgid "Woher ihr die Person kennt oder über wen der Kontakt läuft."
+msgstr "Where you know the person from or through whom the contact runs."
+
+msgid "Notiz zur Person"
+msgstr "Note on the person"
+
+msgid "Bleibt bei der Person, auch für die Feste der nächsten Jahre. Nur für Personen sichtbar, die die Kartei pflegen."
+msgstr "Stays with the person, also for the events of the coming years. Only visible to people who maintain the directory."
+
+msgid "Archiviert (wird nicht mehr für neue Anfragen angeboten)"
+msgstr "Archived (no longer offered for new requests)"
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Anlegen"
+msgstr "Create"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Import prüfen"
+msgstr "Review import"
+
+msgid "%(rows)s Zeilen, %(columns)s Spalten"
+msgstr "%(rows)s rows, %(columns)s columns"
+
+msgid "Spalten zuordnen"
+msgstr "Map columns"
+
+msgid "– nicht importieren –"
+msgstr "– do not import –"
+
+msgid "(Spalte %(number)s)"
+msgstr "(column %(number)s)"
+
+msgid "Antworten auf die Anfrageliste von"
+msgstr "Answers to the request list of"
+
+msgid "– keinem Projekt –"
+msgstr "– no project –"
+
+msgid "Mit einem Projekt kommt jede Zeile mit ihrer Antwort (Offen, Angefragt, Ja, Nein) auf dessen Anfrageliste, auch wer schon in der Kartei steht."
+msgstr "With a project, every row goes onto its request list with its answer (open, asked, yes, no), also people already in the directory."
+
+msgid "Neu prüfen"
+msgstr "Check again"
+
+msgid "Vorschau der ersten Zeilen"
+msgstr "Preview of the first rows"
+
+msgid "Prüfbericht"
+msgstr "Check report"
+
+msgid "%(count)s neu"
+msgstr "%(count)s new"
+
+msgid "%(count)s schon in der Kartei"
+msgstr "%(count)s already in the directory"
+
+msgid "%(count)s übersprungen"
+msgstr "%(count)s skipped"
+
+msgid "%(count)s mit Fehler"
+msgstr "%(count)s with errors"
+
+msgid "Neue Kreise für die Liste der Gruppe: %(circles)s"
+msgstr "New circles for the group's list: %(circles)s"
+
+msgid "Zeile %(number)s: %(name)s"
+msgstr "Row %(number)s: %(name)s"
+
+msgid "Antwort: %(answer)s."
+msgstr "Answer: %(answer)s."
+
+msgid "neu"
+msgstr "new"
+
+msgid "vorhanden"
+msgstr "existing"
+
+msgid "übersprungen"
+msgstr "skipped"
+
+msgctxt "import row"
+msgid "Fehler"
+msgstr "error"
+
+msgid "Helferliste importieren"
+msgstr "Import helper list"
+
+msgid "%(num)s Person anlegen und Anfragen eintragen"
+msgid_plural "%(num)s Personen anlegen und Anfragen eintragen"
+msgstr[0] "Create %(num)s person and enter requests"
+msgstr[1] "Create %(num)s people and enter requests"
+
+msgid "%(num)s Person anlegen"
+msgid_plural "%(num)s Personen anlegen"
+msgstr[0] "Create %(num)s person"
+msgstr[1] "Create %(num)s people"
+
+msgid "Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben."
+msgstr "Nothing results from this assignment. Check the columns and the notes above."
+
+msgid "Andere Datei wählen"
+msgstr "Choose another file"
+
+msgid "Übernimm eure bisherige Liste aus Excel oder CSV in die Kartei."
+msgstr "Bring your existing list from Excel or CSV into the directory."
+
+msgid "CSV- oder Excel-Datei (.xlsx)"
+msgstr "CSV or Excel file (.xlsx)"
+
+msgid "Die erste Zeile enthält die Spaltenüberschriften, höchstens %(max)s Zeilen, aus Excel das erste Blatt. Im nächsten Schritt ordnest du die Spalten zu und siehst, was passieren würde. Angelegt wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert."
+msgstr "The first row holds the column headings, at most %(max)s rows, from Excel the first sheet. In the next step you assign the columns and see what would happen. Nothing is created until you confirm, and the file is not stored."
+
+msgid "Mögliche Felder:"
+msgstr "Possible fields:"
+
+msgid "Wer schon mit gleichem Namen in der Kartei steht, wird nicht doppelt angelegt."
+msgstr "Anyone already in the directory with the same name is not created twice."
+
+msgid "Datei prüfen"
+msgstr "Check file"
+
+msgid "Mitglieder übernehmen"
+msgstr "Add members"
+
+msgid "Mitglieder bleiben mit ihrem Konto verknüpft. Ändert sich ihr Name, zeigt die Kartei den neuen."
+msgstr "Members stay linked to their account. If their name changes, the directory shows the new one."
+
+msgid "Mitglieder (%(count)s)"
+msgstr "Members (%(count)s)"
+
+msgid "Übernehmen"
+msgstr "Add"
+
+msgid "Alle Mitglieder stehen schon in der Kartei."
+msgstr "All members are already in the directory."
+
+msgid "Einstellungen der Kartei"
+msgstr "Directory settings"
+
+msgid "Kreise"
+msgstr "Circles"
+
+msgid "z. B. Feuerwehr"
+msgstr "e.g. fire brigade"
+
+msgid "Personen behalten ihren Kreis, auch wenn du ihn hier entfernst. Eine leere Liste stellt Aktiv, Passiv und Extern wieder her."
+msgstr "People keep their circle even if you remove it here. An empty list restores Active, Passive and External."
+
+msgid "Löschvorschlag nach Jahren ohne Anfrage"
+msgstr "Suggest deletion after years without a request"
+
+msgid "Wer so lange nicht angefragt wurde, erscheint in der Kartei als Löschvorschlag. Gelöscht wird nur auf Klick."
+msgstr "Anyone not asked for that long appears in the directory as a deletion suggestion. Deleting only happens on click."
+
+msgid "Die Kartei aller Personen, die bei Festen helfen oder gefragt werden, auch ohne Konto. Telefonnummern und Notizen sehen nur Personen mit dem Recht, die Kartei zu pflegen."
+msgstr "The directory of everyone who helps at events or is asked to, also without an account. Phone numbers and notes are only visible to people allowed to maintain the directory."
+
+msgid "Import"
+msgstr "Import"
+
+msgid "Einstellungen"
+msgstr "Settings"
+
+msgid "%(num)s Person wurde"
+msgid_plural "%(num)s Personen wurden"
+msgstr[0] "%(num)s person was"
+msgstr[1] "%(num)s people were"
+
+msgid "seit über %(num)s Jahr nicht mehr angefragt."
+msgid_plural "seit über %(num)s Jahren nicht mehr angefragt."
+msgstr[0] "not asked for over %(num)s year."
+msgstr[1] "not asked for over %(num)s years."
+
+msgid "Ansehen und löschen"
+msgstr "View and delete"
+
+msgid "Personen ohne Anfrage seit dem %(date)s. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href=\"%(url)s\">Zurück zur Kartei</a>"
+msgstr "People without a request since %(date)s. Delete them one by one on their page if they should no longer be asked; their old requests stay in the projects without names. <a href=\"%(url)s\">Back to the directory</a>"
+
+msgid "Suche"
+msgstr "Search"
+
+msgid "Name, Zuordnung oder Telefon"
+msgstr "Name, affiliation or phone"
+
+msgid "Alle"
+msgstr "All"
+
+msgid "Archiv"
+msgstr "Archive"
+
+msgid "Filtern"
+msgstr "Filter"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "%(num)s Person"
+msgid_plural "%(num)s Personen"
+msgstr[0] "%(num)s person"
+msgstr[1] "%(num)s people"
+
+msgid "zuletzt angefragt %(date)s"
+msgstr "last asked %(date)s"
+
+msgid "noch nie angefragt"
+msgstr "never asked"
+
+msgid "Löschvorschlag"
+msgstr "Suggested for deletion"
+
+msgid "Keine Person passt zum Filter."
+msgstr "No person matches the filter."
+
+msgid "Noch niemand in der Kartei."
+msgstr "Nobody in the directory yet."
+
+msgid "Lege Personen an, übernimm die Mitglieder der Gruppe oder importiere eure bisherige Liste aus Excel."
+msgstr "Create people, add the members of the group or import your existing list from Excel."
+
+msgid "Projekt verschieben"
+msgstr "Shift project"
+
+msgid "Alle Termine verschieben"
+msgstr "Shift all dates"
+
+msgid "Neuer Veranstaltungstag"
+msgstr "New event day"
+
+msgid "Neuer erster Tag"
+msgstr "New first day"
+
+msgid "Bisher %(date)s. Aufgaben, Meilensteine, Arbeitspakete und der Planungszeitraum wandern um denselben Abstand."
+msgstr "Currently %(date)s. Tasks, milestones, work packages and the planning period move by the same distance."
+
+msgid "Um Tage (früher mit Minus)"
+msgstr "By days (earlier with minus)"
+
+msgid "Aufgaben, Meilensteine und Arbeitspakete wandern um diese Zahl von Tagen."
+msgstr "Tasks, milestones and work packages move by this number of days."
+
+msgid "Verschieben"
+msgstr "Shift"
+
+msgid "Helfer-Anfragen"
+msgstr "Helper requests"
+
+msgid "Zur Person"
+msgstr "To the person"
+
+msgid "Anfrage"
+msgstr "Request"
+
+msgid "Angefragt von"
+msgstr "Asked by"
+
+msgid "– niemand –"
+msgstr "– nobody –"
+
+msgid "Wünsche"
+msgstr "Wishes"
+
+msgid "z. B. nur Samstag, gern an der Kasse"
+msgstr "e.g. Saturday only, happy at the cash desk"
+
+msgid "Notiz zur Anfrage"
+msgstr "Note on the request"
+
+msgid "Gilt nur für dieses Projekt und kommt beim Übernehmen ins nächste Jahr nicht mit."
+msgstr "Applies to this project only and does not come along when taken over to next year."
+
+msgid "Von der Liste nehmen"
+msgstr "Remove from the list"
+
+msgid "Anfrage von der Liste nehmen?"
+msgstr "Remove request from the list?"
+
+msgid "Die Person bleibt in der Kartei."
+msgstr "The person stays in the directory."
+
+msgid "Verlauf wird geladen …"
+msgstr "Loading history …"
+
+msgid "Personen anfragen"
+msgstr "Ask people"
+
+msgid "Alle Personen der Anfrageliste von „%(name)s“ mit der Antwort „Offen“ übernehmen?"
+msgstr "Take over all people of the request list of “%(name)s” with the answer “Open”?"
+
+msgid "Vorjahr übernehmen"
+msgstr "Take over last year"
+
+msgid "Excel"
+msgstr "Excel"
+
+msgid "CSV"
+msgstr "CSV"
+
+msgid "Noch nicht gefragt"
+msgstr "Not asked yet"
+
+msgctxt "request answers"
+msgid "Zusagen"
+msgstr "Accepted"
+
+msgid "Absagen"
+msgstr "Declined"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Von mir angefragt"
+msgstr "Asked by me"
+
+msgid "Keine Anfrage passt zum Filter."
+msgstr "No request matches the filter."
+
+msgid "Noch niemand auf der Anfrageliste."
+msgstr "Nobody on the request list yet."
+
+msgid "Setze Personen aus der Kartei auf die Liste oder übernimm die Liste des Vorjahres."
+msgstr "Put people from the directory on the list or take over last year's list."
+
+msgid "Setze Personen aus der Kartei auf die Liste."
+msgstr "Put people from the directory on the list."
+
+msgid "Eingeteilt, aber nicht auf der Liste"
+msgstr "Assigned but not on the list"
+
+msgid "Diese Personen stehen im <a href=\"%(url)s\">Schichtplan</a>, wurden für dieses Projekt aber nicht angefragt."
+msgstr "These people are in the <a href=\"%(url)s\">shift plan</a> but were not asked for this project."
+
+msgid "Personen (%(count)s)"
+msgstr "People (%(count)s)"
+
+msgid "„Offen“ setzt die Personen nur auf die Liste. Bei jeder anderen Antwort trägt Tutti dich als die Person ein, die angefragt hat."
+msgstr "“Open” only puts the people on the list. With any other answer Tutti enters you as the person who asked."
+
+msgid "Auf die Liste setzen"
+msgstr "Put on the list"
+
+msgid "Alle Personen dieses Kreises stehen schon auf der Liste."
+msgstr "All people of this circle are already on the list."
+
+msgid "Alle Personen stehen schon auf der Liste."
+msgstr "All people are already on the list."
+
+msgid "Schichtplan"
+msgstr "Shift plan"
+
+msgid "Schicht bearbeiten"
+msgstr "Edit shift"
+
+msgid "Neue Schicht"
+msgstr "New shift"
+
+msgid "Lege zuerst <a href=\"%(url)s\">Tage und Bereiche</a> an."
+msgstr "First create <a href=\"%(url)s\">days and areas</a>."
+
+msgid "Schicht"
+msgstr "Shift"
+
+msgid "Bereich"
+msgstr "Area"
+
+msgid "– Bereich wählen –"
+msgstr "– Choose area –"
+
+msgid "Tag"
+msgstr "Day"
+
+msgid "– Tag wählen –"
+msgstr "– Choose day –"
+
+msgid "Beginn"
+msgstr "Start"
+
+msgid "Ende"
+msgstr "End"
+
+msgid "bis Schluss (ohne feste Uhrzeit)"
+msgstr "until close (no fixed time)"
+
+msgid "In Schritten von 15 Minuten. Liegt das Ende vor dem Beginn, endet die Schicht am nächsten Tag (z. B. 22:00–02:00)."
+msgstr "In steps of 15 minutes. If the end is before the start, the shift ends the next day (e.g. 22:00–02:00)."
+
+msgid "Benötigte Helfer"
+msgstr "Helpers needed"
+
+msgid "Bezeichnung (optional)"
+msgstr "Label (optional)"
+
+msgid "z. B. Nachtwache, Salat richten"
+msgstr "e.g. night watch, prepare salad"
+
+msgid "Schicht löschen"
+msgstr "Delete shift"
+
+msgid "Schicht wirklich löschen? Alle Einteilungen darin gehen verloren."
+msgstr "Really delete the shift? All assignments in it are lost."
+
+msgid "Die Einteilungen dieser Schicht werden mit gelöscht."
+msgstr "The assignments of this shift are deleted with it."
+
+msgid "Personen im Schichtplan"
+msgstr "People in the shift plan"
+
+msgid "Alle Personen"
+msgstr "All people"
+
+msgid "Nur Überschneidungen"
+msgstr "Overlaps only"
+
+msgid "Überschneidung"
+msgstr "Overlap"
+
+msgid "(überschneidet sich)"
+msgstr "(overlaps)"
+
+msgid "Keine Überschneidungen."
+msgstr "No overlaps."
+
+msgid "Noch niemand eingeteilt."
+msgstr "Nobody assigned yet."
+
+msgid "Schichtplan %(project)s"
+msgstr "Shift plan %(project)s"
+
+msgid "Zurück"
+msgstr "Back"
+
+msgid "PDF"
+msgstr "PDF"
+
+msgid "Drucken"
+msgstr "Print"
+
+msgid "Logo %(name)s"
+msgstr "%(name)s logo"
+
+msgid "Stand %(date)s"
+msgstr "As of %(date)s"
+
+msgid "An diesem Tag gibt es keine Schichten."
+msgstr "There are no shifts on this day."
+
+msgid "Dienste"
+msgstr "Duties"
+
+msgid "Verantwortliche, Erster und Letzter je Tag"
+msgstr "People in charge, first and last per day"
+
+msgid "Lege zuerst <a href=\"%(url)s\">Tage</a> an."
+msgstr "First create <a href=\"%(url)s\">days</a>."
+
+msgid "Tage"
+msgstr "Days"
+
+msgid "Dienst von %(name)s löschen"
+msgstr "Delete duty of %(name)s"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "An diesem Tag sind noch keine Dienste eingetragen."
+msgstr "No duties have been entered for this day yet."
+
+msgid "Dienst eintragen"
+msgstr "Enter duty"
+
+msgid "Dienst"
+msgstr "Duty"
+
+msgid "Verantwortliche gehören immer zu einem Bereich."
+msgstr "People in charge always belong to an area."
+
+msgid "– noch offen –"
+msgstr "– still open –"
+
+msgid "Helferkartei"
+msgstr "Helper directory"
+
+msgid "Mitglieder"
+msgstr "Members"
+
+msgid "Funktion (optional)"
+msgstr "Function (optional)"
+
+msgid "z. B. Thekenchef, Vorstand"
+msgstr "e.g. bar manager, board"
+
+msgid "Vorlagen behalten nur die Funktion der Verantwortlichen, nie die Person."
+msgstr "Templates only keep the function of the people in charge, never the person."
+
+msgid "Eintragen"
+msgstr "Add"
+
+msgid "Farbe"
+msgstr "Color"
+
+msgid "keine"
+msgstr "none"
+
+msgid "Bereich „%(name)s“ mit allen Schichten, Einteilungen und Verantwortlichen löschen?"
+msgstr "Delete area “%(name)s” with all shifts, assignments and people in charge?"
+
+msgid "Bereich %(name)s löschen"
+msgstr "Delete area %(name)s"
+
+msgid "Bereich hinzufügen"
+msgstr "Add area"
+
+msgid "z. B. Kasse, Getränke, Spülen"
+msgstr "e.g. cash desk, drinks, dishwashing"
+
+msgid "Tage und Bereiche"
+msgstr "Days and areas"
+
+msgid "Datum"
+msgstr "Date"
+
+msgid "Art"
+msgstr "Kind"
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Tag %(day)s mit allen Schichten, Einteilungen und Diensten löschen?"
+msgstr "Delete day %(day)s with all shifts, assignments and duties?"
+
+msgid "Tag %(day)s löschen"
+msgstr "Delete day %(day)s"
+
+msgid "Tag hinzufügen"
+msgstr "Add day"
+
+msgid "Titel (optional)"
+msgstr "Title (optional)"
+
+msgid "z. B. Schilder aufstellen"
+msgstr "e.g. put up signs"
+
+msgid "Bereiche"
+msgstr "Areas"
+
+msgid "Ein Bereich gilt an allen Tagen, an denen er Schichten hat. Sonderdienste ohne festen Ort wie Spülen oder Nachtwache sind ebenfalls Bereiche."
+msgstr "An area applies on all days on which it has shifts. Special duties without a fixed place such as dishwashing or night watch are areas too."
+
+msgid "Reihenfolge"
+msgstr "Order"
+
+msgid "An diesem Tag sind alle Plätze besetzt."
+msgstr "All places are filled on this day."
+
+msgid "An diesem Tag gibt es noch keine Schichten."
+msgstr "There are no shifts on this day yet."
+
+msgid "Schicht anlegen"
+msgstr "Create shift"
+
+msgid "Personen"
+msgstr "People"
+
+msgid "Noch kein Schichtplan."
+msgstr "No shift plan yet."
+
+msgid "Lege die Tage (Aufbau, Veranstaltung, Abbau) und die Bereiche an, etwa Kasse, Getränke oder Spülen."
+msgstr "Create the days (setup, event, teardown) and the areas, such as cash desk, drinks or dishwashing."
+
+msgid "Die Organisatoren haben noch keine Tage angelegt."
+msgstr "The organizers have not created any days yet."
+
+msgid "Tage und Bereiche anlegen"
+msgstr "Create days and areas"
+
+msgid "Alle Schichten"
+msgstr "All shifts"
+
+msgid "Nur offene"
+msgstr "Open only"
+
+msgid "Benötigt"
+msgstr "Needed"
+
+msgid "Besetzt"
+msgstr "Filled"
+
+msgid "Platzhalter"
+msgstr "Placeholders"
+
+msgid "Erster:"
+msgstr "First:"
+
+msgid "Letzter:"
+msgstr "Last:"
+
+msgid "Verantwortlich:"
+msgstr "In charge:"

@@ -23,9 +23,11 @@ from datetime import date
 import pymupdf
 
 from tutti.filestore import FileStore
+from tutti.i18n import _, current_language
 from tutti.labels.render import FONT_NAMES, PT_PER_MM, fit_text, font_buffer, measuring_font
 from tutti.loans.slip import logo_png
 from tutti.models import Group, Setlist, SetlistEntryKind
+from tutti.modules.noten.setlists.hints import heading_text
 from tutti.modules.noten.setlists.service import setlist_rows
 from tutti.print_design import (
     BLACK,
@@ -60,7 +62,6 @@ GREY = (0.4, 0.4, 0.4)
 RULE = (0.62, 0.62, 0.62)
 # Every second line is shaded, so the eye stays on the line across the box
 SHADE = (0.95, 0.95, 0.95)
-CONTINUED = " (Fortsetzung)"
 # Raised when the layout changes, so cached folders and exports get the new table
 LAYOUT_VERSION = 1
 
@@ -136,6 +137,8 @@ class Toc:
         """
         content = [
             LAYOUT_VERSION,
+            # The texts of the page follow the language of the request
+            current_language(),
             self.name,
             [[section.title, list(section.pieces)] for section in self.sections],
             [self.as_of.year, self.as_of.month],
@@ -158,7 +161,9 @@ def toc_sections(setlist: Setlist) -> tuple[TocSection, ...]:
         if row.kind == SetlistEntryKind.HEADING:
             if pieces:
                 sections.append(TocSection(title, tuple(pieces)))
-            title, pieces = row.text, []
+            # The prefix of a hint line in the language of the export (#581)
+            title = heading_text(row.text) if row.text is not None else None
+            pieces = []
         else:
             pieces.append(row.title or "")
     if pieces:
@@ -288,7 +293,9 @@ class _Renderer:
         reserve = logo_width + 4 * PT_PER_MM if logo_width else 0.0
         width = PAGE_WIDTH - 2 * MARGIN - 2 * reserve
         baseline = MARGIN + LOGO_HEIGHT / 2 + SIZES["title"] / 3
-        self._heading_text(MARGIN + reserve, baseline, TOC_TITLE, SIZES["title"], width)
+        self._heading_text(
+            MARGIN + reserve, baseline, _("Inhaltsverzeichnis"), SIZES["title"], width
+        )
         baseline += SIZES["subtitle"] * 1.9
         name = fit_text(self.toc.name, "regular", SIZES["subtitle"], width)
         length = measuring_font("regular").text_length(name, fontsize=SIZES["subtitle"])
@@ -359,7 +366,11 @@ class _Renderer:
             index += len(chunk)
             if index < len(pieces):
                 self._next_column()
-                title = f"{section.title}{CONTINUED}" if section.title else None
+                title = (
+                    _("{title} (Fortsetzung)").format(title=section.title)
+                    if section.title
+                    else None
+                )
         self.y += SECTION_GAP
 
     def finish(self) -> bytes:
@@ -367,11 +378,19 @@ class _Renderer:
 
         :return: The PDF file.
         """
-        stand = f"Stand {MONTH_LONG[self.toc.as_of.month - 1]} {self.toc.as_of.year}"
+        stand = _("Stand {month} {year}").format(
+            month=_(MONTH_LONG[self.toc.as_of.month - 1]), year=self.toc.as_of.year
+        )
         count = self.document.page_count
         regular = measuring_font("regular")
         for number, page in enumerate(self.document, start=1):
-            footer = stand if count == 1 else f"Seite {number} von {count} · {stand}"
+            footer = (
+                stand
+                if count == 1
+                else _("Seite {number} von {count} · {stand}").format(
+                    number=number, count=count, stand=stand
+                )
+            )
             length = regular.text_length(footer, fontsize=SIZES["small"])
             page.insert_text(
                 (PAGE_WIDTH - MARGIN - length, PAGE_HEIGHT - MARGIN),

@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.filestore import FileStore, file_store, staging_path
+from tutti.i18n import _
 from tutti.models import (
     Group,
     ImportJob,
@@ -111,20 +112,20 @@ def check_parts(db: Session, job: ImportJob, parts: list[PartInput]) -> dict[uui
     """
     kept = [part for part in parts if not part.discard]
     if not kept:
-        raise ConfirmError("Es bleibt keine Stimme übrig. Wähle mindestens eine aus.")
+        raise ConfirmError(_("Es bleibt keine Stimme übrig. Wähle mindestens eine aus."))
     ids = {part.instrument_id for part in kept if part.instrument_id}
     instruments = {i.id: i for i in db.scalars(select(Instrument).where(Instrument.id.in_(ids)))}
     used: set[int] = set()
     for part in kept:
         if part.instrument_id is None or part.instrument_id not in instruments:
-            raise ConfirmError("Bitte wähle für jede Stimme ein Instrument oder verwirf sie.")
+            raise ConfirmError(_("Bitte wähle für jede Stimme ein Instrument oder verwirf sie."))
         if not part.pages:
-            raise ConfirmError("Eine Stimme hat keine Seiten. Verwirf sie oder weise Seiten zu.")
+            raise ConfirmError(_("Eine Stimme hat keine Seiten. Verwirf sie oder weise Seiten zu."))
         for page in part.pages:
             if not 1 <= page <= job.page_count:
-                raise ConfirmError(f"Seite {page} gibt es im PDF nicht.")
+                raise ConfirmError(_("Seite {page} gibt es im PDF nicht.").format(page=page))
             if page in used:
-                raise ConfirmError(f"Seite {page} steht in zwei Stimmen.")
+                raise ConfirmError(_("Seite {page} steht in zwei Stimmen.").format(page=page))
             used.add(page)
         try:
             clean_part(part.part)
@@ -150,16 +151,16 @@ def resolve_score_set(db: Session, job: ImportJob, data: ConfirmInput) -> ScoreS
             )
         )
         if score_set is None:
-            raise ConfirmError("Der gewählte Notensatz gehört nicht zu dieser Gruppe.")
+            raise ConfirmError(_("Der gewählte Notensatz gehört nicht zu dieser Gruppe."))
         return score_set
     group = db.get(Group, job.group_id)
     piece = piece_for_group(db, group, data.piece_id)
     if data.piece_id and piece is None:
-        raise ConfirmError("Das gewählte Stück gibt es nicht mehr.")
+        raise ConfirmError(_("Das gewählte Stück gibt es nicht mehr."))
     if piece is None:
         title = data.title.strip()
         if not title:
-            raise ConfirmError("Bitte gib einen Titel an.")
+            raise ConfirmError(_("Bitte gib einen Titel an."))
         piece = Piece(
             account_id=group.account_id,
             title=title,
@@ -237,7 +238,7 @@ def group_account_id(db: Session, job: ImportJob) -> uuid.UUID:
     """
     group = db.get(Group, job.group_id)
     if group is None:
-        raise ConfirmError("Die Gruppe gibt es nicht mehr.")
+        raise ConfirmError(_("Die Gruppe gibt es nicht mehr."))
     return group.account_id
 
 
@@ -296,11 +297,11 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
         saved then.
     """
     if job.status != ImportJobStatus.DONE:
-        raise ConfirmError("Der Import ist noch nicht fertig.")
+        raise ConfirmError(_("Der Import ist noch nicht fertig."))
     # The lock keeps the nightly cleanup (``purge_old_jobs``) and a manual delete away from the
     # PDF while it is cut; one that got here first leaves no row behind
     if lock_job(db, job) is None:
-        raise ConfirmError("Der Import wurde inzwischen gelöscht.")
+        raise ConfirmError(_("Der Import wurde inzwischen gelöscht."))
     instruments = check_parts(db, job, data.parts)
     score_set = resolve_score_set(db, job, data)
     try:
@@ -308,7 +309,7 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
         db.flush()
     except IntegrityError as error:
         db.rollback()
-        raise ConfirmError("Die Archivnummer ist in der Gruppe schon vergeben.") from error
+        raise ConfirmError(_("Die Archivnummer ist in der Gruppe schon vergeben.")) from error
 
     store = file_store(settings)
     existing = set(
@@ -359,7 +360,7 @@ def confirm_import(db: Session, settings: Settings, job: ImportJob, data: Confir
     except IntegrityError as error:
         db.rollback()
         _remove(store, written)
-        raise ConfirmError("Die Archivnummer ist in der Gruppe schon vergeben.") from error
+        raise ConfirmError(_("Die Archivnummer ist in der Gruppe schon vergeben.")) from error
     except Exception:
         db.rollback()
         _remove(store, written)

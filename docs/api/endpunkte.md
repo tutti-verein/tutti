@@ -120,6 +120,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/preview` | Mitglied mit `inventar.lesen` (Dokumente nur mit `inventar.schreiben`) | inventar |
 | `GET /g/{slug}/inventory/loans` | Mitglied mit `inventar.ausgeben` | inventar |
 | `POST /g/{slug}/inventory/items/{item_id}/loans` | Mitglied mit `inventar.ausgeben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/reservations` | Mitglied mit `inventar.lesen` | inventar |
+| `DELETE /g/{slug}/inventory/items/{item_id}/reservations/{reservation_id}` | Mitglied mit `inventar.schreiben` oder `organisation.schreiben` | inventar |
 | `POST /g/{slug}/inventory/loans/batch` | Mitglied mit `inventar.ausgeben` | inventar |
 | `POST /g/{slug}/inventory/loans/{item_loan_id}/return` | Mitglied mit `inventar.ausgeben` | inventar |
 | `POST /g/{slug}/inventory/loans/{item_loan_id}/write-off` | Mitglied mit `inventar.ausgeben` und `inventar.schreiben` am Gegenstand | inventar |
@@ -147,6 +149,131 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/inventory/items/{item_id}/events` | Mitglied mit `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/import/analyze` | Mitglied mit `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/import/apply` | Mitglied mit `inventar.schreiben` | inventar |
+| `GET /g/{slug}/organisation/members` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/packages` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/packages` | Mitglied mit `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/packages/{package_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/packages/{package_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/tasks` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/tasks` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/tasks` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/tasks/{task_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/tasks/{task_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/tasks/{task_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/tasks/{task_id}/done` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/tasks/{task_id}/notes` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/milestones` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/milestones` | Mitglied mit `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/milestones/{milestone_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/milestones/{milestone_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/timeline` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/checklists` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/checklists` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/checklists/{checklist_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/checklists/{checklist_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/checklists/{checklist_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/checklists/{checklist_id}/reset` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/checklists/{checklist_id}/items` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/checklists/{checklist_id}/items` | Mitglied mit `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/checklist-items/{checklist_item_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/checklist-items/{checklist_item_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/checklist-items/{checklist_item_id}/check` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/notes` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/notes` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/notes/{note_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/notes/{note_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/notes/{note_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/review` | Mitglied mit `organisation.lesen` | organisation |
+| `PUT /g/{slug}/organisation/projects/{project_id}/review` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/documents` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/documents` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/documents/{document_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/documents/{document_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/documents/{document_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/documents/{document_id}/file` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/documents/{document_id}/preview` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/contacts` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/contacts` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/contacts/{contact_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/contacts/{contact_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/contacts/{contact_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/contacts` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/contacts` | Mitglied mit `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/contact-links/{contact_link_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/contact-links/{contact_link_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/helpers` | Mitglied mit `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/helpers` | Mitglied mit `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/helpers/from-members` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/settings` | Mitglied mit `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/helpers/settings` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/{helper_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/helpers/{helper_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/helpers/{helper_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/{helper_id}/requests` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/requests` | Mitglied mit `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/requests` | Mitglied mit `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/requests/previous` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/requests/export` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helper-requests/{helper_request_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/helper-requests/{helper_request_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/helper-requests/{helper_request_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helper-requests/{helper_request_id}/events` | Mitglied mit `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/helper-requests/{helper_request_id}/events` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/shift-plan` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/shift-plan/people` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/shifts/{shift_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-days` | Mitglied mit `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shift-days/{shift_day_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-days/{shift_day_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-areas` | Mitglied mit `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shift-areas/{shift_area_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-areas/{shift_area_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-plan/shifts` | Mitglied mit `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shifts/{shift_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shifts/{shift_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/shifts/{shift_id}/assignments` | Mitglied mit `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shift-assignments/{shift_assignment_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-assignments/{shift_assignment_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-roles` | Mitglied mit `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-roles/{shift_role_id}` | Mitglied mit `organisation.schichten` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/bring-list` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/bring-categories` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/bring-categories/{bring_category_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/bring-categories/{bring_category_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/bring-categories/{bring_category_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/bring-categories/{bring_category_id}/pledges` | Mitglied mit `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/bring-pledges/{bring_pledge_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/bring-pledges/{bring_pledge_id}` | Mitglied mit `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/reservations` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/reservations` | Mitglied mit `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/reservations/checklist` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/reservations/{reservation_id}` | Mitglied mit `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/reservations/{reservation_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/reservations/{reservation_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/setlists` | Mitglied mit `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/setlists` | Mitglied mit `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/references/{reference_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/mine` | Mitglied mit `organisation.eigene` | organisation |
+| `POST /g/{slug}/organisation/mine/{task_id}/status` | Mitglied mit `organisation.eigene` | organisation |
+| `POST /g/{slug}/organisation/mine/{task_id}/notes` | Mitglied mit `organisation.eigene` | organisation |
+| `POST /g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check` | Mitglied mit `organisation.eigene` | organisation |
+| `GET /g/{slug}/organisation/changes` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/templates` | Mitglied mit `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/templates` | Mitglied mit `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/templates/{template_id}` | Mitglied mit `organisation.vorlagen` | organisation |
+| `PUT /g/{slug}/organisation/templates/{template_id}` | Mitglied mit `organisation.vorlagen` | organisation |
+| `DELETE /g/{slug}/organisation/templates/{template_id}` | Mitglied mit `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/templates/{template_id}/preview` | Mitglied mit `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/templates/{template_id}/projects` | Mitglied mit `organisation.vorlagen` und `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/people` | Mitglied mit `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/template` | Mitglied mit `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/copy` | Mitglied mit `organisation.schreiben`, mit `requests: true` zusätzlich `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift` | Mitglied mit `organisation.schreiben` | organisation |
 | `GET /g/{slug}/inventory/counts` | Mitglied mit `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/counts` | Mitglied mit `inventar.schreiben` | inventar |
 | `GET /g/{slug}/inventory/counts/{count_id}` | Mitglied mit `inventar.schreiben` | inventar |
@@ -164,7 +291,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 
 Beschreibt die Installation für die Anmeldung der App. Braucht **kein** Token: Die App ruft den Endpunkt auf, nachdem der Benutzer die Adresse seines Servers eingegeben oder per QR-Code gescannt hat, und meldet sich mit den Angaben daraus an (siehe [Server hinzufügen und anmelden](ablaeufe.md#server-hinzufügen-und-anmelden)).
 
-- **Antwort `200`:** [`ServerInfo`](modelle.md#serverinfo). Enthält keine Geheimnisse und nichts über Benutzer oder Gruppen. Das Feld `mcp` ([`McpInfo`](modelle.md#mcpinfo)) ist `null`, solange `MCP_OIDC_CLIENT_ID` und `MCP_GATEWAY_URL` leer sind, sonst nennt es die Adresse zum Eintragen (hinter einem Gateway dessen Adresse und keine Client-ID), die Client-ID und die Assistenten, damit die App Mitgliedern dieselbe Anleitung wie die Profilseite zeigen kann, wie sie einen KI-Assistenten verbinden. `app_redirect_uri` ist konstant `tutti://oauth`, der Betreiber registriert sie beim Identitätsanbieter.
+- **Antwort `200`:** [`ServerInfo`](modelle.md#serverinfo). Enthält keine Geheimnisse und nichts über Benutzer oder Gruppen. Das Feld `mcp` ([`McpInfo`](modelle.md#mcpinfo)) ist `null`, solange `MCP_OIDC_CLIENT_ID` und `MCP_GATEWAY_URL` leer sind, sonst nennt es die Adresse zum Eintragen (hinter einem Gateway dessen Adresse und keine Client-ID), die Client-ID und die Assistenten, damit die App Mitgliedern dieselbe Anleitung wie die Profilseite zeigen kann, wie sie einen KI-Assistenten verbinden. `app_redirect_uri` ist konstant `tutti://oauth`, der Betreiber registriert sie beim Identitätsanbieter. `languages` (`de`, `en`) und `default_language` (`DEFAULT_LANGUAGE`) nennen die Sprachen der API, gewählt wird per `Accept-Language`, siehe [Sprache](README.md#sprache).
 - **Fehler:** `404` (API abgeschaltet). Eine Adresse, unter der kein Tutti läuft, antwortet ebenfalls nicht mit `200` und gültigem `ServerInfo`, die App meldet dann „Kein Tutti-Server unter dieser Adresse“.
 
 ### GET /api/v1/demo/users
@@ -325,11 +452,11 @@ Gibt ein Objekt aus. Bei einem Bestand gibt `quantity` die Einheiten an (Standar
 - **Rolle:** Mitglied mit der Berechtigung der Art (für Noten `noten.ausleihen`). **Modul:** Kern.
 - **Body:** [`LoanInput`](modelle.md#loaninput)
 - **Antwort `201`:** [`LoanOut`](modelle.md#loanout)
-- **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Einzelstück schon ausgeliehen ist oder kein Einheit eines Bestands mehr frei ist (`detail` ist ein deutscher Text, bei Beständen „Alle Einheiten sind schon ausgegeben.“), `422` bei falschen Werten (kein Empfänger, Rückgabetermin vor der Ausgabe, `quantity` über 1 für ein Einzelstück, `quantity` über den freien Einheiten: „Es sind nur noch N <Einheit> frei.“, ein leerer Bestand mit Menge 0: „Der Bestand ist leer. Trag erst wieder eine Menge ein.“), einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstößen
+- **Fehler:** `404` (Art unbekannt, Modul ausgeschaltet oder Objekt einer fremden Gruppe), `403` ohne Recht, `409`, wenn das Objekt im Zeitraum von einem Projekt vorgemerkt ist (#453, `detail` nennt Projekt und Zeitraum; `override_reservation: true` überspringt das nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben`), `409`, wenn das Einzelstück schon ausgeliehen ist oder kein Einheit eines Bestands mehr frei ist (`detail` ist ein deutscher Text, bei Beständen „Alle Einheiten sind schon ausgegeben.“), `422` bei falschen Werten (kein Empfänger, Rückgabetermin vor der Ausgabe, `quantity` über 1 für ein Einzelstück, `quantity` über den freien Einheiten: „Es sind nur noch N <Einheit> frei.“, ein leerer Bestand mit Menge 0: „Der Bestand ist leer. Trag erst wieder eine Menge ein.“), einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstößen
 
 ### POST /api/v1/g/{slug}/loans/batch
 
-Gibt mehrere Objekte einer Art an denselben Empfänger aus, zum Beispiel Gegenstände oder Notensätze. Jedes Objekt bekommt eine eigene Ausleihe mit eigenem Zustand (`condition`), alle zusammen bilden eine Übergabe und damit einen Schein. Objekte, die nicht ausgegeben werden können, werden übersprungen und in `skipped` genannt, die übrigen gehen trotzdem. Anders als `POST /g/{slug}/inventory/loans/batch` (alles oder nichts, nur Inventar) gilt das für jede ausleihbare Art.
+Gibt mehrere Objekte einer Art an denselben Empfänger aus, zum Beispiel Gegenstände oder Notensätze. Jedes Objekt bekommt eine eigene Ausleihe mit eigenem Zustand (`condition`), alle zusammen bilden eine Übergabe und damit einen Schein. Objekte, die nicht ausgegeben werden können, werden übersprungen und in `skipped` genannt, die übrigen gehen trotzdem. Vorgemerkte Objekte (#453) werden übersprungen (`skipped[].reserved` ist `true`, wenn der Nutzer sie mit `override_reservation` trotzdem ausgeben dürfte). Anders als `POST /g/{slug}/inventory/loans/batch` (alles oder nichts, nur Inventar) gilt das für jede ausleihbare Art.
 
 - **Rolle:** Mitglied mit der Berechtigung der Art (`inventar.ausgeben` für `inventar.item`, `noten.ausleihen` für Notensätze). **Modul:** Kern, das Modul der Art muss eingeschaltet sein.
 - **Body:** [`LoanManyInput`](modelle.md#loanmanyinput). `items` hat 1 bis 200 Einträge. Empfänger ist `recipient` (Name) oder `membership_id`, eines von beiden ist Pflicht; mit `membership_id` wird `recipient` ignoriert.
@@ -404,7 +531,7 @@ Eine Ausleihe der Gruppe, offen oder zurückgegeben.
 - **Rolle:** Mitglied mit der Berechtigung der Art. **Modul:** Kern.
 - **Body:** [`ExtendInput`](modelle.md#extendinput)
 - **Antwort `200`:** [`LoanOut`](modelle.md#loanout)
-- **Fehler:** `404`, `403`, `422`, wenn die Ausleihe schon zurückgegeben ist oder der Termin vor der Ausgabe liegt
+- **Fehler:** `404`, `403`, `422`, wenn die Ausleihe schon zurückgegeben ist oder der Termin vor der Ausgabe liegt, `409`, wenn der neue Termin später liegt und in eine Vormerkung eines Projekts reicht (#453, auch ohne Termin = offen; `detail` nennt Projekt und Zeitraum, `override_reservation: true` übergeht sie nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben` in der vormerkenden Gruppe). Ein früherer oder gleicher Termin wird nicht geprüft
 
 ### POST /api/v1/g/{slug}/loans/{loan_id}/return
 
@@ -519,7 +646,7 @@ Die Statistik zählt nur: Bestand, Nutzung, Downloads und Importe je Gruppe. Wer
 Die Statistik der Gruppe.
 
 - **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`). **Modul:** Kern.
-- **Antwort `200`:** [`StatsOut`](modelle.md#statsout). Vor der ersten Nacht ist `snapshot_day` `null` und die Werte sind leer. `modules` enthält Kennzahlen der eingeschalteten Module, die welche anmelden (derzeit melden `noten` und `inventar` welche an, siehe [Kennzahlen des Moduls noten](#kennzahlen-des-moduls-noten) und [Kennzahlen des Moduls inventar](#kennzahlen-des-moduls-inventar)); `current` und `last_30_days` bleiben die Kernkennzahlen.
+- **Antwort `200`:** [`StatsOut`](modelle.md#statsout). Vor der ersten Nacht ist `snapshot_day` `null` und die Werte sind leer. `modules` enthält Kennzahlen der eingeschalteten Module, die welche anmelden (derzeit melden `noten`, `inventar` und `organisation` welche an, siehe [Kennzahlen des Moduls noten](#kennzahlen-des-moduls-noten), [Kennzahlen des Moduls inventar](#kennzahlen-des-moduls-inventar) und [Kennzahlen des Moduls organisation](#kennzahlen-des-moduls-organisation)); `current` und `last_30_days` bleiben die Kernkennzahlen.
 - **Fehler:** `403` ohne die Berechtigung
 
 #### Kennzahlen des Moduls noten
@@ -567,6 +694,19 @@ In `modules` der Statistik meldet `inventar` (Art `snapshot`, außer wo „zähl
 | `inventar.count_missing` | Gegenstände, die die letzte Inventur des Jahres nicht gefunden hat |
 | `inventar.sizes_free` | freie Bekleidungsteile (weder ausgegeben noch in Reparatur, Bestände mit ihrer Menge) |
 | `inventar.link_opens` | Aufrufe über QR-Code (zählend) |
+
+#### Kennzahlen des Moduls organisation
+
+In `modules` der Statistik meldet `organisation` (#450, alle Art `snapshot`). Gezählt werden nur Projekte, Aufgaben und Meilensteine, nie Personen: Wer eine Aufgabe trägt oder erledigt hat, steht in keiner Kennzahl. Offene und überfällige Aufgaben und kommende Meilensteine zählen nur in Projekten, die nicht abgeschlossen oder abgesagt sind; entfallene Aufgaben zählen nie. Ist das Modul ausgeschaltet, fehlt es in `modules`.
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `organisation.projects_open` | laufende und geplante Projekte (Entwurf, in Planung, läuft) |
+| `organisation.projects_done_year` | im laufenden Jahr abgeschlossene Projekte (ohne abgesagte) |
+| `organisation.tasks_open` | offene Aufgaben (offen oder in Arbeit) |
+| `organisation.tasks_overdue` | davon überfällige (Fälligkeit vor heute) |
+| `organisation.milestones_next` | nicht erreichte Meilensteine von heute bis in 30 Tagen |
+| `organisation.tasks_done_month` | im laufenden Monat erledigte Aufgaben |
 
 ### GET /api/v1/accounts/{account_id}/stats
 
@@ -857,7 +997,7 @@ Findet Stücke im Katalog, damit der Notenwart ein vorhandenes verwendet statt e
 Schlägt vorhandene Werte für ein Eingabefeld vor, damit eine Schreibweise nicht in Varianten zerfällt (zum Beispiel ein Komponist in drei Schreibweisen).
 
 - **Rolle:** Mitglied mit der Berechtigung, die das Feld verlangt. Für die Felder des Moduls `noten` ist das `noten.schreiben`, nur `noten.loan_recipient` verlangt `noten.ausleihen`. **Modul:** das Modul des Feldes.
-- **Pfad:** `field` ist `<modul>.<feld>`. Derzeit: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location` und `noten.loan_recipient` (Mitglieder der Gruppe und frühere Freitext-Empfänger). Der Shop hat keine Vorschläge mehr, er wird aus der Shop-Liste gewählt (`GET /g/{slug}/shops`, #490). Im Modul `inventar` unter anderem `inventar.maintenance_provider` (Firmen früherer Wartungen und Reparaturen, Berechtigung `inventar.schreiben`).
+- **Pfad:** `field` ist `<modul>.<feld>`. Derzeit: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location` und `noten.loan_recipient` (Mitglieder der Gruppe und frühere Freitext-Empfänger). Der Shop hat keine Vorschläge mehr, er wird aus der Shop-Liste gewählt (`GET /g/{slug}/shops`, #490). Im Modul `inventar` unter anderem `inventar.maintenance_provider` (Firmen früherer Wartungen und Reparaturen, Berechtigung `inventar.schreiben`). Im Modul `organisation` (Berechtigung `organisation.schreiben`): `organisation.location` (Orte der Projekte der Gruppe) und `organisation.person` (Namen von Personen ohne Konto, die als Leitung eines Projekts oder bei Arbeitspaketen und Aufgaben als Text eingetragen sind; Mitglieder wählt man aus der Mitgliederliste, sie stehen nicht darin).
 - **Query:** `q` (Text, optional, höchstens 200 Zeichen), die Eingabe bis jetzt.
 - **Antwort `200`:** Liste von [`SuggestionOut`](modelle.md#suggestionout), höchstens 10. Reihenfolge: Treffer, die mit `q` beginnen, zuerst, dann ähnliche Schreibweisen, dann häufigere. Ohne `q` kommen die meistgenutzten Werte. Komponist, Arrangeur, Verlag und Genre stammen aus den Stücken des eigenen Kontos und des Referenzkatalogs, der Lagerort aus den Notensätzen der Gruppe.
 - **Fehler:**
@@ -1529,6 +1669,7 @@ Gegenstände lassen sich an ein Mitglied oder eine Person ohne Konto ausgeben (A
 - **Rechte:** Alle vier Routen verlangen `inventar.ausgeben` (Standardrolle Inventarwart), sonst `403`. Ausgeben eines freigegebenen Gegenstands braucht zusätzlich eine Freigabe der Stufe `issue` oder `write` (`403` mit deutschem `detail`, wenn die Stufe nur `read` ist). Ist das Modul `inventar` ausgeschaltet, antworten alle mit `404`, ebenso für Nicht-Mitglieder.
 - **Bestände:** Ein Gegenstand mit `quantity` ungleich 1 (zum Beispiel Krawatten; 0 ist ein leerer Bestand) geht in Teilen an mehrere Empfänger zugleich aus, je Ausgabe eine Ausleihe mit `quantity`. Höchstens die freien Einheiten über alle Gruppen (`ItemOut.free_quantity`), geprüft unter einer Zeilensperre, damit zwei gleichzeitige Ausgaben nicht mehr als den Bestand vergeben. Mehr ist `422` („Es sind nur noch N <Einheit> frei.“), keine freie Einheit `409` („Alle Einheiten sind schon ausgegeben.“). Ein Einzelstück nimmt nur Menge 1. Bestände sind nie Teil eines Satzes. Zurücknehmen geht ganz oder in Teilen (`quantity`), verlorene Einheiten bucht `…/write-off` aus und senkt die Menge des Gegenstands. Ausgesonderte Gegenstände lassen sich nicht ausgeben (`422`). Ablauf: [Bestand teilweise ausgeben](ablaeufe.md#bestand-teilweise-ausgeben).
 - **Wem die Ausgabe gehört:** Eine Ausgabe gehört der Gruppe, die sie vorgenommen hat. Nur diese Gruppe listet sie und nimmt den Gegenstand zurück oder verlängert. Eine Gruppe, der der Gegenstand freigegeben ist, sieht an `ItemOut` nur `issued` und `issued_until`, aber kein `loan`. Eine fremde Ausgabe oder eine Ausleihe einer anderen Art (zum Beispiel ein Notensatz) ergibt `404`.
+- **Vormerkung (#453):** Merkt ein Projekt der Organisation einen Gegenstand für einen Zeitraum vor, ist das eine echte Vormerkung: In diesem Zeitraum geht er auf keinem Weg an andere aus (Web, API, Scan, „Mehrere ausgeben“, auch die Teile eines Satzes). Die Ausgabe antwortet mit `409`, `detail` nennt Projekt und Zeitraum, zum Beispiel „Vorgemerkt: Projekt „Sommerfest“ vom 16.12.2026 bis 18.12.2026. In diesem Zeitraum geht es nicht an andere.“. Wer `organisation.schreiben` oder `inventar.schreiben` hat (in der Gruppe, die vorgemerkt hat), darf mit `override_reservation: true` trotzdem ausgeben, die Ausnahme steht im Verlauf (`overridden_reservations`). Ein Projekt merkt nur Gegenstände der eigenen Gruppe vor, nie freigegebene einer anderen. Gibt eine Partnergruppe einen freigegebenen Gegenstand aus, den die besitzende Gruppe vorgemerkt hat, heißt die Vormerkung nur „eine andere Gruppe“. Auch die Ausgabe an das vormerkende Projekt selbst braucht `override_reservation`. Eine Verlängerung in den Zeitraum gilt wie eine Ausgabe (`409`, `override_reservation` in [`ExtendInput`](modelle.md#extendinput)). Abgesagte und abgeschlossene Projekte sperren nicht, Bestände merken Einheiten vor (`quantity`), nur die übrigen Einheiten bleiben ausgebbar. Stornieren: `DELETE …/items/{item_id}/reservations/{reservation_id}`.
 - **Protokoll:** Ausgabe, Verlängerung und Rückgabe stehen im Verlauf der primären Gruppe, auch wenn eine andere Gruppe ausgegeben hat.
 - **Empfänger:** wie bei den [Ausleihen](#ausleihen) (`member` bei genauem Treffer auf einen Anzeigenamen, sonst `text`).
 
@@ -1548,7 +1689,7 @@ Gibt einen Gegenstand aus, den die Gruppe sieht (eigen oder freigegeben).
 - **Rolle:** Mitglied mit `inventar.ausgeben`, bei einem freigegebenen Gegenstand zusätzlich Stufe `issue` oder `write`. **Modul:** `inventar`.
 - **Body:** [`IssueInput`](modelle.md#issueinput). Mit `with_parts: true` gehen die Teile eines Satzes mit: Jedes Teil bekommt eine eigene Ausleihe mit Empfänger, Ausgabe und Termin der Hauptausleihe und lässt sich einzeln zurücknehmen. Teile, die die Gruppe nicht sieht, und ausgesonderte Teile gehen ohne Meldung nicht mit. Schon ausgegebene Teile (auch von einer anderen Gruppe) und Teile ohne Stufe `issue` oder `write` der Freigabe stehen mit Grund in `skipped`. Die übrigen gehen trotzdem.
 - **Antwort `201`:** [`ItemLoanOut`](modelle.md#itemloanout) mit `kind` = `inventar.item`, `parts` und `skipped` sind ohne `with_parts` leer
-- **Fehler:** `403` ohne Recht oder ohne ausreichende Freigabe, `404` für einen Gegenstand, den die Gruppe nicht sieht (auch fremde Gruppe, vor dem Lesen des Bodys), `409`, wenn der Gegenstand schon ausgegeben ist (auch von einer anderen Gruppe, `detail` „Das ist schon ausgegeben.“, bei Noten „… ausgeliehen.“, bei einem Bestand ohne freie Einheit „Alle Einheiten sind schon ausgegeben.“), `422` für einen ausgesonderten Gegenstand, eine Menge über 1 bei einem Einzelstück oder über den freien Einheiten eines Bestands, einen leeren Bestand (Menge 0, alle Einheiten als verloren ausgebucht), einen Rückgabetermin vor der Ausgabe, einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstöße
+- **Fehler:** `403` ohne Recht oder ohne ausreichende Freigabe, `404` für einen Gegenstand, den die Gruppe nicht sieht (auch fremde Gruppe, vor dem Lesen des Bodys), `409`, wenn der Gegenstand im Zeitraum von einem Projekt vorgemerkt ist (und `override_reservation` fehlt oder der Nutzer es nicht darf, siehe „Vormerkung“), `409`, wenn der Gegenstand schon ausgegeben ist (auch von einer anderen Gruppe, `detail` „Das ist schon ausgegeben.“, bei Noten „… ausgeliehen.“, bei einem Bestand ohne freie Einheit „Alle Einheiten sind schon ausgegeben.“), `422` für einen ausgesonderten Gegenstand, eine Menge über 1 bei einem Einzelstück oder über den freien Einheiten eines Bestands, einen leeren Bestand (Menge 0, alle Einheiten als verloren ausgebucht), einen Rückgabetermin vor der Ausgabe, einem unbekannten `condition` (nur Werte von [`Condition`](modelle.md#condition) oder ihre deutsche Bedeutung) oder Schema-Verstöße
 
 ### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/return
 
@@ -1575,7 +1716,23 @@ Bucht verlorene Einheiten eines ausgegebenen Bestands aus (Ereignis `written_off
 - **Rolle:** Mitglied mit `inventar.ausgeben`. **Modul:** `inventar`.
 - **Body:** [`ExtendInput`](modelle.md#extendinput)
 - **Antwort `200`:** [`LoanOut`](modelle.md#loanout)
-- **Fehler:** `404` (wie oben, vor der Rechteprüfung), `403` ohne `inventar.ausgeben`, `422`, wenn die Ausleihe schon zurückgegeben ist oder der Termin vor der Ausgabe liegt
+- **Fehler:** `404` (wie oben, vor der Rechteprüfung), `403` ohne `inventar.ausgeben`, `422`, wenn die Ausleihe schon zurückgegeben ist oder der Termin vor der Ausgabe liegt, `409`, wenn der neue Termin später liegt und in eine Vormerkung eines Projekts reicht (#453, auch ohne Termin = offen; `detail` nennt Projekt und Zeitraum, `override_reservation: true` übergeht sie nur für Nutzer mit `organisation.schreiben` oder `inventar.schreiben` in der vormerkenden Gruppe). Ein früherer oder gleicher Termin wird nicht geprüft
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/reservations
+
+Listet die Vormerkungen von Projekten der Organisation für einen Gegenstand, die noch nicht vorbei sind (#453), nach erstem Tag. In diesem Zeitraum geht der Gegenstand an niemand anderen aus, siehe „Vormerkung“ oben.
+
+- **Rolle:** Mitglied mit `inventar.lesen`. **Modul:** `inventar`.
+- **Antwort `200`:** Liste von [`ItemReservationOut`](modelle.md#itemreservationout), leer ohne Vormerkung. Das Projekt (`project_id`, `project_name`) steht nur, wenn der Nutzer es lesen darf: Die Vormerkung einer anderen Gruppe an einem freigegebenen Gegenstand heißt nur „eine andere Gruppe“ (`text`), ebenso ohne `organisation.lesen`. Abgesagte und abgeschlossene Projekte zählen nicht.
+- **Fehler:** `403` ohne `inventar.lesen`, `404` für einen Gegenstand, den die Gruppe nicht sieht, bei ausgeschaltetem Modul und für Nicht-Mitglieder.
+
+### DELETE /api/v1/g/{slug}/inventory/items/{item_id}/reservations/{reservation_id}
+
+Storniert die Vormerkung eines Projekts für den Gegenstand, von der Seite des Inventars aus. Der Gegenstand ist danach in diesem Zeitraum wieder frei, das Projekt verliert die Zeile.
+
+- **Rolle:** Mitglied mit `inventar.schreiben` oder `organisation.schreiben`, in der Gruppe, die vorgemerkt hat. **Modul:** `inventar`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne beide Rechte (`detail` deutsch, auch für die Vormerkung einer anderen Gruppe), `404` für eine Vormerkung, die der Gegenstand nicht hat, für einen unbekannten Gegenstand, bei ausgeschaltetem Modul und für Nicht-Mitglieder.
 
 ### POST /api/v1/g/{slug}/inventory/loans/batch
 
@@ -1587,7 +1744,7 @@ Gibt mehrere Gegenstände an denselben Empfänger aus oder nimmt mehrere Gegenst
 - **Rücknahme (`action` = `return`):** Es kommen nur Gegenstände zurück, die diese Gruppe ausgegeben hat. Bei einem Bestand nimmt `quantity` je Zeile Einheiten zurück (ohne `quantity` alle), und nur, solange die Gruppe genau eine offene Ausleihe davon hat. `returned_on` gilt für alle. `condition` und `note` je Eintrag von `items` gelten für diesen Gegenstand: Der Zustand ist ein Wert von [`Condition`](modelle.md#condition) oder seine deutsche Bedeutung und wird als Wert an der Ausleihe gespeichert (seit #492, vorher das deutsche Label). Hat der Nutzer zusätzlich `inventar.schreiben` und bei einem freigegebenen Gegenstand die Stufe `write`, wird er auch der Zustand des Gegenstands (`ItemOut.condition`), sonst nur der der Ausleihe.
 - **`with_parts: true`:** Die Teile von Sätzen gehen mit aus bzw. kommen mit zurück. Ein Teil, dessen Hauptgegenstand ebenfalls in der Liste steht, wird nicht doppelt ausgegeben. Bei der Rücknahme kommen erst alle gesendeten Gegenstände mit ihrem eigenen Zustand zurück, danach die Teile, die noch beim selben Empfänger sind. Nicht ausgebbare Teile stehen bei der Ausgabe mit Grund in `skipped`, die übrigen gehen trotzdem.
 - **Antwort `201`:** [`LoanBatchOut`](modelle.md#loanbatchout)
-- **Fehler:** `403` ohne `inventar.ausgeben`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul. `422` mit `detail` = `{"message": "…", "problems": [{"item_id", "label", "error"}]}`, wenn mindestens ein Gegenstand nicht geht, `problems` nennt alle: unbekannt oder für die Gruppe nicht sichtbar (`label` leer), schon ausgegeben, ausgesondert, Menge über den freien Einheiten (bei Einzelstücken über 1), keine Ausgabe-Freigabe, beim Zurücknehmen nicht von dieser Gruppe ausgegeben, falsche Daten (Rückgabetermin vor der Ausgabe oder Rückgabe vor der Ausgabe). `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei fehlendem `recipient` für `issue`, keinem oder mehr als 200 Einträgen, unbekanntem `action` oder `condition` (bei Ausgabe und Rücknahme) und anderen Schema-Verstößen.
+- **Fehler:** `403` ohne `inventar.ausgeben`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul. `422` mit `detail` = `{"message": "…", "problems": [{"item_id", "label", "error", "reserved"}]}`, wenn mindestens ein Gegenstand nicht geht, `problems` nennt alle: unbekannt oder für die Gruppe nicht sichtbar (`label` leer), schon ausgegeben, ausgesondert, im Zeitraum von einem Projekt vorgemerkt (`reserved` ist `true`, wenn der Nutzer es mit `override_reservation` überstimmen dürfte; die Sammelausgabe bleibt alles oder nichts), Menge über den freien Einheiten (bei Einzelstücken über 1), keine Ausgabe-Freigabe, beim Zurücknehmen nicht von dieser Gruppe ausgegeben, falsche Daten (Rückgabetermin vor der Ausgabe oder Rückgabe vor der Ausgabe). `422` im üblichen Format der Validierung (`detail` ist eine Liste) bei fehlendem `recipient` für `issue`, keinem oder mehr als 200 Einträgen, unbekanntem `action` oder `condition` (bei Ausgabe und Rücknahme) und anderen Schema-Verstößen.
 
 ### GET /api/v1/g/{slug}/inventory/mine
 
@@ -1774,7 +1931,7 @@ Liefert den Verlauf des Gegenstands, neueste Einträge zuerst.
 
 - **Rolle:** Mitglied mit `inventar.schreiben`. **Modul:** `inventar`.
 - **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite. Einen Parameter `per_page` gibt es in der API nicht, er gehört nur zur Oberfläche.
-- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignisse (`event`) für `inventar.item`: `created`, `updated` (`data.changes` = `{Feld: [alt, neu]}`, Feldnamen siehe [`EventOut`](modelle.md#eventout)), `retired` (`data.on`, `data.reason`), `restored` (`data.on` = Tag der früheren Aussonderung), `moved` (`data.from`, `data.to` = Namen der Gruppen), `loaned` (`label` „Ausgegeben“), `extended`, `returned` (auch von Ausgaben anderer Gruppen, denen der Gegenstand freigegeben ist; bei eigenen Ausgaben stehen Empfänger, Kontakt, Zustand und `note` nur mit `inventar.ausgeben` im Eintrag, sonst nur die Daten `issued_on`, `due_on`, `returned_on`. Bei Ausgaben einer anderen Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note` immer, dafür nennt `data.lending_group` den Namen der ausgebenden Gruppe), `deleted`, `correction`.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignisse (`event`) für `inventar.item`: `created`, `updated` (`data.changes` = `{Feld: [alt, neu]}`, Feldnamen siehe [`EventOut`](modelle.md#eventout)), `retired` (`data.on`, `data.reason`), `restored` (`data.on` = Tag der früheren Aussonderung), `moved` (`data.from`, `data.to` = Namen der Gruppen), `loaned` (`label` „Ausgegeben“), `extended`, `returned` (auch von Ausgaben anderer Gruppen, denen der Gegenstand freigegeben ist; bei eigenen Ausgaben stehen Empfänger, Kontakt, Zustand und `note` nur mit `inventar.ausgeben` im Eintrag, sonst nur die Daten `issued_on`, `due_on`, `returned_on`. Bei Ausgaben einer anderen Gruppe fehlen `recipient_name`, `recipient_kind`, `recipient_contact` und `note` immer, dafür nennt `data.lending_group` den Namen der ausgebenden Gruppe), `counted` (Inventur, `data` siehe [`EventOut`](modelle.md#eventout)), `confirmed`, `deleted`, `correction`.
 - **Fehler:** `404` (fremder, freigegebener oder unbekannter Gegenstand, Modul aus), `403` ohne `inventar.schreiben`
 
 ### POST /api/v1/g/{slug}/inventory/items/{item_id}/events
@@ -1819,3 +1976,1282 @@ Prüft die Arbeitsmappe wie `analyze` und schreibt alles ohne Fehler in **einer 
 - **Rolle, Body, Verhalten:** wie bei `analyze` (`file`, `plan`, `create_categories`).
 - **Antwort `200`:** [`InventoryImportResult`](modelle.md#inventoryimportresult), `outcome` nennt, was geschrieben wurde.
 - **Fehler:** wie bei `analyze` (auch `429`), dazu `409`, wenn sich das Inventar zwischen Prüfung und Schreiben geändert hat (etwa eine Nummer oder Kategorie wurde inzwischen angelegt). Es wurde nichts geschrieben, die App prüft neu.
+
+---
+
+## Organisation: Projekte
+
+Projekte und Veranstaltungen der Gruppe (#443). Die Routen nutzen dieselben Regeln und schreiben dasselbe Protokoll wie die Seiten der App. Regeln für alle fünf Routen:
+
+- **Rechte:** Lesen braucht `organisation.lesen` (Mitglieder haben es), Anlegen, Ändern und Löschen `organisation.schreiben` (Rollen Organisation und Vorstand). Kontakte pflegen und ihre Telefonnummern, E-Mail-Adressen und Notizen sehen braucht zusätzlich das Recht `organisation.helfer` (siehe „Organisation: Kontakte“). Ohne die Berechtigung antworten sie mit `403`.
+- **Modul und Gruppe:** Ist das Modul `organisation` der Gruppe ausgeschaltet, antworten alle Routen mit `404`, ebenso für Nicht-Mitglieder. Ein unbekanntes Projekt oder eines einer anderen Gruppe antwortet mit `404`.
+- **Fehler `422`:** `detail` ist eine deutsche Meldung, die die App anzeigen kann. Gründe: `closed_on` bei einem Status außer `done` und `cancelled`, `closed_on` in der Zukunft, `event_starts_on` bei der Art `project` (Projekte haben keine Veranstaltungstage), ein Ende der Veranstaltung ohne Beginn, ein Ende vor dem Beginn (Planungszeitraum und Veranstaltungstage), eine `lead_membership_id`, die nicht zu einem Mitglied der Gruppe gehört, ein leerer Name sowie zu lange Texte.
+
+### GET /api/v1/g/{slug}/organisation/members
+
+Listet die Mitglieder der Gruppe, aus denen eine zuständige Person gewählt wird, nach Namen sortiert: dieselbe Liste wie die Personenfelder der Formulare. Damit macht ein Client (etwa der [MCP-Server](../mcp.md), #455) aus einem Namen eine Mitgliedschaft für `assignee_membership_id` oder `lead_membership_id`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben` (nur wer schreibt, teilt Personen zu). **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`MemberChoiceOut`](modelle.md#memberchoiceout).
+- **Fehler:** `403` ohne `organisation.schreiben`, `404` für Nicht-Mitglieder der Gruppe und bei ausgeschaltetem Modul.
+
+### GET /api/v1/g/{slug}/organisation/projects
+
+Listet die Projekte der Gruppe: laufende nach ihrem nächsten Tag, danach die abgeschlossenen.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Query:**
+  - `q` (Text, optional, höchstens 200 Zeichen): Suche in Name, Ort und Beschreibung, ohne Beachtung von Groß- und Kleinschreibung und Akzenten.
+  - `kind` (optional): `event` oder `project`, siehe [`ProjectKind`](modelle.md#projectkind).
+  - `show` (Text, optional, höchstens 16 Zeichen): leer zeigt, was nicht vorbei ist (alles außer `done` und `cancelled`), `closed` die abgeschlossenen und abgesagten, `all` alle, oder ein einzelner Status ([`ProjectStatus`](modelle.md#projectstatus)).
+- **Antwort `200`:** Liste von [`ProjectOut`](modelle.md#projectout), mit Fortschritt und nächstem Meilenstein.
+- **Fehler:** `403` ohne `organisation.lesen`, `422` bei einem unbekannten `show` (`detail` „Diesen Filter gibt es nicht.“) oder einer unbekannten `kind`.
+
+### POST /api/v1/g/{slug}/organisation/projects
+
+Legt ein Projekt oder eine Veranstaltung an und trägt es ins Protokoll ein.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ProjectInput`](modelle.md#projectinput). Nur `name` ist Pflicht. `kind` ist standardmäßig `event`, `status` `draft`. Bei `done` oder `cancelled` ohne `closed_on` gilt heute.
+- **Antwort `201`:** [`ProjectOut`](modelle.md#projectout)
+- **Fehler:** `403` ohne `organisation.schreiben`, `422` siehe oben.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}
+
+Liest ein Projekt.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ProjectOut`](modelle.md#projectout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/projects/{project_id}
+
+Ändert ein Projekt, nur die gesendeten Felder. `null` leert ein optionales Feld, `name`, `kind` und `status` brauchen einen Wert.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ProjectPatch`](modelle.md#projectpatch)
+- **Verhalten:**
+  - Abschließen oder Absagen geschieht über `status` (`done`, `cancelled`). `closed_on` nimmt dann den gesendeten Tag, sonst den bisherigen, sonst heute. Ein Status außer diesen beiden löscht den Tag wieder (Wiedereröffnen).
+  - `lead_membership_id` und `lead_name` ersetzen die Leitung gemeinsam: Wird eines davon gesendet, gilt nur, was im Body steht. Ohne beide bleibt die Leitung.
+  - Ein geänderter Status steht als eigenes Ereignis im Protokoll.
+- **Antwort `200`:** [`ProjectOut`](modelle.md#projectout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` siehe oben, dazu bei einem gesendeten `null` für `name`, `kind` oder `status` („Das Feld … braucht einen Wert.“).
+
+### DELETE /api/v1/g/{slug}/organisation/projects/{project_id}
+
+Löscht ein irrtümlich angelegtes Projekt endgültig mit seinen Arbeitspaketen, Aufgaben und Meilensteinen und dem Protokoll von Projekt und Aufgaben (es kann frei eingetragene Namen enthalten). Zum Beenden eines echten Projekts dient `status` = `done` oder `cancelled`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`.
+
+---
+
+## Organisation: Arbeitspakete und Aufgaben
+
+Arbeitspakete und Aufgaben eines Projekts (#444), dieselben Regeln und dasselbe Protokoll wie die Seiten der App. Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, fremdes Projekt, Paket oder fremde Aufgabe `404`, `403` ohne Berechtigung, `422` mit deutscher Meldung in `detail`). Lesen braucht `organisation.lesen`, Schreiben `organisation.schreiben`. Benachrichtigungen verschickt die API nicht (Entscheidung vom 05.12.2026).
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/packages
+
+Listet die Arbeitspakete eines Projekts in ihrer Reihenfolge, jedes mit Fortschritt.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`PackageOut`](modelle.md#packageout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/packages
+
+Legt ein Arbeitspaket am Ende des Projekts an.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`PackageInput`](modelle.md#packageinput). Nur `name` ist Pflicht.
+- **Antwort `201`:** [`PackageOut`](modelle.md#packageout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei leerem Namen, zu langen Texten, einem Ende vor dem Beginn oder einer `assignee_membership_id`, die nicht zur Gruppe gehört.
+
+### PATCH /api/v1/g/{slug}/organisation/packages/{package_id}
+
+Ändert ein Arbeitspaket, nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`PackagePatch`](modelle.md#packagepatch)
+- **Verhalten:** `position` verschiebt das Paket unter den Paketen des Projekts (ab 0, hinter das Ende geht ans Ende). `assignee_membership_id` und `assignee_name` ersetzen die verantwortliche Person gemeinsam: Wird eines gesendet, gilt nur, was im Body steht.
+- **Antwort `200`:** [`PackageOut`](modelle.md#packageout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Paket, `403` ohne `organisation.schreiben`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `name` oder `position` („Das Feld … braucht einen Wert.“).
+
+### DELETE /api/v1/g/{slug}/organisation/packages/{package_id}
+
+Löscht ein Arbeitspaket. Seine Aufgaben und Meilensteine bleiben im Projekt, ohne Paket.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für ein unbekanntes oder fremdes Paket, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/tasks
+
+Listet die Aufgaben eines Projekts: nach der Reihenfolge der Pakete, darin nach `position`, Aufgaben ohne Paket zuletzt.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Query:**
+  - `person` (Text, optional, höchstens 250 Zeichen): `m:<Mitgliedschafts-Id>`, `n:<Name>` (frei eingetragener Name) oder `none` für Aufgaben ohne Person.
+  - `status` (Text, optional): leer alle, `open` (offen und in Arbeit), `done` oder `dropped`; siehe [`TaskStatus`](modelle.md#taskstatus). Ein anderer Wert antwortet mit `422`.
+  - `overdue` (Bool, Standard `false`): `true` zeigt nur Aufgaben, die nach ihrem Fälligkeitstag noch offen oder in Arbeit sind.
+- **Antwort `200`:** Liste von [`PlannedTaskOut`](modelle.md#plannedtaskout), mit `depends_on` und `schedule_conflict` (#445).
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`, `422` bei einem unbekannten `status` (`detail` „Diesen Filter gibt es nicht.“).
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/tasks
+
+Legt eine offene Aufgabe an, am Ende ihres Pakets.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`TaskInput`](modelle.md#taskinput). Nur `title` ist Pflicht. `depends_on` nennt, worauf die Aufgabe wartet (#445).
+- **Antwort `201`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei leerem Titel, zu langen Texten, Uhrzeiten außerhalb des Viertelstundenrasters oder ohne Tag, einem Ende vor dem Beginn, einem Paket eines anderen Projekts, einer `assignee_membership_id`, die nicht zur Gruppe gehört, oder einem Eintrag in `depends_on`, der nicht zum selben Projekt gehört (fremde und unbekannte Ids bekommen dieselbe Meldung).
+
+### GET /api/v1/g/{slug}/organisation/tasks
+
+Listet die Aufgaben, die noch zu tun sind (offen und in Arbeit), aus allen Projekten, die nicht `done` oder `cancelled` sind, die als Nächstes fällige zuerst.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`OpenTaskOut`](modelle.md#opentaskout), mit `project_name`.
+- **Fehler:** `403` ohne `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/tasks/{task_id}
+
+Liest eine Aufgabe mit ihren Notizen.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Fehler:** `404` für eine unbekannte oder fremde Aufgabe, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/tasks/{task_id}
+
+Ändert eine Aufgabe, nur die gesendeten Felder. `null` leert ein optionales Feld.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`TaskPatch`](modelle.md#taskpatch)
+- **Verhalten:**
+  - `status` setzt den Stand; `done` merkt sich Zeitpunkt und Person (`completed_at`). Eine neue Person, neue Tage und ein neuer Status stehen als eigene Ereignisse im Protokoll.
+  - `position` verschiebt die Aufgabe unter den Aufgaben ihres Pakets (ab 0). Ein anderes `package_id` setzt sie ans Ende dieses Pakets, `null` nimmt sie aus dem Paket.
+  - `assignee_membership_id` und `assignee_name` ersetzen die Person gemeinsam, wie beim Projekt.
+  - `depends_on` ersetzt die ganze Liste dessen, worauf die Aufgabe wartet (#445), `[]` oder `null` leert sie; ohne das Feld bleibt sie. Termine verschieben sich dabei nie, auch nicht, wenn sich ein Vorgänger verschiebt (Entscheidung vom 05.12.2026); `schedule_conflict` in der Antwort nennt nur, was zu spät fertig wird.
+- **Antwort `200`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Fehler:** `404` für eine unbekannte oder fremde Aufgabe, `403` ohne `organisation.schreiben`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `title`, `priority`, `status` oder `position` („Das Feld … braucht einen Wert.“) und bei einer Abhängigkeit, die einen Kreis ergäbe („… wartet schon auf …, das ergäbe einen Kreis.“).
+
+### DELETE /api/v1/g/{slug}/organisation/tasks/{task_id}
+
+Löscht eine irrtümlich angelegte Aufgabe mit ihren Abhängigkeiten. Zum Beenden dient der Status `done` oder `dropped`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Aufgabe, `403` ohne `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/tasks/{task_id}/done
+
+Hakt eine Aufgabe ab. Ist sie schon erledigt, bleibt sie unverändert (idempotent, kein neues Ereignis).
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** keiner
+- **Antwort `200`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Fehler:** `404` für eine unbekannte oder fremde Aufgabe, `403` ohne `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/tasks/{task_id}/notes
+
+Fügt der Aufgabe eine Notiz der Organisatoren hinzu. Sie steht als Ereignis `note` im Verlauf der Aufgabe, der Autor ist der Benutzer des Tokens.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`NoteInput`](modelle.md#noteinput)
+- **Antwort `201`:** [`TaskDetailOut`](modelle.md#taskdetailout), mit der neuen Notiz zuoberst.
+- **Fehler:** `404` für eine unbekannte oder fremde Aufgabe, `403` ohne `organisation.schreiben`, `422` bei leerer oder zu langer Notiz.
+
+---
+
+## Organisation: Meilensteine und Abhängigkeiten
+
+Meilensteine eines Projekts mit Zustand und dem, worauf sie warten (#445). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, fremdes Projekt oder fremder Meilenstein `404`, `403` ohne Berechtigung, `422` mit deutscher Meldung in `detail`). Lesen braucht `organisation.lesen`, Schreiben `organisation.schreiben`.
+
+- **Abhängigkeiten:** Aufgaben und Meilensteine haben das Feld `depends_on`, eine Liste von [`DependencyIn`](modelle.md#dependencyin) (`kind` `task` oder `milestone`, `id`). Erlaubt sind nur Aufgaben und Meilensteine desselben Projekts; ein Eintrag eines anderen Projekts, einer anderen Gruppe und eine unbekannte Id bekommen dieselbe Meldung. Ein Eintrag, der Aufgaben und Meilensteine im Kreis aufeinander warten ließe, und ein Eintrag auf sich selbst antworten mit `422`. Gesendet ersetzt `depends_on` die ganze Liste.
+- **Termine:** Termine werden nie automatisch nachgezogen (Entscheidung vom 05.12.2026). Beginnt eine Aufgabe oder liegt ein Meilenstein vor dem Ende eines noch nicht erledigten Vorgängers, nennt `schedule_conflict` dessen Namen, als Hinweis. Verglichen werden Tage, am selben Tag nur, wenn beide eine Uhrzeit haben.
+- **Veranstaltungstag:** Hat das Projekt einen Veranstaltungstag (`event_starts_on`), steht er als fester Meilenstein in der Liste (`fixed` `true`, `id` `null`, Name „Veranstaltungstag“). Er lässt sich hier weder ändern noch löschen, sein Tag kommt aus dem Projekt. Er ist `reached`, sobald der Tag da ist, nie `overdue`; offene Aufgaben dorthin sind alle offenen Aufgaben mit Fälligkeit bis zu diesem Tag.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/milestones
+
+Listet die Meilensteine eines Projekts nach Tag und Uhrzeit, mit dem Veranstaltungstag als festem Eintrag (am selben Tag zuerst).
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`MilestoneOut`](modelle.md#milestoneout). `open_task_ids` nennt die offenen Aufgaben, die zum Meilenstein führen: alles, worauf er wartet, direkt oder über andere Aufgaben und Meilensteine; eine erledigte Aufgabe oder ein erreichter Meilenstein beendet die Kette.
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/milestones
+
+Legt einen offenen Meilenstein an.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`MilestoneInput`](modelle.md#milestoneinput). Pflicht sind `name` und `due_on`.
+- **Antwort `201`:** [`MilestoneOut`](modelle.md#milestoneout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei leerem Namen, fehlendem Tag, einer Uhrzeit außerhalb des Viertelstundenrasters, einem Paket eines anderen Projekts oder einem ungültigen Eintrag in `depends_on` (siehe oben).
+
+### PATCH /api/v1/g/{slug}/organisation/milestones/{milestone_id}
+
+Ändert einen Meilenstein, nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`MilestonePatch`](modelle.md#milestonepatch)
+- **Verhalten:** `reached_on` markiert den Meilenstein als an diesem Tag erreicht, `null` öffnet ihn wieder. `depends_on` ersetzt die ganze Liste, `[]` oder `null` leert sie, ohne das Feld bleibt sie.
+- **Antwort `200`:** [`MilestoneOut`](modelle.md#milestoneout)
+- **Fehler:** `404` für einen unbekannten oder fremden Meilenstein, `403` ohne `organisation.schreiben`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `name` oder `due_on` („Das Feld … braucht einen Wert.“), einem `reached_on` in der Zukunft und einem Kreis.
+
+### DELETE /api/v1/g/{slug}/organisation/milestones/{milestone_id}
+
+Löscht einen Meilenstein. Was auf ihn gewartet hat, wartet danach nicht mehr; was er selbst abwartete, entfällt mit ihm.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für einen unbekannten oder fremden Meilenstein, `403` ohne `organisation.schreiben`.
+
+---
+
+## Organisation: Zeitplan
+
+Der Zeitplan eines Projekts für ein Gantt-Diagramm (#446). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, fremdes Projekt `404`, `403` ohne Berechtigung). Der Server rechnet Zeiträume und Zustände, die App zeichnet das Diagramm selbst.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/timeline
+
+Liefert die Zeilen des Zeitplans mit berechnetem Zeitraum und Zustand, die Abhängigkeiten, die Veranstaltungstage und die Achse, die die Webseite wählen würde. Nur lesend, nichts ändert sich.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Parameter:** `slug` (Gruppe) und `project_id` (Projekt) im Pfad, keine Query-Parameter.
+- **Antwort `200`:** [`TimelineOut`](modelle.md#timelineout).
+  - `rows` stehen in der Reihenfolge des Diagramms: zuerst jedes Arbeitspaket in seiner Reihenfolge (`level` 0), darunter seine Aufgaben und Meilensteine (`level` 1), danach Aufgaben und Meilensteine ohne Paket (`level` 0). Jede Zeile ist eine [`TimelineRowOut`](modelle.md#timelinerowout).
+  - `dependencies` sind die Pfeile ([`TimelineLinkOut`](modelle.md#timelinelinkout)), `violated` `true`, wenn der Nachfolger beginnt, bevor der unerledigte Vorgänger endet.
+  - `first_day` und `last_day` sind der Bereich der Achse. Er umfasst alle Zeilen, die Veranstaltungstage und den Planungszeitraum, und heute, solange das Projekt weder abgeschlossen noch abgesagt ist. `scale` ist `day` bis 31 Tage, `week` bis 180 Tage, sonst `month`. Hat nichts einen Tag, sind `first_day`, `last_day` und `scale` `null`.
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, ein ausgeschaltetes Modul oder fehlende Mitgliedschaft, `403` ohne `organisation.lesen`.
+
+---
+
+## Organisation: Checklisten
+
+Checklisten eines Projekts mit abhakbaren Punkten, z. B. für den Festtag (#447). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, fremdes Projekt, fremde Checkliste oder fremder Punkt `404`, `403` ohne Berechtigung, `422` mit deutscher Meldung in `detail`). Lesen braucht `organisation.lesen`, Schreiben und `…/check` `organisation.schreiben`. Mitglieder mit nur `organisation.eigene` haken ihre eigenen Punkte über `POST …/mine/checklist-items/{checklist_item_id}/check` ab (siehe „Organisation: Meine Aufgaben“).
+
+- **Reihenfolge:** Ein Punkt mit `at_time` wird beim Anlegen und bei geänderter Uhrzeit nach der Uhrzeit zwischen die Punkte mit Uhrzeit eingeordnet, einer ohne Uhrzeit kommt ans Ende. Mit `position` im `PATCH` lässt er sich gezielt verschieben.
+- **Haken:** Ein bereits gesetzter Haken behält Zeit und Person (`checked_at`, `checked_by_name`), auch wenn er erneut gesetzt wird. `reset` löscht alle Haken einer Checkliste, etwa für den zweiten Festtag.
+- **Zuständige:** Entweder ein Mitglied (`assignee_membership_id`) oder ein Name ohne Konto (`assignee_name`). Ein Mitglied einer anderen Gruppe antwortet mit `422`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/checklists
+
+Listet die Checklisten eines Projekts in ihrer Reihenfolge, jede mit ihren Punkten.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`ChecklistOut`](modelle.md#checklistout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/checklists
+
+Legt eine Checkliste am Ende des Projekts an, auf Wunsch gleich mit Punkten.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ChecklistInput`](modelle.md#checklistinput). Pflicht ist `name`, höchstens 500 Punkte.
+- **Antwort `201`:** [`ChecklistOut`](modelle.md#checklistout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei leerem oder zu langem Namen oder Titel, einer Uhrzeit außerhalb des Viertelstundenrasters, einem Paket eines anderen Projekts oder einem Mitglied einer anderen Gruppe. Bei `422` wird nichts gespeichert.
+
+### GET /api/v1/g/{slug}/organisation/checklists/{checklist_id}
+
+Liest eine Checkliste mit ihren Punkten.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ChecklistOut`](modelle.md#checklistout)
+- **Fehler:** `404` für eine unbekannte oder fremde Checkliste, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/checklists/{checklist_id}
+
+Ändert eine Checkliste, nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ChecklistPatch`](modelle.md#checklistpatch)
+- **Antwort `200`:** [`ChecklistOut`](modelle.md#checklistout)
+- **Fehler:** `404` für eine unbekannte oder fremde Checkliste, `403` ohne `organisation.schreiben`, `422` bei einem gesendeten `null` für `name` oder `position` („Das Feld … braucht einen Wert.“), leerem oder zu langem Namen oder einem Paket eines anderen Projekts.
+
+### DELETE /api/v1/g/{slug}/organisation/checklists/{checklist_id}
+
+Löscht eine Checkliste mit allen Punkten.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Checkliste, `403` ohne `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/checklists/{checklist_id}/reset
+
+Löscht alle Haken einer Checkliste. Die Punkte bleiben.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** keiner
+- **Antwort `200`:** [`ChecklistOut`](modelle.md#checklistout) ohne Haken
+- **Fehler:** `404` für eine unbekannte oder fremde Checkliste, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/checklists/{checklist_id}/items
+
+Listet die Punkte einer Checkliste in ihrer Reihenfolge.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Fehler:** `404` für eine unbekannte oder fremde Checkliste, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/checklists/{checklist_id}/items
+
+Fügt einen Punkt hinzu: mit Uhrzeit nach der Uhrzeit zwischen die Punkte mit Uhrzeit, sonst ans Ende.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ChecklistItemInput`](modelle.md#checklistiteminput). Pflicht ist `title`.
+- **Antwort `201`:** [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Fehler:** `404` für eine unbekannte oder fremde Checkliste, `403` ohne `organisation.schreiben`, `422` bei leerem oder zu langem Titel, einer Uhrzeit außerhalb des Viertelstundenrasters oder einem Mitglied einer anderen Gruppe.
+
+### PATCH /api/v1/g/{slug}/organisation/checklist-items/{checklist_item_id}
+
+Ändert einen Punkt, nur die gesendeten Felder. Ändert sich `at_time`, wird der Punkt neu eingeordnet; ein gesetzter Haken bleibt unverändert.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ChecklistItemPatch`](modelle.md#checklistitempatch)
+- **Antwort `200`:** [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Fehler:** `404` für einen unbekannten oder fremden Punkt, `403` ohne `organisation.schreiben`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `title` oder `position`.
+
+### DELETE /api/v1/g/{slug}/organisation/checklist-items/{checklist_item_id}
+
+Löscht einen Punkt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für einen unbekannten oder fremden Punkt, `403` ohne `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/checklist-items/{checklist_item_id}/check
+
+Hakt einen Punkt ab oder nimmt den Haken zurück. Der Haken trägt Zeit und Person des Tokens; ein schon gesetzter Haken behält beides.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`CheckInput`](modelle.md#checkinput), Standard `checked: true`.
+- **Antwort `200`:** [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Fehler:** `404` für einen unbekannten oder fremden Punkt, `403` ohne `organisation.schreiben`.
+
+---
+
+## Organisation: Notizen und Rückblick
+
+Notizen und der Rückblick eines Projekts (#449). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, fremdes Projekt oder fremde Notiz `404`, `403` ohne Berechtigung, `422` mit deutscher Meldung in `detail`). Lesen braucht `organisation.lesen`, Schreiben `organisation.schreiben`.
+
+- **Texte:** `body` und `text` sind Klartext: eine Leerzeile trennt Absätze, eine Zeile mit `# ` am Anfang ist eine Überschrift (wie bei den Leihbedingungen). Die App zeichnet sie selbst, der Server liefert nie HTML. Höchstens 20000 Zeichen.
+- **Notiz oder Aufgabennotiz:** Diese Notizen gehören zum Projekt oder einem Arbeitspaket. Die Notizen einer Aufgabe (`…/tasks/{task_id}/notes`) sind etwas anderes.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/notes
+
+Listet die Notizen eines Projekts, den neuesten Tag zuerst.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/notes
+
+Fügt dem Projekt eine Notiz hinzu. Verfasser ist der Benutzer des Tokens.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ProjectNoteInput`](modelle.md#projectnoteinput). Pflicht ist `title`, ohne `noted_on` gilt heute.
+- **Antwort `201`:** [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei leerem oder zu langem Titel, zu langem Text oder einem Paket eines anderen Projekts.
+
+### GET /api/v1/g/{slug}/organisation/notes/{note_id}
+
+Liest eine Notiz.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Fehler:** `404` für eine unbekannte Notiz oder eine einer anderen Gruppe, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/notes/{note_id}
+
+Ändert eine Notiz, nur die gesendeten Felder. Der Verfasser bleibt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ProjectNotePatch`](modelle.md#projectnotepatch)
+- **Antwort `200`:** [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Fehler:** `404` für eine unbekannte oder fremde Notiz, `403` ohne `organisation.schreiben`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `title` („Das Feld title braucht einen Wert.“). Ein gesendetes `null` für `noted_on` lässt den Tag unverändert.
+
+### DELETE /api/v1/g/{slug}/organisation/notes/{note_id}
+
+Löscht eine Notiz.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Notiz, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/review
+
+Liest den Rückblick eines Projekts (was gut lief, was nächstes Mal anders laufen soll). Ohne Rückblick ist `text` `null`, die Route antwortet trotzdem mit `200`.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ReviewOut`](modelle.md#reviewout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### PUT /api/v1/g/{slug}/organisation/projects/{project_id}/review
+
+Schreibt den Rückblick und ersetzt den bisherigen. Ein leerer oder fehlender `text` entfernt ihn.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ReviewInput`](modelle.md#reviewinput)
+- **Antwort `200`:** [`ReviewOut`](modelle.md#reviewout) im gespeicherten Stand
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei einem zu langen Text.
+
+---
+
+## Organisation: Dokumente und Fotos
+
+Dokumente und Fotos eines Projekts (#449), im Aufbau wie die Anhänge im Inventar. Lesen braucht `organisation.lesen`, Hochladen, Ändern und Löschen `organisation.schreiben`. Ein Projekt, eine Aufgabe oder ein Dokument einer anderen Gruppe antwortet mit `404`, ebenso ein ausgeschaltetes Modul oder ein Nicht-Mitglied.
+
+- **Dateien:** Ein Foto wird aufgerichtet und ohne Metadaten (EXIF, GPS) neu geschrieben, HEIC wird zu JPEG. Ein Dokument ist ein PDF oder ein Bild. Eine neue Datei ist immer ein neues Dokument, die Datei eines Dokuments ändert sich nie.
+- **Grenzen:** Höchstens 200 Dokumente und Fotos je Projekt, jede Datei höchstens `MAX_UPLOAD_MB` des Servers. Der Upload zählt zum Speicher des Kontos.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/documents
+
+Listet die Dokumente eines Projekts, danach seine Fotos, jeweils das neueste zuerst.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`DocumentOut`](modelle.md#documentout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/documents
+
+Lädt ein Dokument oder Foto zu einem Projekt hoch.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** `multipart/form-data`
+
+  | Feld | Typ | Pflicht | Bedeutung |
+  |---|---|---|---|
+  | `file` | Datei | ja | Höchstens `MAX_UPLOAD_MB` des Servers. Der Server prüft den Inhalt, nicht den Namen |
+  | `kind` | `photo` oder `document` | ja | [`AttachmentKind`](modelle.md#attachmentkind). Ein Foto ist ein Bild (JPEG, PNG, WebP, HEIC), ein Dokument ein PDF oder ein Bild |
+  | `title` | Text | nein | Titel statt des Dateinamens, höchstens 200 Zeichen |
+  | `task_id` | UUID | nein | Aufgabe desselben Projekts, zu der die Datei gehört |
+
+- **Antwort `201`:** [`DocumentOut`](modelle.md#documentout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `409` mit Fehlercode `quota_exceeded` (Speicher des Kontos voll, siehe [README, Fehler](README.md#fehler)), `422` bei falscher Datei (Typ, Inhalt, Größe), einer Aufgabe eines anderen Projekts oder wenn das Projekt schon 200 Dokumente hat, `429` beim Limit „upload“.
+
+### GET /api/v1/g/{slug}/organisation/documents/{document_id}
+
+Liest die Angaben zu einem Dokument.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`DocumentOut`](modelle.md#documentout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Dokument, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/documents/{document_id}
+
+Ändert Titel oder Aufgabe eines Dokuments, nur die gesendeten Felder. Ein leerer `title` entfernt ihn, `task_id: null` löst die Aufgabe.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`DocumentPatch`](modelle.md#documentpatch)
+- **Antwort `200`:** [`DocumentOut`](modelle.md#documentout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Dokument, `403` ohne `organisation.schreiben`, `422` bei einem zu langen Titel oder einer Aufgabe eines anderen Projekts.
+
+### DELETE /api/v1/g/{slug}/organisation/documents/{document_id}
+
+Löscht ein Dokument mit Datei und Vorschau. Der Speicher des Kontos wird frei.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für ein unbekanntes oder fremdes Dokument, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/documents/{document_id}/file
+
+Lädt die Datei eines Dokuments. Die Route beantwortet `Range` mit `206`, die Antwort darf einen Tag lang privat zwischengespeichert werden (`Cache-Control: private, max-age=86400`), weil die Datei sich nie ändert.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200` oder `206`:** die Datei mit `Content-Type` und Dateinamen (`content_type`, `filename` aus [`DocumentOut`](modelle.md#documentout))
+- **Fehler:** `404` für ein unbekanntes oder fremdes Dokument oder wenn die Datei fehlt, `403` ohne `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/documents/{document_id}/preview
+
+Lädt die JPEG-Vorschau eines Dokuments (`inline`). Sie ist nur da, wenn `preview_url` in [`DocumentOut`](modelle.md#documentout) gesetzt ist. Auch diese Route beantwortet `Range`.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200` oder `206`:** `image/jpeg`
+- **Fehler:** `404` für ein unbekanntes oder fremdes Dokument oder ohne Vorschau, `403` ohne `organisation.lesen`.
+
+---
+
+## Organisation: Kontakte
+
+Die Kontakte einer Gruppe (Lieferanten, Ämter, Helfer) und ihre Verknüpfung mit Projekten (#449).
+
+- **Rechte:** Lesen der Liste, eines Kontakts und der Kontakte eines Projekts braucht `organisation.lesen`. Anlegen, Ändern und Löschen eines Kontakts braucht `organisation.helfer` (Standardrollen Organisation und Vorstand, nicht Mitglied), Verknüpfen, Rolle ändern und Entfernen am Projekt `organisation.schreiben`. Ohne die Berechtigung `403`.
+- **Persönliche Daten:** `phone`, `email` und `note` sind in jeder Antwort `null`, wenn der Aufrufer `organisation.helfer` nicht hat; `details` ist dann `false`. Name, Firma und die Rolle am Projekt sehen alle mit `organisation.lesen`. Wer `phone` im Client braucht, prüft `details`, nicht auf `null` (ein leeres Feld ist auch `null`).
+- **Modul und Gruppe:** Ist das Modul ausgeschaltet oder der Aufrufer kein Mitglied, antworten alle Routen mit `404`, ebenso für einen unbekannten oder fremden Kontakt, eine fremde Verknüpfung oder ein fremdes Projekt. `422` mit deutscher Meldung in `detail` bei Werten, die eine Regel brechen.
+- **Löschen:** Ein gelöschter Kontakt verschwindet aus der Liste. Seine Verknüpfungen an Projekten bleiben mit ihrer Rolle bestehen, `contact_id` und `contact` sind dann `null` („Kontakt gelöscht“).
+
+### GET /api/v1/g/{slug}/organisation/contacts
+
+Listet die Kontakte der Gruppe nach Name.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Parameter:** `q` (Text, höchstens 200 Zeichen, nein) sucht in Name und Firma.
+- **Antwort `200`:** Liste von [`ContactOut`](modelle.md#contactout)
+- **Fehler:** `403` ohne `organisation.lesen`, `422` bei einem zu langen `q`.
+
+### POST /api/v1/g/{slug}/organisation/contacts
+
+Legt einen Kontakt an.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`ContactInput`](modelle.md#contactinput). Pflicht ist `name`.
+- **Antwort `201`:** [`ContactOut`](modelle.md#contactout) mit `details: true`
+- **Fehler:** `403` ohne `organisation.helfer`, `422` bei leerem oder zu langem Namen oder zu langen Feldern.
+
+### GET /api/v1/g/{slug}/organisation/contacts/{contact_id}
+
+Liest einen Kontakt.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ContactOut`](modelle.md#contactout), `phone`, `email` und `note` nur mit `organisation.helfer`
+- **Fehler:** `404` für einen unbekannten oder fremden Kontakt, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/contacts/{contact_id}
+
+Ändert einen Kontakt, nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`ContactPatch`](modelle.md#contactpatch)
+- **Antwort `200`:** [`ContactOut`](modelle.md#contactout) mit `details: true`
+- **Fehler:** `404` für einen unbekannten oder fremden Kontakt, `403` ohne `organisation.helfer`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `name` („Das Feld name braucht einen Wert.“).
+
+### DELETE /api/v1/g/{slug}/organisation/contacts/{contact_id}
+
+Löscht einen Kontakt. Seine Verknüpfungen bleiben ohne Kontakt an den Projekten stehen, die Rolle bleibt.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für einen unbekannten oder fremden Kontakt, `403` ohne `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/contacts
+
+Listet die Kontakte eines Projekts mit ihrer Rolle dort, gelöschte Kontakte zuletzt.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`ContactLinkOut`](modelle.md#contactlinkout), `contact.phone`, `contact.email` und `contact.note` nur mit `organisation.helfer`
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/contacts
+
+Verknüpft einen Kontakt der Gruppe mit dem Projekt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ContactLinkInput`](modelle.md#contactlinkinput). Pflicht ist `contact_id`.
+- **Antwort `201`:** [`ContactLinkOut`](modelle.md#contactlinkout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` bei einem Kontakt einer anderen Gruppe (oder unbekannt) oder einer zu langen Rolle.
+
+### PATCH /api/v1/g/{slug}/organisation/contact-links/{contact_link_id}
+
+Ändert die Rolle eines Kontakts am Projekt. Eine leere Rolle entfernt sie.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ContactLinkPatch`](modelle.md#contactlinkpatch)
+- **Antwort `200`:** [`ContactLinkOut`](modelle.md#contactlinkout)
+- **Fehler:** `404` für eine unbekannte oder fremde Verknüpfung, `403` ohne `organisation.schreiben`, `422` bei einer zu langen Rolle.
+
+### DELETE /api/v1/g/{slug}/organisation/contact-links/{contact_link_id}
+
+Entfernt einen Kontakt vom Projekt. Der Kontakt bleibt in der Gruppe.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Verknüpfung, `403` ohne `organisation.schreiben`.
+
+---
+
+## Organisation: Helferkartei und Anfragen
+
+Die Helferkartei einer Gruppe (Personen mit und ohne Konto) und die Anfragelisten der Projekte (#542): wer wurde für welches Projekt angefragt, mit Antwort, Schichten, Wünschen und wer gefragt hat.
+
+- **Rechte:** Alle Routen dieses Abschnitts brauchen `organisation.helfer` (Standardrollen Organisation und Vorstand, nicht Mitglied), ohne `403`. Das gilt auch zum Lesen: Die Kartei hält Telefon, E-Mail und Notizen von Personen ohne Konto, sie sind nie ohne dieses Recht sichtbar, auch nicht für Mitglieder mit `organisation.lesen`.
+- **Modul und Gruppe:** Ist das Modul ausgeschaltet oder der Aufrufer kein Mitglied, antworten alle Routen mit `404`, ebenso für eine unbekannte oder fremde Person, Anfrage oder ein fremdes Projekt. `422` mit deutscher Meldung in `detail` bei Werten, die eine Regel brechen (zum Beispiel ein Mitglied oder eine Person einer anderen Gruppe).
+- **Löschen:** Wird eine Person gelöscht, bleiben ihre Anfragen an den Projekten erhalten, aber anonymisiert: `person_id`, `note` und `wishes` sind dann `null`, `name` ist „Person gelöscht“.
+
+### GET /api/v1/g/{slug}/organisation/helpers
+
+Listet die Helferkartei der Gruppe nach Nachname.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Query:**
+
+| Parameter | Typ | Bedeutung |
+|---|---|---|
+| `q` | Text, höchstens 200 Zeichen | sucht in Name, Zuordnung, Telefon und E-Mail |
+| `circle` | Text, höchstens 200 Zeichen | nur dieser Kreis |
+| `affiliation` | Text, höchstens 200 Zeichen | nur diese Zuordnung |
+| `archived` | Bool, Standard `false` | `true` liefert die archivierten statt der aktiven Personen |
+| `stale` | Bool, Standard `false` | nur Personen, die zur Löschung vorgeschlagen sind (länger nicht angefragt als `retention_years`) |
+
+- **Antwort `200`:** Liste von [`HelperOut`](modelle.md#helperout)
+- **Fehler:** `403` ohne `organisation.helfer`, `422` bei einem zu langen Suchtext.
+
+### POST /api/v1/g/{slug}/organisation/helpers
+
+Legt eine Person in der Helferkartei an.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`HelperInput`](modelle.md#helperinput). Pflicht ist `last_name`.
+- **Antwort `201`:** [`HelperOut`](modelle.md#helperout)
+- **Fehler:** `403` ohne `organisation.helfer`, `422` bei leerem oder zu langem Namen, zu langen Feldern oder einem Kreis, der nicht in der Liste der Gruppe steht.
+
+### POST /api/v1/g/{slug}/organisation/helpers/from-members
+
+Übernimmt Mitglieder in die Kartei. Die Person ist mit der Mitgliedschaft verknüpft, ihr Name folgt dem Anzeigenamen. Mitglieder, die schon in der Kartei stehen, werden übersprungen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`MembersInput`](modelle.md#membersinput)
+- **Antwort `201`:** Liste von [`HelperOut`](modelle.md#helperout) der neu angelegten Personen (leer, wenn alle schon standen)
+- **Fehler:** `403` ohne `organisation.helfer`, `422` bei einer Mitgliedschaft einer anderen Gruppe (oder unbekannt), einem unbekannten Kreis oder einer leeren oder zu langen Liste.
+
+### GET /api/v1/g/{slug}/organisation/helpers/settings
+
+Liest die Kreise und die Aufbewahrungsdauer der Kartei.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `200`:** [`HelperSettingsOut`](modelle.md#helpersettingsout)
+- **Fehler:** `403` ohne `organisation.helfer`.
+
+### PATCH /api/v1/g/{slug}/organisation/helpers/settings
+
+Ändert Kreise und Aufbewahrungsdauer, nur die gesendeten Felder. Eine Person behält ihren Kreis, auch wenn er aus der Liste fällt.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`HelperSettingsPatch`](modelle.md#helpersettingspatch)
+- **Antwort `200`:** [`HelperSettingsOut`](modelle.md#helpersettingsout) wie gespeichert
+- **Fehler:** `403` ohne `organisation.helfer`, `422` bei einem zu langen Kreis oder einer Zahl außerhalb von 1 bis 20.
+
+### GET /api/v1/g/{slug}/organisation/helpers/{helper_id}
+
+Liest eine Person der Kartei.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `200`:** [`HelperOut`](modelle.md#helperout)
+- **Fehler:** `404` für eine unbekannte oder fremde Person, `403` ohne `organisation.helfer`.
+
+### PATCH /api/v1/g/{slug}/organisation/helpers/{helper_id}
+
+Ändert eine Person, nur die gesendeten Felder. Ein gesendetes `null` leert ein optionales Feld.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`HelperPatch`](modelle.md#helperpatch)
+- **Antwort `200`:** [`HelperOut`](modelle.md#helperout)
+- **Fehler:** `404` für eine unbekannte oder fremde Person, `403` ohne `organisation.helfer`, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `last_name` oder `archived` („Das Feld last_name braucht einen Wert.“).
+
+### DELETE /api/v1/g/{slug}/organisation/helpers/{helper_id}
+
+Löscht eine Person. Ihre Anfragen bleiben anonymisiert stehen (siehe oben).
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Person, `403` ohne `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/helpers/{helper_id}/requests
+
+Listet die Projekte, für die die Person angefragt wurde, neueste zuerst, mit Antwort und Schichten.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`HelperProjectOut`](modelle.md#helperprojectout)
+- **Fehler:** `404` für eine unbekannte oder fremde Person, `403` ohne `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/requests
+
+Liest die Anfrageliste eines Projekts nach Name, mit den Antworten des Vorgängerprojekts („Vorjahr“).
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Query:**
+
+| Parameter | Typ | Bedeutung |
+|---|---|---|
+| `status` | [`RequestStatus`](modelle.md#requeststatus) | nur diese Antwort |
+| `mine` | Bool, Standard `false` | nur Anfragen, die der Aufrufer gestellt hat („von mir angefragt“); ein App-Admin ohne Mitgliedschaft bekommt eine leere Liste |
+| `circle` | Text, höchstens 200 Zeichen | nur Personen dieses Kreises |
+| `q` | Text, höchstens 200 Zeichen | sucht in den Namen |
+
+- **Antwort `200`:** Liste von [`HelperRequestOut`](modelle.md#helperrequestout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.helfer`, `422` bei unbekanntem `status` oder zu langem Text.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/requests
+
+Setzt Personen der Kartei auf die Anfrageliste. Wer schon darauf steht, wird übersprungen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`HelperRequestInput`](modelle.md#helperrequestinput)
+- **Antwort `201`:** Liste von [`HelperRequestOut`](modelle.md#helperrequestout) der neuen Anfragen
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.helfer`, `422` bei einer Person einer anderen Gruppe (oder unbekannt) oder einer leeren oder zu langen Liste.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/requests/previous
+
+„Vorjahr übernehmen“: Setzt jede Person des Vorgängerprojekts offen auf die Liste. Die Notizen der Personen bleiben, Notizen und Wünsche der alten Anfragen kommen nicht mit. Wer schon auf der Liste steht, wird übersprungen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `200`:** [`TakeOverOut`](modelle.md#takeoverout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.helfer`, `422` wenn das Projekt kein Vorgängerprojekt hat.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/requests/export
+
+Lädt die Anfrageliste als Excel- oder CSV-Datei herunter, eine Arbeitsliste für die, die anfragen. Sie enthält Telefon, E-Mail und Notizen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Query:** `format` (`xlsx` oder `csv`, Standard `xlsx`).
+- **Antwort `200`:** die Datei (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` bzw. `text/csv; charset=utf-8`) mit `Content-Disposition: attachment`. Die Spalten tragen Namen, die der Import der Kartei wiedererkennt: Vorname, Nachname, Telefon, E-Mail, Kreis, Zuordnung, Antwort, Angefragt von, Angefragt am, dazu Schichten, Wünsche, Notiz und die Antwort des Vorjahrs.
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.helfer`, `422` bei unbekanntem `format`, `429` über der Begrenzung „export“ (30 je 60 Sekunden und Nutzer, gemeinsam mit den anderen Exporten, `Retry-After` nennt die Sekunden).
+
+### GET /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}
+
+Liest eine Anfrage.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `200`:** [`HelperRequestOut`](modelle.md#helperrequestout)
+- **Fehler:** `404` für eine unbekannte oder fremde Anfrage, `403` ohne `organisation.helfer`.
+
+### PATCH /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}
+
+Ändert eine Anfrage, nur die gesendeten Felder. Wechselt die Antwort von `open` auf eine andere und fehlt der Anfragende, tragen der Aufrufer und der heutige Tag sich ein.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`HelperRequestPatch`](modelle.md#helperrequestpatch)
+- **Antwort `200`:** [`HelperRequestOut`](modelle.md#helperrequestout)
+- **Fehler:** `404` für eine unbekannte oder fremde Anfrage, `403` ohne `organisation.helfer`, `422` bei einem Wert, der eine Regel bricht (zum Beispiel Schichten außerhalb von 0 bis 99 oder ein Anfragender einer anderen Gruppe), und bei einem gesendeten `null` für `status` („Das Feld status braucht einen Wert.“).
+
+### DELETE /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}
+
+Nimmt eine Anfrage von der Liste. Die Person bleibt in der Kartei.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Anfrage, `403` ohne `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}/events
+
+Liefert den Verlauf der Anfrage (Protokollart `organisation.request`), neueste Einträge zuerst.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Query:** `event` (Text, höchstens 32 Zeichen, nur dieses Ereignis), `page` (Zahl 1 bis 10000, Standard 1, hinter dem Ende kommt die letzte Seite). 25 Einträge je Seite.
+- **Antwort `200`:** [`EventPageOut`](modelle.md#eventpageout). Ereignis `correction` ist eine Korrektur, die übrigen Ereignisse beschreiben angelegte und geänderte Anfragen mit `data.changes` = `{Feld: [alt, neu]}`.
+- **Fehler:** `404` für eine unbekannte oder fremde Anfrage, `403` ohne `organisation.helfer`.
+
+### POST /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}/events
+
+Fügt dem Verlauf eine Korrektur hinzu (`event` = `correction`). Frühere Einträge bleiben unverändert.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Antwort `201`:** [`EventOut`](modelle.md#eventout)
+- **Fehler:** `404` und `403` wie oben, `422` bei leerer oder nur aus Leerraum bestehender Notiz („Bitte eine Notiz angeben.“) oder mehr als 2000 Zeichen.
+
+---
+
+## Organisation: Vorlagen und Wiederholung
+
+Vorlagen für wiederkehrende Veranstaltungen (#448). Eine Vorlage hält Arbeitspakete, Aufgaben, Meilensteine und Checklisten mit Tagen relativ zum Veranstaltungstag (bei `project` zum ersten Tag) und mit Funktionen statt Personen. Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, `422` mit deutscher Meldung in `detail`).
+
+- **Rechte:** Alle Vorlagen-Routen brauchen `organisation.vorlagen`, ohne `403`. Ein Projekt aus einer Vorlage anzulegen braucht zusätzlich `organisation.schreiben`. `copy` und `shift` brauchen nur `organisation.schreiben`.
+- **Fremde Gruppen:** Eine unbekannte Vorlage, ein unbekanntes Projekt oder eines einer anderen Gruppe antwortet mit `404`. Das gilt auch für `template_id` im Body von `POST …/projects/{project_id}/template`.
+- **Dokument:** Eine Vorlage ist dasselbe Dokument wie die Datei von Export und Import ([`TemplateDocument`](modelle.md#templatedocument), Format `tutti.organisation.template`, Version 1). Unbekannte Felder lehnt die API mit `422` ab.
+- **Fehler `422` beim Schreiben einer Vorlage:** Verstoß gegen eine Regel, z. B. ein Versatz außerhalb des erlaubten Bereichs, eine Uhrzeit, die nicht auf einer Viertelstunde liegt, ein Verweis auf einen unbekannten Schlüssel oder ein Kreis in `depends_on`.
+
+### GET /api/v1/g/{slug}/organisation/templates
+
+Listet die Vorlagen der Gruppe nach Name.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`TemplateSummaryOut`](modelle.md#templatesummaryout) mit der Zahl der Einträge und der daraus entstandenen Projekte.
+- **Fehler:** `403` ohne `organisation.vorlagen`.
+
+### POST /api/v1/g/{slug}/organisation/templates
+
+Legt eine Vorlage aus einem Dokument an, etwa einer exportierten Datei.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Body:** [`TemplateDocument`](modelle.md#templatedocument)
+- **Antwort `201`:** [`TemplateOut`](modelle.md#templateout)
+- **Fehler:** `403` ohne `organisation.vorlagen`, `422` siehe oben.
+
+### GET /api/v1/g/{slug}/organisation/templates/{template_id}
+
+Liest eine Vorlage mit ihrem ganzen Inhalt.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`TemplateOut`](modelle.md#templateout)
+- **Fehler:** `404` für eine unbekannte oder fremde Vorlage, `403` ohne `organisation.vorlagen`.
+
+### PUT /api/v1/g/{slug}/organisation/templates/{template_id}
+
+Ersetzt den ganzen Inhalt einer Vorlage. Bereits angelegte Projekte ändern sich nicht.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Body:** [`TemplateDocument`](modelle.md#templatedocument)
+- **Antwort `200`:** [`TemplateOut`](modelle.md#templateout)
+- **Fehler:** `404` für eine unbekannte oder fremde Vorlage, `403` ohne `organisation.vorlagen`, `422` siehe oben.
+
+### DELETE /api/v1/g/{slug}/organisation/templates/{template_id}
+
+Löscht eine Vorlage. Projekte, die daraus entstanden sind, bleiben bestehen.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Vorlage, `403` ohne `organisation.vorlagen`.
+
+### GET /api/v1/g/{slug}/organisation/templates/{template_id}/preview
+
+Rechnet die Tage der Vorlage auf einen Ankertag und schlägt Personen vor. Die Vorschläge kommen aus dem letzten Projekt der Vorlage: Für jede Funktion die Person, die sie dort am häufigsten hatte. Die Route schreibt nichts.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Query:** `anchor` (Datum `YYYY-MM-DD`, Pflicht): Veranstaltungstag bei `event`, erster Tag bei `project`.
+- **Antwort `200`:** [`PreviewOut`](modelle.md#previewout)
+- **Fehler:** `404` für eine unbekannte oder fremde Vorlage, `403` ohne `organisation.vorlagen`, `422` bei fehlendem oder ungültigem `anchor`.
+
+### POST /api/v1/g/{slug}/organisation/templates/{template_id}/projects
+
+Legt ein Projekt aus einer Vorlage an. Das Projekt hängt danach nicht mehr an der Vorlage: Es merkt sich `origin_template_id` und das letzte Projekt der Vorlage als `origin_project_id`, spätere Änderungen der Vorlage berühren es nicht.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen` und `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`UseInput`](modelle.md#useinput). Fehlen `people` oder `lead`, gelten die Vorschläge wie in der Vorschau; `lead` als `{}` lässt die Leitung leer, in `people` nicht genannte Funktionen bleiben ohne Person.
+- **Antwort `201`:** [`ProjectOut`](modelle.md#projectout)
+- **Fehler:** `404` für eine unbekannte oder fremde Vorlage, `403` ohne `organisation.vorlagen` oder ohne `organisation.schreiben`, `422` ohne `anchor` (Pflicht) oder wenn eine `membership_id` nicht zu einem Mitglied der Gruppe gehört.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/people
+
+Listet die Personen, die im Projekt für etwas verantwortlich sind, mit ihrer bisherigen Funktion. Die `person_key` sind die Schlüssel für `roles` beim Speichern als Vorlage.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`PersonOfProjectOut`](modelle.md#personofprojectout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.vorlagen`, `422` wenn das Projekt Tage hat, aber keinen Tag, an dem es hängt (Veranstaltungstag bzw. erster Tag), oder eine Veranstaltung Tage, aber noch keinen Veranstaltungstag hat.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/template
+
+Speichert ein Projekt als Vorlage: Tage werden Versätze zum Veranstaltungstag, Personen werden Funktionen, Stände, Haken und Erledigt-Tage fallen weg.
+
+- **Rolle:** Mitglied mit `organisation.vorlagen`. **Modul:** `organisation`.
+- **Body:** [`SaveInput`](modelle.md#saveinput). Mit `template_id` ersetzt die Route den Inhalt dieser Vorlage, sonst legt sie eine neue an.
+- **Antwort `201`:** [`TemplateOut`](modelle.md#templateout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt oder eine `template_id` einer anderen Gruppe, `403` ohne `organisation.vorlagen`, `422` wenn das Projekt Tage, aber keinen Ankertag hat, wenn eine Veranstaltung Tage, aber noch keinen Veranstaltungstag hat, oder ein Wert eine Regel verletzt. Ohne `organisation.schreiben` bleibt das Projekt unverändert; mit dem Recht schreibt die Route die Funktionen auch in die Einträge des Projekts, damit das nächste Projekt die Personen vorschlagen kann.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/copy
+
+„Nächstes Mal planen“: Plant ein Projekt ohne Vorlage noch einmal auf einem neuen Tag. Die Tage ziehen mit dem Ankertag mit, Kontakte kommen mit, Stände, Haken und Erledigt-Tage nicht. Das Original steht im Ergebnis als `origin_project_id`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`CopyInput`](modelle.md#copyinput). Mit `requests: true` kommen die Anfragen an Helfer (#542) als offene Anfragen ins neue Projekt. Das braucht zusätzlich `organisation.helfer`, weil die Anfragen Namen aus der Helferkartei tragen.
+- **Antwort `201`:** [`ProjectOut`](modelle.md#projectout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben` oder bei `requests: true` ohne `organisation.helfer`, `422` ohne `anchor` (Pflicht) oder bei einer Veranstaltung, die Tage, aber noch keinen Veranstaltungstag hat.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift
+
+Verschiebt alle Tage eines Projekts, auf einen neuen Ankertag oder um eine Zahl von Tagen. Das Protokoll des Projekts trägt das Ereignis `shifted`.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation`.
+- **Body:** [`ShiftInput`](modelle.md#shiftinput), genau eines von `anchor` und `days`.
+- **Antwort `200`:** [`ProjectOut`](modelle.md#projectout) mit den neuen Tagen
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schreiben`, `422` wenn weder oder beide Werte gesendet werden („Bitte entweder anchor oder days angeben.“), wenn `anchor` bei einem Projekt ohne Ankertag kommt oder wenn `days` 0 ist.
+
+---
+
+## Organisation: Schichtplan
+
+Der Schichtplan eines Projekts (#541): Tage, Bereiche, Schichten mit eingeteilten Personen und Platzhaltern sowie Zuständigkeiten (Verantwortliche, Erster, Letzter). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, `422` mit deutscher Meldung in `detail`).
+
+- **Rechte:** Lesen braucht nur `organisation.lesen`, der Plan enthält Namen, nie Telefonnummern. Jede Änderung braucht `organisation.schichten`, ohne `403`. Das Recht haben die Rollen Organisation und Vorstand, die Rolle Mitglied nicht. Es ist unabhängig von `organisation.schreiben` und `organisation.helfer`.
+- **Fremde Gruppen:** Ein unbekanntes Projekt, ein unbekannter Tag, Bereich, eine unbekannte Schicht, Einteilung oder Zuständigkeit, oder eine einer anderen Gruppe antwortet mit `404`.
+- **Version:** Jede Schicht trägt eine `version`, die bei jeder Änderung der Schicht oder ihrer Plätze steigt. Wer Schicht oder Plätze ändert oder die Schicht löscht, sendet die gelesene `version` (im Body, bei `DELETE` als Query). Weicht sie ab, antwortet die API mit `409` und der deutschen Meldung in `detail`; so überschreiben sich zwei Organisatoren nicht. Ohne `version` entfällt die Prüfung.
+- **Ändern mit `PATCH`:** Nur gesendete Felder ändern sich. `null` leert nur Felder, die leer sein dürfen (Titel eines Tags, Farbe eines Bereichs, Ende und Bezeichnung einer Schicht, Platzhalter und eigene Zeit eines Platzes); `null` für ein Pflichtfeld wie `needed`, `kind`, `places` oder `tentative` antwortet mit `422`. Eine geänderte Schicht setzt eigene Zeiten, die nicht mehr in ihr liegen, auf die ganze Schicht zurück. Eine eigene Endzeit „bis Schluss“ reicht höchstens bis 03:00 am Folgetag. Archivierte Personen lassen sich nicht neu einteilen.
+- **Zeiten:** Uhrzeiten liegen auf Viertelstunden. Ein Ende vor dem Beginn bedeutet den nächsten Tag, `until_close` („bis Schluss“) steht ohne `ends_at`.
+- **Mehr als nötig:** Es dürfen mehr Personen eingeteilt werden als gebraucht (`over`). Überschneidungen einer Person mit anderen Schichten zeigt `…/shift-plan/people`, sie verhindern nichts.
+- **Helferkartei:** Die Zahl der Schichten je Person fließt als `shifts_planned` in die Anfragen ein, `mismatch` zeigt, wo Zusage und Plan auseinanderlaufen (siehe [`HelperRequestOut`](modelle.md#helperrequestout)).
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan
+
+Liest den ganzen Plan: Tage, Bereiche, Schichten mit Plätzen (nach Tag und Beginn), Zuständigkeiten und die Zahlen insgesamt, je Tag und je Bereich.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ShiftPlanOut`](modelle.md#shiftplanout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan/people
+
+Listet jede Person des Plans (Karteiperson oder Mitglied) mit ihren Schichten und Zuständigkeiten nach Name.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Query:**
+
+| Parameter | Typ | Bedeutung |
+|---|---|---|
+| `overlaps` | Bool, Standard `false` | nur Personen, deren Schichten sich überschneiden |
+
+- **Antwort `200`:** Liste von [`ShiftPersonOut`](modelle.md#shiftpersonout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/shifts/{shift_id}
+
+Liest eine Schicht mit ihren Plätzen und `version`.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`ShiftOut`](modelle.md#shiftout)
+- **Fehler:** `404` für eine unbekannte oder fremde Schicht, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-days
+
+Fügt dem Plan einen Tag hinzu (Aufbau, Veranstaltung oder Abbau).
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftDayInput`](modelle.md#shiftdayinput)
+- **Antwort `201`:** [`ShiftDayOut`](modelle.md#shiftdayout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schichten`, `422` für einen Tag, den der Plan schon hat, oder bei überschrittener Obergrenze.
+
+### PATCH /api/v1/g/{slug}/organisation/shift-days/{shift_day_id}
+
+Ändert einen Tag, nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftDayPatch`](modelle.md#shiftdaypatch)
+- **Antwort `200`:** [`ShiftDayOut`](modelle.md#shiftdayout)
+- **Fehler:** `404` für einen unbekannten oder fremden Tag, `403` ohne `organisation.schichten`, `422` wie beim Anlegen.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-days/{shift_day_id}
+
+Löscht einen Tag mit seinen Schichten, Plätzen und Zuständigkeiten. Hat die Mitbringliste (#544) an dem Tag Kategorien, bleibt er stehen: Erst die Kategorien löschen oder auf einen anderen Tag legen.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für einen unbekannten oder fremden Tag, `403` ohne `organisation.schichten`, `422`, solange die Mitbringliste Kategorien an dem Tag hat.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-areas
+
+Fügt dem Plan einen Bereich hinzu, zum Beispiel Kasse oder Spülen.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftAreaInput`](modelle.md#shiftareainput)
+- **Antwort `201`:** [`ShiftAreaOut`](modelle.md#shiftareaout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schichten`, `422` für einen Namen, den der Plan schon hat, eine unbekannte Farbe oder bei überschrittener Obergrenze.
+
+### PATCH /api/v1/g/{slug}/organisation/shift-areas/{shift_area_id}
+
+Ändert einen Bereich, nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftAreaPatch`](modelle.md#shiftareapatch)
+- **Antwort `200`:** [`ShiftAreaOut`](modelle.md#shiftareaout)
+- **Fehler:** `404` für einen unbekannten oder fremden Bereich, `403` ohne `organisation.schichten`, `422` wie beim Anlegen.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-areas/{shift_area_id}
+
+Löscht einen Bereich mit seinen Schichten, Plätzen und Verantwortlichen.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für einen unbekannten oder fremden Bereich, `403` ohne `organisation.schichten`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan/shifts
+
+Fügt einem Bereich an einem Tag eine Schicht hinzu.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftCreateInput`](modelle.md#shiftcreateinput)
+- **Antwort `201`:** [`ShiftOut`](modelle.md#shiftout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schichten`, `422` für Zeiten neben den Viertelstunden, einen Tag oder Bereich eines anderen Projekts oder bei überschrittener Obergrenze.
+
+### PATCH /api/v1/g/{slug}/organisation/shifts/{shift_id}
+
+Ändert eine Schicht, nur die gesendeten Felder. Die Plätze bleiben.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftPatch`](modelle.md#shiftpatch), mit der gelesenen `version`.
+- **Antwort `200`:** [`ShiftOut`](modelle.md#shiftout)
+- **Fehler:** `404` für eine unbekannte oder fremde Schicht, `403` ohne `organisation.schichten`, `409` wenn die Schicht sich seit dem Lesen geändert hat, `422` wie beim Anlegen.
+
+### DELETE /api/v1/g/{slug}/organisation/shifts/{shift_id}
+
+Löscht eine Schicht mit ihren Plätzen.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Query:**
+
+| Parameter | Typ | Bedeutung |
+|---|---|---|
+| `version` | Zahl, optional | gelesene Version der Schicht, eine andere ergibt `409` |
+
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Schicht, `403` ohne `organisation.schichten`, `409` bei abweichender `version`.
+
+### POST /api/v1/g/{slug}/organisation/shifts/{shift_id}/assignments
+
+Besetzt Plätze einer Schicht mit einer Person der Kartei oder einem Platzhalter (eine Gruppe, die erst später Namen bekommt).
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftAssignmentInput`](modelle.md#shiftassignmentinput), mit der gelesenen `version` der Schicht.
+- **Antwort `201`:** [`ShiftOut`](modelle.md#shiftout), die Schicht mit allen Plätzen und neuer `version`.
+- **Fehler:** `404` für eine unbekannte oder fremde Schicht, `403` ohne `organisation.schichten`, `409` wenn die Schicht sich seit dem Lesen geändert hat, `422` für eine Person einer anderen Gruppe, eine Person, die schon in der Schicht steht, eine eigene Zeit außerhalb der Schicht oder wenn weder Person noch Platzhalter gesendet wird.
+
+### PATCH /api/v1/g/{slug}/organisation/shift-assignments/{shift_assignment_id}
+
+Ändert eigene Zeit, „vorläufig“ oder die Zahl der Plätze eines Platzhalters.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftAssignmentPatch`](modelle.md#shiftassignmentpatch), mit der gelesenen `version` der Schicht.
+- **Antwort `200`:** [`ShiftOut`](modelle.md#shiftout)
+- **Fehler:** `404` für eine unbekannte oder fremde Einteilung, `403` ohne `organisation.schichten`, `409` bei abweichender `version`, `422` bei einem Wert, der eine Regel verletzt.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-assignments/{shift_assignment_id}
+
+Gibt einen Platz wieder frei.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Query:**
+
+| Parameter | Typ | Bedeutung |
+|---|---|---|
+| `version` | Zahl, optional | gelesene Version der Schicht, eine andere ergibt `409` |
+
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Einteilung, `403` ohne `organisation.schichten`, `409` bei abweichender `version`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-roles
+
+Trägt einem Tag einen Verantwortlichen, einen Ersten oder einen Letzten ein.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Body:** [`ShiftRoleInput`](modelle.md#shiftroleinput)
+- **Antwort `201`:** [`ShiftRoleOut`](modelle.md#shiftroleout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.schichten`, `422` für `lead` ohne Bereich, Person und Mitglied zugleich, eine Person oder ein Mitglied einer anderen Gruppe, weder Person noch Funktion oder bei überschrittener Obergrenze.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-roles/{shift_role_id}
+
+Löscht eine Zuständigkeit.
+
+- **Rolle:** Mitglied mit `organisation.schichten`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Zuständigkeit, `403` ohne `organisation.schichten`.
+
+---
+
+## Organisation: Mitbringliste
+
+Die Mitbringliste eines Projekts (#544): je Tag des Schichtplans Kategorien wie Kuchen oder Salat mit dem Bedarf und die Zusagen mit Person, Sorte, Anzahl, Hinweis und „unsicher“. Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, `422` mit deutscher Meldung in `detail`).
+
+- **Rechte:** Lesen braucht nur `organisation.lesen`, die Liste enthält Namen, nie Telefonnummern. Jede Änderung braucht `organisation.helfer` (Rollen Organisation und Vorstand), ohne `403`. Mitglieder tragen sich nicht selbst ein.
+- **Fremde Gruppen:** Ein unbekanntes Projekt, eine unbekannte Kategorie oder Zusage, oder eine einer anderen Gruppe antwortet mit `404`.
+- **Tage:** Eine Kategorie gehört zu einem Tag des Schichtplans desselben Projekts (`day_id`, siehe „Organisation: Schichtplan“). Ein Name steht je Tag nur einmal (ohne Groß- und Kleinschreibung).
+- **Zahlen:** Unsichere Zusagen (`tentative`) zählen getrennt und decken den Bedarf nicht. `missing` und `surplus` eines Tages sind die Summen seiner Kategorien, ein Überschuss an Kuchen gleicht fehlende Salate nicht aus. Bedarf `0` heißt „ohne Ziel“: nichts fehlt, nichts ist zu viel.
+- **Vorjahr:** Hat das Projekt ein Vorgängerprojekt (#448), trägt jede Kategorie in `last_year` die Zahlen der gleichnamigen Kategorie am selben Tag (Abstand zum Ankertag) des Vorgängers.
+- **Gelöschte Personen:** Wird eine Person aus der Helferkartei gelöscht, bleiben ihre Zusagen mit `person_id` `null` und dem Namen „Person gelöscht“ stehen und zählen weiter wie vorher, `tentative` bleibt.
+- **Kopien und Vorlagen:** „Nächstes Mal planen“ und Vorlagen übernehmen Kategorien und Bedarf (Teil `bring` in `extras`), nie Zusagen.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/bring-list
+
+Liest die Liste: jeden Tag des Schichtplans mit seinen Kategorien (in ihrer Reihenfolge), deren Zusagen und Zahlen, die Summen je Tag und insgesamt und die Zahlen des Vorjahres.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`BringListOut`](modelle.md#bringlistout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/bring-categories
+
+Legt eine Kategorie an einem Tag an.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`BringCategoryInput`](modelle.md#bringcategoryinput)
+- **Antwort `201`:** [`BringCategoryOut`](modelle.md#bringcategoryout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt, `403` ohne `organisation.helfer`, `422` für einen Tag eines anderen Projekts, einen Namen, den der Tag schon hat, oder bei mehr als 200 Kategorien je Projekt.
+
+### GET /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}
+
+Liest eine Kategorie mit Zusagen, Zahlen und denen des Vorjahres.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** [`BringCategoryOut`](modelle.md#bringcategoryout)
+- **Fehler:** `404` für eine unbekannte oder fremde Kategorie, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}
+
+Ändert Tag, Name, Bedarf oder Reihenfolge, nur die gesendeten Felder. Die Zusagen bleiben bei der Kategorie, auch an einem anderen Tag. Ohne `position` (oder mit `null`) behält die Kategorie ihren Platz, an einem neuen Tag kommt sie ans Ende.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`BringCategoryPatch`](modelle.md#bringcategorypatch)
+- **Antwort `200`:** [`BringCategoryOut`](modelle.md#bringcategoryout)
+- **Fehler:** `404` für eine unbekannte oder fremde Kategorie, `403` ohne `organisation.helfer`, `422` wie beim Anlegen und für `null` in `day_id`, `name` oder `needed`.
+
+### DELETE /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}
+
+Löscht eine Kategorie mit allen Zusagen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Kategorie, `403` ohne `organisation.helfer`.
+
+### POST /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}/pledges
+
+Trägt eine Zusage ein: eine Person der Helferkartei oder ein Name. Dieselbe Person darf mehrere Sorten zusagen.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`BringPledgeInput`](modelle.md#bringpledgeinput)
+- **Antwort `201`:** [`BringPledgeOut`](modelle.md#bringpledgeout)
+- **Fehler:** `404` für eine unbekannte oder fremde Kategorie, `403` ohne `organisation.helfer`, `422` ohne Person und Namen, für eine Person einer anderen Gruppe oder bei mehr als 500 Zusagen je Kategorie.
+
+### PATCH /api/v1/g/{slug}/organisation/bring-pledges/{bring_pledge_id}
+
+Ändert eine Zusage, nur die gesendeten Felder. Eine `person_id` ersetzt den Namen, ein `name` ohne `person_id` ersetzt die Person.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Body:** [`BringPledgePatch`](modelle.md#bringpledgepatch)
+- **Antwort `200`:** [`BringPledgeOut`](modelle.md#bringpledgeout)
+- **Fehler:** `404` für eine unbekannte oder fremde Zusage, `403` ohne `organisation.helfer`, `422` wie beim Anlegen und für `null` in `quantity` oder `tentative`.
+
+### DELETE /api/v1/g/{slug}/organisation/bring-pledges/{bring_pledge_id}
+
+Löscht eine Zusage.
+
+- **Rolle:** Mitglied mit `organisation.helfer`. **Modul:** `organisation`.
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Zusage, `403` ohne `organisation.helfer`.
+
+---
+
+## Organisation: Verknüpfungen mit Inventar und Notenarchiv
+
+Ein Projekt verweist auf Material aus dem Inventar (Vormerkung für einen Zeitraum) und auf Setlists aus dem Notenarchiv (#453). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Nicht-Mitglied `404`, deutsche Meldung in `detail`).
+
+- **Rechte:** Lesen braucht `organisation.lesen`, jede Änderung `organisation.schreiben`, sonst `403`.
+- **Module:** Die Routen der Vormerkungen antworten mit `404`, solange das Modul `inventar` der Gruppe ausgeschaltet ist oder der Nutzer das Inventar nicht lesen darf (`inventar.lesen`), die der Setlists, solange `noten` aus ist oder `noten.lesen` fehlt. Das gilt auch für `GET`, `PATCH` und `DELETE` einer einzelnen Vormerkung oder Verknüpfung.
+- **Fremde Gruppen:** Ein unbekanntes Projekt, eine unbekannte Vormerkung oder Verknüpfung oder eine einer anderen Gruppe antwortet mit `404`.
+- **Fehler `422`:** `detail` ist ein deutscher Text bei einem Gegenstand, den die Gruppe nicht sieht, einem Zeitraum mit Ende vor dem Anfang oder über einem Jahr, Einheiten, die nicht passen (über 1 bei einem Einzelstück, über dem Bestand), einer Setlist einer anderen Gruppe oder schon verknüpft. Die Weboberfläche zeigt dieselben Fehler mit `400`, die API mit `422`.
+- **Vormerkung:** Eine Vormerkung eines Projekts ist eine echte Vormerkung. Im Zeitraum geht der Gegenstand an niemand anderen aus, siehe [Inventar: Ausgabe](#inventar-ausgabe). Wer `organisation.schreiben` oder `inventar.schreiben` hat, darf sie überstimmen (`override_reservation`) oder stornieren. Abgesagte und abgeschlossene Projekte sperren nicht, Bestände merken Einheiten vor. `hints` einer Vormerkung warnen, wenn der Gegenstand im Zeitraum ausgegeben oder in Reparatur ist oder doppelt vorgemerkt wurde.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/reservations
+
+Listet die vorgemerkten Gegenstände des Projekts nach erstem Tag und Name, mit Hinweisen.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation` (und `inventar`).
+- **Antwort `200`:** Liste von [`ReservationOut`](modelle.md#reservationout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt und bei ausgeschaltetem Inventar, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/reservations
+
+Merkt einen Gegenstand für einen Zeitraum des Projekts vor.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation` (und `inventar`).
+- **Body:** [`ReservationInput`](modelle.md#reservationinput)
+- **Antwort `201`:** [`ReservationOut`](modelle.md#reservationout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt und bei ausgeschaltetem Inventar, `403` ohne `organisation.schreiben`, `422` für einen unbekannten oder nicht sichtbaren Gegenstand, einen Gegenstand einer anderen Gruppe (freigegeben; vormerken lassen sich nur eigene Gegenstände), ein Ende vor dem Anfang, einen Zeitraum über einem Jahr oder Einheiten, die nicht passen.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/reservations/checklist
+
+Macht aus den Vormerkungen die Checkliste „Material“ des Projekts oder ergänzt, was ihr fehlt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation` (und `inventar`).
+- **Antwort `200`:** [`MaterialChecklistOut`](modelle.md#materialchecklistout), `added` ist 0, wenn die Liste jeden Gegenstand schon hatte
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt und bei ausgeschaltetem Inventar, `403` ohne `organisation.schreiben`, `422` ohne Vormerkungen.
+
+### GET /api/v1/g/{slug}/organisation/reservations/{reservation_id}
+
+Liest eine Vormerkung mit ihren Hinweisen.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation` (und `inventar`).
+- **Antwort `200`:** [`ReservationOut`](modelle.md#reservationout)
+- **Fehler:** `404` für eine unbekannte oder fremde Vormerkung und bei ausgeschaltetem Inventar, `403` ohne `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/reservations/{reservation_id}
+
+Ändert Zeitraum, Einheiten oder Notiz einer Vormerkung, nur die gesendeten Felder. Der Gegenstand bleibt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation` (und `inventar`).
+- **Body:** [`ReservationPatch`](modelle.md#reservationpatch)
+- **Antwort `200`:** [`ReservationOut`](modelle.md#reservationout)
+- **Fehler:** `404` wie oben, `403` ohne `organisation.schreiben`, `422` für einen falschen Zeitraum oder Einheiten, die nicht passen.
+
+### DELETE /api/v1/g/{slug}/organisation/reservations/{reservation_id}
+
+Storniert die Vormerkung, der Gegenstand ist im Zeitraum wieder frei.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation` (und `inventar`).
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Vormerkung und bei ausgeschaltetem Inventar, `403` ohne `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/setlists
+
+Listet die mit dem Projekt verknüpften Setlists nach ihrem Tag, mit den Pfaden von Setlist und Mappe.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation` (und `noten`).
+- **Antwort `200`:** Liste von [`ReferenceOut`](modelle.md#referenceout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt und bei ausgeschaltetem Notenarchiv, `403` ohne `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/setlists
+
+Verknüpft eine Setlist der Gruppe mit dem Projekt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation` (und `noten`).
+- **Body:** [`ReferenceInput`](modelle.md#referenceinput)
+- **Antwort `201`:** [`ReferenceOut`](modelle.md#referenceout)
+- **Fehler:** `404` für ein unbekanntes oder fremdes Projekt und bei ausgeschaltetem Notenarchiv, `403` ohne `organisation.schreiben`, `422` für eine Setlist einer anderen Gruppe, eine unbekannte oder eine, die schon verknüpft ist.
+
+### DELETE /api/v1/g/{slug}/organisation/references/{reference_id}
+
+Löst die Verknüpfung mit einer Setlist, die Setlist bleibt.
+
+- **Rolle:** Mitglied mit `organisation.schreiben`. **Modul:** `organisation` (und `noten`).
+- **Antwort `204`:** leer
+- **Fehler:** `404` für eine unbekannte oder fremde Verknüpfung und bei ausgeschaltetem Notenarchiv, `403` ohne `organisation.schreiben`.
+
+---
+
+## Organisation: Meine Aufgaben
+
+Die Aufgaben, die dem Mitglied des Tokens zugewiesen sind (#444). Für Mitglieder, die nur ihre eigenen Aufgaben abhaken, ohne den Plan zu sehen.
+
+- **Rechte:** Die Routen brauchen `organisation.eigene`, nicht `organisation.lesen`.
+- **Modul und Gruppe:** Ist das Modul `organisation` der Gruppe ausgeschaltet, antworten alle Routen mit `404`. Ebenso ohne Mitgliedschaft in der Gruppe, also für einen App-Admin ohne Mitgliedschaft. Ein KI-Assistent am MCP-Server ruft die Routen als das angemeldete Mitglied auf und bekommt dessen eigene Aufgaben.
+- **Fremde Aufgaben:** Eine Aufgabe, die einem anderen Mitglied zugewiesen ist, einer anderen Gruppe gehört oder nicht existiert, antwortet mit `404`.
+- Nur Status, Notizen und das Abhaken eigener Checklistenpunkte sind möglich, mehr dürfen die Organisatoren (siehe oben).
+
+### GET /api/v1/g/{slug}/organisation/mine
+
+Listet die Aufgaben des Mitglieds: offene und kürzlich erledigte, dazu die zugewiesenen Checklistenpunkte und die Schichten und Zuständigkeiten im Schichtplan (nur lesend, #541).
+
+- **Rolle:** Mitglied mit `organisation.eigene`. **Modul:** `organisation`.
+- **Antwort `200`:** [`MyTasksOut`](modelle.md#mytasksout)
+- **Fehler:** `404` ohne Mitgliedschaft, `403` ohne `organisation.eigene`.
+
+### POST /api/v1/g/{slug}/organisation/mine/{task_id}/status
+
+Setzt den Status einer eigenen Aufgabe.
+
+- **Rolle:** Mitglied mit `organisation.eigene`. **Modul:** `organisation`.
+- **Body:** [`MyStatusInput`](modelle.md#mystatusinput): `open`, `in_progress` oder `done`.
+- **Antwort `200`:** [`MyTaskOut`](modelle.md#mytaskout)
+- **Fehler:** `404` für eine fremde, unbekannte Aufgabe oder ohne Mitgliedschaft, `403` ohne `organisation.eigene`, `422` bei `dropped` (`detail` „Diesen Status setzen die Organisatoren.“), einem unbekannten Wert, einer Aufgabe, die die Organisatoren auf „entfällt“ gesetzt haben, oder einer Aufgabe eines abgeschlossenen oder abgesagten Projekts.
+
+### POST /api/v1/g/{slug}/organisation/mine/{task_id}/notes
+
+Fügt einer eigenen Aufgabe eine Notiz hinzu.
+
+- **Rolle:** Mitglied mit `organisation.eigene`. **Modul:** `organisation`.
+- **Body:** [`NoteInput`](modelle.md#noteinput)
+- **Antwort `201`:** [`MyTaskOut`](modelle.md#mytaskout)
+- **Fehler:** `404` für eine fremde, unbekannte Aufgabe oder ohne Mitgliedschaft, `403` ohne `organisation.eigene`, `422` bei leerer oder zu langer Notiz, einer entfallenen Aufgabe oder einer Aufgabe eines abgeschlossenen oder abgesagten Projekts.
+
+### POST /api/v1/g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check
+
+Hakt einen eigenen Checklistenpunkt ab oder nimmt den Haken zurück (#447). Eigen ist ein Punkt, dessen Zuständiger das Mitglied des Tokens ist.
+
+- **Rolle:** Mitglied mit `organisation.eigene`. **Modul:** `organisation`.
+- **Body:** [`CheckInput`](modelle.md#checkinput)
+- **Antwort `200`:** [`MyChecklistItemOut`](modelle.md#mychecklistitemout)
+- **Fehler:** `404` für einen fremden, unbekannten Punkt oder ohne Mitgliedschaft, `403` ohne `organisation.eigene`, `422` bei einem Punkt eines abgeschlossenen oder abgesagten Projekts („Das Projekt ist abgeschlossen, die Liste ändert sich nicht mehr.“).
+
+---
+
+## Organisation: Offline-Abgleich
+
+### GET /api/v1/g/{slug}/organisation/changes
+
+Was sich in der Planung der Gruppe seit dem letzten Abgleich geändert hat (#451): neue und geänderte Projekte, Arbeitspakete, Aufgaben, Meilensteine, Checklisten mit ihren Punkten, Notizen und Dokumente, der Schichtplan (Tage, Bereiche, Schichten, Plätze und Verantwortliche), dazu Einträge, die gelöscht wurden. Die Grundlage der Offline-Planung der App für den Festtag, siehe [Planung offline abgleichen](ablaeufe.md#planung-offline-abgleichen). Der Schichtplan kommt nur mit Namen (Entscheidung vom 06.12.2026): Telefon, E-Mail und Notizen aus der Helferkartei stehen nie in der Antwort. Helferkartei, Kontakte und Mitbringliste gehören nicht dazu, sie enthalten Daten von Personen ohne Konto und bleiben online. Nur Lesen, Schreiben bleibt online mit den Routen oben.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`. Ist das Modul in der Gruppe ausgeschaltet, antwortet der Server mit `404`.
+- **Query:** `since` = Cursor aus der vorigen Antwort (weggelassen oder leer: vollständiger Abgleich), `limit` = Einträge je Seite, 1 bis 1000, Standard 200 (Objekte aller Arten und Löschungen zusammen).
+- **Antwort `200`:** [`OrganisationChangesOut`](modelle.md#organisationchangesout). Die Objekte kommen als einfache Zeilen ohne die Zahlen, die die Seiten berechnen (Fortschritt, nächster Meilenstein, Zustand eines Meilensteins, überfällige Aufgaben, Konflikte im Zeitplan); die App rechnet sie aus den Zeilen, die sie hält. Aufgaben und Meilensteine tragen in `depends_on`, worauf sie warten. Punkte einer Checkliste stehen in `checklist_items`, Dokumente in `documents` wie bei `GET …/projects/{project_id}/documents`, die Dateien lädt die App über `file_url`. Der Schichtplan steht in `shift_days`, `shift_areas`, `shifts`, `shift_assignments` und `shift_roles`; Schichten tragen ihre `version` wie bei `PATCH …/shifts/{shift_id}`, damit die App Änderungen nach dem Festtag mit Konfliktprüfung senden kann. Plätze und Verantwortliche tragen den angezeigten Namen (`name`): bei einer Person aus der Helferkartei, die mit einem Mitglied verbunden ist, dessen aktuellen Anzeigenamen, sonst Vor- und Nachname, bei einem Platzhalter die Gruppe; eine gelöschte Person steht als `kind` = `deleted` mit „Person gelöscht“. Ändert sich ein Name (Helferkartei oder Anzeigename des Mitglieds), kommen die betroffenen Plätze und Verantwortlichen wieder. Ein Objekt steht höchstens einmal je Seite mit seinem aktuellen Stand. `has_more` wahr heißt: sofort mit `cursor` weiter abfragen.
+  - **Vollabgleich** (ohne `since`): Art für Art (Projekte, Pakete, Aufgaben, Meilensteine, Checklisten, Punkte, Notizen, Dokumente, Schichttage, Bereiche, Schichten, Plätze, Verantwortliche), jede nach `id`, `full` ist auf allen Seiten wahr.
+  - **Delta** (mit `since`): Einträge in der Reihenfolge ihrer Änderung. Ein Objekt kommt wieder, wenn es selbst geändert wird. Dazu kommt eine Aufgabe oder ein Meilenstein wieder, wenn eine Abhängigkeit dazukommt oder wegfällt oder ein Vorgänger gelöscht wird, und alles, was in einem gelöschten Arbeitspaket lag (Aufgaben, Meilensteine, Checklisten, Notizen, dann ohne Paket), sowie die Dokumente einer gelöschten Aufgabe. `deleted` nennt gelöschte Objekte mit ihrer Art. Ein gelöschtes Projekt nimmt alles mit, was darin lag, eine gelöschte Checkliste ihre Punkte; diese stehen nicht einzeln in `deleted`. Zeilen des Schichtplans stehen dagegen immer einzeln in `deleted`, auch wenn ein Tag, ein Bereich, eine Schicht oder das ganze Projekt sie mitnimmt.
+- **Fehler:** `410` mit `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}`, wenn der Cursor unlesbar ist, aus der Zukunft stammt, älter ist als der Stand, ab dem die Gruppe Löschungen noch kennt (90 Tage), oder sich die Rechte der Gruppe geändert haben (`rights_version`). Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs. `401` ohne gültiges Token, `403` ohne `organisation.lesen`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul.

@@ -13,6 +13,7 @@ from tutti.access import GroupAccess
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
+from tutti.i18n import N_, _
 from tutti.models import Instrument, QuotaMetric, ScoreFile, ScoreSet
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.catalog.routes import GroupScoreSet
@@ -31,7 +32,7 @@ from tutti.storage import RejectedUploadError, score_file_key, score_set_key, st
 
 router = APIRouter(prefix="/g/{slug}/scores/{score_set_id}/files")
 
-ALREADY_UPLOADED = "Diese Datei ist hier schon hochgeladen."
+ALREADY_UPLOADED = N_("Diese Datei ist hier schon hochgeladen.")
 
 
 def file_key(score_set: ScoreSet, stored_name: str) -> str:
@@ -126,7 +127,7 @@ def upload_file(
     )
     if is_duplicate:
         store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, ALREADY_UPLOADED)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED))
 
     db.add(
         ScoreFile(
@@ -147,9 +148,9 @@ def upload_file(
     except IntegrityError as error:
         db.rollback()
         store.delete(file_key(score_set, stored.stored_name))
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, ALREADY_UPLOADED) from error
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, _(ALREADY_UPLOADED)) from error
     refresh_status(db, score_set)
-    flash(request, "Datei hochgeladen.")
+    flash(request, _("Datei hochgeladen."))
     return RedirectResponse(
         f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all", status.HTTP_303_SEE_OTHER
     )
@@ -177,7 +178,7 @@ def download_file(
     """
     store = file_store(request.app.state.settings)
     if store.size(file_key(score_set, score_file.stored_name)) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, FILE_MISSING)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(FILE_MISSING))
     # Only real downloads count: viewing in the browser and the follow-up range requests of a
     # PDF viewer would inflate the list of the most downloaded score sets
     if disposition == "attachment" and is_first_request(request):
@@ -216,9 +217,9 @@ def edit_file(
     if describe_file(score_file, instrument, tuning, part):
         db.commit()
         refresh_status(db, score_set)
-        flash(request, f"Stimme gespeichert: {score_file.label}.")
+        flash(request, _("Stimme gespeichert: {label}.").format(label=score_file.label))
     else:
-        flash(request, "Keine Änderung.")
+        flash(request, _("Keine Änderung."))
     return RedirectResponse(
         f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all#file-{score_file.id}",
         status.HTTP_303_SEE_OTHER,
@@ -247,7 +248,7 @@ def delete_file(
     db.commit()
     file_store(request.app.state.settings).delete(key)
     refresh_status(db, score_set)
-    flash(request, "Datei gelöscht.")
+    flash(request, _("Datei gelöscht."))
     return RedirectResponse(
         f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all", status.HTTP_303_SEE_OTHER
     )

@@ -573,11 +573,11 @@ def test_history_records_the_report_with_the_member(
     ).all()
     assert event.group_id == group.id
     assert event.actor_name == "Erika Eigene"
-    assert event.data["report"] == "Verlust"
+    assert event.data["report"] == "loss"  # the key, the page names it (#581)
     assert event.data["reported_by"] == "Erika Eigene"
     assert event.data["description"] == TEXT
-    assert event.data["kind"] == "Reparatur"
-    assert event.data["status"] == "Offen"
+    assert event.data["kind"] == "repair"
+    assert event.data["status"] == "open"
     assert "lending_group" not in event.data
     assert (
         db_session.scalars(

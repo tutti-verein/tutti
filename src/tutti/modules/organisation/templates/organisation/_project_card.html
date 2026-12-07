@@ -1,0 +1,44 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One project as a card (#443), for the list and the start page: name, kind and status, dates, place, lead,
+   progress and next milestone. Expects ``row`` (ProjectRow), ``paths`` and the label maps of the page. #}
+{% set project = row.project %}
+{% set closed = project.status.value in closed_statuses %}
+<a class="nw-card" href="{{ paths[project.id] }}">
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+    <strong class="nw-grow">{{ project.name }}</strong>
+    <span class="nw-inv-badges">
+      <span class="nw-badge nw-badge-muted">{{ kind_labels[project.kind.value] }}</span>
+      <span class="nw-badge{% if project.status.value == 'done' %} nw-badge-ok{% elif project.status.value == 'cancelled' %} nw-badge-danger{% elif project.status.value == 'running' %} nw-badge-accent{% elif project.status.value == 'planning' %} nw-badge-warn{% else %} nw-badge-muted{% endif %}">{{ status_labels[project.status.value] }}</span>
+    </span>
+  </div>
+  <p class="nw-muted mb-0 mt-1">
+    {% if project.kind.value == "event" %}
+      {% if project.event_starts_on %}
+        <i class="bi bi-calendar-event" aria-hidden="true"></i> {{ project.event_starts_on|date_de }}{% if project.event_ends_on and project.event_ends_on != project.event_starts_on %} {{ _("bis %(event_ends_on)s", event_ends_on=project.event_ends_on|date_de) }}{% endif %}
+      {% else %}
+        <i class="bi bi-calendar-event" aria-hidden="true"></i> {{ _("Termin offen") }}
+      {% endif %}
+    {% elif project.starts_on or project.ends_on %}
+      <i class="bi bi-calendar-range" aria-hidden="true"></i>
+      {% if project.starts_on and project.ends_on %}{{ _("%(starts_on)s bis %(ends_on)s", starts_on=project.starts_on|date_de, ends_on=project.ends_on|date_de) }}{% elif project.starts_on %}{{ _("ab %(starts_on)s", starts_on=project.starts_on|date_de) }}{% else %}{{ _("bis %(ends_on)s", ends_on=project.ends_on|date_de) }}{% endif %}
+    {% else %}
+      <i class="bi bi-calendar-range" aria-hidden="true"></i> {{ _("Zeitraum offen") }}
+    {% endif %}
+    {% if project.location %} · <i class="bi bi-geo-alt" aria-hidden="true"></i> {{ project.location }}{% endif %}
+    {% if project.lead_name %} · <i class="bi bi-person" aria-hidden="true"></i> {{ project.lead_name }}{% endif %}
+  </p>
+  {% if closed and project.closed_on %}
+  <p class="nw-muted mb-0 mt-1">{{ _("%(v)s am %(closed_on)s", v=status_labels[project.status.value], closed_on=project.closed_on|date_de) }}</p>
+  {% endif %}
+  <div class="mt-2">
+    {% if row.progress.total %}
+    <progress class="nw-progress" max="{{ row.progress.total }}" value="{{ row.progress.done }}" aria-label="{{ _("Fortschritt: %(percent)s Prozent", percent=row.progress.percent) }}">{{ row.progress.percent }} %</progress>
+    <small class="nw-muted">{{ _("%(done)s von %(total)s Aufgaben erledigt", done=row.progress.done, total=row.progress.total) }}</small>
+    {% else %}
+    <small class="nw-muted">{{ _("Noch keine Aufgaben") }}</small>
+    {% endif %}
+  </div>
+  {% if row.next_milestone and not closed %}
+  <p class="mb-0 mt-2"><small><i class="bi bi-flag" aria-hidden="true"></i> {% set milestone_name = row.next_milestone.name %}{% set milestone_day = row.next_milestone.due_on|date_de %}{% trans name=milestone_name, day=milestone_day %}Nächster Meilenstein: <strong>{{ name }}</strong>, {{ day }}{% endtrans %}{% if row.next_milestone.due_time %}{{ _(", %(time)s Uhr", time=row.next_milestone.due_time.strftime("%H:%M")) }}{% endif %}</small></p>
+  {% endif %}
+</a>

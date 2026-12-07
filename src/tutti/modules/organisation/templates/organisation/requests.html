@@ -1,0 +1,93 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Request list of a project (#542, helper_routes.project_requests_page), only with organisation.helfer: figures,
+   filters (answer, "von mir angefragt", circle, search), one row per person (_request_row.html) with the quick
+   change of the answer and last year's answer, "Personen anfragen", "Vorjahr übernehmen" and the download as Excel
+   or CSV. The comparison with the shift plan (promised but not assigned, more assigned than promised) comes with
+   #541. Context: project, rows, filter, mine, figures, previous, circles, may_add, project_url, base, formats and the
+   row context. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(project_url, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Helfer-Anfragen") }}</h1>
+    <p>{{ project.name }}{% if previous %} · {{ _("Vorjahr:") }} <a href="/g/{{ ctx.group.slug }}/organisation/projects/{{ previous.id }}/requests">{{ previous.name }}</a>{% endif %}</p>
+  </div>
+  <div class="nw-actions">
+    {% if may_add %}<a class="btn btn-primary" href="{{ base }}/add"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Personen anfragen") }}</a>{% endif %}
+    {% if previous %}
+    <form method="post" action="{{ base }}/previous" data-confirm="{{ _('Alle Personen der Anfrageliste von „%(name)s“ mit der Antwort „Offen“ übernehmen?', name=previous.name) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Vorjahr übernehmen") }}</button>
+    </form>
+    {% endif %}
+    {% if figures.total %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/export?format=xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> {{ _("Excel") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/export?format=csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> {{ _("CSV") }}</a>
+    {% endif %}
+  </div>
+</div>
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Noch nicht gefragt") }}</dt><dd>{{ figures.open }}</dd></div>
+  <div><dt>{{ _("Angefragt") }}</dt><dd>{{ figures.asked }}</dd></div>
+  <div><dt>{{ pgettext("request answers", "Zusagen") }}</dt><dd>{{ figures.yes }}{% if figures.shifts %} ({{ ngettext("%(num)s Schicht", "%(num)s Schichten", figures.shifts) }}){% endif %}</dd></div>
+  <div><dt>{{ _("Absagen") }}</dt><dd>{{ figures.no }}</dd></div>
+</dl>
+
+<form class="row g-2 align-items-end mb-3" method="get" action="{{ base }}" role="search">
+  <div class="col-12 col-md-4">
+    <label class="form-label" for="request-search">{{ _("Suche") }}</label>
+    <input class="form-control" type="search" id="request-search" name="q" value="{{ filter.query }}" maxlength="200" placeholder="{{ _('Name') }}">
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label" for="request-status">{{ _("Antwort") }}</label>
+    <select class="form-select" id="request-status" name="status">
+      <option value="">{{ _("Alle") }}</option>
+      {% for value in statuses %}<option value="{{ value }}"{% if value == filter.status %} selected{% endif %}>{{ status_labels[value] }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-6 col-md-2">
+    <label class="form-label" for="request-circle">{{ _("Kreis") }}</label>
+    <select class="form-select" id="request-circle" name="circle">
+      <option value="">{{ _("Alle") }}</option>
+      {% for value in circles %}<option{% if value == filter.circle %} selected{% endif %}>{{ value }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="checkbox" id="request-mine" name="mine" value="true"{% if mine %} checked{% endif %}>
+      <label class="form-check-label" for="request-mine">{{ _("Von mir angefragt") }}</label>
+    </div>
+  </div>
+  <div class="col-auto">
+    <button class="btn btn-outline-secondary">{{ _("Filtern") }}</button>
+    {% if filter.active or mine %}<a class="btn btn-link" href="{{ base }}">{{ _("Zurücksetzen") }}</a>{% endif %}
+  </div>
+</form>
+
+{% if rows %}
+<ul class="nw-list">
+  {% for row in rows %}{% include "organisation/_request_row.html" %}{% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-person-raised-hand" aria-hidden="true"></i>
+  {% if filter.active or mine %}<strong>{{ _("Keine Anfrage passt zum Filter.") }}</strong>{% else %}<strong>{{ _("Noch niemand auf der Anfrageliste.") }}</strong><p>{% if previous %}{{ _("Setze Personen aus der Kartei auf die Liste oder übernimm die Liste des Vorjahres.") }}{% else %}{{ _("Setze Personen aus der Kartei auf die Liste.") }}{% endif %}</p>{% endif %}
+</div>
+{% endif %}
+
+{# Comparison with the shift plan (#541): people in shifts who are not on this list #}
+{% if not_requested %}
+<section class="nw-section" id="nicht-angefragt" aria-labelledby="not-requested-heading">
+  <h2 id="not-requested-heading">{{ _("Eingeteilt, aber nicht auf der Liste") }} <span class="nw-badge nw-badge-warn">{{ not_requested|length }}</span></h2>
+  <p class="nw-muted">{% trans url=shifts_url ~ "/people" %}Diese Personen stehen im <a href="{{ url }}">Schichtplan</a>, wurden für dieses Projekt aber nicht angefragt.{% endtrans %}</p>
+  <ul class="nw-list">
+    {% for each in not_requested %}
+    <li class="nw-row"><a class="nw-grow" href="{{ helpers_base }}/{{ each.person.id }}">{{ each.name }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

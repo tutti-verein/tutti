@@ -3,40 +3,40 @@
    camera always opens the browser, the app reads the code with its own scanner (#290). Tells how
    to install the app and which server to add. #}
 {% extends "base.html" %}
-{% block title %}App einrichten · Tutti{% endblock %}
+{% block title %}{{ _("App einrichten") }} · Tutti{% endblock %}
 {% block content %}
 {% if app_enabled %}
 <div class="nw-page-head">
   <div>
-    <h1>App einrichten</h1>
-    <p>Mit der App hast du {{ instance_name }} auch unterwegs dabei.</p>
+    <h1>{{ _("App einrichten") }}</h1>
+    <p>{{ _("Mit der App hast du %(name)s auch unterwegs dabei.", name=instance_name) }}</p>
   </div>
 </div>
 <section class="nw-section" aria-labelledby="setup-steps">
-  <h2 id="setup-steps">So geht's</h2>
+  <h2 id="setup-steps">{{ _("So geht's") }}</h2>
   <div class="nw-card nw-form">
     {% include "_app_steps.html" %}
   </div>
 </section>
 <section class="nw-section" aria-labelledby="setup-address">
-  <h2 id="setup-address">Serveradresse</h2>
-  <p class="nw-muted">Gib diese Adresse in der App ein, falls du den Code nicht scannen kannst.</p>
+  <h2 id="setup-address">{{ _("Serveradresse") }}</h2>
+  <p class="nw-muted">{{ _("Gib diese Adresse in der App ein, falls du den Code nicht scannen kannst.") }}</p>
   <p class="nw-card"><code class="nw-qr-url">{{ server_url }}</code></p>
 </section>
-<p class="nw-section"><a href="/">Stattdessen im Browser anmelden</a></p>
+<p class="nw-section"><a href="/">{{ _("Stattdessen im Browser anmelden") }}</a></p>
 {% elif app_unsupported %}
 <div class="nw-empty nw-notice">
   <i class="bi bi-phone" aria-hidden="true"></i>
-  <h1>App einrichten</h1>
-  <p>Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze {{ instance_name }} im Browser.</p>
-  <a href="/" class="btn btn-primary">Im Browser anmelden</a>
+  <h1>{{ _("App einrichten") }}</h1>
+  <p>{{ _("Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze %(name)s im Browser.", name=instance_name) }}</p>
+  <a href="/" class="btn btn-primary">{{ _("Im Browser anmelden") }}</a>
 </div>
 {% else %}
 <div class="nw-empty nw-notice">
   <i class="bi bi-phone" aria-hidden="true"></i>
-  <h1>App einrichten</h1>
-  <p>Die App ist auf diesem Server nicht eingeschaltet. Frag den Betreiber.</p>
-  <a href="/" class="btn btn-primary">Im Browser anmelden</a>
+  <h1>{{ _("App einrichten") }}</h1>
+  <p>{{ _("Die App ist auf diesem Server nicht eingeschaltet. Frag den Betreiber.") }}</p>
+  <a href="/" class="btn btn-primary">{{ _("Im Browser anmelden") }}</a>
 </div>
 {% endif %}
 {% endblock %}

@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One object per path parameter, owned by the foreign group of the isolation sweep."""
 
-from datetime import date
+from datetime import date, time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_user
+from tests.factories import add_member, make_group, make_project, make_task, make_user
 from tutti.models import (
     AttachmentKind,
     FolderExport,
@@ -28,6 +28,9 @@ from tutti.models import (
     MaintenanceStatus,
     MemberInstrument,
     Piece,
+    PlanningAttachment,
+    PlanningReference,
+    PlanningReservation,
     QuotaProfile,
     RecipientKind,
     Role,
@@ -41,6 +44,46 @@ from tutti.models import (
     SetlistEntryKind,
     SetlistKind,
     ShareLevel,
+    ShiftRoleKind,
+)
+from tutti.modules.organisation.blueprint import (
+    Blueprint,
+    ChecklistPlan,
+    MilestonePlan,
+    PackagePlan,
+    TaskPlan,
+    read_template,
+)
+from tutti.modules.organisation.bring import (
+    CategoryValues,
+    PledgeValues,
+    add_pledge,
+    create_category,
+)
+from tutti.modules.organisation.checklists import ChecklistValues, ItemValues, create_checklist
+from tutti.modules.organisation.checklists import items as checklist_items
+from tutti.modules.organisation.contacts import ContactValues, create_contact, link_contact
+from tutti.modules.organisation.helpers import PersonValues, add_requests, create_person
+from tutti.modules.organisation.notes import NoteValues, create_note
+from tutti.modules.organisation.plan_templates import create_template
+from tutti.modules.organisation.service import (
+    MilestoneValues,
+    PackageValues,
+    Person,
+    create_milestone,
+    create_package,
+)
+from tutti.modules.organisation.shifts import (
+    AreaValues,
+    AssignmentValues,
+    DayValues,
+    RoleValues,
+    ShiftValues,
+    add_assignment,
+    create_area,
+    create_day,
+    create_role,
+    create_shift,
 )
 
 # These objects are shared by all groups, so there is no foreign copy to reach for
@@ -183,6 +226,89 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     )
     db.add_all([item_loan, record, count, attachment, folder_export])
     db.commit()
+    # A project of the foreign group (#443)
+    project = make_project(db, foreign, "Fremdes Sommerfest")
+    # A work package and a task of it, assigned to the foreign member (#444)
+    package = create_package(db, foreign, project, PackageValues(name="Fremde Getränke"))
+    db.commit()
+    task = make_task(db, project, "Fremde Aufgabe", assignee_membership_id=membership.id)
+    milestone = create_milestone(
+        db, foreign, project, MilestoneValues(name="Fremder Meilenstein", due_on=date(2030, 5, 1))
+    )
+    # A checklist with one item assigned to the foreign member (#447)
+    checklist = create_checklist(
+        db,
+        foreign,
+        project,
+        ChecklistValues(name="Fremde Packliste"),
+        [ItemValues(title="Fremder Punkt", assignee=Person(membership_id=membership.id))],
+    )
+    # A note, a document without file, a contact and its link to the project (#449)
+    note = create_note(db, foreign, project, NoteValues(title="Fremde Notiz"), None)
+    document = PlanningAttachment(
+        group_id=foreign.id,
+        project_id=project.id,
+        kind=AttachmentKind.DOCUMENT,
+        filename="fremd.pdf",
+        stored_name="fremd.pdf",
+        content_type="application/pdf",
+        size_bytes=1,
+        sha256="0" * 64,
+    )
+    db.add(document)
+    contact = create_contact(db, foreign, ContactValues(name="Fremder Kontakt"))
+    contact_link = link_contact(db, foreign, project, contact.id, "Fremde Rolle")
+    # A helper of the card index and its request for the project (#542)
+    helper = create_person(db, foreign, PersonValues(last_name="Fremd", first_name="Helga"))
+    helper_request = add_requests(db, foreign, project, [helper.id])[0]
+    # A shift plan with a day, an area, a shift, a place and a duty (#541)
+    shift_day = create_day(db, foreign, project, DayValues(date(2027, 7, 3)))
+    shift_area = create_area(db, foreign, project, AreaValues("Fremde Kasse"))
+    shift = create_shift(
+        db, foreign, project, ShiftValues(shift_area.id, shift_day.id, time(10), time(12))
+    )
+    shift_assignment = add_assignment(db, foreign, shift, AssignmentValues(person_id=helper.id))
+    shift_role = create_role(
+        db,
+        foreign,
+        project,
+        RoleValues(shift_day.id, ShiftRoleKind.FIRST, person_id=helper.id),
+    )
+    # A category of the list to bring with a pledge of the helper (#544)
+    bring_category = create_category(
+        db, foreign, project, CategoryValues(shift_day.id, "Fremder Kuchen", 10)
+    )
+    bring_pledge = add_pledge(db, foreign, bring_category, PledgeValues(person_id=helper.id))
+    # The item reserved for the project and the setlist linked to it (#453)
+    reservation = PlanningReservation(
+        group_id=foreign.id,
+        project_id=project.id,
+        kind="inventar.item",
+        object_id=item.id,
+        quantity=1,
+        starts_on=date(2030, 7, 1),
+        ends_on=date(2030, 7, 2),
+    )
+    reference = PlanningReference(
+        group_id=foreign.id, project_id=project.id, kind="noten.setlist", object_id=setlist.id
+    )
+    db.add_all([reservation, reference])
+    db.commit()
+    checklist_item = checklist_items(db, checklist)[0]
+    # A template made from the project, with one entry of every kind (#448)
+    template = create_template(
+        db,
+        foreign,
+        Blueprint(
+            name="Fremde Vorlage",
+            packages=[PackagePlan(key="p", name="Fremdes Paket")],
+            tasks=[TaskPlan(key="t", title="Fremde Aufgabe", due=-7)],
+            milestones=[MilestonePlan(key="m", name="Fremder Meilenstein", due=-1)],
+            checklists=[ChecklistPlan(key="c", name="Fremde Liste")],
+        ),
+    )
+    db.commit()
+    plan = read_template(db, template)
 
     return {
         "instrument_id": str(instrument.id),
@@ -216,4 +342,30 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "count_entry_id": str(count.entries[0].id),
         "attachment_id": str(attachment.id),
         "export_id": str(folder_export.id),
+        "project_id": str(project.id),
+        "package_id": str(package.id),
+        "task_id": str(task.id),
+        "milestone_id": str(milestone.id),
+        "checklist_id": str(checklist.id),
+        "checklist_item_id": str(checklist_item.id),
+        "note_id": str(note.id),
+        "document_id": str(document.id),
+        "contact_id": str(contact.id),
+        "contact_link_id": str(contact_link.id),
+        "helper_id": str(helper.id),
+        "helper_request_id": str(helper_request.id),
+        "shift_day_id": str(shift_day.id),
+        "shift_area_id": str(shift_area.id),
+        "shift_id": str(shift.id),
+        "shift_assignment_id": str(shift_assignment.id),
+        "shift_role_id": str(shift_role.id),
+        "bring_category_id": str(bring_category.id),
+        "bring_pledge_id": str(bring_pledge.id),
+        "reservation_id": str(reservation.id),
+        "reference_id": str(reference.id),
+        "template_id": str(template.id),
+        "template_package_id": plan.packages[0].key,
+        "template_task_id": plan.tasks[0].key,
+        "template_milestone_id": plan.milestones[0].key,
+        "template_checklist_id": plan.checklists[0].key,
     }

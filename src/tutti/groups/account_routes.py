@@ -28,6 +28,7 @@ from tutti.groups.account_export import (
 )
 from tutti.groups.accounts import groups_of, owned_account
 from tutti.groups.routes import redirect_to
+from tutti.i18n import _
 from tutti.models import Account
 from tutti.quotas.usage import usage_of
 from tutti.stats.labels import LABELS, label_for
@@ -137,7 +138,7 @@ def start_export(
         return redirect_to(f"/accounts/{account.id}")
     db.commit()
     background.add_task(run_export, request.app.state.session_factory, settings, export.id)
-    flash(request, "Der Export läuft. Lade die Seite neu, bis er fertig ist.", "info")
+    flash(request, _("Der Export läuft. Lade die Seite neu, bis er fertig ist."), "info")
     return redirect_to(f"/accounts/{account.id}")
 
 

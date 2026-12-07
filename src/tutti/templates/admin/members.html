@@ -6,48 +6,48 @@
    (#424): such members are removed through the confirmation page. #}
 {% extends "admin/group_base.html" %}
 {% from "layout/_avatar.html" import avatar %}
-{% block admin_title %}Mitglieder{% endblock %}
+{% block admin_title %}{{ _("Mitglieder") }}{% endblock %}
 {% block admin_content %}
 {% set filtered = q or chosen_role %}
 {% set base = "/g/" ~ ctx.group.slug ~ "/admin/members" %}
 <div class="nw-page-head">
   <div>
-    <h1>Mitglieder</h1>
+    <h1>{{ _("Mitglieder") }}</h1>
     {% if filtered %}
-    <p>{{ members | length }} von {{ total }} {{ "Mitglied" if total == 1 else "Mitgliedern" }}</p>
+    <p>{{ ngettext("%(shown)s von %(num)s Mitglied", "%(shown)s von %(num)s Mitgliedern", total, shown=members | length) }}</p>
     {% else %}
-    <p>{{ total }} {{ "Mitglied" if total == 1 else "Mitglieder" }}</p>
+    <p>{{ ngettext("%(num)s Mitglied", "%(num)s Mitglieder", total) }}</p>
     {% endif %}
   </div>
 </div>
 
 <div class="alert alert-info" role="note">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
-  Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf{% if ctx.can("gruppe.rollen") %}, danach wählst du seine Rollen{% endif %}.
+  {% if ctx.can("gruppe.rollen") %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen.") }}{% else %}{{ _("Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf.") }}{% endif %}
 </div>
 
 <form method="get" action="{{ base }}" class="nw-filters mb-3" role="search">
   <div class="nw-search">
     <i class="bi bi-search" aria-hidden="true"></i>
-    <label class="visually-hidden" for="member-q">Name oder E-Mail</label>
-    <input class="form-control" id="member-q" name="q" type="search" value="{{ q }}" placeholder="Name oder E-Mail">
+    <label class="visually-hidden" for="member-q">{{ _("Name oder E-Mail") }}</label>
+    <input class="form-control" id="member-q" name="q" type="search" value="{{ q }}" placeholder="{{ _("Name oder E-Mail") }}">
   </div>
   <div class="row g-2 align-items-end">
     <div class="col-12 col-md-auto">
-      <label class="visually-hidden" for="member-role">Rolle</label>
+      <label class="visually-hidden" for="member-role">{{ _("Rolle") }}</label>
       <select class="form-select" id="member-role" name="role">
-        <option value="">Alle Rollen</option>
+        <option value="">{{ _("Alle Rollen") }}</option>
         {% for role in roles %}
-        <option value="{{ role.id }}" {{ "selected" if chosen_role and chosen_role.id == role.id }}>{{ role.name }}</option>
+        <option value="{{ role.id }}" {{ "selected" if chosen_role and chosen_role.id == role.id }}>{{ role_label(role) }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-12 col-md-auto">
-      <button class="btn btn-outline-secondary w-100" type="submit">Filtern</button>
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
     </div>
     {% if filtered %}
     <div class="col-12 col-md-auto">
-      <a class="btn btn-link w-100" href="{{ base }}">Zurücksetzen</a>
+      <a class="btn btn-link w-100" href="{{ base }}">{{ _("Zurücksetzen") }}</a>
     </div>
     {% endif %}
   </div>
@@ -60,27 +60,27 @@
     {{ avatar(member.user, avatar_url(member.user, ctx.group.slug, member)) }}
     <span class="nw-grow">
       <strong>{{ member.user.display_name }}</strong>
-      {% if open_loans.get(member.id) %}<span class="nw-badge nw-badge-warn" title="Ausgeliehen oder ausgegeben und noch nicht zurück"><i class="bi bi-box-seam" aria-hidden="true"></i> {{ open_loans[member.id] }} noch nicht zurückgegeben</span>{% endif %}
+      {% if open_loans.get(member.id) %}<span class="nw-badge nw-badge-warn" title="{{ _("Ausgeliehen oder ausgegeben und noch nicht zurück") }}"><i class="bi bi-box-seam" aria-hidden="true"></i> {{ _("%(count)s noch nicht zurückgegeben", count=open_loans[member.id]) }}</span>{% endif %}
       <small>{{ member.user.email or "" }}</small>
-      <small>{% if member.instruments %}{% for own in member.instruments %}{{ own.label }}{{ ", " if not loop.last }}{% endfor %}{% else %}Keine Stimme eingetragen{% endif %}</small>
+      <small>{% if member.instruments %}{% for own in member.instruments %}{{ own.label }}{{ ", " if not loop.last }}{% endfor %}{% else %}{{ _("Keine Stimme eingetragen") }}{% endif %}</small>
       {% if member.roles %}
       <span class="d-flex flex-wrap gap-1 mt-1">
-        {% for role in member.roles | sort(attribute="name") %}<span class="nw-badge">{{ role.name }}</span>{% endfor %}
+        {% for role in member.roles | sort(attribute="name") %}<span class="nw-badge">{{ role_label(role) }}</span>{% endfor %}
       </span>
       {% endif %}
     </span>
     <div class="nw-actions">
       {% if ctx.can("gruppe.rollen") %}
-      <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> Rollen bearbeiten<span class="visually-hidden"> von {{ member.user.display_name }}</span></a>
+      <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("Rollen bearbeiten") }}<span class="visually-hidden"> {{ _("von %(name)s", name=member.user.display_name) }}</span></a>
       {% endif %}
       {% set open_count = open_loans.get(member.id, 0) %}
       {% if open_count %}
       {# Members who still have objects of the group get the page that lists them (#424) #}
-      <a class="btn btn-outline-danger" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove"><i class="bi bi-person-dash" aria-hidden="true"></i> Entfernen</a>
+      <a class="btn btn-outline-danger" href="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Entfernen") }}</a>
       {% else %}
-      <form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove" data-confirm="{{ member.user.display_name }} wirklich aus der Gruppe entfernen?">
+      <form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove" data-confirm="{{ _("%(name)s wirklich aus der Gruppe entfernen?", name=member.user.display_name) }}">
         {% include "_csrf.html" %}
-        <button class="btn btn-outline-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> Entfernen</button>
+        <button class="btn btn-outline-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Entfernen") }}</button>
       </form>
       {% endif %}
     </div>
@@ -90,37 +90,37 @@
 {% elif filtered %}
 <div class="nw-empty">
   <i class="bi bi-search" aria-hidden="true"></i>
-  <strong>Kein Mitglied passt zum Filter.</strong>
-  <p><a href="{{ base }}">Zurücksetzen</a></p>
+  <strong>{{ _("Kein Mitglied passt zum Filter.") }}</strong>
+  <p><a href="{{ base }}">{{ _("Zurücksetzen") }}</a></p>
 </div>
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-people" aria-hidden="true"></i>
-  <strong>Noch keine Mitglieder.</strong>
-  <p>Nimm unten angemeldete Benutzer auf.</p>
+  <strong>{{ _("Noch keine Mitglieder.") }}</strong>
+  <p>{{ _("Nimm unten angemeldete Benutzer auf.") }}</p>
 </div>
 {% endif %}
 
 <section class="nw-section" aria-labelledby="newcomers-heading">
-<h2 id="newcomers-heading">Angemeldet, aber nicht in der Gruppe</h2>
+<h2 id="newcomers-heading">{{ _("Angemeldet, aber nicht in der Gruppe") }}</h2>
 {% if newcomers %}
 <ul class="nw-list">
   {% for newcomer in newcomers %}
   <li class="nw-row nw-member">
     {{ avatar(newcomer, None) }}
-    <span class="nw-grow"><strong>{{ newcomer.display_name }}</strong><small>{% if newcomer.email %}{{ newcomer.email }} · {% endif %}erste Anmeldung {{ newcomer.created_at | date_de }}</small></span>
+    <span class="nw-grow"><strong>{{ newcomer.display_name }}</strong><small>{% if newcomer.email %}{{ newcomer.email }} · {% endif %}{{ _("erste Anmeldung %(date)s", date=newcomer.created_at | date_de) }}</small></span>
     <div class="nw-actions">
       <form method="post" action="/g/{{ ctx.group.slug }}/admin/members">
         {% include "_csrf.html" %}
         <input type="hidden" name="user_id" value="{{ newcomer.id }}">
-        <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> Aufnehmen<span class="visually-hidden"> {{ newcomer.display_name }}</span></button>
+        <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Aufnehmen") }}<span class="visually-hidden"> {{ newcomer.display_name }}</span></button>
       </form>
     </div>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<p>Alle angemeldeten Benutzer sind schon in der Gruppe. Neue erscheinen hier nach ihrer ersten Anmeldung.</p>
+<p>{{ _("Alle angemeldeten Benutzer sind schon in der Gruppe. Neue erscheinen hier nach ihrer ersten Anmeldung.") }}</p>
 {% endif %}
 </section>
 {% endblock %}

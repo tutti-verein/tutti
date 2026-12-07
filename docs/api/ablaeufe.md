@@ -118,7 +118,7 @@ Nur für Notenwarte (`noten.schreiben`), Modul `noten`. Es entstehen keine Noten
 3. **Entscheiden:** Die App zeigt die Werke und lässt je Werk wählen. Die Antworten gehen als `decisions` mit dem `key` des Werks in den nächsten Aufruf: `score_set_id` weglassen = automatische Zuordnung, `null` = keinem Notensatz zuordnen, eine UUID = dieser Notensatz. `take` nennt die Felder, bei denen forScores Wert einen abweichenden Wert in Tutti ersetzt. Leere Felder werden immer gefüllt. Danach wieder Trockenlauf, bis der Bericht stimmt.
 4. **Schreiben:** derselbe Aufruf mit `dry_run: false`. `pieces_changed` nennt die geänderten Stücke, `created_setlist_ids` die neuen Entwurfs-Setlists. Werke ohne Notensatz bleiben unberührt.
 
-Der zweite Aufruf braucht nur JSON und geht deshalb auch über `call_api` des MCP-Servers. Die Datei selbst überträgt der MCP-Server nicht, sie geht nur über `…/read`. Ein `400` mit deutschem `detail` heißt: keine forScore-Datei, zu groß, kaputtes `source`, unbekannte Bibliothek oder Setlist, Notensatz einer anderen Gruppe. `.4sb` ohne PDFs lehnt der Import-Assistent ab und verweist hierher.
+Der zweite Aufruf braucht nur JSON und geht deshalb auch über `call_api` des MCP-Servers. Die Datei selbst überträgt der MCP-Server nicht, sie geht nur über `…/read`. Ein `400` mit `detail` heißt: keine forScore-Datei, zu groß, kaputtes `source`, unbekannte Bibliothek oder Setlist, Notensatz einer anderen Gruppe. `.4sb` ohne PDFs lehnt der Import-Assistent ab und verweist hierher.
 
 ## Inventarimport aus einer Arbeitsmappe
 
@@ -135,7 +135,7 @@ Nur mit `inventar.schreiben`, Modul `inventar`, nur für Gegenstände der eigene
 
 1. **Fälliges zeigen:** `GET /g/{slug}/inventory/maintenance` liefert überfällige und fällige Gegenstände (`urgency`) und die, die nur in Reparatur sind.
 2. **Einträge zeigen:** `GET …/inventory/items/{item_id}/maintenance` listet die Einträge des Gegenstands.
-3. **Eintragen:** `POST …/inventory/items/{item_id}/maintenance`. Für eine erledigte Wartung oder Prüfung `status` = `done` mit `done_on` senden, optional `provider`, `cost` und `next_due_on` (vereinbarter nächster Termin). Eine Reparatur beginnt mit `open`, der Gegenstand gilt dann als `in_repair`. Bei `422` zeigt die App den deutschen `detail`.
+3. **Eintragen:** `POST …/inventory/items/{item_id}/maintenance`. Für eine erledigte Wartung oder Prüfung `status` = `done` mit `done_on` senden, optional `provider`, `cost` und `next_due_on` (vereinbarter nächster Termin). Eine Reparatur beginnt mit `open`, der Gegenstand gilt dann als `in_repair`. Bei `422` zeigt die App den `detail`.
 4. **Abschließen:** `PATCH …/inventory/maintenance/{maintenance_id}` mit `status` = `done` und `done_on`. Danach steht `last_checked_on` des Gegenstands vorn, `next_check_on` ist neu berechnet und die Reparatur beendet. Die App lädt den Gegenstand neu.
 
 ## Fotos und Belege am Gegenstand
@@ -146,7 +146,7 @@ Fotos sieht jeder mit `inventar.lesen`, Dokumente (Anleitung, Rechnung, Prüfber
 2. **Foto hochladen:** `POST …/inventory/items/{item_id}/attachments` als `multipart/form-data` mit `file` und `kind` = `photo`. Die App schickt das Foto, wie es ist (auch HEIC): Der Server dreht es aufrecht, entfernt EXIF und GPS, verkleinert auf höchstens 4000 Pixel und macht aus HEIC JPEG. Das erste Foto wird Titelbild. Mehrere Fotos nacheinander hochladen, je Aufruf eine Datei.
 3. **Kaufbeleg:** Rechnung als `kind` = `document` mit `purchase_receipt` = `true` hochladen (PDF oder Bild). Ein früherer Beleg verliert die Markierung. Die Kaufdaten in `purchase` zeigen ihn über `receipt_filename`, `receipt_content_type`, `receipt_size_bytes` und `receipt_attachment_id`. Nachträglich markieren oder lösen mit `PATCH …/attachments/{attachment_id}` und `purchase_receipt`.
 4. **Ordnen:** `PATCH` mit `title`, `position`, `is_cover` = `true` (anderes Titelbild) oder `maintenance_id` (Anhang einem Wartungseintrag zuordnen, nur in der primären Gruppe, bei Freigabe `403`). `DELETE` entfernt einen Anhang, bei einem Titelbild übernimmt das nächste Foto.
-5. **Fehler:** `409` mit `code` = `quota_exceeded` (Speicher voll, die App weist darauf hin), `422` mit deutschem `detail` (Datei nicht lesbar oder nicht erlaubt, 50 Anhänge erreicht), `429` über der Begrenzung „upload“ (`Retry-After`).
+5. **Fehler:** `409` mit `code` = `quota_exceeded` (Speicher voll, die App weist darauf hin), `422` mit `detail` (Datei nicht lesbar oder nicht erlaubt, 50 Anhänge erreicht), `429` über der Begrenzung „upload“ (`Retry-After`).
 6. **Offline:** Jede Änderung an einem Anhang gibt dem Gegenstand eine neue Änderungsnummer, er kommt deshalb im nächsten `GET …/inventory/changes` mit seinen aktuellen `attachments` wieder. Die Dateien selbst lädt die App bei Bedarf über `file_url`. Hochladen und Ändern geht nur online.
 
 ## Inventar offline abgleichen
@@ -166,7 +166,7 @@ Schreiben bleibt online mit den bestehenden Routen (Gegenstände, Ausgabe, Wartu
 
 Nur mit `inventar.schreiben`, Modul `inventar`, nur für eigene Gegenstände in Benutzung (freigegebene werden nie gezählt).
 
-1. **Starten:** `POST /g/{slug}/inventory/counts` mit `area` und/oder `location` (beides optional). Die Antwort enthält die Liste der Einträge. Bei `422` (unbekannter Bereich, nichts zu zählen) zeigt die App den deutschen `detail`.
+1. **Starten:** `POST /g/{slug}/inventory/counts` mit `area` und/oder `location` (beides optional). Die Antwort enthält die Liste der Einträge. Bei `422` (unbekannter Bereich, nichts zu zählen) zeigt die App den `detail`.
 2. **Scannen:** Pro Etikett `POST …/inventory/counts/{count_id}/scan` mit der Inventarnummer oder dem gescannten Text des QR-Codes (Adresse oder Code, der Server löst ihn auf). `outcome` `found`, `added` oder `already` aktualisiert den Eintrag, bei `quantity` fragt die App die Menge ab. Bei `422` ist die Nummer kein eigener Gegenstand in Benutzung.
 3. **Mengen und Zustand eintragen:** `PATCH …/counts/{count_id}/entries/{count_entry_id}` mit `counted_quantity` (0 für fehlt, `null` nimmt zurück), `condition` (nur für gefundene Einträge, sonst `422`), `note`. Nicht gescannte Einträge lassen sich so als fehlend markieren.
 4. **Abschließen:** `POST …/counts/{count_id}/finish`, optional mit `adopt_quantities`. `last_checked_on` rückt nur bei gefundenen Gegenständen ohne Prüfintervall auf heute, eine Inventur ersetzt keine Sicherheitsprüfung. Der Zustand wird bei allen gefundenen Gegenständen geschrieben. Danach sind alle Änderungen `409`, die App lädt die Inventur neu.
@@ -180,14 +180,14 @@ Nur mit `inventar.ausgeben` (die Zahlen `free` und `issued` fehlen sonst), Modul
 
 1. **Bestand zeigen:** `GET /g/{slug}/inventory/sizes?area=clothing` liefert je Kategorie, Bezeichnung und Größe `total`, `free`, `issued` und `in_repair`. Die Größen der Kategorie (`size_options`) bestimmen die Reihenfolge.
 2. **Gegenstände wählen:** `GET …/inventory/items?area=clothing&name=Uniformjacke&size=52&status=available` listet die nicht ausgegebenen Stücke dieses Teils in dieser Größe (`category_id` engt auf die Kategorie ein). `status=available` heißt nur „nicht ausgegeben“: Stücke in Reparatur (`ItemOut.in_repair`) stehen mit in der Liste, die App wählt besser ein anderes. Nur lesend freigegebene (`permissions` ohne `inventar.ausgeben`) und Bestände (Menge über 1) stehen ebenfalls darin, lassen sich aber nicht ausgeben.
-3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` für das gewählte Stück, siehe [Inventar: Ausgabe](endpunkte.md#inventar-ausgabe). Bei `422` zeigt die App den deutschen `detail`, bei `409` ist das Stück inzwischen ausgegeben, die App lädt die Liste neu.
+3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` für das gewählte Stück, siehe [Inventar: Ausgabe](endpunkte.md#inventar-ausgabe). Bei `422` zeigt die App den `detail`, bei `409` ist das Stück inzwischen ausgegeben, die App lädt die Liste neu.
 
 ## Satz ausgeben und zurücknehmen
 
 Ein Satz ist ein Hauptgegenstand mit Teilen (zum Beispiel ein Schlagzeug mit Becken und Ständern), Modul `inventar`.
 
 1. **Satz erkennen:** `ItemOut.part_ids` am Hauptgegenstand nennt die Teile (soweit die Gruppe sie sieht), `ItemOut.parent_id` am Teil nennt den Hauptgegenstand.
-2. **Satz bilden oder auflösen:** `PATCH …/inventory/items/{item_id}` mit `parent_id` am Teil setzt es in den Satz, `null` nimmt es heraus. Nur die primäre Gruppe darf das (`403` sonst). Bei `409` ist das Teil schon in einem anderen Satz, bei `422` zeigt die App den deutschen `detail`.
+2. **Satz bilden oder auflösen:** `PATCH …/inventory/items/{item_id}` mit `parent_id` am Teil setzt es in den Satz, `null` nimmt es heraus. Nur die primäre Gruppe darf das (`403` sonst). Bei `409` ist das Teil schon in einem anderen Satz, bei `422` zeigt die App den `detail`.
 3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` mit `with_parts: true` am Hauptgegenstand. Die Antwort `ItemLoanOut` enthält in `parts` die Ausleihen der mit ausgegebenen Teile. Was nicht ausgegeben werden konnte, steht mit Grund in `skipped`, die App zeigt es an, die übrigen Teile sind trotzdem draußen.
 4. **Zurücknehmen:** `POST …/inventory/loans/{item_loan_id}/return` mit `with_parts: true` am Hauptstück nimmt auch die offenen Teile zurück, die an denselben Empfänger gingen. Ein Teil lässt sich auch einzeln über seine eigene Ausleihe zurücknehmen.
 
@@ -241,6 +241,79 @@ Der Verleiher gibt mehrere Gegenstände oder Notensätze einer Art an einen Empf
 3. **Ergebnis:** `201` heißt, mindestens ein Objekt ist ausgegeben. `loans` und `parts` sind die neuen Ausleihen, `skipped` nennt je übersprungenem Objekt `object_id`, `label` und `reason`. Die App zeigt sie an. Ist der Grund behoben, sendet sie die übersprungenen Objekte erneut.
 4. **Fehler:** `422` mit Text in `detail` sind falsche gemeinsame Daten (Empfänger, Termin, Mitgliedschaft), `422` mit `detail.skipped`, wenn nichts ausgegeben werden konnte, die App markiert dann die Zeilen. In beiden Fällen ist nichts gespeichert. Anders als bei [Ausgabe per Scan](#ausgabe-per-scan) (`inventory/loans/batch`, alles oder nichts) wird ein einzelnes unmögliches Objekt nicht zum Fehler.
 
+## Aufgaben abhaken
+
+Für Mitglieder, denen Aufgaben im Modul Organisation zugewiesen sind (Berechtigung `organisation.eigene`, Lesen des Plans nicht nötig):
+
+1. **Laden:** `GET /g/{slug}/organisation/mine` liefert `open` (offen und in Arbeit, die als Nächstes fällige zuerst) und `recently_done` (letzte 14 Tage). `404` heißt: Modul aus oder keine Mitgliedschaft in der Gruppe (auch für einen App-Admin ohne Mitgliedschaft).
+2. **Status setzen:** `POST …/mine/{task_id}/status` mit `open`, `in_progress` oder `done`. Die Antwort ist die Aufgabe im neuen Stand, die App ersetzt sie in der Liste. `dropped` antwortet mit `422` („Diesen Status setzen die Organisatoren.“), eine fremde Aufgabe mit `404`.
+3. **Notiz:** `POST …/mine/{task_id}/notes` mit `note` (`201`, Antwort ist die Aufgabe mit allen Notizen). Der Server verschickt keine Benachrichtigungen.
+
+Organisatoren (`organisation.schreiben`) haken mit `POST /g/{slug}/organisation/tasks/{task_id}/done` ab, das auch wiederholt werden darf.
+
+## Zeitplan eines Projekts zeichnen
+
+Für das Gantt-Diagramm im Modul Organisation (#446, `organisation.lesen`): `GET /g/{slug}/organisation/projects/{project_id}/timeline` liefert alles, was die App braucht. Die App zeichnet das Diagramm selbst: `rows` in der gelieferten Reihenfolge als Balken von `starts_on` bis `ends_on` (Meilensteine als Raute), gefärbt nach `state`, `dependencies` als Pfeile (rot bei `violated`), die Achse von `first_day` bis `last_day` in der Einheit `scale`, dazu Markierungen für `today` und die Veranstaltungstage. Zeilen ohne Tag haben `null` und bekommen keinen Balken. Ein fremdes Projekt antwortet mit `404`.
+
+## Checkliste am Festtag abhaken
+
+Für Checklisten eines Projekts im Modul Organisation (#447):
+
+1. **Laden:** Organisatoren (`organisation.lesen`) holen `GET /g/{slug}/organisation/projects/{project_id}/checklists`, jede Liste mit `items`, `checked` und `total`. Punkte mit `at_time` stehen nach der Uhrzeit, Punkte ohne am Ende.
+2. **Abhaken:** `POST …/checklist-items/{checklist_item_id}/check` mit `{"checked": true}` (`organisation.schreiben`). Die Antwort ist der Punkt mit `checked_at` und `checked_by_name`. Ein schon gesetzter Haken behält Zeit und Person, `{"checked": false}` nimmt ihn zurück.
+3. **Eigene Punkte:** Mitglieder mit nur `organisation.eigene` finden ihre Punkte in `checklist_items` von `GET …/organisation/mine` und haken mit `POST …/mine/checklist-items/{checklist_item_id}/check` ab. Fremde Punkte und Punkte ohne Mitgliedschaft antworten mit `404`, Punkte eines abgeschlossenen oder abgesagten Projekts mit `422`.
+4. **Neuer Tag:** `POST …/checklists/{checklist_id}/reset` löscht alle Haken, die Punkte bleiben. Der Verlauf des Projekts hält das als einen Eintrag `reset` mit Liste und Zahl der entfernten Haken fest.
+5. **Ohne Netz abgehakt:** Die App hält die Listen über den [Offline-Abgleich der Planung](#planung-offline-abgleichen) vor. Haken, die sie ohne Netz setzt oder zurücknimmt, merkt sie sich und sendet sie später einzeln über dieselben Routen. Es gilt der zuletzt gesendete Stand, ein Abgleich der Stände findet nicht statt. Jeder Wechsel eines Hakens steht im Verlauf des Projekts (`checked` bzw. `unchecked` mit Liste und Punkt), so lässt sich nachvollziehen, wer einen Haken wann gesetzt oder entfernt hat. Danach lädt die App die Änderungen mit `GET …/organisation/changes` neu.
+
+## Planung offline abgleichen
+
+Die App hält die Planung der Gruppe für den Festtag offline vor (#451): Projekte, Arbeitspakete, Aufgaben, Meilensteine, Checklisten mit ihren Punkten, Notizen, die Liste der Dokumente und den Schichtplan (Tage, Bereiche, Schichten, Plätze, Verantwortliche, Erste und Letzte). Sie braucht `organisation.lesen`, Modul `organisation`, und `organisation_changes` in den `features` des Servers. Der Schichtplan kommt nur mit Namen, ohne Telefon, E-Mail und Notizen der Helferkartei. Helferkartei, Kontakte und Mitbringliste bleiben online. Der Ablauf entspricht dem [Inventar](#inventar-offline-abgleichen).
+
+1. **Vollabgleich:** `GET /g/{slug}/organisation/changes` ohne `since`. Solange `has_more` wahr ist, sofort mit `since=<cursor>` weiter. Die Seiten haben `full` wahr.
+2. **Aufräumen:** Nach der letzten Seite (`full` wahr, `has_more` falsch) löscht die App alles Lokale der Planung, was der Vollabgleich nicht genannt hat, und speichert den letzten `cursor`.
+3. **Deltas:** `GET …/organisation/changes?since=<cursor>`, seitenweise bis `has_more` falsch ist. Objekte in der Antwort ersetzen den gespeicherten Stand ganz, auch `depends_on`. Den Cursor speichert die App nach jeder übernommenen Seite.
+4. **Gelöscht:** Einträge in `deleted` entfernt die App. Mit einem Projekt entfernt sie alles, was darin lag, mit einer Checkliste ihre Punkte; diese stehen nicht einzeln in `deleted`. Zeilen des Schichtplans stehen immer einzeln in `deleted`, auch wenn ein Tag, ein Bereich, eine Schicht oder ein Projekt sie mitnimmt.
+5. **Abgeleitete Zahlen:** Fortschritt, Zustand eines Meilensteins, überfällige Aufgaben, Konflikte im Zeitplan und die besetzten Plätze einer Schicht rechnet die App aus den Zeilen und dem heutigen Tag, sie veralten so nicht zwischen zwei Abgleichen.
+6. **Zu alter oder ungültiger Cursor:** `410` mit `code` = `cursor_expired` (länger als 90 Tage kein Abgleich, Rechte der Gruppe geändert, Cursor unlesbar): wieder bei Schritt 1 beginnen.
+
+Schreiben bleibt online mit den bestehenden Routen. Was die App ohne Netz ändert (vor allem Haken in Checklisten und der Stand von Aufgaben), sendet sie später über diese Routen, Änderungen an einer Schicht mit deren `version` (veraltet: `409`); der zuletzt gesendete Stand gilt, der Verlauf des Projekts bzw. der Aufgabe hält jeden Wechsel fest (siehe [Checkliste am Festtag abhaken](#checkliste-am-festtag-abhaken)).
+
+## Dokument zu einem Projekt hochladen
+
+Für Fotos und Dokumente im Modul Organisation (#449, `organisation.schreiben`):
+
+1. **Senden:** `POST /g/{slug}/organisation/projects/{project_id}/documents` als `multipart/form-data` mit `file`, `kind` (`photo` oder `document`) und auf Wunsch `title` und `task_id`. Mehrere Dateien sendet die App nacheinander, jede ist ein eigenes Dokument (höchstens 200 je Projekt).
+2. **Antwort:** `201` mit [`DocumentOut`](modelle.md#documentout). Fotos kommen ohne Metadaten und aufgerichtet zurück (HEIC als JPEG), `size_bytes` und `sha256` gelten für die gespeicherte Datei, nicht für die gesendete.
+3. **Anzeigen:** `preview_url` (falls gesetzt) für die Liste, `file_url` für die volle Datei, beide mit Token und `Range`. `preview_url` ist `null`, wenn es keine Vorschau gibt.
+4. **Fehler:** `409` mit `quota_exceeded` heißt Speicher des Kontos voll, die App zeigt den Hinweis und bietet nichts weiter an. `422` mit Text in `detail` ist eine abgelehnte Datei (Typ, Inhalt, Größe), eine Aufgabe eines anderen Projekts oder das Limit von 200 Dateien. `429` beim Limit „upload“, später erneut senden.
+
+## Rückblick und Notizen eines Projekts
+
+Für den Abschluss eines Projekts im Modul Organisation (#449):
+
+1. **Rückblick lesen:** `GET …/projects/{project_id}/review` antwortet immer mit `200`, ohne Rückblick ist `text` `null`.
+2. **Rückblick schreiben:** `PUT …/projects/{project_id}/review` mit `{"text": "# Was gut lief\n\nDie Kasse stimmte."}` ersetzt ihn. Ein leerer `text` entfernt ihn. Der Text ist Klartext mit `# `-Überschriften und Leerzeilen als Absatz, die App zeichnet ihn selbst. Er bleibt am Projekt liegen, damit „Nächstes Mal planen“ (#448) ihn ins Folgeprojekt übernehmen kann.
+3. **Notizen:** `GET|POST …/projects/{project_id}/notes` und `GET|PATCH|DELETE …/notes/{note_id}`. Ohne `noted_on` gilt der heutige Tag, die Liste steht nach dem Tag, der neueste zuerst.
+
+## Kontakte eines Projekts
+
+Für Lieferanten, Ämter und Helfer (#449):
+
+1. **Liste der Gruppe:** `GET /g/{slug}/organisation/contacts?q=…` (Mitglieder mit `organisation.lesen`). `details` sagt, ob `phone`, `email` und `note` für den Aufrufer gefüllt sind; ohne `organisation.helfer` sind sie `null`, die App blendet die Felder dann aus.
+2. **Anlegen und ändern:** `POST` und `PATCH …/contacts`, `DELETE …/contacts/{contact_id}` nur mit `organisation.helfer`, sonst `403`. Die App zeigt die Schaltflächen nur mit dem Recht.
+3. **Mit Projekt verknüpfen:** `POST …/projects/{project_id}/contacts` mit `contact_id` und `role` (`organisation.schreiben`), `PATCH|DELETE …/contact-links/{contact_link_id}` ändert die Rolle oder entfernt die Verknüpfung.
+4. **Gelöschter Kontakt:** Die Verknüpfung bleibt mit `role`, `contact_id` und `contact` sind `null`. Die App zeigt „Kontakt gelöscht“.
+
+## Vorlagen und wiederkehrende Veranstaltungen
+
+Für Veranstaltungen, die jedes Jahr wiederkommen (#448). Die Routen brauchen `organisation.vorlagen`, ein Projekt anlegen zusätzlich `organisation.schreiben`; die App blendet die Schaltflächen ohne das Recht aus.
+
+1. **Als Vorlage speichern:** `GET …/projects/{project_id}/people` liefert die Personen mit `person_key`. Die App lässt je Person eine Funktion eintragen und sendet sie in `roles` an `POST …/projects/{project_id}/template`. Mit `template_id` ersetzt sie eine vorhandene Vorlage. Stände, Haken und Erledigt-Tage bleiben im Projekt zurück.
+2. **Vorschau:** `GET …/templates/{template_id}/preview?anchor=2027-06-12` zeigt die Einträge mit ihren neuen Tagen und je Funktion die Person, die sie zuletzt am häufigsten hatte. Es wird nichts geschrieben.
+3. **Projekt anlegen:** `POST …/templates/{template_id}/projects` mit `name`, `anchor` und optional `people` und `lead`. Was fehlt, nimmt den Vorschlag. Die App schickt die in der Vorschau geänderten Personen mit. Das Projekt trägt `origin_template_id` und als `origin_project_id` das letzte Projekt der Vorlage.
+4. **Nächstes Mal planen ohne Vorlage:** `POST …/projects/{project_id}/copy` mit `name` und neuem `anchor` kopiert das Projekt auf den neuen Tag, Kontakte kommen mit, Stände und Haken nicht.
+5. **Verschieben:** `POST …/projects/{project_id}/shift` mit `anchor` (neuer Tag) oder `days` (Anzahl, nicht 0). Alle Tage des Projekts ziehen mit, das Protokoll nennt das Ereignis `shifted`.
+
 ## Export eines Kontos
 
 Für Besitzer eines Kontos (`GET /accounts`):
@@ -249,7 +322,7 @@ Für Besitzer eines Kontos (`GET /accounts`):
 2. Die App fragt `GET /accounts/{account_id}/exports` alle paar Sekunden ab, bis der Auftrag `done` oder `failed` ist (`error` nennt den Grund).
 3. Bei `done` lädt `GET …/exports/{export_id}/download` das ZIP. Es liegt sieben Tage bereit (`expires_at`), danach antwortet der Server `404` und die App startet einen neuen Export.
 
-Das ZIP enthält `export.json` (alles, was der Import braucht, Format `tutti-account-export`, Version 3, je Gruppe mit dem Inventar unter `modules.inventar`), CSV-Tabellen unter `metadata/` (u. a. `inventar.csv`) und die PDFs unter `files/<gruppe>/<notensatz>/`. Der Import in eine andere Installation läuft über die Verwaltung im Web.
+Das ZIP enthält `export.json` (alles, was der Import braucht, Format `tutti-account-export`, Version 3, je Gruppe mit dem Inventar unter `modules.inventar` und der Planung unter `modules.organisation`), CSV-Tabellen unter `metadata/` (u. a. `inventar.csv` und `organisation.csv`) und die PDFs unter `files/<gruppe>/<notensatz>/`. Der Import in eine andere Installation läuft über die Verwaltung im Web.
 
 ## QR-Code scannen
 

@@ -3,7 +3,8 @@
 
 Bookings follow the rows that cause them, but a crash between file and row, a delete done by the
 database (a whole group removed) or a bug can let a counter drift. This job recomputes the storage
-counter (score files, running imports, logos and fonts of the groups) from what really exists and
+counter (score files, inventory attachments, project documents, running imports, logos and fonts
+of the groups) from what really exists and
 books the difference. Members and groups are counted from the tables whenever they are asked for,
 the monthly counters are only ever booked. A difference is logged, so drift gets noticed instead
 of hidden.
@@ -25,6 +26,7 @@ from tutti.models import (
     Group,
     ImportJob,
     InventoryAttachment,
+    PlanningAttachment,
     QuotaMetric,
     ScoreFile,
     ScoreSet,
@@ -57,8 +59,8 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
     :param db: Database session.
     :param store: The file store with the logos and fonts.
     :param account_id: The account.
-    :return: Bytes of score files, receipts, inventory attachments, running imports, logos and
-        fonts.
+    :return: Bytes of score files, receipts, inventory attachments, project documents (#449),
+        running imports, logos and fonts.
     """
     files = db.scalar(
         select(func.coalesce(func.sum(ScoreFile.size_bytes), 0))
@@ -85,12 +87,22 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         .join(Group, Group.id == InventoryAttachment.group_id)
         .where(Group.account_id == account_id)
     )
+    documents = db.scalar(
+        select(
+            func.coalesce(
+                func.sum(PlanningAttachment.size_bytes + PlanningAttachment.preview_size_bytes), 0
+            )
+        )
+        .join(Group, Group.id == PlanningAttachment.group_id)
+        .where(Group.account_id == account_id)
+    )
     groups = db.scalars(select(Group).where(Group.account_id == account_id)).all()
     return (
         int(files)
         + int(receipts)
         + int(imports)
         + int(attachments)
+        + int(documents)
         + sum(asset_bytes(store, group) for group in groups)
     )
 

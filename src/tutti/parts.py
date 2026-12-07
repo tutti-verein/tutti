@@ -12,6 +12,8 @@ import re
 import uuid
 from typing import Protocol
 
+from tutti.i18n import _
+
 # Tunings in the German spelling and the order they are listed in
 TUNINGS = ("C", "Des", "D", "Es", "E", "F", "Ges", "G", "As", "A", "B", "H")
 # Other spellings of a tuning, lower case, mapped to the German one
@@ -105,7 +107,9 @@ def clean_tuning(text: str | None) -> str | None:
     if not value:
         return None
     if len(value) > MAX_TUNING_LENGTH:
-        raise PartError(f"Die Stimmung darf höchstens {MAX_TUNING_LENGTH} Zeichen lang sein.")
+        raise PartError(
+            _("Die Stimmung darf höchstens {max} Zeichen lang sein.").format(max=MAX_TUNING_LENGTH)
+        )
     return _TUNING_ALIASES.get(value.lower(), value)
 
 
@@ -124,7 +128,9 @@ def clean_part(text: str | int | None) -> str | None:
     if not value:
         return None
     if len(value) > MAX_PART_LENGTH:
-        raise PartError(f"Die Stimme darf höchstens {MAX_PART_LENGTH} Zeichen lang sein.")
+        raise PartError(
+            _("Die Stimme darf höchstens {max} Zeichen lang sein.").format(max=MAX_PART_LENGTH)
+        )
     return value
 
 

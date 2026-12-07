@@ -1,0 +1,29 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form of the review of a project (#449): what went well, what to change next time. Plain text with headings like
+   the loan terms; an empty text removes the review. "Nächstes Mal planen" (#448) shows it again. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(back, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Rückblick") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Was lief gut, was ändert ihr beim nächsten Mal?") }}</legend>
+    <label class="form-label" for="review">{{ _("Rückblick") }}</label>
+    <textarea class="form-control{% if errors.get('review') %} is-invalid{% endif %}" id="review" name="review" rows="14" maxlength="{{ max_text }}" aria-describedby="review_help{% if errors.get('review') %} review-error{% endif %}" placeholder="{{ _("# Lief gut\nAufbau mit acht Leuten war in zwei Stunden fertig.\n\n# Nächstes Mal\nMehr Becher bestellen.") }}">{{ values.review }}</textarea>
+    <div class="form-text" id="review_help">{{ _("Leerzeile = neuer Absatz. Eine Zeile mit „# “ am Anfang wird zur Überschrift. Ein leerer Text entfernt den Rückblick.") }}</div>
+    {% if errors.get("review") %}<div class="invalid-feedback" id="review-error">{{ errors["review"] }}</div>{% endif %}
+  </fieldset>
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

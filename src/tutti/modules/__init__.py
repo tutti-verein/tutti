@@ -21,12 +21,15 @@ from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupAccess, GroupContext
 from tutti.config import Settings
+from tutti.display_text import shown
 from tutti.groups.transfer_kinds import AccountTransfer
 from tutti.history.kinds import HistoryKind
+from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind
-from tutti.loans.kinds import LoanKind, TermsScope
+from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
 from tutti.models import Group
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
+from tutti.references.kinds import ReferenceKind
 from tutti.stats.charts import OverviewChart
 from tutti.stats.figures import OverviewFigure, StatFigure
 from tutti.suggest.fields import SuggestField
@@ -42,7 +45,8 @@ class NavEntry:
     """One entry of a module in the group navigation.
 
     :param key: stable identifier, also used to mark the active area
-    :param label: text shown in the navigation
+    :param label: German text shown in the navigation, marked with ``N_`` or ``_l``; the menu
+        translates it when it builds the link
     :param icon: name of the icon in the icon set of the interface
     :param path: path below ``/g/{slug}``, starting with a slash
     :param permission: permission that shows the entry, ``None`` for every member of the group
@@ -166,6 +170,11 @@ class ModuleSpec:
     :param personal_tiles: tiles for the overview page that depend on the member's own data
         (e.g. "Meine Ausrüstung" only while something is issued), called when that page is
         opened; shown whether or not the member may read the module.
+    :param reservations: Lets the module reserve objects of other modules for a period (#453,
+        projects of the organisation reserve inventory items); the core asks it before an object
+        of a reservable loan kind goes out. ``None`` for a module that reserves nothing.
+    :param reference_kinds: Kinds of objects other modules may refer to (#453, the setlists of
+        the score archive for projects), see ``tutti.references.kinds``.
     """
 
     key: str
@@ -201,6 +210,8 @@ class ModuleSpec:
     load_personal_api_routers: Callable[[], list[APIRouter]] = lambda: []
     personal_tiles: Callable[[Session, GroupContext], list[OverviewTile]] | None = None
     shop_permission: str | None = None
+    reservations: ReservationSource | None = None
+    reference_kinds: tuple[ReferenceKind, ...] = ()
 
 
 def _registered_modules() -> tuple[ModuleSpec, ...]:
@@ -213,8 +224,9 @@ def _registered_modules() -> tuple[ModuleSpec, ...]:
     from tutti.modules.importer import MODULE as IMPORT
     from tutti.modules.inventar import MODULE as INVENTAR
     from tutti.modules.noten import MODULE as NOTEN
+    from tutti.modules.organisation import MODULE as ORGANISATION
 
-    return (NOTEN, IMPORT, INVENTAR)
+    return (NOTEN, IMPORT, INVENTAR, ORGANISATION)
 
 
 MODULES: tuple[ModuleSpec, ...] = _registered_modules()
@@ -260,9 +272,9 @@ def permission_sections(group: Group) -> list[tuple[str, tuple[Permission, ...]]
     :param group: Group whose enabled modules decide which module permissions are offered.
     :return: Pairs of area label and permissions: the core first, then each enabled module.
     """
-    sections: list[tuple[str, tuple[Permission, ...]]] = [("Gruppe", CORE_PERMISSIONS)]
+    sections: list[tuple[str, tuple[Permission, ...]]] = [(_("Gruppe"), CORE_PERMISSIONS)]
     sections.extend(
-        (module.label, module.permissions)
+        (shown(module.label), module.permissions)
         for module in enabled_modules(group)
         if module.permissions
     )
@@ -314,6 +326,59 @@ def usable_modules(ctx: GroupContext) -> tuple[ModuleSpec, ...]:
         for module in enabled_modules(ctx.group)
         if module.read_permission is None or ctx.can(module.read_permission)
     )
+
+
+def module_of(key: str) -> ModuleSpec | None:
+    """Finds a module by its key.
+
+    :param key: Key of the module.
+    :return: Its spec, ``None`` for an unknown key.
+    """
+    return next((module for module in MODULES if module.key == key), None)
+
+
+def module_readable(ctx: GroupContext, key: str) -> bool:
+    """Tells whether the group has a module on and the user may read it.
+
+    Modules that refer to objects of another module (#453) show those references only then.
+
+    :param ctx: Group context of the request.
+    :param key: Key of the module.
+    :return: ``True`` when the module is on and its read permission (if any) is held.
+    """
+    spec = module_of(key)
+    if spec is None or not module_enabled(ctx.group, key):
+        return False
+    return spec.read_permission is None or ctx.can(spec.read_permission)
+
+
+def reservable_kind(ctx: GroupContext, key: str) -> LoanKind | None:
+    """Finds a loan kind whose objects may be reserved, while the user may read its module (#453).
+
+    :param ctx: Group context of the request.
+    :param key: Loan kind, ``<module>.<object>``.
+    :return: The kind, ``None`` when it is unknown, not reservable, its module is off or the user
+        may not read it.
+    """
+    for module in usable_modules(ctx):
+        for kind in module.loan_kinds:
+            if kind.key == key and kind.reservable:
+                return kind
+    return None
+
+
+def usable_reference_kind(ctx: GroupContext, key: str) -> ReferenceKind | None:
+    """Finds a kind of reference whose module is on and whose permission the user holds (#453).
+
+    :param ctx: Group context of the request.
+    :param key: Kind, ``<module>.<object>``.
+    :return: The kind, ``None`` otherwise; references of it are then not shown.
+    """
+    for module in usable_modules(ctx):
+        for kind in module.reference_kinds:
+            if kind.key == key and ctx.can(kind.permission):
+                return kind
+    return None
 
 
 def require_module(key: str) -> Callable[..., None]:
@@ -507,14 +572,14 @@ def _resolve(entry: NavEntry, base: str, current_path: str) -> NavLink:
     """
     url = base + entry.path
     return NavLink(
-        entry.key, entry.label, entry.icon, url, _is_active(entry, url, current_path, base)
+        entry.key, shown(entry.label), entry.icon, url, _is_active(entry, url, current_path, base)
     )
 
 
 # The menu of the member's own things (#466), above the module menus
-MINE_SECTION = ("mine", "Für mich", "person")
+MINE_SECTION = ("mine", N_("Für mich"), "person")
 # The menu of the loans of all modules, a part of the core, after the module menus
-LOANS_SECTION = ("loans", "Ausleihe", "box-arrow-up-right")
+LOANS_SECTION = ("loans", N_("Ausleihe"), "box-arrow-up-right")
 
 
 def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
@@ -548,15 +613,17 @@ def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]
             (mine if entry.mine else menus.setdefault(owner, [])).append(link)
     sections: list[NavSection] = []
     if mine:
-        sections.append(NavSection(*MINE_SECTION, tuple(mine)))
+        key, label, icon = MINE_SECTION
+        sections.append(NavSection(key, _(label), icon, tuple(mine)))
     sections.extend(
-        NavSection(module.key, module.label, module.nav_icon, tuple(menus[module.key]))
+        NavSection(module.key, shown(module.label), module.nav_icon, tuple(menus[module.key]))
         for module in modules
         if menus.get(module.key)
     )
     loans = group_core_nav(ctx, current_path)
     if loans:
-        sections.append(NavSection(*LOANS_SECTION, tuple(loans)))
+        key, label, icon = LOANS_SECTION
+        sections.append(NavSection(key, _(label), icon, tuple(loans)))
     return sections
 
 
@@ -579,8 +646,8 @@ def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
     # The pages per person lie below /loans, but have their own entry
     active = not on_people and (current_path == url or current_path.startswith(url + "/"))
     return [
-        NavLink("loans", "Ausgeliehen", "box-arrow-up-right", url, active),
-        NavLink("loan_people", "Nach Person", "people", people, on_people),
+        NavLink("loans", _("Ausgeliehen"), "box-arrow-up-right", url, active),
+        NavLink("loan_people", _("Nach Person"), "people", people, on_people),
     ]
 
 
@@ -602,7 +669,7 @@ def group_tiles(ctx: GroupContext) -> list[tuple[str, str]]:
     """
     base = f"/g/{ctx.group.slug}"
     return [
-        (tile.label, base + tile.path)
+        (shown(tile.label), base + tile.path)
         for module in usable_modules(ctx)
         for tile in module.tiles
         if not tile.permission or ctx.can(tile.permission)
@@ -618,7 +685,7 @@ def personal_group_tiles(db: Session, ctx: GroupContext) -> list[tuple[str, str]
     """
     base = f"/g/{ctx.group.slug}"
     return [
-        (tile.label, base + tile.path)
+        (shown(tile.label), base + tile.path)
         for module in enabled_modules(ctx.group)
         if module.personal_tiles is not None
         for tile in module.personal_tiles(db, ctx)
@@ -637,7 +704,7 @@ def terms_scope_sections(group: Group) -> list[tuple[str, str, tuple[TermsScope,
     for module in enabled_modules(group):
         scopes = tuple(scope for kind in module.loan_kinds for scope in kind.terms_scopes)
         if scopes:
-            sections.append((module.key, module.label, scopes))
+            sections.append((module.key, shown(module.label), scopes))
     return sections
 
 
@@ -658,33 +725,37 @@ def all_terms_scopes() -> dict[str, TermsScope]:
 # Pages of the group administration that belong to the core (#466), paths below /g/{slug}.
 # "Gruppe": what makes up the group
 GROUP_ADMIN_ENTRIES = (
-    NavEntry("settings", "Allgemein", "gear", "/admin/settings", GROUP_ADMIN),
-    NavEntry("members", "Mitglieder", "people", "/admin/members", GROUP_ADMIN),
-    NavEntry("roles", "Rollen", "shield-check", "/admin/roles", ROLES_ADMIN),
+    NavEntry("settings", N_("Allgemein"), "gear", "/admin/settings", GROUP_ADMIN),
+    NavEntry("members", N_("Mitglieder"), "people", "/admin/members", GROUP_ADMIN),
+    NavEntry("roles", N_("Rollen"), "shield-check", "/admin/roles", ROLES_ADMIN),
 )
 # Instruments and their names on parts: set up for the score archive, so shown in its section while
 # the group has it on, else under "Gruppe" (members still name their instruments)
 INSTRUMENTS_ENTRY = NavEntry(
-    "instruments", "Instrumente & Stimmen", "music-note-beamed", "/admin/instruments", GROUP_ADMIN
+    "instruments",
+    N_("Instrumente & Stimmen"),
+    "music-note-beamed",
+    "/admin/instruments",
+    GROUP_ADMIN,
 )
 # Loan terms per scope (#419) and the lines to sign on the slip (#420): shown to whoever may change
 # the text of at least one scope or runs the group, so it has no single permission and is added by
 # ``group_admin_sections`` itself. The page is titled "Leihbedingungen & Unterschriften", the entry
 # keeps the short name so it fits the sidebar.
 LOAN_TERMS_ENTRY = NavEntry(
-    "loan-terms", "Leihbedingungen", "file-earmark-text", "/admin/loan-terms"
+    "loan-terms", N_("Leihbedingungen"), "file-earmark-text", "/admin/loan-terms"
 )
 # The shop list of the group (#490), shared by the purchase data of every module: shown to whoever
 # may maintain it (``shops_routes.may_manage_shops``), so it has no single permission and is added
 # by ``group_admin_sections`` itself
-SHOPS_ENTRY = NavEntry("shops", "Shops & Händler", "shop", "/admin/shops")
+SHOPS_ENTRY = NavEntry("shops", N_("Shops & Händler"), "shop", "/admin/shops")
 # Its section "Einkauf", after the loan terms, so the first page of the administration stays the
 # one of the modules
-PURCHASES_SECTION = ("purchases", "Einkauf", "cart")
+PURCHASES_SECTION = ("purchases", N_("Einkauf"), "cart")
 # "Auswertung": figures about the group
 EVALUATION_ENTRIES = (
-    NavEntry("stats", "Statistik", "bar-chart", "/admin/stats", GROUP_ADMIN),
-    NavEntry("usage", "Verbrauch", "speedometer2", "/admin/usage", GROUP_ADMIN),
+    NavEntry("stats", N_("Statistik"), "bar-chart", "/admin/stats", GROUP_ADMIN),
+    NavEntry("usage", N_("Verbrauch"), "speedometer2", "/admin/usage", GROUP_ADMIN),
 )
 # Key of the module whose section takes the instruments
 SCORES_MODULE = "noten"
@@ -693,15 +764,15 @@ SCORES_MODULE = "noten"
 APP_ADMIN_ENTRIES = (
     # First and the entry of /admin: installation, version, source code and licence, room for
     # general topics to come
-    NavEntry("general", "Allgemein", "info-circle", "/general"),
-    NavEntry("groups", "Gruppen", "collection", "/groups"),
-    NavEntry("instruments", "Instrumente", "music-note-beamed", "/instruments"),
-    NavEntry("accounts", "Konten", "building", "/accounts"),
-    NavEntry("catalog", "Referenzkatalog", "journal-bookmark", "/catalog"),
-    NavEntry("quotas", "Kontingente", "speedometer2", "/quotas"),
-    NavEntry("stats", "Statistik", "bar-chart", "/stats"),
+    NavEntry("general", N_("Allgemein"), "info-circle", "/general"),
+    NavEntry("groups", N_("Gruppen"), "collection", "/groups"),
+    NavEntry("instruments", N_("Instrumente"), "music-note-beamed", "/instruments"),
+    NavEntry("accounts", N_("Konten"), "building", "/accounts"),
+    NavEntry("catalog", N_("Referenzkatalog"), "journal-bookmark", "/catalog"),
+    NavEntry("quotas", N_("Kontingente"), "speedometer2", "/quotas"),
+    NavEntry("stats", N_("Statistik"), "bar-chart", "/stats"),
     # Last on purpose: the factory reset of the whole instance (#531), not in the demo
-    NavEntry("reset", "Zurücksetzen", "exclamation-octagon", "/reset"),
+    NavEntry("reset", N_("Zurücksetzen"), "exclamation-octagon", "/reset"),
 )
 
 
@@ -758,7 +829,7 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
     group_entries = (*GROUP_ADMIN_ENTRIES, *(() if scores_on else (INSTRUMENTS_ENTRY,)))
     has_scopes = any(scopes for _key, _label, scopes in terms_scope_sections(ctx.group))
     candidates = [
-        ("group", "Gruppe", "people", group_entries),
+        ("group", N_("Gruppe"), "people", group_entries),
         *(
             (
                 module.key,
@@ -770,13 +841,13 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
         ),
         (*LOANS_SECTION, (LOAN_TERMS_ENTRY,) if has_scopes and may_open_terms_page(ctx) else ()),
         (*PURCHASES_SECTION, (SHOPS_ENTRY,) if may_manage_shops(ctx) else ()),
-        ("evaluation", "Auswertung", "bar-chart", EVALUATION_ENTRIES),
+        ("evaluation", N_("Auswertung"), "bar-chart", EVALUATION_ENTRIES),
     ]
     sections = []
     for key, label, icon, entries in candidates:
         links = _links(entries, base, current_path, ctx)
         if links:
-            sections.append(NavSection(key, label, icon, tuple(links)))
+            sections.append(NavSection(key, shown(label), icon, tuple(links)))
     return sections
 
 

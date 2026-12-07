@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.models import (
     ImportJob,
     ImportJobStatus,
@@ -38,6 +39,7 @@ from tutti.modules.importer.forscore_upload import (
 from tutti.modules.importer.service import (
     create_job,
     delete_job,
+    display_message,
     group_score_set,
     preview_png,
     queue_positions,
@@ -95,7 +97,7 @@ class ImportJobOut(BaseModel):
             filename=job.filename,
             status=job.status,
             progress=job.progress,
-            message=job.message,
+            message=display_message(job.message) if job.message else job.message,
             page_count=job.page_count,
             size_bytes=job.size_bytes,
             created_at=job.created_at,
@@ -172,17 +174,17 @@ def upload_imports(
         and group_score_set(db, ctx.group.id, target_score_set_id) is None
     ):
         raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "Der Notensatz gehört nicht zu dieser Gruppe."
+            status.HTTP_404_NOT_FOUND, _("Der Notensatz gehört nicht zu dieser Gruppe.")
         )
     jobs = []
     for upload in files:
         name = upload.filename or ""
         try:
             if is_backup(name):
-                raise RejectedUploadError(BACKUP_REFUSED)
+                raise RejectedUploadError(_(BACKUP_REFUSED))
             if is_setlist_export(name, upload.file.read(2)):
                 if not ctx.can(SETLIST_PERMISSION):
-                    raise HTTPException(status.HTTP_403_FORBIDDEN, NO_SETLISTS)
+                    raise HTTPException(status.HTTP_403_FORBIDDEN, _(NO_SETLISTS))
                 upload.file.seek(0)
                 outcome = import_setlist_export(
                     db,
@@ -243,7 +245,7 @@ def delete_import(request: Request, ctx: ApiImportAccess, job: GroupJob, db: DbS
     :raises HTTPException: 409 while the job is running.
     """
     if job.status == ImportJobStatus.RUNNING:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Der Import läuft gerade.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _("Der Import läuft gerade."))
     delete_job(db, request.app.state.settings, job)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -367,7 +369,7 @@ def finished(job: GroupJob) -> ImportJob:
     :raises HTTPException: 409 while the job is queued, running or failed.
     """
     if job.status != ImportJobStatus.DONE:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Der Import ist noch nicht fertig.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _("Der Import ist noch nicht fertig."))
     return job
 
 

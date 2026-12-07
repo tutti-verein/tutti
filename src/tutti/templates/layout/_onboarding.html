@@ -9,23 +9,23 @@
   <div class="nw-onboarding-text">
     <i class="bi bi-person-check nw-onboarding-icon" aria-hidden="true"></i>
     <div>
-      <h2 id="onboarding-title" class="nw-onboarding-title">Willkommen bei Tutti!</h2>
-      <p class="mb-0">Richte kurz dein Profil ein: Wähle deine Instrumente, dann siehst du in den Noten zuerst deine Stimmen.</p>
+      <h2 id="onboarding-title" class="nw-onboarding-title">{{ _("Willkommen bei Tutti!") }}</h2>
+      <p class="mb-0">{{ _("Richte kurz dein Profil ein: Wähle deine Instrumente, dann siehst du in den Noten zuerst deine Stimmen.") }}</p>
     </div>
   </div>
   <form method="post" action="/me/onboarding" class="nw-onboarding-actions">
     {% include "_csrf.html" %}
     <input type="hidden" name="next" value="{{ request.url.path }}">
-    <a class="btn btn-primary" href="{{ profile_url }}">Profil einrichten</a>
-    <button class="btn btn-outline-secondary" name="state" value="open">Später</button>
-    <button class="btn btn-link" name="state" value="skipped">Überspringen</button>
+    <a class="btn btn-primary" href="{{ profile_url }}">{{ _("Profil einrichten") }}</a>
+    <button class="btn btn-outline-secondary" name="state" value="open">{{ _("Später") }}</button>
+    <button class="btn btn-link" name="state" value="skipped">{{ _("Überspringen") }}</button>
   </form>
 </section>
 {% else %}
-<form method="post" action="/me/onboarding" class="nw-onboarding-hint" aria-label="Profil einrichten">
+<form method="post" action="/me/onboarding" class="nw-onboarding-hint" aria-label="{{ _("Profil einrichten") }}">
   {% include "_csrf.html" %}
   <input type="hidden" name="next" value="{{ request.url.path }}">
-  <span><i class="bi bi-person-gear" aria-hidden="true"></i>Dein Profil ist noch nicht eingerichtet: {% for step, done in onboarding.steps if not done %}<a href="{{ profile_url }}">{{ step.label }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
-  <button class="btn btn-link btn-sm" name="state" value="skipped">Nicht mehr anzeigen</button>
+  <span><i class="bi bi-person-gear" aria-hidden="true"></i>{{ _("Dein Profil ist noch nicht eingerichtet:") }} {% for step, done in onboarding.steps if not done %}<a href="{{ profile_url }}">{{ step.label }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+  <button class="btn btn-link btn-sm" name="state" value="skipped">{{ _("Nicht mehr anzeigen") }}</button>
 </form>
 {% endif %}

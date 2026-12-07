@@ -12,17 +12,17 @@
    Import with context, like _purchase.html. #}
 {% from "_terms.html" import terms_text %}
 
-{% macro loan_badge(loan, show_name=False, word="ausgeliehen") -%}
+{% macro loan_badge(loan, show_name=False, word=_("ausgeliehen")) -%}
 {% if loan %}
 {% set overdue = loan.due_on and loan.due_on < today_date() %}
 <span class="nw-badge {{ 'nw-badge-danger' if overdue else 'nw-badge-accent' }}">
   <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
-  {% if overdue %}überfällig{% else %}{{ word }}{% endif %}{% if show_name %} · {{ loan.recipient_name }}{% endif %}{% if loan.due_on and not overdue %} bis {{ loan.due_on|date_de }}{% endif %}
+  {% if overdue %}{{ _("überfällig") }}{% else %}{{ word }}{% endif %}{% if show_name %} · {{ loan.recipient_name }}{% endif %}{% if loan.due_on and not overdue %} {{ _("bis %(date)s", date=loan.due_on|date_de) }}{% endif %}
 </span>
 {% endif %}
 {%- endmacro %}
 
-{% macro loan_section(ctx, loan, kind, object_id, can_lend, label="Ausleihe", action="Ausleihen", word="ausgeliehen", idle="Im Archiv, nicht ausgeliehen.", slip="Leihschein", confirmable=False, last_return=None) -%}
+{% macro loan_section(ctx, loan, kind, object_id, can_lend, label=_("Ausleihe"), action=pgettext("action", "Ausleihen"), word=_("ausgeliehen"), idle=_("Im Archiv, nicht ausgeliehen."), slip=_("Leihschein"), confirmable=False, last_return=None) -%}
 {% if loan or can_lend or last_return %}
 <section class="nw-section" id="ausleihe" aria-labelledby="loan-heading">
   <div class="nw-section-head">
@@ -37,28 +37,28 @@
     <p class="mb-2">{{ loan_badge(loan, word=word) }}</p>
     <dl class="nw-facts">
       {% if can_lend %}
-      <div><dt>Bei</dt><dd>{{ loan.recipient_name }}{% if loan.recipient_kind.value == "member" and not loan.recipient_membership_id %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}</dd></div>
-      {% if loan.recipient_contact %}<div><dt>Kontakt</dt><dd>{{ loan.recipient_contact }}</dd></div>{% endif %}
+      <div><dt>{{ _("Bei") }}</dt><dd>{{ loan.recipient_name }}{% if loan.recipient_kind.value == "member" and not loan.recipient_membership_id %} <span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>{% endif %}</dd></div>
+      {% if loan.recipient_contact %}<div><dt>{{ _("Kontakt") }}</dt><dd>{{ loan.recipient_contact }}</dd></div>{% endif %}
       {% endif %}
-      <div><dt>Seit</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
-      <div><dt>Zurück bis</dt><dd>{{ loan.due_on|date_de if loan.due_on else "offen" }}</dd></div>
-      {% if can_lend and loan.condition_out %}<div><dt>Zustand</dt><dd>{{ loan.condition_out|condition_label }}</dd></div>{% endif %}
-      {% if can_lend and loan.note %}<div><dt>Notiz</dt><dd>{{ loan.note }}</dd></div>{% endif %}
+      <div><dt>{{ _("Seit") }}</dt><dd>{{ loan.issued_on|date_de }}</dd></div>
+      <div><dt>{{ _("Zurück bis") }}</dt><dd>{{ loan.due_on|date_de if loan.due_on else _("offen") }}</dd></div>
+      {% if can_lend and loan.condition_out %}<div><dt>{{ _("Zustand") }}</dt><dd>{{ loan.condition_out|condition_label }}</dd></div>{% endif %}
+      {% if can_lend and loan.note %}<div><dt>{{ _("Notiz") }}</dt><dd>{{ loan.note }}</dd></div>{% endif %}
       {% if can_lend and (loan.confirmed_at or (confirmable and loan.recipient_kind.value == "member")) %}
-      <div><dt>Bestätigt</dt><dd>{% if loan.confirmed_at %}am {{ loan.confirmed_at|datetime_de }}, {{ "mit Leihbedingungen" if loan.confirmed_terms else "ohne Leihbedingungen" }}{% else %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> noch nicht bestätigt</span>{% endif %}</dd></div>
+      <div><dt>{{ _("Bestätigt") }}</dt><dd>{% if loan.confirmed_at %}{{ _("am %(date)s", date=loan.confirmed_at|datetime_de) }}, {{ _("mit Leihbedingungen") if loan.confirmed_terms else _("ohne Leihbedingungen") }}{% else %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("noch nicht bestätigt") }}</span>{% endif %}</dd></div>
       {% endif %}
     </dl>
     {% if can_lend and loan.confirmed_terms %}
     <details class="nw-terms-confirmed">
-      <summary>Bestätigte Leihbedingungen</summary>
+      <summary>{{ _("Bestätigte Leihbedingungen") }}</summary>
       {{ terms_text(loan.confirmed_terms) }}
     </details>
     {% endif %}
     {% if can_lend %}
     <div class="nw-actions mt-3">
-      <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
-      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> Verlängern</a>
-      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ slip }} drucken</a>
+      <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Verlängern") }}</a>
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("%(slip)s drucken", slip=slip) }}</a>
     </div>
     {% endif %}
   </div>
@@ -66,9 +66,9 @@
   <p class="nw-muted">{{ idle }}</p>
   {% if last_return %}
   <div class="nw-card">
-    <p class="mb-2">Zuletzt bei {{ last_return.recipient_name }}, zurück am {{ last_return.returned_on|date_de }}.</p>
+    <p class="mb-2">{{ _("Zuletzt bei %(name)s, zurück am %(date)s.", name=last_return.recipient_name, date=last_return.returned_on|date_de) }}</p>
     <div class="nw-actions">
-      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ last_return.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Rücknahmebeleg drucken</a>
+      <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ last_return.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Rücknahmebeleg drucken") }}</a>
     </div>
   </div>
   {% endif %}

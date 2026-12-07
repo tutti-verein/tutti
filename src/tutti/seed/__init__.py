@@ -17,8 +17,15 @@ Musterhausen, each with every module switched on and a little of everything the 
   lines to sign on the slip with the guardian line (#420); Musterhausen prints none; in both
   groups the issued uniform set is confirmed in the app (#421), the clarinet is not yet; the
   members with issued items hold the own role "Ausrüstung" (``inventar.eigene``),
+- ``organisation``: in Beispielstadt this year's and last year's summer festival with work packages,
+  tasks in every status, times of day, milestones in every state and dependencies with a date
+  hint (#445); in Musterhausen a project in draft (#442),
 - ``importer``: an import job in Beispielstadt waiting for review, the last and optional step,
 - ``figures``: eight weeks of statistics.
+
+Exampleton Community Band (#576) gets the same as Beispielstadt, in English (``language``), so
+visitors and the reviewers of the app stores see an English demo; the interface language follows
+the browser or the user menu.
 
 The demo (``tutti.demo.reset``) and ``make seed`` use the same seed; the demo users of
 ``tutti.demo.users`` are added afterwards. All titles, names and files are invented, the PDFs and
@@ -56,6 +63,7 @@ from tutti.seed.inventar import (
     seed_share,
     seed_stock_loans,
 )
+from tutti.seed.language import ENGLISH_GROUPS
 from tutti.seed.loans import (
     seed_confirmations,
     seed_equipment_role,
@@ -71,16 +79,20 @@ from tutti.seed.noten import (
     seed_scores,
     seed_setlists,
 )
+from tutti.seed.organisation import seed_organisation
 
 logger = logging.getLogger(__name__)
 
 GROUPS = [
     ("beispielstadt", "Stadtkapelle Beispielstadt e.V."),
     ("musterhausen", "Brassband Musterhausen"),
+    # English content for visitors and the app review (#576), see ``language``
+    ("exampleton", "Exampleton Community Band"),
 ]
-# Group with the import job, the loan terms and the lines to sign, and the group that shares its
-# sound equipment with the other one
-IMPORT_GROUP = "beispielstadt"
+# Groups that show everything: the import job, the forScore comparison, the loan terms, the lines
+# to sign and the damage report. Beispielstadt in German, Exampleton in English (#576)
+FULL_GROUPS = frozenset({"beispielstadt", "exampleton"})
+# The group that shares its sound equipment with the other one
 SHARE = ("beispielstadt", "musterhausen")
 # Items a group does not own: the brass band borrows the sound equipment of the concert band
 BORROWED = {"musterhausen": frozenset({"Aktivlautsprecher"})}
@@ -95,7 +107,7 @@ def seed_group(
     :param settings: Settings naming the file store.
     :param slug: Slug of the new group.
     :param name: Display name of the new group.
-    :param pieces: Pieces in the order of ``PIECES``.
+    :param pieces: Pieces in the order of ``PIECES``, English ones for an English group.
     :param number: Position of the group in ``GROUPS``, seeds its random numbers.
     :return: The new group.
     """
@@ -119,7 +131,7 @@ def seed_group(
     if members:
         # The first member is the one the demo logs in as
         seed_folder_exports(db, group, members[0][1])
-    if slug == IMPORT_GROUP:
+    if slug in FULL_GROUPS:
         seed_forscore_sync(db, group)
         seed_loan_terms(db, group)
         seed_slip_signatures(group)
@@ -128,6 +140,7 @@ def seed_group(
     seed_confirmations(db, group)
     # So the members with issued items reach "Meine Ausrüstung" and confirm there
     seed_equipment_role(db, group)
+    seed_organisation(db, settings, group, members)
     seed_downloads(db, group, rng)
     db.flush()
     return group
@@ -143,9 +156,13 @@ def seed_groups(
     :param missing: Position, slug and name of each group to create.
     :param created: Filled with the new groups as they come, so the caller can clean up files.
     """
-    pieces = ensure_pieces(db)
+    # Pieces only in the languages of the groups created now, so a run that adds only German
+    # groups leaves no English pieces in the account
+    languages = {slug in ENGLISH_GROUPS for _number, slug, _name in missing}
+    pieces = {language: ensure_pieces(db, english=language) for language in sorted(languages)}
     for number, slug, name in missing:
-        created.append(seed_group(db, settings, slug, name, pieces, number))
+        pieces_of_group = pieces[slug in ENGLISH_GROUPS]
+        created.append(seed_group(db, settings, slug, name, pieces_of_group, number))
     by_slug = {group.slug: group for group in db.scalars(select(Group))}
     owner, recipient = (by_slug.get(slug) for slug in SHARE)
     if owner in created and recipient is not None:
@@ -182,8 +199,7 @@ def seed(db: Session, settings: Settings) -> int:
         db.rollback()
         remove_files(settings, group_ids)
         raise
-    importer = next((group for group in created if group.slug == IMPORT_GROUP), None)
-    if importer is not None:
+    for importer in [group for group in created if group.slug in FULL_GROUPS]:
         try_import(db, settings, importer)
     return len(group_ids)
 
@@ -222,4 +238,4 @@ def main() -> None:
     print(f"Demo-Gruppen angelegt: {created_groups}")
 
 
-__all__ = ["GROUPS", "PIECES", "main", "seed", "seed_inventory"]
+__all__ = ["FULL_GROUPS", "GROUPS", "PIECES", "main", "seed", "seed_inventory"]

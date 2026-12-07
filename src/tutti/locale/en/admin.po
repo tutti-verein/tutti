@@ -1,0 +1,1015 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the administration: app and group administration, roles, members, accounts, quotas (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Konto angelegt."
+msgstr "Account created."
+
+msgid "Der Import ist fehlgeschlagen."
+msgstr "The import failed."
+
+msgid "Konto importiert."
+msgstr "Account imported."
+
+msgid "Konto umbenannt."
+msgstr "Account renamed."
+
+msgid "Zustand geändert: {state}."
+msgstr "State changed: {state}."
+
+msgid "Das Konto ist bereits gelöscht."
+msgstr "The account has already been deleted."
+
+msgid "einer Gruppe"
+msgid_plural "{num} Gruppen"
+msgstr[0] "one group"
+msgstr[1] "{num} groups"
+
+msgid "Konto „{name}“ mit {groups} endgültig gelöscht."
+msgstr "Account “{name}” with {groups} deleted permanently."
+
+msgid "Gruppe zugeordnet."
+msgstr "Group assigned."
+
+msgid "Besitzer hinzugefügt."
+msgstr "Owner added."
+
+msgid "Besitzer entfernt."
+msgstr "Owner removed."
+
+msgid "aktiv"
+msgstr "active"
+
+msgid "nur lesen"
+msgstr "read-only"
+
+msgid "zur Löschung"
+msgstr "pending deletion"
+
+msgid "Es gibt keinen Benutzer mit dieser E-Mail-Adresse. Er muss sich schon einmal angemeldet haben."
+msgstr "There is no user with this email address. They must have logged in at least once."
+
+msgid "Das Konto gibt es nicht."
+msgstr "The account does not exist."
+
+msgid "Gruppe angelegt."
+msgstr "Group created."
+
+msgid "Instrument hinzugefügt."
+msgstr "Instrument added."
+
+msgid "Schreibweise hinzugefügt."
+msgstr "Spelling added."
+
+msgid "Instrument umbenannt."
+msgstr "Instrument renamed."
+
+msgid "Instrument gelöscht."
+msgstr "Instrument deleted."
+
+msgid "Schreibweise entfernt."
+msgstr "Spelling removed."
+
+msgid "Dieser Kurzname ist nicht verfügbar."
+msgstr "This short name is not available."
+
+msgid "Zurück zur Gruppe"
+msgstr "Back to the group"
+
+msgid "Zurück zur Startseite"
+msgstr "Back to the start page"
+
+msgid "Stück aufgenommen."
+msgstr "Piece added."
+
+msgid "Stück gespeichert."
+msgstr "Piece saved."
+
+msgid "Das Stück ist noch in Notensätzen in Gebrauch."
+msgstr "The piece is still used by score sets."
+
+msgid "Stück gelöscht."
+msgstr "Piece deleted."
+
+msgid "Der Titel fehlt."
+msgstr "The title is missing."
+
+msgid "Der eingegebene Name stimmt nicht mit dem Namen der Installation überein."
+msgstr "The name you entered does not match the name of the installation."
+
+msgid "Gerade läuft noch ein Import oder ein Export eines Kontos. Bitte warte, bis er fertig ist, und setze Tutti dann zurück."
+msgstr "An import or an account export is still running. Wait until it is done, then reset Tutti."
+
+msgid "Tutti wird gerade schon zurückgesetzt."
+msgstr "Tutti is already being reset."
+
+msgid "Bitte die Eingaben prüfen."
+msgstr "Please check your input."
+
+msgid "Einstellungen gespeichert."
+msgstr "Settings saved."
+
+msgid "Module gespeichert."
+msgstr "Modules saved."
+
+msgid "Logo gespeichert."
+msgstr "Logo saved."
+
+msgid "Logo entfernt."
+msgstr "Logo removed."
+
+msgid "Schmuckschrift gespeichert."
+msgstr "Decorative font saved."
+
+msgid "Schmuckschrift entfernt."
+msgstr "Decorative font removed."
+
+msgid "{name} aufgenommen. Wähle jetzt die Rollen."
+msgstr "{name} added. Now choose their roles."
+
+msgid "{name} aufgenommen."
+msgstr "{name} added."
+
+msgid "Die Instrumentenliste pflegt der App-Admin."
+msgstr "The app admin maintains the instrument list."
+
+msgid "{name} entfernt. Noch offen: {what}. Die Ausleihen bleiben mit dem Namen stehen, bis sie zurückgenommen werden."
+msgstr "{name} removed. Still open: {what}. The loans stay listed with the name until they are taken back."
+
+msgid "Mitglied entfernt."
+msgstr "Member removed."
+
+msgid "Dieses Instrument gibt es schon."
+msgstr "This instrument already exists."
+
+msgid "Dieses Instrument wird noch verwendet."
+msgstr "This instrument is still in use."
+
+msgid "Dieses Synonym ist schon vergeben."
+msgstr "This synonym is already taken."
+
+msgid "Die Stimmung gehört zur Stimme, nicht zum Instrument. Lege „{name}“ an und gib die Stimmung „{tuning}“ bei den Stimmen an."
+msgstr "The pitch belongs to the part, not to the instrument. Create “{name}” and enter the pitch “{tuning}” on the parts."
+
+msgid "Profil angelegt."
+msgstr "Profile created."
+
+msgid "Profil gespeichert."
+msgstr "Profile saved."
+
+msgid "Profil gelöscht."
+msgstr "Profile deleted."
+
+msgid "Der Name des Profils fehlt."
+msgstr "The name of the profile is missing."
+
+msgid "Kontingent gespeichert."
+msgstr "Quota saved."
+
+msgid "Es gibt schon ein Profil mit diesem Namen."
+msgstr "A profile with this name already exists."
+
+msgid "Speicher"
+msgstr "Storage"
+
+msgid "Mitglieder"
+msgstr "Members"
+
+msgid "Gruppen"
+msgstr "Groups"
+
+msgid "Importseiten im Monat"
+msgstr "Import pages per month"
+
+msgid "Seiten der Bildanalyse im Monat"
+msgstr "Image analysis pages per month"
+
+msgid "„{text}“ ist keine Zahl."
+msgstr "“{text}” is not a number."
+
+msgid "„{text}“ ist als Grenze nicht zulässig."
+msgstr "“{text}” is not allowed as a limit."
+
+msgid "Rolle angelegt."
+msgstr "Role created."
+
+msgid "Rolle gespeichert."
+msgstr "Role saved."
+
+msgid "Rolle gelöscht."
+msgstr "Role deleted."
+
+msgid "{name} hat jetzt die Rolle."
+msgstr "{name} now has the role."
+
+msgid "{name} hatte die Rolle schon."
+msgstr "{name} already had the role."
+
+msgid "Rolle bei {name} entfernt."
+msgstr "Role removed from {name}."
+
+msgid "{name} hatte die Rolle nicht."
+msgstr "{name} did not have the role."
+
+msgid "Rollen von {name} gespeichert."
+msgstr "Roles of {name} saved."
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Komponist"
+msgstr "Composer"
+
+msgid "Arrangeur"
+msgstr "Arranger"
+
+msgid "Verlag"
+msgstr "Publisher"
+
+msgid "Genre"
+msgstr "Genre"
+
+msgid "GEMA-Werknummer"
+msgstr "GEMA work number"
+
+msgid "Enthaltene Module (nichts angekreuzt: alle)"
+msgstr "Included modules (none ticked: all)"
+
+msgid "GB"
+msgstr "GB"
+
+msgid "unbegrenzt"
+msgstr "unlimited"
+
+msgid "Name"
+msgstr "Name"
+
+msgid "Umbenennen"
+msgstr "Rename"
+
+msgctxt "account"
+msgid "Zustand"
+msgstr "State"
+
+msgid "„Nur lesen“ sperrt das Schreiben in allen Gruppen des Kontos, Lesen und Export gehen weiter. „Zur Löschung“ blendet die Gruppen aus."
+msgstr "“Read only” blocks writing in all groups of the account, reading and export keep working. “Marked for deletion” hides the groups."
+
+msgid "Zustand setzen"
+msgstr "Set state"
+
+msgid "Keine Gruppen."
+msgstr "No groups."
+
+msgid "Gruppe zuordnen"
+msgstr "Assign group"
+
+msgid "Zuordnen"
+msgstr "Assign"
+
+msgid "Besitzer"
+msgstr "Owners"
+
+msgid "%(name)s wirklich als Besitzer entfernen?"
+msgstr "Really remove %(name)s as owner?"
+
+msgid "Entfernen"
+msgstr "Remove"
+
+msgid "E-Mail des neuen Besitzers"
+msgstr "Email of the new owner"
+
+msgid "Hinzufügen"
+msgstr "Add"
+
+msgid "Kontingent"
+msgstr "Quota"
+
+msgid "Profil"
+msgstr "Profile"
+
+msgid "ohne Profil (unbegrenzt)"
+msgstr "no profile (unlimited)"
+
+msgid "Einzelne Grenzen überschreiben das Profil. Leer lassen übernimmt das Profil."
+msgstr "Single limits override the profile. Leave empty to use the profile."
+
+msgid "Kontingent speichern"
+msgstr "Save quota"
+
+msgid "Konto endgültig löschen"
+msgstr "Delete account permanently"
+
+msgid "Alle Konten"
+msgstr "All accounts"
+
+msgid "Konto „%(name)s“ mit allen Gruppen und Daten endgültig löschen?"
+msgstr "Permanently delete account “%(name)s” with all its groups and data?"
+
+msgid "Alles an diesem Konto wird dauerhaft entfernt: alle Gruppen mit Noten, Setlists, Importen, Inventar, Dateien, Statistiken und Exporten. Das lässt sich nicht rückgängig machen. Sicherungen behalten die Daten, bis ihre Aufbewahrungsfrist abgelaufen ist."
+msgstr "Everything in this account is removed permanently: all groups with sheet music, setlists, imports, inventory, files, statistics and exports. This cannot be undone. Backups keep the data until their retention period has expired."
+
+msgid "Zum Bestätigen den Namen des Kontos eingeben: <strong>%(name)s</strong>"
+msgstr "To confirm, enter the name of the account: <strong>%(name)s</strong>"
+
+msgid "Endgültig löschen"
+msgstr "Delete permanently"
+
+msgid "Nicht alles konnte übernommen werden:"
+msgstr "Not everything could be imported:"
+
+msgid "Legt aus einem Export einer anderen Installation ein neues Konto mit seinen Gruppen, Notensätzen, Dateien und Setlists an. Mitglieder gehören nicht zum Export, die Gruppen beginnen ohne Mitglieder."
+msgstr "Creates a new account from an export of another installation, with its groups, score sets, files and setlists. Members are not part of the export, the groups start without members."
+
+msgid "Export (ZIP)"
+msgstr "Export (ZIP)"
+
+msgid "E-Mail des Besitzers (leer: du selbst)"
+msgstr "Email of the owner (empty: yourself)"
+
+msgid "Importieren"
+msgstr "Import"
+
+msgid "Export importieren"
+msgstr "Import export"
+
+msgid "%(num)s Besitzer"
+msgid_plural "%(num)s Besitzer"
+msgstr[0] "%(num)s owner"
+msgstr[1] "%(num)s owners"
+
+msgid "Name des neuen Kontos"
+msgstr "Name of the new account"
+
+msgid "E-Mail des ersten Besitzers"
+msgstr "Email of the first owner"
+
+msgid "Konto anlegen"
+msgstr "Create account"
+
+msgid "Konten"
+msgstr "Accounts"
+
+msgid "Ein Konto ist ein Kunde, meist ein Verein, und besitzt eine oder mehrere Gruppen."
+msgstr "An account is a customer, usually a club, and owns one or more groups."
+
+msgid "App-Verwaltung"
+msgstr "App administration"
+
+msgid "Titel, Komponist …"
+msgstr "Title, composer …"
+
+msgid "Suche im Referenzkatalog"
+msgstr "Search the reference catalog"
+
+msgid "Suchen"
+msgstr "Search"
+
+msgid "Keine Stücke."
+msgstr "No pieces."
+
+msgid "Neues Referenzstück"
+msgstr "New reference piece"
+
+msgid "Aufnehmen"
+msgstr "Add"
+
+msgid "Referenzkatalog"
+msgstr "Reference catalog"
+
+msgid "Stücke, die jede Gruppe nutzen, aber keine ändern kann. Bearbeitet eine Gruppe ein Referenzstück, entsteht eine Kopie in ihrem Konto."
+msgstr "Pieces that every group may use but none may change. If a group edits a reference piece, a copy is made in its account."
+
+msgid "Es gibt %(num)s Stück."
+msgid_plural "Es gibt %(num)s Stücke."
+msgstr[0] "There is %(num)s piece."
+msgstr[1] "There are %(num)s pieces."
+
+msgid "Speichern"
+msgstr "Save"
+
+msgid "Das Referenzstück „%(title)s“ wirklich löschen?"
+msgstr "Really delete the reference piece “%(title)s”?"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Schriftprobe"
+msgstr "Font sample"
+
+msgid "Beispiel-Setlist"
+msgstr "Sample setlist"
+
+msgid "Hier siehst du, wie diese Installation eingerichtet ist und welcher Stand läuft. Künftige allgemeine Einstellungen kommen ebenfalls hierher."
+msgstr "Here you see how this installation is set up and which version is running. Future general settings will be added here as well."
+
+msgid "Installation"
+msgstr "Installation"
+
+msgid "Anmeldung über"
+msgstr "Login via"
+
+msgid "Adresse"
+msgstr "Address"
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Commit"
+msgstr "Commit"
+
+msgid "Gebaut am"
+msgstr "Built on"
+
+msgid "Änderungen seit"
+msgstr "Changes since"
+
+msgid "Änderungen dieser Version"
+msgstr "Changes in this version"
+
+msgid "Vollständiger Changelog"
+msgstr "Full changelog"
+
+msgid "Quellcode und Lizenz"
+msgstr "Source code and license"
+
+msgid "Tutti steht unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later)."
+msgstr "Tutti is licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)."
+
+msgid "Quellcode"
+msgstr "Source code"
+
+msgid "Lizenztext"
+msgstr "License text"
+
+msgid "Für diese Installation ist keine Quellcode-Adresse hinterlegt (Variable <code>SOURCE_URL</code>)."
+msgstr "No source code address is set for this installation (variable <code>SOURCE_URL</code>)."
+
+msgid "Wer Tutti geändert betreibt, muss den Nutzern den geänderten Quellcode anbieten. Der Link steht für alle Angemeldeten im Fenster „Was ist neu“ unter der Version."
+msgstr "Anyone who runs a modified Tutti must offer the modified source code to its users. The link is shown to everyone logged in, in the “What’s new” window below the version."
+
+msgid "Allgemein"
+msgstr "General"
+
+msgid "Verwaltung"
+msgstr "Administration"
+
+msgid "Kurzname für die Adresse (optional)"
+msgstr "Short name for the address (optional)"
+
+msgid "Ohne Angabe entsteht er aus dem Namen. Er lässt sich später nicht ändern, weil er in den OIDC-Gruppen steht."
+msgstr "If left empty, it is derived from the name. It cannot be changed later because it appears in the OIDC groups."
+
+msgid "Konto"
+msgstr "Account"
+
+msgid "Nach dem Speichern nimmst du auf der Mitgliederseite die angemeldeten Benutzer auf und vergibst ihre Rollen. Beim Anbieter ist nichts anzulegen."
+msgstr "After saving, you add the logged-in users on the members page and assign their roles. Nothing needs to be created at the provider."
+
+msgid "Gruppe anlegen"
+msgstr "Create group"
+
+msgid "Neue Gruppe"
+msgstr "New group"
+
+msgid "Du wirst das erste Mitglied und Notenwart der Gruppe."
+msgstr "You become the first member and music librarian of the group."
+
+msgid "Gruppen, in denen du Mitglied bist"
+msgstr "Groups you are a member of"
+
+msgid "Du bist in keiner Gruppe Mitglied."
+msgstr "You are not a member of any group."
+
+msgid "Lege eine neue Gruppe an. Du wirst ihr erstes Mitglied und kannst danach die OIDC-Gruppen beim Anbieter anlegen."
+msgstr "Create a new group. You become its first member and can then create the OIDC groups at the provider."
+
+msgid "Die Liste gilt für alle Gruppen."
+msgstr "The list applies to all groups."
+
+msgid "Du kannst Instrumente und Synonyme hinzufügen."
+msgstr "You can add instruments and synonyms."
+
+msgid "Die Instrumente pflegt der App-Admin. Eigene Synonyme gelten nur in deinem Konto."
+msgstr "The app admin maintains the instruments. Your own synonyms apply only in your account."
+
+msgid "Umbenennen und Löschen von Instrumenten gilt für alle Gruppen und geht in der <a href=\"%(url)s\">App-Verwaltung</a>."
+msgstr "Renaming and deleting instruments affects all groups and is done in the <a href=\"%(url)s\">app administration</a>."
+
+msgid "Umbenennen und Löschen von Instrumenten gilt für alle Gruppen und übernimmt der App-Admin."
+msgstr "Renaming and deleting instruments affects all groups and is left to the app admin."
+
+msgid "Neues Instrument"
+msgstr "New instrument"
+
+msgid "Weitere Aktionen für %(name)s"
+msgstr "More actions for %(name)s"
+
+msgid "Weitere Aktionen"
+msgstr "More actions"
+
+msgid "Instrument „%(name)s“ wirklich löschen? Es muss dafür in keiner Gruppe mehr verwendet werden."
+msgstr "Really delete the instrument “%(name)s”? It must no longer be used in any group."
+
+msgid "Synonyme von %(name)s"
+msgstr "Synonyms of %(name)s"
+
+msgid "Instrumente & Stimmen"
+msgstr "Instruments & parts"
+
+msgid "Instrumente"
+msgstr "Instruments"
+
+msgid "Synonym %(name)s entfernen"
+msgstr "Remove synonym %(name)s"
+
+msgid "Synonym hinzufügen"
+msgstr "Add synonym"
+
+msgid "Synonym für %(name)s"
+msgstr "Synonym for %(name)s"
+
+msgid "Neuer Name für %(name)s"
+msgstr "New name for %(name)s"
+
+msgid "%(name)s entfernen"
+msgstr "Remove %(name)s"
+
+msgid "%(name)s hat noch %(what)s. Trotzdem entfernen?"
+msgstr "%(name)s still has %(what)s. Remove anyway?"
+
+msgid "%(name)s hat nichts mehr von der Gruppe. Wirklich entfernen?"
+msgstr "%(name)s has nothing left of the group. Really remove?"
+
+msgid "Die Ausleihen bleiben nach dem Entfernen offen und stehen weiter mit dem Namen in der Liste, bis sie zurückgenommen werden."
+msgstr "The loans stay open after the removal and remain in the list with the name until they are taken back."
+
+msgid "Noch nicht zurückgegeben"
+msgstr "Not returned yet"
+
+msgid "Trotzdem entfernen"
+msgstr "Remove anyway"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Mitglied entfernen"
+msgstr "Remove member"
+
+msgid "Rollen verwalten"
+msgstr "Manage roles"
+
+msgid "Die Rechte mehrerer Rollen addieren sich. Wähle alle Rollen, die %(name)s haben soll."
+msgstr "The permissions of several roles add up. Choose all roles %(name)s should have."
+
+msgid "Rollen von %(name)s"
+msgstr "Roles of %(name)s"
+
+msgid "Alle Mitglieder"
+msgstr "All members"
+
+msgid "Vorschau des Druckkopfs"
+msgstr "Print head preview"
+
+msgid "Logo %(name)s"
+msgstr "%(name)s logo"
+
+msgid "Konzert · 12.06.2027 · Festplatz"
+msgstr "Concert · 06/12/2027 · Fairgrounds"
+
+msgid "Das Profil „%(name)s“ wirklich löschen? Konten mit diesem Profil sind danach unbegrenzt."
+msgstr "Really delete the profile “%(name)s”? Accounts with this profile are unlimited afterwards."
+
+msgid "Alle Profile"
+msgstr "All profiles"
+
+msgid "Die Grenzen gelten erst mit <code>QUOTAS_ENABLED=true</code>. Die Zähler laufen schon jetzt."
+msgstr "The limits apply only with <code>QUOTAS_ENABLED=true</code>. The counters already run."
+
+msgid "%(storage)s GB · %(members)s Mitglieder · %(groups)s Gruppen · %(pages)s Importseiten/Monat"
+msgstr "%(storage)s GB · %(members)s members · %(groups)s groups · %(pages)s import pages/month"
+
+msgid "Noch keine Profile."
+msgstr "No profiles yet."
+
+msgid "Neues Profil"
+msgstr "New profile"
+
+msgid "Profil anlegen"
+msgstr "Create profile"
+
+msgid "Kontingente"
+msgstr "Quotas"
+
+msgid "Profile legen fest, wie viel ein Konto nutzen darf. Ein leeres Feld heißt unbegrenzt."
+msgstr "Profiles define how much an account may use. An empty field means unlimited."
+
+msgid "Setzt die ganze Installation in den Auslieferungszustand zurück. Einzelne Gruppen löschst du stattdessen in ihrer Verwaltung."
+msgstr "Resets the whole installation to its initial state. To delete a single group, use its administration instead."
+
+msgid "1. Vorher sichern"
+msgstr "1. Back up first"
+
+msgid "Lade vor dem Zurücksetzen den Export jedes Kontos herunter. Er enthält alle Gruppen mit Noten, Setlists, Inventar und Dateien und lässt sich unter <a href=\"/admin/accounts/import\">Konten → Importieren</a> wieder einspielen. Die Sicherung der Datenbank durch den Betreiber bleibt davon unberührt."
+msgstr "Before resetting, download the export of every account. It contains all groups with sheet music, setlists, inventory and files and can be restored under <a href=\"/admin/accounts/import\">Accounts → Import</a>. The database backup made by the operator is not affected."
+
+msgid "Export"
+msgstr "Export"
+
+msgid "Es gibt kein Konto, das gesichert werden könnte."
+msgstr "There is no account that could be backed up."
+
+msgid "2. Zurücksetzen"
+msgstr "2. Reset"
+
+msgid "Tutti jetzt zurücksetzen? Das lässt sich nicht rückgängig machen."
+msgstr "Reset Tutti now? This cannot be undone."
+
+msgid "Was soll gelöscht werden?"
+msgstr "What should be deleted?"
+
+msgid "<strong>Nur Inhalte</strong>: alle Gruppen mit ihren Daten und Dateien, alle Konten mit ihren Stücken und Exporten. Benutzer, Instrumente, Referenzkatalog und Kontingente bleiben."
+msgstr "<strong>Content only</strong>: all groups with their data and files, all accounts with their pieces and exports. Users, instruments, reference catalog and quotas stay."
+
+msgid "<strong>Alles</strong>: auch Benutzer und Einstellungen. Danach ist Tutti wie frisch installiert."
+msgstr "<strong>Everything</strong>: users and settings as well. Afterwards Tutti is like a fresh installation."
+
+msgid "Danach sind alle im Browser abgemeldet, auch du. Wer sich wieder anmeldet, beginnt wie nach einer neuen Installation. Apps und KI-Assistenten melden sich mit Tokens des Anmeldedienstes an, die bis zu ihrem Ablauf gültig bleiben. Sie sehen danach nur, was nach dem Zurücksetzen noch da ist."
+msgstr "Afterwards everyone is logged out in the browser, including you. Whoever logs in again starts as after a new installation. Apps and AI assistants log in with tokens of the login service that stay valid until they expire. Afterwards they see only what is left after the reset."
+
+msgid "Zum Bestätigen den Namen der Installation eingeben: <strong>%(name)s</strong>"
+msgstr "To confirm, enter the name of the installation: <strong>%(name)s</strong>"
+
+msgid "Zurücksetzen"
+msgstr "Reset"
+
+msgid "Tutti zurücksetzen"
+msgstr "Reset Tutti"
+
+msgid "Neu anmelden"
+msgstr "Log in again"
+
+msgid "Zurückgesetzt · Tutti"
+msgstr "Reset · Tutti"
+
+msgid "Tutti wurde zurückgesetzt"
+msgstr "Tutti has been reset"
+
+msgid "Alle Daten, Benutzer und Einstellungen sind gelöscht."
+msgstr "All data, users and settings are deleted."
+
+msgid "Alle Gruppen und Konten mit ihren Daten sind gelöscht."
+msgstr "All groups and accounts with their data are deleted."
+
+msgid "Alle Sitzungen sind beendet."
+msgstr "All sessions have ended."
+
+msgid "Alle Rollen"
+msgstr "All roles"
+
+msgid "Standardrolle: Die App verwaltet ihre Berechtigungen. Lege eine eigene Rolle an, um andere Rechte zu vergeben."
+msgstr "Standard role: The app manages its permissions. Create your own role to grant other permissions."
+
+msgid "Mitglieder mit dieser Rolle (%(count)s)"
+msgstr "Members with this role (%(count)s)"
+
+msgid "Person hinzufügen"
+msgstr "Add person"
+
+msgid "Mitglied wählen …"
+msgstr "Choose member …"
+
+msgid "Alle Mitglieder haben diese Rolle schon."
+msgstr "All members already have this role."
+
+msgid "Rollen"
+msgstr "Roles"
+
+msgid "Rolle „%(role)s“ bei %(name)s entfernen?"
+msgstr "Remove the role “%(role)s” from %(name)s?"
+
+msgid "Noch niemand hat diese Rolle."
+msgstr "Nobody has this role yet."
+
+msgid "Wer nur diese eine Rolle hat, behält sie, bis er eine andere bekommt. Der letzte Besitzer der Gruppe bleibt."
+msgstr "Whoever has only this one role keeps it until they get another. The last owner of the group stays."
+
+msgid "Rolle „%(role)s“ wirklich löschen?"
+msgstr "Really delete the role “%(role)s”?"
+
+msgid "Rolle löschen"
+msgstr "Delete role"
+
+msgid "Geht nur, wenn kein Mitglied sie trägt."
+msgstr "Only possible if no member holds it."
+
+msgid "Noch keine Änderungen."
+msgstr "No changes yet."
+
+msgid "Änderungsprotokoll"
+msgstr "Change history"
+
+msgid "Rollen bündeln Berechtigungen. Die Rechte aller Rollen eines Mitglieds addieren sich."
+msgstr "Roles bundle permissions. The permissions of all roles of a member add up."
+
+msgid "Standardrolle: Die App verwaltet ihre Rechte, sie lässt sich weder ändern noch löschen."
+msgstr "Standard role: The app manages its permissions, it can be neither changed nor deleted."
+
+msgid "Standard"
+msgstr "Default"
+
+msgid "%(num)s Berechtigung"
+msgid_plural "%(num)s Berechtigungen"
+msgstr[0] "%(num)s permission"
+msgstr[1] "%(num)s permissions"
+
+msgid "%(num)s Mitglied"
+msgid_plural "%(num)s Mitglieder"
+msgstr[0] "%(num)s member"
+msgstr[1] "%(num)s members"
+
+msgid "Neue Rolle"
+msgstr "New role"
+
+msgid "Rolle anlegen"
+msgstr "Create role"
+
+msgid "Schmuckschrift für Überschriften"
+msgstr "Decorative font for headings"
+
+msgid "Gruppenname, Titel und Tabellenkopf im Druck. Der Fließtext bleibt in der gewählten Schrift, die Oberfläche von Tutti ändert sich nicht."
+msgstr "Group name, title and table head in print. Body text stays in the chosen font, the Tutti interface does not change."
+
+msgid "Name nicht gespeichert"
+msgstr "Name not stored"
+
+msgid "In Benutzung"
+msgstr "In use"
+
+msgid "Name und Druckdesign von %(name)s"
+msgstr "Name and print design of %(name)s"
+
+msgid "Schriftprobe von %(name)s"
+msgstr "Font sample of %(name)s"
+
+msgid "Schmuckschrift wirklich entfernen? Die Überschriften nutzen danach wieder die Schrift im Druck."
+msgstr "Really remove the decorative font? The headings then use the print font again."
+
+msgid "Schmuckschrift entfernen"
+msgstr "Remove decorative font"
+
+msgid "Schriftdatei (WOFF2, WOFF, TTF oder OTF, max. 2 MB)"
+msgstr "Font file (WOFF2, WOFF, TTF or OTF, max. 2 MB)"
+
+msgid "Lade nur Schriften hoch, die du in Dokumenten einbetten darfst. Schriften, deren Hersteller das Einbetten sperrt, lehnt Tutti ab. Gespeichert wird immer als WOFF2, die Originaldatei bleibt nicht erhalten."
+msgstr "Upload only fonts you may embed in documents. Tutti rejects fonts whose maker forbids embedding. Fonts are always stored as WOFF2, the original file is not kept."
+
+msgid "Zeigt das gespeicherte Design. Der Druck bleibt auch im dunklen Farbmodus hell."
+msgstr "Shows the saved design. The printout stays light in dark color mode, too."
+
+msgid "Vorschau des Druckkopfs von %(name)s"
+msgstr "Print head preview of %(name)s"
+
+msgid "Gruppe"
+msgstr "Group"
+
+msgid "Name der Gruppe"
+msgstr "Name of the group"
+
+msgid "Kurzname"
+msgstr "Short name"
+
+msgid "Er steht in der Adresse und in den OIDC-Gruppen und lässt sich deshalb nicht ändern."
+msgstr "It appears in the address and in the OIDC groups and therefore cannot be changed."
+
+msgid "Druckdesign"
+msgstr "Print design"
+
+msgid "Gilt für Druckansicht und Share-Link der Setlists, nicht für die Oberfläche."
+msgstr "Applies to the print view and share link of setlists, not to the interface."
+
+msgid "Textfarbe im Druck"
+msgstr "Text color in print"
+
+msgid "Akzentfarbe im Druck"
+msgstr "Accent color in print"
+
+msgid "Schrift im Druck"
+msgstr "Font in print"
+
+msgid "Module"
+msgstr "Modules"
+
+msgid "Ein ausgeschaltetes Modul verschwindet für alle Mitglieder aus der Navigation, seine Seiten und öffentlichen Links sind nicht mehr erreichbar. Die Daten bleiben erhalten und sind wieder da, sobald das Modul eingeschaltet ist."
+msgstr "A module that is switched off disappears from the navigation for all members, its pages and public links are no longer reachable. The data is kept and is back as soon as the module is switched on again."
+
+msgid "Module der Gruppe"
+msgstr "Modules of the group"
+
+msgid "Module speichern"
+msgstr "Save modules"
+
+msgid "Logo"
+msgstr "Logo"
+
+msgid "Logo wirklich entfernen?"
+msgstr "Really remove the logo?"
+
+msgid "Logo entfernen"
+msgstr "Remove logo"
+
+msgid "Bilddatei (SVG, PNG, JPEG oder WebP, max. 2 MB)"
+msgstr "Image file (SVG, PNG, JPEG or WebP, max. 2 MB)"
+
+msgid "Hochladen"
+msgstr "Upload"
+
+msgid "Bei den Kaufdaten von Notensätzen und Gegenständen wählst du den Shop aus dieser Liste. Gegenstände und Notensätze behalten ihren Shop, auch wenn du ihn hier entfernst."
+msgstr "For the purchase data of score sets and items you choose the shop from this list. Items and score sets keep their shop even if you remove it here."
+
+msgid "Shops"
+msgstr "Shops"
+
+msgid "z. B. Musikhaus Muster"
+msgstr "e.g. Musikhaus Muster"
+
+msgid "Shops & Händler"
+msgstr "Shops & vendors"
+
+msgid "Gezählt wird nur, nicht protokolliert, wer was geladen hat."
+msgstr "Only counts are kept, not who downloaded what."
+
+msgid "Als CSV"
+msgstr "As CSV"
+
+msgid "Kosten und Fälligkeiten"
+msgstr "Costs and due dates"
+
+msgid "Statistik"
+msgstr "Statistics"
+
+msgid "Notensätze"
+msgstr "Score sets"
+
+msgid "Aktiv (30 Tage)"
+msgstr "Active (30 days)"
+
+msgid "Alle Konten auf einen Blick. Die Übersicht zeigt nur Zahlen, keine Titel und keine Namen."
+msgstr "All accounts at a glance. The overview shows figures only, no titles and no names."
+
+msgid "Auf diesem Server gelten keine Grenzen, die Zähler laufen trotzdem."
+msgstr "No limits apply on this server, but the counters still run."
+
+msgid "Verbrauch"
+msgstr "Usage"
+
+msgid "Gezählt wird für das ganze Konto, nicht nur für diese Gruppe."
+msgstr "Counted for the whole account, not only for this group."
+
+msgid "Leihbedingungen & Unterschriften"
+msgstr "Loan terms & signatures"
+
+msgid "Texte und Unterschriftszeilen, die auf dem Leih- und Ausgabeschein unter der Liste stehen"
+msgstr "Texts and signature lines printed below the list on the loan and issue slip"
+
+msgid "Den Text verantwortet der Verein. Tutti liefert keinen Mustertext und prüft den Inhalt nicht."
+msgstr "The club is responsible for the text. Tutti provides no sample text and does not check the content."
+
+msgid "So wird der Text gedruckt"
+msgstr "How the text is printed"
+
+msgid "Schlichter Text ohne HTML und ohne weitere Auszeichnung."
+msgstr "Plain text without HTML or any other markup."
+
+msgid "Eine Leerzeile beginnt einen neuen Absatz, einfache Zeilenumbrüche bleiben erhalten."
+msgstr "A blank line starts a new paragraph, single line breaks are kept."
+
+msgid "Eine Zeile, die mit <code>%(prefix)s</code> beginnt (Raute und Leerzeichen), wird eine Überschrift."
+msgstr "A line that starts with <code>%(prefix)s</code> (hash and space) becomes a heading."
+
+msgid "Der Schein druckt den Text klein und vollständig, ein langer Text läuft auf der nächsten Seite weiter."
+msgstr "The slip prints the text small and in full, a long text continues on the next page."
+
+msgid "Gehören die Sachen eines Scheins zu mehreren Bereichen, stehen die Texte aller beteiligten Bereiche untereinander, jeder einmal."
+msgstr "If the items on a slip belong to several areas, the texts of all areas involved are printed one below the other, each once."
+
+msgid "Ein leerer Text entfernt die Bedingungen, der Schein sieht dann aus wie bisher."
+msgstr "An empty text removes the terms, the slip then looks as before."
+
+msgid "Zuletzt geändert von %(user)s am %(date)s."
+msgstr "Last changed by %(user)s on %(date)s."
+
+msgid "Zuletzt geändert am %(date)s."
+msgstr "Last changed on %(date)s."
+
+msgid "Noch kein Text, der Schein zeigt für diesen Bereich keine Bedingungen."
+msgstr "No text yet, the slip shows no terms for this area."
+
+msgid "Keine Bedingungen hinterlegt."
+msgstr "No terms on file."
+
+msgid "Nur lesbar: Ändern darf, wer im Modul %(module)s schreiben darf."
+msgstr "Read only: Only those who may write in the %(module)s module can change this."
+
+msgid "Unterschriften auf dem Schein"
+msgstr "Signatures on the slip"
+
+msgid "Unter Liste und Leihbedingungen steht dann eine Empfangsbestätigung mit Zeilen für Ort und Datum, den Empfänger und den Ausgebenden. Den unterschriebenen Schein behält der Verein, Tutti speichert ihn nicht."
+msgstr "Below the list and loan terms, a confirmation of receipt follows with lines for place and date, the recipient and the person issuing. The club keeps the signed slip, Tutti does not store it."
+
+msgid "Unterschriftszeilen"
+msgstr "Signature lines"
+
+msgid "Unterschriftszeilen drucken"
+msgstr "Print signature lines"
+
+msgid "Empfangsbestätigung mit „Ort, Datum“, „Unterschrift Empfänger“ und „Unterschrift Ausgebender“."
+msgstr "Confirmation of receipt with “Place, date”, “Recipient signature” and “Issuer signature”."
+
+msgid "Zeile für Erziehungsberechtigte"
+msgstr "Line for parents or guardians"
+
+msgid "Gilt nur zusammen mit den Unterschriftszeilen. Tutti kennt kein Geburtsdatum, die Zeile „Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)“ steht deshalb auf jedem Schein."
+msgstr "Only applies together with the signature lines. Tutti does not know dates of birth, so the line “Parent or guardian signature (for minors)” is printed on every slip."
+
+msgid "Der Schein druckt keine Unterschriftszeilen."
+msgstr "The slip prints no signature lines."
+
+msgid "Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen, auch für Erziehungsberechtigte."
+msgstr "The slip prints a confirmation of receipt with signature lines, including one for parents or guardians."
+
+msgid "Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen."
+msgstr "The slip prints a confirmation of receipt with signature lines."
+
+msgid "Nur lesbar: Ändern darf, wer die Gruppe verwaltet."
+msgstr "Read only: Only those who manage the group can change this."
+
+msgid "%(shown)s von %(num)s Mitglied"
+msgid_plural "%(shown)s von %(num)s Mitgliedern"
+msgstr[0] "%(shown)s of %(num)s member"
+msgstr[1] "%(shown)s of %(num)s members"
+
+msgid "Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf, danach wählst du seine Rollen."
+msgstr "Anyone who logs in for the first time appears below under “Logged in but not in the group”. Add them there, then choose their roles."
+
+msgid "Wer sich zum ersten Mal anmeldet, erscheint unten unter „Angemeldet, aber nicht in der Gruppe“. Dort nimmst du ihn auf."
+msgstr "Anyone who logs in for the first time appears below under “Logged in but not in the group”. Add them there."
+
+msgid "Name oder E-Mail"
+msgstr "Name or email"
+
+msgid "Rolle"
+msgstr "Role"
+
+msgid "Ausgeliehen oder ausgegeben und noch nicht zurück"
+msgstr "Lent or issued and not yet returned"
+
+msgid "%(count)s noch nicht zurückgegeben"
+msgstr "%(count)s not yet returned"
+
+msgid "Keine Stimme eingetragen"
+msgstr "No part entered"
+
+msgid "Rollen bearbeiten"
+msgstr "Edit roles"
+
+msgid "%(name)s wirklich aus der Gruppe entfernen?"
+msgstr "Really remove %(name)s from the group?"
+
+msgid "Kein Mitglied passt zum Filter."
+msgstr "No member matches the filter."
+
+msgid "Noch keine Mitglieder."
+msgstr "No members yet."
+
+msgid "Nimm unten angemeldete Benutzer auf."
+msgstr "Add logged-in users below."
+
+msgid "Angemeldet, aber nicht in der Gruppe"
+msgstr "Logged in but not in the group"
+
+msgid "erste Anmeldung %(date)s"
+msgstr "first login %(date)s"
+
+msgid "Alle angemeldeten Benutzer sind schon in der Gruppe. Neue erscheinen hier nach ihrer ersten Anmeldung."
+msgstr "All logged-in users are already in the group. New ones appear here after their first login."
+
+msgid "Rollen: {names}"
+msgstr "Roles: {names}"
+
+msgid "keine Berechtigungen"
+msgstr "no permissions"
+
+msgid "umbenannt von „{name}“"
+msgstr "renamed from \"{name}\""
+
+msgid "hinzu: {keys}"
+msgstr "added: {keys}"
+
+msgid "entfernt: {keys}"
+msgstr "removed: {keys}"

@@ -5,8 +5,10 @@ from fastapi import HTTPException, status
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from tutti.i18n import N_, _
+
 MULTIPART_OVERHEAD_BYTES = 64 * 1024
-TOO_LARGE = "Die Datei ist zu groß."
+TOO_LARGE = N_("Die Datei ist zu groß.")
 
 
 class BodySizeLimitMiddleware:
@@ -47,13 +49,13 @@ class BodySizeLimitMiddleware:
             """
             nonlocal received_bytes
             if declared_length.isdigit() and int(declared_length) > self.max_body_bytes:
-                raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+                raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _(TOO_LARGE))
 
             message = await receive()
             if message["type"] == "http.request":
                 received_bytes += len(message.get("body", b""))
                 if received_bytes > self.max_body_bytes:
-                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, TOO_LARGE)
+                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _(TOO_LARGE))
             return message
 
         await self.app(scope, limited_receive, send)

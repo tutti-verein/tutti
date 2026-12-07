@@ -17,6 +17,7 @@ from collections.abc import Collection
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind, LinkTarget
 from tutti.links.service import LINK_PATH, normalise_code
 from tutti.models import Group, InventoryItem, ObjectLink
@@ -62,7 +63,7 @@ def item_target(item: InventoryItem) -> LinkTarget:
     size = str((item.details or {}).get("size") or "").strip()
     lines = (
         item.category.name if item.category is not None else "",
-        f"Größe {size}" if size else "",
+        _("Größe {size}").format(size=size) if size else "",
     )
     return LinkTarget(
         path=path_of(item),
@@ -126,7 +127,7 @@ def scanned_item(db: Session, group: Group, text: str) -> VisibleItem | None:
 
 LINK_KIND = LinkKind(
     key=ITEM_LINK_KIND,
-    label="Gegenstand",
+    label=N_("Gegenstand"),
     permission=READ,
     resolve=resolve_items,
     # New codes renumber the items, short_code reaches the offline sync (#208)

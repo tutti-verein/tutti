@@ -4,14 +4,26 @@
 Four kinds of users, chosen on the command line by class name:
 
 - ``Musician`` logs in through the Dex form like a browser and reads: score list, search, detail,
-  downloads of single parts (with ``Range``, as PDF viewers ask), setlists and "Meine Mappe".
+  downloads of single parts (with ``Range``, as PDF viewers ask), setlists and "Meine Mappe", the
+  plans of the organisation module with the schedule as Gantt chart and now and then its PDF
+  (#446) and "Meine Aufgaben", where they tick an own task off and on again (#444), and the
+  checklists of a project, where they tick an own item off and on (#447), and the contact list
+  of the group, without phone numbers (#449).
 - ``AppClient`` is the native app: a token from the password grant at Dex, then ``/api/v1/me``,
   the offline sync with its cursor, the score list, downloads, the loan terms (#419) and the
-  lines to sign on the slip (#420).
+  lines to sign on the slip (#420), the tasks of a project with its schedule (#446) and "Meine
+  Aufgaben" with a tick (#444),
+  the checklists of a project and a tick on an own checklist item (#447), the notes, review,
+  documents (with a download) and contacts of a project (#449), and the offline sync of the
+  planning with a cursor of its own (#451).
 - ``Editor`` is a Notenwart who uploads PDFs to the import (web form with the CSRF header), now
   and then a forScore setlist export (#390), compares a forScore backup with the stock (#391) in
-  the browser (upload, check again) and through the API with a token (read, dry run), and as the
-  board opens the statistics page with its charts (#373).
+  the browser (upload, check again) and through the API with a token (read, dry run), as the
+  board opens the statistics page with its charts (#373), and opens the templates of the
+  organisation module with the preview of a project, in the browser and through the API (#448),
+  and the card index of helpers with the request list of a project, where it answers a request
+  through the API (#542), and the material and setlists of a project with the reservation form,
+  in the browser and through the API, where the app reads the reservations of an item (#453).
 - ``InventoryKeeper`` is an Inventarwart: inventory start page, area lists with search, item
   details, maintenance, the loan terms (#419), the receipt of a return (#423) and the own
   equipment in the browser, and with a token the offline sync of the inventory, as the scanner of
@@ -77,12 +89,20 @@ FORM_ACTION = re.compile(r'<form[^>]*action="([^"]+)"', re.IGNORECASE)
 CSRF_HEADER = re.compile(r'"X-CSRF-Token":\s*"([^"]+)"')
 # Hidden field of the forScore comparison that carries the packed backup to the next step
 SOURCE_FIELD = re.compile(r'name="source" value="([^"]+)"')
+# Quick tick of an own task on "Meine Aufgaben" (#444)
+MY_TASK_STATUS = re.compile(r'hx-post="(/g/[^"/]+/organisation/mine/[0-9a-f-]+/status)"')
+# Tick of a checklist item on its page or on "Meine Aufgaben" (#447)
+CHECKLIST_CHECK = re.compile(
+    r'hx-post="(/g/[^"/]+/organisation/(?:mine/)?checklist-items/[0-9a-f-]+/check)"'
+)
 # Link to the page of a person in the overview "Nach Person" (#433)
 PERSON_LINK = re.compile(r'href="(/g/[^/"]+/loans/people/(?:members|loans)/[0-9a-f-]+)"')
 # Loan kind of inventory items, for the issue of several at once (#435)
 ITEM_KIND = "inventar.item"
 # Upload size of the import; real parts are larger, the point is the path, not the bandwidth
 UPLOAD_PAGES = 2
+# Share of schedule visits that also download the PDF (#446); people print it for a meeting
+PDF_SHARE = 0.2
 
 
 def upload_pdf(text: str, pages: int = UPLOAD_PAGES) -> bytes:
@@ -255,6 +275,103 @@ class Musician(WebUser):
     def score_list(self) -> None:
         """Opens the score list."""
         self.page(f"/g/{self.slug}/scores", name="/g/[slug]/scores")
+
+    @task(1)
+    def organisation(self) -> None:
+        """Opens the start page of the organisation module, which members read (#441)."""
+        self.page(f"/g/{self.slug}/organisation", name="/g/[slug]/organisation")
+
+    @task(1)
+    def projects(self) -> None:
+        """Lists the projects of the group and opens one, as members read the plans (#443)."""
+        self.page(f"/g/{self.slug}/organisation/projects", name="/g/[slug]/organisation/projects")
+        if self.group_data["projects"]:
+            self.page(
+                f"/g/{self.slug}/organisation/projects/{random.choice(self.group_data['projects'])}",
+                name="/g/[slug]/organisation/projects/[id]",
+            )
+
+    @task(1)
+    def timeline(self) -> None:
+        """Opens the schedule of a project as Gantt chart, now and then as PDF (#446)."""
+        if not self.group_data["projects"]:
+            return
+        base = f"/g/{self.slug}/organisation/projects/{random.choice(self.group_data['projects'])}"
+        self.page(f"{base}/timeline", name="/g/[slug]/organisation/projects/[id]/timeline")
+        if random.random() < PDF_SHARE:
+            self.page(
+                f"{base}/timeline.pdf", name="/g/[slug]/organisation/projects/[id]/timeline.pdf"
+            )
+
+    @task(1)
+    def open_tasks(self) -> None:
+        """Opens "Alle offenen Aufgaben", the tasks of all projects by person (#444)."""
+        self.page(f"/g/{self.slug}/organisation/tasks", name="/g/[slug]/organisation/tasks")
+
+    @task(1)
+    def my_tasks(self) -> None:
+        """Opens "Meine Aufgaben" and ticks one of the own tasks off and on again (#444).
+
+        The tick goes as htmx sends it, the row comes back; opening it again keeps the data as
+        it was for the next round.
+        """
+        page = self.page(f"/g/{self.slug}/organisation/mine", name="/g/[slug]/organisation/mine")
+        csrf = CSRF_HEADER.search(page.text)
+        found = MY_TASK_STATUS.findall(page.text)
+        if csrf is None or not found:
+            return
+        url = random.choice(found)
+        headers = {"X-CSRF-Token": csrf.group(1), "HX-Request": "true"}
+        for state in ("done", "open"):
+            self.client.post(
+                url,
+                data={"status": state, "view": "mine"},
+                headers=headers,
+                name="POST /g/[slug]/organisation/mine/[id]/status",
+            )
+
+    @task(1)
+    def contacts(self) -> None:
+        """Opens the contact list and a contact, names and roles only for members (#449)."""
+        self.page(f"/g/{self.slug}/organisation/contacts", name="/g/[slug]/organisation/contacts")
+        if self.group_data["contacts"]:
+            self.page(
+                f"/g/{self.slug}/organisation/contacts/{random.choice(self.group_data['contacts'])}",
+                name="/g/[slug]/organisation/contacts/[id]",
+            )
+
+    @task(1)
+    def checklist(self) -> None:
+        """Opens a checklist and ticks an item it may tick off and on again (#447).
+
+        The tick goes as htmx sends it, the row comes back; an item ticked by the seed is open
+        afterwards, so the share of ticked items shrinks over a long run, which does not change the
+        load.
+        """
+        if not self.group_data["checklists"]:
+            return
+        page = self.page(
+            f"/g/{self.slug}/organisation/checklists/{random.choice(self.group_data['checklists'])}",
+            name="/g/[slug]/organisation/checklists/[id]",
+        )
+        csrf = CSRF_HEADER.search(page.text)
+        found = CHECKLIST_CHECK.findall(page.text)
+        if csrf is None or not found:
+            return
+        url = random.choice(found)
+        name = (
+            "POST /g/[slug]/organisation/mine/checklist-items/[id]/check"
+            if "/mine/" in url
+            else "POST /g/[slug]/organisation/checklist-items/[id]/check"
+        )
+        headers = {"X-CSRF-Token": csrf.group(1), "HX-Request": "true"}
+        for checked in ("true", "false"):
+            self.client.post(
+                url,
+                data={"checked": checked, "view": "checklist"},
+                headers=headers,
+                name=name,
+            )
 
     @task(3)
     def search(self) -> None:
@@ -502,8 +619,205 @@ class Editor(WebUser):
 
     @task(1)
     def statistics(self) -> None:
-        """Opens the statistics page, which counts the charts of all modules live (#373)."""
+        """Opens the statistics page, which counts the charts of all modules live (#373), the
+        start page of the organisation module with its figures and charts as the board sees it
+        and the statistics through the API, with the figures of the modules (#450)."""
         self.page(f"/g/{self.slug}/admin/stats", name="/g/[slug]/admin/stats")
+        self.page(f"/g/{self.slug}/organisation", name="/g/[slug]/organisation")
+        if self.token:
+            self.client.get(
+                f"/api/v1/g/{self.slug}/stats",
+                headers={"Authorization": f"Bearer {self.token}"},
+                name="/api/v1/g/[slug]/stats",
+            )
+
+    @task(1)
+    def templates(self) -> None:
+        """Opens the templates, one of them, the preview of a project from it and the same
+        through the API (#448); creating projects is left out so the data stays the same."""
+        self.page(f"/g/{self.slug}/organisation/templates", name="/g/[slug]/organisation/templates")
+        if not self.group_data.get("templates"):
+            return
+        template = random.choice(self.group_data["templates"])
+        base = f"/g/{self.slug}/organisation/templates/{template}"
+        self.page(base, name="/g/[slug]/organisation/templates/[id]")
+        anchor = (datetime.date.today() + datetime.timedelta(days=200)).isoformat()
+        self.page(f"{base}/use?anchor={anchor}", name="/g/[slug]/organisation/templates/[id]/use")
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation/templates"
+        self.client.get(api, headers=headers, name="/api/v1/g/[slug]/organisation/templates")
+        self.client.get(
+            f"{api}/{template}/preview?anchor={anchor}",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/templates/[id]/preview",
+        )
+
+    @task(1)
+    def helpers(self) -> None:
+        """Opens the card index with a search, a person and the request list of a project, in
+        the browser and through the API, and answers a request with its own answer again (#542).
+        """
+        base = f"/g/{self.slug}/organisation"
+        self.page(f"{base}/helpers?q=lasttest", name="/g/[slug]/organisation/helpers")
+        if self.group_data.get("helpers"):
+            self.page(
+                f"{base}/helpers/{random.choice(self.group_data['helpers'])}",
+                name="/g/[slug]/organisation/helpers/[id]",
+            )
+        if not self.group_data["projects"]:
+            return
+        project = random.choice(self.group_data["projects"])
+        self.page(
+            f"{base}/projects/{project}/requests?status=yes",
+            name="/g/[slug]/organisation/projects/[id]/requests",
+        )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation"
+        response = self.client.get(
+            f"{api}/projects/{project}/requests",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/requests",
+        )
+        if response.status_code != 200 or not response.json():
+            return
+        chosen = random.choice(response.json())
+        # The same answer again: writes a row and the history, the data stays as it was
+        self.client.patch(
+            f"{api}/helper-requests/{chosen['id']}",
+            json={"status": chosen["status"]},
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/helper-requests/[id]",
+        )
+
+    @task(1)
+    def shifts(self) -> None:
+        """Opens the shift plan of a project with only the open places, the people with their
+        overlaps, the print view and now and then the PDF, reads the plan through the API and
+        fills an open place with a placeholder and frees it again (#541).
+        """
+        if not self.group_data.get("shift_projects"):
+            return
+        project = random.choice(self.group_data["shift_projects"])
+        base = f"/g/{self.slug}/organisation/projects/{project}/shifts"
+        self.page(base, name="/g/[slug]/organisation/projects/[id]/shifts")
+        self.page(f"{base}?open=1", name="/g/[slug]/organisation/projects/[id]/shifts?open")
+        self.page(f"{base}/people", name="/g/[slug]/organisation/projects/[id]/shifts/people")
+        self.page(f"{base}/print", name="/g/[slug]/organisation/projects/[id]/shifts/print")
+        if random.random() < 0.2:
+            self.page(f"{base}.pdf", name="/g/[slug]/organisation/projects/[id]/shifts.pdf")
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation"
+        response = self.client.get(
+            f"{api}/projects/{project}/shift-plan",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/shift-plan",
+        )
+        if response.status_code != 200:
+            return
+        open_shifts = [each for each in response.json()["shifts"] if each["figures"]["open"]]
+        if not open_shifts:
+            return
+        chosen = random.choice(open_shifts)
+        # A placeholder fills the place and goes again, the plan stays as it was
+        added = self.client.post(
+            f"{api}/shifts/{chosen['id']}/assignments",
+            json={"placeholder": "Lasttest", "version": chosen["version"]},
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/shifts/[id]/assignments",
+        )
+        if added.status_code != 201:
+            return
+        place = next(
+            each for each in added.json()["assignments"] if each["placeholder"] == "Lasttest"
+        )
+        self.client.delete(
+            f"{api}/shift-assignments/{place['id']}",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/shift-assignments/[id]",
+        )
+
+    @task(1)
+    def bring_list(self) -> None:
+        """Opens the list to bring of a project, its print view and a category, reads the list
+        through the API and adds an unsure pledge to a category and deletes it again (#544).
+        """
+        if not self.group_data.get("shift_projects"):
+            return
+        project = random.choice(self.group_data["shift_projects"])
+        base = f"/g/{self.slug}/organisation"
+        self.page(
+            f"{base}/projects/{project}/bring-list",
+            name="/g/[slug]/organisation/projects/[id]/bring-list",
+        )
+        self.page(
+            f"{base}/projects/{project}/bring-list/print",
+            name="/g/[slug]/organisation/projects/[id]/bring-list/print",
+        )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation"
+        self.client.get(
+            f"{api}/projects/{project}/bring-list",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/bring-list",
+        )
+        if not self.group_data.get("bring_categories"):
+            return
+        category = random.choice(self.group_data["bring_categories"])
+        self.page(
+            f"{base}/bring-categories/{category}",
+            name="/g/[slug]/organisation/bring-categories/[id]",
+        )
+        # An unsure pledge comes and goes again, the list stays as it was
+        added = self.client.post(
+            f"{api}/bring-categories/{category}/pledges",
+            json={"name": "Lasttest", "variety": "Testkuchen", "tentative": True},
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/bring-categories/[id]/pledges",
+        )
+        if added.status_code != 201:
+            return
+        self.client.delete(
+            f"{api}/bring-pledges/{added.json()['id']}",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/bring-pledges/[id]",
+        )
+
+    @task(1)
+    def project_material(self) -> None:
+        """Opens a project with reserved items, its reservation form and setlist search, and reads
+        material and setlists through the API with the reservations of the first item (#453).
+        """
+        if not self.group_data.get("reserving_projects"):
+            return
+        project = random.choice(self.group_data["reserving_projects"])
+        base = f"/g/{self.slug}/organisation/projects/{project}"
+        self.page(base, name="/g/[slug]/organisation/projects/[id]")
+        self.page(
+            f"{base}/reservations/new",
+            name="/g/[slug]/organisation/projects/[id]/reservations/new",
+            params={"q": "Instrument"},
+        )
+        self.page(f"{base}/setlists/new", name="/g/[slug]/organisation/projects/[id]/setlists/new")
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation/projects/{project}"
+        listed = self.client.get(
+            f"{api}/reservations",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/reservations",
+        )
+        self.client.get(
+            f"{api}/setlists",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/setlists",
+        )
+        if listed.status_code != 200 or not listed.json():
+            return
+        item = listed.json()[0]["object_id"]
+        self.client.get(
+            f"/api/v1/g/{self.slug}/inventory/items/{item}/reservations",
+            headers=headers,
+            name="/api/v1/g/[slug]/inventory/items/[id]/reservations",
+        )
 
 
 class AppClient(HttpUser):
@@ -513,6 +827,8 @@ class AppClient(HttpUser):
     wait_time = between(5, 20)
     token = ""
     cursor: str | None = None
+    # Cursor of the offline planning (#451), apart from the one of the score archive
+    plan_cursor: str | None = None
 
     def on_start(self) -> None:
         """Takes a test user and gets a token with the password grant."""
@@ -565,6 +881,103 @@ class AppClient(HttpUser):
     def scores(self) -> None:
         """Lists the score sets."""
         self.api(f"/api/v1/g/{self.slug}/scores", "/api/v1/g/[slug]/scores")
+
+    @task(1)
+    def plan_sync(self) -> None:
+        """Syncs the planning for the day of the event, in full first, then by cursor (#451)."""
+        self.plan_cursor = sync_pages(
+            self.client,
+            f"/api/v1/g/{self.slug}/organisation/changes",
+            "/api/v1/g/[slug]/organisation/changes",
+            self.token,
+            self.plan_cursor,
+        )
+
+    @task(1)
+    def projects(self) -> None:
+        """Lists the projects with their progress and reads one (#443)."""
+        self.api(
+            f"/api/v1/g/{self.slug}/organisation/projects", "/api/v1/g/[slug]/organisation/projects"
+        )
+        if self.group_data["projects"]:
+            self.api(
+                f"/api/v1/g/{self.slug}/organisation/projects/"
+                f"{random.choice(self.group_data['projects'])}",
+                "/api/v1/g/[slug]/organisation/projects/[id]",
+            )
+
+    @task(1)
+    def project_tasks(self) -> None:
+        """Reads packages, tasks and milestones of a project, as the app shows a plan (#445)."""
+        if not self.group_data["projects"]:
+            return
+        project = random.choice(self.group_data["projects"])
+        base = f"/api/v1/g/{self.slug}/organisation/projects/{project}"
+        self.api(f"{base}/packages", "/api/v1/g/[slug]/organisation/projects/[id]/packages")
+        self.api(f"{base}/tasks", "/api/v1/g/[slug]/organisation/projects/[id]/tasks")
+        self.api(f"{base}/milestones", "/api/v1/g/[slug]/organisation/projects/[id]/milestones")
+        # The rows of the Gantt chart the app draws itself (#446)
+        self.api(f"{base}/timeline", "/api/v1/g/[slug]/organisation/projects/[id]/timeline")
+
+    @task(1)
+    def my_tasks(self) -> None:
+        """Reads "Meine Aufgaben" and ticks one open task off and on again (#444)."""
+        response = self.api(
+            f"/api/v1/g/{self.slug}/organisation/mine", "/api/v1/g/[slug]/organisation/mine"
+        )
+        if response.status_code != 200 or not response.json()["open"]:
+            return
+        task_id = random.choice(response.json()["open"])["id"]
+        for state in ("done", "open"):
+            self.client.post(
+                f"/api/v1/g/{self.slug}/organisation/mine/{task_id}/status",
+                json={"status": state},
+                headers={"Authorization": f"Bearer {self.token}"},
+                name="/api/v1/g/[slug]/organisation/mine/[id]/status",
+            )
+
+    @task(1)
+    def checklists(self) -> None:
+        """Reads the checklists of a project and ticks an own item off and on again (#447)."""
+        if self.group_data["projects"]:
+            project = random.choice(self.group_data["projects"])
+            self.api(
+                f"/api/v1/g/{self.slug}/organisation/projects/{project}/checklists",
+                "/api/v1/g/[slug]/organisation/projects/[id]/checklists",
+            )
+        response = self.api(
+            f"/api/v1/g/{self.slug}/organisation/mine", "/api/v1/g/[slug]/organisation/mine"
+        )
+        if response.status_code != 200 or not response.json()["checklist_items"]:
+            return
+        item_id = random.choice(response.json()["checklist_items"])["id"]
+        for checked in (True, False):
+            self.client.post(
+                f"/api/v1/g/{self.slug}/organisation/mine/checklist-items/{item_id}/check",
+                json={"checked": checked},
+                headers={"Authorization": f"Bearer {self.token}"},
+                name="/api/v1/g/[slug]/organisation/mine/checklist-items/[id]/check",
+            )
+
+    @task(1)
+    def project_records(self) -> None:
+        """Reads notes, review, documents and contacts of a project, downloads a document (#449)."""
+        if not self.group_data["projects"]:
+            return
+        project = random.choice(self.group_data["projects"])
+        base = f"/api/v1/g/{self.slug}/organisation/projects/{project}"
+        name = "/api/v1/g/[slug]/organisation/projects/[id]"
+        self.api(f"{base}/notes", f"{name}/notes")
+        self.api(f"{base}/review", f"{name}/review")
+        self.api(f"{base}/contacts", f"{name}/contacts")
+        response = self.api(f"{base}/documents", f"{name}/documents")
+        if response.status_code != 200 or not response.json():
+            return
+        self.api(
+            random.choice(response.json())["file_url"],
+            "/api/v1/g/[slug]/organisation/documents/[id]/file",
+            headers={"Range": "bytes=0-65535"},
+        )
 
     @task(1)
     def loan_terms(self) -> None:

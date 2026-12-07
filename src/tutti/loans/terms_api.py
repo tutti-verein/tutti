@@ -24,7 +24,7 @@ class LoanTermsOut(BaseModel):
     """The loan terms of one scope."""
 
     key: str = Field(description="Key of the scope, e.g. noten or inventar.instrument")
-    label: str = Field(description="German name of the scope, e.g. Instrumente")
+    label: str = Field(description="Name of the scope in the request language, e.g. Instrumente")
     module: str = Field(description="Key of the module the scope belongs to, e.g. inventar")
     text: str = Field(description="Plain text, empty without terms")
     updated_at: datetime | None = Field(description="Last change, null without terms")
@@ -49,7 +49,7 @@ def terms_out(entry: ScopeTerms) -> LoanTermsOut:
     """
     return LoanTermsOut(
         key=entry.scope.key,
-        label=entry.scope.label,
+        label=str(entry.scope.label),
         module=entry.module_key,
         text=entry.text,
         updated_at=entry.updated_at,

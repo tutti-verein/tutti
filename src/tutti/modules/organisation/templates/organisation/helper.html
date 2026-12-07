@@ -1,0 +1,81 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One person of the card index of helpers (#542), only with organisation.helfer: contact data, circle, affiliation,
+   note and the projects of the last years with the answer, the shifts promised and, once the shift plan exists
+   (#541), the shifts assigned. Deleting anonymises the requests in old projects; a person nobody asked for the
+   retention years shows the suggestion to delete. Context: row (PersonRow), person, projects (PersonProject), stale,
+   years, status_labels, base, org_base. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "_terms.html" import terms_text %}
+{% block content %}
+{% set badge = {"open": "nw-badge-muted", "asked": "nw-badge-warn", "yes": "nw-badge-ok", "no": "nw-badge-danger"} %}
+{{ back_link(base, _("Helfer")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ row.name }}</h1>
+    <p>
+      {% if person.circle %}<span class="nw-badge nw-badge-muted">{{ person.circle }}</span>{% endif %}
+      {% if person.membership_id %}<span class="nw-badge nw-badge-accent">{{ _("Mitglied") }}</span>{% endif %}
+      {% if person.archived %}<span class="nw-badge">{{ _("Archiviert") }}</span>{% endif %}
+    </p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ base }}/{{ person.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+  </div>
+</div>
+
+{% if stale %}
+<p class="alert alert-warning" role="status"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ ngettext("Seit über %(num)s Jahr nicht mehr angefragt.", "Seit über %(num)s Jahren nicht mehr angefragt.", years) }} {{ _("Wird die Person nicht mehr gefragt, lösche sie unten aus der Kartei.") }}</p>
+{% endif %}
+
+<dl class="nw-facts">
+  {% if person.phone %}<div class="nw-facts-wide"><dt>{{ _("Telefon") }}</dt><dd><a href="tel:{{ person.phone|replace(' ', '') }}">{{ person.phone }}</a></dd></div>{% endif %}
+  {% if person.email %}<div class="nw-facts-wide"><dt class="text-nowrap">{{ _("E-Mail") }}</dt><dd><a href="mailto:{{ person.email }}">{{ person.email }}</a></dd></div>{% endif %}
+  {% if person.affiliation %}<div><dt>{{ _("Zuordnung") }}</dt><dd>{{ person.affiliation }}</dd></div>{% endif %}
+  <div><dt>{{ _("Zuletzt angefragt") }}</dt><dd>{% if row.last_asked %}{{ row.last_asked|date_de }}{% else %}{{ _("noch nie") }}{% endif %}</dd></div>
+</dl>
+{% if person.note %}
+<section class="nw-section" aria-labelledby="note-heading">
+  <h2 id="note-heading">{{ _("Notiz") }}</h2>
+  {{ terms_text(person.note) }}
+</section>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="projects-heading">
+  <h2 id="projects-heading">{{ _("Projekte") }}</h2>
+  {% if projects %}
+  <ul class="nw-list">
+    {% for entry in projects %}
+    {% set day = entry.project.event_starts_on or entry.project.starts_on %}
+    <li>
+      <a href="{{ org_base }}/projects/{{ entry.project.id }}/requests#request-{{ entry.request.id }}">
+        <i class="bi bi-calendar-event nw-milestone-icon" aria-hidden="true"></i>
+        <div class="nw-grow">
+          <strong>{{ entry.project.name }}</strong>
+          <small class="d-block">
+            <span class="nw-badge {{ badge[entry.request.status.value] }}">{{ status_labels[entry.request.status.value] }}</span>
+            {% if day %}{{ day|date_de }}{% endif %}
+            {% if entry.request.shifts %} · {{ ngettext("%(num)s Schicht zugesagt", "%(num)s Schichten zugesagt", entry.request.shifts) }}{% endif %}
+            {% if entry.shifts_planned is not none %} · {{ _("%(count)s eingeteilt", count=entry.shifts_planned) }}{% endif %}
+            {% if entry.request.requested_by_name %} · {{ _("angefragt von %(name)s", name=entry.request.requested_by_name) }}{% endif %}
+          </small>
+        </div>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch für kein Projekt angefragt.") }}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Aus der Kartei löschen") }}</h2>
+  <form method="post" action="{{ base }}/{{ person.id }}/delete" class="nw-card" data-confirm="{{ _('„%(name)s“ aus der Kartei löschen? Die Anfragen in alten Projekten bleiben ohne Namen und Notizen stehen.', name=row.name) }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Telefon, E-Mail und Notizen sind danach weg. Alte Projekte zählen die Anfrage weiter, zeigen aber nicht mehr, wer es war.") }}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Person löschen") }}</button>
+  </form>
+</section>
+{% endblock %}

@@ -7,11 +7,11 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Noten</h1>
-    <p>Archiv von {{ ctx.group.name }}</p>
+    <h1>{{ _("Noten") }}</h1>
+    <p>{{ _("Archiv von %(name)s", name=ctx.group.name) }}</p>
   </div>
   {% if ctx.can("noten.schreiben") %}
-  <a href="/g/{{ ctx.group.slug }}/scores/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Notensatz anlegen</a>
+  <a href="/g/{{ ctx.group.slug }}/scores/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Notensatz anlegen") }}</a>
   {% endif %}
 </div>
 
@@ -19,60 +19,60 @@
       hx-get="/g/{{ ctx.group.slug }}/scores" hx-params="not id" hx-target="#score-results" hx-push-url="true"
       hx-trigger="input changed delay:300ms from:input[name=q], change from:select">
   {# Default button for Enter in a field: keeps it from triggering the label button below #}
-  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">Filtern</button>
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Filtern") }}</button>
   <div class="nw-search">
     <i class="bi bi-search" aria-hidden="true"></i>
-    <label class="visually-hidden" for="q">Suche nach Titel, Komponist oder Arrangeur</label>
+    <label class="visually-hidden" for="q">{{ _("Suche nach Titel, Komponist oder Arrangeur") }}</label>
     <input class="form-control" id="q" name="q" type="search" value="{{ filters.query }}"
-           placeholder="Titel, Komponist oder Arrangeur">
+           placeholder="{{ _("Titel, Komponist oder Arrangeur") }}">
   </div>
   <div class="row g-2">
     <div class="col-12 col-md-6 col-lg-3">
-      <label class="form-label" for="composer">Komponist</label>
+      <label class="form-label" for="composer">{{ _("Komponist") }}</label>
       <select class="form-select" id="composer" name="composer">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for composer in composers %}
         <option {{ "selected" if composer == filters.composer }}>{{ composer }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="genre">Genre</label>
+      <label class="form-label" for="genre">{{ _("Genre") }}</label>
       <select class="form-select" id="genre" name="genre">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for genre in genres %}
         <option {{ "selected" if genre == filters.genre }}>{{ genre }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="status">Status</label>
+      <label class="form-label" for="status">{{ _("Status") }}</label>
       <select class="form-select" id="status" name="status">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for status, label in SCORE_STATUS_LABELS.items() %}
         <option value="{{ status.value }}" {{ "selected" if status == filters.status }}>{{ label }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="loan">Ausleihe</label>
+      <label class="form-label" for="loan">{{ _("Ausleihe") }}</label>
       <select class="form-select" id="loan" name="loan">
-        <option value="">Alle</option>
-        <option value="lent" {{ "selected" if filters.loan == "lent" }}>Ausgeliehen</option>
-        <option value="overdue" {{ "selected" if filters.loan == "overdue" }}>Überfällig</option>
+        <option value="">{{ _("Alle") }}</option>
+        <option value="lent" {{ "selected" if filters.loan == "lent" }}>{{ _("Ausgeliehen") }}</option>
+        <option value="overdue" {{ "selected" if filters.loan == "overdue" }}>{{ _("Überfällig") }}</option>
       </select>
     </div>
     {% if ctx.can("noten.schreiben") %}
     <div class="col-6 col-md-6 col-lg-3">
-      <label class="form-label" for="sort">Sortierung</label>
+      <label class="form-label" for="sort">{{ _("Sortierung") }}</label>
       <select class="form-select" id="sort" name="sort">
-        <option value="title" {{ "selected" if filters.sort != "purchase_date" }}>Titel</option>
-        <option value="purchase_date" {{ "selected" if filters.sort == "purchase_date" }}>Kaufdatum, neueste zuerst</option>
+        <option value="title" {{ "selected" if filters.sort != "purchase_date" }}>{{ _("Titel") }}</option>
+        <option value="purchase_date" {{ "selected" if filters.sort == "purchase_date" }}>{{ _("Kaufdatum, neueste zuerst") }}</option>
       </select>
     </div>
     {% endif %}
     <div class="col-12 col-md-6 col-lg-3">
-      <label class="form-label" for="per_page">Einträge pro Seite</label>
+      <label class="form-label" for="per_page">{{ _("Einträge pro Seite") }}</label>
       <select class="form-select" id="per_page" name="per_page">
         {% for size in page_sizes %}
         <option value="{{ size }}" {{ "selected" if size == filters.per_page }}>{{ size }}</option>
@@ -82,17 +82,17 @@
   </div>
   <div class="nw-actions mt-2">
     {# Only needed without JavaScript, htmx filters while typing #}
-    <noscript><button class="btn btn-outline-secondary">Filtern</button></noscript>
+    <noscript><button class="btn btn-outline-secondary">{{ _("Filtern") }}</button></noscript>
     {% if ctx.can("noten.schreiben") %}
     {# Submits the current field values (also after htmx reloads) to the label page, no script needed #}
-    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> Etiketten drucken</button>
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> {{ _("Etiketten drucken") }}</button>
     {% endif %}
     {% if can_lend %}
-    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="noten.score_set"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Ausleihen</button>
+    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="noten.score_set"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ pgettext("Noten", "Ausleihen") }}</button>
     {% endif %}
   </div>
-  {% if can_lend and ctx.can("noten.schreiben") %}<div class="form-text">Mit Auswahl nehmen Etiketten und Ausleihen nur die gewählten Zeilen. Ohne Auswahl nehmen die Etiketten die Filter.</div>
-  {% elif can_lend %}<div class="form-text">Ausleihen nimmt die gewählten Zeilen.</div>{% endif %}
+  {% if can_lend and ctx.can("noten.schreiben") %}<div class="form-text">{{ _("Mit Auswahl nehmen Etiketten und Ausleihen nur die gewählten Zeilen. Ohne Auswahl nehmen die Etiketten die Filter.") }}</div>
+  {% elif can_lend %}<div class="form-text">{{ _("Ausleihen nimmt die gewählten Zeilen.") }}</div>{% endif %}
 </form>
 
 <div id="score-results" aria-live="polite">

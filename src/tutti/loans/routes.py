@@ -21,11 +21,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
+from tutti.display_text import shown_unit
 from tutti.filestore import content_disposition, file_store
 from tutti.flash import flash
+from tutti.i18n import N_, _, ngettext, pgettext
 from tutti.loans.kinds import LoanKind, LoanObject
 from tutti.loans.receipt import ReceiptError, build_receipt, receipt_filename
 from tutti.loans.receipt_render import render_receipt
+from tutti.loans.reservations import IssueNotice, issue_notice
 from tutti.loans.service import (
     PAGE_SIZE,
     WRITE_OFF_DENIED,
@@ -56,9 +59,9 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/loans", tags=["loans"])
 
-INVALID_DATE = "Bitte ein gültiges Datum angeben."
+INVALID_DATE = N_("Bitte ein gültiges Datum angeben.")
 # Added to the message after a return, the toast carries no links
-RECEIPT_HINT = "Den Rücknahmebeleg gibt es unter „Zurückgegeben“."
+RECEIPT_HINT = N_("Den Rücknahmebeleg gibt es unter „Zurückgegeben“.")
 
 ShortText = Annotated[str, Form(max_length=200)]
 LongText = Annotated[str, Form(max_length=2000)]
@@ -79,7 +82,7 @@ def parse_day(value: str) -> date | None:
     try:
         return date.fromisoformat(text)
     except ValueError as error:
-        raise LoanError(INVALID_DATE) from error
+        raise LoanError(_(INVALID_DATE)) from error
 
 
 def quantity_or_one(value: str) -> int:
@@ -106,7 +109,7 @@ def parse_quantity(value: str) -> int | None:
     try:
         return int(text)
     except ValueError as error:
-        raise LoanError("Die Menge muss eine ganze Zahl sein.") from error
+        raise LoanError(_("Die Menge muss eine ganze Zahl sein.")) from error
 
 
 def aligned(values: list[str], index: int) -> str:
@@ -220,6 +223,7 @@ def render_form(
     unit: str = "",
     write_off_error: str | None = None,
     can_write_off: bool = False,
+    notice: IssueNotice | None = None,
 ) -> HTMLResponse:
     """Renders the form to lend, extend or take back.
 
@@ -239,6 +243,8 @@ def render_form(
     :param write_off_error: Message at the section to write lost units off, 422 when given.
     :param can_write_off: Whether the return form offers "Als verloren ausbuchen"
         (``service.may_write_off``).
+    :param notice: Reservations of the object (#453) for issue and extend, with the offer to
+        override them.
     :return: Rendered form.
     """
     return templates.TemplateResponse(
@@ -259,6 +265,8 @@ def render_form(
             "write_off_error": write_off_error,
             # Lost units of a stock are written off on the return form (#483)
             "can_write_off": can_write_off,
+            # Projects that reserved the object (#453), named before it goes out
+            "notice": notice,
         },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT
         if error or write_off_error
@@ -272,10 +280,11 @@ def stock_unit(db: DbSession, kind: LoanKind, loan: Loan) -> str:
     :param db: Database session.
     :param kind: Kind of the loan.
     :param loan: The loan.
-    :return: The unit of the stock, ``Einheiten`` when the object is no stock (any more).
+    :return: The unit of the stock as shown (``shown_unit``, #579), ``Einheiten``
+        (translated) when the object is no stock any more.
     """
     stock = stock_of(db, kind, loan.object_id) if loan.stock else None
-    return stock.unit if stock is not None else "Einheiten"
+    return shown_unit(stock.unit) if stock is not None else pgettext("unit", "Einheiten")
 
 
 @router.get("/new", response_class=HTMLResponse)
@@ -307,6 +316,7 @@ def new_loan_form(
         object_id=object_id,
         companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
         free=free_units(db, loan_kind, object_id),
+        notice=issue_notice(db, ctx, loan_kind, [object_id], today()),
     )
 
 
@@ -325,6 +335,7 @@ def create_loan(
     note: LongText = "",
     with_parts: Annotated[bool, Form()] = False,
     quantity: NumberText = "",
+    override_reservation: Annotated[bool, Form()] = False,
 ) -> Response:
     """Lends an object, with its companions when asked.
 
@@ -341,6 +352,8 @@ def create_loan(
     :param note: Free text.
     :param with_parts: Whether the companions (parts of a set) go out too.
     :param quantity: Units of a stock (#483), 1 when empty.
+    :param override_reservation: Issue despite a reservation of a project (#453), confirmed on
+        the form by somebody who may.
     :return: Redirect to the object, or the form with an error.
     """
     loan_kind = loan_kind_for(ctx, kind)
@@ -354,6 +367,7 @@ def create_loan(
         "note": note,
         "with_parts": "1" if with_parts else "",
         "quantity": quantity,
+        "override_reservation": "1" if override_reservation else "",
     }
     try:
         loan = issue_loan(
@@ -368,6 +382,7 @@ def create_loan(
             condition=condition,
             note=note,
             quantity=quantity_or_one(quantity),
+            override_reservation=override_reservation,
         )
     except LoanError as error:
         db.rollback()
@@ -382,17 +397,30 @@ def create_loan(
             error=str(error),
             companions=list(companions_of(db, ctx, loan_kind, object_id).values()),
             free=free_units(db, loan_kind, object_id),
+            notice=issue_notice(db, ctx, loan_kind, [object_id], today()),
         )
-    parts, skipped = issue_companions(db, ctx, loan_kind, loan) if with_parts else ([], [])
+    parts, skipped = (
+        issue_companions(db, ctx, loan_kind, loan, override_reservation=override_reservation)
+        if with_parts
+        else ([], [])
+    )
     db.commit()
-    message = f"{loan_kind.done.capitalize()} an {recipient.strip()}"
+    message = _("{done} an {name}").format(
+        done=str(loan_kind.done).capitalize(), name=recipient.strip()
+    )
     if loan.quantity > 1:
-        message = f"{loan.quantity} Einheiten {loan_kind.done} an {recipient.strip()}"
+        message = _("{count} Einheiten {done} an {name}").format(
+            count=loan.quantity, done=loan_kind.done, name=recipient.strip()
+        )
     if parts:
-        message += f", mit {len(parts)} {'Teil' if len(parts) == 1 else 'Teilen'}"
+        message += ", " + ngettext("mit %(num)s Teil", "mit %(num)s Teilen", len(parts)) % {
+            "num": len(parts)
+        }
     message += "."
     if skipped:
-        message += f" Nicht {loan_kind.done}: {'; '.join(skipped)}"
+        message += " " + _("Nicht {done}: {reasons}").format(
+            done=loan_kind.done, reasons="; ".join(skipped)
+        )
     flash(request, message)
     return back_to(ctx, target)
 
@@ -519,7 +547,7 @@ def render_handover(
             "target": shown.get(entry.object_id),
             "label": shown[entry.object_id].label
             if entry.object_id in shown
-            else f"{kind.label} (gelöscht)",
+            else _("{kind} (gelöscht)").format(kind=kind.label),
             "taken": entry.id in ticked,
             "condition": (conditions or {}).get(entry.id, ""),
             "quantity": (quantities or {}).get(entry.id, str(entry.quantity)),
@@ -560,7 +588,7 @@ def handover_form(
     loan, kind = loan_in_group(db, ctx, loan_id, lock=False)
     open_loans = open_handover(db, ctx, loan)
     if not open_loans:
-        flash(request, "Alles von diesem Schein ist schon zurück.")
+        flash(request, _("Alles von diesem Schein ist schon zurück."))
         return RedirectResponse(f"/g/{ctx.group.slug}/loans", status.HTTP_303_SEE_OTHER)
     if len(open_loans) == 1:
         return RedirectResponse(
@@ -621,7 +649,7 @@ def take_back_handover(
             taken=set(take),
             conditions=conditions,
             quantities=quantities,
-            error="Wähle mindestens eine Zeile.",
+            error=_("Wähle mindestens eine Zeile."),
         )
     try:
         day = parse_day(returned_on)
@@ -653,9 +681,8 @@ def take_back_handover(
         )
     db.commit()
     count = len(chosen)
-    flash(
-        request, f"{count} {'Objekt' if count == 1 else 'Objekte'} zurückgenommen. {RECEIPT_HINT}"
-    )
+    taken = ngettext("%(num)s Objekt zurückgenommen.", "%(num)s Objekte zurückgenommen.", count)
+    flash(request, f"{taken % {'num': count}} {_(RECEIPT_HINT)}")
     return RedirectResponse(f"/g/{ctx.group.slug}/loans", status.HTTP_303_SEE_OTHER)
 
 
@@ -672,7 +699,7 @@ def _open_loan(
     """
     loan, kind = loan_in_group(db, ctx, loan_id)
     if loan.returned_on is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Die Ausleihe ist schon abgeschlossen.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _("Die Ausleihe ist schon abgeschlossen."))
     target = kind.describe(db, ctx.group.id, [loan.object_id]).get(loan.object_id)
     return loan, kind, target
 
@@ -692,7 +719,14 @@ def extend_form(
     loan, kind, target = _open_loan(db, ctx, loan_id)
     due = loan.due_on.isoformat() if loan.due_on else ""
     return render_form(
-        request, ctx, mode="extend", kind=kind, target=target, values={"due_on": due}, loan=loan
+        request,
+        ctx,
+        mode="extend",
+        kind=kind,
+        target=target,
+        values={"due_on": due},
+        loan=loan,
+        notice=issue_notice(db, ctx, kind, [loan.object_id], today()),
     )
 
 
@@ -704,6 +738,7 @@ def extend(
     loan_id: uuid.UUID,
     due_on: DateText = "",
     note: LongText = "",
+    override_reservation: Annotated[bool, Form()] = False,
 ) -> Response:
     """Changes the planned return of an open loan.
 
@@ -713,11 +748,20 @@ def extend(
     :param loan_id: Id of the loan.
     :param due_on: New planned return, empty for open-ended.
     :param note: Why.
+    :param override_reservation: Move the return into a reservation of a project anyway (#453),
+        confirmed on the form.
     :return: Redirect to the object, or the form with an error.
     """
     loan, kind, target = _open_loan(db, ctx, loan_id)
     try:
-        extend_loan(db, ctx, loan, due_on=parse_day(due_on), note=note)
+        extend_loan(
+            db,
+            ctx,
+            loan,
+            due_on=parse_day(due_on),
+            note=note,
+            override_reservation=override_reservation,
+        )
     except LoanError as error:
         db.rollback()
         return render_form(
@@ -726,12 +770,17 @@ def extend(
             mode="extend",
             kind=kind,
             target=target,
-            values={"due_on": due_on, "note": note},
+            values={
+                "due_on": due_on,
+                "note": note,
+                "override_reservation": "1" if override_reservation else "",
+            },
             loan=loan,
             error=str(error),
+            notice=issue_notice(db, ctx, kind, [loan.object_id], today()),
         )
     db.commit()
-    flash(request, "Rückgabedatum geändert.")
+    flash(request, _("Rückgabedatum geändert."))
     return back_to(ctx, target)
 
 
@@ -826,12 +875,24 @@ def take_back(
     parts = return_companions(db, ctx, kind, back) if with_parts else []
     db.commit()
     if parts:
-        word = "Teil" if len(parts) == 1 else "Teilen"
-        flash(request, f"Zurückgenommen, mit {len(parts)} {word}.")
+        flash(
+            request,
+            ngettext(
+                "Zurückgenommen, mit %(num)s Teil.",
+                "Zurückgenommen, mit %(num)s Teilen.",
+                len(parts),
+            )
+            % {"num": len(parts)},
+        )
     elif loan.returned_on is None:
-        flash(request, f"{back.quantity} zurückgenommen, {loan.quantity} noch ausgegeben.")
+        flash(
+            request,
+            _("{back} zurückgenommen, {left} noch ausgegeben.").format(
+                back=back.quantity, left=loan.quantity
+            ),
+        )
     else:
-        flash(request, "Zurückgenommen.")
+        flash(request, _("Zurückgenommen."))
     return back_to(ctx, target)
 
 
@@ -860,10 +921,10 @@ def write_off(
     """
     loan, kind, target = _open_loan(db, ctx, loan_id)
     if loan.stock and not may_write_off(db, ctx, kind, loan):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, WRITE_OFF_DENIED)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(WRITE_OFF_DENIED))
     try:
         if not confirm:
-            raise LoanError("Bitte bestätigen, dass die Einheiten verloren sind.")
+            raise LoanError(_("Bitte bestätigen, dass die Einheiten verloren sind."))
         lost = write_off_loan(
             db, ctx, kind, loan, quantity=parse_quantity(lost_quantity), note=lost_note
         )
@@ -888,5 +949,5 @@ def write_off(
             write_off_error=str(error),
         )
     db.commit()
-    flash(request, f"{lost.quantity} als verloren ausgebucht.")
+    flash(request, _("{count} als verloren ausgebucht.").format(count=lost.quantity))
     return back_to(ctx, target)

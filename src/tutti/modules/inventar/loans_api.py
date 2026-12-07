@@ -8,7 +8,9 @@ the app works with items instead of loan kinds. The item comes from the path thr
 belongs to the group that issued the item, only that group lists it and takes the item back.
 With ``with_parts`` the parts of a set (#211) go out and come back with their main item, each
 with a loan of its own. A stock (#483) goes out and comes back with ``quantity``, lost units are
-written off (``/write-off``).
+written off (``/write-off``). A project may have reserved the item for a period (#453): issuing
+then answers 409 naming project and period unless ``override_reservation`` is set by somebody who
+may; ``/items/{id}/reservations`` lists and cancels the reservations.
 """
 
 import uuid
@@ -20,8 +22,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from tutti.access import ApiGroupAccess, GroupContext
+from tutti.clock import today
 from tutti.conditions import ConditionInput
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.loans.api import (
     ExtendInput,
     LoanOut,
@@ -32,6 +36,8 @@ from tutti.loans.api import (
     row_out,
 )
 from tutti.loans.kinds import LoanKind
+from tutti.loans.reservations import ReservationLine, ReservedError, object_lines
+from tutti.loans.reservations import cancel as cancel_reservation
 from tutti.loans.service import (
     PAGE_SIZE,
     AlreadyLentError,
@@ -49,7 +55,7 @@ from tutti.loans.service import (
 from tutti.models import Loan
 from tutti.modules.inventar.access import ISSUE
 from tutti.modules.inventar.items_api import ItemByPath
-from tutti.modules.inventar.loans import NO_ISSUE_GRANT, label_of
+from tutti.modules.inventar.loans import LOAN_KIND, NO_ISSUE_GRANT, label_of
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 from tutti.modules.inventar.sharing import allowed_permissions, item_for_group
 
@@ -82,6 +88,12 @@ class IssueInput(BaseModel):
         1,
         ge=1,
         description="Units to issue (#483); above 1 only for a stock, at most its free units",
+    )
+    override_reservation: bool = Field(
+        False,
+        description="Issue even though a project reserved the object for the period (#453); only "
+        "for those who may change the project or the object in the group that reserved it, "
+        "otherwise 409",
     )
 
 
@@ -153,11 +165,12 @@ def _failed(error: LoanError) -> HTTPException:
     """Turns a failed step into the answer of the API.
 
     :param error: The error.
-    :return: 409 for an item issued already, 422 otherwise.
+    :return: 409 for an item issued already or reserved by a project in the period (#453), 422
+        otherwise.
     """
     code = (
         status.HTTP_409_CONFLICT
-        if isinstance(error, AlreadyLentError)
+        if isinstance(error, AlreadyLentError | ReservedError)
         else status.HTTP_422_UNPROCESSABLE_CONTENT
     )
     return HTTPException(code, str(error))
@@ -236,12 +249,13 @@ def post_item_loan(
     :param visible: Item from the path, own or shared.
     :return: The new loan, with the loans of the parts and those skipped.
     :raises HTTPException: 403 without ``inventar.ausgeben`` or without a grant to issue, 409
-        when the item is issued already (a stock without a free unit), 422 for a retired item, a
+        when the item is issued already (a stock without a free unit) or a project reserved it in
+        the period (#453), 422 for a retired item, a
         quantity above the free units (above 1 for a single item) or wrong dates.
     """
     kind = item_kind(ctx)
     if ISSUE not in allowed_permissions(visible, ctx.permissions):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, NO_ISSUE_GRANT)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(NO_ISSUE_GRANT))
     try:
         loan = issue_loan(
             db,
@@ -255,11 +269,16 @@ def post_item_loan(
             condition=data.condition,
             note=data.note,
             quantity=data.quantity,
+            override_reservation=data.override_reservation,
         )
     except LoanError as error:
         db.rollback()
         raise _failed(error) from error
-    parts, skipped = issue_companions(db, ctx, kind, loan) if data.with_parts else ([], [])
+    parts, skipped = (
+        issue_companions(db, ctx, kind, loan, override_reservation=data.override_reservation)
+        if data.with_parts
+        else ([], [])
+    )
     db.commit()
     return ItemLoanOut(
         **loan_out(loan, label_of(visible.item)).model_dump(),
@@ -343,12 +362,101 @@ def post_item_extend(
     :param db: Database session of the request.
     :param loan: Loan from the path, made by this group.
     :return: The loan.
-    :raises HTTPException: 422 when it is returned already or the date lies before the issue.
+    :raises HTTPException: 422 when it is returned already or the date lies before the issue,
+        409 when the new return reaches into a reservation of a project (#453) not overridden.
     """
     try:
-        extend_loan(db, ctx, loan, due_on=data.due_on, note=data.note)
+        extend_loan(
+            db,
+            ctx,
+            loan,
+            due_on=data.due_on,
+            note=data.note,
+            override_reservation=data.override_reservation,
+        )
     except LoanError as error:
         db.rollback()
         raise _failed(error) from error
     db.commit()
     return loan_out(loan, _label(db, ctx, loan))
+
+
+class ItemReservationOut(BaseModel):
+    """A reservation of a project for an item (#453): in its period the item does not go out."""
+
+    id: uuid.UUID
+    starts_on: date
+    ends_on: date
+    quantity: int = Field(description="Units reserved, 1 for a single item")
+    project_id: uuid.UUID | None = Field(
+        description="Project that reserved it; empty for a reservation of another group or "
+        "without the read permission of the organisation"
+    )
+    project_name: str | None = Field(
+        description="Its name, empty under the same conditions as project_id"
+    )
+    text: str = Field(description="German line naming project (where allowed) and period")
+    may_cancel: bool = Field(
+        description="Whether the user may cancel it or issue despite it (inventar.schreiben or "
+        "organisation.schreiben, in the group that reserved it)"
+    )
+
+
+def reservation_out(line: ReservationLine) -> ItemReservationOut:
+    """Turns a reservation of an item into its JSON form.
+
+    :param line: The reservation as the page of the item shows it.
+    :return: The response model; the project only where the page would link it.
+    """
+    item = line.held.reservation
+    project_id = item.owner_id if line.url else None
+    return ItemReservationOut(
+        id=item.id,
+        starts_on=item.starts_on,
+        ends_on=item.ends_on,
+        quantity=item.quantity,
+        project_id=project_id,
+        project_name=item.title if line.url else None,
+        text=line.text,
+        may_cancel=line.may_cancel,
+    )
+
+
+@router.get("/items/{item_id}/reservations")
+def list_item_reservations(
+    ctx: ApiGroupAccess, db: DbSession, visible: ItemByPath
+) -> list[ItemReservationOut]:
+    """Lists the reservations of projects for an item that are not over yet (#453).
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param visible: Item from the path, own or shared.
+    :return: Reservations by first day.
+    """
+    return [
+        reservation_out(line) for line in object_lines(db, ctx, LOAN_KIND, visible.item.id, today())
+    ]
+
+
+@router.delete(
+    "/items/{item_id}/reservations/{reservation_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def delete_item_reservation(
+    ctx: ApiGroupAccess, db: DbSession, visible: ItemByPath, reservation_id: uuid.UUID
+) -> None:
+    """Cancels a reservation of a project for an item, from the side of the inventory (#453).
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param visible: Item from the path, own or shared.
+    :param reservation_id: The reservation.
+    :raises HTTPException: 404 for a reservation the item does not have in this group, 403
+        without ``inventar.schreiben`` or ``organisation.schreiben``.
+    """
+    try:
+        cancel_reservation(db, ctx, LOAN_KIND, visible.item.id, reservation_id, today())
+    except LookupError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from None
+    except PermissionError as error:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from error
+    db.commit()

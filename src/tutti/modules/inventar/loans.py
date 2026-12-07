@@ -17,7 +17,10 @@ group that sees the item sees anyway (``items_api.item_out``), never purchase da
 ``types.py`` has its own text of loan terms (#419, scope ``inventar.<area>``), kept by those who
 write in the module; the slip prints the texts of the areas its items come from
 (``terms_scope_of``). The issue of several items at once (#435) finds them with the search of the
-item lists (``find_items``).
+item lists (``find_items``). Projects of the organisation reserve items for their days (#453): the
+kind is ``reservable``, who may change items (``inventar.schreiben``) may issue despite a
+reservation of the own group or cancel it, and ``unavailable_items`` tells the project page which
+items are in repair or retired.
 """
 
 import uuid
@@ -27,10 +30,12 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.i18n import N_, _, _l, lazy_pgettext
 from tutti.loans.kinds import LoanKind, LoanObject, Stock, TermsScope
 from tutti.models import Group, InventoryItem, Loan, ShareLevel
 from tutti.modules.inventar.access import ISSUE, OWN, WRITE
 from tutti.modules.inventar.events import mark_item_changed
+from tutti.modules.inventar.german import german
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 from tutti.modules.inventar.sets import parts_of
 from tutti.modules.inventar.sharing import (
@@ -47,22 +52,23 @@ from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, has_field
 ISSUING_LEVELS = {ShareLevel.ISSUE, ShareLevel.WRITE}
 
 # A write-off may empty a stock (0, decided 03.12.2026), never take more than it has
-TOO_FEW_UNITS = "So viele Einheiten hat der Bestand nicht."
-RETIRED = "Der Gegenstand ist ausgesondert."
-NO_ISSUE_GRANT = "Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand auszugeben."
+TOO_FEW_UNITS = N_("So viele Einheiten hat der Bestand nicht.")
+RETIRED = N_("Der Gegenstand ist ausgesondert.")
+NO_ISSUE_GRANT = N_("Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand auszugeben.")
 # Joins the facts of the line below an item on the slip
 DETAIL_SEPARATOR = " · "
 # Word before the size when the category does not say what its sizes measure
-SIZE_WORD = "Größe"
+SIZE_WORD = N_("Größe")
 # Word before the cut of a clothing part (#493)
-CUT_WORD = "Schnitt"
+CUT_WORD = N_("Schnitt")
 # Prefix of the scopes of loan terms, one per area (#419): inventar.instrument, inventar.clothing …
 TERMS_PREFIX = "inventar."
 # One scope of loan terms per area, in the order of the areas; those who write keep the texts
 TERMS_SCOPES = tuple(
     TermsScope(
         f"{TERMS_PREFIX}{item_type.key}",
-        item_type.label,
+        # Plain German: the label is stored in the history when terms are confirmed
+        german(item_type.label),
         WRITE,
         former_keys=tuple(f"{TERMS_PREFIX}{key}" for key in item_type.former_keys),
     )
@@ -120,11 +126,11 @@ def details_of(item: InventoryItem, size: str | None, cut: str | None = None) ->
     names = (item.manufacturer, item.model)
     facts = [" ".join(text.strip() for text in names if text and text.strip())]
     if item.serial_number and item.serial_number.strip():
-        facts.append(f"Seriennr. {item.serial_number.strip()}")
+        facts.append(_("Seriennr. {number}").format(number=item.serial_number.strip()))
     if size is not None:
-        facts.append(f"{SIZE_WORD} {size.strip()}")
+        facts.append(f"{_(SIZE_WORD)} {size.strip()}")
     if cut is not None and cut.strip():
-        facts.append(f"{CUT_WORD} {cut.strip()}")
+        facts.append(f"{_(CUT_WORD)} {cut.strip()}")
     return DETAIL_SEPARATOR.join(fact for fact in facts if fact)
 
 
@@ -194,15 +200,15 @@ def check_item(db: Session, group_id: uuid.UUID, item_id: uuid.UUID) -> str | No
     """
     group = db.get(Group, group_id)
     if group is None:
-        return NO_ISSUE_GRANT
+        return _(NO_ISSUE_GRANT)
     try:
         visible = item_for_group(db, group, item_id)
     except LookupError:
-        return NO_ISSUE_GRANT
+        return _(NO_ISSUE_GRANT)
     if visible.level is not None and visible.level not in ISSUING_LEVELS:
-        return NO_ISSUE_GRANT
+        return _(NO_ISSUE_GRANT)
     if visible.item.retired_on is not None:
-        return RETIRED
+        return _(RETIRED)
     return None
 
 
@@ -262,9 +268,9 @@ def write_off_units(db: Session, item_id: uuid.UUID, units: int) -> None:
     lock_owner_groups(db, [item_id])
     item = db.scalar(select(InventoryItem).where(InventoryItem.id == item_id).with_for_update())
     if item is None:
-        raise ValueError("Den Gegenstand gibt es nicht mehr.")
+        raise ValueError(_("Den Gegenstand gibt es nicht mehr."))
     if item.quantity - units < 0:
-        raise ValueError(TOO_FEW_UNITS)
+        raise ValueError(_(TOO_FEW_UNITS))
     item.quantity -= units
 
 
@@ -391,6 +397,33 @@ def find_items(
     }
 
 
+IN_REPAIR = N_("in Reparatur")
+RETIRED_HINT = N_("ausgesondert")
+
+
+def unavailable_items(
+    db: Session, group_id: uuid.UUID, ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Tells which items cannot be used now, for the hints on reservations (#453).
+
+    :param db: Database session.
+    :param group_id: The group looking; items it does not see are left out.
+    :param ids: Ids of the items.
+    :return: ``in Reparatur`` or ``ausgesondert`` by id, only for such items.
+    """
+    # Imported here: maintenance builds on the service, like this file
+    from tutti.modules.inventar.maintenance import repair_items
+
+    group = db.get(Group, group_id)
+    if group is None:
+        return {}
+    visible = items_by_id(db, group, ids)
+    found = {item_id: _(RETIRED_HINT) for item_id, seen in visible.items() if seen.item.retired_on}
+    for item_id in repair_items(db, list(visible)):
+        found.setdefault(item_id, _(IN_REPAIR))
+    return found
+
+
 def may_issue(db: Session, ctx: GroupContext, visible: VisibleItem) -> bool:
     """Tells whether the user may issue an item now: permission, level of a grant and state.
 
@@ -406,24 +439,25 @@ def may_issue(db: Session, ctx: GroupContext, visible: VisibleItem) -> bool:
 
 LOAN_KIND = LoanKind(
     key=ITEM_LOAN_KIND,
-    label="Gegenstand",
-    plural="Gegenstände",
+    # Lazy texts: they turn into the language of the request wherever they are shown
+    label=_l("Gegenstand"),
+    plural=_l("Gegenstände"),
     # The group decides with "Meine Ausrüstung" whether members see their own items (#424)
     own_permission=OWN,
     permission=ISSUE,
     describe=describe_items,
-    status_note=(
+    status_note=_l(
         "Ein ausgegebener Gegenstand ist in Listen markiert und lässt sich erst nach der Rückgabe"
         " aussondern. Von einem Bestand lassen sich einzelne Einheiten ausgeben."
     ),
-    verb="ausgeben",
-    done="ausgegeben",
-    note_placeholder="z. B. mit Koffer und Mundstück",
+    verb=_l("ausgeben"),
+    done=_l("ausgegeben"),
+    note_placeholder=_l("z. B. mit Koffer und Mundstück"),
     check=check_item,
     owner_of=owner_of,
     companions=set_parts,
     # The printed slip (#340) of an issue, not of a loan
-    slip_title="Ausgabeschein",
+    slip_title=_l("Ausgabeschein"),
     slip_details=slip_details,
     terms_scopes=TERMS_SCOPES,
     terms_scope_of=terms_scope_of,
@@ -434,6 +468,15 @@ LOAN_KIND = LoanKind(
     stocks=item_stocks,
     write_off=write_off_units,
     may_write_off=may_write_off_units,
+    # Projects reserve items for their days (#453); who changes items may override or cancel
+    reservable=True,
+    override_permission=WRITE,
+    unavailable=unavailable_items,
+    # Whole phrases, so English can write "Issue item" (#580)
+    issue_title=_l("Gegenstand ausgeben"),
+    issue_title_plural=_l("Gegenstände ausgeben"),
+    label_in_text=lazy_pgettext("in a sentence", "Gegenstand"),
+    plural_in_text=lazy_pgettext("in a sentence", "Gegenstände"),
 )
 
 

@@ -21,6 +21,7 @@ from tutti.history.views import (
     event_page_out,
     may_see_recipients,
 )
+from tutti.i18n import _
 from tutti.models import InventoryItem
 from tutti.modules.inventar.access import ApiInventoryWriteAccess
 from tutti.modules.inventar.history import ITEM_KIND
@@ -85,7 +86,7 @@ def add_item_correction(
     kind = history_kind_for(ctx, ITEM_KIND, write=True)
     note = data.note.strip()
     if not note:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Bitte eine Notiz angeben.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Bitte eine Notiz angeben."))
     entry = add_correction(db, ctx, kind, item.id, note)
     db.commit()
     return event_out(kind, entry, may_see_recipients(ctx, kind))

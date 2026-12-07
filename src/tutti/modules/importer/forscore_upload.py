@@ -32,6 +32,7 @@ from tutti.forscore.fields import (  # noqa: F401  (re-exported for the routes a
     metadata_json,
     setlist_name,
 )
+from tutti.i18n import N_, _
 from tutti.models import (
     Group,
     ImportJob,
@@ -63,8 +64,9 @@ MAX_PDFS = 200
 # A setlist export creates a setlist, which the import right alone does not allow
 SETLIST_PERMISSION = "noten.schreiben"
 
-NO_SETLISTS = "Für eine forScore-Setlist brauchst du das Recht, Setlists anzulegen."
-BACKUP_REFUSED = (
+# Marked with ``N_``; routes and API translate them where they answer (``_(NO_SETLISTS)``)
+NO_SETLISTS = N_("Für eine forScore-Setlist brauchst du das Recht, Setlists anzulegen.")
+BACKUP_REFUSED = N_(
     "Ein forScore-Backup (.4sb) enthält keine PDFs. Exportiere die Setlist mit PDFs als .4ss oder "
     "gleiche das Backup unter „forScore-Abgleich“ mit dem Bestand ab."
 )
@@ -105,11 +107,15 @@ def forscore_message(outcome: ForscoreUpload) -> str:
     :return: German text for a toast or the API.
     """
     jobs = len(outcome.jobs)
-    text = f"Setlist „{outcome.setlist.name}“ angelegt, {jobs} PDF(s) werden verarbeitet."
+    text = _("Setlist „{name}“ angelegt, {jobs} PDF(s) werden verarbeitet.").format(
+        name=outcome.setlist.name, jobs=jobs
+    )
     if outcome.without_pdf:
-        text += f" {len(outcome.without_pdf)} Stück(e) ohne PDF im Export."
+        text += " " + _("{count} Stück(e) ohne PDF im Export.").format(
+            count=len(outcome.without_pdf)
+        )
     if outcome.error:
-        text += f" Abgebrochen bei {outcome.error}"
+        text += " " + _("Abgebrochen bei {error}").format(error=outcome.error)
     return text
 
 
@@ -125,7 +131,9 @@ def read_upload(upload: BinaryIO, filename: str, settings: Settings) -> SetlistE
     limit = settings.max_upload_mb * 1024 * 1024
     data = upload.read(limit + 1)
     if len(data) > limit:
-        raise RejectedUploadError(f"Die Datei ist größer als {settings.max_upload_mb} MB.")
+        raise RejectedUploadError(
+            _("Die Datei ist größer als {mb} MB.").format(mb=settings.max_upload_mb)
+        )
     try:
         return read_setlist_export(data, setlist_name(filename), limit * UNPACKED_FACTOR)
     except ForscoreFileError as error:
@@ -152,10 +160,12 @@ def import_setlist_export(
         created then.
     """
     if not export.setlist.items and not export.files:
-        raise RejectedUploadError("Die forScore-Setlist ist leer.")
+        raise RejectedUploadError(_("Die forScore-Setlist ist leer."))
     if len(export.files) > MAX_PDFS:
         raise RejectedUploadError(
-            f"Die forScore-Setlist enthält mehr als {MAX_PDFS} PDFs. Teile sie in forScore auf."
+            _(
+                "Die forScore-Setlist enthält mehr als {max} PDFs. Teile sie in forScore auf."
+            ).format(max=MAX_PDFS)
         )
     # A full account would leave a setlist of hints behind on every try
     account_id = db.scalar(select(Group.account_id).where(Group.id == group_id))

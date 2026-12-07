@@ -1,0 +1,140 @@
+# Development
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) and Docker.
+
+```bash
+cp .env.example .env
+make dev
+```
+
+`make dev` starts Postgres and Dex in Docker, runs the migrations, and starts the app at <http://localhost:8000>. Dex replaces PocketID locally; the test users and their groups are defined in [dev/dex.yaml](../../dev/dex.yaml). `admin@tutti.test` is app admin and, after `make seed`, a member of all demo groups (Beispielstadt, Musterhausen and the English Exampleton Community Band). `editor@tutti.test` is music librarian in the Stadtkapelle Beispielstadt.
+
+| Command | Purpose |
+|---|---|
+| `make seed` | Create demo data (for development and demo only): two fictitious groups with members and instruments, score sets with instrumentation and synthetic parts, setlists, loans, purchase data with receipt, inventory with photos, maintenance, stocktaking, a uniform set, club clothing and sharing, one import awaiting review, and eight weeks of statistics |
+| `make test` | Tests against a dedicated test database (`uv run pytest -n <cpus>` in parallel) |
+| `make lint` | ruff and license check of all dependencies |
+| `make format` | Format the code |
+| `make api-schema` | Regenerate the OpenAPI schema of the API |
+
+The tests create their database from `template0`. They therefore also run on an old local data directory that was created with the Debian image and now runs in the Alpine image. The dev database itself may sort text differently as a result; `ALTER DATABASE … REFRESH COLLATION VERSION` removes the warning. A fresh data directory with `make seed` is the safe way.
+
+The image can also be built and started locally, on ARM64 as well as x86. Dex is not reachable as `localhost` inside the container, so login does not work there:
+
+```bash
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build --wait tutti
+```
+
+Afterwards the app responds at <http://127.0.0.1:8001/health>.
+
+Development takes place in a private repository following Git Flow (`feature/*` from `develop`, squash PR, a merge to `main` is a release). Only `main` and the releases appear on GitHub, each as a single commit.
+
+Real sheet music does not belong in this repository; it is protected by copyright. Tests use synthetic PDFs, examples use fictitious clubs. New dependencies must be AGPL-compatible; `make lint` checks this against [scripts/lint.sh](../../scripts/lint.sh).
+
+## Measuring the hit rate of part recognition
+
+With real archive PDFs (text layer and scans), `scripts/measure_import.py` measures how well part recognition performs:
+
+```sh
+uv run python scripts/measure_import.py /path/to/the/pdfs /path/to/expected.csv
+```
+
+The expected table is a CSV with semicolons and the columns `datei;seiten;instrument;nummer`, one row per expected part (`seiten` such as `1-3` or `1,2,5`, empty means all pages, `instrument` as name or synonym, `nummer` empty for no number). The script needs the database and, for scans, Tesseract. It prints the hit rate per part and per file type and separates certain from uncertain results: A wrong result that was reported as uncertain is caught by the review form, a wrong one that looked certain has to be fixed. **The PDFs and the table never belong in the repo.**
+
+## Translating
+
+Tutti runs in German and English (#559). German is the source language: texts are written in German in the code and in the templates and are the keys (msgid) of gettext. The English texts live in `src/tutti/locale/en/<bereich>.po`, one file per area (`core`, `admin`, `noten`, `inventar`, `organisation` …), so that simultaneous changes do not hit the same file. `tutti.i18n` reads all files of a language at startup; there is no build step. Which language a request gets is decided in this order by the choice in the user menu (cookie), the browser (`Accept-Language`), and `DEFAULT_LANGUAGE`.
+
+Marking texts:
+
+- Templates: `{{ _("Speichern") }}`, with values `{{ _("%(count)s Stimmen", count=n) }}`, plural with `{{ ngettext("%(num)s Stimme", "%(num)s Stimmen", n) }}`, longer paragraphs with `{% trans name=x %}…{{ name }}…{% endtrans %}`. A percent sign in the text is written as `%%`, because Jinja formats every translation with `%`.
+- Python: `from tutti.i18n import _, ngettext` and `_("Text {name}").format(name=…)` at runtime, that is, in functions, routes, and when raising errors. f-strings cannot be translated. Texts created at import time (labels in constants, module descriptions) get `_l("…")` (translated when displayed) or `N_("…")` and `_()` at the point of display. An `_l` value is not a `str`: Use `str()` first when using it as a key, for comparing, sorting, storing, or in JSON and Pydantic.
+- Not translated: stored values (database, history, enumeration values), log messages, column names of import and export (CSV, Excel, JSON), names that users assign themselves, and texts that only developers see.
+- Keys and raw values are stored, never display texts (#581): a status as `done`, an amount as decimal text (`180.00`), a role or an area as its key. The display translates them into the language of the viewer, in the history through `HistoryKind.present`, amounts through `tutti.stored_text.amount_text`. Where a text with a fixed frame has to be stored (hint lines in setlists, the audit log of roles), it is stored in German from an `N_` template and the display recognizes the template (`translated_template`). Older entries with German labels are not migrated: the display maps known German labels to their key (`stored_label`) and shows anything unknown unchanged. The API keeps returning the German labels in the `data` of the history, as before; where new events store raw values, these come as additional fields (stocktaking `counted`: `area`, `location`, `counted`, `expected`, `unit`, `single`).
+- Texts in JavaScript come from the template that translates them, through `data-` attributes.
+
+Adding English: `uv run python -m tutti.i18n_tools` prints the missing texts as `.po` entries (with `--path src/tutti/<ordner>` only one area), which go into the area's file together with their translation. `tests/test_i18n.py` fails as long as a marked text has no English, a translation no longer has a text in the code (`--unused`), or two files translate the same text differently. Placeholders (`%(name)s`, `{name}`) and markup stay the same in the translation.
+
+English: American spelling, short and matter-of-fact like the German interface, no “please” in buttons. Fixed terms:
+
+| German | English |
+|---|---|
+| Gruppe, Konto | group, account |
+| Mitglied, Mitgliedschaft | member, membership |
+| Vorstand | board |
+| Rolle, Recht | role, permission |
+| Notenwart (Rolle) | music librarian |
+| Noten, Notensatz, Stimme | sheet music, score set, part |
+| Setlist, Mappe, Meine Mappe | setlist, folder, my folder |
+| Instrument, Besetzung | instrument, instrumentation |
+| Inventar, Gegenstand, Inventur | inventory, item, stocktaking |
+| Ausleihe, ausleihen, Rückgabe, Leihschein | loan, lend, return, loan slip |
+| Ausgeben (Inventar), Wartung, Prüftermin | issue, maintenance, inspection date |
+| Etikett, Kurzlink | label, short link |
+| Organisation, Projekt, Veranstaltung | organization, project, event |
+| Arbeitspaket, Aufgabe, Meilenstein, Zeitplan | work package, task, milestone, schedule |
+| Checkliste, Vorlage | checklist, template |
+| Schichtplan, Schicht, Helfer, Helferkartei, Anfrage | shift plan, shift, helper, helper directory, request |
+| Mitbringliste | bring list |
+| Verwaltung, Allgemein, Einstellungen | administration, general, settings |
+| Protokoll (Verlauf) | history |
+| Kontingent | quota |
+
+## Load test
+
+`loadtest/run.sh` (or `make loadtest`) starts a dedicated stack with fictitious groups, several instances behind a load balancer, Dex, and Locust, and measures it in rounds with 1, 2, and 4 instances. It needs Docker and runs on amd64 and arm64, never against a real installation. Structure, options, and results are described in [loadtest/README.md](../../loadtest/README.md).
+
+## Screenshots
+
+The images under `docs/screenshots/` (README and website) are generated from the demo seed, never by hand:
+
+```sh
+make screenshots                      # all motifs
+make screenshots ARGS="--only noten"  # individual motifs
+```
+
+The script `scripts/screenshots.py` creates a throwaway database on the Postgres from `TEST_DATABASE_URL` (or `--database-url`; `DATABASE_URL` is never used), seeds the fictitious groups, starts the app, and captures each motif in light and dark. Prerequisites: uv and an existing Chromium (path in `CHROMIUM`, otherwise on the `PATH` or under `PLAYWRIGHT_BROWSERS_PATH`); Playwright itself comes via the `screenshots` group. The motifs are listed in `MOTIFS`; a new motif needs an entry there and the image. Whoever changes a pictured page or the sidebar recaptures the images in the same PR.
+
+## Tests
+
+Tests run against Postgres: `TEST_DATABASE_URL` (set in the session container), otherwise the database from
+`make dev`. Each xdist worker gets its own database (`<name>_gw0` …), each test a transaction that is rolled
+back. Tesseract is missing in the session container; there a substitute reader checks the logic, and the tests with
+the real program are skipped.
+
+Test helpers: fixtures `db_session`, `settings`, `app`, `client` in `tests/conftest.py`; factories
+`make_user`, `make_group`, `add_member(…, Role.EDITOR)` (by default gives all default roles, `extra_roles=()` only music librarian, `extra_roles=("board",)` board), `make_score_set`, `make_setlist`, `add_piece_entry`, `make_inventory_item(db, group, name, area=…, number=…, quantity=…, details=…)` in
+`tests/factories.py`; `log_in(client, user, settings)` and `sign_session` in `tests/helpers.py`; `FakeIdp`,
+`use_fake_idp`, `bearer`, `anonymous` for the API in `tests/api_helpers.py`. PDFs in tests are created with pypdf or
+PyMuPDF. Always test routes within a group also with a non-member (404) and a member without permission (403).
+
+The `app` fixture does not rebuild the app but resets an app built once per worker (#348): state
+(`app.state`), routes, and `dependency_overrides` as after `create_app`, then the test's `settings` via
+`apply_settings`. A test may replace `app.state.settings` or add a route; the next one sees nothing of it
+(`tests/test_shared_app.py`). Middleware keeps the values from the build (upload limit, session cookie,
+IdP origin). Whoever needs different values there builds their own app with `create_app(settings)`, like
+`tests/test_api_server.py`. Then this applies: Metrics and logging are global, the most recently built app sets them.
+
+Data that is expensive to build is built once per module instead of for every test (#564): the world of the route sweep
+(`module_world` in `tests/test_tenant_isolation.py`, also for `tests/test_api_isolation.py`), the demo seed
+(`tests/test_seed.py`), and the load-test seed in size `SMALL` (`tests/test_loadtest_small_seed.py`). Such
+modules carry the marker `module_data`. Their data lives in one transaction per module
+(`module_db_connection`), and each test runs in a savepoint inside it that is rolled back afterwards. So even a
+successful POST or DELETE is gone for the next test. Whatever is not in the database is fresh for each test
+anyway: `app.state.shared` (caches, rate limits) is rebuilt by `apply_settings`, files live in the
+test's directory, for the seeds as a copy of the files written once (`settings_with_copied_files`).
+Three rules follow from this:
+
+- New routes and new object types go into `build_world` or `tests/isolation_samples.py`; the world stays built once per
+  module. A sweep test may change data, but it only sees the world, not the changes made by another test.
+- Module fixtures build their data with `module_data_session`, never with `db_session`, otherwise they would be rolled back
+  after the first test.
+- A test that needs an empty database, calls the seed itself several times or in a broken way, or seeds a different size
+  does not belong in a module with `module_data` (`tests/test_seed_runs.py`, `tests/test_loadtest.py`). The
+  not yet committed rows of the module transaction lock their unique keys; a second
+  connection in the same module would wait for them.
+
+Every test has a time limit of 120 seconds (`pytest-timeout`, `addopts` in `pyproject.toml`). A hanging
+test thus ends as a failure with its name and stack trace, instead of CI aborting the whole job (#564).
+If a test legitimately needs longer, it gets `@pytest.mark.timeout(<seconds>)` with the reason in a comment
+above it; first, though, it is worth looking at why it takes so long (as in #567).

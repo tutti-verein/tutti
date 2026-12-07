@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from tutti.access import GroupContext
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.i18n import N_, _
 from tutti.modules.inventar.access import ISSUE, InventoryWriteAccess
 from tutti.modules.inventar.excel_import.service import (
     ImportConflictError,
@@ -46,7 +47,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/inventory/import", tags=["inventar"])
 
 PREVIEW_ROWS = 3
-NOTHING_TO_IMPORT = "Es gibt nichts zu übernehmen. Prüfe die Zuordnung und die Hinweise."
+NOTHING_TO_IMPORT = N_("Es gibt nichts zu übernehmen. Prüfe die Zuordnung und die Hinweise.")
 
 
 def import_path(ctx: GroupContext) -> str:
@@ -215,7 +216,7 @@ async def read_step(request: Request) -> tuple[tuple[Sheet, ...], list[SheetPlan
         sheets = sheets_from_json(json.loads(form.get("sheets", "")))
     except (ValueError, TypeError) as error:
         raise ImportFileError(
-            "Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch."
+            _("Die Tabelle ist nicht mehr lesbar. Bitte lade die Datei neu hoch.")
         ) from error
     return sheets, plan_from_form(form, sheets), form.get("create_categories") == "1"
 
@@ -259,7 +260,9 @@ async def confirm_import(request: Request, ctx: InventoryWriteAccess, db: DbSess
         create_categories=create_categories,
     )
     if report.importable == 0:
-        return render_review(request, ctx, db, sheets, plans, create_categories, NOTHING_TO_IMPORT)
+        return render_review(
+            request, ctx, db, sheets, plans, create_categories, _(NOTHING_TO_IMPORT)
+        )
     try:
         outcome = apply_import(db, ctx.group, report, ctx.user.id)
     except ImportConflictError:
@@ -270,16 +273,19 @@ async def confirm_import(request: Request, ctx: InventoryWriteAccess, db: DbSess
             sheets,
             plans,
             create_categories,
-            "Inzwischen hat sich im Inventar etwas geändert. Bitte prüfe den Bericht neu.",
+            _("Inzwischen hat sich im Inventar etwas geändert. Bitte prüfe den Bericht neu."),
         )
-    parts = [f"{outcome.created} neu", f"{outcome.updated} geändert"]
+    parts = [
+        _("{count} neu").format(count=outcome.created),
+        _("{count} geändert").format(count=outcome.updated),
+    ]
     if outcome.retired:
-        parts.append(f"{outcome.retired} ausgesondert")
+        parts.append(_("{count} ausgesondert").format(count=outcome.retired))
     if outcome.loans:
-        parts.append(f"{outcome.loans} Ausgaben")
+        parts.append(_("{count} Ausgaben").format(count=outcome.loans))
     if outcome.maintenance:
-        parts.append(f"{outcome.maintenance} Wartungseinträge")
+        parts.append(_("{count} Wartungseinträge").format(count=outcome.maintenance))
     if outcome.categories:
-        parts.append(f"{outcome.categories} Kategorien angelegt")
-    flash(request, "Import abgeschlossen: " + ", ".join(parts) + ".")
+        parts.append(_("{count} Kategorien angelegt").format(count=outcome.categories))
+    flash(request, _("Import abgeschlossen: {parts}.").format(parts=", ".join(parts)))
     return RedirectResponse(f"/g/{ctx.group.slug}/inventory", status.HTTP_303_SEE_OTHER)

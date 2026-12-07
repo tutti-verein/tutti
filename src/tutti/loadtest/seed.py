@@ -40,7 +40,7 @@ import logging
 import random
 import uuid
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -68,8 +68,32 @@ from tutti.models import (
     MaintenanceStatus,
     MemberInstrument,
     Membership,
+    ObjectEvent,
     OnboardingState,
     Piece,
+    PlanningAttachment,
+    PlanningBringCategory,
+    PlanningBringPledge,
+    PlanningChecklist,
+    PlanningChecklistItem,
+    PlanningContact,
+    PlanningContactLink,
+    PlanningDependency,
+    PlanningMilestone,
+    PlanningNote,
+    PlanningPackage,
+    PlanningPerson,
+    PlanningProject,
+    PlanningReference,
+    PlanningRequest,
+    PlanningReservation,
+    PlanningShift,
+    PlanningShiftArea,
+    PlanningShiftAssignment,
+    PlanningShiftDay,
+    PlanningShiftRole,
+    PlanningTask,
+    PlanningTemplate,
     RecipientKind,
     ReportKind,
     Role,
@@ -84,6 +108,7 @@ from tutti.models import (
     SetlistSortMode,
     User,
 )
+from tutti.models.base import utc_now
 from tutti.modules import MODULES
 from tutti.modules.inventar.checks import set_checks
 from tutti.modules.inventar.loans import LOAN_KIND
@@ -98,12 +123,15 @@ from tutti.modules.inventar.service import (
 )
 from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.modules.noten.setlists.ordering import piece_key
+from tutti.modules.organisation.blueprint import read_project
+from tutti.modules.organisation.plan_templates import people_of, save_as_template
+from tutti.modules.organisation.service import TASK_KIND
 from tutti.musical_keys import KEY_CHOICES, MusicalKey
 from tutti.purchase import PurchaseValues
 from tutti.quotas.reconcile import reconcile_all
 from tutti.seed.loans import CLOTHING_TERMS, INSTRUMENT_TERMS
 from tutti.seed.samples import forscore_backup, forscore_export, part_pdf
-from tutti.storage import score_file_key
+from tutti.storage import planning_file_key, score_file_key
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +263,29 @@ class SeedSize:
         at once, and takes back again (#435); 0 for none.
     :ivar stocks: Stocks of ``STOCK_UNITS`` ties per group, on top of ``items``, partly out to
         members, of which Locust issues and takes back single units (#483); 0 for none.
+    :ivar projects: Planning projects per group (#442), 0 for none.
+    :ivar tasks: Tasks per project, spread over three work packages, with a milestone per
+        package that waits for the first task of its package (#445).
+    :ivar checklist_items: Items of each of the two checklists per project (#447), a packing list
+        and the run of the event day on a quarter-hour grid; every third item is ticked off.
+    :ivar notes: Notes per project (#449), every other one at a work package; the closed project
+        gets a review on top.
+    :ivar contacts: Contacts per group (#449); each project links ``CONTACTS_PER_PROJECT`` of
+        them with a role.
+    :ivar documents: PDF documents per project (#449), stored like the parts.
+    :ivar templates: Templates per group (#448), saved from the projects with functions for the
+        members; the first project names the first one as origin.
+    :ivar helpers: People of the card index per group (#542), round the circles Aktiv, Passiv,
+        Extern; every project asks ``HELPER_SHARE`` of them in every state, 0 for none.
+    :ivar shifts: Shifts per project in the shift plan (#541), spread over ``SHIFT_DAYS`` days
+        and ``SHIFT_AREAS`` areas, filled from the card index (every fourth place "vorläufig",
+        some placeholders, some open); 0 for none. Needs ``helpers``.
+    :ivar pledges: Pledges per event day of each shift plan in the list to bring (#544), spread
+        over the categories of ``BRING_CATEGORIES``; 0 for none. Needs ``shifts``.
+    :ivar reservations: Items each open project reserves for its event day and the day before
+        (#453), different items per project, so issuing them in that period is refused; 0 for
+        none. Needs ``items``.
+    :ivar linked_setlists: Setlists of the group linked to each project (#453); 0 for none.
     """
 
     groups: int = 300
@@ -248,6 +299,18 @@ class SeedSize:
     returns: int = 5
     reserved: int = 3
     stocks: int = 2
+    projects: int = 3
+    tasks: int = 40
+    checklist_items: int = 12
+    notes: int = 8
+    contacts: int = 25
+    documents: int = 2
+    templates: int = 2
+    helpers: int = 300
+    shifts: int = 120
+    pledges: int = 60
+    reservations: int = 6
+    linked_setlists: int = 2
 
 
 class SeedError(Exception):
@@ -557,6 +620,27 @@ def seed_group(
     # After the reserved parts and without random numbers, for the same reason (#483)
     if size.items and size.stocks:
         seed_stocks(db, group, size.stocks, members)
+    # Last and without random numbers, so the other data stays as before (#442)
+    if size.projects:
+        seed_projects(db, group, size.projects, size.tasks, members, size.checklist_items)
+    # After the projects and without random numbers, for the same reason (#449)
+    if size.projects:
+        seed_project_records(db, store, group, size, members, pdfs[0])
+    # After the projects and without random numbers, for the same reason (#542)
+    if size.projects and size.helpers:
+        seed_helpers(db, group, size.helpers, members)
+    # After the card index and without random numbers, for the same reason (#541)
+    if size.projects and size.helpers and size.shifts:
+        seed_shifts(db, group, size.shifts)
+    # After the shift plan, whose days it uses, and without random numbers (#544)
+    if size.projects and size.helpers and size.shifts and size.pledges:
+        seed_bring(db, group, size.pledges)
+    # After the projects and without random numbers, so no other data changes (#453)
+    if size.projects and (size.reservations or size.linked_setlists):
+        seed_project_links(db, group, size.reservations, size.linked_setlists)
+    # After the projects, through the service and without random numbers (#448)
+    if size.projects and size.templates:
+        seed_templates(db, group, size.templates)
     db.commit()
 
 
@@ -910,6 +994,713 @@ def reserved_items(db: Session, group: Group, count: int) -> list[uuid.UUID]:
     )
 
 
+# Work packages of every load-test project
+PROJECT_PACKAGES = ("Vorbereitung", "Durchführung", "Nachbereitung")
+# Review of the closed project (#449), headings and paragraphs as the app writes them
+PROJECT_REVIEW = "# Was gut lief\nAufbau.\n\n# Was wir ändern\nFrüher bestellen."
+# Every n-th task carries a note of its responsible member (#444), so lists read notes too
+TASK_NOTE_EVERY = 4
+
+
+def seed_projects(
+    db: Session,
+    group: Group,
+    count: int,
+    task_count: int,
+    members: list[tuple[Membership, User]],
+    checklist_items: int = 0,
+) -> None:
+    """Writes planning projects with packages, tasks, milestones and checklists in bulk (#442).
+
+    Bulk inserts skip the mapper events, so the rows keep change number 0 and write no history
+    besides the notes; the load test reads them, it does not sync them. The tasks go round the
+    members, so every member finds open tasks under "Meine Aufgaben" (#444), and every
+    ``TASK_NOTE_EVERY``-th task carries a note of its member.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param count: Projects of the group.
+    :param task_count: Tasks per project.
+    :param members: Memberships and users of the group, the responsible people.
+    :param checklist_items: Items of each of the two checklists per project (#447), 0 for none.
+    """
+    start = today()
+    projects, packages, tasks, milestones, notes = [], [], [], [], []
+    waits: list[tuple[uuid.UUID, int]] = []
+    dependencies: list[dict] = []
+    checklists: list[dict] = []
+    checklist_entries: list[dict] = []
+    for number in range(count):
+        project_id = uuid.uuid4()
+        event_day = start + timedelta(days=30 + 60 * number)
+        closed = count > 1 and number == count - 1
+        projects.append(
+            {
+                "id": project_id,
+                "group_id": group.id,
+                "name": f"Veranstaltung {number + 1}",
+                "kind": "event",
+                # The last one of several is over, so the status filter has something to show
+                "status": "done" if closed else "planning",
+                "closed_on": start - timedelta(days=1) if closed else None,
+                # The closed one has a review (#449), the page of a closed project shows it
+                "review": PROJECT_REVIEW if closed else None,
+                "starts_on": event_day - timedelta(days=90),
+                "event_starts_on": event_day,
+                "lead_membership_id": members[0][0].id if members else None,
+                "lead_name": members[0][1].display_name if members else None,
+            }
+        )
+        package_ids = [uuid.uuid4() for _ in PROJECT_PACKAGES]
+        for position, (package_id, name) in enumerate(
+            zip(package_ids, PROJECT_PACKAGES, strict=True)
+        ):
+            packages.append(
+                {
+                    "id": package_id,
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "name": name,
+                    "position": position,
+                }
+            )
+            milestone_id = uuid.uuid4()
+            # The first milestone lies in the past, reached in every other project and overdue in
+            # the rest (#445), so the page shows every state
+            first = position == 0
+            milestones.append(
+                {
+                    "id": milestone_id,
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "package_id": package_id,
+                    "name": f"{name} abgeschlossen",
+                    "due_on": start - timedelta(days=5)
+                    if first
+                    else event_day + timedelta(days=7 * (position - 1)),
+                    "reached_on": start - timedelta(days=4) if first and number % 2 == 0 else None,
+                }
+            )
+            waits.append((milestone_id, position))
+        for index in range(task_count):
+            membership, user = members[index % len(members)] if members else (None, None)
+            task_id = uuid.uuid4()
+            if index % TASK_NOTE_EVERY == 0:
+                notes.append(
+                    {
+                        "id": uuid.uuid4(),
+                        "group_id": group.id,
+                        "kind": TASK_KIND,
+                        "object_id": task_id,
+                        "event": "note",
+                        "occurred_at": utc_now(),
+                        "actor_id": user.id if user else None,
+                        "actor_name": user.display_name if user else None,
+                        "data": {},
+                        "note": f"Stand zu Aufgabe {index + 1}: Angebot angefragt.",
+                    }
+                )
+            tasks.append(
+                {
+                    "id": task_id,
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "package_id": package_ids[index % len(package_ids)],
+                    "title": f"Aufgabe {index + 1}",
+                    "position": index,
+                    "assignee_membership_id": membership.id if membership else None,
+                    "assignee_name": user.display_name if user else f"Helfer {index + 1}",
+                    # A first day one to three weeks before, so the schedule (#446) draws bars
+                    "starts_on": event_day - timedelta(days=task_count - index + 7 + index % 15),
+                    "due_on": event_day - timedelta(days=task_count - index),
+                    "status": ("open", "in_progress", "done")[index % 3],
+                    "priority": "normal",
+                    # Finished tasks spread over the last year, so the chart of finished tasks per
+                    # month (#450) has a column in every month
+                    "completed_at": utc_now() - timedelta(days=(index * 7) % 365)
+                    if index % 3 == 2
+                    else None,
+                }
+            )
+        # Each milestone waits for the first task of its package, tasks go round the packages
+        task_ids = [row["id"] for row in tasks[len(tasks) - task_count :]]
+        dependencies.extend(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "milestone_id": milestone_id,
+                "predecessor_task_id": task_ids[position],
+            }
+            for milestone_id, position in waits
+            if position < len(task_ids)
+        )
+        waits.clear()
+        if checklist_items:
+            lists, entries = _checklist_rows(
+                group, project_id, package_ids[0], checklist_items, members
+            )
+            checklists.extend(lists)
+            checklist_entries.extend(entries)
+    for table, rows in (
+        (PlanningProject, projects),
+        (PlanningPackage, packages),
+        (PlanningTask, tasks),
+        (PlanningMilestone, milestones),
+        (PlanningDependency, dependencies),
+        (PlanningChecklist, checklists),
+        (PlanningChecklistItem, checklist_entries),
+        (ObjectEvent, notes),
+    ):
+        if rows:
+            db.execute(insert(table), rows)
+
+
+# Functions the members stand for in the load-test templates (#448), round the members
+TEMPLATE_ROLES = ("Vorsitz", "Kassier", "Getränkewart", "Schriftführung")
+
+
+def seed_templates(db: Session, group: Group, count: int) -> None:
+    """Saves projects of the group as templates, going round the projects (#448).
+
+    Saving goes through the service, so the functions land in the projects as well and the
+    preview of a template suggests their members. The first project is marked as made from the
+    first template, so its page shows the origin.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its projects.
+    :param count: Templates of the group.
+    """
+    projects = list(
+        db.scalars(
+            select(PlanningProject)
+            .where(PlanningProject.group_id == group.id)
+            .order_by(PlanningProject.name)
+        )
+    )
+    if not projects:
+        return
+    for number in range(count):
+        project = projects[number % len(projects)]
+        roles = {
+            key: TEMPLATE_ROLES[index % len(TEMPLATE_ROLES)]
+            for index, (key, _name, _role) in enumerate(people_of(read_project(db, project)))
+        }
+        template = save_as_template(
+            db, group, project, f"Vorlage {number + 1}", roles, lead_role="Vorsitz", write_back=True
+        )
+        if number == 0:
+            projects[0].origin_template_id = template.id
+    db.flush()
+
+
+# Contacts linked to each project (#449), as many as a festival has suppliers and offices
+CONTACTS_PER_PROJECT = 5
+CONTACT_ROLES = ("Getränke", "Zelt", "Genehmigung", "Bühne", "Grillgut")
+
+
+def seed_project_records(
+    db: Session,
+    store: FileStore,
+    group: Group,
+    size: SeedSize,
+    members: list[tuple[Membership, User]],
+    pdf: bytes,
+) -> None:
+    """Writes notes, documents, contacts and the review of the projects in bulk (#449).
+
+    Notes go round the members and every other one hangs at a work package (the review of the
+    closed project comes with ``seed_projects``). Documents are the same small PDF under a key of
+    their project; the quota is reconciled after the whole seed. Contacts carry invented numbers,
+    every project links the first ``CONTACTS_PER_PROJECT`` of them.
+
+    :param db: Database session, the caller commits.
+    :param store: File store for the documents.
+    :param group: The group, after its projects.
+    :param size: Amounts per group.
+    :param members: Memberships and users of the group, the authors.
+    :param pdf: Content of each document.
+    """
+    projects = list(
+        db.scalars(
+            select(PlanningProject.id)
+            .where(PlanningProject.group_id == group.id)
+            .order_by(PlanningProject.name)
+        )
+    )
+    contacts = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "name": f"Kontakt {index + 1}",
+            "company": f"Firma {index + 1}" if index % 2 == 0 else None,
+            "phone": f"0123 {index:06d}",
+            "email": f"kontakt{index + 1}@lasttest.example",
+        }
+        for index in range(size.contacts)
+    ]
+    notes, links, documents = [], [], []
+    for project_id in projects:
+        packages = list(
+            db.scalars(
+                select(PlanningPackage.id)
+                .where(PlanningPackage.project_id == project_id)
+                .order_by(PlanningPackage.position)
+            )
+        )
+        for index in range(size.notes):
+            user = members[index % len(members)][1] if members else None
+            notes.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "package_id": packages[index % len(packages)]
+                    if packages and index % 2
+                    else None,
+                    "title": f"Besprechung {index + 1}",
+                    "body": "# Beschlüsse\nTermin steht.\n\n# Offen\nWer bringt das Zelt?",
+                    "noted_on": today() - timedelta(days=index),
+                    "author_id": user.id if user else None,
+                    "author_name": user.display_name if user else None,
+                }
+            )
+        for index in range(size.documents):
+            stored_name = f"{uuid.uuid4().hex}.pdf"
+            store.write_bytes(planning_file_key(group.id, project_id, stored_name), pdf)
+            documents.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "kind": "document",
+                    "title": f"Angebot {index + 1}",
+                    "filename": f"angebot-{index + 1}.pdf",
+                    "stored_name": stored_name,
+                    "content_type": "application/pdf",
+                    "size_bytes": len(pdf),
+                    "sha256": hashlib.sha256(pdf).hexdigest(),
+                }
+            )
+        links.extend(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "project_id": project_id,
+                "contact_id": contact["id"],
+                "role": CONTACT_ROLES[index % len(CONTACT_ROLES)],
+            }
+            for index, contact in enumerate(contacts[:CONTACTS_PER_PROJECT])
+        )
+    for table, rows in (
+        (PlanningContact, contacts),
+        (PlanningNote, notes),
+        (PlanningAttachment, documents),
+        (PlanningContactLink, links),
+    ):
+        if rows:
+            db.execute(insert(table), rows)
+
+
+# Share of the card index every project asks (#542): one in three people
+HELPER_SHARE = 3
+# Circles of the card index, the preset of every group
+HELPER_CIRCLES = ("Aktiv", "Passiv", "Extern")
+# Answers the requests go round, so every state of the list has rows
+HELPER_ANSWERS = ("open", "asked", "yes", "yes", "no")
+
+
+def seed_helpers(
+    db: Session, group: Group, count: int, members: list[tuple[Membership, User]]
+) -> None:
+    """Writes the card index of helpers and the request lists of the projects in bulk (#542).
+
+    People carry invented names and numbers and go round the circles; every project asks every
+    ``HELPER_SHARE``-th person, shifted per project, with answers round ``HELPER_ANSWERS`` asked
+    by the members in turn. Projects in a row follow each other only through the copy of the
+    demo, so the column "Vorjahr" stays empty here; it costs one query per page either way.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its projects.
+    :param count: People per group.
+    :param members: Memberships and users of the group, the ones who ask.
+    """
+    people = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "first_name": f"Helfer{index + 1}",
+            "last_name": f"Lasttest{index % 50:02d}",
+            "phone": f"0170 {index:07d}" if index % 3 else None,
+            "email": f"helfer{index + 1}@lasttest.example" if index % 2 else None,
+            "circle": HELPER_CIRCLES[index % len(HELPER_CIRCLES)],
+            "affiliation": f"Register {index % 8 + 1}",
+            "note": "Kann gut grillen" if index % 10 == 0 else None,
+        }
+        for index in range(count)
+    ]
+    projects = list(
+        db.scalars(
+            select(PlanningProject.id)
+            .where(PlanningProject.group_id == group.id)
+            .order_by(PlanningProject.name)
+        )
+    )
+    requests = []
+    for shift, project_id in enumerate(projects):
+        for index, person in enumerate(people[shift % HELPER_SHARE :: HELPER_SHARE]):
+            answer = HELPER_ANSWERS[index % len(HELPER_ANSWERS)]
+            membership, user = members[index % len(members)] if members else (None, None)
+            asked = answer != "open"
+            requests.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "person_id": person["id"],
+                    "status": answer,
+                    "requested_by_membership_id": membership.id if asked and membership else None,
+                    "requested_by_name": user.display_name if asked and user else None,
+                    "requested_on": today() - timedelta(days=index % 30) if asked else None,
+                    "shifts": 2 if answer == "yes" else None,
+                }
+            )
+    for table, rows in ((PlanningPerson, people), (PlanningRequest, requests)):
+        if rows:
+            db.execute(insert(table), rows)
+
+
+# Days of each shift plan (#541): set-up, three festival days, tear-down
+SHIFT_DAYS = (
+    ("setup", -1),
+    ("event", 0),
+    ("event", 1),
+    ("event", 2),
+    ("teardown", 3),
+)
+# Areas of each shift plan, as columns
+SHIFT_AREAS = ("Kasse", "Ausschank", "Grill", "Kuchen", "Spülen", "Parkplatz")
+
+
+def seed_shifts(db: Session, group: Group, count: int) -> None:
+    """Writes the shift plans of the projects in bulk (#541).
+
+    Each project gets ``SHIFT_DAYS`` days from its event day (or today), ``SHIFT_AREAS`` areas and
+    ``count`` shifts in blocks of three hours from 9:00, the last of a day "bis Schluss". Places
+    are filled from the card index in turn, so people have several shifts and some overlap; every
+    fourth person is "vorläufig", every seventh shift has a placeholder and every fifth keeps a
+    place open. Each area has a responsible person per day, each day a first and a last.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its card index.
+    :param count: Shifts per project.
+    """
+    people = list(
+        db.scalars(
+            select(PlanningPerson.id)
+            .where(PlanningPerson.group_id == group.id)
+            .order_by(PlanningPerson.last_name, PlanningPerson.first_name)
+        )
+    )
+    projects = list(
+        db.scalars(
+            select(PlanningProject)
+            .where(PlanningProject.group_id == group.id)
+            .order_by(PlanningProject.name)
+        )
+    )
+    if not people:
+        return
+    rows: dict[type, list[dict]] = {
+        PlanningShiftDay: [],
+        PlanningShiftArea: [],
+        PlanningShift: [],
+        PlanningShiftAssignment: [],
+        PlanningShiftRole: [],
+    }
+    turn = 0
+    for project in projects:
+        first = project.event_starts_on or today()
+        base = {"group_id": group.id, "project_id": project.id}
+        days = [
+            {**base, "id": uuid.uuid4(), "day": first + timedelta(days=offset), "kind": kind}
+            for kind, offset in SHIFT_DAYS
+        ]
+        areas = [
+            {**base, "id": uuid.uuid4(), "name": name, "position": index}
+            for index, name in enumerate(SHIFT_AREAS)
+        ]
+        rows[PlanningShiftDay] += days
+        rows[PlanningShiftArea] += areas
+        per_day = max(count // len(days), 1)
+        for number in range(count):
+            day = days[min(number // per_day, len(days) - 1)]
+            area = areas[number % len(areas)]
+            block = (number // len(areas)) % 5
+            last = block == 4
+            shift_id = uuid.uuid4()
+            needed = 2 + number % 3
+            rows[PlanningShift].append(
+                {
+                    **base,
+                    "id": shift_id,
+                    "day_id": day["id"],
+                    "area_id": area["id"],
+                    "starts_at": time(9 + 3 * block),
+                    "ends_at": None if last else time(12 + 3 * block),
+                    "until_close": last,
+                    "needed": needed,
+                    "version": 0,
+                }
+            )
+            filled = needed - 1 if number % 5 == 0 else needed
+            if number % 7 == 0 and filled:
+                rows[PlanningShiftAssignment].append(
+                    {
+                        "id": uuid.uuid4(),
+                        "group_id": group.id,
+                        "shift_id": shift_id,
+                        "placeholder": "Gastkapelle",
+                        "places": 1,
+                    }
+                )
+                filled -= 1
+            chosen: set[uuid.UUID] = set()
+            for _ in range(filled):
+                person_id = people[turn % len(people)]
+                turn += 1
+                if person_id in chosen:
+                    continue
+                chosen.add(person_id)
+                rows[PlanningShiftAssignment].append(
+                    {
+                        "id": uuid.uuid4(),
+                        "group_id": group.id,
+                        "shift_id": shift_id,
+                        "person_id": person_id,
+                        "places": 1,
+                        "tentative": turn % 4 == 0,
+                    }
+                )
+        for index, day in enumerate(days):
+            for area in areas:
+                rows[PlanningShiftRole].append(
+                    {
+                        **base,
+                        "id": uuid.uuid4(),
+                        "day_id": day["id"],
+                        "area_id": area["id"],
+                        "kind": "lead",
+                        "person_id": people[(index + area["position"]) % len(people)],
+                    }
+                )
+            for kind in ("first", "last"):
+                rows[PlanningShiftRole].append(
+                    {
+                        **base,
+                        "id": uuid.uuid4(),
+                        "day_id": day["id"],
+                        "kind": kind,
+                        "role": "Schlüssel",
+                    }
+                )
+    for table, values in rows.items():
+        if values:
+            db.execute(insert(table), values)
+
+
+# Categories of the list to bring on each event day (#544): name and need; finger food has none
+BRING_CATEGORIES = (("Kuchen", 40), ("Salat", 15), ("Fingerfood", 0))
+# Hints given round the pledges, ``None`` for none
+BRING_HINTS = (None, "glutenfrei", None, "für Kinder", None, "laktosefrei")
+
+
+def seed_bring(db: Session, group: Group, count: int) -> None:
+    """Writes the lists to bring of the projects in bulk (#544).
+
+    Every event day of a shift plan gets the categories of ``BRING_CATEGORIES`` and ``count``
+    pledges round them, from the card index in turn; every fifth pledge is "unsicher", every
+    ninth names somebody not in the card index, hints go round ``BRING_HINTS``.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its shift plans.
+    :param count: Pledges per event day.
+    """
+    people = list(
+        db.scalars(
+            select(PlanningPerson.id)
+            .where(PlanningPerson.group_id == group.id)
+            .order_by(PlanningPerson.last_name, PlanningPerson.first_name)
+        )
+    )
+    days = db.execute(
+        select(PlanningShiftDay.id, PlanningShiftDay.project_id)
+        .where(PlanningShiftDay.group_id == group.id, PlanningShiftDay.kind == "event")
+        .order_by(PlanningShiftDay.project_id, PlanningShiftDay.day)
+    ).all()
+    if not people or not days:
+        return
+    categories: list[dict] = []
+    pledges: list[dict] = []
+    turn = 0
+    for day_id, project_id in days:
+        ids = []
+        for position, (name, needed) in enumerate(BRING_CATEGORIES):
+            category_id = uuid.uuid4()
+            ids.append(category_id)
+            categories.append(
+                {
+                    "id": category_id,
+                    "group_id": group.id,
+                    "project_id": project_id,
+                    "day_id": day_id,
+                    "name": name,
+                    "needed": needed,
+                    "position": position,
+                }
+            )
+        for number in range(count):
+            free = number % 9 == 8
+            pledges.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "category_id": ids[number % len(ids)],
+                    "person_id": None if free else people[turn % len(people)],
+                    "name": "Nachbarin" if free else None,
+                    "variety": f"Sorte {number + 1}",
+                    "quantity": 1 + number % 2,
+                    "hint": BRING_HINTS[number % len(BRING_HINTS)],
+                    "tentative": number % 5 == 4,
+                }
+            )
+            turn += 1
+    db.execute(insert(PlanningBringCategory), categories)
+    if pledges:
+        db.execute(insert(PlanningBringPledge), pledges)
+
+
+def seed_project_links(db: Session, group: Group, reservations: int, setlists: int) -> None:
+    """Reserves items for the open projects and links setlists to every project in bulk (#453).
+
+    Each open project with an event day reserves ``reservations`` items of the group for that day
+    and the day before, the next project the following items, one unit each (a stock keeps the
+    rest free). Every project links the first ``setlists`` setlists of the group by name.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its projects, items and setlists.
+    :param reservations: Items per open project.
+    :param setlists: Setlists per project.
+    """
+    projects = db.execute(
+        select(PlanningProject.id, PlanningProject.event_starts_on, PlanningProject.status)
+        .where(PlanningProject.group_id == group.id)
+        .order_by(PlanningProject.name)
+    ).all()
+    items = list(
+        db.scalars(
+            select(InventoryItem.id)
+            .where(InventoryItem.group_id == group.id, InventoryItem.retired_on.is_(None))
+            .order_by(InventoryItem.number)
+        )
+    )
+    linked = list(
+        db.scalars(
+            select(Setlist.id)
+            .where(Setlist.group_id == group.id)
+            .order_by(Setlist.name)
+            .limit(setlists)
+        )
+    )
+    reserved: list[dict] = []
+    references: list[dict] = []
+    turn = 0
+    for project_id, event_day, status in projects:
+        if items and event_day is not None and status not in ("done", "cancelled"):
+            for _ in range(min(reservations, len(items))):
+                reserved.append(
+                    {
+                        "id": uuid.uuid4(),
+                        "group_id": group.id,
+                        "project_id": project_id,
+                        "kind": ITEM_LOAN_KIND,
+                        "object_id": items[turn % len(items)],
+                        "quantity": 1,
+                        "starts_on": event_day - timedelta(days=1),
+                        "ends_on": event_day,
+                    }
+                )
+                turn += 1
+        references.extend(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "project_id": project_id,
+                "kind": "noten.setlist",
+                "object_id": setlist_id,
+            }
+            for setlist_id in linked
+        )
+    if reserved:
+        db.execute(insert(PlanningReservation), reserved)
+    if references:
+        db.execute(insert(PlanningReference), references)
+
+
+def _checklist_rows(
+    group: Group,
+    project_id: uuid.UUID,
+    package_id: uuid.UUID,
+    count: int,
+    members: list[tuple[Membership, User]],
+) -> tuple[list[dict], list[dict]]:
+    """Builds the rows of the two checklists of a project (#447).
+
+    The packing list hangs at the first package and has no times, the run of the event day starts
+    at 10:00 in steps of a quarter of an hour. Items go round the members, so every member finds
+    own items under "Meine Aufgaben"; every third item is ticked off by its member.
+
+    :param group: The group.
+    :param project_id: The project.
+    :param package_id: The first work package of the project.
+    :param count: Items per list.
+    :param members: Memberships and users of the group.
+    :return: Rows of the checklists and of their items.
+    """
+    lists: list[dict] = []
+    entries: list[dict] = []
+    for position, (name, timed) in enumerate((("Packliste", False), ("Ablauf am Festtag", True))):
+        checklist_id = uuid.uuid4()
+        lists.append(
+            {
+                "id": checklist_id,
+                "group_id": group.id,
+                "project_id": project_id,
+                "package_id": None if timed else package_id,
+                "name": name,
+                "position": position,
+            }
+        )
+        for index in range(count):
+            membership, user = members[index % len(members)] if members else (None, None)
+            minutes = 10 * 60 + 15 * index
+            checked = index % 3 == 0
+            entries.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "checklist_id": checklist_id,
+                    "title": f"Punkt {index + 1}",
+                    "position": index,
+                    "assignee_membership_id": membership.id if membership else None,
+                    "assignee_name": user.display_name if user else f"Helfer {index + 1}",
+                    "at_time": time(minutes // 60 % 24, minutes % 60) if timed else None,
+                    "checked_at": utc_now() if checked else None,
+                    "checked_by_id": user.id if checked and user else None,
+                }
+            )
+    return lists, entries
+
+
 def describe_data(db: Session, size: SeedSize) -> dict:
     """Collects what Locust needs to pick realistic requests.
 
@@ -961,6 +1752,82 @@ def describe_data(db: Session, size: SeedSize) -> dict:
             ],
             # Stocks partly out, Locust issues and takes back single units (#483)
             "stock_items": [str(item_id) for item_id in stock_items(db, group)],
+            # Planning projects (#442), their pages come with #443
+            "projects": [
+                str(project_id)
+                for project_id in db.scalars(
+                    select(PlanningProject.id)
+                    .where(PlanningProject.group_id == group.id)
+                    .order_by(PlanningProject.name)
+                )
+            ],
+            # Checklists of the projects (#447), opened and ticked off on the day itself
+            "checklists": [
+                str(checklist_id)
+                for checklist_id in db.scalars(
+                    select(PlanningChecklist.id)
+                    .where(PlanningChecklist.group_id == group.id)
+                    .order_by(PlanningChecklist.project_id, PlanningChecklist.position)
+                )
+            ],
+            # Templates of the group (#448), opened with a preview by the editors
+            "templates": [
+                str(template_id)
+                for template_id in db.scalars(
+                    select(PlanningTemplate.id)
+                    .where(PlanningTemplate.group_id == group.id)
+                    .order_by(PlanningTemplate.name)
+                )
+            ],
+            # Contacts of the group (#449), opened by the board and listed by everyone
+            "contacts": [
+                str(contact_id)
+                for contact_id in db.scalars(
+                    select(PlanningContact.id)
+                    .where(PlanningContact.group_id == group.id)
+                    .order_by(PlanningContact.name)
+                )
+            ],
+            # Card index of helpers (#542), opened and asked by the board
+            "helpers": [
+                str(person_id)
+                for person_id in db.scalars(
+                    select(PlanningPerson.id)
+                    .where(PlanningPerson.group_id == group.id)
+                    .order_by(PlanningPerson.last_name, PlanningPerson.first_name)
+                    .limit(50)
+                )
+            ],
+            # Projects with a shift plan (#541), opened, printed and filled by the board
+            "shift_projects": [
+                str(project_id)
+                for project_id in db.scalars(
+                    select(PlanningShiftDay.project_id)
+                    .where(PlanningShiftDay.group_id == group.id)
+                    .distinct()
+                    .order_by(PlanningShiftDay.project_id)
+                )
+            ],
+            # Categories of the lists to bring (#544), opened and filled by the board
+            "bring_categories": [
+                str(category_id)
+                for category_id in db.scalars(
+                    select(PlanningBringCategory.id)
+                    .where(PlanningBringCategory.group_id == group.id)
+                    .order_by(PlanningBringCategory.project_id, PlanningBringCategory.id)
+                    .limit(30)
+                )
+            ],
+            # Projects with reserved items (#453), whose material and setlists the board opens
+            "reserving_projects": [
+                str(project_id)
+                for project_id in db.scalars(
+                    select(PlanningReservation.project_id)
+                    .where(PlanningReservation.group_id == group.id)
+                    .distinct()
+                    .order_by(PlanningReservation.project_id)
+                )
+            ],
             # Returned item loans, each opens the receipt of its return (#423)
             "returned_loans": [
                 str(loan_id)
@@ -1087,12 +1954,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--returns", type=int, default=defaults.returns)
     parser.add_argument("--reserved", type=int, default=defaults.reserved)
     parser.add_argument("--stocks", type=int, default=defaults.stocks)
+    parser.add_argument("--projects", type=int, default=defaults.projects)
+    parser.add_argument("--tasks", type=int, default=defaults.tasks)
+    parser.add_argument("--checklist-items", type=int, default=defaults.checklist_items)
+    parser.add_argument("--notes", type=int, default=defaults.notes)
+    parser.add_argument("--contacts", type=int, default=defaults.contacts)
+    parser.add_argument("--documents", type=int, default=defaults.documents)
     args = parser.parse_args(argv)
     if min(args.groups, args.parts) < 1 or args.members < 2:
         # Member 0 runs the scores, member 1 the inventory; both have a Locust user of their own
         parser.error("--groups and --parts must be at least 1, --members at least 2")
     amounts = (args.score_sets, args.setlists, args.entries, args.items, args.repertoire)
-    if min(*amounts, args.returns, args.reserved, args.stocks) < 0:
+    rest = (args.returns, args.reserved, args.stocks, args.projects, args.tasks)
+    records = (args.checklist_items, args.notes, args.contacts, args.documents)
+    if min(*amounts, *rest, *records) < 0:
         parser.error("amounts must not be negative")
     size = SeedSize(
         args.groups,
@@ -1106,6 +1981,12 @@ def main(argv: list[str] | None = None) -> int:
         args.returns,
         args.reserved,
         args.stocks,
+        args.projects,
+        args.tasks,
+        args.checklist_items,
+        args.notes,
+        args.contacts,
+        args.documents,
     )
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     # The reconciliation reports every account as off, which is expected after the bulk insert

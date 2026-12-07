@@ -15,6 +15,7 @@ from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session
 
 from tutti.clock import today
+from tutti.i18n import _, _l
 from tutti.links.service import link_figures
 from tutti.loans.service import loan_figures, loan_snapshot, open_due_days, undated_note
 from tutti.models import (
@@ -35,9 +36,9 @@ from tutti.stats.figures import OverviewFigure, StatFigure
 STAT_FIGURES: tuple[StatFigure, ...] = (
     *loan_figures("noten", "Notensätze"),
     *link_figures("noten"),
-    StatFigure("noten.purchase_cost_year", "Ausgaben für Noten im laufenden Jahr (Euro)"),
-    StatFigure("noten.with_purchase", "Notensätze mit Kaufdaten"),
-    StatFigure("noten.without_purchase", "Notensätze ohne Kaufdaten"),
+    StatFigure("noten.purchase_cost_year", _l("Ausgaben für Noten im laufenden Jahr (Euro)")),
+    StatFigure("noten.with_purchase", _l("Notensätze mit Kaufdaten")),
+    StatFigure("noten.without_purchase", _l("Notensätze ohne Kaufdaten")),
 )
 
 
@@ -107,51 +108,51 @@ def overview_figures(db: Session, group: Group) -> list[OverviewFigure]:
     )
     snapshot = stat_snapshot(db, group)
     return [
-        OverviewFigure("noten.sets", "Notensätze", sum(by_status.values()), path="/scores"),
+        OverviewFigure("noten.sets", _("Notensätze"), sum(by_status.values()), path="/scores"),
         OverviewFigure(
             "noten.sets_complete",
-            "vollständig",
+            _("vollständig"),
             by_status.get(ScoreSetStatus.COMPLETE, 0),
             path="/scores?status=complete",
         ),
         OverviewFigure(
             "noten.sets_incomplete",
-            "unvollständig",
+            _("unvollständig"),
             by_status.get(ScoreSetStatus.INCOMPLETE, 0),
             path="/scores?status=incomplete",
         ),
         OverviewFigure(
             "noten.sets_missing",
-            "ohne Stimmen",
+            _("ohne Stimmen"),
             by_status.get(ScoreSetStatus.MISSING, 0),
             path="/scores?status=missing",
         ),
-        OverviewFigure("noten.parts", "Stimmen", parts or 0),
-        OverviewFigure("noten.setlists", "Setlists", setlists or 0, path="/setlists"),
+        OverviewFigure("noten.parts", _("Stimmen"), parts or 0),
+        OverviewFigure("noten.setlists", _("Setlists"), setlists or 0, path="/setlists"),
         OverviewFigure(
             "noten.loans_open",
-            "ausgeliehen",
+            _("ausgeliehen"),
             snapshot["noten.loans_open"],
             permission=LEND,
             path="/loans?module=noten",
         ),
         OverviewFigure(
             "noten.loans_overdue",
-            "überfällig",
+            _("überfällig"),
             snapshot["noten.loans_overdue"],
             permission=LEND,
             path="/loans?module=noten&overdue=true",
         ),
         OverviewFigure(
             "noten.purchase_cost_year",
-            f"Ausgaben {today().year}",
+            _("Ausgaben {year}").format(year=today().year),
             snapshot["noten.purchase_cost_year"],
             permission=WRITE,
             unit="€",
         ),
         OverviewFigure(
             "noten.without_purchase",
-            "ohne Kaufdaten",
+            _("ohne Kaufdaten"),
             snapshot["noten.without_purchase"],
             permission=WRITE,
         ),
@@ -183,10 +184,10 @@ def overview_charts(
         charts.append(
             cost_chart(
                 "noten.costs",
-                "Ausgaben für Noten",
-                [("Noten", [(day, cost) for day, cost in purchases])],
+                _("Ausgaben für Noten"),
+                [(_("Noten"), [(day, cost) for day, cost in purchases])],
                 permission=WRITE,
-                note="Nach Kaufdatum der Notensätze.",
+                note=_("Nach Kaufdatum der Notensätze."),
             )
         )
     if may(LEND):
@@ -194,9 +195,9 @@ def overview_charts(
         charts.append(
             due_chart(
                 "noten.loans_due",
-                "Fällige Rückgaben",
+                _("Fällige Rückgaben"),
                 days,
-                "Notensätze",
+                _("Notensätze"),
                 permission=LEND,
                 path="/loans?module=noten",
                 note=undated_note(days, "Ausleihe", "Ausleihen"),

@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from tutti.history.kinds import HistoryKind
+from tutti.i18n import _l
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
 from tutti.modules.inventar.access import ISSUE, OWN, READ, SHARE, WRITE
 from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
@@ -129,8 +130,8 @@ def _load_personal_api_routers() -> list[APIRouter]:
 
 MODULE = ModuleSpec(
     key="inventar",
-    label="Inventar",
-    description=(
+    label=_l("Inventar"),
+    description=_l(
         "Inventar des Vereins: Instrumente, Bekleidung, Büromaterial, Technik, Fest & Mobiliar."
     ),
     load_routers=_load_routers,
@@ -142,11 +143,11 @@ MODULE = ModuleSpec(
     # Not for members by default: the inventory is run by those who look after it
     role=ModuleRole("inventar", "Inventarwart"),
     permissions=(
-        Permission(READ, "Inventar ansehen"),
-        Permission(WRITE, "Inventar anlegen, ändern und aussondern"),
-        Permission(ISSUE, "Inventar ausgeben und zurücknehmen"),
-        Permission(SHARE, "Inventar für andere Gruppen des Kontos freigeben"),
-        Permission(OWN, "Eigene ausgegebene Gegenstände sehen (Meine Ausrüstung)"),
+        Permission(READ, _l("Inventar ansehen")),
+        Permission(WRITE, _l("Inventar anlegen, ändern und aussondern")),
+        Permission(ISSUE, _l("Inventar ausgeben und zurücknehmen")),
+        Permission(SHARE, _l("Inventar für andere Gruppen des Kontos freigeben")),
+        Permission(OWN, _l("Eigene ausgegebene Gegenstände sehen (Meine Ausrüstung)")),
     ),
     # Items (#225, written by history.py) and grants to other groups (#227, the key is
     # sharing.SHARE_HISTORY_KIND)
@@ -154,10 +155,14 @@ MODULE = ModuleSpec(
         ITEM_HISTORY_KIND,
         HistoryKind(
             "inventar.share",
-            "Freigabe",
+            _l("Freigabe"),
             read_permission=SHARE,
             write_permission=SHARE,
-            fields={"recipient": "Gruppe", "category": "Umfang", "level": "Stufe"},
+            fields={
+                "recipient": _l("Gruppe"),
+                "category": _l("Umfang"),
+                "level": _l("Stufe"),
+            },
         ),
     ),
     read_permission=READ,
@@ -166,30 +171,42 @@ MODULE = ModuleSpec(
     # Start page plus one entry "Bestand" for all areas (#466): it opens the first area, the list
     # of each area offers the others as tabs; the start page is only active on its own path
     nav=(
-        NavEntry("inventory", "Übersicht", "grid", "/inventory", exact=True),
+        NavEntry("inventory", _l("Übersicht"), "grid", "/inventory", exact=True),
         NavEntry(
             "inventory-stock",
-            "Bestand",
+            _l("Bestand"),
             "boxes",
             f"/inventory/{ITEM_TYPES[0].path}",
             also_active=tuple(f"/inventory/{item_type.path}" for item_type in ITEM_TYPES),
         ),
         # Issuing and taking back several items by scan (#219)
         NavEntry(
-            "inventory-scan", "Ausgabe per Scan", "upc-scan", "/inventory/scan", permission=ISSUE
+            "inventory-scan",
+            _l("Ausgabe per Scan"),
+            "upc-scan",
+            "/inventory/scan",
+            permission=ISSUE,
         ),
         # Due inspections, repairs and their costs (#212)
         NavEntry(
-            "inventory-maintenance", "Wartung", "wrench", "/inventory/maintenance", permission=WRITE
+            "inventory-maintenance",
+            _l("Wartung"),
+            "wrench",
+            "/inventory/maintenance",
+            permission=WRITE,
         ),
         # Stocktaking of an area or location (#241)
         NavEntry(
-            "inventory-counts", "Inventur", "clipboard-check", "/inventory/counts", permission=WRITE
+            "inventory-counts",
+            _l("Inventur"),
+            "clipboard-check",
+            "/inventory/counts",
+            permission=WRITE,
         ),
         # Items issued to oneself (#210), also for members who may not read the inventory
         NavEntry(
             "inventory-mine",
-            "Meine Ausrüstung",
+            _l("Meine Ausrüstung"),
             "person-badge",
             MINE_PATH,
             permission=OWN,
@@ -202,28 +219,30 @@ MODULE = ModuleSpec(
     admin_nav=(
         NavEntry(
             "inventory-categories",
-            "Kategorien",
+            _l("Kategorien"),
             "tags",
             "/inventory/categories",
             permission=WRITE,
         ),
         NavEntry(
             "inventory-locations",
-            "Standorte",
+            _l("Standorte"),
             "geo-alt",
             "/inventory/locations",
             permission=WRITE,
         ),
-        NavEntry("inventory-shares", "Freigaben", "share", "/inventory/shares", permission=SHARE),
+        NavEntry(
+            "inventory-shares", _l("Freigaben"), "share", "/inventory/shares", permission=SHARE
+        ),
         NavEntry(
             "inventory-import",
-            "Import der Inventarliste",
+            _l("Import der Inventarliste"),
             "upload",
             "/inventory/import",
             permission=WRITE,
         ),
     ),
-    tiles=(OverviewTile("Inventar", "/inventory"),),
+    tiles=(OverviewTile(_l("Inventar"), "/inventory"),),
     template_dir=Path(__file__).parent / "templates",
     overview_figures=overview_figures,
     overview_charts=overview_charts,

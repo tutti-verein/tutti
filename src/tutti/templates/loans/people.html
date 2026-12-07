@@ -10,55 +10,55 @@
 
 {% macro name_cell(row) -%}
 <a href="/g/{{ ctx.group.slug }}{{ row.path }}">{{ row.recipient.name }}</a>
-{%- if row.recipient.member_left %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>
-{%- elif not row.recipient.membership_id %} <span class="nw-badge nw-badge-muted">ohne Konto</span>{% endif %}
+{%- if row.recipient.member_left %} <span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>
+{%- elif not row.recipient.membership_id %} <span class="nw-badge nw-badge-muted">{{ _("ohne Konto") }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro count_badges(row) -%}
-{% if row.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ row.overdue }} überfällig</span>{% endif %}
-{% if row.unconfirmed %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ row.unconfirmed }} nicht bestätigt</span>{% endif %}
+{% if row.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("%(count)s überfällig", count=row.overdue) }}</span>{% endif %}
+{% if row.unconfirmed %}<span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("%(count)s nicht bestätigt", count=row.unconfirmed) }}</span>{% endif %}
 {%- endmacro %}
 
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Nach Person</h1>
-    <p>Wer gerade was ausgeliehen hat, über alle Module.</p>
+    <h1>{{ _("Nach Person") }}</h1>
+    <p>{{ _("Wer gerade was ausgeliehen hat, über alle Module.") }}</p>
   </div>
-  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/loans"><i class="bi bi-list-ul" aria-hidden="true"></i> Alle Ausleihen</a>
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/loans"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Alle Ausleihen") }}</a>
 </div>
 
 <form method="get" action="{{ base }}" class="nw-filters" role="search">
   <div class="nw-search">
     <i class="bi bi-search" aria-hidden="true"></i>
-    <label class="visually-hidden" for="q">Suche nach Person</label>
-    <input class="form-control" id="q" name="q" type="search" value="{{ q }}" placeholder="Person suchen">
+    <label class="visually-hidden" for="q">{{ _("Suche nach Person") }}</label>
+    <input class="form-control" id="q" name="q" type="search" value="{{ q }}" placeholder="{{ _("Person suchen") }}">
   </div>
   <div class="row g-2 align-items-end">
     <div class="col-12 col-md-auto nw-checks">
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="overdue" name="overdue" value="1" {{ "checked" if overdue }}>
-        <label class="form-check-label" for="overdue">nur überfällige</label>
+        <label class="form-check-label" for="overdue">{{ _("nur überfällige") }}</label>
       </div>
     </div>
     <div class="col-12 col-md-auto">
-      <button class="btn btn-outline-secondary w-100" type="submit">Filtern</button>
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
     </div>
   </div>
 </form>
 
-<p class="nw-count">{{ total }} {{ "Person" if total == 1 else "Personen" }}</p>
+<p class="nw-count">{{ ngettext("%(num)s Person", "%(num)s Personen", total) }}</p>
 {% if rows %}
 <div class="nw-table d-none d-lg-block">
   <table class="table mb-0">
     <thead>
       <tr>
-        <th scope="col">Person</th>
-        <th scope="col">Kontakt</th>
-        <th scope="col" class="text-end">Offen</th>
-        <th scope="col" class="text-end">Überfällig</th>
-        {% if confirmable %}<th scope="col" class="text-end">Nicht bestätigt</th>{% endif %}
-        <th scope="col">Nächste Rückgabe</th>
+        <th scope="col">{{ _("Person") }}</th>
+        <th scope="col">{{ _("Kontakt") }}</th>
+        <th scope="col" class="text-end">{{ _("Offen") }}</th>
+        <th scope="col" class="text-end">{{ _("Überfällig") }}</th>
+        {% if confirmable %}<th scope="col" class="text-end">{{ _("Nicht bestätigt") }}</th>{% endif %}
+        <th scope="col">{{ _("Nächste Rückgabe") }}</th>
       </tr>
     </thead>
     <tbody>
@@ -69,7 +69,7 @@
         <td class="text-end">{{ row.open }}</td>
         <td class="text-end">{% if row.overdue %}<span class="nw-badge nw-badge-danger">{{ row.overdue }}</span>{% else %}<span class="nw-muted">0</span>{% endif %}</td>
         {% if confirmable %}<td class="text-end">{% if row.unconfirmed %}<span class="nw-badge nw-badge-warn">{{ row.unconfirmed }}</span>{% else %}<span class="nw-muted">0</span>{% endif %}</td>{% endif %}
-        <td>{{ row.due_on|date_de if row.due_on else "offen" }}</td>
+        <td>{{ row.due_on|date_de if row.due_on else _("offen") }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -81,7 +81,7 @@
     <div class="nw-row">
       <span class="nw-grow">
         <strong>{{ name_cell(row) }}</strong>
-        <small>{{ row.open }} offen{% if row.due_on %} · nächste Rückgabe {{ row.due_on|date_de }}{% endif %}{% if row.recipient.contact %} · {{ row.recipient.contact }}{% endif %}</small>
+        <small>{{ _("%(count)s offen", count=row.open) }}{% if row.due_on %} · {{ _("nächste Rückgabe %(date)s", date=row.due_on|date_de) }}{% endif %}{% if row.recipient.contact %} · {{ row.recipient.contact }}{% endif %}</small>
         {% if row.overdue or row.unconfirmed %}<span class="d-flex flex-wrap gap-1 mt-1">{{ count_badges(row) }}</span>{% endif %}
       </span>
     </div>
@@ -91,25 +91,25 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-people" aria-hidden="true"></i>
-  <strong>Niemand gefunden.</strong>
+  <strong>{{ _("Niemand gefunden.") }}</strong>
   {% if q or overdue %}
-  <p>Probiere einen anderen Suchbegriff oder setze die Filter zurück.</p>
-  <a class="btn btn-outline-secondary" href="{{ base }}">Filter zurücksetzen</a>
+  <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
+  <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Filter zurücksetzen") }}</a>
   {% else %}
-  <p>Gerade ist nichts verliehen. Sobald jemand etwas hat, erscheint die Person hier.</p>
+  <p>{{ _("Gerade ist nichts verliehen. Sobald jemand etwas hat, erscheint die Person hier.") }}</p>
   {% endif %}
 </div>
 {% endif %}
 {% if pages > 1 %}
-<nav class="nw-pager" aria-label="Seiten">
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
   {% if page > 1 %}
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page=1" aria-label="Erste Seite"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Zurück</a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page=1" aria-label="{{ _("Erste Seite") }}"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>
   {% endif %}
-  <span class="nw-pager-info">Seite {{ page }} von {{ pages }}</span>
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=page, pages=pages) }}</span>
   {% if page < pages %}
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page + 1 }}">Weiter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ pages }}" aria-label="Letzte Seite"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ pages }}" aria-label="{{ _("Letzte Seite") }}"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
   {% endif %}
 </nav>
 {% endif %}

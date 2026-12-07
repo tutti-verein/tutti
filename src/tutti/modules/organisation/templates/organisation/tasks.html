@@ -1,0 +1,50 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Alle offenen Aufgaben" (#444, all_open_tasks in task_routes.py): the tasks still to do of all projects that are
+   not over, grouped by the responsible person, the person with the most tasks first. ``people`` are
+   ``tasks.PersonTasks``, ``all_notes`` the notes by task. A short table on top tells who carries how much. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Offene Aufgaben") }}</h1>
+    <p>{{ _("Was in den laufenden Projekten noch zu tun ist, nach Person.") }}</p>
+  </div>
+  <a href="{{ org_base }}/projects" class="btn btn-outline-secondary"><i class="bi bi-calendar-event" aria-hidden="true"></i> {{ _("Projekte") }}</a>
+</div>
+
+{% if people %}
+<ul class="nw-list mb-4" aria-label="{{ _("Offene Aufgaben je Person") }}">
+  {% for person in people %}
+  <li>
+    <a href="#person-{{ loop.index }}">
+      <span class="nw-grow"><strong>{{ person.label }}</strong></span>
+      <span class="nw-inline">
+        <span class="nw-badge">{{ _("%(tasks)s offen", tasks=person.tasks|length) }}</span>
+        {% if person.overdue %}<span class="nw-badge nw-badge-danger">{{ _("%(overdue)s überfällig", overdue=person.overdue) }}</span>{% endif %}
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+
+{% for person in people %}
+<section class="nw-section" id="person-{{ loop.index }}" aria-labelledby="person-{{ loop.index }}-heading">
+  <div class="nw-person-head">
+    <h2 id="person-{{ loop.index }}-heading">{{ person.label }}</h2>
+    <small class="nw-muted">{{ ngettext("%(num)s Aufgabe", "%(num)s Aufgaben", person.tasks|length) }}{% if person.overdue %}{{ _(", davon %(overdue)s überfällig", overdue=person.overdue) }}{% endif %}</small>
+  </div>
+  <ul class="nw-list nw-task-list">
+    {% for entry in person.tasks %}
+    {% set task = entry.task %}
+    {% set task_project = entry.project %}
+    {% set notes = all_notes.get(task.id, []) %}
+    {% set overdue = entry.overdue %}
+    {% include "organisation/_task_row.html" %}
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<div class="nw-empty"><i class="bi bi-list-check" aria-hidden="true"></i><strong>{{ _("Keine offenen Aufgaben.") }}</strong><p>{{ _("In den laufenden Projekten ist gerade alles erledigt oder noch nichts verteilt.") }}</p></div>
+{% endif %}
+{% endblock %}

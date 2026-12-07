@@ -59,6 +59,7 @@ from tutti.modules.noten.folder.service import (
     _read,
     since_label,
 )
+from tutti.modules.noten.setlists.hints import heading_text
 from tutti.modules.noten.setlists.service import SetlistRow, setlist_rows
 from tutti.modules.noten.setlists.toc import render_toc
 from tutti.musical_keys import MusicalKey
@@ -312,7 +313,8 @@ def plan_forscore(plan: FolderPlan, group_name: str) -> ForscorePlan:
     pending: SetlistItem | None = None
     for entry, row in zip(plan.setlist.entries, _rows_by_entry(plan.setlist), strict=True):
         if entry.kind == SetlistEntryKind.HEADING:
-            text = (row.text if row else entry.text) or ""
+            # The prefix of a hint line in the language of the export (#581)
+            text = heading_text(row.text if row else entry.text)
             if text.strip():
                 heading = SetlistItem(title=text.strip(), file_path=None, heading=True)
                 if plan.since is None:

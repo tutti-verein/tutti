@@ -18,6 +18,7 @@ import pymupdf
 from pi_heif import register_heif_opener
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from tutti.i18n import N_, _
 from tutti.models import AttachmentKind
 
 # Lets Pillow open HEIC and HEIF, the format of iPhone photos
@@ -44,7 +45,7 @@ PHOTO_FORMATS = {
 }
 # Parsers Pillow may try on an upload; MPO has none of its own, the JPEG parser returns it
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP", "HEIF")
-REJECTED = "Bitte ein Foto (JPEG, PNG, WebP, HEIC) oder ein PDF hochladen."
+REJECTED = N_("Bitte ein Foto (JPEG, PNG, WebP, HEIC) oder ein PDF hochladen.")
 
 
 class AttachmentFileError(ValueError):
@@ -108,15 +109,15 @@ def _photo(content: bytes) -> PreparedFile:
         with Image.open(io.BytesIO(content), formats=OPEN_FORMATS) as opened:
             kind = opened.format or ""
             if kind not in PHOTO_FORMATS:
-                raise AttachmentFileError(REJECTED)
+                raise AttachmentFileError(_(REJECTED))
             if opened.width * opened.height > MAX_PIXELS:
                 raise AttachmentFileError(
-                    "Das Bild ist zu groß, bitte mit weniger Pixeln hochladen."
+                    _("Das Bild ist zu groß, bitte mit weniger Pixeln hochladen.")
                 )
             image = ImageOps.exif_transpose(opened)
             image.load()
     except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as error:
-        raise AttachmentFileError(REJECTED) from error
+        raise AttachmentFileError(_(REJECTED)) from error
     content_type, suffix, save_as = PHOTO_FORMATS[kind]
     image.thumbnail((MAX_EDGE, MAX_EDGE))
     if save_as == "JPEG":
@@ -142,7 +143,7 @@ def _pdf(content: bytes) -> PreparedFile:
     try:
         with pymupdf.open(stream=content, filetype="pdf") as document:
             if document.needs_pass or document.page_count == 0:
-                raise AttachmentFileError("Das PDF lässt sich nicht öffnen.")
+                raise AttachmentFileError(_("Das PDF lässt sich nicht öffnen."))
             page = document[0]
             scale = PREVIEW_EDGE / max(page.rect.width, page.rect.height, 1)
             pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
@@ -150,7 +151,7 @@ def _pdf(content: bytes) -> PreparedFile:
     except AttachmentFileError:
         raise
     except Exception as error:  # noqa: BLE001  (MuPDF raises its own types for broken files)
-        raise AttachmentFileError("Das PDF lässt sich nicht öffnen.") from error
+        raise AttachmentFileError(_("Das PDF lässt sich nicht öffnen.")) from error
     return PreparedFile(content, PDF_TYPE, ".pdf", hashlib.sha256(content).hexdigest(), preview)
 
 
@@ -163,9 +164,9 @@ def prepare_file(content: bytes, kind: AttachmentKind) -> PreparedFile:
     :raises AttachmentFileError: For an empty file, another format or a broken file.
     """
     if not content:
-        raise AttachmentFileError("Die Datei ist leer.")
+        raise AttachmentFileError(_("Die Datei ist leer."))
     if content.startswith(b"%PDF-"):
         if kind is AttachmentKind.PHOTO:
-            raise AttachmentFileError("Ein PDF bitte als Dokument hochladen, nicht als Foto.")
+            raise AttachmentFileError(_("Ein PDF bitte als Dokument hochladen, nicht als Foto."))
         return _pdf(content)
     return _photo(content)

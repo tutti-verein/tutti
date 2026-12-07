@@ -4,53 +4,78 @@
    settings belong here too. #}
 {% extends "admin/app_base.html" %}
 {% from "layout/_changelog_macros.html" import change_list, german_date %}
-{% block admin_title %}Allgemein{% endblock %}
+{% block admin_title %}{{ _("Allgemein") }}{% endblock %}
 {% block admin_content %}
 {% set full_url = changelog_url(source_url, info) %}
 {% set src_license_url = license_url(source_url) %}
 <div class="nw-page-head">
   <div>
-    <h1>Allgemein</h1>
-    <p>Hier siehst du, wie diese Installation eingerichtet ist und welcher Stand läuft. Künftige allgemeine Einstellungen kommen ebenfalls hierher.</p>
+    <h1>{{ _("Allgemein") }}</h1>
+    <p>{{ _("Hier siehst du, wie diese Installation eingerichtet ist und welcher Stand läuft. Künftige allgemeine Einstellungen kommen ebenfalls hierher.") }}</p>
   </div>
 </div>
 
 <section class="nw-section" aria-labelledby="general-installation">
-  <h2 id="general-installation">Installation</h2>
+  <h2 id="general-installation">{{ _("Installation") }}</h2>
   <dl class="nw-facts">
-    <div><dt>Name</dt><dd>{{ instance_name }}</dd></div>
-    <div><dt>Anmeldung über</dt><dd>{{ provider_label }}</dd></div>
+    <div><dt>{{ _("Name") }}</dt><dd>{{ instance_name }}</dd></div>
+    <div><dt>{{ _("Anmeldung über") }}</dt><dd>{{ provider_label }}</dd></div>
     {# The address is long: a row of its own instead of wrapping in a narrow column #}
-    <div class="nw-facts-wide"><dt>Adresse</dt><dd>{{ base_url }}</dd></div>
+    <div class="nw-facts-wide"><dt>{{ _("Adresse") }}</dt><dd>{{ base_url }}</dd></div>
   </dl>
 </section>
 
 <section class="nw-section" aria-labelledby="general-version">
-  <h2 id="general-version">Version</h2>
+  <h2 id="general-version">{{ _("Version") }}</h2>
   <dl class="nw-facts">
-    <div><dt>Version</dt><dd>{{ info.label }}</dd></div>
+    <div><dt>{{ _("Version") }}</dt><dd>{{ info.label }}</dd></div>
     {% if info.revision %}
     {% set short = info.revision[:7] %}
     {% set rev_link = commit_url(source_url, info.revision) %}
-    <div><dt>Commit</dt><dd>{% if rev_link %}<a class="nw-changelog-commit" href="{{ rev_link }}" target="_blank" rel="noopener">{{ short }}</a>{% else %}<span class="nw-changelog-commit">{{ short }}</span>{% endif %}</dd></div>
+    <div><dt>{{ _("Commit") }}</dt><dd>{% if rev_link %}<a class="nw-changelog-commit" href="{{ rev_link }}" target="_blank" rel="noopener">{{ short }}</a>{% else %}<span class="nw-changelog-commit">{{ short }}</span>{% endif %}</dd></div>
     {% endif %}
-    {% if info.created %}<div><dt>Gebaut am</dt><dd>{{ german_date(info.created) }}</dd></div>{% endif %}
-    {% if info.previous_tag %}<div><dt>Änderungen seit</dt><dd>{{ info.previous_tag }}</dd></div>{% endif %}
+    {% if info.created %}<div><dt>{{ _("Gebaut am") }}</dt><dd>{{ german_date(info.created) }}</dd></div>{% endif %}
+    {% if info.previous_tag %}<div><dt>{{ _("Änderungen seit") }}</dt><dd>{{ info.previous_tag }}</dd></div>{% endif %}
   </dl>
-  <h3 class="fs-6 mt-3">Änderungen dieser Version</h3>
+  <h3 class="fs-6 mt-3">{{ _("Änderungen dieser Version") }}</h3>
   {{ change_list(info, source_url) }}
-  {% if full_url %}<p class="mt-3 mb-0"><a href="{{ full_url }}" target="_blank" rel="noopener">Vollständiger Changelog</a></p>{% endif %}
+  {% if full_url %}<p class="mt-3 mb-0"><a href="{{ full_url }}" target="_blank" rel="noopener">{{ _("Vollständiger Changelog") }}</a></p>{% endif %}
+</section>
+
+{# Email relay (#547): settings come from SMTP_* in the environment, the page only shows them
+   (never the password) and sends a test email #}
+<section class="nw-section" aria-labelledby="general-mail">
+  <h2 id="general-mail">{{ _("E-Mail") }}</h2>
+  {% if mail.enabled %}
+  <dl class="nw-facts">
+    <div><dt>{{ _("Relay") }}</dt><dd>{{ mail.host }}:{{ mail.port }}</dd></div>
+    <div><dt>{{ _("Verbindung") }}</dt><dd>{{ mail.security }}{% if not mail.verify_tls %} {{ _("(Zertifikat ungeprüft)") }}{% endif %}</dd></div>
+    <div><dt>{{ _("Anmeldung") }}</dt><dd>{{ _("ja") if mail.login else _("nein") }}</dd></div>
+    {% if mail.plain_login %}<div class="nw-facts-wide"><dt>{{ _("Hinweis") }}</dt><dd>{% trans %}Das Passwort geht unverschlüsselt über das Netz (<code>SMTP_SECURITY=none</code> mit Anmeldung). Nur in einem vertrauenswürdigen internen Netz so lassen, sonst <code>starttls</code> oder <code>ssl</code> wählen.{% endtrans %}</dd></div>{% endif %}
+    <div class="nw-facts-wide"><dt>{{ _("Absender") }}</dt><dd>{{ mail.sender }}</dd></div>
+  </dl>
+  <form class="mt-3" method="post" action="/admin/general/test-mail">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="test-mail-address">{{ _("Test-E-Mail an") }}</label>
+    <div class="d-flex flex-wrap gap-2">
+      <input class="form-control nw-mail-test-address" type="email" id="test-mail-address" name="address" value="{{ user.email or '' }}" required autocomplete="email">
+      <button class="btn btn-outline-secondary" type="submit"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("Test-E-Mail senden") }}</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="mb-0">{% trans %}Der E-Mail-Versand ist nicht eingerichtet. Tutti verschickt über einen SMTP-Relay, den du mit den Variablen <code>SMTP_HOST</code>, <code>SMTP_FROM_ADDRESS</code> und bei Bedarf <code>SMTP_USER</code> und <code>SMTP_PASSWORD</code> einträgst.{% endtrans %}</p>
+  {% endif %}
 </section>
 
 <section class="nw-section" aria-labelledby="general-license">
-  <h2 id="general-license">Quellcode und Lizenz</h2>
-  <p>Tutti steht unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later).</p>
+  <h2 id="general-license">{{ _("Quellcode und Lizenz") }}</h2>
+  <p>{{ _("Tutti steht unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later).") }}</p>
   <p>
-    {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener"><i class="bi bi-code-slash" aria-hidden="true"></i> Quellcode</a>{% endif %}
+    {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener"><i class="bi bi-code-slash" aria-hidden="true"></i> {{ _("Quellcode") }}</a>{% endif %}
     {% if source_url and src_license_url %} · {% endif %}
-    {% if src_license_url %}<a href="{{ src_license_url }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> Lizenztext</a>{% endif %}
-    {% if not source_url %}<span class="nw-muted">Für diese Installation ist keine Quellcode-Adresse hinterlegt (Variable <code>SOURCE_URL</code>).</span>{% endif %}
+    {% if src_license_url %}<a href="{{ src_license_url }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-text" aria-hidden="true"></i> {{ _("Lizenztext") }}</a>{% endif %}
+    {% if not source_url %}<span class="nw-muted">{% trans %}Für diese Installation ist keine Quellcode-Adresse hinterlegt (Variable <code>SOURCE_URL</code>).{% endtrans %}</span>{% endif %}
   </p>
-  <p class="nw-muted mb-0">Wer Tutti geändert betreibt, muss den Nutzern den geänderten Quellcode anbieten. Der Link steht für alle Angemeldeten im Fenster „Was ist neu“ unter der Version.</p>
+  <p class="nw-muted mb-0">{{ _("Wer Tutti geändert betreibt, muss den Nutzern den geänderten Quellcode anbieten. Der Link steht für alle Angemeldeten im Fenster „Was ist neu“ unter der Version.") }}</p>
 </section>
 {% endblock %}

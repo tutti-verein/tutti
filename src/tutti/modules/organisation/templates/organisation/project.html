@@ -1,0 +1,542 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one project (#443): head, facts, description, progress and next milestone, the milestones with their state
+   and the open tasks leading to them (#445, the event day as a fixed one), the tasks by work package (#444).
+   The checklists with their progress (#447); notes, documents and contacts (#449, _project_records.html) and the review
+   once the project is over; a link to the schedule as Gantt chart (#446, timeline.html); the figures of the requests of
+   helpers with a link to their list (#542, requests.html), only with organisation.helfer. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% set closed = project.status in closed_statuses %}
+{% set status_class = {"done": "nw-badge-ok", "cancelled": "nw-badge-danger", "running": "nw-badge-accent", "planning": "nw-badge-warn", "draft": "nw-badge-muted"}.get(project.status, "") %}
+{{ back_link(list_path, _("Projekte")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ project.name }}</h1>
+    <p>
+      <span class="nw-badge nw-badge-muted">{{ kind_labels.get(project.kind, project.kind) }}</span>
+      <span class="nw-badge {{ status_class }}">{{ status_labels.get(project.status, project.status) }}</span>
+    </p>
+  </div>
+  {% if can_write or can_templates %}
+  <div class="nw-actions">
+    {% if can_write %}
+    <a class="btn btn-primary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {# Reuse (#448): next time from this project, shift every day, keep it as template #}
+    <a class="btn btn-outline-secondary" href="{{ base }}/copy"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Nächstes Mal planen") if closed else _("Kopieren") }}</a>
+    {% if not closed %}<a class="btn btn-outline-secondary" href="{{ base }}/shift"><i class="bi bi-calendar-range" aria-hidden="true"></i> {{ _("Verschieben") }}</a>{% endif %}
+    {% endif %}
+    {% if can_templates %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/template"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Als Vorlage speichern") }}</a>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+<dl class="nw-facts">
+  <div><dt>{{ _("Art") }}</dt><dd>{{ kind_labels.get(project.kind, project.kind) }}</dd></div>
+  {% if project.event_starts_on %}
+  <div>
+    <dt>{{ _("Veranstaltung") }}</dt>
+    <dd>{{ project.event_starts_on|date_de }}{% if project.event_ends_on and project.event_ends_on != project.event_starts_on %} – {{ project.event_ends_on|date_de }}{% endif %}</dd>
+  </div>
+  {% endif %}
+  {% if project.starts_on or project.ends_on %}
+  <div>
+    <dt>{{ _("Planungszeitraum") }}</dt>
+    <dd>{% if project.starts_on %}{{ project.starts_on|date_de }}{% else %}{{ _("offen") }}{% endif %} – {% if project.ends_on %}{{ project.ends_on|date_de }}{% else %}{{ _("offen") }}{% endif %}</dd>
+  </div>
+  {% endif %}
+  {% if project.location %}<div><dt>{{ _("Ort") }}</dt><dd>{{ project.location }}</dd></div>{% endif %}
+  {% if project.lead_name %}<div><dt>{{ _("Leitung") }}</dt><dd>{{ project.lead_name }}</dd></div>{% endif %}
+  {% if closed and project.closed_on %}
+  <div><dt>{{ _("Abgesagt am") if project.status == "cancelled" else _("Abgeschlossen am") }}</dt><dd>{{ project.closed_on|date_de }}</dd></div>
+  {% endif %}
+  {% if origin_template %}
+  <div><dt>{{ _("Vorlage") }}</dt><dd>{% if can_templates %}<a href="/g/{{ ctx.group.slug }}/organisation/templates/{{ origin_template.id }}">{{ origin_template.name }}</a>{% else %}{{ origin_template.name }}{% endif %}</dd></div>
+  {% endif %}
+  {% if origin %}
+  <div><dt>{{ _("Vorheriges Mal") if project.origin_template_id else _("Kopiert aus") }}</dt><dd><a href="/g/{{ ctx.group.slug }}/organisation/projects/{{ origin.id }}">{{ origin.name }}</a></dd></div>
+  {% endif %}
+</dl>
+
+{% if project.description %}
+<section class="nw-section" aria-labelledby="description-heading">
+  <h2 id="description-heading">{{ _("Beschreibung") }}</h2>
+  {# nw-terms-text keeps the line breaks (pre-wrap), the text itself stays escaped #}
+  <div class="nw-terms-text">{{ project.description }}</div>
+</section>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="progress-heading">
+  <h2 id="progress-heading">{{ _("Fortschritt") }}</h2>
+  <div class="nw-card">
+    {% if progress and progress.total %}
+    <p class="mb-0"><strong>{{ _("%(done)s von %(total)s Aufgaben erledigt", done=progress.done, total=progress.total) }}</strong></p>
+    <progress class="nw-progress" max="{{ progress.total }}" value="{{ progress.done }}" aria-label="{{ _("Erledigte Aufgaben: %(done)s von %(total)s", done=progress.done, total=progress.total) }}"></progress>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Noch keine Aufgaben") }}</p>
+    {% endif %}
+    {% if next_milestone and not closed %}
+    <p class="mt-3 mb-0"><i class="bi bi-flag" aria-hidden="true"></i> {% set milestone_name = next_milestone.name %}{% set milestone_day = next_milestone.due_on|date_de %}{% trans name=milestone_name, day=milestone_day %}Nächster Meilenstein: <strong>{{ name }}</strong>, fällig am {{ day }}{% endtrans %}{% if next_milestone.due_time %} {{ _("um %(time)s Uhr", time=next_milestone.due_time.strftime("%H:%M")) }}{% endif %}</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="nw-section" id="meilensteine" aria-labelledby="milestones-heading">
+  <div class="nw-section-head">
+    <h2 id="milestones-heading">{{ _("Meilensteine") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/milestones/new"><i class="bi bi-flag" aria-hidden="true"></i> {{ _("Meilenstein") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if milestones %}
+  <ul class="nw-list nw-milestones">
+    {% for entry in milestones %}
+    {% set state = entry.state.value %}
+    {% set state_class = {"reached": "nw-badge-ok", "overdue": "nw-badge-danger", "open": "nw-badge-muted"}[state] %}
+    <li class="nw-milestone nw-milestone-{{ state }}"{% if entry.milestone %} id="milestone-{{ entry.milestone.id }}"{% endif %}>
+      <div class="nw-milestone-row">
+        <i class="bi bi-{{ 'calendar-event' if entry.fixed else ('flag-fill' if state == 'reached' else 'flag') }} nw-milestone-icon" aria-hidden="true"></i>
+        <div class="nw-grow">
+          <strong>{{ entry.name }}</strong>
+          <small class="d-block">{{ entry.due_on|date_de }}{% if entry.due_time %}{{ _(", %(v)s Uhr", v=entry.due_time.strftime("%H:%M")) }}{% endif %}{% if entry.milestone and entry.milestone.reached_on %} {{ _("· erreicht am %(reached_on)s", reached_on=entry.milestone.reached_on|date_de) }}{% endif %}</small>
+          <span class="nw-task-badges">
+            <span class="nw-badge {{ state_class }}">{{ milestone_state_labels[state] }}</span>
+            {% if entry.fixed %}<span class="nw-badge nw-badge-accent">{{ _("fest") }}</span>{% endif %}
+            {% if entry.late %}<span class="nw-badge nw-badge-warn" title="{{ _("Liegt vor dem Ende von %(late)s", late=entry.late|join(', ')) }}"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("liegt vor „%(late)s“", late=entry.late|join('“, „')) }}</span>{% endif %}
+          </span>
+          {% if entry.depends_on and state != "reached" %}<small class="nw-task-waits"><i class="bi bi-arrow-return-right" aria-hidden="true"></i> {{ _("wartet auf") }} {% for waiting in entry.depends_on %}{% if waiting.finished %}<s>{{ waiting.name }}</s>{% else %}{{ waiting.name }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}
+        </div>
+        {% if can_write and entry.milestone %}
+        <form method="post" action="{{ org_base }}/milestones/{{ entry.milestone.id }}/reached">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="reached" value="{{ 'false' if state == 'reached' else 'true' }}">
+          <button class="btn btn-sm btn-outline-secondary" aria-label="{{ _('„%(name)s“ wieder öffnen', name=entry.name) if state == 'reached' else _('„%(name)s“ als erreicht markieren', name=entry.name) }}" title="{{ _('Wieder öffnen') if state == 'reached' else _('Erreicht') }}"><i class="bi bi-{{ 'arrow-counterclockwise' if state == 'reached' else 'check-lg' }}" aria-hidden="true"></i></button>
+        </form>
+        <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/milestones/{{ entry.milestone.id }}/edit" aria-label="{{ _("„%(entry_name)s“ bearbeiten", entry_name=entry.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+        {% endif %}
+      </div>
+      {% if entry.open_tasks and state != "reached" %}
+      <details class="nw-task-more">
+        <summary><i class="bi bi-list-check" aria-hidden="true"></i> {{ ngettext("%(num)s offene Aufgabe %(when)s", "%(num)s offene Aufgaben %(when)s", entry.open_tasks|length, when=_("bis dahin") if entry.fixed else _("davor")) }}</summary>
+        <ul class="nw-milestone-tasks">
+          {% for task in entry.open_tasks %}
+          <li><a href="#task-{{ task.id }}">{{ task.title }}</a>{% if task.due_on %} <small class="nw-muted">{{ _("· fällig %(due_on)s", due_on=task.due_on|date_de) }}{% if task.due_on < board.day %} {{ _("· überfällig") }}{% endif %}</small>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Meilensteine.") }}{% if can_write %} {{ _("Halte feste Termine fest, etwa Anmeldeschluss, Genehmigung oder Druck.") }}{% endif %}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section" id="aufgaben" aria-labelledby="tasks-heading">
+  <div class="nw-section-head">
+    <h2 id="tasks-heading">{{ _("Aufgaben") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-primary" href="{{ base }}/tasks/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufgabe") }}</a>
+      <a class="btn btn-outline-secondary" href="{{ base }}/packages/new"><i class="bi bi-folder-plus" aria-hidden="true"></i> {{ _("Arbeitspaket") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if board.total %}
+  {# Filters reload the section only (htmx), without JS the whole page #}
+  <form class="nw-inline nw-task-filter mb-3" method="get" action="{{ base }}#aufgaben" hx-get="{{ base }}" hx-target="#aufgaben" hx-select="#aufgaben" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change">
+    <div>
+      <label class="form-label" for="filter-person">{{ _("Person") }}</label>
+      <select class="form-select" id="filter-person" name="person">
+        <option value="">{{ _("Alle") }}</option>
+        {% for key, label in board.people %}<option value="{{ key }}"{% if key == task_filter.person %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label class="form-label" for="filter-status">{{ _("Status") }}</label>
+      <select class="form-select" id="filter-status" name="status">
+        {% for key, label in task_status_filters.items() %}<option value="{{ key }}"{% if key == task_filter.status %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-check align-self-end mb-2">
+      <input class="form-check-input" type="checkbox" id="filter-overdue" name="overdue" value="true"{% if task_filter.overdue %} checked{% endif %}>
+      <label class="form-check-label" for="filter-overdue">{{ _("nur überfällige") }}</label>
+    </div>
+    <noscript><button class="btn btn-outline-secondary align-self-end">{{ _("Filtern") }}</button></noscript>
+    {% if task_filter.active %}<a class="btn btn-link align-self-end" href="{{ base }}#aufgaben">{{ _("Filter zurücksetzen") }}</a>{% endif %}
+  </form>
+  {% if task_filter.active %}<p class="nw-muted" role="status">{{ _("Filter zeigt %(shown)s von %(total)s Aufgaben", shown=board.shown, total=board.total) }}</p>{% endif %}
+  {% endif %}
+
+  {% for group in board.groups %}
+  {% set package = group.package %}
+  <div class="nw-card nw-package"{% if package %} id="package-{{ package.id }}"{% endif %}>
+    <div class="nw-package-head">
+      <div class="nw-grow">
+        <h3 class="h6 mb-0">{% if package %}{{ package.name }}{% else %}{{ _("Ohne Arbeitspaket") }}{% endif %}</h3>
+        {% if package and package.assignee_name %}<small class="nw-muted"><i class="bi bi-person" aria-hidden="true"></i> {{ package.assignee_name }}</small>{% endif %}
+      </div>
+      {% if can_write and package %}
+      <details class="nw-file-edit">
+        <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("Arbeitspaket „%(package_name)s“ bearbeiten oder verschieben", package_name=package.name) }}"><i class="bi bi-three-dots" aria-hidden="true"></i></summary>
+        <div class="nw-inline">
+          <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/packages/{{ package.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/tasks/new?package={{ package.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufgabe") }}</a>
+          <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/checklists/new?package={{ package.id }}"><i class="bi bi-ui-checks" aria-hidden="true"></i> {{ _("Checkliste") }}</a>
+          {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
+          <form method="post" action="{{ org_base }}/packages/{{ package.id }}/move">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="direction" value="{{ direction }}">
+            <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+          </form>
+          {% endfor %}
+          <form method="post" action="{{ org_base }}/packages/{{ package.id }}/delete" data-confirm="{{ _("Arbeitspaket „%(package_name)s“ löschen? Seine Aufgaben bleiben im Projekt.", package_name=package.name) }}">
+            {% include "_csrf.html" %}
+            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+    {% if group.progress.total %}
+    <progress class="nw-progress" max="{{ group.progress.total }}" value="{{ group.progress.done }}" aria-label="{{ _("%(v)s: %(done)s von %(total)s erledigt", v=package.name if package else _('Ohne Arbeitspaket'), done=group.progress.done, total=group.progress.total) }}"></progress>
+    <small class="nw-muted">{{ _("%(done)s von %(total)s erledigt", done=group.progress.done, total=group.progress.total) }}</small>
+    {% endif %}
+    {% if group.tasks %}
+    <ul class="nw-list nw-task-list mt-2">
+      {% for task in group.tasks %}
+      {% set task_project = project %}
+      {% set notes = board.notes.get(task.id, []) %}
+      {% set overdue = task.status.value in ("open", "in_progress") and task.due_on and task.due_on < board.day %}
+      {% set plan = board.plans.get(task.id) %}
+      {% include "organisation/_task_row.html" %}
+      {% endfor %}
+    </ul>
+    {% elif not group.count %}
+    <p class="nw-muted mb-0 mt-2">{{ _("Noch keine Aufgaben in diesem Paket.") }}</p>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-list-check" aria-hidden="true"></i>
+    {% if task_filter.active %}<strong>{{ _("Keine Aufgabe passt zum Filter.") }}</strong>{% else %}<strong>{{ _("Noch keine Aufgaben.") }}</strong>{% if can_write %}<p>{{ _("Gliedere das Projekt in Arbeitspakete und verteile die Aufgaben.") }}</p>{% endif %}{% endif %}
+  </div>
+  {% endfor %}
+</section>
+
+<section class="nw-section" id="checklisten" aria-labelledby="checklists-heading">
+  <div class="nw-section-head">
+    <h2 id="checklists-heading">{{ _("Checklisten") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/checklists/new"><i class="bi bi-ui-checks" aria-hidden="true"></i> {{ _("Checkliste") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if checklists %}
+  <ul class="nw-list">
+    {% for checklist in checklists %}
+    {% set done = checklist_progress.get(checklist.id) %}
+    {% set package_name = package_names.get(checklist.package_id) %}
+    <li>
+      <a href="{{ org_base }}/checklists/{{ checklist.id }}">
+        <i class="bi bi-{{ 'check2-square' if done and done.complete else 'ui-checks' }} nw-milestone-icon" aria-hidden="true"></i>
+        <div class="nw-grow">
+          <strong>{{ checklist.name }}</strong>
+          <small class="d-block">{% if done %}{{ _("%(checked)s von %(total)s abgehakt", checked=done.checked, total=done.total) }}{% else %}{{ _("noch keine Punkte") }}{% endif %}{% if package_name %} · <i class="bi bi-folder" aria-hidden="true"></i> {{ package_name }}{% endif %}</small>
+          {% if done %}<progress class="nw-progress" max="{{ done.total }}" value="{{ done.checked }}" aria-hidden="true"></progress>{% endif %}
+        </div>
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Checklisten.") }}{% if can_write %} {{ _("Lege etwa eine Packliste oder den Ablauf am Veranstaltungstag an und hake sie vor Ort am Handy ab.") }}{% endif %}</p>
+  {% endif %}
+</section>
+
+{# Requests of helpers (#542): figures and the way to the list, only with organisation.helfer #}
+{% if helper_figures is not none %}
+<section class="nw-section" id="helfer" aria-labelledby="helpers-heading">
+  <h2 id="helpers-heading">{{ _("Helfer") }}</h2>
+  <a class="nw-card nw-timeline-link" href="{{ base }}/requests">
+    <i class="bi bi-person-raised-hand" aria-hidden="true"></i>
+    <span class="nw-grow"><strong>{{ _("Helfer-Anfragen") }}</strong><small class="d-block nw-muted">{% if helper_figures.total %}{{ _("%(yes)s Zusagen", yes=helper_figures.yes) }}{% if helper_figures.shifts %} {{ _("(%(shifts)s Schichten)", shifts=helper_figures.shifts) }}{% endif %}{{ _(", %(asked)s angefragt, %(no)s Absagen, %(open)s noch nicht gefragt", asked=helper_figures.asked, no=helper_figures.no, open=helper_figures.open) }}{% else %}{{ _("Noch niemand angefragt. Setze Personen aus der Helferkartei auf die Liste oder übernimm das Vorjahr.") }}{% endif %}</small></span>
+    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+  </a>
+</section>
+{% endif %}
+
+{# Shift plan (#541): places in total, per day and per area; firm, tentative and placeholders apart; a click leads to
+   the open cells. Everybody who reads the project sees it, setting it up needs organisation.schichten. #}
+{% if shift_summary is not none or can_shifts %}
+<section class="nw-section" id="schichtplan" aria-labelledby="shifts-heading">
+  <div class="nw-section-head">
+    <h2 id="shifts-heading">{{ _("Schichtplan") }}</h2>
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/shifts"><i class="bi bi-calendar3-week" aria-hidden="true"></i> {{ _("Schichtplan öffnen") if shift_summary is not none else _("Schichtplan anlegen") }}</a>
+    </div>
+  </div>
+  {% if shift_summary is not none %}
+  {% set total = shift_summary.total %}
+  <dl class="nw-facts">
+    <div><dt>{{ _("Benötigt") }}</dt><dd>{{ total.needed }}</dd></div>
+    <div><dt>{{ _("Besetzt") }}</dt><dd>{{ total.firm }}</dd></div>
+    <div><dt>{{ _("Vorläufig") }}</dt><dd>{{ total.tentative }}</dd></div>
+    <div><dt>{{ _("Platzhalter") }}</dt><dd>{{ total.placeholders }}</dd></div>
+    <div><dt>{{ _("Offen") }}</dt><dd>{% if total.open %}<a class="nw-badge nw-badge-warn" href="{{ base }}/shifts?open=1">{{ total.open }}</a>{% else %}0{% endif %}</dd></div>
+  </dl>
+  {% macro figure_row(label, href, figures) %}
+  <tr>
+    <td><a href="{{ href }}">{{ label }}</a></td>
+    <td class="nw-num">{{ figures.needed }}</td>
+    <td class="nw-num">{{ figures.firm }}</td>
+    <td class="nw-num">{{ figures.tentative }}</td>
+    <td class="nw-num">{{ figures.placeholders }}</td>
+    <td class="nw-num">{% if figures.open %}<a class="nw-badge nw-badge-warn" href="{{ href }}{{ '&' if '?' in href else '?' }}open=1">{{ figures.open }}</a>{% else %}0{% endif %}</td>
+  </tr>
+  {% endmacro %}
+  {% for heading, first, rows in [(_("Je Tag"), _("Tag"), shift_summary.by_day), (_("Je Bereich"), _("Bereich"), shift_summary.by_area)] %}
+  {# The first group is the days; the heading text is translated, so it cannot be compared #}
+  {% set by_day = loop.first %}
+  {% if rows %}
+  <h3 class="fs-6 mt-3">{{ heading }}</h3>
+  <div class="nw-table">
+    <table class="table mb-0 nw-shift-figures">
+      <thead><tr><th scope="col">{{ first }}</th><th scope="col">{{ _("Benötigt") }}</th><th scope="col">{{ _("Besetzt") }}</th><th scope="col">{{ _("Vorläufig") }}</th><th scope="col">{{ _("Platzh.") }}</th><th scope="col">{{ _("Offen") }}</th></tr></thead>
+      <tbody>
+        {% for item, figures in rows %}
+        {% if by_day %}
+        {{ figure_row(item.day|date_de ~ " · " ~ shift_day_kinds[item.kind.value], base ~ "/shifts?day=" ~ item.day.isoformat(), figures) }}
+        {% else %}
+        {{ figure_row(item.name, base ~ "/shifts?area=" ~ item.id, figures) }}
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% endfor %}
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch kein Schichtplan. Lege die Tage und Bereiche an und teile Helfer aus der Kartei ein.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{# List to bring (#544): per day the categories (cakes, salads) with need, firm pledges, unsure ones apart and what is
+   missing or too much, a click leads to the pledges of a category. Everybody who reads the project sees it, adding
+   categories and pledges needs organisation.helfer. #}
+{% if bring_summary is not none or can_helpers %}
+{% from "organisation/_bring_macros.html" import balance %}
+<section class="nw-section" id="mitbringliste" aria-labelledby="bring-heading">
+  <div class="nw-section-head">
+    <h2 id="bring-heading">{{ _("Mitbringliste") }}</h2>
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/bring-list"><i class="bi bi-basket" aria-hidden="true"></i> {{ _("Mitbringliste öffnen") if bring_summary is not none else _("Mitbringliste anlegen") }}</a>
+    </div>
+  </div>
+  {% if bring_summary is not none %}
+  {% for day_list in bring_summary %}
+  {% set figures = day_list.figures %}
+  <h3 class="fs-6 mt-3">{{ day_list.day.day|date_de }} · {{ shift_day_kinds[day_list.day.kind.value] }}</h3>
+  <div class="nw-table">
+    <table class="table mb-0 nw-shift-figures nw-bring-figures">
+      <thead><tr><th scope="col">{{ _("Kategorie") }}</th><th scope="col">{{ _("Bedarf") }}</th><th scope="col">{{ _("Zugesagt") }}</th><th scope="col">{{ _("Unsicher") }}</th><th scope="col">{{ _("Stand") }}</th></tr></thead>
+      <tbody>
+        {% for view in day_list.views %}
+        <tr>
+          <td><a href="/g/{{ ctx.group.slug }}/organisation/bring-categories/{{ view.category.id }}">{{ view.category.name }}</a></td>
+          <td class="nw-num">{{ view.figures.needed or "–" }}</td>
+          <td class="nw-num">{{ view.figures.firm }}</td>
+          <td class="nw-num">{{ view.figures.tentative }}</td>
+          <td class="nw-num">{{ balance(view.figures) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% if day_list.views|length > 1 %}
+      <tfoot>
+        <tr><th scope="row">{{ _("Summe") }}</th><td class="nw-num">{{ figures.needed }}</td><td class="nw-num">{{ figures.firm }}</td><td class="nw-num">{{ figures.tentative }}</td><td class="nw-num">{{ balance(figures) }}</td></tr>
+      </tfoot>
+      {% endif %}
+    </table>
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Mitbringliste. Lege je Tag Kategorien wie Kuchen oder Salat mit dem Bedarf an und trage die Zusagen ein.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{# Links to other modules (#453): material reserved in the inventory and the setlists of the concert. Each section shows
+   only while its module is on and readable (``reservations``/``references`` are None otherwise). #}
+{% if reservations is not none %}
+<section class="nw-section" id="material" aria-labelledby="material-heading">
+  <div class="nw-section-head">
+    <h2 id="material-heading">{{ _("Material aus dem Inventar") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/reservations/new"><i class="bi bi-bookmark-plus" aria-hidden="true"></i> {{ _("Vormerken") }}</a>
+      {% if reservations %}
+      <form method="post" action="{{ base }}/reservations/checklist">
+        {% include "_csrf.html" %}
+        <button class="btn btn-outline-secondary"><i class="bi bi-list-check" aria-hidden="true"></i> {{ _("Checkliste „Material“") }}</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% if reservations %}
+  <ul class="nw-list">
+    {% for row in reservations %}
+    {% set item = row.reservation %}
+    <li class="nw-row" id="reservation-{{ item.id }}">
+      <i class="bi bi-{{ 'exclamation-triangle' if row.problem else 'bookmark-star' }} nw-milestone-icon" aria-hidden="true"></i>
+      <span class="nw-grow">
+        {% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}"><strong>{% if item.quantity > 1 %}{{ item.quantity }} × {% endif %}{{ row.target.label }}</strong></a>{% else %}<span class="nw-muted">{{ row.label }}</span>{% endif %}
+        <small class="d-block">{% if item.starts_on == item.ends_on %}{{ _("am %(starts_on)s", starts_on=item.starts_on|date_de) }}{% else %}{{ item.starts_on|date_de }} – {{ item.ends_on|date_de }}{% endif %}{% if item.note %} · {{ item.note }}{% endif %}</small>
+        {% for hint in row.hints %}<small class="d-block"><span class="nw-badge {{ 'nw-badge-danger' if hint.serious else 'nw-badge-warn' }} nw-badge-wrap">{{ hint.text }}</span></small>{% endfor %}
+      </span>
+      {% if can_write %}
+      <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/reservations/{{ item.id }}/edit" aria-label="{{ _("Vormerkung von %(label)s ändern", label=row.label) }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="nw-muted small mt-2 mb-0">{{ _("Vorgemerkte Gegenstände gehen im Zeitraum nicht an andere hinaus.") }}</p>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch nichts vorgemerkt.") }}{% if can_write %} {{ _("Merke Zelt, Bänke oder Verstärker für die Tage der Veranstaltung vor; im Zeitraum gehen sie dann nicht an andere hinaus.") }}{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if references is not none %}
+<section class="nw-section" id="setlists" aria-labelledby="setlists-heading">
+  <div class="nw-section-head">
+    <h2 id="setlists-heading">{{ _("Setlists") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/setlists/new"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Setlist verknüpfen") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if references %}
+  <ul class="nw-list">
+    {% for row in references %}
+    <li class="nw-row">
+      <i class="bi bi-list-ol nw-milestone-icon" aria-hidden="true"></i>
+      <span class="nw-grow">
+        {% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}"><strong>{{ row.target.label }}</strong></a>{% if row.target.detail %}<small class="d-block nw-muted">{{ row.target.detail }}</small>{% endif %}{% else %}<span class="nw-muted">{{ _("Nicht mehr vorhanden") }}</span>{% endif %}
+      </span>
+      {% if row.target %}{% for label, path in row.target.links %}<a class="btn btn-sm btn-outline-secondary" href="/g/{{ ctx.group.slug }}{{ path }}"><i class="bi bi-folder2-open" aria-hidden="true"></i> {{ label }}</a>{% endfor %}{% endif %}
+      {% if can_write %}
+      <form method="post" action="{{ org_base }}/references/{{ row.reference.id }}/delete" data-confirm="{{ _("Verknüpfung entfernen? Die Setlist bleibt.") }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-danger" aria-label="{{ _("Verknüpfung entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch keine Setlist.") }}{% if can_write %} {{ _("Verknüpfe das Programm des Konzerts, dann führt ein Klick zur Setlist und zur Mappe.") }}{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% include "organisation/_project_records.html" %}
+
+{# Schedule as Gantt chart (#446) on a page of its own, it needs the whole width #}
+<section class="nw-section" id="zeitplan" aria-labelledby="timeline-heading">
+  <h2 id="timeline-heading">{{ _("Zeitplan") }}</h2>
+  <a class="nw-card nw-timeline-link" href="{{ base }}/timeline">
+    <i class="bi bi-bar-chart-steps" aria-hidden="true"></i>
+    <span class="nw-grow"><strong>{{ _("Zeitplan als Gantt-Diagramm") }}</strong><small class="d-block nw-muted">{{ _("Arbeitspakete, Aufgaben und Meilensteine über der Zeit, mit Abhängigkeiten; als PDF in A4 oder A3 quer.") }}</small></span>
+    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+  </a>
+</section>
+
+{# Review after the event (#449): offered once the project is finished or cancelled, shown whenever it exists #}
+{% if review or (closed and can_write) %}
+{% from "_terms.html" import terms_text %}
+<section class="nw-section" id="rueckblick" aria-labelledby="review-heading">
+  <div class="nw-section-head">
+    <h2 id="review-heading">{{ _("Rückblick") }}</h2>
+    {% if can_write %}
+    <div class="nw-actions">
+      <a class="btn btn-outline-secondary" href="{{ base }}/review"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") if review else _("Rückblick schreiben") }}</a>
+    </div>
+    {% endif %}
+  </div>
+  {% if review %}
+  <div class="nw-card">
+    {{ terms_text(review.text) }}
+    <p class="nw-muted mb-0 mt-2"><small>{% if review.updated_by %}{{ review.updated_by }}, {% endif %}{{ review.updated_at|date_de }}</small></p>
+  </div>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Was lief gut, was ändert ihr beim nächsten Mal? Der Rückblick erscheint wieder, wenn ihr das Projekt im nächsten Jahr plant.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_write %}
+<section class="nw-section" aria-labelledby="status-heading">
+  <h2 id="status-heading">{{ _("Status") }}</h2>
+  <div class="nw-card">
+    {% if closed %}
+    <form method="post" action="{{ base }}/status">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="status" value="planning">
+      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button>
+    </form>
+    {% else %}
+    <form method="post" action="{{ base }}/status" class="d-flex flex-wrap align-items-end gap-2 mb-4">
+      {% include "_csrf.html" %}
+      <div>
+        <label class="form-label" for="status-move">{{ _("Status ändern") }}</label>
+        <select class="form-select" id="status-move" name="status">
+          {% for value in statuses if value not in closed_statuses %}
+          <option value="{{ value }}"{% if value == project.status %} selected{% endif %}>{{ status_labels.get(value, value) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-outline-secondary">{{ pgettext("action", "Übernehmen") }}</button>
+    </form>
+    {% for value, label, icon, style in [("done", _("Abschließen"), "check-circle", "btn-primary"), ("cancelled", pgettext("action", "Absagen"), "x-circle", "btn-outline-secondary")] %}
+    <form method="post" action="{{ base }}/status" class="d-flex flex-wrap align-items-end gap-2{% if not loop.last %} mb-3{% endif %}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="status" value="{{ value }}">
+      <div>
+        <label class="form-label" for="closed-on-{{ value }}">{{ _("%(label)s am", label=label) }}</label>
+        <input class="form-control" type="date" id="closed-on-{{ value }}" name="closed_on" aria-describedby="closed-on-help">
+      </div>
+      <button class="btn {{ style }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+    </form>
+    {% endfor %}
+    <p class="form-text mb-0 mt-2" id="closed-on-help">{{ _("Ohne Datum gilt heute.") }}</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Fehleingabe löschen") }}</h2>
+  <form method="post" action="{{ base }}/delete" class="nw-card" data-confirm="{{ _("Projekt „%(project_name)s“ mit allen Aufgaben, Meilensteinen und dem Verlauf wirklich löschen? Das lässt sich nicht rückgängig machen.", project_name=project.name) }}">
+    {% include "_csrf.html" %}
+    <p class="nw-muted">{{ _("Nur für Projekte, die versehentlich angelegt wurden. Abgeschlossene Projekte bleiben besser erhalten.") }}</p>
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Projekt löschen") }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% endblock %}

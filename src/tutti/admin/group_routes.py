@@ -34,6 +34,7 @@ from tutti.groups.role_admin import (
 )
 from tutti.groups.roles import standard_role
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _
 from tutti.loans.service import (
     OpenLoansSummary,
     open_loan_counts,
@@ -54,7 +55,7 @@ from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/admin")
 
-INSTRUMENTS_BY_APP_ADMIN = "Die Instrumentenliste pflegt der App-Admin."
+INSTRUMENTS_BY_APP_ADMIN = N_("Die Instrumentenliste pflegt der App-Admin.")
 # Longest search text of the member list, longer input is cut
 MAX_SEARCH = 100
 # The previews show the saved design, so the browser asks again each time, after an upload too
@@ -162,14 +163,14 @@ def update_settings(
         print_accent_color
     )
     if not colors_are_valid or print_font not in PRINT_FONTS or not name.strip():
-        return render_settings(request, ctx, "Bitte die Eingaben prüfen.")
+        return render_settings(request, ctx, _("Bitte die Eingaben prüfen."))
 
     ctx.group.name = name.strip()
     ctx.group.print_primary_color = print_primary_color
     ctx.group.print_accent_color = print_accent_color
     ctx.group.print_font = print_font
     db.commit()
-    flash(request, "Einstellungen gespeichert.")
+    flash(request, _("Einstellungen gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -201,7 +202,7 @@ def update_modules(
         chosen &= included
     ctx.group.enabled_modules = [module.key for module in MODULES if module.key in chosen]
     db.commit()
-    flash(request, "Module gespeichert.")
+    flash(request, _("Module gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -237,7 +238,7 @@ def upload_logo(
         store.delete(f"{ctx.group.id}/{previous_logo}")
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
-    flash(request, "Logo gespeichert.")
+    flash(request, _("Logo gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -257,7 +258,7 @@ def delete_logo(request: Request, ctx: GroupAdminAccess, db: DbSession) -> Respo
         store.delete(f"{ctx.group.id}/{previous_logo}")
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
-    flash(request, "Logo entfernt.")
+    flash(request, _("Logo entfernt."))
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -296,7 +297,7 @@ def upload_heading_font(
         store.delete(f"{ctx.group.id}/{previous_font}")
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
-    flash(request, "Schmuckschrift gespeichert.")
+    flash(request, _("Schmuckschrift gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -317,7 +318,7 @@ def delete_heading_font(request: Request, ctx: GroupAdminAccess, db: DbSession) 
         store.delete(f"{ctx.group.id}/{previous_font}")
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
-    flash(request, "Schmuckschrift entfernt.")
+    flash(request, _("Schmuckschrift entfernt."))
     return redirect_to(admin_path(ctx, "/settings"))
 
 
@@ -394,7 +395,7 @@ def stats_csv(ctx: GroupAdminAccess, db: DbSession) -> Response:
     """
     rows = [
         [day.isoformat(), label_for(metric), value]
-        for _, day, metric, value in export_rows(db, [ctx.group.id])
+        for _group, day, metric, value in export_rows(db, [ctx.group.id])
     ]
     return Response(
         csv_bytes(rows, ["Tag", "Kennzahl", "Wert"]),
@@ -509,9 +510,12 @@ def take_in_member(
         return redirect_to(admin_path(ctx, "/members"))
     db.commit()
     if owner:
-        flash(request, f"{user.display_name} aufgenommen. Wähle jetzt die Rollen.")
+        flash(
+            request,
+            _("{name} aufgenommen. Wähle jetzt die Rollen.").format(name=user.display_name),
+        )
         return redirect_to(admin_path(ctx, f"/members/{membership.id}/roles"))
-    flash(request, f"{user.display_name} aufgenommen.")
+    flash(request, _("{name} aufgenommen.").format(name=user.display_name))
     return redirect_to(admin_path(ctx, "/members"))
 
 
@@ -619,12 +623,14 @@ def remove_member(
     if summary.total:
         flash(
             request,
-            f"{name} entfernt. Noch offen: {summary.phrase}. Die Ausleihen bleiben mit dem Namen"
-            " stehen, bis sie zurückgenommen werden.",
+            _(
+                "{name} entfernt. Noch offen: {what}. Die Ausleihen bleiben mit dem Namen"
+                " stehen, bis sie zurückgenommen werden."
+            ).format(name=name, what=summary.phrase),
             "warning",
         )
     else:
-        flash(request, "Mitglied entfernt.")
+        flash(request, _("Mitglied entfernt."))
     return redirect_to(admin_path(ctx, "/members"))
 
 
@@ -666,9 +672,9 @@ def add_instrument(
         is shared by all of them, so only the app admin changes it then.
     """
     if accounts_visible(db):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, INSTRUMENTS_BY_APP_ADMIN)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(INSTRUMENTS_BY_APP_ADMIN))
     instruments.add_instrument(db, name)
-    flash(request, "Instrument hinzugefügt.")
+    flash(request, _("Instrument hinzugefügt."))
     return redirect_to(admin_path(ctx, "/instruments"))
 
 
@@ -688,7 +694,7 @@ def delete_own_synonym(
     if synonym.account_id != ctx.group.account_id:
         raise not_found()
     instruments.delete_synonym(db, synonym)
-    flash(request, "Schreibweise entfernt.")
+    flash(request, _("Schreibweise entfernt."))
     return redirect_to(admin_path(ctx, "/instruments"))
 
 
@@ -710,5 +716,5 @@ def add_synonym(
     :return: Redirect to the instrument page.
     """
     instruments.add_synonym(db, instrument, synonym, ctx.group.account_id)
-    flash(request, "Schreibweise hinzugefügt.")
+    flash(request, _("Schreibweise hinzugefügt."))
     return redirect_to(admin_path(ctx, "/instruments"))

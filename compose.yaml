@@ -66,10 +66,24 @@ x-tutti: &tutti
     MCP_GATEWAY_URL: ${MCP_GATEWAY_URL:-}
     MCP_ASSISTANTS: ${MCP_ASSISTANTS:-}
     INSTANCE_NAME: ${INSTANCE_NAME:-Tutti}
+    # Language when neither the user menu nor the browser names a supported one: de or en
+    DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-de}
     # Fetch the profile picture of the IdP at login (claim "picture")
     OIDC_FETCH_PICTURE: ${OIDC_FETCH_PICTURE:-true}
     # Gravatar of the email address when the IdP has no picture, off by default (see docs/profilbilder.md)
     GRAVATAR_FALLBACK: ${GRAVATAR_FALLBACK:-false}
+    # Email over an external SMTP relay (#547); empty SMTP_HOST switches email off, port 0 takes the
+    # usual port of SMTP_SECURITY. SMTP_PASSWORD comes from .env.local or a secret, never from .env
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-0}
+    SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-}
+    SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
+    SMTP_TIMEOUT: ${SMTP_TIMEOUT:-10}
+    # false accepts a self-signed certificate of the relay
+    SMTP_VERIFY_TLS: ${SMTP_VERIFY_TLS:-true}
     MAX_UPLOAD_MB: ${MAX_UPLOAD_MB}
     # Limits of the quota profiles apply only when true, the counters always run
     QUOTAS_ENABLED: ${QUOTAS_ENABLED:-false}

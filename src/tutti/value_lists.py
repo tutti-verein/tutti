@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Lists of values a group maintains: makers, models, locations and shops (#490).
+"""Lists of values a group maintains: makers, models, locations and shops (#490), and the
+circles of the card index of helpers (#542).
 
 The fields manufacturer, model and location of inventory items and the shop of inventory items
 and score sets are chosen from lists, not typed. Each list is one row of ``value_lists`` (model
@@ -23,6 +24,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from tutti.i18n import N_, _
 from tutti.models import ValueList
 
 # Longest value, the same as the columns of the items (manufacturer, model, location, shop)
@@ -40,6 +42,7 @@ MANUFACTURER = "manufacturer"
 MODEL = "model"
 LOCATION = "location"
 SHOP = "shop"
+CIRCLE = "circle"
 
 
 @dataclass(frozen=True)
@@ -47,8 +50,8 @@ class ValueKind:
     """One kind of list.
 
     :param key: Key stored in ``value_lists.kind`` and used in the API.
-    :param label: German name of the value, for messages.
-    :param plural: German name of the values.
+    :param label: German name of the value, marked with ``N_``; messages show ``_(label)``.
+    :param plural: German name of the values, marked the same way.
     :param scoped: Whether the kind has several lists told apart by a scope (makers per area,
         models per area and maker); otherwise it has one list per group.
     """
@@ -62,10 +65,12 @@ class ValueKind:
 KINDS: dict[str, ValueKind] = {
     kind.key: kind
     for kind in (
-        ValueKind(MANUFACTURER, "Hersteller", "Hersteller", True),
-        ValueKind(MODEL, "Modell", "Modelle", True),
-        ValueKind(LOCATION, "Standort", "Standorte", False),
-        ValueKind(SHOP, "Shop", "Shops", False),
+        ValueKind(MANUFACTURER, N_("Hersteller"), N_("Hersteller"), True),
+        ValueKind(MODEL, N_("Modell"), N_("Modelle"), True),
+        ValueKind(LOCATION, N_("Standort"), N_("Standorte"), False),
+        ValueKind(SHOP, N_("Shop"), N_("Shops"), False),
+        # Circles of the card index of helpers of the organisation (#542): "Aktiv", "Passiv", …
+        ValueKind(CIRCLE, N_("Kreis"), N_("Kreise"), False),
     )
 }
 
@@ -122,12 +127,20 @@ def clean_values(kind: ValueKind, values: Iterable[str], field: str | None = Non
             continue
         if len(value) > MAX_LENGTH:
             raise ValueListError(
-                f"{kind.label} „{value[:30]}“ ist länger als {MAX_LENGTH} Zeichen.", field
+                _("{label} „{value}“ ist länger als {max} Zeichen.").format(
+                    label=_(kind.label), value=value[:30], max=MAX_LENGTH
+                ),
+                field,
             )
         seen.add(value.casefold())
         found.append(value)
     if len(found) > MAX_VALUES:
-        raise ValueListError(f"Eine Liste kann höchstens {MAX_VALUES} {kind.plural} haben.", field)
+        raise ValueListError(
+            _("Eine Liste kann höchstens {max} {plural} haben.").format(
+                max=MAX_VALUES, plural=_(kind.plural)
+            ),
+            field,
+        )
     return found
 
 
@@ -329,9 +342,12 @@ def check_choice(
     if extend:
         extend_list(db, group_id, kind, scope, [text])
         return find_value(read_list(db, group_id, kind, scope), text) or text
-    label = _kind(kind).label
+    label = _(_kind(kind).label)
     raise ValueListError(
-        f"{label} „{text[:30]}“ steht nicht in der Liste. Die Liste pflegt die Verwaltung.", field
+        _("{label} „{value}“ steht nicht in der Liste. Die Liste pflegt die Verwaltung.").format(
+            label=label, value=text[:30]
+        ),
+        field,
     )
 
 
@@ -373,7 +389,7 @@ def select_options(listed: Iterable[str], current: str | None) -> list[tuple[str
     options = [(value, value) for value in listed]
     text = " ".join((current or "").split())
     if text and find_value(listed, text) is None:
-        options.append((text, f"{text} (nicht in der Liste)"))
+        options.append((text, _("{value} (nicht in der Liste)").format(value=text)))
     return options
 
 
@@ -457,12 +473,12 @@ def shop_choice(
     """
     return build_choice(
         "purchase_shop",
-        "Shop oder Händler",
+        _("Shop oder Händler"),
         read_list(db, group_id, SHOP),
         current,
-        empty_hint="Noch kein Shop angelegt.",
+        empty_hint=_("Noch kein Shop angelegt."),
         manage_url=manage_url,
-        manage_label="Shops anlegen",
+        manage_label=_("Shops anlegen"),
     )
 
 

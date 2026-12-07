@@ -6,11 +6,11 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Repertoire</h1>
-    <p>{{ folders | length }} {{ "Mappe" if folders | length == 1 else "Mappen" }}</p>
+    <h1>{{ _("Repertoire") }}</h1>
+    <p>{{ ngettext("%(num)s Mappe", "%(num)s Mappen", folders | length) }}</p>
   </div>
   {% if ctx.can("noten.schreiben") %}
-  <a href="/g/{{ ctx.group.slug }}/repertoire/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Mappe anlegen</a>
+  <a href="/g/{{ ctx.group.slug }}/repertoire/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Mappe anlegen") }}</a>
   {% endif %}
 </div>
 {% if folders %}
@@ -22,7 +22,7 @@
       <i class="bi bi-journal-bookmark nw-icon" aria-hidden="true"></i>
       <span class="nw-grow">
         <strong>{{ folder.name }}</strong>
-        <small>{{ piece_count }} {{ "Stück" if piece_count == 1 else "Stücke" }} · {{ SETLIST_SORT_LABELS[folder.sort_mode] }}</small>
+        <small>{{ ngettext("%(num)s Stück", "%(num)s Stücke", piece_count) }} · {{ SETLIST_SORT_LABELS[folder.sort_mode] }}</small>
       </span>
     </a>
   </li>
@@ -31,10 +31,10 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
-  <strong>Noch keine Mappen.</strong>
-  <p>Eine Mappe ist das aktuelle Repertoire, zum Beispiel für eine Saison: ohne Datum, in Kategorien wie „Marschbuch“ oder „Kirchennoten“.</p>
+  <strong>{{ _("Noch keine Mappen.") }}</strong>
+  <p>{{ _("Eine Mappe ist das aktuelle Repertoire, zum Beispiel für eine Saison: ohne Datum, in Kategorien wie „Marschbuch“ oder „Kirchennoten“.") }}</p>
   {% if ctx.can("noten.schreiben") %}
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/repertoire/new">Mappe anlegen</a>
+  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/repertoire/new">{{ _("Mappe anlegen") }}</a>
   {% endif %}
 </div>
 {% endif %}

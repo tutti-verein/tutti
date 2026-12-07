@@ -8,6 +8,8 @@ never change; new formats get new keys.
 
 from dataclasses import dataclass
 
+from tutti.i18n import _l
+
 # Size of an A4 page in millimetres
 A4_WIDTH = 210.0
 A4_HEIGHT = 297.0
@@ -99,9 +101,9 @@ LAYOUTS: dict[str, LabelLayout] = {
             margin_top=21.5,
         ),
         # Brother DK-22205 endless 62 mm, cut at 40 mm
-        _roll("roll-62x40", "Etikettendrucker, 62 mm Endlos (62 × 40 mm)", 62.0, 40.0),
+        _roll("roll-62x40", _l("Etikettendrucker, 62 mm Endlos (62 × 40 mm)"), 62.0, 40.0),
         # Brother DK-11201 address labels
-        _roll("roll-29x90", "Etikettendrucker, 29 × 90 mm", 90.0, 29.0),
+        _roll("roll-29x90", _l("Etikettendrucker, 29 × 90 mm"), 90.0, 29.0),
     )
 }
 

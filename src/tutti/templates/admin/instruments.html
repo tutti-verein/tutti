@@ -3,21 +3,20 @@
    ``base`` is the path of the page, ``can_manage`` allows renaming and deleting (app admins). #}
 {% extends "admin/group_base.html" if ctx is defined else "admin/app_base.html" %}
 {# In a group the page also names the parts (#466), in the app administration only the list #}
-{% block admin_title %}{{ "Instrumente & Stimmen" if ctx is defined else "Instrumente" }}{% endblock %}
+{% block admin_title %}{{ _("Instrumente & Stimmen") if ctx is defined else _("Instrumente") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>{{ "Instrumente & Stimmen" if ctx is defined else "Instrumente" }}</h1>
-    <p>Die Liste gilt für alle Gruppen.</p>
+    <h1>{{ _("Instrumente & Stimmen") if ctx is defined else _("Instrumente") }}</h1>
+    <p>{{ _("Die Liste gilt für alle Gruppen.") }}</p>
   </div>
 </div>
 
 {% if not can_manage %}
 <div class="alert alert-info" role="note">
   <i class="bi bi-info-circle" aria-hidden="true"></i>
-  {% if can_add %}Du kannst Instrumente und Synonyme hinzufügen.{% else %}Die Instrumente pflegt der App-Admin. Eigene Synonyme gelten nur in deinem Konto.{% endif %}
-  Umbenennen und Löschen von Instrumenten gilt für alle Gruppen und
-  {% if ctx.user.is_admin %}geht in der <a href="/admin?from={{ ctx.group.slug }}&amp;next=instruments">App-Verwaltung</a>.{% else %}übernimmt der App-Admin.{% endif %}
+  {% if can_add %}{{ _("Du kannst Instrumente und Synonyme hinzufügen.") }}{% else %}{{ _("Die Instrumente pflegt der App-Admin. Eigene Synonyme gelten nur in deinem Konto.") }}{% endif %}
+  {% if ctx.user.is_admin %}{% set admin_url = "/admin?from=" ~ ctx.group.slug ~ "&next=instruments" %}{% trans url=admin_url %}Umbenennen und Löschen von Instrumenten gilt für alle Gruppen und geht in der <a href="{{ url }}">App-Verwaltung</a>.{% endtrans %}{% else %}{{ _("Umbenennen und Löschen von Instrumenten gilt für alle Gruppen und übernimmt der App-Admin.") }}{% endif %}
 </div>
 {% endif %}
 
@@ -25,10 +24,10 @@
 <form method="post" action="{{ base }}" class="nw-card nw-inline">
   {% include "_csrf.html" %}
   <div class="nw-grow">
-    <label class="form-label" for="name">Neues Instrument</label>
+    <label class="form-label" for="name">{{ _("Neues Instrument") }}</label>
     <input class="form-control" id="name" name="name" required>
   </div>
-  <button class="btn btn-primary align-self-end"><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+  <button class="btn btn-primary align-self-end"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
 </form>
 {% endif %}
 
@@ -39,13 +38,13 @@
       <strong>{{ instrument.name }}</strong>
       {% if can_manage %}
       <div class="dropdown">
-        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Weitere Aktionen für {{ instrument.name }}" title="Weitere Aktionen">
+        <button class="btn btn-outline-secondary btn-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ _("Weitere Aktionen für %(name)s", name=instrument.name) }}" title="{{ _("Weitere Aktionen") }}">
           <i class="bi bi-three-dots" aria-hidden="true"></i>
         </button>
         <div class="dropdown-menu dropdown-menu-end nw-menu">
-          <form method="post" action="{{ base }}/{{ instrument.id }}/delete" data-confirm="Instrument „{{ instrument.name }}“ wirklich löschen? Es muss dafür in keiner Gruppe mehr verwendet werden.">
+          <form method="post" action="{{ base }}/{{ instrument.id }}/delete" data-confirm="{{ _("Instrument „%(name)s“ wirklich löschen? Es muss dafür in keiner Gruppe mehr verwendet werden.", name=instrument.name) }}">
             {% include "_csrf.html" %}
-            <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>Löschen</button>
+            <button class="dropdown-item nw-danger-item"><i class="bi bi-trash" aria-hidden="true"></i>{{ _("Löschen") }}</button>
           </form>
         </div>
       </div>
@@ -53,14 +52,14 @@
     </div>
     {% set visible = instrument.synonyms | selectattr("account_id", "in", [none, account_id]) | list %}
     {% if visible %}
-    <ul class="nw-synonyms" aria-label="Synonyme von {{ instrument.name }}">
+    <ul class="nw-synonyms" aria-label="{{ _("Synonyme von %(name)s", name=instrument.name) }}">
       {% for synonym in visible %}
       <li class="nw-badge">
         {{ synonym.synonym }}
         {% if can_manage or (synonym.account_id is not none and synonym.account_id == account_id) %}
         <form method="post" action="{{ base }}/{{ instrument.id }}/synonyms/{{ synonym.id }}/delete">
           {% include "_csrf.html" %}
-          <button class="nw-badge-remove" aria-label="Synonym {{ synonym.synonym }} entfernen"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          <button class="nw-badge-remove" aria-label="{{ _("Synonym %(name)s entfernen", name=synonym.synonym) }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
         </form>
         {% endif %}
       </li>
@@ -69,14 +68,14 @@
     {% endif %}
     <form method="post" action="{{ base }}/{{ instrument.id }}/synonyms" class="nw-inline">
       {% include "_csrf.html" %}
-      <input class="form-control" name="synonym" placeholder="Synonym hinzufügen" aria-label="Synonym für {{ instrument.name }}" required>
-      <button class="btn btn-outline-secondary">Hinzufügen</button>
+      <input class="form-control" name="synonym" placeholder="{{ _("Synonym hinzufügen") }}" aria-label="{{ _("Synonym für %(name)s", name=instrument.name) }}" required>
+      <button class="btn btn-outline-secondary">{{ _("Hinzufügen") }}</button>
     </form>
     {% if can_manage %}
     <form method="post" action="{{ base }}/{{ instrument.id }}/rename" class="nw-inline">
       {% include "_csrf.html" %}
-      <input class="form-control" name="name" value="{{ instrument.name }}" aria-label="Neuer Name für {{ instrument.name }}" required>
-      <button class="btn btn-outline-secondary">Umbenennen</button>
+      <input class="form-control" name="name" value="{{ instrument.name }}" aria-label="{{ _("Neuer Name für %(name)s", name=instrument.name) }}" required>
+      <button class="btn btn-outline-secondary">{{ _("Umbenennen") }}</button>
     </form>
     {% endif %}
   </li>

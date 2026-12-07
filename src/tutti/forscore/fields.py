@@ -15,10 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from tutti.forscore.metadata import MAX_TEXT_LENGTH, ScoreMetadata
+from tutti.i18n import N_
 from tutti.musical_keys import MusicalKey, clean_time_signature
 
-# forScore rates difficulty from 1 to 3; Tutti keeps it as text like the form
-DIFFICULTY = {1: "leicht", 2: "mittel", 3: "schwer"}
+# forScore rates difficulty from 1 to 3; Tutti keeps it as German text like the form, the
+# history shows these words in the language of the reader (#581)
+DIFFICULTY = {1: N_("leicht"), 2: N_("mittel"), 3: N_("schwer")}
 
 SETLIST_SUFFIX = ".4ss"
 BACKUP_SUFFIX = ".4sb"

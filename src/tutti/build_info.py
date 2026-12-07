@@ -16,11 +16,13 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from tutti.i18n import N_
+
 logger = logging.getLogger(__name__)
 
 BUILD_INFO_PATH = Path(__file__).with_name("build_info.json")
 # Shown when the build carries no version, e.g. a local checkout
-DEVELOPMENT_VERSION = "Entwicklungsstand"
+DEVELOPMENT_VERSION = N_("Entwicklungsstand")
 # Release stage of the project, shown next to the version in the sidebar and in the release
 # notes of the public release workflow (.github/workflows/release.yaml reads this line with sed,
 # keep it on one line in this form). Empty once Tutti is stable.

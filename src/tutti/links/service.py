@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext, load_group_context
 from tutti.config import Settings
+from tutti.i18n import N_
 from tutti.links.kinds import LinkKind, LinkTarget
 from tutti.models import AccountState, Group, ObjectLink, User
 from tutti.models.base import utc_now
@@ -306,7 +307,7 @@ def link_figures(module: str) -> tuple[StatFigure, ...]:
     :param module: Key of the module.
     :return: Opened short links per day (counting).
     """
-    return (StatFigure(f"{module}.link_opens", "Aufrufe über QR-Code", additive=True),)
+    return (StatFigure(f"{module}.link_opens", N_("Aufrufe über QR-Code"), additive=True),)
 
 
 def forget_links(connection: Connection, kind: str, object_id: uuid.UUID) -> None:

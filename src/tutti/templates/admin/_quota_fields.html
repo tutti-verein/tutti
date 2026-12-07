@@ -2,12 +2,12 @@
 {# Limit fields of a quota profile; ``profile`` fills them when editing. Empty means unlimited. #}
 {% for metric, field in PROFILE_FIELDS.items() %}
 <div>
-  <label class="form-label" for="limit-{{ metric.value }}">{{ METRIC_LABELS[metric] }}{% if metric.value == "storage" %} (GB){% endif %}</label>
-  <input class="form-control" id="limit-{{ metric.value }}" name="{{ metric.value }}" inputmode="decimal" placeholder="unbegrenzt" value="{{ display_limit(profile[field] if profile else none, metric) }}">
+  <label class="form-label" for="limit-{{ metric.value }}">{{ METRIC_LABELS[metric] }}{% if metric.value == "storage" %} ({{ _("GB") }}){% endif %}</label>
+  <input class="form-control" id="limit-{{ metric.value }}" name="{{ metric.value }}" inputmode="decimal" placeholder="{{ _("unbegrenzt") }}" value="{{ display_limit(profile[field] if profile else none, metric) }}">
 </div>
 {% endfor %}
 <fieldset>
-  <legend class="form-label">Enthaltene Module (nichts angekreuzt: alle)</legend>
+  <legend class="form-label">{{ _("Enthaltene Module (nichts angekreuzt: alle)") }}</legend>
   {% for module in MODULES %}
   <div class="form-check form-check-inline">
     <input class="form-check-input" type="checkbox" name="modules" value="{{ module.key }}" id="module-{{ module.key }}" {{ "checked" if profile and profile.modules and module.key in profile.modules }}>

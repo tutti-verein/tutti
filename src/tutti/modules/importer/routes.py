@@ -25,6 +25,7 @@ from sqlalchemy import select
 from tutti.clock import to_local
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.i18n import N_, _
 from tutti.models import (
     ImportJob,
     ImportJobStatus,
@@ -56,6 +57,7 @@ from tutti.modules.importer.service import (
     create_job,
     delete_job,
     deletion_due,
+    display_message,
     group_score_set,
     preview_png,
     queue_positions,
@@ -70,10 +72,10 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/admin/imports")
 
 IMPORT_JOB_LABELS = {
-    ImportJobStatus.QUEUED: "Wartet",
-    ImportJobStatus.RUNNING: "Läuft",
-    ImportJobStatus.DONE: "Fertig",
-    ImportJobStatus.FAILED: "Fehlgeschlagen",
+    ImportJobStatus.QUEUED: N_("Wartet"),
+    ImportJobStatus.RUNNING: N_("Läuft"),
+    ImportJobStatus.DONE: N_("Fertig"),
+    ImportJobStatus.FAILED: N_("Fehlgeschlagen"),
 }
 ACTIVE = (ImportJobStatus.QUEUED, ImportJobStatus.RUNNING)
 # Score sets the "Wohin?" search of the review shows at most
@@ -165,7 +167,9 @@ def render_list(
             # Place in the queue of the own group, other groups are none of its business
             "positions": queue_positions(db, ctx.group.id),
             "deleted_on": deleted_on,
-            "IMPORT_JOB_LABELS": IMPORT_JOB_LABELS,
+            "IMPORT_JOB_LABELS": {status: _(label) for status, label in IMPORT_JOB_LABELS.items()},
+            # Messages of the worker are stored in German; they are translated for the list
+            "messages": {job.id: display_message(job.message or "") for job in jobs},
             "base": f"/g/{ctx.group.slug}/admin/imports",
             **extra,
         },
@@ -235,11 +239,11 @@ def upload_pdfs(
         name = upload.filename or ""
         try:
             if is_backup(name):
-                raise RejectedUploadError(BACKUP_REFUSED)
+                raise RejectedUploadError(_(BACKUP_REFUSED))
             if is_setlist_export(name, upload.file.read(2)):
                 if not ctx.can(SETLIST_PERMISSION):
                     response = render_list(
-                        request, ctx, db, "importer/list.html", target=target, error=NO_SETLISTS
+                        request, ctx, db, "importer/list.html", target=target, error=_(NO_SETLISTS)
                     )
                     response.status_code = status.HTTP_403_FORBIDDEN
                     return response
@@ -266,7 +270,7 @@ def upload_pdfs(
                 target.id if target else None,
             )
         except RejectedUploadError as error:
-            name = name or "Datei"
+            name = name or _("Datei")
             response = render_list(
                 request,
                 ctx,
@@ -277,7 +281,9 @@ def upload_pdfs(
             )
             response.status_code = status.HTTP_400_BAD_REQUEST
             if created:
-                flash(request, f"{created} Datei(en) vor dem Fehler angenommen.")
+                flash(
+                    request, _("{count} Datei(en) vor dem Fehler angenommen.").format(count=created)
+                )
             return response
         except QuotaExceededError as error:
             response = render_list(
@@ -285,13 +291,18 @@ def upload_pdfs(
             )
             response.status_code = status.HTTP_409_CONFLICT
             if created:
-                flash(request, f"{created} Datei(en) vor dem Fehler angenommen.")
+                flash(
+                    request, _("{count} Datei(en) vor dem Fehler angenommen.").format(count=created)
+                )
             return response
         created += 1
         pdfs += 1
     # A forScore export has its own message; the count is for plain PDFs only
     if pdfs or not exports:
-        flash(request, f"{pdfs} Datei(en) angenommen, sie werden verarbeitet.")
+        flash(
+            request,
+            _("{count} Datei(en) angenommen, sie werden verarbeitet.").format(count=pdfs),
+        )
     return RedirectResponse(f"/g/{ctx.group.slug}/admin/imports", status.HTTP_303_SEE_OTHER)
 
 
@@ -307,9 +318,9 @@ def delete_import(request: Request, ctx: ImportAccess, job: GroupJob, db: DbSess
     :raises HTTPException: 409 while the job is running.
     """
     if job.status == ImportJobStatus.RUNNING:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Der Import läuft gerade.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _("Der Import läuft gerade."))
     delete_job(db, request.app.state.settings, job)
-    flash(request, "Import gelöscht.")
+    flash(request, _("Import gelöscht."))
     return RedirectResponse(f"/g/{ctx.group.slug}/admin/imports", status.HTTP_303_SEE_OTHER)
 
 
@@ -357,7 +368,7 @@ def finished_job(job: GroupJob) -> ImportJob:
     :raises HTTPException: 409 while the job is queued, running or failed.
     """
     if job.status != ImportJobStatus.DONE:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Der Import ist noch nicht fertig.")
+        raise HTTPException(status.HTTP_409_CONFLICT, _("Der Import ist noch nicht fertig."))
     return job
 
 
@@ -479,7 +490,7 @@ async def confirm_review(
         return templates.TemplateResponse(
             request, "importer/review.html", context, status_code=status.HTTP_400_BAD_REQUEST
         )
-    flash(request, "Notensatz aus dem Import angelegt.")
+    flash(request, _("Notensatz aus dem Import angelegt."))
     if form.get("after") == "imports":
         # Back to the list, for the next file of a set imported file by file
         return RedirectResponse(f"/g/{ctx.group.slug}/admin/imports", status.HTTP_303_SEE_OTHER)
@@ -510,7 +521,7 @@ def search_targets(
     """
     hits: list[ScoreSet] = []
     if q.strip():
-        found, _ = search_score_sets(
+        found, _total = search_score_sets(
             db, ctx.group.id, ScoreFilters(query=q.strip(), per_page=SEARCH_HITS)
         )
         hits = list(found)

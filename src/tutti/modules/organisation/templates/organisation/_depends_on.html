@@ -1,0 +1,29 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Field "Wartet auf" of the task and milestone forms (#445): checkboxes for the milestones and tasks of the same project,
+   ``task:<id>`` or ``milestone:<id>``. Expects ``choices`` (milestones.Waiting), ``values.depends_on``, ``errors`` and
+   optionally ``plan`` (milestones.TaskPlan) for the hint that the task begins before something it waits for ends.
+   Dates never move by themselves (decision of 05.12.2026). #}
+<fieldset class="nw-card" aria-describedby="depends-on-hint{% if errors.get('depends_on') %} depends_on-error{% endif %}">
+  <legend>{{ _("Wartet auf") }}</legend>
+  {% if errors.get("depends_on") %}<div class="alert alert-danger py-2" id="depends_on-error" role="alert">{{ errors["depends_on"] }}</div>{% endif %}
+  {% if plan and plan.late %}
+  <p class="nw-badge nw-badge-warn nw-depends-hint"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("Beginnt, bevor „%(late)s“ fertig ist.", late=plan.late|join('“, „')) }}</p>
+  {% endif %}
+  {% if choices %}
+  <div class="nw-depends-list">
+    {% for choice in choices %}
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="depends-{{ loop.index }}" name="depends_on" value="{{ choice.value }}"{% if choice.value in values.depends_on %} checked{% endif %}>
+      <label class="form-check-label" for="depends-{{ loop.index }}">
+        <i class="bi bi-{{ 'flag' if choice.kind.value == 'milestone' else 'check2-square' }}" aria-hidden="true"></i>
+        <span class="visually-hidden">{{ _("Meilenstein") if choice.kind.value == "milestone" else _("Aufgabe") }}:</span>
+        {% if choice.finished %}<s>{{ choice.name }}</s>{% else %}{{ choice.name }}{% endif %}
+      </label>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Im Projekt gibt es noch nichts, worauf gewartet werden kann.") }}</p>
+  {% endif %}
+  <small class="form-text d-block mt-2" id="depends-on-hint">{{ _("Nur Aufgaben und Meilensteine dieses Projekts. Termine verschieben sich nicht von selbst, beginnt etwas zu früh, erscheint ein Hinweis.") }}</small>
+</fieldset>

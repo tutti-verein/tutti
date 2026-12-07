@@ -1,0 +1,58 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# List of the templates of the group (#448): one card per template with its entries, a new empty template and the
+   import of a JSON file. Receives ``rows`` (plan_templates.TemplateRow), ``base``, ``kind_labels``, ``can_write`` and
+   ``import_error``. Tutti brings no templates of its own (decision of 05.12.2026). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Vorlagen") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Vorlagen") }}</h1>
+    <p>{{ _("Wiederkehrende Veranstaltungen mit Terminen relativ zum Veranstaltungstag") }}</p>
+  </div>
+  <a href="{{ base }}/new" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Vorlage") }}</a>
+</div>
+
+{% if rows %}
+<div class="d-grid gap-3">
+  {% for row in rows %}
+  {% set template = row.template %}
+  <div class="nw-card">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+      <a class="nw-grow" href="{{ base }}/{{ template.id }}"><strong>{{ template.name }}</strong></a>
+      <span class="nw-badge nw-badge-muted">{{ kind_labels[template.kind.value] }}</span>
+    </div>
+    <p class="nw-muted mb-2 mt-1">
+      {{ ngettext("%(num)s Arbeitspaket", "%(num)s Arbeitspakete", row.packages) }} ·
+      {{ ngettext("%(num)s Aufgabe", "%(num)s Aufgaben", row.tasks) }} ·
+      {{ ngettext("%(num)s Meilenstein", "%(num)s Meilensteine", row.milestones) }} ·
+      {{ ngettext("%(num)s Checkliste", "%(num)s Checklisten", row.checklists) }}
+      {% if row.projects %} · {{ ngettext("%(num)s Projekt daraus", "%(num)s Projekte daraus", row.projects) }}{% endif %}
+    </p>
+    <div class="nw-actions">
+      {% if can_write %}<a class="btn btn-sm btn-primary" href="{{ base }}/{{ template.id }}/use"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Projekt anlegen") }}</a>{% endif %}
+      <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ template.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-files" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Vorlagen.") }}</strong>
+  <p>{{ _("Speichere ein Projekt als Vorlage (auf der Seite des Projekts), lege eine leere Vorlage an oder importiere eine Datei.") }}</p>
+</div>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="import-heading">
+  <h2 id="import-heading">{{ _("Vorlage importieren") }}</h2>
+  <form method="post" action="{{ base }}/import" enctype="multipart/form-data" class="nw-card">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="import-file">{{ _("JSON-Datei einer exportierten Vorlage") }}</label>
+    <input class="form-control{% if import_error %} is-invalid{% endif %}" type="file" id="import-file" name="file" accept="application/json,.json" required{% if import_error %} aria-describedby="import-error"{% endif %}>
+    {% if import_error %}<div class="invalid-feedback" id="import-error">{{ import_error }}</div>{% endif %}
+    <p class="form-text">{{ _("Die Datei wird geprüft wie ein Formular. Sie enthält nur Funktionen, keine Personen.") }}</p>
+    <button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Importieren") }}</button>
+  </form>
+</section>
+{% endblock %}

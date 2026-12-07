@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
 
+from tutti.i18n import _
 from tutti.models import (
     Account,
     AccountState,
@@ -71,7 +72,7 @@ def clean_name(name: str) -> str:
     """
     name = " ".join(name.split())
     if not name or len(name) > MAX_NAME_LENGTH:
-        raise AccountError("Der Name des Kontos fehlt oder ist zu lang.")
+        raise AccountError(_("Der Name des Kontos fehlt oder ist zu lang."))
     return name
 
 
@@ -85,7 +86,7 @@ def create_account(db: Session, name: str, owners: Sequence[User]) -> Account:
     :raises AccountError: for a bad name or no owner.
     """
     if not owners:
-        raise AccountError("Ein Konto braucht mindestens einen Besitzer.")
+        raise AccountError(_("Ein Konto braucht mindestens einen Besitzer."))
     account = Account(name=clean_name(name), owners=list(owners))
     db.add(account)
     db.flush()
@@ -212,7 +213,7 @@ def remove_owner(db: Session, account: Account, user: User) -> None:
     """
     if user in account.owners:
         if len(account.owners) == 1:
-            raise AccountError("Das Konto braucht mindestens einen Besitzer.")
+            raise AccountError(_("Das Konto braucht mindestens einen Besitzer."))
         account.owners.remove(user)
         db.flush()
 

@@ -7,7 +7,7 @@
      manage_url, manage_label: link in the hint to the page where the list is maintained, none for no link
      htmx_url, htmx_target, htmx_include: let a change of the select load a part of the form again (the models of a maker)
      empty: text of the option for no value. #}
-{% macro value_select(name, label, options, selected, error=none, hint=none, manage_url=none, manage_label="", htmx_url=none, htmx_target="", htmx_include="", empty="– keiner –") -%}
+{% macro value_select(name, label, options, selected, error=none, hint=none, manage_url=none, manage_label="", htmx_url=none, htmx_target="", htmx_include="", empty=_("– keiner –")) -%}
 <label class="form-label" for="{{ name }}">{{ label }}</label>
 <select class="form-select{{ ' is-invalid' if error }}" id="{{ name }}" name="{{ name }}"
         {% if error or hint %}aria-describedby="{% if error %}{{ name }}-error {% endif %}{% if hint %}{{ name }}-hint{% endif %}"{% endif %}

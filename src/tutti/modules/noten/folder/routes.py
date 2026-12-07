@@ -27,6 +27,7 @@ from sqlalchemy import nulls_last, select
 from tutti.access import GroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.i18n import N_, _
 from tutti.models import (
     FolderExport,
     FolderExportFormat,
@@ -78,11 +79,11 @@ MEDIA_TYPES = {"pdf": "application/pdf", "zip": "application/zip"}
 FORSCORE_MEDIA_TYPE = "application/octet-stream"
 # Who may export the folder of any part instead of their own
 CHOOSE_PART_PERMISSION = "noten.schreiben"
-NOTHING_TO_DOWNLOAD = "Für diese Setlist gibt es keine Stimmen deiner Instrumente."
-FILE_MISSING = "Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart."
-PART_NOT_ALLOWED = "Nur Notenwarte können die Mappe einer anderen Stimme laden."
-PART_UNKNOWN = "Diese Stimme gibt es in der Setlist nicht."
-FORSCORE_TOO_LARGE = (
+NOTHING_TO_DOWNLOAD = N_("Für diese Setlist gibt es keine Stimmen deiner Instrumente.")
+FILE_MISSING = N_("Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart.")
+PART_NOT_ALLOWED = N_("Nur Notenwarte können die Mappe einer anderen Stimme laden.")
+PART_UNKNOWN = N_("Diese Stimme gibt es in der Setlist nicht.")
+FORSCORE_TOO_LARGE = N_(
     "Die Stimmen sind zusammen zu groß für eine forScore-Setlist. "
     "Lade die Setlist ohne PDFs oder teile sie auf."
 )
@@ -102,10 +103,10 @@ def chosen_parts(
     if not part:
         return list(ctx.membership.instruments), None
     if not ctx.can(CHOOSE_PART_PERMISSION):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, PART_NOT_ALLOWED)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(PART_NOT_ALLOWED))
     choice = choice_for(setlist, part)
     if choice is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, PART_UNKNOWN)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(PART_UNKNOWN))
     return [choice], choice
 
 
@@ -199,7 +200,7 @@ def queue_or_none(
         worker.
     """
     if not plan.available:
-        raise HTTPException(status.HTTP_409_CONFLICT, NOTHING_TO_DOWNLOAD)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(NOTHING_TO_DOWNLOAD))
     # A read-only account may queue a job: reading and exports keep working there (``Account``),
     # the job is only the way a large download gets built
     settings = request.app.state.settings
@@ -237,7 +238,7 @@ def build_forscore(
         as well.
     """
     if not plan.available:
-        raise HTTPException(status.HTTP_409_CONFLICT, NOTHING_TO_DOWNLOAD)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(NOTHING_TO_DOWNLOAD))
     export = plan_forscore(plan, ctx.group.name)
     headers = {
         "Content-Disposition": _disposition(forscore_filename(plan.setlist, choice, plan.since)),
@@ -253,9 +254,9 @@ def build_forscore(
         with files:
             built = cached_forscore(export, cache_dir, _store_paths(request, files))
     except ForscoreTooLargeError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, FORSCORE_TOO_LARGE) from error
+        raise HTTPException(status.HTTP_409_CONFLICT, _(FORSCORE_TOO_LARGE)) from error
     except FolderFileMissingError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, FILE_MISSING) from error
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(FILE_MISSING)) from error
     return FileResponse(
         built, media_type=FORSCORE_MEDIA_TYPE, headers={**headers, "ETag": f'"{built.stem}"'}
     )
@@ -274,7 +275,7 @@ def build_download(
     :raises HTTPException: 409 when the member has no part, 404 when a file is missing.
     """
     if not plan.available:
-        raise HTTPException(status.HTTP_409_CONFLICT, NOTHING_TO_DOWNLOAD)
+        raise HTTPException(status.HTTP_409_CONFLICT, _(NOTHING_TO_DOWNLOAD))
     settings = request.app.state.settings
     # Holds the local copies of the parts (S3) until the folder is written
     files = ExitStack()
@@ -285,7 +286,7 @@ def build_download(
         with files:
             built = cached_folder(plan, fmt, cache_dir, path_of, metadata)
     except FolderFileMissingError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, FILE_MISSING) from error
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(FILE_MISSING)) from error
     disposition = _disposition(folder_filename(plan, fmt))
     # Streamed from the file in chunks; the cache just refreshed its time stamp, so the expiry
     # cannot remove it before it is sent
@@ -491,7 +492,7 @@ def load_export(
     if job is None or job.setlist_id != setlist.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     if job.part and not ctx.can(CHOOSE_PART_PERMISSION):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, PART_NOT_ALLOWED)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(PART_NOT_ALLOWED))
     return job
 
 

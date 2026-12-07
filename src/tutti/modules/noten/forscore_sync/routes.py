@@ -20,6 +20,7 @@ from starlette.datastructures import FormData
 
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.i18n import N_, _
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.forscore_sync.service import (
     Decision,
@@ -46,7 +47,7 @@ MAX_INDEX_DIGITS = 4
 # Value of the choice for "this work is none of the score sets"
 NO_MATCH = "none"
 
-NOTHING_TO_APPLY = "Es gibt nichts zu übernehmen. Wähle Setlists oder ordne Werke zu."
+NOTHING_TO_APPLY = N_("Es gibt nichts zu übernehmen. Wähle Setlists oder ordne Werke zu.")
 
 
 def base_path(ctx: WriteAccess) -> str:
@@ -239,7 +240,7 @@ def decisions_from_form(form: FormData) -> dict[str, Decision]:
         try:
             decisions[key] = Decision(chosen=True, score_set_id=uuid.UUID(value), take=take)
         except ValueError as error:
-            raise SyncFileError("Die Zuordnung ist nicht lesbar.") from error
+            raise SyncFileError(_("Die Zuordnung ist nicht lesbar.")) from error
     return decisions
 
 
@@ -298,7 +299,7 @@ async def confirm(request: Request, ctx: WriteAccess, db: DbSession) -> Response
         return render_upload(request, ctx, str(error))
     if not report.has_effect:
         return render_review(
-            request, ctx, db, source, selection, decisions, prefer, NOTHING_TO_APPLY
+            request, ctx, db, source, selection, decisions, prefer, _(NOTHING_TO_APPLY)
         )
     result = apply_sync(db, ctx.group, report)
     db.commit()
@@ -317,7 +318,9 @@ def result_message(fields: int, pieces: int, setlists: int) -> str:
     """
     parts: list[str] = []
     if fields:
-        parts.append(f"{fields} Angaben in {pieces} Stücken ergänzt")
+        parts.append(
+            _("{fields} Angaben in {pieces} Stücken ergänzt").format(fields=fields, pieces=pieces)
+        )
     if setlists:
-        parts.append(f"{setlists} Setlist(s) als Entwurf angelegt")
+        parts.append(_("{setlists} Setlist(s) als Entwurf angelegt").format(setlists=setlists))
     return ", ".join(parts) + "."

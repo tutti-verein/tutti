@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.i18n import _, ngettext
 from tutti.models import Instrument, ScoreFile, ScoreSet, ScoreSetLineupEntry, ScoreSetStatus
 from tutti.parts import (
     PartError,
@@ -122,9 +123,11 @@ class LineupGap:
         if self.complete:
             return ""
         if not self.entry.parts:
-            return "fehlt"
+            return _("fehlt")
         names = ", ".join(self.missing)
-        return f"Stimme {names} fehlt" if len(self.missing) == 1 else f"Stimmen {names} fehlen"
+        return ngettext("Stimme {names} fehlt", "Stimmen {names} fehlen", len(self.missing)).format(
+            names=names
+        )
 
 
 def lineup_gaps(score_set: ScoreSet) -> list[LineupGap]:
@@ -207,7 +210,9 @@ def _check_line(line: LineupInput, instrument: Instrument) -> tuple[str | None, 
     except PartError as error:
         raise LineupError(str(error)) from None
     if len(parts) > MAX_PART_COUNT:
-        raise LineupError(f"Eine Zeile der Besetzung hat höchstens {MAX_PART_COUNT} Stimmen.")
+        raise LineupError(
+            _("Eine Zeile der Besetzung hat höchstens {max} Stimmen.").format(max=MAX_PART_COUNT)
+        )
     # One part called "1" is the same as one unnamed part
     if parts == ["1"]:
         parts = []
@@ -233,12 +238,12 @@ def set_lineup(db: Session, score_set: ScoreSet, wanted: Iterable[LineupInput]) 
     for line in wanted:
         instrument = instruments.get(line.instrument_id)
         if instrument is None:
-            raise LineupError("Das Instrument gibt es nicht.")
+            raise LineupError(_("Das Instrument gibt es nicht."))
         tuning, parts = _check_line(line, instrument)
         key = (instrument.id, (tuning or "").lower())
         if key in seen:
             raise LineupError(
-                "Jedes Instrument darf je Stimmung nur einmal in der Besetzung stehen."
+                _("Jedes Instrument darf je Stimmung nur einmal in der Besetzung stehen.")
             )
         seen.add(key)
         lines.append(ScoreSetLineupEntry(instrument_id=instrument.id, tuning=tuning, parts=parts))

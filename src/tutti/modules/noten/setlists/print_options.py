@@ -10,21 +10,23 @@ list for the musicians can add the recording links of the pieces (#530), whateve
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
+from tutti.i18n import _l
+
 # Order is the order in the "Anpassen" form and in the table
 COLUMN_LABELS = {
-    "composer": "Komponist",
-    "arranger": "Arrangeur",
-    "publisher": "Verlag",
-    "gema_work_number": "GEMA-Werknummer",
-    "archive_number": "Archivnummer",
-    "duration": "Dauer",
-    "musical": "Tonart, Taktart und Tempo",
+    "composer": _l("Komponist"),
+    "arranger": _l("Arrangeur"),
+    "publisher": _l("Verlag"),
+    "gema_work_number": _l("GEMA-Werknummer"),
+    "archive_number": _l("Archivnummer"),
+    "duration": _l("Dauer"),
+    "musical": _l("Tonart, Taktart und Tempo"),
 }
 
 VARIANT_LABELS = {
-    "musiker": "Musiker",
-    "orga": "Organisation",
-    "gema": "GEMA",
+    "musiker": _l("Musiker"),
+    "orga": _l("Organisation"),
+    "gema": _l("GEMA"),
 }
 
 VARIANT_COLUMNS = {

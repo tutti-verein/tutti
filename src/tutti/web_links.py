@@ -8,11 +8,13 @@ otherwise run code or lead into the app. Form, API and MCP tools use the same ch
 
 from urllib.parse import urlsplit
 
+from tutti.i18n import N_, _
+
 # Longest address that is stored; real shop and video links stay far below it
 MAX_URL_LENGTH = 2000
 
-INVALID_URL = "Bitte eine vollständige Webadresse mit http:// oder https:// angeben."
-URL_TOO_LONG = f"Die Webadresse darf höchstens {MAX_URL_LENGTH} Zeichen lang sein."
+INVALID_URL = N_("Bitte eine vollständige Webadresse mit http:// oder https:// angeben.")
+URL_TOO_LONG = N_("Die Webadresse darf höchstens {max} Zeichen lang sein.")
 
 
 class InvalidUrlError(ValueError):
@@ -31,16 +33,16 @@ def clean_url(value: str | None) -> str | None:
     if not text:
         return None
     if len(text) > MAX_URL_LENGTH:
-        raise InvalidUrlError(URL_TOO_LONG)
+        raise InvalidUrlError(_(URL_TOO_LONG).format(max=MAX_URL_LENGTH))
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in text):
-        raise InvalidUrlError(INVALID_URL)
+        raise InvalidUrlError(_(INVALID_URL))
     try:
         parts = urlsplit(text)
         host = parts.hostname
     except ValueError as error:  # e.g. a broken IPv6 host or port
-        raise InvalidUrlError(INVALID_URL) from error
+        raise InvalidUrlError(_(INVALID_URL)) from error
     if parts.scheme.lower() not in ("http", "https") or not host:
-        raise InvalidUrlError(INVALID_URL)
+        raise InvalidUrlError(_(INVALID_URL))
     return text
 
 

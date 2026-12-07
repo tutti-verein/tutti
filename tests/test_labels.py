@@ -21,7 +21,14 @@ from tests.helpers import log_in
 from tests.test_links import own_app
 from tutti.config import Settings
 from tutti.labels.layouts import LAYOUTS
-from tutti.labels.render import MAX_LABELS, Label, fit_text, preview_png, render_labels
+from tutti.labels.render import (
+    MAX_LABELS,
+    Label,
+    fit_text,
+    measuring_font,
+    preview_png,
+    render_labels,
+)
 from tutti.models import AccountState, Group, ObjectLink, Role, ScoreSet, User
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND, ScoreFilters
 from tutti.modules.noten.labels import LabelSelection, natural_key, selected_score_sets
@@ -195,6 +202,46 @@ def test_fit_text_keeps_short_text_and_cuts_long_text() -> None:
     assert fit_text("Kurz", "regular", 8, 200) == "Kurz"
     cut = fit_text("Ein sehr langer Titel ohne Ende", "regular", 8, 40)
     assert cut.endswith("…") and len(cut) < 31
+
+
+def fit_text_one_by_one(text: str, weight: str, size: float, width: float) -> str:
+    """Shortens a text like ``fit_text`` did before #567: one character after the other.
+
+    :param text: The text.
+    :param weight: ``regular`` or ``bold``.
+    :param size: Font size in points.
+    :param width: Available width in points.
+    :return: The text, shortened if needed, empty when not even one character and "…" fit.
+    """
+    font = measuring_font(weight)
+    if font.text_length(text, fontsize=size) <= width:
+        return text
+    while text and font.text_length(text + "…", fontsize=size) > width:
+        text = text[:-1]
+    return f"{text.rstrip()}…" if text else ""
+
+
+@pytest.mark.parametrize(
+    "text", ["Dvořák: Slawischer Tanz Nr. 8 g-Moll", " x", "WWW iii", "Tuba  in  B", ""]
+)
+@pytest.mark.parametrize("weight", ["regular", "bold"])
+def test_fit_text_cuts_where_shortening_one_by_one_cuts(text: str, weight: str) -> None:
+    """The binary search of #567 keeps exactly the start the old loop kept, at every width.
+
+    The widths include each exact width of a start with "…", where an off-by-one would show, one
+    below the width of "…" alone and a negative one.
+
+    :param text: Text to fit.
+    :param weight: ``regular`` or ``bold``.
+    """
+    font = measuring_font(weight)
+    widths = [-1.0, font.text_length("…", fontsize=7) - 0.01]
+    for length in range(len(text) + 1):
+        exact = font.text_length(text[:length] + "…", fontsize=7)
+        widths += [exact - 0.01, exact, exact + 0.01]
+
+    for width in widths:
+        assert fit_text(text, weight, 7, width) == fit_text_one_by_one(text, weight, 7, width)
 
 
 @pytest.mark.parametrize(

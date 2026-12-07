@@ -11,6 +11,11 @@ members, one of whom brought one tie back already (#483). ``seed_share`` lets th
 the sound equipment of the first one. ``seed_damage_report`` lets the member with the clarinet
 report damage with a photo under "Meine Ausrüstung" (#425), still open, so the page "Wartung" lists
 it.
+
+The German groups get the texts below as written. Exampleton (#576, ``language.english``) gets the
+same items, states and cases in English: ``EN`` maps each German text to its English one, ``text``
+picks it, and the default categories the core creates in German are renamed for it, since they
+are data of the group and not translated on display.
 """
 
 import random
@@ -55,7 +60,9 @@ from tutti.modules.inventar.service import (
 from tutti.modules.inventar.sets import add_part
 from tutti.modules.inventar.sharing import set_grant
 from tutti.modules.inventar.sizes import set_sizes
+from tutti.modules.inventar.types import CUT_OPTIONS
 from tutti.purchase import PurchaseValues, apply_purchase
+from tutti.seed.language import english
 from tutti.seed.samples import photo_jpeg, receipt_pdf
 from tutti.value_lists import (
     LOCATION,
@@ -231,6 +238,151 @@ IDENTIFIERS = {
     "Klarinette": ("KL-20", "HM-20417"),
 }
 
+# English texts of the demo data by their German original, for Exampleton (#576): items, categories
+# (also the default ones of the core), makers, models, locations, shops, colours, cuts, units,
+# inspections, notes and results. Invented names, no real companies.
+EN = {
+    # Items
+    "Tenorhorn": "Tenor horn",
+    "Tuba": "Tuba",
+    "Klarinette": "Clarinet",
+    "Große Trommel": "Bass drum",
+    "Uniformjacke": "Uniform jacket",
+    "Uniformhose": "Uniform trousers",
+    "Uniformmütze": "Uniform cap",
+    "Krawatte": "Tie",
+    "Poloshirt": "Polo shirt",
+    "Laminiergerät": "Laminator",
+    "Aktivlautsprecher": "Active speaker",
+    "Lautsprecherkabel": "Speaker cable",
+    "Festzeltgarnitur": "Tent bench set",
+    "Notenständer": "Music stand",
+    # Categories, the default ones of the core included
+    "Blechblasinstrument": "Brass instrument",
+    "Holzblasinstrument": "Woodwind instrument",
+    "Schlagwerk": "Percussion",
+    "Instrumentenzubehör": "Instrument accessories",
+    "Uniform": "Uniform",
+    "Kopfbedeckung": "Headwear",
+    "Vereinskleidung": "Club clothing",
+    "Büromaterial": "Office supplies",
+    "Beschallung": "Sound",
+    "Licht": "Lighting",
+    "EDV": "IT",
+    "Zelt & Ausstattung": "Tent & equipment",
+    "Bestuhlung": "Seating",
+    "Zubehör": "Accessories",
+    # Makers and models
+    "Blechwerk Beispiel": "Brasswork Example",
+    "Holzklang Muster": "Woodtone Sample",
+    "Schlagwerk Beispiel": "Drumworks Example",
+    "Trachten Beispiel": "Example Uniforms",
+    "Hutmacher Muster": "Sample Hatters",
+    "Bürotechnik Beispiel": "Example Office Tech",
+    "Tonwerk Muster": "Soundworks Sample",
+    "Lichtwerk Beispiel": "Lightworks Example",
+    "Festjacke 2024": "Parade jacket 2024",
+    "Festhose 2024": "Parade trousers 2024",
+    # Locations
+    "Instrumentenlager": "Instrument store",
+    "Schrank Holz": "Woodwind cupboard",
+    "Schlagzeugraum": "Percussion room",
+    "Uniformlager": "Uniform store",
+    "Vereinsbüro": "Club office",
+    "Technikraum": "Tech room",
+    "Garage": "Garage",
+    "Probenraum": "Rehearsal room",
+    "Dachboden": "Attic",
+    # Shops and providers
+    "Musikhaus Muster": "Sample Music House",
+    "Instrumentenbau Beispiel": "Example Instrument Makers",
+    "Notenversand Muster": "Sample Sheet Music Mail Order",
+    "Elektro Beispiel": "Example Electrics",
+    # Field values: colours, cuts, kinds
+    "Dunkelblau": "Navy",
+    "Schwarz": "Black",
+    "Rot": "Red",
+    "Weiß": "White",
+    "Herren": "Men's",
+    "Damen": "Women's",
+    "Kinder": "Children's",
+    "Bürogerät": "Office device",
+    # Units; the implicit "Stück" is stored as "pcs" and listed per category, see ``units``
+    "Stück": "pcs",
+    "Meter": "Metre",
+    "Rolle": "Roll",
+    "Paar": "Pair",
+    # Inspections, records and notes
+    ELECTRICAL_CHECK: "Electrical safety test (PAT)",
+    "Sichtprüfung": "Visual inspection",
+    "Elektroprüfung": "Electrical safety test",
+    "Bestanden": "Passed",
+    "Ventil klemmt": "Valve sticking",
+    "Polster erneuert": "Pads replaced",
+    "Inventur vor dem Jahreskonzert": "Stocktaking before the annual concert",
+    "Leihinstrument für die Ausbildung": "Loan instrument for training",
+    "Ausstattung für den Einstieg": "Kit for getting started",
+    "Rechnung": "Invoice",
+    "Tenorhorn in B": "Tenor horn in B flat",
+    "Klarinette, Es-Klappe": "Clarinet, E-flat key",
+}
+
+
+def text(group: Group, german: str) -> str:
+    """Picks the text of the group's language for a German demo text.
+
+    :param group: The demo group.
+    :param german: The text as the German groups show it.
+    :return: ``german`` itself for the German groups, its English text for Exampleton; a text
+        without an entry (sizes, "B", serial numbers) stays as it is.
+    """
+    return EN.get(german, german) if english(group) else german
+
+
+def by_item_name[T](group: Group, table: dict[str, T]) -> dict[str, T]:
+    """Re-keys a table of demo items by their German name to the names of the group.
+
+    :param group: The demo group.
+    :param table: Values by German item name, e.g. ``IDENTIFIERS``.
+    :return: The same values by the item name in the language of the group.
+    """
+    return {text(group, name): value for name, value in table.items()}
+
+
+def inventory_rows(group: Group) -> list[tuple]:
+    """Gives the items of ``INVENTORY`` in the language of the group.
+
+    :param group: The demo group.
+    :return: The rows of ``INVENTORY`` with names, categories, makers, locations and field values
+        translated for Exampleton, unchanged for the others.
+    """
+    return [
+        (
+            area,
+            text(group, category),
+            text(group, name),
+            maker and text(group, maker),
+            condition,
+            text(group, location),
+            {key: text(group, value) for key, value in details.items()},
+            quantity,
+        )
+        for area, category, name, maker, condition, location, details, quantity in INVENTORY
+    ]
+
+
+def units(group: Group, *kinds: str) -> list[str]:
+    """Lists the units a demo category offers besides the implicit "Stück".
+
+    Exampleton stores "pcs" instead of "Stück", so its categories list "pcs" like any other unit.
+
+    :param group: The demo group.
+    :param kinds: German names of the other units of the category, e.g. ``"Paar"``.
+    :return: The units in the language of the group.
+    """
+    listed = [text(group, kind) for kind in kinds]
+    return [*listed, text(group, "Stück")] if english(group) else listed
+
 
 def seed_value_lists(db: Session, group: Group) -> None:
     """Gives a demo group its lists of makers, models, locations and shops (#490).
@@ -243,11 +395,17 @@ def seed_value_lists(db: Session, group: Group) -> None:
     :param group: The new demo group.
     """
     for area, makers in MAKERS.items():
-        set_manufacturers(db, group.id, area, makers)
+        set_manufacturers(db, group.id, area, [text(group, maker) for maker in makers])
     for (area, maker), models in MODELS.items():
-        set_list(db, group.id, MODEL, model_scope(area, maker), models)
-    set_list(db, group.id, LOCATION, "", LOCATIONS)
-    extend_list(db, group.id, SHOP, "", SHOPS)
+        set_list(
+            db,
+            group.id,
+            MODEL,
+            model_scope(area, text(group, maker)),
+            [text(group, model) for model in models],
+        )
+    set_list(db, group.id, LOCATION, "", [text(group, place) for place in LOCATIONS])
+    extend_list(db, group.id, SHOP, "", [text(group, shop) for shop in SHOPS])
 
 
 def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozenset()) -> None:
@@ -273,33 +431,58 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     :param without: Names of items the group does not own, it borrows them from a partner.
     """
     ensure_default_categories(db, group)
+    if english(group):
+        # The default categories are data of the group, created in German by the core
+        for category in categories(db, group):
+            category.name = text(group, category.name)
+            # The default cuts of clothing (#493) in English too
+            if category.area == "clothing":
+                set_options(category, "cut", [text(group, cut) for cut in CUT_OPTIONS])
     seed_value_lists(db, group)
-    for category in categories(db, group, "technology"):
-        if category.name in CHECKED_TECHNOLOGY:
-            set_checks(category, [ELECTRICAL_CHECK, "Sichtprüfung"], [12, 24], 12)
-        # Cables come by the metre or on a roll (#527); "Stück" is always there
-        if category.name == "Beschallung":
-            set_options(category, UNIT_KEY, ["Meter", "Rolle"])
+    inspection = text(group, ELECTRICAL_CHECK)
+    checked = [text(group, name) for name in CHECKED_TECHNOLOGY]
+    for category in categories(db, group):
+        # Exampleton lists its "pcs" in every category like another unit (see ``units``)
+        listed = units(group)
+        if category.area == "technology":
+            # Cables come by the metre or on a roll (#527); "Stück" is always there
+            if category.name == text(group, "Beschallung"):
+                listed = units(group, "Meter", "Rolle")
+            if category.name in checked:
+                set_checks(category, [inspection, text(group, "Sichtprüfung")], [12, 24], 12)
+        if category.area == "clothing":
+            # Gloves and socks come in pairs (#527)
+            listed = units(group, "Paar")
+        if listed:
+            set_options(category, UNIT_KEY, listed)
     for category in categories(db, group, "clothing"):
         set_sizes(category, ["44", "46", "48", "50", "52", "54", "56"])
-        set_options(category, "colour", ["Dunkelblau", "Schwarz"])
-        # Gloves and socks come in pairs (#527)
-        set_options(category, UNIT_KEY, ["Paar"])
+        set_options(category, "colour", [text(group, "Dunkelblau"), text(group, "Schwarz")])
     # Head sizes vary, so this category also takes sizes outside its list (#485)
-    hats = create_category(db, group, "clothing", "Kopfbedeckung", "U")
+    hats = create_category(db, group, "clothing", text(group, "Kopfbedeckung"), "U")
     set_sizes(hats, ["55", "56", "57", "58", "59"])
     set_free_fields(hats, ["size"])
-    set_options(hats, "colour", ["Dunkelblau"])
+    set_options(hats, "colour", [text(group, "Dunkelblau")])
+    set_options(hats, UNIT_KEY, units(group))
+    cuts = [text(group, cut) for cut in CUT_OPTIONS]
+    set_options(hats, "cut", cuts)
     # Polo shirts and the like in letter sizes (#494)
-    shirts = create_category(db, group, "clothing", "Vereinskleidung", "VK")
+    shirts = create_category(db, group, "clothing", text(group, "Vereinskleidung"), "VK")
     set_sizes(shirts, ["S", "M", "L", "XL", "XXL"])
-    set_options(shirts, "colour", ["Rot", "Weiß"])
+    set_options(shirts, "colour", [text(group, "Rot"), text(group, "Weiß")])
+    set_options(shirts, UNIT_KEY, units(group))
+    set_options(shirts, "cut", cuts)
     by_name = {(c.area, c.name): c.id for c in categories(db, group)}
+    owned_elsewhere = {text(group, name) for name in without}
+    identifiers = by_item_name(group, IDENTIFIERS)
+    item_units = by_item_name(group, UNITS)
     created = {}
-    for area, category, name, maker, condition, location, details, quantity in INVENTORY:
-        if name in without:
+    for area, category, name, maker, condition, location, details, quantity in inventory_rows(
+        group
+    ):
+        if name in owned_elsewhere:
             continue
-        model, serial_number = IDENTIFIERS.get(name, (None, None))
+        model, serial_number = identifiers.get(name, (None, None))
         created[name] = create_item(
             db,
             group,
@@ -316,19 +499,19 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
                 location=location,
                 details=details,
                 quantity=quantity,
-                unit=UNITS.get(name, "Stück"),
+                unit=text(group, item_units.get(name, "Stück")),
             ),
         )
     now = today()
     create_record(
         db,
-        created["Tuba"],
+        created[text(group, "Tuba")],
         MaintenanceValues(
             kind=MaintenanceKind.REPAIR,
             status=MaintenanceStatus.IN_PROGRESS,
-            description="Ventil klemmt",
+            description=text(group, "Ventil klemmt"),
             reported_on=now - timedelta(days=10),
-            provider="Musikhaus Muster",
+            provider=text(group, "Musikhaus Muster"),
             cost=Decimal("180.00"),
         ),
     )
@@ -336,39 +519,42 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
     serviced_on = max(now - timedelta(days=40), date(now.year, 1, 1))
     create_record(
         db,
-        created["Klarinette"],
+        created[text(group, "Klarinette")],
         MaintenanceValues(
             kind=MaintenanceKind.MAINTENANCE,
             status=MaintenanceStatus.DONE,
-            description="Polster erneuert",
+            description=text(group, "Polster erneuert"),
             reported_on=serviced_on,
             done_on=serviced_on,
-            provider="Holzklang Muster",
+            provider=text(group, "Holzklang Muster"),
             cost=Decimal("65.00"),
         ),
     )
-    speakers = created.get("Aktivlautsprecher")
+    speakers = created.get(text(group, "Aktivlautsprecher"))
     if speakers is not None:
-        speakers.check_kind = ELECTRICAL_CHECK
+        speakers.check_kind = inspection
         create_record(
             db,
             speakers,
             MaintenanceValues(
                 kind=MaintenanceKind.INSPECTION,
                 status=MaintenanceStatus.DONE,
-                description="Elektroprüfung",
+                description=text(group, "Elektroprüfung"),
                 reported_on=now - timedelta(days=380),
                 done_on=now - timedelta(days=375),
-                result="Bestanden",
-                provider="Elektro Beispiel",
+                result=text(group, "Bestanden"),
+                provider=text(group, "Elektro Beispiel"),
                 cost=Decimal("85.00"),
-                check_kind=ELECTRICAL_CHECK,
+                check_kind=inspection,
             ),
         )
     # The tent sets keep a location that is no longer on the list (#490)
-    kept = [place for place in read_list(db, group.id, LOCATION) if place != LEFT_OUT_LOCATION]
+    left_out = text(group, LEFT_OUT_LOCATION)
+    kept = [place for place in read_list(db, group.id, LOCATION) if place != left_out]
     set_list(db, group.id, LOCATION, "", kept)
-    count = start_count(db, group, None, "instrument", None, "Inventur vor dem Jahreskonzert")
+    count = start_count(
+        db, group, None, "instrument", None, text(group, "Inventur vor dem Jahreskonzert")
+    )
     for index, entry in enumerate(count.entries[:-1]):
         counted = 0 if index == 0 else entry.expected_quantity
         check_entry(entry, EntryValues(counted), None)
@@ -426,7 +612,8 @@ def seed_inventory_extras(
     :param members: Members of the group, the recipients of issued items.
     :param rng: Random numbers of this group.
     """
-    for name, colour in PHOTOS:
+    for german, colour in PHOTOS:
+        name = text(group, german)
         item = item_named(db, group, name)
         if item is None:
             continue
@@ -436,16 +623,17 @@ def seed_inventory_extras(
             item,
             AttachmentKind.PHOTO,
             photo_jpeg(name, colour),
-            f"{name.lower()}.jpg",
+            f"{name.lower().replace(' ', '-')}.jpg",
             check_quota=False,
         )
 
-    horn = item_named(db, group, "Tenorhorn")
+    shop = text(group, "Musikhaus Muster")
+    horn = item_named(db, group, text(group, "Tenorhorn"))
     apply_purchase(
         horn,
         PurchaseValues(
             purchase_date=today() - timedelta(days=400),
-            purchase_shop="Musikhaus Muster",
+            purchase_shop=shop,
             invoice_number="MM-2025-117",
             purchase_cost=Decimal("2450.00"),
         ),
@@ -455,28 +643,36 @@ def seed_inventory_extras(
         settings,
         horn,
         AttachmentKind.DOCUMENT,
-        receipt_pdf("Musikhaus Muster", "MM-2025-117", [("Tenorhorn in B", "2.450,00 €")]),
-        "Rechnung MM-2025-117.pdf",
-        title="Rechnung",
+        receipt_pdf(
+            shop,
+            "MM-2025-117",
+            [(text(group, "Tenorhorn in B"), "2,450.00 €" if english(group) else "2.450,00 €")],
+            title="Invoice" if english(group) else "Rechnung",
+            footer="Sample data, not a real invoice"
+            if english(group)
+            else "Beispieldaten, keine echte Rechnung",
+        ),
+        f"{text(group, 'Rechnung')} MM-2025-117.pdf",
+        title=text(group, "Rechnung"),
         purchase_receipt=True,
         check_quota=False,
     )
 
     # Purchases within the year, so the chart of spending shows a course (#373)
     for name, days, cost in (("Klarinette", 250, "1290.00"), ("Aktivlautsprecher", 120, "890.00")):
-        item = item_named(db, group, name)
+        item = item_named(db, group, text(group, name))
         if item is not None:
             apply_purchase(
                 item,
                 PurchaseValues(
                     purchase_date=today() - timedelta(days=days),
-                    purchase_shop="Musikhaus Muster",
+                    purchase_shop=shop,
                     purchase_cost=Decimal(cost),
                 ),
             )
 
-    jacket = item_named(db, group, "Uniformjacke")
-    trousers = item_named(db, group, "Uniformhose")
+    jacket = item_named(db, group, text(group, "Uniformjacke"))
+    trousers = item_named(db, group, text(group, "Uniformhose"))
     add_part(db, jacket, trousers)
     if len(members) < 2:
         return
@@ -486,7 +682,8 @@ def seed_inventory_extras(
     membership, user = members[1]
     # Three uniform parts in one handover, each with its own state, as the page "Mehrere ausgeben"
     # writes them (#435): one slip, one row each on the page of the person
-    cap = item_named(db, group, "Uniformmütze")
+    cap = item_named(db, group, text(group, "Uniformmütze"))
+    states = by_item_name(group, UNIFORM_STATES)
     for item in (jacket, trousers, cap):
         if item is None:
             continue
@@ -500,18 +697,18 @@ def seed_inventory_extras(
             issued_on=issued_on,
             due_on=due_on,
         )
-        loan.condition_out = UNIFORM_STATES.get(item.name)
+        loan.condition_out = states.get(item.name)
     membership, user = members[2 % len(members)]
     record_loan(
         db,
         group_id=group.id,
         kind=ITEM_LOAN_KIND,
-        object_id=item_named(db, group, "Klarinette").id,
+        object_id=item_named(db, group, text(group, "Klarinette")).id,
         recipient=user.display_name,
         membership_id=membership.id,
         issued_on=today() - timedelta(days=rng.randint(100, 200)),
         due_on=today() + timedelta(days=40),
-        note="Leihinstrument für die Ausbildung",
+        note=text(group, "Leihinstrument für die Ausbildung"),
     )
 
 
@@ -562,11 +759,11 @@ def seed_returned_handover(
     keeper = members[0][1]
     membership, user = members[3 % len(members)]
     issued_on = today() - timedelta(days=60)
-    for name, position in RETURNED_HANDOVER:
-        item = item_at(db, group, name, position)
+    for german, position in RETURNED_HANDOVER:
+        item = item_at(db, group, text(group, german), position)
         if item is None:
             continue
-        condition_out, condition_in = RETURNED_STATES[name]
+        condition_out, condition_in = RETURNED_STATES[german]
         loan = record_loan(
             db,
             group_id=group.id,
@@ -578,7 +775,7 @@ def seed_returned_handover(
             due_on=today() + timedelta(days=60),
             returned_on=today() - timedelta(days=RETURNED_DAYS_AGO) if condition_in else None,
             condition_in=condition_in,
-            note="Ausstattung für den Einstieg" if name == "Tuba" else None,
+            note=text(group, "Ausstattung für den Einstieg") if german == "Tuba" else None,
             user_id=keeper.id,
         )
         loan.condition_out = condition_out
@@ -601,7 +798,7 @@ def seed_stock_loans(db: Session, group: Group, members: list[tuple[Membership, 
     :param group: The demo group, after ``seed_inventory``.
     :param members: Members of the group; with fewer than three nothing is recorded.
     """
-    ties = item_named(db, group, "Krawatte")
+    ties = item_named(db, group, text(group, "Krawatte"))
     if ties is None or len(members) < 3:
         return
     keeper = members[0][1]
@@ -639,7 +836,8 @@ def seed_share(db: Session, owner: Group, recipient: Group) -> None:
     """
     category = db.scalar(
         select(InventoryCategory).where(
-            InventoryCategory.group_id == owner.id, InventoryCategory.name == "Beschallung"
+            InventoryCategory.group_id == owner.id,
+            InventoryCategory.name == text(owner, "Beschallung"),
         )
     )
     if category is None:
@@ -655,6 +853,9 @@ def seed_share(db: Session, owner: Group, recipient: Group) -> None:
 
 # Report of the member who has the clarinet (#425), invented
 DAMAGE_REPORT = "Die Es-Klappe klemmt seit der Probe am Freitag und schließt nicht mehr ganz."
+DAMAGE_REPORT_EN = (
+    "The E-flat key has been sticking since Friday's rehearsal and no longer closes fully."
+)
 
 
 def seed_damage_report(db: Session, settings: Settings, group: Group) -> None:
@@ -664,7 +865,7 @@ def seed_damage_report(db: Session, settings: Settings, group: Group) -> None:
     :param settings: Settings naming the file store.
     :param group: The demo group, after ``seed_inventory_extras``.
     """
-    clarinet = item_named(db, group, "Klarinette")
+    clarinet = item_named(db, group, text(group, "Klarinette"))
     if clarinet is None:
         return
     db.flush()
@@ -685,9 +886,9 @@ def seed_damage_report(db: Session, settings: Settings, group: Group) -> None:
         clarinet,
         membership,
         ReportKind.DAMAGE,
-        DAMAGE_REPORT,
+        DAMAGE_REPORT_EN if english(group) else DAMAGE_REPORT,
         user=membership.user,
-        photo=photo_jpeg("Klarinette, Es-Klappe", (90, 70, 60)),
-        filename="klarinette-klappe.jpg",
+        photo=photo_jpeg(text(group, "Klarinette, Es-Klappe"), (90, 70, 60)),
+        filename="clarinet-key.jpg" if english(group) else "klarinette-klappe.jpg",
         check_quota=False,
     )

@@ -1,0 +1,25 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Change a pledge of the list to bring (#544, bring_routes.edit_pledge), with organisation.helfer: person of the card
+   index or a name, sort, number, hint and "unsicher". Context: project, category, entry, choices, values, errors,
+   category_url, org_base and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(category_url, category.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Zusage ändern") }}</h1>
+    <p>{{ project.name }} · {{ category.name }} · {{ entry.name }}</p>
+  </div>
+</div>
+<form class="nw-card" method="post" action="{{ org_base }}/bring-pledges/{{ entry.pledge.id }}">
+  {% include "_csrf.html" %}
+  {% with prefix="" %}{% include "organisation/_bring_pledge_fields.html" %}{% endwith %}
+  <div class="nw-actions mt-3">
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ category_url }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

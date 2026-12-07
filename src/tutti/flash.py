@@ -22,10 +22,14 @@ def flash(request: Request, message: str, level: Level = "success") -> None:
     """Queues a message for the next page the user sees.
 
     :param request: Current request with session.
-    :param message: Text for the user, German, plain text (the template escapes it).
+    :param message: Text for the user, already translated, plain text (the template escapes it). A
+        lazy text is turned into a string here, the session stores JSON.
     :param level: ``success`` for done actions, ``info``, ``warning`` or ``danger`` otherwise.
     """
-    pending = [*request.session.get(SESSION_FLASH_KEY, []), {"message": message, "level": level}]
+    pending = [
+        *request.session.get(SESSION_FLASH_KEY, []),
+        {"message": str(message), "level": level},
+    ]
     request.session[SESSION_FLASH_KEY] = pending[-MAX_PENDING_MESSAGES:]
 
 

@@ -1,0 +1,3257 @@
+# Endpoints
+
+All paths begin with `/api/v1`. The basics (sign-in, errors, permissions, conventions) are in the [README](README.md), the model fields in [modelle.md](modelle.md). `{slug}` is the short name of the group from `GET /me` (`groups[].slug`).
+
+Each endpoint lists its **role** (who may call it) and its **module** (without the group's module switched on, it answers `404`). The errors that apply to every call are not repeated each time: `401` without a valid token, `404` for other groups (except for app admins, who have all rights in every group) and objects, `403` if the role is too low, `422` for schema violations, `503` with `Retry-After` if the sign-in service is needed for the token and unreachable or the database briefly fails (see [README](README.md#errors)).
+
+Overview:
+
+| Method and path | Role | Module |
+|---|---|---|
+| `GET /server` | no sign-in | Core |
+| `GET /demo/users` | no sign-in, demo only | Core |
+| `POST /demo/token` | no sign-in, demo only | Core |
+| `GET /ping` | signed in | Core |
+| `GET /links/{code}` | Member with the right for the type | module of the type |
+| `GET /links/{code}/qr` | Member with the right for the type | module of the type |
+| `GET /labels/layouts` | signed in | Core |
+| `GET /me` | signed in | Core |
+| `GET /me/avatar` | signed in | Core |
+| `PUT /me/onboarding` | signed in | Core |
+| `GET /g/{slug}/ping` | Member | Core |
+| `GET /accounts` | Account owner | Core |
+| `GET /accounts/{account_id}/exports` | Account owner | Core |
+| `POST /accounts/{account_id}/exports` | Account owner | Core |
+| `GET /accounts/{account_id}/exports/{export_id}/download` | Account owner | Core |
+| `GET /g/{slug}/usage` | Group administrator | Core |
+| `GET /g/{slug}/stats` | Group administrator | Core |
+| `GET /accounts/{account_id}/stats` | Account owner | Core |
+| `GET /g/{slug}/loans` | Member with lending right | Core |
+| `POST /g/{slug}/loans` | Member with lending right | Core |
+| `POST /g/{slug}/loans/batch` | Member with lending right for the type | Core |
+| `GET /g/{slug}/loans/people` | Member with lending right | Core |
+| `GET /g/{slug}/loans/people/members/{membership_id}` | Member with lending right | Core |
+| `GET /g/{slug}/loans/people/members/{membership_id}/statement` | Member with lending right | Core |
+| `GET /g/{slug}/loans/people/loans/{loan_id}` | Member with lending right for the type | Core |
+| `GET /g/{slug}/loans/people/loans/{loan_id}/statement` | Member with lending right for the type | Core |
+| `GET /g/{slug}/loans/{loan_id}` | Member with lending right | Core |
+| `POST /g/{slug}/loans/{loan_id}/extend` | Member with lending right | Core |
+| `POST /g/{slug}/loans/{loan_id}/return` | Member with lending right | Core |
+| `POST /g/{slug}/loans/{loan_id}/write-off` | Member with lending right and the right to change the object | Core |
+| `GET /g/{slug}/loans/{loan_id}/slip` | Member with lending right for the type | Core |
+| `GET /g/{slug}/loans/{loan_id}/receipt` | Member with lending right for the type | Core |
+| `GET /g/{slug}/loan-terms` | Member | Core |
+| `PUT /g/{slug}/loan-terms/{scope}` | Member with write right for the area | Core |
+| `GET /g/{slug}/shops` | Member | Core |
+| `PUT /g/{slug}/shops` | Member with write right for a module with purchase data | Core |
+| `GET /g/{slug}/slip-settings` | Member | Core |
+| `PUT /g/{slug}/slip-settings` | Group administrator | Core |
+| `GET /g/{slug}/permissions` | Owner | Core |
+| `GET /g/{slug}/roles` | Owner | Core |
+| `POST /g/{slug}/roles` | Owner | Core |
+| `PUT /g/{slug}/roles/{role_id}` | Owner | Core |
+| `DELETE /g/{slug}/roles/{role_id}` | Owner | Core |
+| `GET /g/{slug}/roles/log` | Owner | Core |
+| `GET /g/{slug}/members` | Owner | Core |
+| `PUT /g/{slug}/members/{membership_id}/roles` | Owner | Core |
+| `GET /g/{slug}/scores` | Member | noten |
+| `POST /g/{slug}/scores` | Music librarian | noten |
+| `POST /g/{slug}/scores/labels` | Music librarian | noten |
+| `GET /g/{slug}/scores/{score_set_id}` | Member | noten |
+| `PUT /g/{slug}/scores/{score_set_id}` | Music librarian | noten |
+| `DELETE /g/{slug}/scores/{score_set_id}` | Music librarian | noten |
+| `GET /g/{slug}/scores/{score_set_id}/events` | Music librarian | noten |
+| `POST /g/{slug}/scores/{score_set_id}/events` | Music librarian | noten |
+| `PUT /g/{slug}/scores/{score_set_id}/receipt` | Music librarian | noten |
+| `GET /g/{slug}/scores/{score_set_id}/receipt` | Music librarian | noten |
+| `DELETE /g/{slug}/scores/{score_set_id}/receipt` | Music librarian | noten |
+| `POST /g/{slug}/scores/{score_set_id}/files` | Music librarian | noten |
+| `GET /g/{slug}/scores/{score_set_id}/files/{file_id}` | Member | noten |
+| `PATCH /g/{slug}/scores/{score_set_id}/files/{file_id}` | Music librarian | noten |
+| `DELETE /g/{slug}/scores/{score_set_id}/files/{file_id}` | Music librarian | noten |
+| `PUT /g/{slug}/scores/{score_set_id}/lineup` | Music librarian | noten |
+| `POST /g/{slug}/scores/{score_set_id}/lineup/from-files` | Music librarian | noten |
+| `POST /g/{slug}/scores/{score_set_id}/comments` | Member | noten |
+| `DELETE /g/{slug}/scores/{score_set_id}/comments/{comment_id}` | Author or Music librarian | noten |
+| `GET /g/{slug}/pieces/suggest` | Music librarian | noten |
+| `GET /g/{slug}/suggest/{field}` | Member with permission for the field | module of the field |
+| `GET /g/{slug}/setlists` | Member | noten |
+| `POST /g/{slug}/setlists` | Music librarian | noten |
+| `GET /g/{slug}/setlists/{setlist_id}` | Member | noten |
+| `PUT /g/{slug}/setlists/{setlist_id}` | Music librarian | noten |
+| `DELETE /g/{slug}/setlists/{setlist_id}` | Music librarian | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/played` | Music librarian | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/reopen` | Music librarian | noten |
+| `GET /g/{slug}/setlists/{setlist_id}/gema.csv` | Music librarian | noten |
+| `GET /g/{slug}/setlists/{setlist_id}/toc` | Member | noten |
+| `GET /g/{slug}/folder/{setlist_id}` | Member | noten |
+| `GET /g/{slug}/folder/{setlist_id}/parts` | `noten.schreiben` | noten |
+| `GET /g/{slug}/folder/{setlist_id}/download` | Member | noten |
+| `GET /g/{slug}/folder/{setlist_id}/forscore` | Member | noten |
+| `GET /g/{slug}/folder/{setlist_id}/exports/{export_id}` | Member (requester) | noten |
+| `GET /g/{slug}/folder/{setlist_id}/exports/{export_id}/file` | Member (requester) | noten |
+| `POST /g/{slug}/stock-import` | Music librarian | noten |
+| `POST /g/{slug}/forscore-sync/read` | Music librarian | noten |
+| `POST /g/{slug}/forscore-sync` | Music librarian | noten |
+| `GET /g/{slug}/changes` | Member | noten |
+| `GET /g/{slug}/imports` | Music librarian | import |
+| `POST /g/{slug}/imports` | Music librarian | import |
+| `GET /g/{slug}/imports/{job_id}` | Music librarian | import |
+| `DELETE /g/{slug}/imports/{job_id}` | Music librarian | import |
+| `GET /g/{slug}/imports/{job_id}/review` | Music librarian | import |
+| `GET /g/{slug}/imports/{job_id}/pages/{page}/preview.png` | Music librarian | import |
+| `POST /g/{slug}/imports/{job_id}/confirm` | Music librarian | import |
+| `GET /g/{slug}/inventory/items` | Member with `inventar.lesen` | inventar |
+| `GET /g/{slug}/inventory/items/by-number/{inventory_number}` | Member with `inventar.lesen` | inventar |
+| `GET /g/{slug}/inventory/export` | Member with `inventar.lesen` | inventar |
+| `GET /g/{slug}/inventory/sizes` | Member with `inventar.lesen` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}` | Member with `inventar.lesen` | inventar |
+| `POST /g/{slug}/inventory/items` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/labels` | Member with `inventar.schreiben` | inventar |
+| `PATCH /g/{slug}/inventory/items/{item_id}` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/retire` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/restore` | Member with `inventar.schreiben` | inventar |
+| `DELETE /g/{slug}/inventory/items/{item_id}` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/attachments` | Member with `inventar.lesen` (documents only with `inventar.schreiben`) | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/attachments` | Member with `inventar.schreiben` | inventar |
+| `PATCH /g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}` | Member with `inventar.schreiben` | inventar |
+| `DELETE /g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/file` | Member with `inventar.lesen` (documents only with `inventar.schreiben`) | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/preview` | Member with `inventar.lesen` (documents only with `inventar.schreiben`) | inventar |
+| `GET /g/{slug}/inventory/loans` | Member with `inventar.ausgeben` | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/loans` | Member with `inventar.ausgeben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/reservations` | Member with `inventar.lesen` | inventar |
+| `DELETE /g/{slug}/inventory/items/{item_id}/reservations/{reservation_id}` | Member with `inventar.schreiben` or `organisation.schreiben` | inventar |
+| `POST /g/{slug}/inventory/loans/batch` | Member with `inventar.ausgeben` | inventar |
+| `POST /g/{slug}/inventory/loans/{item_loan_id}/return` | Member with `inventar.ausgeben` | inventar |
+| `POST /g/{slug}/inventory/loans/{item_loan_id}/write-off` | Member with `inventar.ausgeben` and `inventar.schreiben` on the item | inventar |
+| `POST /g/{slug}/inventory/loans/{item_loan_id}/extend` | Member with `inventar.ausgeben` | inventar |
+| `GET /g/{slug}/inventory/mine` | Member with `inventar.eigene` (without `inventar.lesen`) | inventar |
+| `GET /g/{slug}/inventory/mine/statement` | Member with `inventar.eigene` (without `inventar.lesen`) | inventar |
+| `POST /g/{slug}/inventory/mine/confirm` | Member with `inventar.eigene` (without `inventar.lesen`) | inventar |
+| `POST /g/{slug}/inventory/mine/{item_id}/reports` | Member with `inventar.eigene` (without `inventar.lesen`) | inventar |
+| `GET /g/{slug}/inventory/changes` | Member with `inventar.lesen` | inventar |
+| `GET /g/{slug}/inventory/categories` | Member with `inventar.lesen` | inventar |
+| `POST /g/{slug}/inventory/categories` | Member with `inventar.schreiben` | inventar |
+| `PATCH /g/{slug}/inventory/categories/{category_id}` | Member with `inventar.schreiben` | inventar |
+| `DELETE /g/{slug}/inventory/categories/{category_id}` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/value-lists` | Member with `inventar.lesen` | inventar |
+| `PUT /g/{slug}/inventory/value-lists/{kind}` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/shares` | Member with `inventar.freigeben` | inventar |
+| `PUT /g/{slug}/inventory/shares` | Member with `inventar.freigeben` | inventar |
+| `DELETE /g/{slug}/inventory/shares/{share_id}` | Member with `inventar.freigeben` | inventar |
+| `GET /g/{slug}/inventory/maintenance` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/maintenance` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/maintenance` | Member with `inventar.schreiben` | inventar |
+| `PATCH /g/{slug}/inventory/maintenance/{maintenance_id}` | Member with `inventar.schreiben` | inventar |
+| `DELETE /g/{slug}/inventory/maintenance/{maintenance_id}` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/events` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/events` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/import/analyze` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/import/apply` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/organisation/members` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/projects/{project_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/projects/{project_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/packages` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/packages` | Member with `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/packages/{package_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/packages/{package_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/tasks` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/tasks` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/tasks` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/tasks/{task_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/tasks/{task_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/tasks/{task_id}` | Member with `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/tasks/{task_id}/done` | Member with `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/tasks/{task_id}/notes` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/milestones` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/milestones` | Member with `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/milestones/{milestone_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/milestones/{milestone_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/timeline` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/checklists` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/checklists` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/checklists/{checklist_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/checklists/{checklist_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/checklists/{checklist_id}` | Member with `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/checklists/{checklist_id}/reset` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/checklists/{checklist_id}/items` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/checklists/{checklist_id}/items` | Member with `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/checklist-items/{checklist_item_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/checklist-items/{checklist_item_id}` | Member with `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/checklist-items/{checklist_item_id}/check` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/notes` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/notes` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/notes/{note_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/notes/{note_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/notes/{note_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/review` | Member with `organisation.lesen` | organisation |
+| `PUT /g/{slug}/organisation/projects/{project_id}/review` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/documents` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/documents` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/documents/{document_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/documents/{document_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/documents/{document_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/documents/{document_id}/file` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/documents/{document_id}/preview` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/contacts` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/contacts` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/contacts/{contact_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/contacts/{contact_id}` | Member with `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/contacts/{contact_id}` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/contacts` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/contacts` | Member with `organisation.schreiben` | organisation |
+| `PATCH /g/{slug}/organisation/contact-links/{contact_link_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/contact-links/{contact_link_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/helpers` | Member with `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/helpers` | Member with `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/helpers/from-members` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/settings` | Member with `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/helpers/settings` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/{helper_id}` | Member with `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/helpers/{helper_id}` | Member with `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/helpers/{helper_id}` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helpers/{helper_id}/requests` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/requests` | Member with `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/requests` | Member with `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/requests/previous` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/requests/export` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helper-requests/{helper_request_id}` | Member with `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/helper-requests/{helper_request_id}` | Member with `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/helper-requests/{helper_request_id}` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/helper-requests/{helper_request_id}/events` | Member with `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/helper-requests/{helper_request_id}/events` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/shift-plan` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/shift-plan/people` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/shifts/{shift_id}` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-days` | Member with `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shift-days/{shift_day_id}` | Member with `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-days/{shift_day_id}` | Member with `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-areas` | Member with `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shift-areas/{shift_area_id}` | Member with `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-areas/{shift_area_id}` | Member with `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-plan/shifts` | Member with `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shifts/{shift_id}` | Member with `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shifts/{shift_id}` | Member with `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/shifts/{shift_id}/assignments` | Member with `organisation.schichten` | organisation |
+| `PATCH /g/{slug}/organisation/shift-assignments/{shift_assignment_id}` | Member with `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-assignments/{shift_assignment_id}` | Member with `organisation.schichten` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift-roles` | Member with `organisation.schichten` | organisation |
+| `DELETE /g/{slug}/organisation/shift-roles/{shift_role_id}` | Member with `organisation.schichten` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/bring-list` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/bring-categories` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/bring-categories/{bring_category_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/bring-categories/{bring_category_id}` | Member with `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/bring-categories/{bring_category_id}` | Member with `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/bring-categories/{bring_category_id}/pledges` | Member with `organisation.helfer` | organisation |
+| `PATCH /g/{slug}/organisation/bring-pledges/{bring_pledge_id}` | Member with `organisation.helfer` | organisation |
+| `DELETE /g/{slug}/organisation/bring-pledges/{bring_pledge_id}` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/reservations` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/reservations` | Member with `organisation.schreiben` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/reservations/checklist` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/reservations/{reservation_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/reservations/{reservation_id}` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/reservations/{reservation_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/setlists` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/setlists` | Member with `organisation.schreiben` | organisation |
+| `DELETE /g/{slug}/organisation/references/{reference_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/mine` | Member with `organisation.eigene` | organisation |
+| `POST /g/{slug}/organisation/mine/{task_id}/status` | Member with `organisation.eigene` | organisation |
+| `POST /g/{slug}/organisation/mine/{task_id}/notes` | Member with `organisation.eigene` | organisation |
+| `POST /g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check` | Member with `organisation.eigene` | organisation |
+| `GET /g/{slug}/organisation/changes` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/templates` | Member with `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/templates` | Member with `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/templates/{template_id}` | Member with `organisation.vorlagen` | organisation |
+| `PUT /g/{slug}/organisation/templates/{template_id}` | Member with `organisation.vorlagen` | organisation |
+| `DELETE /g/{slug}/organisation/templates/{template_id}` | Member with `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/templates/{template_id}/preview` | Member with `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/templates/{template_id}/projects` | Member with `organisation.vorlagen` and `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/people` | Member with `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/template` | Member with `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/copy` | Member with `organisation.schreiben`, with `requests: true` additionally `organisation.helfer` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/shift` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/inventory/counts` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/counts` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/counts/{count_id}` | Member with `inventar.schreiben` | inventar |
+| `DELETE /g/{slug}/inventory/counts/{count_id}` | Member with `inventar.schreiben` | inventar |
+| `PATCH /g/{slug}/inventory/counts/{count_id}/entries/{count_entry_id}` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/counts/{count_id}/scan` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/counts/{count_id}/finish` | Member with `inventar.schreiben` | inventar |
+| `POST /g/{slug}/inventory/counts/{count_id}/retire` | Member with `inventar.schreiben` | inventar |
+
+---
+
+## Core
+
+### GET /api/v1/server
+
+Describes the installation for the app's sign-in. Needs **no** token: the app calls this endpoint after the user has typed in the address of their server or scanned it as a QR code, and signs in with the details from it (see [Add a server and sign in](ablaeufe.md#adding-a-server-and-signing-in)).
+
+- **Response `200`:** [`ServerInfo`](modelle.md#serverinfo). Contains no secrets and nothing about users or groups. The `mcp` field ([`McpInfo`](modelle.md#mcpinfo)) is `null` as long as `MCP_OIDC_CLIENT_ID` and `MCP_GATEWAY_URL` are empty; otherwise it names the address to enter (behind a gateway, the gateway's address and no client ID), the client ID, and the assistants, so the app can show members the same instructions as the profile page for connecting an AI assistant. `app_redirect_uri` is always `tutti://oauth`; the operator registers it with the identity provider. `languages` (`de`, `en`) and `default_language` (`DEFAULT_LANGUAGE`) name the languages of the API; the language is chosen with `Accept-Language`, see [Language](README.md#language).
+- **Errors:** `404` (API switched off). An address where no Tutti is running also does not answer with `200` and valid `ServerInfo`; the app then reports "Kein Tutti-Server unter dieser Adresse" (no Tutti server at this address).
+
+### GET /api/v1/demo/users
+
+Lists the demo users the app can sign in as in a demo installation. Needs **no** token. Exists only with `DEMO_MODE`, see [Signing in to the demo](ablaeufe.md#signing-in-to-the-demo).
+
+- **Role:** no sign-in. **Module:** Core.
+- **Response `200`:** list of [`DemoUserInfo`](modelle.md#demouserinfo) in a fixed order.
+- **Errors:** `404` without `DEMO_MODE` or without `OIDC_API_AUDIENCE` (the app then also does not see the `demo` flag in `GET /server`)
+
+### POST /api/v1/demo/token
+
+Issues an access token for a demo user, without signing in at the identity provider. The token is valid for 12 hours and is sent like any token as `Authorization: Bearer`. There is no refresh: after it expires, the app fetches a new token.
+
+- **Role:** no sign-in. **Module:** Core.
+- **Body:** [`DemoTokenRequest`](modelle.md#demotokenrequest)
+- **Response `200`:** [`DemoToken`](modelle.md#demotoken)
+- **Errors:** `404` without `DEMO_MODE` or without `OIDC_API_AUDIENCE`, `422` for an unknown user or a schema violation, `429` for too many sign-ins from the same address (limit "login", `Retry-After` gives the seconds)
+- **Note:** The other routes accept the demo token only if the API is switched on (`OIDC_API_AUDIENCE` set, otherwise `404`) and `DEMO_MODE` applies (otherwise `401`). A token whose user no longer exists results in `401`.
+
+### GET /api/v1/links/{code}
+
+Resolves the code of a short link (QR code on a folder or score set). The app calls it after scanning a link of the server (`short_link_url` from `GET /server`), see [Scan a QR code](ablaeufe.md#scanning-a-qr-code). The code has 10 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; upper and lower case, hyphens, and spaces do not matter.
+
+- **Role:** member of the object's group with the read permission of the type (for `noten.score_set` the permission `noten.lesen`, for `inventar.item` `inventar.lesen`). **Module:** that of the type (`noten` or `inventar`). Types: `noten.score_set` (score set) and `inventar.item` (`kind_label` "Gegenstand", `api_path` `/api/v1/g/{slug}/inventory/items/{id}`). An item resolves only for members of its main group, not for groups it is shared with (`404`).
+- **Response `200`:** [`LinkOut`](modelle.md#linkout). The call counts in the statistics as "opened via QR code" (`<module>.link_opens`, that is `noten.link_opens` or `inventar.link_opens`).
+- **Errors:** `404` for an unknown code, a group the user is not a member of, a switched-off module, and a deleted object (all the same, so nothing is revealed about other groups), `403` without the permission of the type, `429` for more than 120 calls per minute and user (limit "links", shared with `…/qr`, `Retry-After` gives the seconds)
+
+### GET /api/v1/links/{code}/qr
+
+Draws the QR code of a short link, for example to display or share it.
+
+- **Role, module, code:** as for `GET /links/{code}`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `format` | `svg`, `png` | Image type, default `svg` |
+| `size` | number 64 to 2048 | Edge length of the PNG in pixels, default 512, no effect for `svg` |
+
+- **Response `200`:** `image/svg+xml` or `image/png`. Does **not** count as a call in the statistics.
+- **Errors:** `404`, `403`, `429` as above, `422` if `format` or `size` is outside the range
+
+### GET /api/v1/labels/layouts
+
+Lists the label formats for `POST /g/{slug}/scores/labels`. Contains nothing about groups; only a token is required.
+
+- **Role:** signed in. **Module:** Core.
+- **Response `200`:** [`LayoutsOut`](modelle.md#layoutsout). Formats (`key`): `a4-3x8`, `a4-2x7`, `a4-4x10` (sheets), `roll-62x40`, `roll-29x90` (label printers).
+
+### GET /api/v1/ping
+
+Checks whether a token is accepted, for example right after sign-in.
+
+- **Response `200`:** `{"status": "ok", "sub": "<subject of the user>"}`
+- **Errors:** `401`, `404` (API switched off)
+
+### GET /api/v1/me
+
+The app's entry point: profile, groups with roles and modules. The app builds its navigation from it.
+
+- **Response `200`:** [`Me`](modelle.md#me). `groups` contains only groups the user is a member of, sorted by name (German collation), without groups from accounts in the `deletion` state (those answer with `404` anyway). A group the user is not a member of appears nowhere. **App admins** (`is_admin`), on the other hand, see all groups of the instance (without accounts in the `deletion` state), even without membership. For each group they have all permissions in `permissions`, and `role` is `editor` if there is no membership.
+- `role_names` lists, for each group, the user's roles for display (since 2026-12-05, #535): first Board, then the roles of the modules, then custom roles by name, "Member" only without any other role. `role` is only the level `editor`/`member` and knows neither the Board nor module roles, so the app shows `role_names`.
+- `accent` is the user's accent color from the fixed palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). If they have not chosen one, the installation's applies; unknown values become `petrol`.
+- `score_columns` are the fields the user sees in the score list next to the title: a list of `composer`, `arranger`, `publisher`, `genre`, `difficulty`, `gema_work_number`, `duration`, `status`, `archive_number`, `storage_location`. `null` means the default (composer and status), an empty list means "title only".
+- `show_recordings` says whether "My folder" shows the link to the recording for each piece (#530). The user chooses this on the folder page in the web app; the choice applies on all devices.
+- `avatar_url` is a path (`/api/v1/me/avatar?v=<checksum>`) that the app fetches with the same token. The checksum changes with the image, so the app can cache it.
+- `onboarding` says whether the app should guide a new user to their profile (#534): with `pending` `true` it shows the hint, with `state` `welcome` as a welcome with "Set up profile", "Later", and "Skip", with `open` discreetly. The state applies to web and apps together.
+- **Errors:** `401`, `404` (API switched off)
+
+### GET /api/v1/me/avatar
+
+The user's own profile picture.
+
+- **Response `200`:** the image (`image/png`, `image/jpeg`, or `image/webp`) with `ETag`. With `If-None-Match`, the server answers `304` without content.
+- **Errors:** `404` without a profile picture (the app then shows initials)
+
+### PUT /api/v1/me/onboarding
+
+Saves a choice in onboarding (#534): later, set up, or skipped. Web and apps share the state; a hint dismissed in the app no longer appears in the web app either.
+
+- **Role:** signed in. **Module:** Core.
+- **Body:** [`OnboardingInput`](modelle.md#onboardinginput)
+- **Response `200`:** [`OnboardingInfo`](modelle.md#onboardinginfo). `open` does not bring back a finished onboarding (`done`, `skipped`); the response then shows the unchanged state. If the user adds an instrument in the web app, onboarding ends by itself with `done`.
+- **Errors:** `401`, `404` (API switched off), `422` for a value other than `open`, `done`, or `skipped`
+
+### GET /api/v1/g/{slug}/ping
+
+Checks whether the user has access to the group and names their role.
+
+- **Response `200`:** `{"slug": "<slug>", "role": "member" | "editor"}`
+- **Errors:** `404` (no membership and not an app admin). An app admin without membership gets `200` with `role` `editor`, as in `GET /me`. For permissions, `permissions` from `GET /me` counts.
+
+### Accounts
+
+An **account** is the customer, usually a club, and owns one or more groups. Accounts are created by the app admin in the web app (not through the API). The endpoints in this section are for the **owners** of an account: anyone who is not an owner gets `404`, as if the account did not exist. In an account in the `read_only` state, every write request in its groups answers with `403` (`GET /me` shows this per group as `read_only`); reading and export continue to work. An account in the `deletion` state hides its groups (`404`).
+
+### GET /api/v1/accounts
+
+Lists the accounts the user owns.
+
+- **Role:** account owner. **Module:** Core.
+- **Response `200`:** list of [`AccountOut`](modelle.md#accountout), by name. `usage` gives all counters of the account with limit and fill level.
+
+### GET /api/v1/accounts/{account_id}/exports
+
+Lists the exports of an account, newest first.
+
+- **Role:** account owner. **Module:** Core.
+- **Response `200`:** list of [`ExportOut`](modelle.md#exportout)
+- **Errors:** `404`
+
+### POST /api/v1/accounts/{account_id}/exports
+
+Starts the export of all the account's data in the background: a ZIP with all PDFs under readable names and the metadata as CSV and JSON. Members appear in it only with names and roles, never with data from the sign-in service. The flow is described in [ablaeufe.md](ablaeufe.md#exporting-an-account).
+
+- **Role:** account owner. **Module:** Core.
+- **Response `202`:** [`ExportOut`](modelle.md#exportout) with `state` = `queued`
+- **Errors:** `404`, `409` if an export for the account is already waiting or running (there is at most one at a time)
+
+### GET /api/v1/accounts/{account_id}/exports/{export_id}/download
+
+Downloads the finished export.
+
+- **Role:** account owner. **Module:** Core.
+- **Response `200`:** the ZIP (`application/zip`), `Cache-Control: no-store`
+- **Errors:** `404` for an export of another account, an unfinished, failed, or expired one (the file is available for seven days)
+
+### Lending
+
+Modules can let objects be lent out, currently `noten` (type `noten.score_set`, a score set) and `inventar` (type `inventar.item`, an item; a stock with `quantity` above 1 is issued in parts, see [Inventory: Lending](#inventory-issuing)). The routes are core and apply to all modules of the group that lend something. The **permission** comes from the type of the object: for `noten.score_set` it is `noten.ausleihen` (default role Music librarian), for `inventar.item` `inventar.ausgeben`. For items there are additional routes with module paths, see [Inventory: Lending](#inventory-issuing). A type can reject issuing with `422` (for `inventar.item`: item retired, quantity above 1 for a single piece or above the free units, share at level `read`). Events of the lending of a shared item appear in the log of the primary group. If no switched-on module of the group lends anything, all routes answer with `404`. Anyone who may not lend any type gets `403`. An object or a loan of another group results in `404`. A single piece can be lent out at most once at a time, a stock to several recipients at once as long as units are free. Every issue, extension, return, and write-off appears in the object's log (for score sets `GET …/events`, events `loaned`, `extended`, `returned`, for written-off units `written_off`) and, for score sets and for items, raises the change number (`change_seq`) for the [offline sync](#get-apiv1gslugchanges).
+
+**Recipient:** If the name in `recipient` matches exactly one member of the group (display name, case-insensitive), `recipient_kind` = `member` and `recipient_membership_id` is set. Otherwise it is `text`, a person without an account, optionally with `contact`.
+
+### GET /api/v1/g/{slug}/loans
+
+Lists the group's open loans (or the returned ones) across all types the user may lend.
+
+- **Role:** member with the permission of at least one type (for sheet music `noten.ausleihen`). **Module:** Core.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `module` | text | only loans of this module, for example `noten` |
+| `recipient` | text | only recipients whose name contains this text |
+| `overdue` | boolean | only overdue ones, default `false` |
+| `returned` | boolean | returned instead of open ones, newest first, default `false` |
+| `limit` | number | entries per page, 1 to 200, default 50 |
+| `offset` | number | entries to skip, from 0, default 0 |
+
+- **Response `200`:** [`LoanPage`](modelle.md#loanpage)
+- **Errors:** `404` if no module of the group lends anything, `403` without lending right, `422` for values outside the range
+
+### POST /api/v1/g/{slug}/loans
+
+Issues an object. For a stock, `quantity` gives the units (default 1).
+
+- **Role:** member with the permission of the type (for sheet music `noten.ausleihen`). **Module:** Core.
+- **Body:** [`LoanInput`](modelle.md#loaninput)
+- **Response `201`:** [`LoanOut`](modelle.md#loanout)
+- **Errors:** `404` (unknown type, module switched off, or object of another group), `403` without permission, `409` if the object is reserved by a project in the period (#453, `detail` names the project and period; `override_reservation: true` skips this only for users with `organisation.schreiben` or `inventar.schreiben`), `409` if the single piece is already lent out or no unit of a stock is free anymore (`detail` is a German text, for stocks "Alle Einheiten sind schon ausgegeben."), `422` for wrong values (no recipient, return date before the issue date, `quantity` above 1 for a single piece, `quantity` above the free units: "Es sind nur noch N <unit> frei.", an empty stock with quantity 0: "Der Bestand ist leer. Trag erst wieder eine Menge ein."), an unknown `condition` (only values of [`Condition`](modelle.md#condition) or their German meaning), or schema violations
+
+### POST /api/v1/g/{slug}/loans/batch
+
+Issues several objects of one type to the same recipient, for example items or score sets. Each object gets its own loan with its own condition (`condition`); together they form one handover and thus one slip. Objects that cannot be issued are skipped and named in `skipped`; the rest go out anyway. Reserved objects (#453) are skipped (`skipped[].reserved` is `true` if the user would be allowed to issue them anyway with `override_reservation`). Unlike `POST /g/{slug}/inventory/loans/batch` (all or nothing, inventory only), this applies to every lendable type.
+
+- **Role:** member with the permission of the type (`inventar.ausgeben` for `inventar.item`, `noten.ausleihen` for score sets). **Module:** Core; the module of the type must be switched on.
+- **Body:** [`LoanManyInput`](modelle.md#loanmanyinput). `items` has 1 to 200 entries. The recipient is `recipient` (name) or `membership_id`; one of the two is required; with `membership_id`, `recipient` is ignored.
+- **`with_parts: true`:** The parts of sets go out with their main object (`parts` in the response). If a part is also listed in `items` itself, it goes out only once, with its own condition. Parts that cannot be issued appear in `skipped` with a reason.
+- **Skipped:** already issued, retired, and the like, each with a German reason. An unknown ID and the ID of an object of another group answer the same: `reason` "Nicht gefunden.", `label` "Unbekanntes Objekt".
+- **Response `201`:** [`LoanManyOut`](modelle.md#loanmanyout). At least one object is issued; `skipped` can still have entries.
+- **Errors:** `404` for a non-member and if no switched-on module of the group lends the type, `403` without lending right for the type. `422` with a German text in `detail` for wrong shared data (recipient missing or empty, return date before the issue date, `membership_id` unknown or from another group). `422` with `detail` = `{"message": "…", "skipped": [{"object_id", "label", "reason"}]}` if no object could be issued. In both cases nothing is saved. `422` in the usual validation format (`detail` is a list) for no entries or more than 200, an unknown `condition` (only values of [`Condition`](modelle.md#condition) or their German meaning), and if neither `recipient` nor `membership_id` is sent.
+
+### GET /api/v1/g/{slug}/loans/people
+
+Lists all people with open loans in the group, by name, with counters. Only types the user may lend count (sheet music only with `noten.ausleihen`, inventory only with `inventar.ausgeben`). Partner groups see only their own loans.
+
+- **Role:** member with the permission of at least one type. **Module:** Core.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `q` | text | only people whose name contains this text (at most 200 characters) |
+| `overdue` | boolean | only people with an overdue loan, default `false` |
+| `limit` | number | entries per page, 1 to 200, default 50 |
+| `offset` | number | entries to skip, from 0, default 0 |
+
+- **Response `200`:** [`PersonPage`](modelle.md#personpage)
+- **Errors:** `404` if no module of the group lends anything or the user is not a member, `403` without lending right, `422` for values outside the range
+
+A member is summarized by membership (`name` is the current display name). Free-text recipients and members who have left count as one person per type, name, and contact. A person without membership is addressed through `anchor_loan_id` and `GET …/loans/people/loans/{loan_id}`.
+
+### GET /api/v1/g/{slug}/loans/people/members/{membership_id}
+
+The open loans of a member of the group, in the types the user may lend. If the member has none, `loans` is empty and `total` is 0.
+
+- **Role:** member with the permission of at least one type. **Module:** Core.
+- **Response `200`:** [`PersonLoansOut`](modelle.md#personloansout)
+- **Errors:** `404` (no module lends, user not a member, membership unknown or from another group), `403` without lending right
+
+### GET /api/v1/g/{slug}/loans/people/loans/{loan_id}
+
+The open loans of the person a loan went to (the anchor, open or already returned). This is how a person without membership can be addressed. For a member, the route answers directly like the member route, without a redirect.
+
+- **Role:** member with the permission of the anchor's type. **Module:** Core.
+- **Response `200`:** [`PersonLoansOut`](modelle.md#personloansout)
+- **Errors:** `404` (loan unknown or from another group, no module lends), `403` without permission for the anchor's type (as for `GET /loans/{loan_id}`) or without any lending right
+
+### GET /api/v1/g/{slug}/loans/people/members/{membership_id}/statement
+
+Draws the combined slip of a member: all the person's open loans in the types the user may lend (sheet music only with `noten.ausleihen`, inventory only with `inventar.ausgeben`), one section per type. For inventory items, the manufacturer and model, serial number or size, as far as entered, appear in small print below, never purchase data. The loan terms of each area appear once (see [Loan terms](#loan-terms)); the signature lines follow the group's switches (`slip_signatures`, `slip_guardian_line`, see [Signatures on the slip](#signatures-on-the-slip)). The slip is redrawn on every call and never stored.
+
+- **Role:** member with the permission of at least one type. **Module:** Core.
+- **Response `200`:** the PDF (`application/pdf`), `Content-Disposition: inline` with the file name `Gesamtschein-<date>.pdf` (without the person's name), `Cache-Control: private, no-store`
+- **Errors:** `404` (no module lends, caller not a member, membership unknown or from another group), `403` without any lending right, `409` without an open loan in the permitted types (`detail` is a German text), `429` above the `slips` limit (shared with the issue slip and return receipt, 30 per 60 seconds and user)
+
+### GET /api/v1/g/{slug}/loans/people/loans/{loan_id}/statement
+
+Draws the combined slip of the person a loan went to (the anchor, open or already returned), for people without membership. Content and layout as for `GET …/loans/people/members/{membership_id}/statement`. If the anchor is the loan of a current member, the route returns that member's slip. The slip is redrawn on every call and never stored.
+
+- **Role:** member with the permission of the anchor's type. **Module:** Core.
+- **Response `200`:** the PDF (`application/pdf`), file name `Gesamtschein-<date>.pdf`, otherwise as above
+- **Errors:** `404` (loan unknown or from another group, no module lends, caller not a member), `403` without permission for the anchor's type or without any lending right, `409` without an open loan, `429` above the `slips` limit
+
+### GET /api/v1/g/{slug}/loans/{loan_id}
+
+A loan of the group, open or returned.
+
+- **Role:** member with the permission of the type. **Module:** Core.
+- **Response `200`:** [`LoanOut`](modelle.md#loanout)
+- **Errors:** `404` (unknown or foreign), `403` without permission
+
+### POST /api/v1/g/{slug}/loans/{loan_id}/extend
+
+Changes the planned return date of an open loan.
+
+- **Role:** member with the permission of the type. **Module:** Core.
+- **Body:** [`ExtendInput`](modelle.md#extendinput)
+- **Response `200`:** [`LoanOut`](modelle.md#loanout)
+- **Errors:** `404`, `403`, `422` if the loan is already returned or the date is before the issue date, `409` if the new date is later and reaches into a project reservation (#453, also without a date = open; `detail` names the project and period, `override_reservation: true` overrides it only for users with `organisation.schreiben` or `inventar.schreiben` in the reserving group). An earlier or equal date is not checked
+
+### POST /api/v1/g/{slug}/loans/{loan_id}/return
+
+Takes the object back. For a stock, `quantity` takes back only part: the rest stays as an open loan under the ID from the path, and the response is the new, closed loan with the returned units (own ID, `quantity` = returned amount). Without `quantity`, all units of the loan come back.
+
+- **Role:** member with the permission of the type. **Module:** Core.
+- **Body:** [`ReturnInput`](modelle.md#returninput)
+- **Response `200`:** [`LoanOut`](modelle.md#loanout)
+- **Errors:** `404`, `403`, `422` if the loan is already returned, `returned_on` is before the issue date, or `quantity` exceeds the units issued in the loan ("Es sind nur N Einheiten ausgegeben."), or for an unknown `condition` (only values of [`Condition`](modelle.md#condition) or their German meaning)
+
+### POST /api/v1/g/{slug}/loans/{loan_id}/write-off
+
+Writes off lost units of a stock (event `written_off`): the units count as returned (`written_off` = `true`), and the item's quantity decreases by them. Only for stocks.
+
+- **Role:** member with the permission of the type, as for return, and only the group that issued. **Module:** Core.
+- **Body:** [`WriteOffInput`](modelle.md#writeoffinput). Without `quantity`, it is all units of the loan; if fewer, the rest stays as an open loan under the ID from the path.
+- **Response `200`:** [`LoanOut`](modelle.md#loanout) of the written-off, closed loan (for a part, the new loan)
+- **Errors:** `404` (loan unknown or from another group, module off), `403` without lending right for the type or without the right to change the object (inventory: `inventar.schreiben` on the item, for a shared one level `write`), `422` for an already closed loan, a single piece ("Nur Bestände lassen sich als verloren ausbuchen."), `quantity` above the units issued in the loan or more units than the stock has. The stock may drop to 0 in the process
+
+### GET /api/v1/g/{slug}/loans/{loan_id}/slip
+
+Draws the loan slip or issue slip for the recipient. It lists all open loans of the same type that went to the same recipient from the same person on the same day (parts of a set, issue by scan), with group (logo only PNG, JPEG, or WebP), recipient, contact, issue date, issuer, the list (name, condition at issue, return; for inventory items, manufacturer and model, serial number or size, as far as entered, in small print below, never purchase data), notes, the loan terms of the areas involved (see [Loan terms](#loan-terms), set small, on further pages if needed, never shortened), with signature lines switched on a confirmation of receipt with lines to sign (see [Signatures on the slip](#signatures-on-the-slip)), and a QR code with the address of the return in the web app (`<BASE_URL>/g/<slug>/loans/<loan_id>/handover`). The slip is redrawn on every call and never stored.
+
+- **Role:** member with the permission of the type (for sheet music `noten.ausleihen`, for items `inventar.ausgeben`). **Module:** Core.
+- **Response `200`:** the PDF (`application/pdf`), `Content-Disposition: inline`, `Cache-Control: private, no-store`
+- **Errors:** `404` (loan unknown or from another group, caller not a member), `403` without permission for the type, `409` for an already returned loan (`detail` is a German text), `429` above the `slips` limit (30 per 60 seconds and user)
+
+### GET /api/v1/g/{slug}/loans/{loan_id}/receipt
+
+Draws the return receipt of a returned loan. It lists all loans of the same handover (as for the slip: same type, same day, same recipient, same issuing person) that were taken back on the same day by the same person, the requested one first. It shows group (logo only PNG, JPEG, or WebP), recipient, contact, issue and return date, who took it back, whether everything is back, the list with condition at issue and at return (for inventory items, manufacturer and model, serial number or size in small print below, never purchase data), under "Noch nicht zurück" (not yet returned) the items of the same handover that are still open (with planned return, state at the time of the call), and the notes. If the group's signature lines are switched on (see [Signatures on the slip](#signatures-on-the-slip)), a return confirmation follows with lines for "Ort, Datum", "Unterschrift Rückgebender", and "Unterschrift Zurücknehmender", without a line for guardians. Loan terms and QR code are not on it. The receipt is redrawn on every call and never stored.
+
+- **Role:** member with the permission of the type (for sheet music `noten.ausleihen`, for items `inventar.ausgeben`). **Module:** Core.
+- **Response `200`:** the PDF (`application/pdf`), `Content-Disposition: inline` with the file name `Rücknahmebeleg-<return date>.pdf` (as `filename*`), `Cache-Control: private, no-store`
+- **Errors:** `404` (loan unknown or from another group, also a partner group, caller not a member), `403` without permission for the type, `409` for a loan that is still open (`detail` is a German text), `429` above the `slips` limit (shared with the slips, 30 per 60 seconds and user)
+
+### Loan terms
+
+Each group can store its own loan terms text per area, which the loan or issue slip prints below the list. The areas come from the switched-on modules: `noten` (score sets, permission `noten.schreiben`) and, per inventory area, `inventar.<area>` (`inventar.instrument`, `inventar.clothing`, `inventar.office`, `inventar.technology`, `inventar.event`, `inventar.other`, permission `inventar.schreiben`). The Board has all permissions. The text is plain text without HTML: blank lines separate paragraphs, single line breaks are kept, a line that begins with `# ` is a heading. An empty text means: no terms. Tutti supplies no sample text; the club is responsible for the content. A slip shows the texts of all areas of its objects, each once; the lending group's texts apply, also for shared items.
+
+### GET /api/v1/g/{slug}/loan-terms
+
+Lists all areas of the switched-on modules with their text, including those without text. Members read them because the terms concern them.
+
+- **Role:** member. **Module:** Core (areas only from switched-on modules; without any, the list is empty).
+- **Response `200`:** list of [`LoanTermsOut`](modelle.md#loantermsout), sheet music before the inventory areas, these in the order of the areas
+
+### PUT /api/v1/g/{slug}/loan-terms/{scope}
+
+Replaces the text of an area. Whitespace at the start, at the end, and at line ends is dropped, line breaks become `\n`, more than one blank line becomes one. An empty text deletes the terms; the slip then looks as without. A read-only account rejects with `403`.
+
+- **Role:** member with the permission of the area (`noten.schreiben` for `noten`, `inventar.schreiben` for `inventar.<area>`). **Module:** Core; the area must belong to a switched-on module.
+- **Path:** `scope` key of the area, for example `inventar.clothing`
+- **Body:** [`LoanTermsIn`](modelle.md#loantermsin)
+- **Response `200`:** [`LoanTermsOut`](modelle.md#loantermsout) with the saved text (empty and `updated_at` `null` after deleting)
+- **Errors:** `404` for an unknown area or an area of a switched-off module, `403` without the permission of the area (also for a text that is too long; the permission is checked first), `422` if the text is longer than 20,000 characters after trimming or longer than 80,000 characters as sent (`detail` is a German text)
+
+### GET /api/v1/g/{slug}/shops
+
+Reads the group's shop list (#490). The shop in the purchase data of a score set and of an item is chosen from this one list; it applies to all modules. The list is closed: a shop that is not in it is rejected (`422` for `purchase.purchase_shop`), unless it is the shop the object already had (old values stay until someone changes them). Imports (Excel, stock import of the sheet music, account import) never reject; they add unknown shops to the list. Removing a shop from the list does not change any object.
+
+- **Role:** member. **Module:** Core.
+- **Response `200`:** [`ShopsOut`](modelle.md#shopsout), the shops in their order, empty without a list
+
+### PUT /api/v1/g/{slug}/shops
+
+Replaces the shop list. Spaces at the edges are dropped, multiple spaces become one, a value that differs only in upper and lower case counts once (the first spelling applies). An empty list deletes the list. A read-only account rejects with `403`.
+
+- **Role:** member with `noten.schreiben` or `inventar.schreiben`, depending on which modules the group has switched on. **Module:** Core.
+- **Body:** [`ShopsIn`](modelle.md#shopsin)
+- **Response `200`:** [`ShopsOut`](modelle.md#shopsout) with the saved list
+- **Errors:** `403` without the permission, `422` for a value over 200 characters or more than 200 shops (`detail` is a German text)
+
+### Signatures on the slip
+
+A group can have its loan and issue slip printed with lines to sign (#420); the default is off. Then a confirmation of receipt follows after the loan terms: "Mit meiner Unterschrift bestätige ich, die oben aufgeführten Gegenstände (bzw. Notensätze) erhalten zu haben.", with loan terms on the slip "… erhalten und die Leihbedingungen zur Kenntnis genommen zu haben." Below are lines for "Ort, Datum", "Unterschrift Empfänger", and "Unterschrift Ausgebender", with `guardian_line` additionally "Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)". Tutti stores no date of birth, so this line appears on every slip as long as it is switched on, and only together with the other lines. The block always sits entirely on one page. The signed slip is not stored in Tutti.
+
+### GET /api/v1/g/{slug}/slip-settings
+
+Reads whether the group's slip prints signature lines.
+
+- **Role:** member. **Module:** Core.
+- **Response `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout)
+- **Errors:** `404` if the caller is not a member
+
+### PUT /api/v1/g/{slug}/slip-settings
+
+Sets both switches. `guardian_line` is stored as sent, even if `signatures` is off; the line is printed only when `signatures` is also on (`guardian_line_printed`). A read-only account rejects with `403`.
+
+- **Role:** group administrator (permission `gruppe.verwalten`, Board). **Module:** Core.
+- **Body:** [`SlipSettingsIn`](modelle.md#slipsettingsin)
+- **Response `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout) with the saved values
+- **Errors:** `404` if the caller is not a member, `403` without the permission or in a read-only account, `422` if a field is missing or not a boolean
+
+### Quota
+
+An account can have limits (storage, members, groups, import pages, and image-analysis pages per month). The limits apply only if the operator has switched them on (`QUOTAS_ENABLED`); the counters always run. From 80 percent, `level` is `warning`, at 100 percent `full`: then the server rejects new uploads and imports with `409` and the error code `quota_exceeded` (see [README, Errors](README.md#errors)). Reading, deleting, and export continue to work; no limit locks out members who are already in.
+
+### GET /api/v1/g/{slug}/usage
+
+Shows the consumption of the group's account so the app can warn before the limit is reached. Counting is for the whole account.
+
+- **Role:** group administrator (permission `gruppe.verwalten`). **Module:** Core.
+- **Response `200`:** list of [`UsageOut`](modelle.md#usageout), one entry per counter
+- **Errors:** `403` without the permission
+
+### Statistics
+
+The statistics only count: stock, usage, downloads, and imports per group. Tutti does not store who downloaded what. "Active" comes from the last day of use per member, accurate to the day; it is set at most once a day, never output, and deleted with the membership. A download counts when a part is retrieved as a file (not merely viewing it in the browser). The values are refreshed daily and are at most one day old. Days are calculated in UTC. The pages and the API read only this table.
+
+### GET /api/v1/g/{slug}/stats
+
+The group's statistics.
+
+- **Role:** group administrator (permission `gruppe.verwalten`). **Module:** Core.
+- **Response `200`:** [`StatsOut`](modelle.md#statsout). Before the first night, `snapshot_day` is `null` and the values are empty. `modules` contains metrics of the switched-on modules that report any (currently `noten`, `inventar`, and `organisation` report some, see [Metrics of the noten module](#metrics-of-the-noten-module), [Metrics of the inventar module](#metrics-of-the-inventar-module), and [Metrics of the organisation module](#metrics-of-the-organisation-module)); `current` and `last_30_days` remain the core metrics.
+- **Errors:** `403` without the permission
+
+#### Metrics of the noten module
+
+In `modules` of the statistics, `noten` reports (kind `snapshot`, except where "counting" is stated; those are sums of the last 30 days):
+
+| Key | Meaning |
+|---|---|
+| `noten.loans_open` | score sets that are currently lent out |
+| `noten.loans_overdue` | of these, overdue ones |
+| `noten.loans_out` | loans issued (counting) |
+| `noten.loans_returned` | returns (counting) |
+| `noten.purchase_cost_year` | spending on sheet music in the current year, euros, rounded |
+| `noten.with_purchase` | score sets with purchase data |
+| `noten.without_purchase` | score sets without purchase data |
+| `noten.link_opens` | calls via QR code (counting): calls of `GET /links/{code}` and the page `/l/{code}`, not the drawing of the QR code |
+
+#### Metrics of the inventar module
+
+In `modules` of the statistics, `inventar` reports (kind `snapshot`, except where "counting" is stated; those are sums of the last 30 days). Only the group's own items are counted; an entry with a quantity (20 chairs) counts as one item. Shared items of other groups count at their primary group and here only as `inventar.items_shared`. Imports do not count as newly added. The areas are fixed (`<area>` is `instrument`, `clothing`, `office`, `technology`, `event`, or `other`); the keys contain no names a group has assigned. If the module is switched off, it is missing from `modules`.
+
+| Key | Meaning |
+|---|---|
+| `inventar.items_total` | items in use (not retired) |
+| `inventar.items_<area>` | items in use in the area |
+| `inventar.items_available` | items in use that are neither issued nor in repair |
+| `inventar.items_issued` | own items that are currently issued (in repair: `inventar.repairs_open`) |
+| `inventar.items_retired_total` | retired items in total |
+| `inventar.items_shared` | items of other groups shared with this group |
+| `inventar.items_with_photos` | items in use with at least one photo |
+| `inventar.value_purchase` | sum of the purchase prices of the items in use, whole euros |
+| `inventar.value_<area>` | the same per area, whole euros |
+| `inventar.value_replacement` | sum of the replacement values, whole euros |
+| `inventar.items_added` | newly added items (counting) |
+| `inventar.items_retired` | retired items (counting) |
+| `inventar.loans_open` | issued items (including shared ones the group issued) |
+| `inventar.loans_overdue` | of these, overdue ones |
+| `inventar.loans_out` | issues (counting) |
+| `inventar.loans_returned` | returns (counting) |
+| `inventar.checks_overdue` | overdue inspections |
+| `inventar.checks_due` | due inspections |
+| `inventar.repairs_open` | items in repair |
+| `inventar.counts_open` | open stocktakes |
+| `inventar.counts_finished_year` | stocktakes completed in the current year |
+| `inventar.count_missing` | items the year's last stocktake did not find |
+| `inventar.sizes_free` | free clothing items (neither issued nor in repair, stocks with their quantity) |
+| `inventar.link_opens` | calls via QR code (counting) |
+
+#### Metrics of the organisation module
+
+In `modules` of the statistics, `organisation` reports (#450, all of kind `snapshot`). Only projects, tasks, and milestones are counted, never people: who carries or has completed a task appears in no metric. Open and overdue tasks and upcoming milestones count only in projects that are not completed or canceled; dropped tasks never count. If the module is switched off, it is missing from `modules`.
+
+| Key | Meaning |
+|---|---|
+| `organisation.projects_open` | running and planned projects (draft, in planning, running) |
+| `organisation.projects_done_year` | projects completed in the current year (without canceled ones) |
+| `organisation.tasks_open` | open tasks (open or in progress) |
+| `organisation.tasks_overdue` | of these, overdue ones (due before today) |
+| `organisation.milestones_next` | milestones not yet reached from today to 30 days ahead |
+| `organisation.tasks_done_month` | tasks completed in the current month |
+
+### GET /api/v1/accounts/{account_id}/stats
+
+The statistics of all groups of an account and the trend of the last 90 days against the quota.
+
+- **Role:** account owner. **Module:** Core.
+- **Response `200`:** [`AccountStatsOut`](modelle.md#accountstatsout). The embedded statistics per group contain `modules` as above.
+- **Errors:** `404` for an account the user does not own
+
+### Group roles and permissions
+
+The endpoints in this section are needed by whoever maintains the group's roles: they require the permission `gruppe.rollen` ("Owners"). Anyone without it gets `403`. The user's permissions are in `GET /me` (`groups[].permissions`). The default roles `member`, `board`, `editor`, and `inventar` are managed by the app; they can be neither changed nor deleted (`409`). The group always keeps at least one owner: a change after which nobody would have `gruppe.rollen` is rejected by the server with `409`. Every change appears in the change log.
+
+### GET /api/v1/g/{slug}/permissions
+
+Lists the permissions a role of the group can grant: those of the core and those of the switched-on modules.
+
+- **Role:** Owner. **Module:** Core.
+- **Response `200`:** list of [`PermissionOut`](modelle.md#permissionout)
+
+### GET /api/v1/g/{slug}/roles
+
+Lists the group's roles, default roles first, then custom ones by name.
+
+- **Role:** Owner. **Module:** Core.
+- **Response `200`:** list of [`RoleOut`](modelle.md#roleout)
+
+### POST /api/v1/g/{slug}/roles
+
+Creates a custom role.
+
+- **Role:** Owner. **Module:** Core.
+- **Body:** [`RoleInput`](modelle.md#roleinput). The name must not be empty and at most 60 characters long; upper and lower case do not matter in the comparison.
+- **Response `201`:** [`RoleOut`](modelle.md#roleout)
+- **Errors:** `400` for an empty or too long name or an unknown permission, `409` if the name already exists in the group
+
+### PUT /api/v1/g/{slug}/roles/{role_id}
+
+Renames a custom role and replaces its permissions.
+
+- **Role:** Owner. **Module:** Core.
+- **Body:** [`RoleInput`](modelle.md#roleinput)
+- **Response `200`:** [`RoleOut`](modelle.md#roleout)
+- **Errors:** `400` as for creating, `404` for a role of another group, `409` for a default role, a duplicate name, or if the group would have no owner afterwards
+
+### DELETE /api/v1/g/{slug}/roles/{role_id}
+
+Deletes a custom role that no member holds.
+
+- **Role:** Owner. **Module:** Core.
+- **Response `204`** without content
+- **Errors:** `404`, `409` for a default role or a role still assigned to members
+
+### GET /api/v1/g/{slug}/roles/log
+
+The change log: who changed which role or assignment and when.
+
+- **Role:** Owner. **Module:** Core.
+- **Parameter:** `limit` (number, default 100, between 1 and 500, otherwise `422`)
+- **Response `200`:** list of [`RoleLogEntry`](modelle.md#rolelogentry), the newest entry first
+
+### GET /api/v1/g/{slug}/members
+
+Lists the group's members with their roles, by name (German collation).
+
+- **Role:** Owner. **Module:** Core.
+- **Response `200`:** list of [`MemberOut`](modelle.md#memberout)
+
+Removing members and leaving a group work only in the web interface; the API has no route for it. The web interface asks for confirmation if the member still has score sets or items of the group. These open loans are returned by [`GET /api/v1/g/{slug}/loans`](#get-apiv1gslugloans), recognizable by `recipient_membership_id` (only the types the caller may lend).
+
+### PUT /api/v1/g/{slug}/members/{membership_id}/roles
+
+Sets which roles a member holds. The permissions of all roles add up.
+
+- **Role:** Owner. **Module:** Core.
+- **Body:** [`MemberRolesInput`](modelle.md#memberrolesinput)
+- **Response `200`:** [`MemberOut`](modelle.md#memberout)
+- **Errors:** `400` without a role, `404` for a member or a role of another group, `409` if the group would have no owner afterwards
+
+---
+
+## Sheet music: score sets
+
+A **score set** belongs to a group and has a **piece** (title, composer …) that several groups can share, as well as **parts** (PDF files) and **comments**.
+
+### GET /api/v1/g/{slug}/scores
+
+Searches and lists the group's score sets, page by page.
+
+- **Role:** Member. **Module:** `noten`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `q` | text | Search term across title, composer, and arranger. Upper and lower case and accents do not matter; small typos are tolerated (partial word or trigram similarity). |
+| `composer` | text | Only score sets with exactly this composer |
+| `genre` | text | Only score sets with exactly this genre |
+| `status` | `complete`, `incomplete`, `missing` | Only score sets with this status |
+| `loan` | `lent`, `overdue` | Only lent or overdue score sets |
+| `sort` | `title`, `purchase_date` | Order, default `title`. `purchase_date` (purchase date, newest first) only with `noten.schreiben`, otherwise `title` applies |
+| `page` | number from 1 | Page, default 1. Past the end comes an empty list |
+| `per_page` | number | Entries per page: 10, 25, 50, or 100, any other value gives 25 |
+
+- **Order:** with `q` the best matches first, otherwise by `sort` (title with German collation).
+- **Response `200`:** [`ScoreSetPage`](modelle.md#scoresetpage). `total` is the number of all matches across all pages. `items[].loan` shows the open loan, recipient and ID only with `noten.ausleihen`.
+- **Errors:** `422` for an invalid `status`, `loan`, or `sort` or `page` below 1.
+
+### POST /api/v1/g/{slug}/scores
+
+Creates a score set, with a new piece or an existing one.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`ScoreSetInput`](modelle.md#scoresetinput). With `piece_id`, the existing piece is used and all piece fields (`title`, `composer` …) are ignored. Without `piece_id`, `title` is required. `purchase` (purchase data) is optional, as are `tempo_bpm`, `time_signature`, and `musical_key` (code only) as well as the links `publisher_url` and `recording_url` (#530).
+- **Response `201`:** [`ScoreSetDetail`](modelle.md#scoresetdetail)
+- **Errors:** `404` (`piece_id` does not exist), `422` (no title, wrong purchase data, a `purchase.purchase_shop` outside the group's shop list (#490), tempo outside 1 to 400, unknown key code, or a link that is not an `http` or `https` address), `409` (archive number taken in the group)
+
+### POST /api/v1/g/{slug}/scores/labels
+
+Draws labels with QR code (short link), archive number, and title for a selection of score sets and returns them as a PDF. Creates missing short links.
+
+- **Role:** Music librarian (permission `noten.schreiben`). **Module:** `noten`.
+- **Body:** [`LabelInput`](modelle.md#labelinput). The selection consists of `score_set_ids`; if none are given, the filters of the score list apply (`query`, `composer`, `genre`, `status`, `loan`), narrowed by `archive_from` and `archive_to` (both inclusive, only together with the filters). The labels come in natural order of the archive numbers (`A-9` before `A-10`).
+- **Response `200`:** `application/pdf`, `Content-Disposition: attachment; filename="etiketten-<slug>.pdf"`
+- **Errors:** `403` without the permission or in a read-only account, `429` for more than 30 PDFs per minute, `422` for an unknown `layout`, `start` above `per_page` of the format, an empty selection, or more than 1000 score sets
+
+### GET /api/v1/g/{slug}/scores/{score_set_id}
+
+A score set with all parts and comments.
+
+- **Role:** Member. **Module:** `noten`.
+- **Response `200`:** [`ScoreSetDetail`](modelle.md#scoresetdetail). `files` are sorted in the order of a score (score first, then by instrument order and part number, other last). `own` marks the parts of the user's own instruments (profile in the web interface). `comments` appear in chronological order. `loan` shows the open loan (recipient and ID only with `noten.ausleihen`), `purchase` the purchase data, only with `noten.schreiben`, otherwise `null`. `short_code` is the code of the short link: this call creates it the first time (not in a read-only account); other responses (create, update) show it only once it exists, otherwise `null`.
+- **Errors:** `404`
+
+### PUT /api/v1/g/{slug}/scores/{score_set_id}
+
+Replaces the details of a score set **and its piece**. Fields that are missing become empty (`null`, `[]`) or get the default (`status` becomes `complete`). The app therefore always sends all fields.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`ScoreSetInput`](modelle.md#scoresetinput), `title` is required, `piece_id` is ignored. One exception to replacing is `purchase`: if omitted (or `null`), the stored purchase data remains unchanged; if given, it replaces all four fields. The receipt always stays (see `PUT …/receipt`). A second exception are `tempo_bpm`, `time_signature`, `musical_key`, `publisher_url`, and `recording_url` (#530): they change only if they are in the body (`null` deletes them); if missing, the old value stays.
+- **Response `200`:** [`ScoreSetDetail`](modelle.md#scoresetdetail)
+- **Status:** If the score set has a lineup (`lineup` not empty), `status` is **ignored**: the status then follows from the parts (see `PUT …/lineup`). This way the app may send a `ScoreSetDetail` it has read back unchanged.
+- **Errors:** `404`, `422` (no title, wrong purchase data, tempo outside 1 to 400, unknown key code, or a link that is not an `http` or `https` address), `409` (archive number taken)
+- **Caution:** The piece may also belong to other groups; a change applies to all who use it.
+
+### DELETE /api/v1/g/{slug}/scores/{score_set_id}
+
+Deletes the score set together with parts and comments. The piece stays in the catalog as long as another group uses it, otherwise it is deleted too.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `204`**
+- **Errors:** `409` if the score set is still on a setlist (`detail` names the setlists, remove it there first) or if it is lent out (take it back first).
+
+### GET /api/v1/g/{slug}/scores/{score_set_id}/events
+
+The score set's log: who changed what and when. Entries are immutable; a mistake is set right with a correction as a new entry.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Query:** `event` (text, only this event), `page` (number from 1, default 1, past the end the last page comes). 25 entries per page, newest first.
+- **Response `200`:** [`EventPageOut`](modelle.md#eventpageout). Events (`event`): `created`, `updated` (`data.changes` = `{field: [old, new]}`), `deleted`, `files_added`, `files_removed`, `files_changed` (`data.files`), `lineup_changed`, `loaned`, `extended`, `returned`, `correction`. Without `noten.ausleihen`, `loaned`, `extended`, and `returned` contain only the dates (`issued_on`, `due_on`, `returned_on`); recipient, contact, condition, and `note` are missing.
+- **Errors:** `404` (foreign score set), `403` without `noten.schreiben`
+
+### POST /api/v1/g/{slug}/scores/{score_set_id}/events
+
+Adds a correction to the log (`event` = `correction`). Earlier entries remain unchanged.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Response `201`:** [`EventOut`](modelle.md#eventout)
+- **Errors:** `404`, `403`, `422` for an empty note or more than 2000 characters
+
+### PUT /api/v1/g/{slug}/scores/{score_set_id}/receipt
+
+Stores the score set's receipt (invoice) and replaces an earlier one.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Body:** `multipart/form-data` with `file` (PDF, JPEG, or PNG, at most 10 MB). The server checks the content, not the name.
+- **Response `200`:** [`PurchaseOut`](modelle.md#purchaseout) with the details of the new receipt
+- **Errors:** `404`, `403`, `409` with error code `quota_exceeded` (account storage full), `422` for a wrong file (type, size), `429` at the "upload" limit
+
+### GET /api/v1/g/{slug}/scores/{score_set_id}/receipt
+
+Downloads the receipt.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Response `200`:** the file with its media type (`application/pdf`, `image/jpeg`, or `image/png`)
+- **Errors:** `404` without a receipt or for a foreign score set, `403`
+
+### DELETE /api/v1/g/{slug}/scores/{score_set_id}/receipt
+
+Deletes the receipt; the remaining purchase data stays.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Response `204`**
+- **Errors:** `404` without a receipt or for a foreign score set, `403`
+
+### POST /api/v1/g/{slug}/scores/{score_set_id}/files
+
+Uploads a part (PDF).
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** `multipart/form-data`
+
+| Field | Required | Meaning |
+|---|---|---|
+| `file` | yes | the PDF |
+| `instrument_id` | no | Instrument of the part. Without it, it is "Other" (`role` = `other`) |
+| `part` | no | Part designation (`2`, `Solo`, `1+2`), at most 20 characters, ignored for the score (new, #282) |
+| `tuning` | no | Tuning (`B`, `Es`), at most 20 characters, ignored for the score (new, #282) |
+| `part_number` | no | Part number 1 to 99, only for older clients. If `part` is set, `part` takes precedence |
+
+The `role` follows from the instrument (`score` for the score, otherwise `part`). The server checks content (not the file name) and size and assigns the name itself.
+- **Response `201`:** [`ScoreFileOut`](modelle.md#scorefileout)
+- **Errors:** `400` (not a valid PDF, encrypted, too large, or the same file already exists in this score set), `404` (instrument unknown), `409` with error code `quota_exceeded` (account storage full), `413`, `422` (`part_number` outside 1 to 99, `part` or `tuning` too long)
+
+### GET /api/v1/g/{slug}/scores/{score_set_id}/files/{file_id}
+
+Downloads a part.
+
+- **Role:** Member (every member may download every part of the group). **Module:** `noten`.
+- **Response `200`:** `application/pdf` as an attachment. The name is in `Content-Disposition` (`filename*=utf-8''…`) and is built only on delivery from archive number, title, and part: `<archive no>_<title>_<part>.pdf`. Without an archive number, the first part is omitted. The same value is in `ScoreFileOut.filename`.
+- **Query:** `metadata` (boolean, default `false`, new, #345). Without it, the server delivers the stored bytes unchanged: `sha256` and `size_bytes` from `SyncFile` (or `size_bytes` from `ScoreFileOut`) describe exactly this file; the app may compare the download's checksum with it.
+- **Metadata (`metadata=true`):** The server delivers a copy of the PDF whose info dictionary holds the score set's data: `Title` = title of the piece, `Author` = composer and arranger (comma-separated), `Subject` = genre, `Keywords` = part designation (instrument, tuning, part), the piece's tags and, if a duration is set, `duration:<seconds>` (forScore's special key). Commas within a value become spaces. The stored file stays unchanged. The copy has a different checksum and usually a different size than the stored file: `Content-Length` can differ from `size_bytes` (larger because of the appended update, for a repaired file that the server rewrites completely also equal or smaller) and `sha256` does not apply to the copy. If the server cannot write the metadata (password protection, unreadable file), it delivers the stored file unchanged. The `ETag` is a stable key of the copy; it changes only if the file or metadata change, and an interrupted download can be resumed with `If-Range`.
+- **Range:** `Range: bytes=<start>-` works (response `206`), relative to the bytes delivered, so with `metadata=true` to the copy.
+- **Errors:** `404` (unknown, the file is missing from the server's storage, foreign group, or the `noten` module is switched off for the group)
+
+### PUT /api/v1/g/{slug}/scores/{score_set_id}/lineup
+
+Sets the score set's lineup, that is, which instruments with how many parts a complete score set has (trumpet in B with 3 expects parts 1 to 3). An instrument may appear several times, but only once per tuning (clarinet in B and clarinet in Es). The parts of a line are given by `parts` (also `Solo` or `1+2`); older clients send `part_count`, in which case `parts` = `1` to `part_count`; if both are set, `parts` wins. Replaces the previous lineup completely.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`LineupInputBody`](modelle.md#lineupinputbody), `lines` as the complete list. An empty list removes the lineup; the status then stays as it is and is set by hand again.
+- **Response `200`:** [`ScoreSetDetail`](modelle.md#scoresetdetail) with `lineup` and the recalculated `status`
+- **Calculation:** `complete` if every line of the lineup is satisfied. `missing` if no file of an instrument of the lineup exists. Otherwise `incomplete`. A line with one part is satisfied as soon as a file of the instrument exists, whatever its number. With several parts, every designation from `parts` must be present; a file without a part designation counts for all parts of its instrument in the same tuning. What is missing is in `missing_parts` (and, where they are numbers, in `missing`). The score always counts as one part. The status is recalculated on every change: set the lineup, upload or delete a file, confirm an import.
+- **Errors:** `422` if an instrument is unknown or appears twice with the same tuning (`detail` in German); `part_count` outside 1 to 99 is also reported by input validation with `422`. `404` for a foreign score set
+
+### POST /api/v1/g/{slug}/scores/{score_set_id}/lineup/from-files
+
+Turns the existing parts into the lineup: per instrument the highest part number (1 without a number and for the score), files without an instrument are left out. Replaces an existing lineup.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `200`:** [`ScoreSetDetail`](modelle.md#scoresetdetail)
+
+### PATCH /api/v1/g/{slug}/scores/{score_set_id}/files/{file_id}
+
+Changes instrument, tuning, or part of an existing file, for example to correct a wrong import. The PDF stays untouched.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Body:** [`ScoreFilePatch`](modelle.md#scorefilepatch). Only fields sent change; a field not sent stays as it is.
+- **Rules:** The `role` follows the instrument (`score`, `part`, or `other` for `instrument_id` = `null`, "Other"). Score and other lose tuning and part. If the score set has a lineup, the `status` is recalculated. Log and offline sync (`GET /changes`) contain the change.
+- **Response `200`:** [`ScoreFileOut`](modelle.md#scorefileout)
+- **Errors:** `404` (instrument unknown, file or score set belongs to another group, not a member, or module switched off), `403` (member without permission), `422` (invalid body, for example `tuning` or `part` longer than 20 characters)
+
+### DELETE /api/v1/g/{slug}/scores/{score_set_id}/files/{file_id}
+
+Deletes a part.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `204`**
+
+### POST /api/v1/g/{slug}/scores/{score_set_id}/comments
+
+Writes a comment on the score set.
+
+- **Role:** Member. **Module:** `noten`.
+- **Body:** [`CommentInput`](modelle.md#commentinput), at most 2000 characters
+- **Response `201`:** [`CommentOut`](modelle.md#commentout)
+- **Errors:** `422` for empty text or more than 2000 characters
+
+### DELETE /api/v1/g/{slug}/scores/{score_set_id}/comments/{comment_id}
+
+Deletes a comment.
+
+- **Role:** the author, or a Music librarian. **Module:** `noten`.
+- **Response `204`**
+- **Errors:** `403` for other members
+
+### GET /api/v1/g/{slug}/pieces/suggest
+
+Finds pieces in the catalog so the Music librarian uses an existing one instead of creating a duplicate. The catalog belongs to the group's account: matches are the pieces of the own account (including those of other groups of the same account) and the pieces of the operator's reference catalog, never pieces of other accounts.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Query:** `title` (text), the input so far. Under two characters, an empty list comes back.
+- **Response `200`:** list of [`PieceOut`](modelle.md#pieceout), at most 8, best first (typos are tolerated). The `id` can serve as `piece_id` when creating a score set.
+- **Reference pieces:** If a `PUT /scores/{score_set_id}` changes a reference piece, the score set gets a copy in the group's account (copy-on-write); the original and the score sets of other groups stay unchanged. `PieceOut.id` of the score set switches to the copy.
+
+### GET /api/v1/g/{slug}/suggest/{field}
+
+Suggests existing values for an input field so a spelling does not fall apart into variants (for example a composer in three spellings).
+
+- **Role:** member with the permission the field requires. For the fields of the `noten` module this is `noten.schreiben`; only `noten.loan_recipient` requires `noten.ausleihen`. **Module:** the field's module.
+- **Path:** `field` is `<module>.<field>`. Currently: `noten.composer`, `noten.arranger`, `noten.publisher`, `noten.genre`, `noten.storage_location`, and `noten.loan_recipient` (members of the group and earlier free-text recipients). The shop no longer has suggestions; it is chosen from the shop list (`GET /g/{slug}/shops`, #490). In the `inventar` module, among others, `inventar.maintenance_provider` (companies of earlier maintenance and repairs, permission `inventar.schreiben`). In the `organisation` module (permission `organisation.schreiben`): `organisation.location` (locations of the group's projects) and `organisation.person` (names of people without an account entered as text as a project's lead or on work packages and tasks; members are chosen from the member list and are not in it).
+- **Query:** `q` (text, optional, at most 200 characters), the input so far.
+- **Response `200`:** list of [`SuggestionOut`](modelle.md#suggestionout), at most 10. Order: matches that begin with `q` first, then similar spellings, then more frequent ones. Without `q`, the most-used values come. Composer, arranger, publisher, and genre come from the pieces of the own account and the reference catalog, the storage location from the group's score sets.
+- **Errors:**
+  - `404` for an unknown field, a switched-off module, or a missing read permission of the module (the field is searched only among the usable modules)
+  - `403` without the field's permission
+  - `422` for a `q` over 200 characters
+  - `429` when the "suggest" limit is exceeded (600 per minute and user, adjustable via `RATE_LIMITS`)
+
+---
+
+## Sheet music: setlists
+
+A **folder** (`kind` = `repertoire`) is a setlist for the current repertoire: without date and place, it is never played, every score set appears in it only once, and its kind cannot be changed after creation. With `sort_mode` = `alphabetical`, the server keeps the pieces between two headings sorted by title. The sync (`GET /changes`) returns folders in the same model as setlists.
+
+A **setlist** is the ordered list of pieces for a performance, with subheadings. It is **planned** (`planned`) or **played** (`played`). A played setlist shows the state of back then (snapshot) and is write-protected until a Music librarian reopens it.
+
+### GET /api/v1/g/{slug}/setlists
+
+Lists all setlists and folders of the group, without rows.
+
+- **Role:** Member. **Module:** `noten`.
+- **Parameter:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): only this kind, e.g. `repertoire` for the folders. Omitted: all.
+- **Order:** the most recent event date first, setlists without a date last, for the same date the most recently created first.
+- **Response `200`:** list of [`SetlistSummary`](modelle.md#setlistsummary)
+
+### POST /api/v1/g/{slug}/setlists
+
+Creates a setlist, optionally right away with entries.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`SetlistInput`](modelle.md#setlistinput). With `entries`, the entries are created in the given order; without, the setlist stays empty.
+- **Response `201`:** [`SetlistDetail`](modelle.md#setlistdetail)
+- **Errors:** `400` for invalid entries (heading without text, piece without `score_set_id`, score set does not belong to the group or does not exist). Then **nothing** is created. For a folder additionally `400` if a score set appears more than once. `422` (no name).
+
+### GET /api/v1/g/{slug}/setlists/{setlist_id}
+
+A setlist with all rows.
+
+- **Role:** Member. **Module:** `noten`.
+- **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail). Planned setlists show the current state (titles and details of the pieces can change), played ones the frozen state: there `RowOut.score_set_id` is always `null`, and `tempo_bpm`, `time_signature`, and `musical_key` are `null` for snapshots from before these fields. Only pieces are numbered (`number` from 1); headings have `number` = `null`. `total_duration_seconds` counts pieces without a duration as 0, `missing_durations` says how many that is.
+- **Errors:** `404`
+
+### PUT /api/v1/g/{slug}/setlists/{setlist_id}
+
+Saves details and, if sent along, **all** entries in one step.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` omitted (or `null`) leaves the entries unchanged, an empty list removes all, a list replaces all (order = order of the list). Everything is saved completely or not at all.
+- **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
+- **Errors:** `400` (invalid entry, nothing is changed), `409` (the setlist is played, `reopen` first), `422` (no name, or the setlist would become a folder or a folder a setlist: `kind` is fixed). For a folder, `400` also for duplicates (a score set twice in `entries`)
+
+### DELETE /api/v1/g/{slug}/setlists/{setlist_id}
+
+Deletes the setlist with all entries, including a played one.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `204`**
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/played
+
+Marks the setlist as played and freezes its rows.
+
+- **Role:** Music librarian. **Module:** `noten`. **Body:** none.
+- **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail) with `status` = `played`, `played_at`, and the snapshot in `rows`
+- **Errors:** `409` if it is already played or is a folder (folders are never played)
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/reopen
+
+Makes a played setlist editable again. At the next "played", the snapshot is replaced by the then-current state.
+
+- **Role:** Music librarian. **Module:** `noten`. **Body:** none.
+- **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail) with `status` = `planned`. For a setlist that is planned anyway, nothing changes.
+
+### GET /api/v1/g/{slug}/setlists/{setlist_id}/gema.csv
+
+The music sequence for GEMA as CSV.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `200`:** `text/csv; charset=utf-8` as an attachment (`GEMA_<name>_<date>.csv`). UTF-8 with byte order mark, semicolon separator, CRLF line endings, so Excel opens umlauts correctly. Header line `Titel;Komponist;Arrangeur;Verlag;GEMA-Werknummer;Dauer`, then one line per piece in setlist order. Duration as `M:SS`. Subheadings are missing, there is no total line. A played setlist returns the frozen state. Cells that begin with `=`, `+`, `-`, `@`, tab, or line break get a leading `'` (protection against formula injection).
+- **Errors:** `404`
+
+### GET /api/v1/g/{slug}/setlists/{setlist_id}/toc
+
+The table of contents of a repertoire folder as a PDF (new, #408). Other setlists have none.
+
+- **Role:** Member. **Module:** `noten`.
+- **Response `200`:** `application/pdf` as an attachment "Inhaltsverzeichnis <name>.pdf" (unsafe characters in the name become `-`), A4, `Cache-Control: private, no-store`. Content: title "Inhaltsverzeichnis" (table of contents), name of the folder, logo of the group, the pieces in two columns, one section per heading of the setlist, at the bottom "Stand <month year>" (as of).
+- **Errors:** `404` (non-member, foreign group or setlist, setlist is not a repertoire folder, module off), `429` for more than 30 calls per minute and user (limit "toc", shared with the page, `Retry-After` gives the seconds)
+
+---
+
+## Sheet music: My folder
+
+"My folder" collects for a member the parts of **their** instruments (profile in the web interface) for a setlist, in the order of the setlist. This includes parts whose instrument matches and whose number matches or is missing (a part without a number belongs to every number, and vice versa). It uses the setlist's current entries, also for played ones.
+
+### GET /api/v1/g/{slug}/changes
+
+What has changed in the group since the last sync: new and changed score sets (with all files and their checksums) and setlists, plus deleted ones. The basis of the app's offline folder, see [Offline sync](ablaeufe.md#offline-sync).
+
+- **Role:** Member. **Module:** `noten`.
+- **Query:** `since` = cursor from the previous response (omitted: full sync), `limit` = entries per page, 1 to 1000, default 200 (score sets, setlists, and deletions together).
+- **Response `200`:** [`ChangesOut`](modelle.md#changesout). Entries come in the order of their change, an object at most once per page with its current state. A score set counts as changed if it itself, one of its files, its piece, or its loan (issue, extension, return) changes; a setlist if it itself, an entry, or the piece of an entry changes. `has_more` true means: query again immediately with `cursor`.
+- **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "…"}` if the cursor is too old (deletions are kept for 90 days), does not belong to this group, or is unreadable. The app then does a full sync without `since`. `422` for a `limit` outside the range.
+
+### GET /api/v1/g/{slug}/folder/{setlist_id}
+
+Which parts belong in the folder and for which pieces one is missing.
+
+- **Role:** Member (every member, for their own instruments). **Module:** `noten`.
+- **Query:** `part` (optional, new, #392): key of a part from `GET …/parts`. Then the folder of this part applies instead of the own instruments. Only with `noten.schreiben`.
+- **Query:** `since` (date `YYYY-MM-DD`, optional, new, #408): only pieces that were added to the setlist on or after this day (`added_at`, in local time). The numbers stay those of the whole setlist. `pieces`, `missing`, and `page_count` then concern only these pieces; `since` appears in the response.
+- **Response `200`:** [`Folder`](modelle.md#folder), `part` names the chosen part (otherwise `null`). All pieces of the setlist are in `pieces`, numbered as in the setlist. If a piece has no matching part, `files` is empty and the number is in `missing`. If the member has entered no instruments, `has_instruments` is false and all pieces are missing.
+- Each part names its `download_path`. This is the path of the single download (`GET /scores/{id}/files/{file_id}`), which the app fetches with the same token. This way it loads the folder piece by piece and can keep it offline.
+- **Errors:** `404` (non-member, foreign group or setlist, module off, unknown `part`), `403` (`part` without `noten.schreiben`), `422` (`since` is not a date)
+- **Flow for new pieces (#408):** The app first fetches the new pieces with PDFs (`GET …/forscore?since=<date>`), then the whole folder without PDFs (`GET …/forscore?pdfs=false`), so forScore connects the rows of the old pieces with the PDFs already present.
+
+### GET /api/v1/g/{slug}/folder/{setlist_id}/parts
+
+The parts of a setlist from which a Music librarian can load the folder of another instrument (new, #392).
+
+- **Role:** permission `noten.schreiben`. **Module:** `noten`.
+- **Response `200`:** list of [`FolderPart`](modelle.md#folderpart). The `key` is the value for `part` in `folder`, `download`, and `forscore`.
+- **Errors:** `403` (without `noten.schreiben`), `404` (non-member, foreign group or setlist, module off)
+
+### GET /api/v1/g/{slug}/folder/{setlist_id}/download
+
+The whole folder as one file.
+
+- **Role:** Member. **Module:** `noten`.
+- **Query:** `format` = `pdf` (default, one merged PDF with a bookmark per piece) or `zip` (individual PDFs, named `01_<archive no>_<title>_<part>.pdf` with the piece's number first).
+- **Query:** `part` (optional, new, #392): as for `GET …/folder/{setlist_id}`, only with `noten.schreiben`.
+- **Query:** `since` (date `YYYY-MM-DD`, optional, new, #408): as for `GET …/folder/{setlist_id}`. The file is then named `Mappe_<setlist>_neu-seit-YYYY-MM-DD.pdf` or `.zip`, also for jobs with `background=true`. For repertoire folders, the table of contents keeps the whole folder.
+- **Query:** `metadata` (boolean, default `false`, new, #345): without it, PDF and ZIP contain the parts as they are stored. With `true`, the merged PDF carries the setlist's name as `Title` (with `since` "<setlist> – neu seit DD.MM.YYYY") and each PDF in the ZIP the metadata of its part (see `metadata` for the single download).
+- **Query:** `background` (boolean, default `false`, new, #408): with `true`, the client can wait for a job. If the folder is large (over 30 MB) and not yet built, the server answers with `202` (see below), and the worker builds it in the background. With `background=true`, the files always carry the metadata, as with `metadata=true`, even if the file comes immediately because it is already in the cache or is small. At most three jobs of a member are open at the same time; another gets `409`. Without `background`, nothing changes.
+- **Response `202` (only with `background=true`, #408):** [`FolderExportOut`](modelle.md#folderexportout) and the `Location` header with the job's path (`status_path`). Flow: query `status_path` until `status` = `done` and `file_path` is set, then fetch the file from `file_path`.
+- **Response `200`:** `application/pdf` or `application/zip` as an attachment (`Mappe_<setlist>.pdf` / `.zip`), `Cache-Control: private, no-store`, with `Content-Length` and `ETag`. A folder with the same parts is built by the server only once and then served from a cache; an interrupted download can be resumed with `Range: bytes=<start>-` (response `206`).
+- **Metadata:** Only with `metadata=true` (see above). Size and `ETag` then apply to the delivered file; the parts in the ZIP can differ from `size_bytes` and `sha256` of the stored files. Without `metadata`, the parts correspond to the stored files.
+- **Table of contents (#408):** Only for repertoire folders (`kind` = `repertoire`) the file begins with the table of contents (see `GET …/setlists/{setlist_id}/toc`): in the PDF it is the first pages with a bookmark, in the ZIP the file `00_<name>.pdf`. Other setlists stay unchanged.
+- **Errors:** `409` (no part of the own instruments, nothing to load, or the parts together are larger than 500 MB and thus too large even for the worker, `detail` is a German text), `404` (unknown, a file is missing from storage, or `part` unknown), `403` (`part` without `noten.schreiben`), `422` (unknown `format` or `since` is not a date)
+
+### GET /api/v1/g/{slug}/folder/{setlist_id}/forscore
+
+The folder as a forScore setlist (`.4ss`) to open in forScore (new, #392).
+
+- **Role:** Member (for the own instruments), with `part` additionally `noten.schreiben`. **Module:** `noten`.
+- **Query:** `pdfs` (boolean, default `true`): with `true`, the file contains the PDFs, multiple files of a part are merged. This counts as a download and is subject to the rate limit `forscore` (10 calls per 60 seconds and user, then `429`). With `false`, it contains only the rows; forScore connects them via identical file names with PDFs already on the device.
+- **Query:** `part` (optional): as for `GET …/folder/{setlist_id}`, only with `noten.schreiben`.
+- **Query:** `since` (date `YYYY-MM-DD`, optional, new, #408): as for `GET …/folder/{setlist_id}`. The forScore setlist is then named "<setlist> – neu seit DD.MM.YYYY" (`….4ss`) and is its own setlist in forScore next to the whole folder. Headings without new pieces are dropped; for repertoire folders, the table of contents of the whole folder stays the first entry.
+- **Query:** `background` (boolean, default `false`, new, #408): as for `GET …/download`, works only with `pdfs=true`. A large export that is not yet built answers with `202` and [`FolderExportOut`](modelle.md#folderexportout) including `Location`. The rate limit `forscore` also applies to this call.
+- **Response `200`:** `application/octet-stream` as an attachment, `Content-Disposition` with the setlist's name (`<setlist>.4ss`, with `part` `<setlist> – <part>.4ss`). Each part is a row "<piece> – <part>" with title, composer, genre, keywords, difficulty, duration, tempo, time signature, key, label (instrument), and library (group). A piece without a part and every heading of the setlist appear in it as separators. For played setlists, titles and details come from the snapshot.
+- **Table of contents (#408):** For repertoire folders (`kind` = `repertoire`), it is the first entry of the forScore setlist; other setlists stay unchanged.
+- **Errors:** `409` (no part, or the PDFs together are larger than 100 MB, with `background=true` only above 500 MB, `detail` is a German text), `404` (file missing from storage, non-member, foreign group or setlist, module off, unknown `part`), `403` (`part` without `noten.schreiben`), `422` (`since` is not a date), `429` (rate limit, only with `pdfs=true`)
+
+### GET /api/v1/g/{slug}/folder/{setlist_id}/exports/{export_id}
+
+State of a job created by a download with `background=true` (new, #408).
+
+- **Role:** Member who created the job. **Module:** `noten`.
+- **Response `200`:** [`FolderExportOut`](modelle.md#folderexportout). `file_path` is set only when the file can be fetched (`status` = `done` and still in the cache). For `failed`, `message` gives the reason.
+- **Errors:** `404` (job of another member, another setlist or group, unknown ID, non-member, module off)
+
+### GET /api/v1/g/{slug}/folder/{setlist_id}/exports/{export_id}/file
+
+The finished file of a job (new, #408).
+
+- **Role:** Member who created the job. **Module:** `noten`.
+- **Response `200`:** depending on the job's format `application/pdf`, `application/zip`, or `application/octet-stream` (`.4ss`) as an attachment, as for `download` and `forscore`. This counts as a download.
+- **Errors:** `404` (job foreign or unknown, not yet finished, or the file has disappeared from the cache: then request the download again, non-member, module off)
+
+---
+
+## Sheet music: stock import
+
+### POST /api/v1/g/{slug}/stock-import
+
+Checks a table with the existing stock (CSV or Excel) and, on request, creates the score sets. The file is not stored.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** `multipart/form-data`
+
+| Field | Required | Meaning |
+|---|---|---|
+| `file` | yes | CSV (separator semicolon, comma, tab, or `\|`, UTF-8 or Windows-1252) or Excel (`.xlsx`, first sheet only). The type follows the extension. The first row contains the headings |
+| `mapping` | no | JSON object: field key to column index (from 0) or column heading. Without it, the server guesses the mapping from the headings |
+| `dry_run` | no | `true` (default) only checks, `false` creates |
+
+Field keys: `title` (required), `composer`, `arranger`, `publisher`, `genre`, `archive_number`, `storage_location`, `duration` (minutes or `M:SS`), `gema_work_number`, `difficulty`, `tags` (comma-separated).
+- **Limits:** at most 2000 rows (without heading), 40 columns, 500 characters per cell. Empty rows do not count.
+- **Check per row** (`rows[].action`):
+
+| Value | Meaning |
+|---|---|
+| `create` | New piece and new score set |
+| `reuse` | The piece exists in the catalog (same title, composer, and arranger, ignoring case and accents); it is used instead of creating a duplicate |
+| `skip` | Not created: the same piece is already in the file once without an archive number, or the group already has it and the row has no archive number |
+| `error` | Not created: title missing, duration invalid, archive number duplicated in the group or in the file |
+
+`messages` gives the reasons (German), `row` is the row number as in a spreadsheet (heading = row 1).
+- **Response `200`:** [`ImportResult`](modelle.md#importresult). `importable` counts `create` and `reuse`. With `dry_run=false`, the server creates all these rows in **one transaction** (`created`); rows with `error` or `skip` stay out. New score sets have the status `missing` because there are no parts yet.
+- **Errors:** `400` (file unreadable, empty, or too large, `mapping` not a JSON object or with an unknown field or unknown column, required field `title` not mapped, limits exceeded), `409` (an archive number was taken while creating, nothing was created), `413`, `429` for too many uploads by the same user (limit "upload", shared with the other uploads, `Retry-After` gives the seconds)
+
+## Sheet music: forScore sync
+
+Reconciles a forScore backup (`.4sb`) or a setlist export (`.4ss`) with the group's stock (#391). **No score sets** are created: works without a score set are only reported. What is written are empty fields of existing pieces and, on request, setlists as drafts. Flow for the app: [Compare a forScore backup with the stock](ablaeufe.md#reconciling-a-forscore-backup-with-the-stock).
+
+General rules for both endpoints:
+
+- **Permissions:** permission `noten.schreiben` (Music librarian). Without it `403`, for non-members `404`. If the `noten` module is switched off in the group, both answer with `404`. In a read-only account (`read_only`), writing is blocked.
+- **Limit:** both count toward the "upload" limit (shared with the other uploads); when exceeded, `429` with `Retry-After`.
+- **Error format:** `400` with a German `detail` that the app can display. Invalid types (wrong UUID, required field missing) are answered with `422`.
+
+### POST /api/v1/g/{slug}/forscore-sync/read
+
+Reads the forScore file into JSON. The file is not stored; PDFs of an export are discarded.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Body:** `multipart/form-data` with the field `file` (`.4sb` or `.4ss`).
+- **Response `200`:** [`SourceRead`](modelle.md#sourceread). `source` is passed back unchanged to `POST /forscore-sync`. `library` and `setlists` are suggestions: the library named like the group, otherwise the largest; for a setlist export its setlist, for a backup none.
+- **Errors:** `400` if the file is not a forScore file or is too large, `429` at the limit. A backup with PDFs is not an error here, unlike `POST /g/{slug}/imports`, which rejects backups with `400`.
+
+### POST /api/v1/g/{slug}/forscore-sync
+
+Compares the file that was read with the stock and, on request, writes. The body is plain JSON, so the call also works via `call_api` of the MCP server.
+
+- **Role:** Music librarian (`noten.schreiben`). **Module:** `noten`.
+- **Body:** [`SyncRequest`](modelle.md#syncrequest) (JSON)
+
+| Field | Required | Meaning |
+|---|---|---|
+| `source` | yes | `source` from the response of `…/read`. The server checks it like a file; changes do not bypass the checks |
+| `library` | no | Library whose PDFs count, `null` for all |
+| `setlists` | no | Indexes of the setlists (from `source.setlists`) to be created |
+| `decisions` | no | Decisions per work, the key is `works[].key` of an earlier report (see below) |
+| `prefer_forscore` | no | `true` takes forScore's value for every field, even if Tutti has a different one. Default `false` |
+| `dry_run` | no | `true` (default) only reports, `false` writes |
+
+- **Decision per work** ([`WorkDecision`](modelle.md#workdecision)): `score_set_id` omitted keeps the automatic assignment, `null` assigns the work to no score set, a UUID chooses a score set of the group. `take` names the field names whose forScore value replaces a differing value in Tutti. Empty fields are always filled; differing ones otherwise stay untouched.
+- **Writing (`dry_run: false`):** Everything in one transaction. The chosen setlists are created as a **draft** (status `geplant`, type concert); rows for works with a score set refer to it, the others become note rows (headings): "Nicht zugeordnet: <title>" (not assigned) for an uncertain work (candidates, but no choice), "Nicht im Bestand: <title>" (not in stock) for a work without candidates. Works without a score set stay untouched.
+- **Response `200`:** [`SyncResultOut`](modelle.md#syncresultout). With `dry_run`, `pieces_changed` = 0 and `created_setlist_ids` is empty; the report shows what would happen.
+- **Errors:** `400` for a broken `source`, an unknown library, a setlist that does not exist in the file or the chosen library, or a score set of another group (also in `decisions`) or a source beyond the limits (at most 5000 files, 500 setlists, 1000 rows per setlist, and 20000 rows across all setlists together). `429` at the limit.
+
+---
+
+## Import assistant
+
+The import assistant splits PDFs (individual parts or a full-score PDF) into parts. Uploading creates a **job** that runs in the background: read the text of the page headers (text layer or OCR), assign pages to parts, suggest title, composer, and arranger. Afterwards a Music librarian checks the result and confirms it. Only the confirmation saves score sets and parts. Flow: [ablaeufe.md](ablaeufe.md#import-wizard).
+
+### GET /api/v1/g/{slug}/imports
+
+Lists the group's jobs, newest first.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Response `200`:** list of [`ImportJobOut`](modelle.md#importjobout)
+
+### POST /api/v1/g/{slug}/imports
+
+Uploads one or more PDFs or forScore setlist exports; each PDF creates a job in the queue.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Body:** `multipart/form-data` with the field `files` (repeated for multiple files). Each file must be a valid, unencrypted PDF or a forScore setlist export (see below). Optionally the field `target_score_set_id` (UUID of a score set of the group): all jobs of this call remember the score set as the target, `ImportJobOut.target_score_set_id` names it, and `target_score_sets` of the review offers it first. `target_score_set_id` does not apply to the PDFs of a forScore export.
+- **forScore setlist export (`.4ss`, #390):** It is recognized by the extension `.4ss` or by gzip data. Each `.4ss` creates a **planned setlist** (type concert, name = file name without `.4ss`): separators become headings, each piece initially a note row "Noch nicht importiert: <title>" (not yet imported), rows without a PDF in the export are called "Ohne PDF im Export: <title>" (without PDF in the export). Each PDF in the export creates a job with `source` = `forscore` and the setlist's `setlist_id`. The jobs are in the response list. Whoever uploads an export additionally needs the permission `noten.schreiben`.
+- **Response `201`:** list of [`ImportJobOut`](modelle.md#importjobout) with `status` = `queued`, in the order of the files (for an export, the jobs of its PDFs at the position of the file)
+- **Errors:** `400` if a file is not a valid PDF or is too large (`detail` names the file name). Files before it stay accepted; from the faulty one on, nothing is processed. `404` if `target_score_set_id` is not a score set of the group (then nothing is accepted). `400` also for a forScore backup (`.4sb`, not accepted, only setlist exports `.4ss`; the text points to the [forScore sync](#sheet-music-forscore-sync)), for a broken `.4ss` export, and for an export with more than 200 PDFs (then no setlist is created). `403` if a setlist export is uploaded without `noten.schreiben` (nothing is created from the export, files before it stay accepted). `409` with error code `quota_exceeded` if the storage or the month's import pages are used up (files before it stay accepted; if the quota is already full before an export, no setlist is created, if it runs out in the middle of an export, the setlist and the jobs created so far remain). `413` for a request that is too large overall.
+
+### GET /api/v1/g/{slug}/imports/{job_id}
+
+A job, for polling progress (every few seconds as long as `status` is `queued` or `running`). While it waits, `queue_position` gives its place in the group's queue.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Response `200`:** [`ImportJobOut`](modelle.md#importjobout)
+- **Errors:** `404`
+
+### DELETE /api/v1/g/{slug}/imports/{job_id}
+
+Discards a job together with the uploaded PDF and all intermediate results. The way for "Cancel" and for failed jobs.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Response `204`**
+- **Errors:** `409` while the job is running (`running`)
+
+### GET /api/v1/g/{slug}/imports/{job_id}/review
+
+Everything the review of a finished job needs: parts found, suggestions, and the choices.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Response `200`:** [`Review`](modelle.md#review). The `parts` are in the order in the PDF. A part without `instrument_id` was not recognized (for example a title page) and must be assigned or discarded. `uncertain` marks parts a human should look at (confidence below 0.9 or no instrument). `instruments` is the complete instrument list for selection. `target_score_sets` names score sets of the group to which the parts can be added: first the target chosen on upload (`target_score_set_id` of the job), then the score sets of the piece the catalog already knows (`suggested_piece_id`). For jobs from a forScore export (`job.source` = `forscore`), `suggested_piece_id` and `target_score_sets` are searched anew in the catalog on every call: the second part of a piece thus finds the piece that was created with the first. `forscore` names the details from forScore (otherwise `null`). Any other score set is found by the app via `GET /g/{slug}/scores` and given as `target_score_set_id` on `confirm`.
+- **Errors:** `409` while the job is not `done` (also for `failed`), `404`
+
+### GET /api/v1/g/{slug}/imports/{job_id}/pages/{page}/preview.png
+
+A small preview (60 dpi, grayscale) of a page of the uploaded PDF, for the review.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Path:** `page` is the page number from 1.
+- **Response `200`:** `image/png`, `Cache-Control: private, max-age=3600`
+- **Errors:** `404` (the page does not exist)
+
+### POST /api/v1/g/{slug}/imports/{job_id}/confirm
+
+Saves the reviewed import as a score set with parts and deletes the job.
+
+- **Role:** Music librarian. **Module:** `import`.
+- **Body:** [`ConfirmBody`](modelle.md#confirmbody). The app sends the parts as they look after the review: instrument and number changed, pages reassigned, parts discarded with `discard`.
+- **Target:**
+  - `target_score_set_id` set: the parts go into this existing score set of the group, `title` and the other details are ignored.
+  - otherwise `piece_id` set: new score set for this existing piece.
+  - otherwise a new score set with a new piece from `title` (required), `composer`, `arranger`. `archive_number` applies to a new score set.
+  New score sets get the status `incomplete`.
+- **Rules:** At least one part must remain. Every kept part needs an instrument and at least one page, the pages must exist in the PDF, a page may appear in only one part, the number is between 1 and 99 (ignored for the score). Pages that are in no part are discarded. Each part is cut out of the PDF and stored as its own file; a part the score set already has exactly like this is not stored twice.
+- **forScore jobs (#390):** Key, time signature, tempo, duration, genre, keywords, and difficulty from `forscore` go into the piece. For an existing piece of the account, only empty fields are filled; the reference catalog stays unchanged. If the job belongs to a draft setlist (`setlist_id`), its note row becomes the score set, but only as long as the setlist is still planned.
+- **Synonyms:** If a part passes `learn_synonym`, the text is remembered as a synonym of the instrument (not if it already exists or is an instrument name, at most 60 characters). This way the next import reads the same header correctly.
+- **Response `201`:** [`Confirmed`](modelle.md#confirmed). The job and the uploaded PDF are deleted afterwards; further calls to it result in `404`.
+- **Errors:** `400` with a German `detail` for invalid input, a foreign target score set, or a taken archive number. Then **nothing** is saved and the job is kept for a new attempt. `409` while the job is not `done`.
+
+---
+
+## Inventory: Items and Categories
+
+A group's inventory has fixed **areas** (`instrument`, `clothing`, `office`, `technology`, `event`, `other`, see [`AreaOut`](modelle.md#areaout)), each with its own additional fields, which are stored in an item's `details` field. Within an area, **categories** organize the items. The API uses the same services as the web interface.
+
+**Breaking change (2026-12-03, #466):** The area `sheet_music` ("Noten & Zubehör", path `sheet-music`, additional fields `kind`, `title`, `publisher`) is now called `office` ("Office supplies", path `office-supplies`, single additional field `kind` "Kind", default category "Office supplies" with prefix `BM`). This applies everywhere an area appears: `area` in items and filters, import role `area:office`, counts, export, the statistics keys `inventar.items_office` and `inventar.value_office`, and the loan-terms area `inventar.office`. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception. The migration moved existing items (title and publisher are now in the remark) and forces a full offline sync. Older account exports can still be imported; the former key is mapped to `office`.
+
+**Breaking change (2026-12-03, #494):** The area `uniform` ("Uniforms", path `uniforms`) is now called `clothing` ("Clothing", path `clothing`), because polos, shirts, trousers, and helmets are being added. The additional fields (`size`, `colour`, `cut`), the abbreviation `U`, and the default category "Uniform" remain. This applies everywhere an area appears: `area` in items, categories, and filters (including the default of `GET …/inventory/sizes`), import role `area:clothing`, counts, export, labels, the statistics keys `inventar.items_clothing` and `inventar.value_clothing`, and the loan-terms area `inventar.clothing`. The old key `uniform` is no longer accepted in the API (`422` or `404`, like any unknown area). Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception. Migration 0064 moved all stored keys and forces a full offline sync. Older account exports and inventory lists can still be imported; `uniform` is mapped to `clothing`. Old web interface addresses under `/g/{slug}/inventory/uniforms…` redirect with `308` to `…/clothing…`.
+
+**Breaking change (2026-12-03, #490):** The manufacturer, model, and location of an item and the shop in the purchase data of items and score sets are no longer free text. They can only be chosen from lists that the group maintains (`GET` and `PUT /g/{slug}/inventory/value-lists`, `GET` and `PUT /g/{slug}/shops`). Anyone who sends a value outside the list when creating or changing something gets `422` (`POST` and `PATCH …/inventory/items`, `POST` and `PUT …/scores`); a value that the object already had remains allowed until someone changes it. A model needs a manufacturer from the list and must appear in that manufacturer's model list. Imports never reject; they add unknown values to the lists. The suggestion fields `inventar.manufacturer`, `inventar.model`, `inventar.location`, `inventar.purchase_shop`, and `noten.purchase_shop` of `GET /g/{slug}/suggest/{field}` are removed (`404`). Migration 0065 fills the lists from the existing values (at most 200 per list, the most frequent ones), so nobody is locked out after the update. Account exports carry the lists under `value_lists`; older exports can still be imported. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception.
+
+**Breaking change (2026-12-04, #512):** Categories no longer have a `size_label` field ("size label"). It is missing from the responses of `GET …/inventory/sizes` and from the categories under `…/inventory/items`; in inputs it is ignored. Sizes are called "Size" everywhere. Migration 0067 discards the stored values; older account exports can still be imported. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception.
+
+**Breaking change (2026-12-05, #527):** An item's unit (`unit`) is no longer free text but a closed list per category (`value_options.unit`). "Stück" (or empty) is always allowed. Any other unit when creating and changing (`POST` and `PATCH …/inventory/items`) returns `422` on the field `unit`, unless the category lists `unit` in `free_fields` ("Allow other units") or the item already had exactly that unit. Without a category, only "Stück" is possible. The server stores the unit in the spelling of the list (`paar` becomes `Paar`). Account exports carry the list; older exports can still be imported. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception.
+
+General rules for all endpoints in this section:
+
+- **Permissions:** Reading requires `inventar.lesen`, writing `inventar.schreiben`. If the permission is missing, the server responds with `403`. If the `inventar` module is switched off in the group, all endpoints respond with `404`. A non-member gets `404`. In a read-only account (`read_only`), all writing calls are `403`.
+- **Own and shared items:** The group sees its own items and those that other groups of the account share with it (see [Shares](#inventory-shares)). Shared items carry `shared: true`, `owner_name`, and `share_level`. An item that the group does not see, including an item of a foreign group, responds with `404`. What a member may do with a shared item is given in the item's `permissions` (share level and own permissions). Changing, retiring, and restoring a shared item require the level `write` and `inventar.schreiben`, otherwise `403`. Only the primary group can delete.
+- **Purchase data:** `purchase` appears in the output only if the member may change the item (`inventar.schreiben` in `permissions`), otherwise it is `null`.
+- **Error format:** For `403`, `409`, and values rejected by the service, `detail` is a German text that the app can display. Invalid types and formats (required field missing, wrong UUID) are answered with `422` and the list of validation errors (see README). `409` means: value already taken or state does not fit.
+
+### GET /api/v1/g/{slug}/inventory/items
+
+Lists the items that the group sees (own and shared), page by page.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `area` | text | Only this area (`AreaOut.key`). If omitted, all areas |
+| `q` | text | Search term across inventory number, name, serial number, manufacturer, and model, at most 200 characters |
+| `category_id` | UUID | Only items of this category |
+| `condition` | [`Condition`](modelle.md#condition) | Only items in this condition |
+| `location` | text | Only items at this location, case is ignored |
+| `origin` | `own`, `shared` | Only own items or items shared by other groups, respectively. Empty or omitted: both |
+| `status` | `retired`, `all`, `issued`, `available`, `repair` | Empty or omitted: only items in use; `retired`: only retired items; `all`: both; `issued`: only items in use with an open issue; `available`: only those without an open issue (regardless of which group issued); `repair`: only items in use with an open or ongoing repair (`ItemOut.in_repair`) |
+| `size` | text | Only items with this size (additional field `size`, e.g., for clothing). Exact comparison; case and whitespace at the edges are ignored. Empty or omitted: all sizes |
+| `cut` | text | Only items with this cut (additional field `cut`, for clothing, e.g., `Herren`, #493). Compared as with `size`. Empty or omitted: all cuts |
+| `name` | text | Only items with exactly this name (`SizeRowOut.name`). Case and repeated spaces are ignored. Unlike `q`, not a substring. Empty or omitted: all |
+| `sort` | `number`, `name`, `category`, `condition`, `location`, `checked` | Order, default `number` |
+| `page` | number from 1 | Page, default 1, at most 100000 |
+| `per_page` | number | Entries per page: 10, 25, 50, or 100, default 25 |
+
+- **Response `200`:** [`ItemPage`](modelle.md#itempage). `total` is the number of all hits across all pages.
+- **Errors:** `422` for an unknown `area`, `origin`, `status`, or `sort`, for a `per_page` that is not 10, 25, 50, or 100, for an invalid `condition` or `category_id`, and for `page` below 1 or above 100000.
+
+### GET /api/v1/g/{slug}/inventory/export
+
+Downloads the items that the group sees (own and shared) as a CSV or Excel file, for example for the insurance, the treasury audit, or the general assembly. The same file as the web interface's export.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar` (switched off: `404`).
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `format` | `csv`, `xlsx` | File format, default `xlsx` |
+| `id` | UUID, repeatable | Only these selected items (from the hits of the other filters), at most 20000. If omitted, all hits |
+| `area` | text | Only this area (`AreaOut.key`). If omitted, all areas |
+| `q` | text | Search term as in `GET …/inventory/items`, at most 200 characters |
+| `category` | UUID | Only items of this category. As in the list, `category_id` also works |
+| `condition` | [`Condition`](modelle.md#condition) | Only items in this condition |
+| `location` | text | Only items at this location |
+| `size` | text | Only items with this size. Only takes effect with an `area` that has sizes, otherwise it is ignored |
+| `cut` | text | Only items with this cut (#493). Only takes effect with an `area` that has a cut (clothing), otherwise it is ignored |
+| `name` | text | Only items with exactly this name |
+| `origin` | `own`, `shared` | Only own or shared items |
+| `status` | `retired`, `all`, `issued`, `available`, `repair` | As in `GET …/inventory/items`, empty: only items in use |
+| `sort` | `number`, `name`, `category`, `condition`, `location`, `checked` | Order, default `number` |
+
+`page` and `per_page` do not exist; the file contains all hits.
+
+- **Response `200`:** the file (`text/csv; charset=utf-8` or `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) with `Content-Disposition: attachment; filename="inventar-<slug>-<bereichspfad|alle>-<YYYY-MM-DD>.<csv|xlsx>"` and `Cache-Control: private, no-store` (purchase data and names do not belong in any shared cache). One row per item.
+- **Columns:** first the columns that the Excel import recognizes, so the file can be imported again unchanged: `Inventarnummer`, `Bereich`, `Kategorie`, `Bezeichnung`, `Hersteller`, `Modell`, `Seriennummer`, `Anzahl`, `Einheit`, `Zustand`, `Standort`, `Letzte Prüfung`, `Wiederbeschaffungswert`, `Anschaffungsdatum`, `Anschaffungswert`, `Händler`, `Rechnungsnummer`, `Zugeordnet an`, `Ausgabedatum`, `Geplante Rückgabe`, `Bemerkungen`. Then the additional fields of the area (without `area`, the additional fields of all areas, each once), and finally `Status` (`Verfügbar`, `Teilweise ausgegeben`, `Ausgegeben`, `In Reparatur`, `Leer` for a stock with quantity 0, `Ausgesondert`), `Ausgesondert am`, `Grund der Aussonderung`, and `Gehört zu` (the group that owns a shared item).
+- **Permissions in the content:** The file contains only what the list also shows. `Anschaffungsdatum`, `Anschaffungswert`, `Händler`, and `Rechnungsnummer` are filled in only with write permission on the item (for shared items, the share level counts). `Zugeordnet an`, `Ausgabedatum`, and `Geplante Rückgabe` only with issue permission and only if the own group issued the item. Otherwise the cells are empty.
+- **Errors:** `403` without `inventar.lesen`, `404` for a non-member or if the module is switched off, `422` for an unknown `format`, `area`, `category`, `condition`, `origin`, `status`, or `sort` (unlike the web interface, which ignores unknown values), for an invalid `id`, and for more than 20000 items (`detail` names the limit; then filter), `429` above the "export" limit (30 per 60 seconds and user, shared with the web interface's export, `Retry-After` gives the seconds).
+
+### GET /api/v1/g/{slug}/inventory/sizes
+
+Counts the stock per category, name, and size, for example for the question "Which uniform jackets are free in size 52?". The web interface has no page of its own for this; it filters the clothing list by size and status.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar` (switched off: `404`).
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `area` | text | Area with sizes, at most 32 characters, default `clothing`. So far only `clothing` has sizes |
+
+- **Response `200`:** [`SizesOut`](modelle.md#sizesout). Counted are the items in use that the group sees (own and shared), a stock with its quantity. `free` is what is available: neither issued nor in repair, and either own or shared with level `issue` or `write` (pieces shared read-only count only in `total`). A stock (e.g., ten ties) counts as free with its quantity until units are issued. The numbers depend on permissions: `free` and `issued` are `null` without `inventar.ausgeben`, `in_repair` is `null` without `inventar.ausgeben` and without `inventar.schreiben`. Every reader sees `total`.
+- **Errors:** `403` without `inventar.lesen`, `404` for a non-member. `422` for an area without sizes (including unknown), `detail` "In diesem Bereich gibt es keine Größen."
+
+### GET /api/v1/g/{slug}/inventory/items/by-number/{inventory_number}
+
+Finds an item by the inventory number on its label, for example when a label has no readable QR code. Case is ignored, whitespace at the edges is ignored.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Path:** `inventory_number` may contain slashes (`A/12` is a valid value and appears unchanged in the path; other special characters are URL-encoded). Inventory numbers have at most 32 characters; a longer value finds nothing and responds with `404`.
+- **Order:** If an own item matches, it comes first and wins, even if other groups share an item with the same number. Numbers are unique only within a group.
+- **Response `200`:** [`ItemOut`](modelle.md#itemout). Retired items are searched too; `retired_on` shows it.
+- **Errors:** `404` if the group sees no item with the number (also for more than 32 characters). `409` if the group has no own item with the number but shared items of several groups match; the app should then search in the list (`q`).
+
+### POST /api/v1/g/{slug}/inventory/labels
+
+Draws labels with QR code (short link), inventory number, and name for a selection of own items and returns them as a PDF. Creates missing short links. Formats as in `GET /labels/layouts`.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`ItemLabelInput`](modelle.md#itemlabelinput). The selection consists of `item_ids`; if none are given, the area and filters of the item list apply, narrowed by `number_from` and `number_to`. Labels come sorted by inventory number. Only own items get a label; shared items and foreign ids are silently left out.
+- **Response `200`:** `application/pdf`, `Content-Disposition: attachment; filename="inventar-etiketten-<slug>.pdf"`
+- **Errors:** `403` without the permission or in a read-only account, `404` if the module is switched off or for a foreign group, `429` above the "labels" limit (`Retry-After`), `422` for an unknown `layout`, unknown `area`, `start` above `per_page` of the format, an empty selection (no own items), or more labels than allowed (1000)
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}
+
+Returns an item that the group sees.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Response `200`:** [`ItemOut`](modelle.md#itemout)
+- **Errors:** `404` for an unknown item and for one that the group does not see (including a foreign group)
+- **Short link:** For an own item, this call creates the short link's code the first time (`short_code`, not in a read-only account). The list and other responses show it once it exists, otherwise `null`. Shared items have none (`null`).
+
+### POST /api/v1/g/{slug}/inventory/items
+
+Creates an item in the group. It belongs to the group in the path.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`ItemInput`](modelle.md#iteminput). Without `number`, the server assigns the next free number after the prefix of the category (or the area), for example `BL-0012`.
+- **Response `201`:** [`ItemOut`](modelle.md#itemout)
+- **Errors:** `422` also for `manufacturer`, `model`, `location`, or `purchase.purchase_shop` outside the group's lists (see `GET …/inventory/value-lists`, #490). `409` if the inventory number is already taken in the group (case is ignored). `422` for an unknown `area`, a category that does not match the area or the group, an additional field that the area does not know, a last inspection or a purchase date in the future, an instrument that does not exist (only area `instrument`), a size (`details.size`) outside the `size_options`, a color (`details.colour`) or a cut (`details.cut`, #493) outside the category's `value_options.colour` or `value_options.cut`, respectively, as long as the field is not in the category's `free_fields` (without a category, no value is possible), an inspection kind (`check_kind`) outside the `check_kinds` or an inspection interval (`check_interval_months`) outside the category's `check_intervals` (without a category, none is possible), a unit (`unit`) other than "Stück" that is not in the category's `value_options.unit`, as long as `unit` is not in `free_fields` (without a category only "Stück", #527), or values that are too long or invalid. The server stores values of a value list and inspection kinds in the spelling of the list (case).
+
+### PATCH /api/v1/g/{slug}/inventory/items/{item_id}
+
+Changes an item. Only the fields sent change; what is missing stays.
+
+- **Role:** member with `inventar.schreiben`, for a shared item additionally level `write` of the share. **Module:** `inventar`.
+- **Body:** [`ItemPatch`](modelle.md#itempatch). Rules:
+  - A field that is missing stays unchanged. A field with `null` is cleared. This does not apply to `name` and `quantity`: there `null` is an error (`422`).
+  - `number`: An empty number (`""` or only whitespace) and `null` keep the previous number; an existing item never loses its label.
+  - `unit`: `null` or empty sets `Stück` again. Otherwise the unit must be in the category's `value_options.unit`, unless `unit` is in `free_fields` or the item already had exactly that unit (#527).
+  - `manufacturer`, `model`, `location`, and `purchase.purchase_shop` must be in the group's lists, otherwise `422` (#490). A value that the item already had remains allowed; a model only together with its manufacturer; if the manufacturer changes, a model from its list must be sent too. For a shared item, the lists of its primary group apply.
+  - `details` replaces **all** additional fields at once. What is not in the object sent is cleared. `null` clears all.
+  - `purchase` replaces **all four** purchase data fields (`purchase_date`, `purchase_shop`, `invoice_number`, `purchase_cost`); if a field is missing in `purchase`, it is cleared. If `purchase` is missing in the body or is `null`, the purchase data stay unchanged. The receipt stays in any case.
+  - `category_id`: only a category of the same area, for a shared item only one that the share allows, otherwise `422`. `null` removes the category.
+  - `check_kind` and `check_interval_months`: only values from the category's lists (`check_kinds`, `check_intervals`), otherwise `422`. A value that the item already has remains allowed, even if the list no longer contains it.
+  - An item's area (`area`) cannot be changed and is not in the body.
+  - `parent_id` (new optional field, sets): id of the main item whose set the item joins. `null` takes it out of the set. A set has exactly one level (one main item, parts below it); only single pieces (quantity 1) and only items that are not retired can be a main item or a part. Only the primary group changes the set. A quantity above 1 for an item of a set is an error. With `parent_id: null` and `quantity` in the same request, the item is first taken out, then the quantity is set.
+- **Response `200`:** [`ItemOut`](modelle.md#itemout)
+- **Errors:**
+  - `403` for a shared item without level `write` ("Die Freigabe erlaubt deiner Gruppe nicht, diesen Gegenstand zu ändern.") and for a shared item with `parent_id` in the body ("Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern.").
+  - `404` for an item that the group does not see.
+  - `409` for an inventory number that is already taken in the item's group, and if the item already belongs to another set (first take it out with `parent_id: null`, then set the new main item).
+  - `422` on the field `quantity` for a quantity below the issued units of a stock ("N Stück sind ausgegeben, die Menge kann nicht darunter liegen. …"),
+  - `422` for `name` or `quantity` with `null`, a category into which the group may not move the item ("In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben."), a last inspection or a purchase date in the future, for `parent_id` of a main item that does not exist in the group (including a foreign group), of the item itself, of a main item that is itself a part or retired, of an item that itself has parts, is retired, or is not a single piece, for `quantity` above 1 for an item of a set, a new size (`details.size`), color (`details.colour`), or a new cut (`details.cut`) outside the category's list, as long as the field is not in `free_fields` (without a category no new value is possible; the item's unchanged previous value remains allowed), a new unit (`unit`) other than "Stück" outside `value_options.unit` under the same condition (#527), and otherwise invalid values. The server stores values of a value list in the spelling of the list.
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/retire
+
+Retires an item: it disappears from the "in use" lists, its log remains.
+
+- **Role:** member with `inventar.schreiben`, for a shared item additionally level `write`. **Module:** `inventar`.
+- **Body:** [`RetireInput`](modelle.md#retireinput), both fields optional (empty body `{}`). Without `retired_on`, today applies.
+- **Response `200`:** [`ItemOut`](modelle.md#itemout) with `retired_on` and `retired_reason`
+- **Loans:** An issued item (open loan) cannot be retired. Free-text recipients of returned loans are anonymized (the name is removed, also in the log); members stay linked.
+- **Errors:** `403` without level `write`, `404` for an item that the group does not see, `409` if the item is already retired or still issued ("Der Gegenstand ist ausgegeben. Nimm ihn vor dem Aussondern zurück."), `422` for a date in the future.
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/restore
+
+Reverses a retirement; the item is in use again.
+
+- **Role:** member with `inventar.schreiben`, for a shared item additionally level `write`. **Module:** `inventar`.
+- **Body:** none
+- **Response `200`:** [`ItemOut`](modelle.md#itemout)
+- **Errors:** `403` without level `write`, `404` for an item that the group does not see, `409` if the item is not retired.
+
+### DELETE /api/v1/g/{slug}/inventory/items/{item_id}
+
+Permanently deletes an item that was created by mistake. Everything else is retired (`…/retire`).
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Loans:** The item's loans (open and returned) are deleted too, as are the free-text names of the recipients.
+- **Attachments:** The item's photos and documents are deleted too, including files and previews. The account's storage is freed again.
+- **Response `204`** without content
+- **Errors:** `403` for an item that another group shares, even with level `write` (message "Nur die Gruppe, der der Gegenstand gehört, kann ihn löschen."). `404` for an item that the group does not see.
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/attachments
+
+Lists the photos and documents of an item.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`. Photos are seen by everyone who sees the item, also for a share. Documents (manuals, invoices, inspection reports) are seen only by those who may write to the item, that is, who have `inventar.schreiben` in the item's `permissions` (for a shared item only with level `write`). Without this permission, the documents are silently missing from the list.
+- **Response `200`:** list of [`AttachmentOut`](modelle.md#attachmentout), photos first, then documents, each by `position`. The same list is in `ItemOut.attachments`.
+- **Errors:** `404` for an item that the group does not see.
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/attachments
+
+Uploads a photo or document for an item.
+
+- **Role:** member with `inventar.schreiben`, for a shared item additionally level `write`. **Module:** `inventar`.
+- **Body:** `multipart/form-data`
+
+  | Field | Type | Required | Meaning |
+  |---|---|---|---|
+  | `file` | file | yes | At most the server's `MAX_UPLOAD_MB`. The server checks the content, not the name |
+  | `kind` | `photo` or `document` | yes | A photo is an image (JPEG, PNG, WebP, HEIC), a document a PDF or an image |
+  | `title` | text | no | Title instead of the file name, at most 200 characters |
+  | `purchase_receipt` | boolean | no | Default `false`. `true` marks the document as the invoice of the purchase and replaces an earlier mark |
+
+- **Processing:** Photos are rotated upright (EXIF orientation), stored without metadata (no EXIF, no GPS), and scaled down to at most 4000 pixels on the long edge. HEIC and MPO (photos from iPhones and cameras) become JPEG; PNG and WebP keep their format. PDFs stay unchanged; their first page is drawn as a JPEG preview. `content_type`, `size_bytes`, and `sha256` of the response describe the stored file, not the upload. An item's first photo becomes its cover image (`is_cover`).
+- **Response `201`:** [`AttachmentOut`](modelle.md#attachmentout)
+- **Errors:**
+  - `403` without the permission or without level `write`.
+  - `404` for an item that the group does not see.
+  - `409` with error code `quota_exceeded` if the account's storage is full.
+  - `422` with German `detail` for an empty, damaged, or disallowed file (other format, unreadable PDF, too many pixels, larger than `MAX_UPLOAD_MB`), a PDF as a photo, `purchase_receipt` for a photo, a title that is too long, and for more than 50 attachments on the item.
+  - `429` above the "upload" limit (`Retry-After`).
+
+### PATCH /api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}
+
+Changes the title, order, cover image, purchase receipt, or maintenance entry of an attachment. Only the fields sent change; the file stays.
+
+- **Role:** member with `inventar.schreiben`, for a shared item additionally level `write`. **Module:** `inventar`.
+- **Body:** JSON, all fields optional ([`AttachmentPatch`](modelle.md#attachmentpatch)): `title` (empty or `null` removes it), `position`, `is_cover`, `purchase_receipt`, `maintenance_id`.
+  - `is_cover: true` makes the photo the cover image; the previous one loses it. `false` changes nothing; a cover image changes only by another photo receiving it.
+  - `purchase_receipt: true` marks the document as the invoice of the purchase and removes the mark from another document, `false` removes it.
+  - `maintenance_id` assigns the attachment to a maintenance entry of the same item, `null` removes the link. If the cover image is assigned to a member's report (`MaintenanceOut.report` set), it loses the cover status and the next photo takes over.
+- **Response `200`:** [`AttachmentOut`](modelle.md#attachmentout)
+- **Errors:**
+  - `403` without level `write` and for `maintenance_id` on a shared item ("Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört."). Only the primary group changes the link.
+  - `404` for an attachment that does not exist on this item (including one of another item), for a document without write permission, and for a `maintenance_id` that belongs to another item.
+  - `422` for `is_cover` on a document or a photo from a member's report, `purchase_receipt: true` for a photo, a title that is too long, and `position` outside 0 to 10000.
+
+### DELETE /api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}
+
+Deletes an attachment with its file and preview. The account's storage is freed.
+
+- **Role:** member with `inventar.schreiben`, for a shared item additionally level `write`. **Module:** `inventar`.
+- **Response `204`** without content. If the attachment was the cover image, the next photo that does not come from a member's report takes over. If it was the purchase receipt, the `receipt_*` fields of `purchase` are empty again.
+- **Errors:** `403` without level `write`, `404` for an attachment that does not exist on this item, and for a document without write permission.
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/file
+
+Downloads an attachment's file, also in parts with `Range`.
+
+- **Role:** member with `inventar.lesen`, a document only with `inventar.schreiben` on the item. **Module:** `inventar`.
+- **Request header:** `Range: bytes=…` (optional).
+- **Response `200`:** the file with the attachment's media type (`image/jpeg`, `image/png`, `image/webp`, or `application/pdf`), the file name in `Content-Disposition`, and `Cache-Control: private, max-age=86400`. With `Range`, the server responds `206` with the excerpt (`Content-Range`). An attachment's file never changes; a new upload is a new attachment, so the app may cache it (`sha256` shows whether it still matches).
+- **Errors:** `404` for an attachment that does not exist on this item, for a document without write permission, and if the file is missing.
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/attachments/{attachment_id}/preview
+
+Downloads an attachment's JPEG preview (for a PDF, the first page).
+
+- **Role:** like the file. **Module:** `inventar`.
+- **Response `200`:** `image/jpeg` with `Cache-Control: private, max-age=86400`, also responds to `Range`. `preview_url` in `AttachmentOut` is set only if a preview exists.
+- **Errors:** `404` without a preview, otherwise like the file.
+
+### GET /api/v1/g/{slug}/inventory/changes
+
+What has changed in the group's inventory since the last sync: new and changed items (own and shared, including retired ones) and categories, plus entries that are gone for the group. The basis of the app's offline inventory, see [Sync inventory offline](ablaeufe.md#syncing-inventory-offline). Read only; writing stays online with the routes above.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`. If the module is switched off in the group, the server responds with `404`.
+- **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (items, categories, and deletions together).
+- **Response `200`:** [`InventoryChangesOut`](modelle.md#inventorychangesout). `items` are [`ItemOut`](modelle.md#itemout) as in `GET …/inventory/items`, that is, with `permissions` and `purchase` according to the member's permissions (purchase data only with `inventar.schreiben`). `categories` are [`CategoryOut`](modelle.md#categoryout), only the group's own categories, never those of a partner group. An object appears at most once per page with its current state. `has_more` true means: continue querying immediately with `cursor`.
+  - **Full sync** (without `since`): first all categories, then all items by `id`, `full` is true on all pages.
+  - **Delta** (with `since`): entries in the order of their change. An item comes back when it is changed, issued or taken back, gets maintenance or a short link (`short_code`), a part joins or leaves its set, the number, category, or group of a part or of the main item changes, or its category is renamed or gets a different inspection interval, and when a photo or document of the item is added, changes, or is removed. `ItemOut.attachments` in the delta shows only what the member may see (documents only with `inventar.schreiben`). `deleted` lists entries that are gone for this group: deleted, moved to another group, or no longer shared; for categories, deleted.
+- **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "…"}` if the cursor is unreadable, comes from the future, or is older than the state from which the group still knows changes. This is the case when deleted entries were removed after 90 days, when a share, a module switch, an account change, or the name of a partner group has changed, or when the group's permissions have changed (`rights_version`). The app then does a full sync without `since`. `422` for a `limit` outside the range. `401` without a valid token, `403` without `inventar.lesen`, `404` for a non-member and if the module is switched off.
+
+### GET /api/v1/g/{slug}/inventory/categories
+
+Returns the areas with their additional fields and the group's categories. The app needs both for an item's form.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Response `200`:** [`CategoriesOut`](modelle.md#categoriesout). The categories are ordered by area and `position`. If the group has no category yet, the first call creates the default categories (like the web interface, with the default values from `ItemFieldOut.default_options`), unless the account is read-only: then the list stays empty. Categories of other groups, including shared ones, are not in it.
+
+### POST /api/v1/g/{slug}/inventory/categories
+
+Creates a category at the end of its area.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CategoryInput`](modelle.md#categoryinput). Without `value_options`, the category starts with the default values of its area (`ItemFieldOut.default_options`, currently the cuts Herren, Damen, Unisex, and Kinder for clothing, #493). With `value_options`, only the lists sent apply; an omitted field then has no list. Under `value_options.unit` are the units other than "Stück" (the server discards a "Stück" that is sent); `unit` in `free_fields` allows other units (#527).
+- **Response `201`:** [`CategoryOut`](modelle.md#categoryout)
+- **Errors:** `409` if a category with the name already exists in the area (case is ignored). `422` for an unknown `area`, an empty or too long name, sizes (`size_options`) in an area without sizes, an unknown key in `value_options` or `free_fields`, a value that is too long or more than 60 values per field, an inspection kind over 100 characters, an inspection interval outside 1 to 120 months, a `check_interval_months` that is not in the `check_intervals` sent, or a prefix that does not consist of uppercase letters and digits (one letter, then up to nine uppercase letters or digits). Without `check_intervals`, `check_interval_months` is added to the list; this is how clients from before #488 keep creating categories with an inspection interval.
+
+### PATCH /api/v1/g/{slug}/inventory/categories/{category_id}
+
+Renames a category or changes its prefix, inspection kinds and inspection intervals, sizes, and value lists. Existing inventory numbers stay as they are; items keep their inspection kind, inspection interval, and values, even if the lists no longer contain them.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CategoryPatch`](modelle.md#categorypatch). Unlike for items, `null` for `name` and `number_prefix` **does not clear**: a missing field and `null` leave the value the same. A prefix therefore cannot be cleared. `null` clears the other fields (see [`CategoryPatch`](modelle.md#categorypatch)). `value_options` that are sent replace all value lists; only the units (`unit`, #527) stay if the key is missing, so a client that does not know `unit` does not delete the units.
+- **Response `200`:** [`CategoryOut`](modelle.md#categoryout)
+- **Errors:** `404` for a category that does not belong to the group. `409` if the new name is already taken in the area. `422` for an empty or too long name, a wrong prefix, sizes (`size_options`) in an area without sizes, an unknown key in `free_fields`, invalid `value_options` (unknown key, value too long, more than 60 values), invalid `check_kinds` or `check_intervals`, or a `check_interval_months` that is sent together with `check_intervals` and is not in it.
+
+### DELETE /api/v1/g/{slug}/inventory/categories/{category_id}
+
+Deletes a category that no item uses.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `204`** without content
+- **Errors:** `404` for a category that does not belong to the group. `409` as long as items are in the category, including retired ones (the message gives the number; the items must be reassigned first). Deleting ends shares that concerned only this category, and this is recorded in the log.
+
+### GET /api/v1/g/{slug}/inventory/value-lists
+
+Reads the group's lists of manufacturers, models, and locations (#490). An item's manufacturer and model, location, and (score sets and items together, see `GET /g/{slug}/shops`) shop are chosen only from these lists. Manufacturers apply per area, models per area and manufacturer, locations for the whole group. The lists are closed: when creating and changing an item, a value outside the list gives `422` (the message names the field, see `ItemInput`), unless the item already had exactly this value (old values stay until someone changes them; a model stays only together with its manufacturer). A model needs a manufacturer. Imports (Excel, account import) never reject and add unknown values to the lists. A value that is removed from a list does not change any item.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Response `200`:** list of [`ValueListOut`](modelle.md#valuelistout), only lists with values: per area the manufacturers (`manufacturer`) in the order of the areas, then the models of each manufacturer (`model`), finally the locations (`location`). Lists of other groups, including those of shared items, are not in it.
+
+### PUT /api/v1/g/{slug}/inventory/value-lists/{kind}
+
+Replaces a list. Values are cleaned up as in `PUT /g/{slug}/shops`. An empty list deletes it. If a new manufacturer list removes a manufacturer, its model list is dropped as well.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Path:** `kind` is `manufacturer`, `model`, or `location`. The shop has its own endpoint (`PUT /g/{slug}/shops`).
+- **Body:** [`ValueListIn`](modelle.md#valuelistin). `area` is required for `manufacturer` and `model`, `manufacturer` for `model` (it must be in the area's manufacturer list; the spelling of the list applies), both are absent for `location`.
+- **Response `200`:** [`ValueListOut`](modelle.md#valuelistout) with the stored list
+- **Errors:** `404` for an unknown `kind` (including `shop`). `403` without `inventar.schreiben`. `422` for a missing or unknown `area`, `area` or `manufacturer` for `location`, `manufacturer` for `manufacturer`, a missing or unlisted manufacturer for `model`, a value over 200 characters, or more than 200 values.
+
+---
+
+## Inventory: Shares
+
+Every item belongs to exactly one group, its **primary group**. It can share its entire stock or individual categories with other groups **of the same account**, at one of three levels ([`ShareLevel`](modelle.md#sharelevel)): view, issue, edit. What a member of the receiving group may do with a shared item is the intersection of the level and their own inventory permissions in their group: someone who has only `inventar.lesen` there can only view even at level `write`, and level `read` does not allow issuing even if the member has `inventar.ausgeben`. If several shares cover an item (entire stock and a category), the highest level counts. A share takes effect only as long as the primary group has the module `inventar` switched on and both groups belong to the same account. Deleting and moving an item stay with the primary group. Every change to a share is recorded in the primary group's log.
+
+All endpoints in this section require the permission `inventar.freigeben` (default role Inventory manager), `403` without it. If the module is switched off in the path's group, they respond with `404`.
+
+### GET /api/v1/g/{slug}/inventory/shares
+
+Lists the group's shares in both directions.
+
+- **Role:** member with `inventar.freigeben`. **Module:** `inventar`.
+- **Response `200`:** [`SharesOut`](modelle.md#sharesout). `given` contains all shares that the group has granted, by name of the receiving group, per group the entire stock before the categories. `received` contains only **effective** shares from other groups to this group (primary group in the same account, module switched on there), by name of the primary group.
+
+### PUT /api/v1/g/{slug}/inventory/shares
+
+Grants a share to another group of the account or changes the level of an existing one. A share is uniquely identified by receiving group and scope (entire stock or one category): if one already exists for it, the call only changes its level (nothing if the level is the same) and returns it with the same `id`. The call can therefore be repeated safely.
+
+- **Role:** member with `inventar.freigeben`. **Module:** `inventar`.
+- **Body:** [`ShareInput`](modelle.md#shareinput). Without `category_id`, the share applies to the entire stock.
+- **Response `200`:** [`ShareOut`](modelle.md#shareout), the new or changed share
+- **Errors:** `400` with `detail` "Diese Gruppe gibt es in diesem Konto nicht." if `recipient_group_id` is the group itself, belongs to another account, or does not exist. The message is the same in all cases so that nothing reveals whether a group exists in a foreign account. `404` with `detail` "Diese Kategorie gibt es nicht." if `category_id` is not a category of this group.
+
+### DELETE /api/v1/g/{slug}/inventory/shares/{share_id}
+
+Revokes a share. The receiving group then no longer sees the items it covered, unless another share continues to cover them.
+
+- **Role:** member with `inventar.freigeben`. **Module:** `inventar`.
+- **Response `204`** without content
+- **Errors:** `404` for a share that the group did not grant itself, including a received one: only the primary group can revoke.
+  `409` as long as the receiving group has issued items of this share (`detail` is a German text); the issues must be taken back first.
+
+---
+
+## Inventory: Issuing
+
+Items can be issued to a member or to a person without an account (kind `inventar.item` of the [Loans](#lending), `LoanOut`). The routes here have paths of the module; the core routes `/g/{slug}/loans` apply to this kind as well. Rules:
+
+- **Permissions:** All four routes require `inventar.ausgeben` (default role Inventory manager), otherwise `403`. Issuing a shared item additionally requires a share of level `issue` or `write` (`403` with German `detail` if the level is only `read`). If the module `inventar` is switched off, all respond with `404`, as they do for non-members.
+- **Stocks:** An item with `quantity` other than 1 (for example ties; 0 is an empty stock) is issued in parts to several recipients at the same time, one loan with `quantity` per issue. At most the free units across all groups (`ItemOut.free_quantity`), checked under a row lock so that two simultaneous issues do not hand out more than the stock. More is `422` ("Es sind nur noch N <unit> frei."), no free unit `409` ("Alle Einheiten sind schon ausgegeben."). A single piece accepts only quantity 1. Stocks are never part of a set. Taking back works in full or in parts (`quantity`); lost units are written off by `…/write-off`, which lowers the item's quantity. Retired items cannot be issued (`422`). Flow: [Issue stock in parts](ablaeufe.md#issuing-stock-in-part).
+- **Who owns the issue:** An issue belongs to the group that made it. Only this group lists it and takes the item back or extends it. A group to which the item is shared sees only `issued` and `issued_until` on `ItemOut`, but no `loan`. A foreign issue or a loan of another kind (for example a score set) results in `404`.
+- **Reservation (#453):** If an Organization project reserves an item for a period, this is a real reservation: during this period it goes to no one else by any route (web, API, scan, "Mehrere ausgeben", including the parts of a set). Issuing responds with `409`, and `detail` names the project and period, for example "Vorgemerkt: Projekt „Sommerfest“ vom 16.12.2026 bis 18.12.2026. In diesem Zeitraum geht es nicht an andere.". Anyone who has `organisation.schreiben` or `inventar.schreiben` (in the group that made the reservation) may still issue with `override_reservation: true`; the exception is recorded in the history (`overridden_reservations`). A project reserves only items of its own group, never shared items of another. If a partner group issues a shared item that the owning group has reserved, the reservation is only called "another group". Issuing to the reserving project itself also requires `override_reservation`. An extension into the period counts like an issue (`409`, `override_reservation` in [`ExtendInput`](modelle.md#extendinput)). Canceled and completed projects do not block; stocks reserve units (`quantity`), only the remaining units stay issuable. Cancel: `DELETE …/items/{item_id}/reservations/{reservation_id}`.
+- **Log:** Issue, extension, and return appear in the primary group's history, even if another group issued.
+- **Recipient:** as with [Loans](#lending) (`member` on an exact match with a display name, otherwise `text`).
+
+### GET /api/v1/g/{slug}/inventory/loans
+
+Lists the open (or returned) issues of items that the group has issued.
+
+- **Role:** member with `inventar.ausgeben`. **Module:** `inventar`.
+- **Query:** `recipient` (text, at most 200 characters, part of the recipient's name), `overdue` (boolean, only overdue, default `false`, no effect with `returned`), `returned` (boolean, returned instead of open, newest first, default `false`), `limit` (1 to 200, default 50), `offset` (from 0, default 0).
+- **Response `200`:** [`LoanPage`](modelle.md#loanpage)
+- **Errors:** `403` without `inventar.ausgeben`, `404` (module off, non-member), `422` for values outside the range
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/loans
+
+Issues an item that the group sees (own or shared).
+
+- **Role:** member with `inventar.ausgeben`, for a shared item additionally level `issue` or `write`. **Module:** `inventar`.
+- **Body:** [`IssueInput`](modelle.md#issueinput). With `with_parts: true`, the parts of a set go along: each part gets its own loan with the recipient, issue date, and due date of the main loan and can be taken back individually. Parts that the group does not see and retired parts silently do not go along. Parts that are already issued (including by another group) and parts without level `issue` or `write` of the share are listed with a reason in `skipped`. The others go anyway.
+- **Response `201`:** [`ItemLoanOut`](modelle.md#itemloanout) with `kind` = `inventar.item`, `parts` and `skipped` are empty without `with_parts`
+- **Errors:** `403` without permission or without a sufficient share, `404` for an item that the group does not see (including a foreign group, before the body is read), `409` if the item is reserved by a project in the period (and `override_reservation` is missing or the user may not use it, see "Reservation"), `409` if the item is already issued (including by another group, `detail` "Das ist schon ausgegeben.", for scores "… ausgeliehen.", for a stock without a free unit "Alle Einheiten sind schon ausgegeben."), `422` for a retired item, a quantity above 1 for a single piece or above the free units of a stock, an empty stock (quantity 0, all units written off as lost), a return date before the issue date, an unknown `condition` (only values of [`Condition`](modelle.md#condition) or their German meaning), or schema violations
+
+### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/return
+
+Takes back an issued item. For a stock, `quantity` takes back only some units: the rest stays as an open loan under the id from the path; the response is the new, closed loan with the returned units.
+
+- **Role:** member with `inventar.ausgeben`. **Module:** `inventar`.
+- **Body:** [`ItemReturnInput`](modelle.md#itemreturninput). With `with_parts: true`, the server also takes back the open loans of the set's parts that went to the same recipient on the same day as the main piece. A part that was issued only after that day stays out.
+- **Response `200`:** [`ItemLoanOut`](modelle.md#itemloanout), `parts` lists the parts taken back along with it, `skipped` is empty
+- **Errors:** `404` (loan unknown, of another group, or of another kind, before the permission check), `403` without `inventar.ausgeben` for the loan of an item, `422` if the loan is already returned, `returned_on` is before the issue date, or `quantity` exceeds the issued units, or for an unknown `condition` (only values of [`Condition`](modelle.md#condition) or their German meaning)
+
+### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/write-off
+
+Writes off lost units of an issued stock (event `written_off`): the loan (or the part) is closed with `written_off` = `true`, and the item's quantity decreases by the lost units. Only for stocks and only for issues of this group.
+
+- **Role:** member with `inventar.ausgeben` and `inventar.schreiben` on the item (for a shared item level `write`), because writing off changes the item's quantity. **Module:** `inventar`.
+- **Body:** [`WriteOffInput`](modelle.md#writeoffinput). Without `quantity`, all units of the loan; with fewer, the rest stays as an open loan under the id from the path.
+- **Response `200`:** [`LoanOut`](modelle.md#loanout) of the written-off, closed loan
+- **Errors:** `404` (as for return, before the permission check), `403` without `inventar.ausgeben` or without `inventar.schreiben` on the item (also at level `issue` or a revoked share), `422` for an already closed loan, a single piece, `quantity` above the issued units, or more units than the stock has. The stock may drop to 0 in the process
+
+### POST /api/v1/g/{slug}/inventory/loans/{item_loan_id}/extend
+
+Changes the planned return date of an open issue.
+
+- **Role:** member with `inventar.ausgeben`. **Module:** `inventar`.
+- **Body:** [`ExtendInput`](modelle.md#extendinput)
+- **Response `200`:** [`LoanOut`](modelle.md#loanout)
+- **Errors:** `404` (as above, before the permission check), `403` without `inventar.ausgeben`, `422` if the loan is already returned or the date is before the issue date, `409` if the new date is later and reaches into a project's reservation (#453, also without a date = open; `detail` names the project and period, `override_reservation: true` overrides it only for users with `organisation.schreiben` or `inventar.schreiben` in the reserving group). An earlier or equal date is not checked
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/reservations
+
+Lists the reservations by Organization projects for an item that are not yet over (#453), by first day. During this period the item is issued to no one else, see "Reservation" above.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Response `200`:** list of [`ItemReservationOut`](modelle.md#itemreservationout), empty without a reservation. The project (`project_id`, `project_name`) appears only if the user may read it: another group's reservation on a shared item is only called "another group" (`text`), as is any reservation without `organisation.lesen`. Canceled and completed projects do not count.
+- **Errors:** `403` without `inventar.lesen`, `404` for an item that the group does not see, if the module is switched off, and for non-members.
+
+### DELETE /api/v1/g/{slug}/inventory/items/{item_id}/reservations/{reservation_id}
+
+Cancels a project's reservation for the item, from the inventory side. The item is then free again in this period; the project loses the row.
+
+- **Role:** member with `inventar.schreiben` or `organisation.schreiben`, in the group that made the reservation. **Module:** `inventar`.
+- **Response `204`:** empty
+- **Errors:** `403` without both permissions (`detail` German, also for another group's reservation), `404` for a reservation that the item does not have, for an unknown item, if the module is switched off, and for non-members.
+
+### POST /api/v1/g/{slug}/inventory/loans/batch
+
+Issues several items to the same recipient or takes several items back, for example after scanning the labels (see [Issue by scan](ablaeufe.md#issuing-by-scan)). All or nothing: if even one item does not work, nothing is saved.
+
+- **Role:** member with `inventar.ausgeben`. **Module:** `inventar`.
+- **Body:** [`LoanBatchInput`](modelle.md#loanbatchinput). `items` has 1 to 200 entries; a duplicate `item_id` counts once.
+- **Issue (`action` = `issue`):** `recipient` is required. Each item gets its own loan to the same recipient with the same data (`issued_on`, `due_on`, `condition`, `note`). The rules are those of a single issue: for a stock at most the free units (`quantity` per row, default 1), not retired, not already issued (not even by another group), a shared item only with level `issue` or `write`.
+- **Return (`action` = `return`):** Only items that this group issued come back. For a stock, `quantity` per row takes back units (without `quantity` all), and only as long as the group has exactly one open loan of it. `returned_on` applies to all. `condition` and `note` per entry of `items` apply to that item: the condition is a value of [`Condition`](modelle.md#condition) or its German meaning and is stored as a value on the loan (since #492; before that, the German label). If the user additionally has `inventar.schreiben` and, for a shared item, level `write`, it also becomes the item's condition (`ItemOut.condition`), otherwise only the loan's.
+- **`with_parts: true`:** The parts of sets are issued along or come back along. A part whose main item is also in the list is not issued twice. On return, first all items sent come back with their own condition, then the parts that are still with the same recipient. Parts that cannot be issued are listed with a reason in `skipped` on issue; the others go anyway.
+- **Response `201`:** [`LoanBatchOut`](modelle.md#loanbatchout)
+- **Errors:** `403` without `inventar.ausgeben`, `404` for a non-member and if the module is switched off. `422` with `detail` = `{"message": "…", "problems": [{"item_id", "label", "error", "reserved"}]}` if at least one item does not work; `problems` lists all: unknown or not visible to the group (`label` empty), already issued, retired, reserved by a project in the period (`reserved` is `true` if the user could override it with `override_reservation`; the batch issue stays all or nothing), quantity above the free units (for single pieces above 1), no issue share, on return not issued by this group, wrong data (return date before the issue date or return before the issue). `422` in the usual validation format (`detail` is a list) for a missing `recipient` for `issue`, no entries or more than 200, an unknown `action` or `condition` (on issue and return), and other schema violations.
+
+### GET /api/v1/g/{slug}/inventory/mine
+
+Lists the items that the group has issued to the requesting member and not yet taken back ("My equipment", the same information as the web interface's page).
+
+- **Role:** member with `inventar.eigene`. **Module:** `inventar`. The permission does **not** need `inventar.lesen`: whoever has it sees only what was issued to themselves, not the stock. By default, the roles Inventory manager and Board have it; the role Member does not. A group whose members use the app grants it to the role Member itself. It appears in `GET /g/{slug}/permissions` and in `permissions` of `GET /me` as soon as the group has switched the module on.
+- **Selection:** Open issues of this group to the requester's own membership (recipient `member`). Issues to free-text recipients, to other members, returned issues, and issues of other groups never appear, not even for an item that another group has shared.
+- **Sorting:** next return (`due_on`) first, issues without a return date last, for the same date by `name` (case-insensitive).
+- **Not included:** purchase data, notes, location, and replacement value. There are no fields for them.
+- **Reports:** `reports` lists the damage or loss reports that the member made about this item, with status, never with costs, company, or notes (`POST …/inventory/mine/{item_id}/reports`).
+- **Confirmation:** Each entry carries the state of the receipt confirmation (`confirmed_at`, `confirmed_terms`) and the loan terms that now apply to the area (`terms`, with `terms_digest`). The app shows them and confirms with `POST …/inventory/mine/confirm`. The fields are new; existing clients can ignore them.
+- **Response `200`:** list of [`MyItemOut`](modelle.md#myitemout), empty without issues. An app admin without membership in the group gets an empty list, because nothing can be issued to them.
+- **Errors:** `403` without `inventar.eigene`, `404` for a non-member (not an app admin) and if the module is switched off
+
+### GET /api/v1/g/{slug}/inventory/mine/statement
+
+Draws the member's own combined slip: all open loans to their own membership, one section per kind. The kinds count according to the member's own permissions: inventory with `inventar.eigene`, scores only with `noten.lesen`. Manufacturer, serial number, and size appear small under the items, loan terms once per area, signature lines according to the group's switches. The slip is drawn anew on every call and never stored.
+
+- **Role:** member with `inventar.eigene` (without `inventar.lesen`). **Module:** `inventar`.
+- **Response `200`:** the PDF (`application/pdf`), file name `Gesamtschein-<Datum>.pdf`, `Cache-Control: private, no-store`
+- **Errors:** `403` without `inventar.eigene`, `404` for a non-member, if the module is switched off, and for an app admin without membership, `409` without an open loan, `429` above the `slips` limit (shared with the slips)
+
+### POST /api/v1/g/{slug}/inventory/mine/confirm
+
+In the app, the member confirms receipt of the items issued to them and the loan terms. What is stored is the time and a copy of the text of the area's terms that applied at that moment (group that issued). If there are no terms, the member only confirms receipt. The confirmation is not an electronic signature in the legal sense.
+
+- **Role:** member with `inventar.eigene` (without `inventar.lesen`). **Module:** `inventar`.
+- **Body:** [`ConfirmInput`](modelle.md#confirminput). `items` has 1 to 200 entries ([`ConfirmLineInput`](modelle.md#confirmlineinput)): `item_id` and `terms_digest`, the `terms_digest` from `MyItemOut` as last read (64 hex characters; without terms, the SHA-256 of the empty text).
+- **All or nothing:** If one item does not work, nothing is saved.
+- **Already confirmed:** An item that the member has already confirmed stays unchanged (the first confirmation with time and text stays, no new event).
+- **Log:** The event `confirmed` ("Receipt confirmed") is created on the item, `data` as for other loan events plus `terms` (name of the area of the terms or `null`). Without loan permission, only the data and `terms` of loan events are visible.
+- **Response `200`:** list of [`MyItemOut`](modelle.md#myitemout) in the order of the request.
+- **Errors:** `403` without `inventar.eigene` and for a write-protected account (`read_only`). `404` for a non-member, if the module is switched off, and for any item that is not openly issued to this group's own membership (foreign issue, taken back, free-text recipient, other group; also for an app admin without membership). `409` with `detail` = `{"code": "terms_changed", "message": "…"}` if the loan terms have changed since reading: the app reads `GET …/inventory/mine` again, shows the text, and sends again. `422` for an invalid body (empty or too long list, `terms_digest` not 64 hex characters).
+
+### POST /api/v1/g/{slug}/inventory/mine/{item_id}/reports
+
+The member reports damage or loss of an item issued to them. The report becomes an open maintenance entry of kind `repair` in the group that owns the item, even if a partner group issued it. Whoever looks after the inventory sees it on the "Maintenance" page, on the item, and in `MaintenanceOut` (`report`, `reported_by`, `report_text`). The member's text stays unchanged in `report_text`; the inventory manager can add to the work (`description`); the member sees only their own text. Like any open repair, it sets the item to `in_repair`.
+
+- **Role:** member with `inventar.eigene` (without `inventar.lesen`). **Module:** `inventar`. Only the member to whom the item is currently openly issued may report.
+- **Body:** `multipart/form-data` with `kind` ([`ReportKind`](modelle.md#reportkind), required), `description` (1 to 500 characters, required), and optionally `photo` (one photo, same formats and limits as for attachments, `MAX_UPLOAD_MB`). The photo becomes a photo of the item without EXIF data, linked to the entry, and never the cover image, not even if the cover image is deleted (`PATCH …/attachments/{attachment_id}` with `is_cover` answers `422` for this). It counts toward the account's storage.
+- **Log:** The event `damage_reported` ("Damage reported") is created on the item, `data` with `report` ("Schaden" or "Verlust"), `description`, `status`, and `reported_by` (name of the member). If a partner group issued, `lending_group` (name of that group) appears instead of the name.
+- **Response `201`:** [`MyReportOut`](modelle.md#myreportout). The report then also appears in `MyItemOut.reports`.
+- **Errors:** `403` without `inventar.eigene` and for a write-protected account (`read_only`). `404` for a non-member, if the module is switched off, and for any item that is not openly issued to this group's own membership (foreign issue, taken back, other group; also for an app admin without membership). `409` with error code `quota_exceeded` (account storage full, only with a photo). `409` with error code `too_many_reports` (`detail` = `{"code": "too_many_reports", "message": "…"}`) if the member already has 3 open reports for this item or the item already carries 10 photos from reports (then report again without a photo). `422` for an unknown `kind`, an empty or too long `description`, and for a photo that is not an image, is broken, or is one too many for the item. `429` for too many reports (limit `reports`, 10 per day and user).
+
+## Inventory: Stocktaking
+
+A **stocktaking** checks the items of an area and/or location of the group and writes the result into the items when it is completed. The API uses the same services as the web interface. Rules:
+
+- **Permissions:** All routes require `inventar.schreiben`, otherwise `403`. If the module `inventar` is switched off, all respond with `404`, as they do for non-members. A stocktaking of a foreign group or an entry of another stocktaking responds with `404`.
+- **Scope:** Only own items of the primary group that are in use are counted. Shared items are never counted. The list of entries is fixed at the start (inventory number, name, and target quantity at that time).
+- **State:** An open stocktaking accepts results. Any change to a completed stocktaking (changing an entry, scan, completing, deleting) responds with `409`, as does retiring while a stocktaking is still open. Other rejected values respond with `422` and German `detail`.
+
+### GET /api/v1/g/{slug}/inventory/counts
+
+Lists the group's stocktakings, open ones first, then the newest.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `200`:** list of [`CountOut`](modelle.md#countout) (without entries)
+- **Errors:** `403`, `404` (module off, non-member)
+
+### POST /api/v1/g/{slug}/inventory/counts
+
+Starts a stocktaking with the own items in use of an area and/or location.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CountInput`](modelle.md#countinput), all fields optional (without `area` and `location`, the entire stock)
+- **Response `201`:** [`CountDetailOut`](modelle.md#countdetailout)
+- **Errors:** `403`, `404`, `422` for an unknown `area` or if there is nothing to count
+
+### GET /api/v1/g/{slug}/inventory/counts/{count_id}
+
+Reads a stocktaking with its entries, sorted by inventory number.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `200`:** [`CountDetailOut`](modelle.md#countdetailout)
+- **Errors:** `403`, `404` (also for a stocktaking of a foreign group)
+
+### DELETE /api/v1/g/{slug}/inventory/counts/{count_id}
+
+Deletes an open stocktaking that was started by mistake.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `204`:** empty
+- **Errors:** `403`, `404`, `409` for a completed stocktaking
+
+### PATCH /api/v1/g/{slug}/inventory/counts/{count_id}/entries/{count_entry_id}
+
+Enters the result of an entry. Fields not sent keep their value. A missing or unchecked entry has no condition.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CountEntryPatch`](modelle.md#countentrypatch)
+- **Response `200`:** [`CountEntryOut`](modelle.md#countentryout)
+- **Errors:** `403`, `404` (stocktaking or entry unknown, entry of another stocktaking), `409` for a completed stocktaking, `422` for a quantity that a single piece cannot have (only 0 or 1), and for a `condition` on a missing (counted 0) or not yet checked entry ("Einen Zustand gibt es nur für gefundene Gegenstände.")
+
+### POST /api/v1/g/{slug}/inventory/counts/{count_id}/scan
+
+Checks off an entry via a scanned or typed inventory number (case is ignored). `inventory_number` may also be the address of a scanned QR code (`…/l/{code}`) or the bare code of an own item; the server resolves it to the inventory number. An entry previously marked as missing counts as found in the process (single piece: `found`, stock: `quantity`). An own item in use that is not on the list is added with target quantity 0.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CountScanInput`](modelle.md#countscaninput)
+- **Response `200`:** [`CountScanOut`](modelle.md#countscanout). `outcome` says what happened: `found` (checked off), `added` (added), `already` (already checked off as found, unchanged), `quantity` (stock whose quantity is still to be entered via `PATCH`).
+- **Errors:** `403`, `404`, `409` for a completed stocktaking, `422` if the number is not an own item in use (including a shared, retired, or unknown one)
+
+### POST /api/v1/g/{slug}/inventory/counts/{count_id}/finish
+
+Completes the stocktaking and writes the result into the items: `last_checked_on` (forward only, at most today; only for found items without an inspection interval, on the item or on the category, because a stocktaking does not replace a safety inspection), the observed condition (for all found items), and, with `adopt_quantities`, the counted quantity for stocks. Each checked item gets the event `counted` ("Stocktaking") in its history.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CountFinishInput`](modelle.md#countfinishinput), optional (if empty, the defaults apply)
+- **Response `200`:** [`CountDetailOut`](modelle.md#countdetailout) with `finished_at`
+- **Errors:** `403`, `404`, `409` if the stocktaking is already completed
+
+### POST /api/v1/g/{slug}/inventory/counts/{count_id}/retire
+
+Retires the items of missing entries of a completed stocktaking (reason "Bei der Inventur am TT.MM.JJJJ nicht gefunden"). Issued items cannot be retired and are listed in `problems`; the others are retired anyway. Items that have since been retired, moved, or deleted no longer count as missing entries.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CountRetireInput`](modelle.md#countretireinput), optional (if empty, all missing entries)
+- **Response `200`:** [`CountRetireOut`](modelle.md#countretireout)
+- **Errors:** `403`, `404`, `409` for a stocktaking that is still open, `422` for an id that is not a missing entry of this stocktaking (even if the item has since been retired, moved, or deleted)
+
+## Inventory: Maintenance
+
+Maintenance, repairs, and inspections of an item (kind [`MaintenanceKind`](modelle.md#maintenancekind)). Rules for all five routes:
+
+- **Permissions:** `inventar.schreiben`, otherwise `403`. If the module `inventar` is switched off, they respond with `404`, as they do for non-members.
+- **Only the primary group:** An item that another group shares (even with level `write`) and an entry of another group respond with `404`, and that comes before the `403`. A group to which the item is shared sees only on `ItemOut` whether it is in repair (`in_repair`) and when the next inspection is due (`next_check_on`).
+- **Effect on the item:** A completed maintenance or inspection (`status` = `done`, kind `maintenance` or `inspection`) sets the item's `last_checked_on` to `done_on` if that is later than before. An open or ongoing repair (`open`, `in_progress`) sets the item's `in_repair`.
+- **Only inspected categories:** An item is inspected only if its category has inspection kinds or inspection intervals (`ItemOut.checks_enabled`). Otherwise, and without a category, it is never due: `next_check_on` is `null`, `never_checked` is `false`, even with an agreed date, and it is missing from the "Due" list (unless it is in repair). An inspection (`inspection`) names with `check_kind` an inspection kind from the category's `check_kinds`; for other kinds, the server discards the value.
+- **Next inspection (`next_check_on`):** The agreed date `next_due_on` of the most recent completed maintenance or inspection is decisive, unless someone has since entered a later last inspection (`last_checked_on`) by hand. Otherwise `last_checked_on` plus the inspection interval applies (`check_interval_months` of the item, otherwise of the category). `never_checked` is `true` if there is no inspection yet. "Due" means: within the next 30 days or never inspected.
+- **Error `422`:** `description` empty, `reported_on` in the future, `status` = `done` without `done_on`, `done_on` with another status, `done_on` before `reported_on`, `cost` outside 0 to 99999999.99 or with more than two decimal places, an inspection kind (`check_kind`) that the item's category does not list (a value of an entry sent unchanged stays), texts that are too long. For values rejected by the service, `detail` is a German text, otherwise the list of validation errors.
+
+### GET /api/v1/g/{slug}/inventory/maintenance
+
+Lists the own items whose inspection is overdue or due within the next 30 days, then those that are only in repair. Shared items are missing.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `200`:** [`DueListOut`](modelle.md#duelistout). Order: overdue, due, only in repair.
+- **Errors:** `403` without `inventar.schreiben`.
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/maintenance
+
+Lists the entries of an item, open ones first, then the newest.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `200`:** list of [`MaintenanceOut`](modelle.md#maintenanceout)
+- **Errors:** `404` for an unknown item, a shared one, or one of a foreign group. `403` without `inventar.schreiben`.
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/maintenance
+
+Enters a maintenance, repair, or inspection.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`MaintenanceInput`](modelle.md#maintenanceinput). Without `reported_on`, today applies.
+- **Response `201`:** [`MaintenanceOut`](modelle.md#maintenanceout)
+- **Errors:** `404` and `403` as above. `422` for the values above and for a retired item.
+
+### PATCH /api/v1/g/{slug}/inventory/maintenance/{maintenance_id}
+
+Changes an entry. Only the fields sent change; a field with `null` is cleared (not `kind`, `status`, `description`, and `reported_on`: there `422`). The rules apply to the state after the change, so an entry with `done` needs `done_on`.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`MaintenancePatch`](modelle.md#maintenancepatch)
+- **Response `200`:** [`MaintenanceOut`](modelle.md#maintenanceout)
+- **Errors:** `404` for an unknown entry or one of another group, `403` without `inventar.schreiben`, `422` for invalid values.
+
+### DELETE /api/v1/g/{slug}/inventory/maintenance/{maintenance_id}
+
+Deletes an entry that was created by mistake. The item's history keeps it.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Response `204`** without content
+- **Errors:** `404` for an unknown entry or one of another group, `403` without `inventar.schreiben`.
+
+---
+
+## Inventory: History of an Item
+
+An item's history (kind `inventar.item`) shows who changed what and when. It is created when the item is saved, whether through the interface or the API. Entries are immutable; a mistake is corrected with a correction as a new entry. Both endpoints require `inventar.schreiben` (default role Inventory manager), `403` without the permission. They apply only in the item's **primary group**: an item of another group, even one that is shared with this group, results in `404`, as does an unknown id. If the module `inventar` is switched off, both respond with `404`. A deleted item is no longer reachable, so its `deleted` entry is not delivered through the API.
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/events
+
+Returns the item's history, newest entries first.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Query:** `event` (text, at most 32 characters, only this event), `page` (number 1 to 10000, default 1, beyond the end the last page is returned). 25 entries per page. There is no `per_page` parameter in the API; it belongs only to the interface.
+- **Response `200`:** [`EventPageOut`](modelle.md#eventpageout). Events (`event`) for `inventar.item`: `created`, `updated` (`data.changes` = `{field: [old, new]}`, for field names see [`EventOut`](modelle.md#eventout)), `retired` (`data.on`, `data.reason`), `restored` (`data.on` = day of the earlier retirement), `moved` (`data.from`, `data.to` = names of the groups), `loaned` (`label` "Ausgegeben"), `extended`, `returned` (also for issues by other groups to which the item is shared; for own issues, recipient, contact, condition, and `note` appear in the entry only with `inventar.ausgeben`, otherwise only the dates `issued_on`, `due_on`, `returned_on`. For issues by another group, `recipient_name`, `recipient_kind`, `recipient_contact`, and `note` are always missing; instead `data.lending_group` names the issuing group), `counted` (stocktaking, for `data` see [`EventOut`](modelle.md#eventout)), `confirmed`, `deleted`, `correction`.
+- **Errors:** `404` (foreign, shared, or unknown item, module off), `403` without `inventar.schreiben`
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/events
+
+Adds a correction to the history (`event` = `correction`). Earlier entries stay unchanged.
+
+- **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Response `201`:** [`EventOut`](modelle.md#eventout)
+- **Errors:** `404` (as above), `403`, `422` for an empty note or one consisting only of whitespace (`detail` "Bitte eine Notiz angeben.") or more than 2000 characters
+
+### POST /api/v1/g/{slug}/inventory/import/analyze
+
+Checks a workbook against the existing inventory and reports what `apply` would do. Nothing is changed (only missing default categories of the group are created). The file is not stored.
+
+- **Role:** member with `inventar.schreiben`. The import takes over loans only with additionally `inventar.ausgeben`; otherwise a warning appears on the affected items and no loans are created. **Module:** `inventar`.
+- **Body:** `multipart/form-data`
+
+| Field | Required | Meaning |
+|---|---|---|
+| `file` | yes | Excel (`.xlsx`, all sheets) or CSV (one sheet). The first row contains the headings |
+| `plan` | no | JSON object: sheet name to `{"role": …, "columns": {heading or column index: field key}}`. Missing sheets or details keep the guessed mapping (from sheet name and headings). If a sheet specifies `columns`, that replaces the sheet's guessed column mapping entirely. If a sheet changes only the role, the columns are guessed anew for the new role, as on the web page |
+| `create_categories` | no | `true` (default) creates unknown categories, `false` leaves the items without a category then |
+
+Roles of a sheet (`role`): `items` (items, the area is in the column "Kategorie"), `area:<key>` (items of an area, `<key>` is `instrument`, `clothing`, `office`, `technology`, `event`, or `other`), `loans` (issues and returns), `maintenance` (maintenance and repairs), and `skip` (do not import).
+
+- **Behavior:**
+  - Rows of all item sheets are merged into one item via the **inventory number**. An empty entry is filled from another sheet; with two different values there is a warning, and the area's sheet (`area:<key>`) wins.
+  - An inventory number that is already taken in the group **updates** the item (`update`, or `unchanged`). A second import therefore creates no duplicates. Empty cells never delete an existing value.
+  - "Zugeordnet an" with "Ausgabedatum" yields an **open** loan; the sheet "Ausgabe-Rückgabe" (role `loans`) yields **returned** loans (with "Tatsächliche Rückgabe") and open loans. Loans of retired items are not imported; an item issued in Tutti is not retired. Only single pieces (quantity 1) are issued. A name of the form "Nachname, Vorname" is assigned to a member if exactly one matches (`member` = `true`), otherwise it stays a free-text recipient. The location "Musiker" only meant "issued" and is then dropped.
+  - The sheet "Reparaturen-Wartung" (role `maintenance`, recognized by the sheet name) yields **maintenance entries** for items from the file or already in Tutti (`items[].maintenance`, per row `maintenance[]`). Fields: `number`, `reference` (case no., appears as "Vorgang …" in the remark), `kind`, `description`, `reported_on`, `provider`, `cost`, `status`, `done_on`, `next_due_on`, `note`. If "Art" is missing, it is guessed from the work (inspection, maintenance, otherwise repair). If the status is missing, it is `done` with "Erledigt am", otherwise `open`. If the report date is missing, the day of completion applies; for `done` without a completion day, the report date (note in `messages`). Rows with `error`: missing inventory number, description, or date, unknown number (neither in the file nor in Tutti), unreadable cell, unknown kind or status. Rows with `skip`: item with an error or retired, or the entry (item, report date, description) is already in Tutti, so a second import creates no duplicates. Maintenance needs only `inventar.schreiben`.
+  - The condition "Ausgemustert" retires the item (`retire`, reason "Ausgemustert (Import)").
+  - New categories (`new_categories`) get the beginning of the inventory number as prefix (`IN-0012` yields `IN`).
+  - Sheets without items (stocktaking, musicians, labels, start) are skipped; the reason is in `sheets[].note`.
+- **Response `200`:** [`InventoryImportResult`](modelle.md#inventoryimportresult) with `outcome` = `null`. `importable` counts new and to-be-updated items plus loans and maintenance entries of unchanged items, `errors` items, loan rows, and maintenance rows with an error (these stay out).
+- **Errors:** `400` for an unreadable file or an invalid `plan` (not JSON, not an object, unknown sheet, unknown role, unknown column). `403` without `inventar.schreiben`. `404` if the module is switched off or for a foreign group. `429` at the "upload" limit (300 per hour and user, shared with the other uploads, `Retry-After` gives the seconds).
+
+### POST /api/v1/g/{slug}/inventory/import/apply
+
+Checks the workbook like `analyze` and writes everything without errors in **one transaction**: new categories, items, retirements, loans, and maintenance entries. Items, loan rows, and maintenance rows with an error stay out. The file must be sent along as with `analyze`; the server does not keep it.
+
+- **Role, body, behavior:** as for `analyze` (`file`, `plan`, `create_categories`).
+- **Response `200`:** [`InventoryImportResult`](modelle.md#inventoryimportresult), `outcome` states what was written.
+- **Errors:** as for `analyze` (also `429`), plus `409` if the inventory changed between the check and the write (for example, a number or category was created in the meantime). Nothing was written; the app checks again.
+
+---
+
+## Organization: Projects
+
+Projects and events of the group (#443). The routes use the same rules and write the same log as the app's pages. Rules for all five routes:
+
+- **Permissions:** Reading requires `organisation.lesen` (members have it); creating, changing, and deleting require `organisation.schreiben` (roles Organization and Board). Maintaining contacts and seeing their phone numbers, email addresses, and notes additionally requires the permission `organisation.helfer` (see "Organization: Contacts"). Without the permission they respond with `403`.
+- **Module and group:** If the group's module `organisation` is switched off, all routes respond with `404`, as they do for non-members. An unknown project or one of another group responds with `404`.
+- **Error `422`:** `detail` is a German message that the app can display. Reasons: `closed_on` with a status other than `done` and `cancelled`, `closed_on` in the future, `event_starts_on` for the kind `project` (projects have no event days), an event end without a start, an end before the start (planning period and event days), a `lead_membership_id` that does not belong to a member of the group, an empty name, and texts that are too long.
+
+### GET /api/v1/g/{slug}/organisation/members
+
+Lists the group's members from whom a responsible person is chosen, sorted by name: the same list as the forms' person fields. With it, a client (such as the [MCP server](../mcp.md), #455) turns a name into a membership for `assignee_membership_id` or `lead_membership_id`.
+
+- **Role:** member with `organisation.schreiben` (only those who write assign people). **Module:** `organisation`.
+- **Response `200`:** list of [`MemberChoiceOut`](modelle.md#memberchoiceout).
+- **Errors:** `403` without `organisation.schreiben`, `404` for non-members of the group and if the module is switched off.
+
+### GET /api/v1/g/{slug}/organisation/projects
+
+Lists the group's projects: ongoing ones by their next day, then the completed ones.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Query:**
+  - `q` (text, optional, at most 200 characters): search in name, place, and description, ignoring case and accents.
+  - `kind` (optional): `event` or `project`, see [`ProjectKind`](modelle.md#projectkind).
+  - `show` (text, optional, at most 16 characters): empty shows what is not over (everything except `done` and `cancelled`), `closed` the completed and canceled ones, `all` all, or a single status ([`ProjectStatus`](modelle.md#projectstatus)).
+- **Response `200`:** list of [`ProjectOut`](modelle.md#projectout), with progress and next milestone.
+- **Errors:** `403` without `organisation.lesen`, `422` for an unknown `show` (`detail` "Diesen Filter gibt es nicht.") or an unknown `kind`.
+
+### POST /api/v1/g/{slug}/organisation/projects
+
+Creates a project or event and records it in the log.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ProjectInput`](modelle.md#projectinput). Only `name` is required. `kind` defaults to `event`, `status` to `draft`. For `done` or `cancelled` without `closed_on`, today applies.
+- **Response `201`:** [`ProjectOut`](modelle.md#projectout)
+- **Errors:** `403` without `organisation.schreiben`, `422` see above.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}
+
+Reads a project.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ProjectOut`](modelle.md#projectout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/projects/{project_id}
+
+Changes a project, only the fields sent. `null` clears an optional field; `name`, `kind`, and `status` need a value.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ProjectPatch`](modelle.md#projectpatch)
+- **Behavior:**
+  - Completing or canceling happens via `status` (`done`, `cancelled`). `closed_on` then takes the day sent, otherwise the previous one, otherwise today. A status other than these two clears the day again (reopening).
+  - `lead_membership_id` and `lead_name` replace the lead together: if one of them is sent, only what is in the body applies. Without both, the lead stays.
+  - A changed status appears as its own event in the log.
+- **Response `200`:** [`ProjectOut`](modelle.md#projectout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` see above, plus for a `null` sent for `name`, `kind`, or `status` ("Das Feld … braucht einen Wert.").
+
+### DELETE /api/v1/g/{slug}/organisation/projects/{project_id}
+
+Permanently deletes a project that was created by mistake, with its work packages, tasks, and milestones and the log of the project and tasks (it may contain freely entered names). To end a real project, use `status` = `done` or `cancelled`.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`.
+
+---
+
+## Organization: Work Packages and Tasks
+
+Work packages and tasks of a project (#444), the same rules and the same log as the app's pages. The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, foreign project, package, or task `404`, `403` without permission, `422` with a German message in `detail`). Reading requires `organisation.lesen`, writing `organisation.schreiben`. The API does not send notifications (decision of 2026-12-05).
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/packages
+
+Lists a project's work packages in their order, each with progress.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`PackageOut`](modelle.md#packageout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/packages
+
+Creates a work package at the end of the project.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`PackageInput`](modelle.md#packageinput). Only `name` is required.
+- **Response `201`:** [`PackageOut`](modelle.md#packageout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for an empty name, texts that are too long, an end before the start, or an `assignee_membership_id` that does not belong to the group.
+
+### PATCH /api/v1/g/{slug}/organisation/packages/{package_id}
+
+Changes a work package, only the fields sent.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`PackagePatch`](modelle.md#packagepatch)
+- **Behavior:** `position` moves the package among the project's packages (from 0, beyond the end goes to the end). `assignee_membership_id` and `assignee_name` replace the responsible person together: if one is sent, only what is in the body applies.
+- **Response `200`:** [`PackageOut`](modelle.md#packageout)
+- **Errors:** `404` for an unknown or foreign package, `403` without `organisation.schreiben`, `422` as for creating, plus for a `null` sent for `name` or `position` ("Das Feld … braucht einen Wert.").
+
+### DELETE /api/v1/g/{slug}/organisation/packages/{package_id}
+
+Deletes a work package. Its tasks and milestones stay in the project, without a package.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign package, `403` without `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/tasks
+
+Lists a project's tasks: by the order of the packages, within them by `position`, tasks without a package last.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Query:**
+  - `person` (text, optional, at most 250 characters): `m:<membership id>`, `n:<name>` (freely entered name), or `none` for tasks without a person.
+  - `status` (text, optional): empty all, `open` (open and in progress), `done`, or `dropped`; see [`TaskStatus`](modelle.md#taskstatus). Any other value responds with `422`.
+  - `overdue` (bool, default `false`): `true` shows only tasks that are still open or in progress after their due day.
+- **Response `200`:** list of [`PlannedTaskOut`](modelle.md#plannedtaskout), with `depends_on` and `schedule_conflict` (#445).
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`, `422` for an unknown `status` (`detail` "Diesen Filter gibt es nicht.").
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/tasks
+
+Creates an open task, at the end of its package.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`TaskInput`](modelle.md#taskinput). Only `title` is required. `depends_on` names what the task waits for (#445).
+- **Response `201`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for an empty title, texts that are too long, times outside the quarter-hour grid or without a day, an end before the start, a package of another project, an `assignee_membership_id` that does not belong to the group, or an entry in `depends_on` that does not belong to the same project (foreign and unknown ids get the same message).
+
+### GET /api/v1/g/{slug}/organisation/tasks
+
+Lists the tasks that are still to be done (open and in progress) from all projects that are not `done` or `cancelled`, the next one due first.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`OpenTaskOut`](modelle.md#opentaskout), with `project_name`.
+- **Errors:** `403` without `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/tasks/{task_id}
+
+Reads a task with its notes.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Errors:** `404` for an unknown or foreign task, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/tasks/{task_id}
+
+Changes a task, only the fields sent. `null` clears an optional field.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`TaskPatch`](modelle.md#taskpatch)
+- **Behavior:**
+  - `status` sets the state; `done` records time and person (`completed_at`). A new person, new days, and a new status appear as their own events in the log.
+  - `position` moves the task among the tasks of its package (from 0). A different `package_id` puts it at the end of that package, `null` takes it out of the package.
+  - `assignee_membership_id` and `assignee_name` replace the person together, as for the project.
+  - `depends_on` replaces the whole list of what the task waits for (#445), `[]` or `null` clears it; without the field it stays. Dates never shift in the process, not even when a predecessor shifts (decision of 2026-12-05); `schedule_conflict` in the response only names what finishes too late.
+- **Response `200`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Errors:** `404` for an unknown or foreign task, `403` without `organisation.schreiben`, `422` as for creating, plus for a `null` sent for `title`, `priority`, `status`, or `position` ("Das Feld … braucht einen Wert.") and for a dependency that would form a cycle ("… wartet schon auf …, das ergäbe einen Kreis.").
+
+### DELETE /api/v1/g/{slug}/organisation/tasks/{task_id}
+
+Deletes a task that was created by mistake, with its dependencies. To end a task, use the status `done` or `dropped`.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign task, `403` without `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/tasks/{task_id}/done
+
+Checks off a task. If it is already done, it stays unchanged (idempotent, no new event).
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** none
+- **Response `200`:** [`TaskDetailOut`](modelle.md#taskdetailout)
+- **Errors:** `404` for an unknown or foreign task, `403` without `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/tasks/{task_id}/notes
+
+Adds an organizers' note to the task. It appears as the event `note` in the task's history; the author is the token's user.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`NoteInput`](modelle.md#noteinput)
+- **Response `201`:** [`TaskDetailOut`](modelle.md#taskdetailout), with the new note at the top.
+- **Errors:** `404` for an unknown or foreign task, `403` without `organisation.schreiben`, `422` for an empty or too long note.
+
+---
+
+## Organization: Milestones and Dependencies
+
+Milestones of a project with state and what they wait for (#445). The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, foreign project or milestone `404`, `403` without permission, `422` with a German message in `detail`). Reading requires `organisation.lesen`, writing `organisation.schreiben`.
+
+- **Dependencies:** Tasks and milestones have the field `depends_on`, a list of [`DependencyIn`](modelle.md#dependencyin) (`kind` `task` or `milestone`, `id`). Only tasks and milestones of the same project are allowed; an entry of another project, of another group, and an unknown id get the same message. An entry that would make tasks and milestones wait on each other in a cycle, and an entry pointing to itself, respond with `422`. When sent, `depends_on` replaces the whole list.
+- **Dates:** Dates are never adjusted automatically (decision of 2026-12-05). If a task starts or a milestone falls before the end of a predecessor that is not yet done, `schedule_conflict` names its name, as a hint. Days are compared; on the same day only if both have a time.
+- **Event day:** If the project has an event day (`event_starts_on`), it appears as a fixed milestone in the list (`fixed` `true`, `id` `null`, name "Veranstaltungstag"). It can be neither changed nor deleted here; its day comes from the project. It is `reached` as soon as the day arrives, never `overdue`; open tasks leading to it are all open tasks due up to that day.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/milestones
+
+Lists a project's milestones by day and time, with the event day as a fixed entry (first on the same day).
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`MilestoneOut`](modelle.md#milestoneout). `open_task_ids` names the open tasks that lead to the milestone: everything it waits for, directly or via other tasks and milestones; a completed task or a reached milestone ends the chain.
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/milestones
+
+Creates an open milestone.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`MilestoneInput`](modelle.md#milestoneinput). `name` and `due_on` are required.
+- **Response `201`:** [`MilestoneOut`](modelle.md#milestoneout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for an empty name, a missing day, a time outside the quarter-hour grid, a package of another project, or an invalid entry in `depends_on` (see above).
+
+### PATCH /api/v1/g/{slug}/organisation/milestones/{milestone_id}
+
+Changes a milestone, only the fields sent.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`MilestonePatch`](modelle.md#milestonepatch)
+- **Behavior:** `reached_on` marks the milestone as reached on that day, `null` reopens it. `depends_on` replaces the whole list, `[]` or `null` clears it, without the field it stays.
+- **Response `200`:** [`MilestoneOut`](modelle.md#milestoneout)
+- **Errors:** `404` for an unknown or foreign milestone, `403` without `organisation.schreiben`, `422` as for creating, plus for a `null` sent for `name` or `due_on` ("Das Feld … braucht einen Wert."), a `reached_on` in the future, and a cycle.
+
+### DELETE /api/v1/g/{slug}/organisation/milestones/{milestone_id}
+
+Deletes a milestone. What waited for it no longer waits afterward; what it waited for itself is dropped with it.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign milestone, `403` without `organisation.schreiben`.
+
+---
+
+## Organization: Schedule
+
+A project's schedule for a Gantt chart (#446). The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, foreign project `404`, `403` without permission). The server computes periods and states; the app draws the chart itself.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/timeline
+
+Returns the schedule's rows with computed period and state, the dependencies, the event days, and the axis that the web page would choose. Read only, nothing changes.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Parameters:** `slug` (group) and `project_id` (project) in the path, no query parameters.
+- **Response `200`:** [`TimelineOut`](modelle.md#timelineout).
+  - `rows` are in the chart's order: first each work package in its order (`level` 0), below it its tasks and milestones (`level` 1), then tasks and milestones without a package (`level` 0). Each row is a [`TimelineRowOut`](modelle.md#timelinerowout).
+  - `dependencies` are the arrows ([`TimelineLinkOut`](modelle.md#timelinelinkout)), `violated` `true` if the successor starts before the unfinished predecessor ends.
+  - `first_day` and `last_day` are the axis range. It covers all rows, the event days, and the planning period, and today, as long as the project is neither completed nor canceled. `scale` is `day` up to 31 days, `week` up to 180 days, otherwise `month`. If nothing has a day, `first_day`, `last_day`, and `scale` are `null`.
+- **Errors:** `404` for an unknown or foreign project, a switched-off module, or missing membership, `403` without `organisation.lesen`.
+
+---
+
+## Organization: Checklists
+
+Checklists of a project with items that can be checked off, e.g., for the festival day (#447). The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, foreign project, checklist, or item `404`, `403` without permission, `422` with a German message in `detail`). Reading requires `organisation.lesen`, writing and `…/check` `organisation.schreiben`. Members with only `organisation.eigene` check off their own items via `POST …/mine/checklist-items/{checklist_item_id}/check` (see "Organization: My Tasks").
+
+- **Order:** An item with `at_time` is placed by time among the items with a time when created and when the time changes; one without a time goes to the end. With `position` in the `PATCH`, it can be moved deliberately.
+- **Checkmark:** A checkmark that is already set keeps time and person (`checked_at`, `checked_by_name`), even if it is set again. `reset` deletes all checkmarks of a checklist, for example for the second festival day.
+- **Responsible persons:** Either a member (`assignee_membership_id`) or a name without an account (`assignee_name`). A member of another group responds with `422`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/checklists
+
+Lists a project's checklists in their order, each with its items.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`ChecklistOut`](modelle.md#checklistout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/checklists
+
+Creates a checklist at the end of the project, optionally with items right away.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ChecklistInput`](modelle.md#checklistinput). `name` is required, at most 500 items.
+- **Response `201`:** [`ChecklistOut`](modelle.md#checklistout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for an empty or too long name or title, a time outside the quarter-hour grid, a package of another project, or a member of another group. With `422`, nothing is saved.
+
+### GET /api/v1/g/{slug}/organisation/checklists/{checklist_id}
+
+Reads a checklist with its items.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ChecklistOut`](modelle.md#checklistout)
+- **Errors:** `404` for an unknown or foreign checklist, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/checklists/{checklist_id}
+
+Changes a checklist, only the fields sent.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ChecklistPatch`](modelle.md#checklistpatch)
+- **Response `200`:** [`ChecklistOut`](modelle.md#checklistout)
+- **Errors:** `404` for an unknown or foreign checklist, `403` without `organisation.schreiben`, `422` for a `null` sent for `name` or `position` ("Das Feld … braucht einen Wert."), an empty or too long name, or a package of another project.
+
+### DELETE /api/v1/g/{slug}/organisation/checklists/{checklist_id}
+
+Deletes a checklist with all items.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign checklist, `403` without `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/checklists/{checklist_id}/reset
+
+Deletes all checkmarks of a checklist. The items stay.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** none
+- **Response `200`:** [`ChecklistOut`](modelle.md#checklistout) without checkmarks
+- **Errors:** `404` for an unknown or foreign checklist, `403` without `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/checklists/{checklist_id}/items
+
+Lists a checklist's items in their order.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Errors:** `404` for an unknown or foreign checklist, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/checklists/{checklist_id}/items
+
+Adds an item: with a time, by time among the items with a time; otherwise at the end.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ChecklistItemInput`](modelle.md#checklistiteminput). `title` is required.
+- **Response `201`:** [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Errors:** `404` for an unknown or foreign checklist, `403` without `organisation.schreiben`, `422` for an empty or too long title, a time outside the quarter-hour grid, or a member of another group.
+
+### PATCH /api/v1/g/{slug}/organisation/checklist-items/{checklist_item_id}
+
+Changes an item, only the fields sent. If `at_time` changes, the item is reordered; a checkmark that is set stays unchanged.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ChecklistItemPatch`](modelle.md#checklistitempatch)
+- **Response `200`:** [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Errors:** `404` for an unknown or foreign item, `403` without `organisation.schreiben`, `422` as for creating, plus for a `null` sent for `title` or `position`.
+
+### DELETE /api/v1/g/{slug}/organisation/checklist-items/{checklist_item_id}
+
+Deletes an item.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign item, `403` without `organisation.schreiben`.
+
+### POST /api/v1/g/{slug}/organisation/checklist-items/{checklist_item_id}/check
+
+Checks off an item or removes the checkmark. The checkmark carries the token's time and person; a checkmark that is already set keeps both.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`CheckInput`](modelle.md#checkinput), default `checked: true`.
+- **Response `200`:** [`ChecklistItemOut`](modelle.md#checklistitemout)
+- **Errors:** `404` for an unknown or foreign item, `403` without `organisation.schreiben`.
+
+---
+
+## Organization: Notes and Review
+
+Notes and the review of a project (#449). The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, foreign project or note `404`, `403` without permission, `422` with a German message in `detail`). Reading requires `organisation.lesen`, writing `organisation.schreiben`.
+
+- **Texts:** `body` and `text` are plain text: a blank line separates paragraphs, a line starting with `# ` is a heading (as with the loan terms). The app draws them itself; the server never returns HTML. At most 20000 characters.
+- **Note or task note:** These notes belong to the project or a work package. A task's notes (`…/tasks/{task_id}/notes`) are something different.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/notes
+
+Lists a project's notes, newest day first.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/notes
+
+Adds a note to the project. The author is the token's user.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ProjectNoteInput`](modelle.md#projectnoteinput). `title` is required; without `noted_on`, today applies.
+- **Response `201`:** [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for an empty or too long title, a text that is too long, or a package of another project.
+
+### GET /api/v1/g/{slug}/organisation/notes/{note_id}
+
+Reads a note.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Errors:** `404` for an unknown note or one of another group, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/notes/{note_id}
+
+Changes a note, only the fields sent. The author stays.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ProjectNotePatch`](modelle.md#projectnotepatch)
+- **Response `200`:** [`ProjectNoteOut`](modelle.md#projectnoteout)
+- **Errors:** `404` for an unknown or foreign note, `403` without `organisation.schreiben`, `422` as for creating, plus for a `null` sent for `title` ("Das Feld title braucht einen Wert."). A `null` sent for `noted_on` leaves the day unchanged.
+
+### DELETE /api/v1/g/{slug}/organisation/notes/{note_id}
+
+Deletes a note.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign note, `403` without `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/review
+
+Reads a project's review (what went well, what should go differently next time). Without a review, `text` is `null`; the route still responds with `200`.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ReviewOut`](modelle.md#reviewout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### PUT /api/v1/g/{slug}/organisation/projects/{project_id}/review
+
+Writes the review and replaces the previous one. An empty or missing `text` removes it.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ReviewInput`](modelle.md#reviewinput)
+- **Response `200`:** [`ReviewOut`](modelle.md#reviewout) in the stored state
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for a text that is too long.
+
+---
+
+## Organization: Documents and Photos
+
+Documents and photos of a project (#449), structured like the attachments in the inventory. Reading requires `organisation.lesen`, uploading, changing, and deleting `organisation.schreiben`. A project, task, or document of another group responds with `404`, as does a switched-off module or a non-member.
+
+- **Files:** A photo is rotated upright and rewritten without metadata (EXIF, GPS), HEIC becomes JPEG. A document is a PDF or an image. A new file is always a new document; a document's file never changes.
+- **Limits:** At most 200 documents and photos per project, each file at most the server's `MAX_UPLOAD_MB`. The upload counts toward the account's storage.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/documents
+
+Lists a project's documents, then its photos, each newest first.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`DocumentOut`](modelle.md#documentout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/documents
+
+Uploads a document or photo to a project.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** `multipart/form-data`
+
+  | Field | Type | Required | Meaning |
+  |---|---|---|---|
+  | `file` | file | yes | At most the server's `MAX_UPLOAD_MB`. The server checks the content, not the name |
+  | `kind` | `photo` or `document` | yes | [`AttachmentKind`](modelle.md#attachmentkind). A photo is an image (JPEG, PNG, WebP, HEIC), a document a PDF or an image |
+  | `title` | text | no | Title instead of the file name, at most 200 characters |
+  | `task_id` | UUID | no | Task of the same project to which the file belongs |
+
+- **Response `201`:** [`DocumentOut`](modelle.md#documentout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `409` with error code `quota_exceeded` (account storage full, see [README, Errors](README.md#errors)), `422` for a wrong file (type, content, size), a task of another project, or if the project already has 200 documents, `429` at the "upload" limit.
+
+### GET /api/v1/g/{slug}/organisation/documents/{document_id}
+
+Reads a document's details.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`DocumentOut`](modelle.md#documentout)
+- **Errors:** `404` for an unknown or foreign document, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/documents/{document_id}
+
+Changes a document's title or task, only the fields sent. An empty `title` removes it, `task_id: null` detaches the task.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`DocumentPatch`](modelle.md#documentpatch)
+- **Response `200`:** [`DocumentOut`](modelle.md#documentout)
+- **Errors:** `404` for an unknown or foreign document, `403` without `organisation.schreiben`, `422` for a title that is too long or a task of another project.
+
+### DELETE /api/v1/g/{slug}/organisation/documents/{document_id}
+
+Deletes a document with file and preview. The account's storage is freed.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign document, `403` without `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/documents/{document_id}/file
+
+Downloads a document's file. The route answers `Range` with `206`; the response may be cached privately for one day (`Cache-Control: private, max-age=86400`), because the file never changes.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200` or `206`:** the file with `Content-Type` and file name (`content_type`, `filename` from [`DocumentOut`](modelle.md#documentout))
+- **Errors:** `404` for an unknown or foreign document or if the file is missing, `403` without `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/documents/{document_id}/preview
+
+Downloads a document's JPEG preview (`inline`). It exists only if `preview_url` in [`DocumentOut`](modelle.md#documentout) is set. This route also answers `Range`.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200` or `206`:** `image/jpeg`
+- **Errors:** `404` for an unknown or foreign document or without a preview, `403` without `organisation.lesen`.
+
+---
+
+## Organization: Contacts
+
+A group's contacts (suppliers, authorities, helpers) and their link to projects (#449).
+
+- **Permissions:** Reading the list, a contact, and a project's contacts requires `organisation.lesen`. Creating, changing, and deleting a contact requires `organisation.helfer` (default roles Organization and Board, not Member); linking, changing the role, and removing on the project require `organisation.schreiben`. Without the permission `403`.
+- **Personal data:** `phone`, `email`, and `note` are `null` in every response if the caller does not have `organisation.helfer`; `details` is then `false`. Name, company, and the role on the project are seen by everyone with `organisation.lesen`. Anyone who needs `phone` in the client checks `details`, not for `null` (an empty field is also `null`).
+- **Module and group:** If the module is switched off or the caller is not a member, all routes respond with `404`, as they do for an unknown or foreign contact, a foreign link, or a foreign project. `422` with a German message in `detail` for values that break a rule.
+- **Deleting:** A deleted contact disappears from the list. Its links on projects remain with their role; `contact_id` and `contact` are then `null` ("Kontakt gelöscht").
+
+### GET /api/v1/g/{slug}/organisation/contacts
+
+Lists the group's contacts by name.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Parameters:** `q` (text, at most 200 characters, no) searches name and company.
+- **Response `200`:** list of [`ContactOut`](modelle.md#contactout)
+- **Errors:** `403` without `organisation.lesen`, `422` for a `q` that is too long.
+
+### POST /api/v1/g/{slug}/organisation/contacts
+
+Creates a contact.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`ContactInput`](modelle.md#contactinput). `name` is required.
+- **Response `201`:** [`ContactOut`](modelle.md#contactout) with `details: true`
+- **Errors:** `403` without `organisation.helfer`, `422` for an empty or too long name or fields that are too long.
+
+### GET /api/v1/g/{slug}/organisation/contacts/{contact_id}
+
+Reads a contact.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ContactOut`](modelle.md#contactout), `phone`, `email`, and `note` only with `organisation.helfer`
+- **Errors:** `404` for an unknown or foreign contact, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/contacts/{contact_id}
+
+Changes a contact, only the fields sent.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`ContactPatch`](modelle.md#contactpatch)
+- **Response `200`:** [`ContactOut`](modelle.md#contactout) with `details: true`
+- **Errors:** `404` for an unknown or foreign contact, `403` without `organisation.helfer`, `422` as for creating, plus for a `null` sent for `name` ("Das Feld name braucht einen Wert.").
+
+### DELETE /api/v1/g/{slug}/organisation/contacts/{contact_id}
+
+Deletes a contact. Its links remain on the projects without a contact; the role stays.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign contact, `403` without `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/contacts
+
+Lists a project's contacts with their role there, deleted contacts last.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`ContactLinkOut`](modelle.md#contactlinkout), `contact.phone`, `contact.email`, and `contact.note` only with `organisation.helfer`
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/contacts
+
+Links a contact of the group to the project.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ContactLinkInput`](modelle.md#contactlinkinput). `contact_id` is required.
+- **Response `201`:** [`ContactLinkOut`](modelle.md#contactlinkout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` for a contact of another group (or unknown) or a role that is too long.
+
+### PATCH /api/v1/g/{slug}/organisation/contact-links/{contact_link_id}
+
+Changes a contact's role on the project. An empty role removes it.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ContactLinkPatch`](modelle.md#contactlinkpatch)
+- **Response `200`:** [`ContactLinkOut`](modelle.md#contactlinkout)
+- **Errors:** `404` for an unknown or foreign link, `403` without `organisation.schreiben`, `422` for a role that is too long.
+
+### DELETE /api/v1/g/{slug}/organisation/contact-links/{contact_link_id}
+
+Removes a contact from the project. The contact stays in the group.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign link, `403` without `organisation.schreiben`.
+
+---
+
+## Organization: Helper Directory and Requests
+
+A group's helper directory (people with and without an account) and the projects' request lists (#542): who was asked for which project, with reply, shifts, wishes, and who asked.
+
+- **Permissions:** All routes in this section require `organisation.helfer` (default roles Organization and Board, not Member), `403` without it. This applies to reading, too: the directory holds phone, email, and notes of people without an account; they are never visible without this permission, not even to members with `organisation.lesen`.
+- **Module and group:** If the module is switched off or the caller is not a member, all routes respond with `404`, as they do for an unknown or foreign person, request, or a foreign project. `422` with a German message in `detail` for values that break a rule (for example a member or person of another group).
+- **Deleting:** If a person is deleted, their requests on the projects are kept but anonymized: `person_id`, `note`, and `wishes` are then `null`, `name` is "Person gelöscht".
+
+### GET /api/v1/g/{slug}/organisation/helpers
+
+Lists the group's helper directory by last name.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `q` | text, at most 200 characters | searches name, affiliation, phone, and email |
+| `circle` | text, at most 200 characters | only this circle |
+| `affiliation` | text, at most 200 characters | only this affiliation |
+| `archived` | bool, default `false` | `true` returns the archived instead of the active people |
+| `stale` | bool, default `false` | only people who are proposed for deletion (not asked for longer than `retention_years`) |
+
+- **Response `200`:** list of [`HelperOut`](modelle.md#helperout)
+- **Errors:** `403` without `organisation.helfer`, `422` for a search text that is too long.
+
+### POST /api/v1/g/{slug}/organisation/helpers
+
+Creates a person in the helper directory.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`HelperInput`](modelle.md#helperinput). `last_name` is required.
+- **Response `201`:** [`HelperOut`](modelle.md#helperout)
+- **Errors:** `403` without `organisation.helfer`, `422` for an empty or too long name, fields that are too long, or a circle that is not in the group's list.
+
+### POST /api/v1/g/{slug}/organisation/helpers/from-members
+
+Adds members to the directory. The person is linked to the membership; their name follows the display name. Members who are already in the directory are skipped.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`MembersInput`](modelle.md#membersinput)
+- **Response `201`:** list of [`HelperOut`](modelle.md#helperout) of the newly created people (empty if all were already there)
+- **Errors:** `403` without `organisation.helfer`, `422` for a membership of another group (or unknown), an unknown circle, or an empty or too long list.
+
+### GET /api/v1/g/{slug}/organisation/helpers/settings
+
+Reads the directory's circles and retention period.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `200`:** [`HelperSettingsOut`](modelle.md#helpersettingsout)
+- **Errors:** `403` without `organisation.helfer`.
+
+### PATCH /api/v1/g/{slug}/organisation/helpers/settings
+
+Changes circles and retention period, only the fields sent. A person keeps their circle even if it drops out of the list.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`HelperSettingsPatch`](modelle.md#helpersettingspatch)
+- **Response `200`:** [`HelperSettingsOut`](modelle.md#helpersettingsout) as stored
+- **Errors:** `403` without `organisation.helfer`, `422` for a circle that is too long or a number outside 1 to 20.
+
+### GET /api/v1/g/{slug}/organisation/helpers/{helper_id}
+
+Reads a person in the directory.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `200`:** [`HelperOut`](modelle.md#helperout)
+- **Errors:** `404` for an unknown or foreign person, `403` without `organisation.helfer`.
+
+### PATCH /api/v1/g/{slug}/organisation/helpers/{helper_id}
+
+Changes a person, only the fields sent. A `null` sent clears an optional field.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`HelperPatch`](modelle.md#helperpatch)
+- **Response `200`:** [`HelperOut`](modelle.md#helperout)
+- **Errors:** `404` for an unknown or foreign person, `403` without `organisation.helfer`, `422` as for creating, plus for a `null` sent for `last_name` or `archived` ("Das Feld last_name braucht einen Wert.").
+
+### DELETE /api/v1/g/{slug}/organisation/helpers/{helper_id}
+
+Deletes a person. Their requests remain anonymized (see above).
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign person, `403` without `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/helpers/{helper_id}/requests
+
+Lists the projects for which the person was asked, newest first, with reply and shifts.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `200`:** list of [`HelperProjectOut`](modelle.md#helperprojectout)
+- **Errors:** `404` for an unknown or foreign person, `403` without `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/requests
+
+Reads a project's request list by name, with the replies of the predecessor project ("previous year").
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `status` | [`RequestStatus`](modelle.md#requeststatus) | only this reply |
+| `mine` | bool, default `false` | only requests that the caller made ("asked by me"); an app admin without membership gets an empty list |
+| `circle` | text, at most 200 characters | only people of this circle |
+| `q` | text, at most 200 characters | searches the names |
+
+- **Response `200`:** list of [`HelperRequestOut`](modelle.md#helperrequestout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.helfer`, `422` for an unknown `status` or a text that is too long.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/requests
+
+Puts people from the directory on the request list. Anyone already on it is skipped.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`HelperRequestInput`](modelle.md#helperrequestinput)
+- **Response `201`:** list of [`HelperRequestOut`](modelle.md#helperrequestout) of the new requests
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.helfer`, `422` for a person of another group (or unknown) or an empty or too long list.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/requests/previous
+
+"Take over previous year": puts every person of the predecessor project openly on the list. The people's notes stay; notes and wishes of the old requests do not come along. Anyone already on the list is skipped.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `200`:** [`TakeOverOut`](modelle.md#takeoverout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.helfer`, `422` if the project has no predecessor project.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/requests/export
+
+Downloads the request list as an Excel or CSV file, a working list for those who ask. It contains phone, email, and notes.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Query:** `format` (`xlsx` or `csv`, default `xlsx`).
+- **Response `200`:** the file (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` or `text/csv; charset=utf-8`) with `Content-Disposition: attachment`. The columns carry names that the directory's import recognizes: `Vorname`, `Nachname`, `Telefon`, `E-Mail`, `Kreis`, `Zuordnung`, `Antwort`, `Angefragt von`, `Angefragt am`, plus shifts, wishes, note, and the previous year's reply.
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.helfer`, `422` for an unknown `format`, `429` above the "export" limit (30 per 60 seconds and user, shared with the other exports, `Retry-After` gives the seconds).
+
+### GET /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}
+
+Reads a request.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `200`:** [`HelperRequestOut`](modelle.md#helperrequestout)
+- **Errors:** `404` for an unknown or foreign request, `403` without `organisation.helfer`.
+
+### PATCH /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}
+
+Changes a request, only the fields sent. If the reply changes from `open` to another and the requester is missing, the caller and today's date are entered.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`HelperRequestPatch`](modelle.md#helperrequestpatch)
+- **Response `200`:** [`HelperRequestOut`](modelle.md#helperrequestout)
+- **Errors:** `404` for an unknown or foreign request, `403` without `organisation.helfer`, `422` for a value that breaks a rule (for example shifts outside 0 to 99 or a requester from another group), and for a `null` sent for `status` ("Das Feld status braucht einen Wert.").
+
+### DELETE /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}
+
+Removes a request from the list. The person stays in the directory.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign request, `403` without `organisation.helfer`.
+
+### GET /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}/events
+
+Returns the request's history (log kind `organisation.request`), newest entries first.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Query:** `event` (text, at most 32 characters, only this event), `page` (number 1 to 10000, default 1, beyond the end the last page is returned). 25 entries per page.
+- **Response `200`:** [`EventPageOut`](modelle.md#eventpageout). Event `correction` is a correction; the other events describe created and changed requests with `data.changes` = `{field: [old, new]}`.
+- **Errors:** `404` for an unknown or foreign request, `403` without `organisation.helfer`.
+
+### POST /api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}/events
+
+Adds a correction to the history (`event` = `correction`). Earlier entries stay unchanged.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`CorrectionInput`](modelle.md#correctioninput)
+- **Response `201`:** [`EventOut`](modelle.md#eventout)
+- **Errors:** `404` and `403` as above, `422` for an empty note or one consisting only of whitespace ("Bitte eine Notiz angeben.") or more than 2000 characters.
+
+---
+
+## Organization: Templates and Recurrence
+
+Templates for recurring events (#448). A template holds work packages, tasks, milestones, and checklists with days relative to the event day (for `project`, to the first day) and with roles instead of people. The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, `422` with a German message in `detail`).
+
+- **Permissions:** All template routes require `organisation.vorlagen`, `403` without it. Creating a project from a template additionally requires `organisation.schreiben`. `copy` and `shift` require only `organisation.schreiben`.
+- **Foreign groups:** An unknown template, an unknown project, or one of another group responds with `404`. This also applies to `template_id` in the body of `POST …/projects/{project_id}/template`.
+- **Document:** A template is the same document as the file for export and import ([`TemplateDocument`](modelle.md#templatedocument), format `tutti.organisation.template`, version 1). The API rejects unknown fields with `422`.
+- **Error `422` when writing a template:** violation of a rule, e.g., an offset outside the allowed range, a time that is not on a quarter hour, a reference to an unknown key, or a cycle in `depends_on`.
+
+### GET /api/v1/g/{slug}/organisation/templates
+
+Lists the group's templates by name.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `200`:** list of [`TemplateSummaryOut`](modelle.md#templatesummaryout) with the number of entries and the projects created from it.
+- **Errors:** `403` without `organisation.vorlagen`.
+
+### POST /api/v1/g/{slug}/organisation/templates
+
+Creates a template from a document, such as an exported file.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** [`TemplateDocument`](modelle.md#templatedocument)
+- **Response `201`:** [`TemplateOut`](modelle.md#templateout)
+- **Errors:** `403` without `organisation.vorlagen`, `422` see above.
+
+### GET /api/v1/g/{slug}/organisation/templates/{template_id}
+
+Reads a template with its entire content.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `200`:** [`TemplateOut`](modelle.md#templateout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`.
+
+### PUT /api/v1/g/{slug}/organisation/templates/{template_id}
+
+Replaces a template's entire content. Projects that were already created do not change.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** [`TemplateDocument`](modelle.md#templatedocument)
+- **Response `200`:** [`TemplateOut`](modelle.md#templateout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`, `422` see above.
+
+### DELETE /api/v1/g/{slug}/organisation/templates/{template_id}
+
+Deletes a template. Projects that were created from it remain.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`.
+
+### GET /api/v1/g/{slug}/organisation/templates/{template_id}/preview
+
+Converts the template's days to an anchor day and suggests people. The suggestions come from the template's latest project: for each role, the person who most often held it there. The route writes nothing.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Query:** `anchor` (date `YYYY-MM-DD`, required): event day for `event`, first day for `project`.
+- **Response `200`:** [`PreviewOut`](modelle.md#previewout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`, `422` for a missing or invalid `anchor`.
+
+### POST /api/v1/g/{slug}/organisation/templates/{template_id}/projects
+
+Creates a project from a template. The project afterward no longer depends on the template: it remembers `origin_template_id` and the template's latest project as `origin_project_id`; later changes to the template do not affect it.
+
+- **Role:** member with `organisation.vorlagen` and `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`UseInput`](modelle.md#useinput). If `people` or `lead` are missing, the suggestions apply as in the preview; `lead` as `{}` leaves the lead empty, roles not named in `people` stay without a person.
+- **Response `201`:** [`ProjectOut`](modelle.md#projectout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen` or without `organisation.schreiben`, `422` without `anchor` (required) or if a `membership_id` does not belong to a member of the group.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/people
+
+Lists the people who are responsible for something in the project, with their previous role. The `person_key` values are the keys for `roles` when saving as a template.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `200`:** list of [`PersonOfProjectOut`](modelle.md#personofprojectout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.vorlagen`, `422` if the project has days but no day to which it is anchored (event day or first day), or an event has days but no event day yet.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/template
+
+Saves a project as a template: days become offsets to the event day, people become roles, states, checkmarks, and completion days are dropped.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** [`SaveInput`](modelle.md#saveinput). With `template_id`, the route replaces the content of that template; otherwise it creates a new one.
+- **Response `201`:** [`TemplateOut`](modelle.md#templateout)
+- **Errors:** `404` for an unknown or foreign project or a `template_id` of another group, `403` without `organisation.vorlagen`, `422` if the project has days but no anchor day, if an event has days but no event day yet, or a value violates a rule. Without `organisation.schreiben`, the project stays unchanged; with the permission, the route also writes the roles into the project's entries so that the next project can suggest the people.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/copy
+
+"Plan next time": plans a project without a template once more on a new day. The days move with the anchor day, contacts come along, states, checkmarks, and completion days do not. The original appears in the result as `origin_project_id`.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`CopyInput`](modelle.md#copyinput). With `requests: true`, the requests to helpers (#542) come into the new project as open requests. This additionally requires `organisation.helfer`, because the requests carry names from the helper directory.
+- **Response `201`:** [`ProjectOut`](modelle.md#projectout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben` or, with `requests: true`, without `organisation.helfer`, `422` without `anchor` (required) or for an event that has days but no event day yet.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift
+
+Shifts all of a project's days, to a new anchor day or by a number of days. The project's log carries the event `shifted`.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation`.
+- **Body:** [`ShiftInput`](modelle.md#shiftinput), exactly one of `anchor` and `days`.
+- **Response `200`:** [`ProjectOut`](modelle.md#projectout) with the new days
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schreiben`, `422` if neither or both values are sent ("Bitte entweder anchor oder days angeben."), if `anchor` comes with a project without an anchor day, or if `days` is 0.
+
+---
+
+## Organization: Shift Plan
+
+A project's shift plan (#541): days, areas, shifts with assigned people and placeholders, and responsibilities (persons in charge, first, last). The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, `422` with a German message in `detail`).
+
+- **Permissions:** Reading requires only `organisation.lesen`; the plan contains names, never phone numbers. Every change requires `organisation.schichten`, `403` without it. The roles Organization and Board have the permission, the role Member does not. It is independent of `organisation.schreiben` and `organisation.helfer`.
+- **Foreign groups:** An unknown project, an unknown day, area, shift, assignment, or responsibility, or one of another group responds with `404`.
+- **Version:** Every shift carries a `version` that increases with every change to the shift or its places. Whoever changes the shift or places or deletes the shift sends the `version` that was read (in the body, for `DELETE` as a query). If it differs, the API responds with `409` and the German message in `detail`; this way two organizers do not overwrite each other. Without `version`, the check is skipped.
+- **Changing with `PATCH`:** Only fields sent change. `null` clears only fields that may be empty (title of a day, color of an area, end and label of a shift, placeholder and own time of a place); `null` for a required field such as `needed`, `kind`, `places`, or `tentative` responds with `422`. A changed shift resets own times that are no longer within it to the whole shift. An own end time "until close" extends at most to 03:00 the next day. Archived people cannot be reassigned.
+- **Times:** Times are on quarter hours. An end before the start means the next day; `until_close` ("until close") appears without `ends_at`.
+- **More than needed:** More people may be assigned than needed (`over`). Overlaps of a person with other shifts are shown by `…/shift-plan/people`; they prevent nothing.
+- **Helper directory:** The number of shifts per person flows into the requests as `shifts_planned`; `mismatch` shows where acceptance and plan diverge (see [`HelperRequestOut`](modelle.md#helperrequestout)).
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan
+
+Reads the whole plan: days, areas, shifts with places (by day and start), responsibilities, and the figures overall, per day, and per area.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ShiftPlanOut`](modelle.md#shiftplanout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan/people
+
+Lists every person in the plan (directory person or member) with their shifts and responsibilities by name.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `overlaps` | bool, default `false` | only people whose shifts overlap |
+
+- **Response `200`:** list of [`ShiftPersonOut`](modelle.md#shiftpersonout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### GET /api/v1/g/{slug}/organisation/shifts/{shift_id}
+
+Reads a shift with its places and `version`.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`ShiftOut`](modelle.md#shiftout)
+- **Errors:** `404` for an unknown or foreign shift, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-days
+
+Adds a day to the plan (setup, event, or teardown).
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftDayInput`](modelle.md#shiftdayinput)
+- **Response `201`:** [`ShiftDayOut`](modelle.md#shiftdayout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`, `422` for a day that the plan already has, or when the upper limit is exceeded.
+
+### PATCH /api/v1/g/{slug}/organisation/shift-days/{shift_day_id}
+
+Changes a day, only the fields sent.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftDayPatch`](modelle.md#shiftdaypatch)
+- **Response `200`:** [`ShiftDayOut`](modelle.md#shiftdayout)
+- **Errors:** `404` for an unknown or foreign day, `403` without `organisation.schichten`, `422` as for creating.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-days/{shift_day_id}
+
+Deletes a day with its shifts, places, and responsibilities. If the bring list (#544) has categories on that day, it stays: first delete the categories or move them to another day.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign day, `403` without `organisation.schichten`, `422` as long as the bring list has categories on that day.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-areas
+
+Adds an area to the plan, for example cash desk or dishwashing.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftAreaInput`](modelle.md#shiftareainput)
+- **Response `201`:** [`ShiftAreaOut`](modelle.md#shiftareaout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`, `422` for a name that the plan already has, an unknown color, or when the upper limit is exceeded.
+
+### PATCH /api/v1/g/{slug}/organisation/shift-areas/{shift_area_id}
+
+Changes an area, only the fields sent.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftAreaPatch`](modelle.md#shiftareapatch)
+- **Response `200`:** [`ShiftAreaOut`](modelle.md#shiftareaout)
+- **Errors:** `404` for an unknown or foreign area, `403` without `organisation.schichten`, `422` as for creating.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-areas/{shift_area_id}
+
+Deletes an area with its shifts, places, and persons in charge.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign area, `403` without `organisation.schichten`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan/shifts
+
+Adds a shift to an area on a day.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftCreateInput`](modelle.md#shiftcreateinput)
+- **Response `201`:** [`ShiftOut`](modelle.md#shiftout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`, `422` for times off the quarter hours, a day or area of another project, or when the upper limit is exceeded.
+
+### PATCH /api/v1/g/{slug}/organisation/shifts/{shift_id}
+
+Changes a shift, only the fields sent. The places stay.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftPatch`](modelle.md#shiftpatch), with the `version` that was read.
+- **Response `200`:** [`ShiftOut`](modelle.md#shiftout)
+- **Errors:** `404` for an unknown or foreign shift, `403` without `organisation.schichten`, `409` if the shift has changed since it was read, `422` as for creating.
+
+### DELETE /api/v1/g/{slug}/organisation/shifts/{shift_id}
+
+Deletes a shift with its places.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `version` | number, optional | version of the shift that was read; a different one results in `409` |
+
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign shift, `403` without `organisation.schichten`, `409` for a differing `version`.
+
+### POST /api/v1/g/{slug}/organisation/shifts/{shift_id}/assignments
+
+Fills places of a shift with a person from the directory or a placeholder (a group that gets names only later).
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftAssignmentInput`](modelle.md#shiftassignmentinput), with the `version` of the shift that was read.
+- **Response `201`:** [`ShiftOut`](modelle.md#shiftout), the shift with all places and new `version`.
+- **Errors:** `404` for an unknown or foreign shift, `403` without `organisation.schichten`, `409` if the shift has changed since it was read, `422` for a person of another group, a person who is already in the shift, an own time outside the shift, or if neither person nor placeholder is sent.
+
+### PATCH /api/v1/g/{slug}/organisation/shift-assignments/{shift_assignment_id}
+
+Changes own time, "tentative", or the number of places of a placeholder.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftAssignmentPatch`](modelle.md#shiftassignmentpatch), with the `version` of the shift that was read.
+- **Response `200`:** [`ShiftOut`](modelle.md#shiftout)
+- **Errors:** `404` for an unknown or foreign assignment, `403` without `organisation.schichten`, `409` for a differing `version`, `422` for a value that violates a rule.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-assignments/{shift_assignment_id}
+
+Frees a place again.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `version` | number, optional | version of the shift that was read; a different one results in `409` |
+
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign assignment, `403` without `organisation.schichten`, `409` for a differing `version`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/shift-roles
+
+Enters a person in charge, a first, or a last person for a day.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`ShiftRoleInput`](modelle.md#shiftroleinput)
+- **Response `201`:** [`ShiftRoleOut`](modelle.md#shiftroleout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`, `422` for `lead` without an area, person and member at the same time, a person or member of another group, neither person nor role, or when the upper limit is exceeded.
+
+### DELETE /api/v1/g/{slug}/organisation/shift-roles/{shift_role_id}
+
+Deletes a responsibility.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign responsibility, `403` without `organisation.schichten`.
+
+---
+
+## Organization: Bring List
+
+A project's bring list (#544): per day of the shift plan, categories such as cake or salad with the need and the commitments with person, kind, quantity, note, and "uncertain". The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, `422` with a German message in `detail`).
+
+- **Permissions:** Reading requires only `organisation.lesen`; the list contains names, never phone numbers. Every change requires `organisation.helfer` (roles Organization and Board), `403` without it. Members do not sign themselves up.
+- **Foreign groups:** An unknown project, an unknown category or commitment, or one of another group responds with `404`.
+- **Days:** A category belongs to a day of the same project's shift plan (`day_id`, see "Organization: Shift Plan"). A name appears only once per day (case-insensitive).
+- **Figures:** Uncertain commitments (`tentative`) count separately and do not cover the need. `missing` and `surplus` of a day are the sums of its categories; a surplus of cake does not offset missing salads. A need of `0` means "no target": nothing is missing, nothing is too much.
+- **Previous year:** If the project has a predecessor project (#448), each category carries in `last_year` the figures of the category of the same name on the same day (distance to the anchor day) of the predecessor.
+- **Deleted people:** If a person is deleted from the helper directory, their commitments remain with `person_id` `null` and the name "Person gelöscht" and keep counting as before; `tentative` stays.
+- **Copies and templates:** "Plan next time" and templates take over categories and need (part `bring` in `extras`), never commitments.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/bring-list
+
+Reads the list: each day of the shift plan with its categories (in their order), their commitments and figures, the sums per day and overall, and the previous year's figures.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`BringListOut`](modelle.md#bringlistout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/bring-categories
+
+Creates a category on a day.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`BringCategoryInput`](modelle.md#bringcategoryinput)
+- **Response `201`:** [`BringCategoryOut`](modelle.md#bringcategoryout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.helfer`, `422` for a day of another project, a name that the day already has, or for more than 200 categories per project.
+
+### GET /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}
+
+Reads a category with commitments, figures, and the previous year's.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`BringCategoryOut`](modelle.md#bringcategoryout)
+- **Errors:** `404` for an unknown or foreign category, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}
+
+Changes day, name, need, or order, only the fields sent. The commitments stay with the category, even on another day. Without `position` (or with `null`), the category keeps its place; on a new day it goes to the end.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`BringCategoryPatch`](modelle.md#bringcategorypatch)
+- **Response `200`:** [`BringCategoryOut`](modelle.md#bringcategoryout)
+- **Errors:** `404` for an unknown or foreign category, `403` without `organisation.helfer`, `422` as for creating and for `null` in `day_id`, `name`, or `needed`.
+
+### DELETE /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}
+
+Deletes a category with all commitments.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign category, `403` without `organisation.helfer`.
+
+### POST /api/v1/g/{slug}/organisation/bring-categories/{bring_category_id}/pledges
+
+Enters a commitment: a person from the helper directory or a name. The same person may commit to several kinds.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`BringPledgeInput`](modelle.md#bringpledgeinput)
+- **Response `201`:** [`BringPledgeOut`](modelle.md#bringpledgeout)
+- **Errors:** `404` for an unknown or foreign category, `403` without `organisation.helfer`, `422` without person and name, for a person of another group, or for more than 500 commitments per category.
+
+### PATCH /api/v1/g/{slug}/organisation/bring-pledges/{bring_pledge_id}
+
+Changes a commitment, only the fields sent. A `person_id` replaces the name, a `name` without `person_id` replaces the person.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Body:** [`BringPledgePatch`](modelle.md#bringpledgepatch)
+- **Response `200`:** [`BringPledgeOut`](modelle.md#bringpledgeout)
+- **Errors:** `404` for an unknown or foreign commitment, `403` without `organisation.helfer`, `422` as for creating and for `null` in `quantity` or `tentative`.
+
+### DELETE /api/v1/g/{slug}/organisation/bring-pledges/{bring_pledge_id}
+
+Deletes a commitment.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign commitment, `403` without `organisation.helfer`.
+
+---
+
+## Organization: Links with Inventory and Score Archive
+
+A project refers to material from the inventory (reservation for a period) and to setlists from the score archive (#453). The rules of the section "Organization: Projects" apply (non-member `404`, German message in `detail`).
+
+- **Permissions:** Reading requires `organisation.lesen`, every change `organisation.schreiben`, otherwise `403`.
+- **Modules:** The reservation routes respond with `404` as long as the group's module `inventar` is switched off or the user may not read the inventory (`inventar.lesen`); the setlist routes as long as `noten` is off or `noten.lesen` is missing. This also applies to `GET`, `PATCH`, and `DELETE` of a single reservation or link.
+- **Foreign groups:** An unknown project, an unknown reservation or link, or one of another group responds with `404`.
+- **Error `422`:** `detail` is a German text for an item that the group does not see, a period with the end before the start or longer than a year, units that do not fit (above 1 for a single piece, above the stock), a setlist of another group, or one already linked. The web interface shows the same errors with `400`, the API with `422`.
+- **Reservation:** A project's reservation is a real reservation. In the period, the item is issued to no one else, see [Inventory: Issuing](#inventory-issuing). Anyone who has `organisation.schreiben` or `inventar.schreiben` may override it (`override_reservation`) or cancel it. Canceled and completed projects do not block; stocks reserve units. `hints` of a reservation warn if the item is issued or in repair during the period or was reserved twice.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/reservations
+
+Lists the project's reserved items by first day and name, with hints.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation` (and `inventar`).
+- **Response `200`:** list of [`ReservationOut`](modelle.md#reservationout)
+- **Errors:** `404` for an unknown or foreign project and if the inventory is switched off, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/reservations
+
+Reserves an item for a period of the project.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation` (and `inventar`).
+- **Body:** [`ReservationInput`](modelle.md#reservationinput)
+- **Response `201`:** [`ReservationOut`](modelle.md#reservationout)
+- **Errors:** `404` for an unknown or foreign project and if the inventory is switched off, `403` without `organisation.schreiben`, `422` for an unknown or invisible item, an item of another group (shared; only own items can be reserved), an end before the start, a period longer than a year, or units that do not fit.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/reservations/checklist
+
+Turns the reservations into the project's "Material" checklist or adds what is missing from it.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation` (and `inventar`).
+- **Response `200`:** [`MaterialChecklistOut`](modelle.md#materialchecklistout), `added` is 0 if the list already had every item
+- **Errors:** `404` for an unknown or foreign project and if the inventory is switched off, `403` without `organisation.schreiben`, `422` without reservations.
+
+### GET /api/v1/g/{slug}/organisation/reservations/{reservation_id}
+
+Reads a reservation with its hints.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation` (and `inventar`).
+- **Response `200`:** [`ReservationOut`](modelle.md#reservationout)
+- **Errors:** `404` for an unknown or foreign reservation and if the inventory is switched off, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/reservations/{reservation_id}
+
+Changes a reservation's period, units, or note, only the fields sent. The item stays.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation` (and `inventar`).
+- **Body:** [`ReservationPatch`](modelle.md#reservationpatch)
+- **Response `200`:** [`ReservationOut`](modelle.md#reservationout)
+- **Errors:** `404` as above, `403` without `organisation.schreiben`, `422` for a wrong period or units that do not fit.
+
+### DELETE /api/v1/g/{slug}/organisation/reservations/{reservation_id}
+
+Cancels the reservation; the item is free again in the period.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation` (and `inventar`).
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign reservation and if the inventory is switched off, `403` without `organisation.schreiben`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/setlists
+
+Lists the setlists linked to the project by their day, with the paths of the setlist and folder.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation` (and `noten`).
+- **Response `200`:** list of [`ReferenceOut`](modelle.md#referenceout)
+- **Errors:** `404` for an unknown or foreign project and if the score archive is switched off, `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/setlists
+
+Links a setlist of the group to the project.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation` (and `noten`).
+- **Body:** [`ReferenceInput`](modelle.md#referenceinput)
+- **Response `201`:** [`ReferenceOut`](modelle.md#referenceout)
+- **Errors:** `404` for an unknown or foreign project and if the score archive is switched off, `403` without `organisation.schreiben`, `422` for a setlist of another group, an unknown one, or one that is already linked.
+
+### DELETE /api/v1/g/{slug}/organisation/references/{reference_id}
+
+Removes the link to a setlist; the setlist stays.
+
+- **Role:** member with `organisation.schreiben`. **Module:** `organisation` (and `noten`).
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign link and if the score archive is switched off, `403` without `organisation.schreiben`.
+
+---
+
+## Organization: My Tasks
+
+The tasks assigned to the token's member (#444). For members who only check off their own tasks without seeing the plan.
+
+- **Permissions:** The routes require `organisation.eigene`, not `organisation.lesen`.
+- **Module and group:** If the group's module `organisation` is switched off, all routes respond with `404`. Likewise without membership in the group, that is, for an app admin without membership. An AI assistant on the MCP server calls the routes as the signed-in member and gets that member's own tasks.
+- **Foreign tasks:** A task that is assigned to another member, belongs to another group, or does not exist responds with `404`.
+- Only status, notes, and checking off own checklist items are possible; the organizers may do more (see above).
+
+### GET /api/v1/g/{slug}/organisation/mine
+
+Lists the member's tasks: open and recently completed ones, plus the assigned checklist items and the shifts and responsibilities in the shift plan (read only, #541).
+
+- **Role:** member with `organisation.eigene`. **Module:** `organisation`.
+- **Response `200`:** [`MyTasksOut`](modelle.md#mytasksout)
+- **Errors:** `404` without membership, `403` without `organisation.eigene`.
+
+### POST /api/v1/g/{slug}/organisation/mine/{task_id}/status
+
+Sets the status of an own task.
+
+- **Role:** member with `organisation.eigene`. **Module:** `organisation`.
+- **Body:** [`MyStatusInput`](modelle.md#mystatusinput): `open`, `in_progress`, or `done`.
+- **Response `200`:** [`MyTaskOut`](modelle.md#mytaskout)
+- **Errors:** `404` for a foreign or unknown task or without membership, `403` without `organisation.eigene`, `422` for `dropped` (`detail` "Diesen Status setzen die Organisatoren."), an unknown value, a task that the organizers have set to "dropped", or a task of a completed or canceled project.
+
+### POST /api/v1/g/{slug}/organisation/mine/{task_id}/notes
+
+Adds a note to an own task.
+
+- **Role:** member with `organisation.eigene`. **Module:** `organisation`.
+- **Body:** [`NoteInput`](modelle.md#noteinput)
+- **Response `201`:** [`MyTaskOut`](modelle.md#mytaskout)
+- **Errors:** `404` for a foreign or unknown task or without membership, `403` without `organisation.eigene`, `422` for an empty or too long note, a dropped task, or a task of a completed or canceled project.
+
+### POST /api/v1/g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check
+
+Checks off an own checklist item or removes the checkmark (#447). An item is own if its responsible person is the token's member.
+
+- **Role:** member with `organisation.eigene`. **Module:** `organisation`.
+- **Body:** [`CheckInput`](modelle.md#checkinput)
+- **Response `200`:** [`MyChecklistItemOut`](modelle.md#mychecklistitemout)
+- **Errors:** `404` for a foreign or unknown item or without membership, `403` without `organisation.eigene`, `422` for an item of a completed or canceled project ("Das Projekt ist abgeschlossen, die Liste ändert sich nicht mehr.").
+
+---
+
+## Organization: Offline Sync
+
+### GET /api/v1/g/{slug}/organisation/changes
+
+What has changed in the group's planning since the last sync (#451): new and changed projects, work packages, tasks, milestones, checklists with their items, notes and documents, the shift plan (days, areas, shifts, places, and persons in charge), plus entries that were deleted. The basis of the app's offline planning for the festival day, see [Sync planning offline](ablaeufe.md#syncing-planning-offline). The shift plan comes with names only (decision of 2026-12-06): phone, email, and notes from the helper directory never appear in the response. The helper directory, contacts, and bring list are not part of it; they contain data of people without an account and stay online. Read only; writing stays online with the routes above.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`. If the module is switched off in the group, the server responds with `404`.
+- **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (objects of all kinds and deletions together).
+- **Response `200`:** [`OrganisationChangesOut`](modelle.md#organisationchangesout). The objects come as simple rows without the figures that the pages compute (progress, next milestone, state of a milestone, overdue tasks, conflicts in the schedule); the app computes them from the rows it holds. Tasks and milestones carry in `depends_on` what they wait for. A checklist's items are in `checklist_items`, documents in `documents` as in `GET …/projects/{project_id}/documents`; the app downloads the files via `file_url`. The shift plan is in `shift_days`, `shift_areas`, `shifts`, `shift_assignments`, and `shift_roles`; shifts carry their `version` as in `PATCH …/shifts/{shift_id}`, so the app can send changes after the festival day with a conflict check. Places and persons in charge carry the displayed name (`name`): for a person from the helper directory who is linked to a member, that member's current display name, otherwise first and last name, for a placeholder the group; a deleted person appears as `kind` = `deleted` with "Person gelöscht". If a name changes (helper directory or the member's display name), the affected places and persons in charge come again. An object appears at most once per page with its current state. `has_more` true means: continue querying immediately with `cursor`.
+  - **Full sync** (without `since`): kind by kind (projects, packages, tasks, milestones, checklists, items, notes, documents, shift days, areas, shifts, places, persons in charge), each by `id`, `full` is true on all pages.
+  - **Delta** (with `since`): entries in the order of their change. An object comes back when it is changed itself. In addition, a task or milestone comes back when a dependency is added or removed or a predecessor is deleted, and everything that was in a deleted work package (tasks, milestones, checklists, notes, then without a package), as well as the documents of a deleted task. `deleted` names deleted objects with their kind. A deleted project takes everything in it along, a deleted checklist its items; these do not appear individually in `deleted`. Rows of the shift plan, by contrast, always appear individually in `deleted`, even if a day, an area, a shift, or the whole project takes them along.
+- **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}` if the cursor is unreadable, comes from the future, is older than the state from which the group still knows deletions (90 days), or the group's permissions have changed (`rights_version`). The app then does a full sync without `since`. `422` for a `limit` outside the range. `401` without a valid token, `403` without `organisation.lesen`, `404` for a non-member and if the module is switched off.

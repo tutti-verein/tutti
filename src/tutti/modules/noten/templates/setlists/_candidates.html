@@ -8,19 +8,19 @@
   <li class="nw-row">
     <span class="nw-grow">
       <strong>{{ score_set.piece.title }}</strong>
-      <small>{{ score_set.piece.composer or "" }}{% if score_set.archive_number %} · Nr. {{ score_set.archive_number }}{% endif %}</small>
+      <small>{{ score_set.piece.composer or "" }}{% if score_set.archive_number %} · {{ _("Nr. %(number)s", number=score_set.archive_number) }}{% endif %}</small>
       {% if score_set.id in loans %}
-      <span class="d-block mt-1">{{ loan_badge(loans.get(score_set.id)) }}{% if score_set.id in late_loans %} <span class="nw-badge nw-badge-warn">nicht zurück bis zum Termin</span>{% endif %}</span>
+      <span class="d-block mt-1">{{ loan_badge(loans.get(score_set.id)) }}{% if score_set.id in late_loans %} <span class="nw-badge nw-badge-warn">{{ _("nicht zurück bis zum Termin") }}</span>{% endif %}</span>
       {% endif %}
     </span>
     <button class="btn btn-sm btn-outline-secondary" type="button" data-add-piece
             data-id="{{ score_set.id }}" data-title="{{ score_set.piece.title }}"
             data-subtitle="{{ score_set.piece.composer or '' }}{% if score_set.piece.duration_seconds %} · {{ score_set.piece.duration_seconds|duration }}{% endif %}">
-      <i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen<span class="visually-hidden">: {{ score_set.piece.title }}</span>
+      <i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}<span class="visually-hidden">: {{ score_set.piece.title }}</span>
     </button>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<p class="nw-muted mt-2 mb-0">Keine Notensätze gefunden.</p>
+<p class="nw-muted mt-2 mb-0">{{ _("Keine Notensätze gefunden.") }}</p>
 {% endif %}

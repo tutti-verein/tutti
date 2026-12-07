@@ -7,22 +7,22 @@
    loan events without recipient data for roles that may not lend. #}
 <section class="nw-section" id="verlauf" aria-labelledby="history-heading">
   <div class="nw-section-head">
-    <h2 id="history-heading">Verlauf</h2>
+    <h2 id="history-heading">{{ _("Verlauf") }}</h2>
     <form class="nw-inline nw-history-filter" method="get" action="{{ history_url }}" hx-get="{{ history_url }}" hx-target="#verlauf" hx-swap="outerHTML" hx-trigger="change">
-      <label class="visually-hidden" for="history-event">Ereignis</label>
+      <label class="visually-hidden" for="history-event">{{ _("Ereignis") }}</label>
       <select class="form-select form-select-sm" id="history-event" name="event">
-        <option value="">Alle Ereignisse</option>
+        <option value="">{{ _("Alle Ereignisse") }}</option>
         {% for key, label in history_events.items() %}
         <option value="{{ key }}"{% if key == history_event %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
-      <label class="visually-hidden" for="history-per-page">Einträge je Seite</label>
+      <label class="visually-hidden" for="history-per-page">{{ _("Einträge je Seite") }}</label>
       <select class="form-select form-select-sm" id="history-per-page" name="per_page">
         {% for size in history_page_sizes %}
-        <option value="{{ size }}"{% if size == history_per_page %} selected{% endif %}>{{ size }} je Seite</option>
+        <option value="{{ size }}"{% if size == history_per_page %} selected{% endif %}>{{ _("%(size)s je Seite", size=size) }}</option>
         {% endfor %}
       </select>
-      <noscript><button class="btn btn-sm btn-outline-secondary">Anzeigen</button></noscript>
+      <noscript><button class="btn btn-sm btn-outline-secondary">{{ _("Anzeigen") }}</button></noscript>
     </form>
   </div>
 
@@ -33,14 +33,14 @@
     <li class="nw-note">
       <div class="nw-note-head">
         <strong>{{ kind.event_label(entry.event) }}</strong>
-        <small>{{ entry.occurred_at|datetime_de }} · {{ entry.actor_name or "System" }}</small>
+        <small>{{ entry.occurred_at|datetime_de }} · {{ entry.actor_name or _("System") }}</small>
       </div>
       {% if entry.event == "counted" %}
-      <p>{{ data.scope }}: {{ data.result }}{% if data.condition %} · Zustand: {{ data.condition }}{% endif %}{% if data.note %} · {{ data.note }}{% endif %}</p>
+      <p>{{ data.scope }}: {{ data.result }}{% if data.condition %} · {{ _("Zustand: %(condition)s", condition=data.condition) }}{% endif %}{% if data.note %} · {{ data.note }}{% endif %}</p>
       {% elif entry.event == "damage_reported" %}
-      <p>{{ data.report }}: {{ data.description }} · {{ data.status }}{% if data.reported_by %} · gemeldet von {{ data.reported_by }}{% elif data.lending_group %} · gemeldet von einem Mitglied von {{ data.lending_group }}{% endif %}</p>
+      <p>{{ data.report }}: {{ data.description }} · {{ data.status }}{% if data.reported_by %} · {{ _("gemeldet von %(name)s", name=data.reported_by) }}{% elif data.lending_group %} · {{ _("gemeldet von einem Mitglied von %(group)s", group=data.lending_group) }}{% endif %}</p>
       {% elif entry.event in ("maintenance_added", "maintenance_changed", "maintenance_deleted") %}
-      <p>{{ data.kind }}: {{ data.description }} · {{ data.status }}{% if data.done_on %} · erledigt {{ data.done_on|history_value }}{% endif %}{% if data.provider %} · {{ data.provider }}{% endif %}{% if data.cost %} · {{ data.cost }}{% endif %}</p>
+      <p>{{ data.kind }}: {{ data.description }} · {{ data.status }}{% if data.done_on %} · {{ _("erledigt %(date)s", date=data.done_on|history_value) }}{% endif %}{% if data.provider %} · {{ data.provider }}{% endif %}{% if data.cost %} · {{ data.cost }}{% endif %}</p>
       {% if entry.event == "maintenance_changed" and data.changes %}
       <ul class="nw-history-changes">
         {% for field, values in data.changes.items() %}
@@ -48,6 +48,22 @@
         {% endfor %}
       </ul>
       {% endif %}
+      {% elif entry.event == "shifted" %}
+      {# Every day of a project moved at once (organisation, #448) #}
+      <p>{% if data.days < 0 %}{{ ngettext("Alle Termine %(num)s Tag früher", "Alle Termine %(num)s Tage früher", data.days|abs) }}{% else %}{{ ngettext("Alle Termine %(num)s Tag später", "Alle Termine %(num)s Tage später", data.days|abs) }}{% endif %}</p>
+      {% if data.changes %}
+      <ul class="nw-history-changes">
+        {% for field, values in data.changes.items() %}
+        <li>{{ kind.field_label(field) }}: {{ values[0]|history_value }} → {{ values[1]|history_value }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% elif entry.event in ("checked", "unchecked") %}
+      {# A checklist item ticked off or cleared, also later from the offline app (organisation, #451) #}
+      <p>{{ data.checklist }}: {{ data.item }}</p>
+      {% elif entry.event == "reset" and data.checklist %}
+      {# Every tick of a checklist cleared at once, e.g. for the next day (organisation, #451) #}
+      <p>{{ data.checklist }}: {{ ngettext("%(num)s Haken entfernt", "%(num)s Haken entfernt", data.cleared) }}</p>
       {% elif entry.event == "updated" and data.changes %}
       <ul class="nw-history-changes">
         {% for field, values in data.changes.items() %}
@@ -60,22 +76,22 @@
       <p>{{ data.files|join(", ") }}</p>
       {% elif entry.event == "lineup_changed" %}
       <ul class="nw-history-changes">
-        {% if data.added %}<li>Neu: {{ data.added|join(", ") }}</li>{% endif %}
-        {% if data.changed %}<li>Geändert: {{ data.changed|join(", ") }}</li>{% endif %}
-        {% if data.removed %}<li>Entfernt: {{ data.removed|join(", ") }}</li>{% endif %}
+        {% if data.added %}<li>{{ _("Neu: %(items)s", items=data.added|join(", ")) }}</li>{% endif %}
+        {% if data.changed %}<li>{{ _("Geändert: %(items)s", items=data.changed|join(", ")) }}</li>{% endif %}
+        {% if data.removed %}<li>{{ _("Entfernt: %(items)s", items=data.removed|join(", ")) }}</li>{% endif %}
       </ul>
       {% elif entry.event in ("set_joined", "set_left", "part_added", "part_removed") %}
       <p>{{ data.item or "" }}</p>
       {% elif entry.event == "loaned" %}
-      <p>{% if data.quantity %}{{ data.quantity }} {{ "Einheit" if data.quantity == 1 else "Einheiten" }} · {% endif %}{% if data.recipient_name %}An {{ data.recipient_name }}{% else %}Seit {{ data.issued_on|history_value }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.due_on %}, zurück bis {{ data.due_on|history_value }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition|condition_label }}{% endif %}</p>
+      <p>{% if data.quantity %}{{ ngettext("%(num)s Einheit", "%(num)s Einheiten", data.quantity) }} · {% endif %}{% if data.recipient_name %}{{ _("An %(name)s", name=data.recipient_name) }}{% else %}{{ _("Seit %(date)s", date=data.issued_on|history_value) }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}{% if data.due_on %}, {{ _("zurück bis %(date)s", date=data.due_on|history_value) }}{% endif %}{% if data.condition %} · {{ _("Zustand: %(condition)s", condition=data.condition|condition_label) }}{% endif %}</p>
       {% elif entry.event == "extended" %}
-      <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}zurück bis {{ data.due_on[0]|history_value }} → {{ data.due_on[1]|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
+      <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{{ _("zurück bis %(old)s → %(new)s", old=data.due_on[0]|history_value, new=data.due_on[1]|history_value) }}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}</p>
       {% elif entry.event == "confirmed" %}
-      <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{% if data.terms %}Empfang und Leihbedingungen ({{ data.terms }}) in der App bestätigt{% else %}Empfang in der App bestätigt{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
+      <p>{% if data.recipient_name %}{{ data.recipient_name }}: {% endif %}{% if data.terms %}{{ _("Empfang und Leihbedingungen (%(terms)s) in der App bestätigt", terms=data.terms) }}{% else %}{{ _("Empfang in der App bestätigt") }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}</p>
       {% elif entry.event == "written_off" %}
-      <p>{{ data.quantity }} {{ "Einheit" if data.quantity == 1 else "Einheiten" }}{% if data.recipient_name %} bei {{ data.recipient_name }}{% endif %} am {{ data.returned_on|history_value }}{% if data.remaining %} · noch ausgegeben: {{ data.remaining }}{% endif %}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}</p>
+      <p>{{ ngettext("%(num)s Einheit", "%(num)s Einheiten", data.quantity) }}{% if data.recipient_name %} {{ _("bei %(name)s", name=data.recipient_name) }}{% endif %} {{ _("am %(date)s", date=data.returned_on|history_value) }}{% if data.remaining %} · {{ _("noch ausgegeben: %(count)s", count=data.remaining) }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}</p>
       {% elif entry.event == "returned" %}
-      <p>{% if data.quantity %}{{ data.quantity }} {{ "Einheit" if data.quantity == 1 else "Einheiten" }} · {% endif %}{% if data.recipient_name %}Von {{ data.recipient_name }} am{% else %}Am{% endif %} {{ data.returned_on|history_value }}{% if data.lending_group %} · durch {{ data.lending_group }}{% endif %}{% if data.condition %} · Zustand: {{ data.condition|condition_label }}{% endif %}{% if data.remaining %} · noch ausgegeben: {{ data.remaining }}{% endif %}</p>
+      <p>{% if data.quantity %}{{ ngettext("%(num)s Einheit", "%(num)s Einheiten", data.quantity) }} · {% endif %}{% if data.recipient_name %}{{ _("Von %(name)s am %(date)s", name=data.recipient_name, date=data.returned_on|history_value) }}{% else %}{{ _("Am %(date)s", date=data.returned_on|history_value) }}{% endif %}{% if data.lending_group %} · {{ _("durch %(group)s", group=data.lending_group) }}{% endif %}{% if data.condition %} · {{ _("Zustand: %(condition)s", condition=data.condition|condition_label) }}{% endif %}{% if data.remaining %} · {{ _("noch ausgegeben: %(count)s", count=data.remaining) }}{% endif %}</p>
       {% endif %}
       {% if entry.note %}<p class="nw-muted">{{ entry.note }}</p>{% endif %}
     </li>
@@ -84,27 +100,27 @@
 
   {% if history.pages > 1 %}
   {% set filter = ("&event=" ~ history_event if history_event else "") ~ ("&per_page=" ~ history_per_page if history_per_page != history_default_size else "") %}
-  <nav class="nw-pager" aria-label="Seiten des Verlaufs">
+  <nav class="nw-pager" aria-label="{{ _("Seiten des Verlaufs") }}">
     {% if history.page > 1 %}
-    <a class="btn btn-outline-secondary" href="{{ history_url }}?page={{ history.page - 1 }}{{ filter }}" hx-get="{{ history_url }}?page={{ history.page - 1 }}{{ filter }}" hx-target="#verlauf" hx-swap="outerHTML"><i class="bi bi-chevron-left" aria-hidden="true"></i> Neuer</a>
+    <a class="btn btn-outline-secondary" href="{{ history_url }}?page={{ history.page - 1 }}{{ filter }}" hx-get="{{ history_url }}?page={{ history.page - 1 }}{{ filter }}" hx-target="#verlauf" hx-swap="outerHTML"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Neuer") }}</a>
     {% endif %}
-    <span class="nw-pager-info">Seite {{ history.page }} von {{ history.pages }}</span>
+    <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=history.page, pages=history.pages) }}</span>
     {% if history.page < history.pages %}
-    <a class="btn btn-outline-secondary" href="{{ history_url }}?page={{ history.page + 1 }}{{ filter }}" hx-get="{{ history_url }}?page={{ history.page + 1 }}{{ filter }}" hx-target="#verlauf" hx-swap="outerHTML">Älter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    <a class="btn btn-outline-secondary" href="{{ history_url }}?page={{ history.page + 1 }}{{ filter }}" hx-get="{{ history_url }}?page={{ history.page + 1 }}{{ filter }}" hx-target="#verlauf" hx-swap="outerHTML">{{ _("Älter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
     {% endif %}
   </nav>
   {% endif %}
   {% else %}
-  <p class="nw-muted">{% if history_event %}Keine Einträge zu diesem Ereignis.{% else %}Noch keine Einträge. Änderungen ab jetzt erscheinen hier.{% endif %}</p>
+  <p class="nw-muted">{% if history_event %}{{ _("Keine Einträge zu diesem Ereignis.") }}{% else %}{{ _("Noch keine Einträge. Änderungen ab jetzt erscheinen hier.") }}{% endif %}</p>
   {% endif %}
 
   {% if can_correct %}
   <form method="post" action="{{ history_url }}" class="nw-card mt-3">
     {% include "_csrf.html" %}
-    <label class="form-label" for="history-note">Korrektur eintragen</label>
-    <textarea class="form-control" id="history-note" name="note" rows="2" maxlength="2000" placeholder="z. B. Rückgabe war schon am 12.03." required></textarea>
-    <p class="form-text">Einträge lassen sich nicht ändern. Eine Korrektur steht als eigener Eintrag im Verlauf.</p>
-    <button class="btn btn-outline-secondary btn-sm">Korrektur speichern</button>
+    <label class="form-label" for="history-note">{{ _("Korrektur eintragen") }}</label>
+    <textarea class="form-control" id="history-note" name="note" rows="2" maxlength="2000" placeholder="{{ _("z. B. Rückgabe war schon am 12.03.") }}" required></textarea>
+    <p class="form-text">{{ _("Einträge lassen sich nicht ändern. Eine Korrektur steht als eigener Eintrag im Verlauf.") }}</p>
+    <button class="btn btn-outline-secondary btn-sm">{{ _("Korrektur speichern") }}</button>
   </form>
   {% endif %}
 </section>

@@ -39,6 +39,7 @@ from sqlalchemy.orm.strategy_options import Load
 
 from tutti.clock import today
 from tutti.history.service import jsonable, record_event
+from tutti.i18n import N_, _, _l
 from tutti.models import (
     Group,
     InventoryCategory,
@@ -52,22 +53,22 @@ from tutti.models import (
 from tutti.modules.inventar.checks import check_record_kind, kinds_of
 from tutti.modules.inventar.events import mark_item_changed
 from tutti.modules.inventar.service import ITEM_LOAN_KIND, MAX_NOTE_LENGTH, InventoryError
-from tutti.purchase import MAX_COST, format_cost
+from tutti.purchase import MAX_COST
 
 # German names, in the order of the forms
 KIND_LABELS = {
-    MaintenanceKind.MAINTENANCE: "Wartung",
-    MaintenanceKind.REPAIR: "Reparatur",
-    MaintenanceKind.INSPECTION: "Prüfung",
+    MaintenanceKind.MAINTENANCE: _l("Wartung"),
+    MaintenanceKind.REPAIR: _l("Reparatur"),
+    MaintenanceKind.INSPECTION: _l("Prüfung"),
 }
 STATUS_LABELS = {
-    MaintenanceStatus.OPEN: "Offen",
-    MaintenanceStatus.IN_PROGRESS: "In Bearbeitung",
-    MaintenanceStatus.DONE: "Erledigt",
-    MaintenanceStatus.DEFERRED: "Zurückgestellt",
+    MaintenanceStatus.OPEN: _l("Offen"),
+    MaintenanceStatus.IN_PROGRESS: _l("In Bearbeitung"),
+    MaintenanceStatus.DONE: _l("Erledigt"),
+    MaintenanceStatus.DEFERRED: _l("Zurückgestellt"),
 }
 # What a member reported (#425), in German
-REPORT_LABELS = {ReportKind.DAMAGE: "Schaden", ReportKind.LOSS: "Verlust"}
+REPORT_LABELS = {ReportKind.DAMAGE: _l("Schaden"), ReportKind.LOSS: _l("Verlust")}
 # A repair in one of these puts its item "in Reparatur"; deferred ones do not
 OPEN_STATUSES = frozenset({MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS})
 # Finished records of these kinds count as the last inspection of the item
@@ -78,18 +79,18 @@ DUE_SOON_DAYS = 30
 MAX_LENGTHS = {"description": 500, "provider": 200, "invoice_number": 200}
 # Fields of a record in the history of the item, ``maintenance.<field>`` in ``changes``
 HISTORY_FIELDS = {
-    "kind": "Art",
-    "check_kind": "Prüfart",
-    "status": "Status",
-    "description": "Arbeit",
-    "reported_on": "Gemeldet am",
-    "done_on": "Erledigt am",
-    "result": "Ergebnis",
-    "provider": "Firma",
-    "invoice_number": "Rechnungsnummer",
-    "cost": "Kosten",
-    "next_due_on": "Nächste Prüfung",
-    "note": "Notiz",
+    "kind": _l("Art"),
+    "check_kind": _l("Prüfart"),
+    "status": _l("Status"),
+    "description": _l("Arbeit"),
+    "reported_on": _l("Gemeldet am"),
+    "done_on": _l("Erledigt am"),
+    "result": _l("Ergebnis"),
+    "provider": _l("Firma"),
+    "invoice_number": _l("Rechnungsnummer"),
+    "cost": _l("Kosten"),
+    "next_due_on": _l("Nächste Prüfung"),
+    "note": _l("Notiz"),
 }
 
 
@@ -159,8 +160,8 @@ class Reporter:
         if self.name is not None:
             return self.name
         if self.group_name is not None:
-            return f"ein Mitglied von {self.group_name}"
-        return "ein Mitglied"
+            return _("ein Mitglied von {group}").format(group=self.group_name)
+        return _("ein Mitglied")
 
 
 def with_reporter() -> Load:
@@ -245,7 +246,10 @@ def _text(value: str | None, key: str, label: str) -> str | None:
     text = (value or "").strip() or None
     limit = MAX_LENGTHS.get(key, MAX_NOTE_LENGTH)
     if text is not None and len(text) > limit:
-        raise InventoryError(f"{label} darf höchstens {limit} Zeichen lang sein.", field=key)
+        raise InventoryError(
+            _("{label} darf höchstens {limit} Zeichen lang sein.").format(label=label, limit=limit),
+            field=key,
+        )
     return text
 
 
@@ -279,34 +283,34 @@ def _apply(
     :param category: Category of the item, whose kinds of inspection the record may name.
     :raises InventoryError: for any value a record cannot take, naming its field.
     """
-    description = _text(values.description, "description", "Die Beschreibung")
+    description = _text(values.description, "description", _("Die Beschreibung"))
     if description is None:
-        raise InventoryError("Bitte beschreiben, worum es geht.", field="description")
+        raise InventoryError(_("Bitte beschreiben, worum es geht."), field="description")
     now = today()
     reported_on = values.reported_on or now
     if reported_on > now:
-        raise InventoryError("Das Meldedatum liegt in der Zukunft.", field="reported_on")
+        raise InventoryError(_("Das Meldedatum liegt in der Zukunft."), field="reported_on")
     done_on = values.done_on
     if values.status == MaintenanceStatus.DONE:
         if done_on is None:
-            raise InventoryError("Bitte angeben, wann es erledigt wurde.", field="done_on")
+            raise InventoryError(_("Bitte angeben, wann es erledigt wurde."), field="done_on")
     elif done_on is not None:
-        raise InventoryError("Nur erledigte Einträge haben ein Erledigt-Datum.", field="done_on")
+        raise InventoryError(_("Nur erledigte Einträge haben ein Erledigt-Datum."), field="done_on")
     if done_on is not None:
         if done_on > now:
-            raise InventoryError("Das Erledigt-Datum liegt in der Zukunft.", field="done_on")
+            raise InventoryError(_("Das Erledigt-Datum liegt in der Zukunft."), field="done_on")
         if done_on < reported_on:
-            raise InventoryError("Erledigt kann nicht vor der Meldung liegen.", field="done_on")
+            raise InventoryError(_("Erledigt kann nicht vor der Meldung liegen."), field="done_on")
     if values.cost is not None and not Decimal(0) <= values.cost <= MAX_COST:
         raise InventoryError(
-            "Die Kosten müssen zwischen 0 und 99.999.999,99 € liegen.", field="cost"
+            _("Die Kosten müssen zwischen 0 und 99.999.999,99 € liegen."), field="cost"
         )
     # Every text is checked before the first value is written, so a rejected entry leaves the
     # record as it was
-    result = _text(values.result, "result", "Das Ergebnis")
-    provider = _text(values.provider, "provider", "Die Firma")
-    invoice_number = _text(values.invoice_number, "invoice_number", "Die Rechnungsnummer")
-    note = _text(values.note, "note", "Die Notiz")
+    result = _text(values.result, "result", _("Das Ergebnis"))
+    provider = _text(values.provider, "provider", _("Die Firma"))
+    invoice_number = _text(values.invoice_number, "invoice_number", _("Die Rechnungsnummer"))
+    note = _text(values.note, "note", _("Die Notiz"))
     # Only an inspection names its kind; another kind of record drops it
     check_kind = check_record_kind(
         category,
@@ -338,19 +342,15 @@ def check_values(values: MaintenanceValues) -> None:
 
 
 def _shown(name: str, value: Any) -> Any:
-    """Turns a stored value of a record into what the history shows.
+    """Turns a stored value of a record into what the history keeps.
+
+    Kind and status stay keys and costs decimal text (#581); ``history_text`` names them in the
+    language of the reader, also the German labels and amounts of older events.
 
     :param name: Column name.
     :param value: Stored value.
-    :return: German names for kind and status, costs as text, otherwise the value made
-        JSON-compatible (days as ISO text).
+    :return: The value made JSON-compatible (keys, days as ISO text, amounts as decimal text).
     """
-    if name == "kind" and value is not None:
-        return KIND_LABELS[MaintenanceKind(value)]
-    if name == "status" and value is not None:
-        return STATUS_LABELS[MaintenanceStatus(value)]
-    if name == "cost" and value is not None:
-        return f"{format_cost(value)} €"
     return jsonable(value)
 
 
@@ -465,7 +465,7 @@ def create_record(
     :raises InventoryError: for any value a record cannot take, or a retired item.
     """
     if item.retired_on is not None:
-        raise InventoryError("Ausgesonderte Gegenstände bekommen keine Einträge mehr.")
+        raise InventoryError(_("Ausgesonderte Gegenstände bekommen keine Einträge mehr."))
     record = InventoryMaintenance(id=uuid.uuid4(), group_id=item.group_id, item_id=item.id)
     _apply(record, values, item.category)
     if report is not None:
@@ -494,7 +494,8 @@ def _report_data(record: InventoryMaintenance, report: Report) -> dict[str, Any]
     :param report: Who reported it.
     :return: Kind of the report and either the member's name or the partner group.
     """
-    data: dict[str, Any] = {"report": REPORT_LABELS[report.kind]}
+    # The key; the history names it in the language of the reader (#581)
+    data: dict[str, Any] = {"report": report.kind.value}
     if report.membership.group_id == record.group_id:
         data["reported_by"] = report.membership.user.display_name
     else:
@@ -695,21 +696,21 @@ class CostRow:
 
 
 MONTH_NAMES = (
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
+    _l("Januar"),
+    _l("Februar"),
+    _l("März"),
+    _l("April"),
+    _l("Mai"),
+    _l("Juni"),
+    _l("Juli"),
+    _l("August"),
+    _l("September"),
+    _l("Oktober"),
+    _l("November"),
+    _l("Dezember"),
 )
 # Label of the items without category in the costs
-NO_CATEGORY = "Ohne Kategorie"
+NO_CATEGORY = N_("Ohne Kategorie")
 
 
 def due_entries(db: Session, items: Iterable[InventoryItem]) -> list[DueEntry]:
@@ -765,7 +766,7 @@ def costs_of_year(
             continue
         months[day.month].append(record.cost)
         category = item.category
-        by_category[category.name if category is not None else NO_CATEGORY].append(record.cost)
+        by_category[category.name if category is not None else _(NO_CATEGORY)].append(record.cost)
     month_rows = [
         CostRow(f"{MONTH_NAMES[month - 1]} {year}", sum(costs, Decimal(0)), len(costs))
         for month, costs in sorted(months.items())

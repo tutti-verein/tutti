@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.i18n import N_, _
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.catalog.routes import GroupScoreSet
 from tutti.modules.noten.scores.receipt import (
@@ -23,7 +24,7 @@ from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/g/{slug}/scores/{score_set_id}/receipt", tags=["receipt"])
 
-RECEIPT_MISSING = "Zu diesem Notensatz gibt es keinen Beleg."
+RECEIPT_MISSING = N_("Zu diesem Notensatz gibt es keinen Beleg.")
 
 
 def back(slug: str, score_set_id: object) -> RedirectResponse:
@@ -68,7 +69,7 @@ def upload_receipt(
         raise web_error(error) from error
     except PurchaseError as error:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from error
-    flash(request, "Beleg gespeichert.")
+    flash(request, _("Beleg gespeichert."))
     return back(ctx.group.slug, score_set.id)
 
 
@@ -85,7 +86,7 @@ def download_receipt(request: Request, ctx: WriteAccess, score_set: GroupScoreSe
     try:
         return receipt_response(request, request.app.state.settings, score_set)
     except ReceiptMissingError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, RECEIPT_MISSING) from error
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(RECEIPT_MISSING)) from error
 
 
 @router.post("/delete")
@@ -104,6 +105,6 @@ def delete_receipt(
     try:
         remove_receipt(db, request.app.state.settings, ctx.group.account_id, score_set)
     except ReceiptMissingError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, RECEIPT_MISSING) from error
-    flash(request, "Beleg gelöscht.")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _(RECEIPT_MISSING)) from error
+    flash(request, _("Beleg gelöscht."))
     return back(ctx.group.slug, score_set.id)

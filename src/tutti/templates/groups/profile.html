@@ -12,8 +12,8 @@
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Mein Profil</h1>
-    <p>Deine Instrumente bestimmen, welche Stimmen du zuerst siehst.</p>
+    <h1>{{ _("Mein Profil") }}</h1>
+    <p>{{ _("Deine Instrumente bestimmen, welche Stimmen du zuerst siehst.") }}</p>
   </div>
 </div>
 
@@ -24,14 +24,14 @@
   <div class="nw-onboarding-text">
     <i class="bi bi-person-check nw-onboarding-icon" aria-hidden="true"></i>
     <div class="nw-grow">
-      <h2 id="onboarding-title" class="nw-onboarding-title">Profil einrichten</h2>
-      <p class="nw-muted mb-2" id="onboarding-progress">{{ onboarding.done_count }} von {{ onboarding.steps | length }} {{ "Schritt" if onboarding.steps | length == 1 else "Schritten" }} erledigt</p>
+      <h2 id="onboarding-title" class="nw-onboarding-title">{{ _("Profil einrichten") }}</h2>
+      <p class="nw-muted mb-2" id="onboarding-progress">{{ ngettext("%(done)s von %(num)s Schritt erledigt", "%(done)s von %(num)s Schritten erledigt", onboarding.steps | length, done=onboarding.done_count) }}</p>
       <progress class="nw-onboarding-progress" max="{{ onboarding.steps | length }}" value="{{ onboarding.done_count }}" aria-labelledby="onboarding-progress"></progress>
       <ol class="nw-onboarding-steps">
         {% for step, done in onboarding.steps %}
         <li{% if done %} class="is-done"{% endif %}>
           <i class="bi bi-{{ 'check-circle-fill' if done else 'circle' }}" aria-hidden="true"></i>
-          {% if done %}<span>{{ step.label }}</span> <span class="visually-hidden">(erledigt)</span>{% else %}<a href="{{ step_anchors[step.key] }}">{{ step.label }}</a>{% endif %}
+          {% if done %}<span>{{ step.label }}</span> <span class="visually-hidden">{{ _("(erledigt)") }}</span>{% else %}<a href="{{ step_anchors[step.key] }}">{{ step.label }}</a>{% endif %}
         </li>
         {% endfor %}
       </ol>
@@ -41,95 +41,95 @@
     {% include "_csrf.html" %}
     <input type="hidden" name="next" value="{{ request.url.path }}">
     {% if onboarding.complete %}
-    <button class="btn btn-primary" name="state" value="done">Fertig</button>
+    <button class="btn btn-primary" name="state" value="done">{{ _("Fertig") }}</button>
     {% else %}
-    <a class="btn btn-primary" href="#own-instruments">Instrumente wählen</a>
+    <a class="btn btn-primary" href="#own-instruments">{{ _("Instrumente wählen") }}</a>
     {% endif %}
-    <button class="btn btn-link" name="state" value="skipped">Überspringen</button>
+    <button class="btn btn-link" name="state" value="skipped">{{ _("Überspringen") }}</button>
   </form>
 </section>
 {% endif %}
 
-<section class="nw-card nw-profile-head" aria-label="Dein Konto">
+<section class="nw-card nw-profile-head" aria-label="{{ _("Dein Konto") }}">
   {{ avatar(ctx.user, avatar_url(ctx.user), "nw-avatar-lg") }}
   <div class="nw-grow">
     <strong>{{ ctx.user.display_name }}</strong>
     {% if ctx.user.email %}<small>{{ ctx.user.email|breakable_address }}</small>{% endif %}
     <small>
       {% if picture_source == "idp" %}
-      Das Bild kommt von deinem Anmeldedienst. Änderst du es dort, übernimmt Tutti es beim nächsten Login.
+      {{ _("Das Bild kommt von deinem Anmeldedienst. Änderst du es dort, übernimmt Tutti es beim nächsten Login.") }}
       {% elif picture_source == "idp_gravatar" %}
-      Das Bild kommt von deinem Anmeldedienst. Hat er keins, nimmt Tutti das Gravatar deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login.
+      {{ _("Das Bild kommt von deinem Anmeldedienst. Hat er keins, nimmt Tutti das Gravatar deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login.") }}
       {% elif picture_source == "gravatar" %}
-      Das Bild kommt von Gravatar zu deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login.
+      {{ _("Das Bild kommt von Gravatar zu deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login.") }}
       {% else %}
-      Profilbilder sind in dieser Installation abgeschaltet, es erscheinen deine Initialen.
+      {{ _("Profilbilder sind in dieser Installation abgeschaltet, es erscheinen deine Initialen.") }}
       {% endif %}
     </small>
   </div>
 </section>
 
 <section class="nw-section" aria-labelledby="accent-heading">
-  <h2 id="accent-heading">Akzentfarbe</h2>
+  <h2 id="accent-heading">{{ _("Akzentfarbe") }}</h2>
   <form method="post" action="/me/accent" class="nw-card nw-form">
     {% include "_csrf.html" %}
     <input type="hidden" name="next" value="{{ request.url.path }}">
     <fieldset>
-      <legend class="visually-hidden">Akzentfarbe wählen</legend>
-      <p class="nw-muted">Gilt für dich auf allen Geräten und in allen Gruppen. Druckansicht und Share-Link behalten das Design der Gruppe.</p>
+      <legend class="visually-hidden">{{ _("Akzentfarbe wählen") }}</legend>
+      <p class="nw-muted">{{ _("Gilt für dich auf allen Geräten und in allen Gruppen. Druckansicht und Share-Link behalten das Design der Gruppe.") }}</p>
       <div class="nw-swatches">
         {% for accent in ACCENTS %}
         <div class="nw-swatch-choice">
           <input class="nw-swatch-input" type="radio" name="accent" id="accent-{{ accent.key }}" value="{{ accent.key }}"{% if accent.key == accent_key(request) %} checked{% endif %}>
-          <label for="accent-{{ accent.key }}"><span class="nw-swatch" data-accent="{{ accent.key }}" aria-hidden="true"></span>{{ accent.label }}</label>
+          <label for="accent-{{ accent.key }}"><span class="nw-swatch" data-accent="{{ accent.key }}" aria-hidden="true"></span>{{ _(accent.label) }}</label>
         </div>
         {% endfor %}
       </div>
     </fieldset>
-    <div><button class="btn btn-primary">Speichern</button></div>
+    <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
   </form>
 </section>
 
 {# Start group (#255): the start page opens this group right away #}
 <section class="nw-section" aria-labelledby="start-heading">
-  <h2 id="start-heading">Startgruppe</h2>
+  <h2 id="start-heading">{{ _("Startgruppe") }}</h2>
   {% set is_start = ctx.user.default_group_id == ctx.group.id %}
   <form method="post" action="/g/{{ ctx.group.slug }}/profile/start-group" class="nw-card nw-form">
     {% include "_csrf.html" %}
     {% if is_start %}
-    <p class="mb-0">{{ ctx.group.name }} öffnet sich, wenn du Tutti startest.</p>
-    <div><button class="btn btn-outline-secondary" name="start" value="false">Beim Start die Übersicht zeigen</button></div>
+    <p class="mb-0">{{ _("%(name)s öffnet sich, wenn du Tutti startest.", name=ctx.group.name) }}</p>
+    <div><button class="btn btn-outline-secondary" name="start" value="false">{{ _("Beim Start die Übersicht zeigen") }}</button></div>
     {% else %}
-    <p class="nw-muted mb-0">Öffnet diese Gruppe direkt, wenn du Tutti startest, statt der Übersicht deiner Gruppen. Mit nur einer Gruppe geschieht das ohnehin.</p>
-    <div><button class="btn btn-primary" name="start" value="true">{{ ctx.group.name }} beim Start öffnen</button></div>
+    <p class="nw-muted mb-0">{{ _("Öffnet diese Gruppe direkt, wenn du Tutti startest, statt der Übersicht deiner Gruppen. Mit nur einer Gruppe geschieht das ohnehin.") }}</p>
+    <div><button class="btn btn-primary" name="start" value="true">{{ _("%(name)s beim Start öffnen", name=ctx.group.name) }}</button></div>
     {% endif %}
   </form>
 </section>
 
 <section class="nw-section" aria-labelledby="app-heading">
-  <h2 id="app-heading">App einrichten</h2>
+  <h2 id="app-heading">{{ _("App einrichten") }}</h2>
   <div class="nw-card">
     {% if app_enabled %}
     <div class="nw-qr">
-      <img class="nw-qr-img" src="/app/qr.svg" width="160" height="160" alt="QR-Code zum Einrichten der App">
+      <img class="nw-qr-img" src="/app/qr.svg" width="160" height="160" alt="{{ _("QR-Code zum Einrichten der App") }}">
       <div class="nw-qr-body">
         {% include "_app_steps.html" %}
-        <p class="mb-1"><small class="nw-muted">Serveradresse zum Eintippen</small></p>
+        <p class="mb-1"><small class="nw-muted">{{ _("Serveradresse zum Eintippen") }}</small></p>
         <code class="nw-qr-url">{{ server_url }}</code>
-        <p class="nw-muted mt-3 mb-0 d-md-none">Du siehst diese Seite auf dem Handy und kannst den Code nicht selbst scannen. Gib stattdessen die Serveradresse in der App ein.</p>
+        <p class="nw-muted mt-3 mb-0 d-md-none">{{ _("Du siehst diese Seite auf dem Handy und kannst den Code nicht selbst scannen. Gib stattdessen die Serveradresse in der App ein.") }}</p>
       </div>
     </div>
     {% elif app_unsupported %}
-    <p class="nw-muted mb-0">Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze Tutti hier im Browser.</p>
+    <p class="nw-muted mb-0">{{ _("Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze Tutti hier im Browser.") }}</p>
     {% else %}
-    <p class="nw-muted mb-0">Die App ist auf diesem Server nicht eingeschaltet. Frag den Betreiber.</p>
+    <p class="nw-muted mb-0">{{ _("Die App ist auf diesem Server nicht eingeschaltet. Frag den Betreiber.") }}</p>
     {% endif %}
   </div>
 </section>
 
 {% if mcp_enabled %}
 <section class="nw-section" aria-labelledby="mcp-heading">
-  <h2 id="mcp-heading">KI-Assistent verbinden</h2>
+  <h2 id="mcp-heading">{{ _("KI-Assistent verbinden") }}</h2>
   <div class="nw-card">
     {% include "_mcp_steps.html" %}
   </div>
@@ -139,7 +139,7 @@
 {% if module_enabled(ctx.group, "noten") %}{% include "scores/_profile_columns.html" ignore missing %}{% endif %}
 
 <section class="nw-section" aria-labelledby="own-instruments">
-  <h2 id="own-instruments">Meine Instrumente</h2>
+  <h2 id="own-instruments">{{ _("Meine Instrumente") }}</h2>
   {% if ctx.membership.instruments %}
   <ul class="nw-list">
     {% for own in ctx.membership.instruments %}
@@ -148,7 +148,7 @@
       <span class="nw-grow">{{ own.label }}</span>
       <form method="post" action="/g/{{ ctx.group.slug }}/profile/instruments/{{ own.id }}/delete">
         {% include "_csrf.html" %}
-        <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> Entfernen</button>
+        <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Entfernen") }}</button>
       </form>
     </li>
     {% endfor %}
@@ -156,8 +156,8 @@
   {% else %}
   <div class="nw-empty">
     <i class="bi bi-music-note-beamed" aria-hidden="true"></i>
-    <strong>Noch kein Instrument eingetragen.</strong>
-    <p>Trage unten ein, was du spielst. Dann siehst du in den Noten zuerst deine Stimmen.</p>
+    <strong>{{ _("Noch kein Instrument eingetragen.") }}</strong>
+    <p>{{ _("Trage unten ein, was du spielst. Dann siehst du in den Noten zuerst deine Stimmen.") }}</p>
   </div>
   {% endif %}
 </section>
@@ -165,10 +165,10 @@
 <form method="post" action="/g/{{ ctx.group.slug }}/profile/instruments" class="nw-card nw-form mt-4">
   {% include "_csrf.html" %}
   <fieldset>
-    <legend>Instrument hinzufügen</legend>
+    <legend>{{ _("Instrument hinzufügen") }}</legend>
     <div class="row g-3 align-items-end">
       <div class="col-md-5">
-        <label class="form-label" for="instrument_id">Instrument</label>
+        <label class="form-label" for="instrument_id">{{ _("Instrument") }}</label>
         <select class="form-select" id="instrument_id" name="instrument_id">
           {% for instrument in instruments %}
           <option value="{{ instrument.id }}">{{ instrument.name }}</option>
@@ -176,38 +176,38 @@
         </select>
       </div>
       <div class="col-6 col-md-2">
-        <label class="form-label" for="own_tuning">Stimmung (optional)</label>
-        <input class="form-control" id="own_tuning" name="tuning" type="text" maxlength="20" list="own_tunings" placeholder="alle" autocomplete="off" aria-describedby="own_instrument_help">
+        <label class="form-label" for="own_tuning">{{ _("Stimmung (optional)") }}</label>
+        <input class="form-control" id="own_tuning" name="tuning" type="text" maxlength="20" list="own_tunings" placeholder="{{ _("alle") }}" autocomplete="off" aria-describedby="own_instrument_help">
         {% set datalist_id = "own_tunings" %}{% include "_tunings_datalist.html" %}
       </div>
       <div class="col-6 col-md-2">
-        <label class="form-label" for="own_part">Stimme (optional)</label>
-        <input class="form-control" id="own_part" name="part" type="text" maxlength="20" placeholder="alle" autocomplete="off" aria-describedby="own_instrument_help">
+        <label class="form-label" for="own_part">{{ _("Stimme (optional)") }}</label>
+        <input class="form-control" id="own_part" name="part" type="text" maxlength="20" placeholder="{{ _("alle") }}" autocomplete="off" aria-describedby="own_instrument_help">
       </div>
-      <div class="col-md-3"><button class="btn btn-primary w-100"><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button></div>
+      <div class="col-md-3"><button class="btn btn-primary w-100"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button></div>
     </div>
-    <div class="form-text" id="own_instrument_help">Ohne Stimmung siehst du die Stimmen jeder Stimmung, ohne Stimme alle Stimmen.</div>
+    <div class="form-text" id="own_instrument_help">{{ _("Ohne Stimmung siehst du die Stimmen jeder Stimmung, ohne Stimme alle Stimmen.") }}</div>
   </fieldset>
 </form>
 
 {% if open_loans.total %}
 {# Before leaving the member sees what they still have of the group (#424); leaving stays possible #}
 <section class="nw-section" aria-labelledby="leave-heading">
-  <h2 id="leave-heading">Gruppe verlassen</h2>
+  <h2 id="leave-heading">{{ _("Gruppe verlassen") }}</h2>
   <div class="alert alert-warning" role="note">
     <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
-    Du hast noch {{ open_loans.phrase }} von der Gruppe. Gib sie bitte zurück, bevor du die Gruppe verlässt.
+    {{ _("Du hast noch %(phrase)s von der Gruppe. Gib sie bitte zurück, bevor du die Gruppe verlässt.", phrase=open_loans.phrase) }}
   </div>
   {{ member_loans(open_loans, own=True) }}
-  <form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="Du hast noch {{ open_loans.phrase }} von {{ ctx.group.name }}. Die Gruppe trotzdem verlassen?">
+  <form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="{{ _("Du hast noch %(phrase)s von %(group)s. Die Gruppe trotzdem verlassen?", phrase=open_loans.phrase, group=ctx.group.name) }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Trotzdem verlassen</button>
+    <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ _("Trotzdem verlassen") }}</button>
   </form>
 </section>
 {% else %}
-<form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="Die Gruppe {{ ctx.group.name }} wirklich verlassen?">
+<form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="{{ _("Die Gruppe %(name)s wirklich verlassen?", name=ctx.group.name) }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> Gruppe verlassen</button>
+  <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ _("Gruppe verlassen") }}</button>
 </form>
 {% endif %}
 

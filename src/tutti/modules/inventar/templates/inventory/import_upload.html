@@ -1,31 +1,31 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Inventory import, step 1: upload an Excel workbook (all sheets) or a CSV file (#204). Nothing is stored. #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Import der Inventarliste{% endblock %}
+{% block admin_title %}{{ _("Import der Inventarliste") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Import der Inventarliste</h1>
-    <p>Lade eine Excel-Datei (.xlsx, alle Blätter) oder eine CSV-Datei hoch, zum Beispiel deine bisherige Inventarliste.</p>
+    <h1>{{ _("Import der Inventarliste") }}</h1>
+    <p>{{ _("Lade eine Excel-Datei (.xlsx, alle Blätter) oder eine CSV-Datei hoch, zum Beispiel deine bisherige Inventarliste.") }}</p>
   </div>
 </div>
 {% if error %}
 <p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
 {% endif %}
 {% if not may_issue %}
-<p class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> Dir fehlt das Recht „Inventar ausgeben“. Ausgaben („Zugeordnet an“ und das Blatt „Ausgabe-Rückgabe“) werden deshalb nicht übernommen.</p>
+<p class="alert alert-warning" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Dir fehlt das Recht „Inventar ausgeben“. Ausgaben („Zugeordnet an“ und das Blatt „Ausgabe-Rückgabe“) werden deshalb nicht übernommen.") }}</p>
 {% endif %}
 <form method="post" action="{{ base }}" enctype="multipart/form-data" class="nw-card">
   {% include "_csrf.html" %}
-  <label class="form-label" for="file">Excel- oder CSV-Datei (.xlsx, .csv)</label>
+  <label class="form-label" for="file">{{ _("Excel- oder CSV-Datei (.xlsx, .csv)") }}</label>
   <input class="form-control" type="file" id="file" name="file" accept=".xlsx,.csv,text/csv" required>
   <ul class="form-text">
-    <li>Blätter wie „Gesamtinventar“, ein Blatt je Bereich, „Ausgabe-Rückgabe“ und „Reparaturen-Wartung“ werden erkannt.</li>
-    <li>Gegenstände mit vorhandener Inventarnummer werden aktualisiert und nicht doppelt angelegt.</li>
-    <li>Leere Zellen löschen nichts.</li>
-    <li>Höchstens {{ MAX_ROWS }} Zeilen in allen Blättern{% if MAX_SHEETS %}, höchstens {{ MAX_SHEETS }} Blätter{% endif %}.</li>
-    <li>Im nächsten Schritt prüfst du die Zuordnung. Übernommen wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.</li>
+    <li>{{ _("Blätter wie „Gesamtinventar“, ein Blatt je Bereich, „Ausgabe-Rückgabe“ und „Reparaturen-Wartung“ werden erkannt.") }}</li>
+    <li>{{ _("Gegenstände mit vorhandener Inventarnummer werden aktualisiert und nicht doppelt angelegt.") }}</li>
+    <li>{{ _("Leere Zellen löschen nichts.") }}</li>
+    <li>{{ _("Höchstens %(rows)s Zeilen in allen Blättern", rows=MAX_ROWS) }}{% if MAX_SHEETS %}{{ _(", höchstens %(sheets)s Blätter", sheets=MAX_SHEETS) }}{% endif %}.</li>
+    <li>{{ _("Im nächsten Schritt prüfst du die Zuordnung. Übernommen wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.") }}</li>
   </ul>
-  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> Datei prüfen</button>
+  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
 </form>
 {% endblock %}

@@ -37,6 +37,7 @@ from tutti.demo.tokens import is_demo_token
 from tutti.demo.tokens import verify_token as verify_demo_token
 from tutti.groups.roles import held_role_names
 from tutti.history.actor import set_actor
+from tutti.i18n import N_, _, _l
 from tutti.models import (
     AccountState,
     Group,
@@ -53,7 +54,7 @@ from tutti.shared_state import SharedState
 logger = logging.getLogger(__name__)
 
 # Answer of the API while the IdP cannot be reached and a token needs it (#143)
-IDP_UNAVAILABLE = (
+IDP_UNAVAILABLE = N_(
     "Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal."
 )
 # Seconds a client waits before it asks again, a little more than the pause of the verifier
@@ -104,7 +105,8 @@ class GroupContext:
 
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
-READ_ONLY_MESSAGE = "Das Konto dieser Gruppe ist nur lesbar."
+# Lazy: other modules show it as a page text, ``errors`` turns it into a string for JSON
+READ_ONLY_MESSAGE = _l("Das Konto dieser Gruppe ist nur lesbar.")
 # Lifetime of cached permissions; a change of rights invalidates them at once anyway
 RIGHTS_CACHE_SECONDS = 3600
 
@@ -347,11 +349,11 @@ def get_api_user(request: Request, db: DbSession) -> User:
     if not settings.oidc_api_audience:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
 
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    scheme, _sep, token = request.headers.get("authorization", "").partition(" ")
     token = token.strip()
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Anmeldung erforderlich.", bearer_challenge()
+            status.HTTP_401_UNAUTHORIZED, _("Anmeldung erforderlich."), bearer_challenge()
         )
 
     if settings.demo_mode and is_demo_token(token):
@@ -366,14 +368,14 @@ def get_api_user(request: Request, db: DbSession) -> User:
     except InvalidTokenError as error:
         logger.info("API token refused: %s", error)
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge()
+            status.HTTP_401_UNAUTHORIZED, _("Token ungültig."), bearer_challenge()
         ) from error
     except IdpUnavailableError as error:
         # Not the token's fault: a 401 would make the app throw away a valid token (#143)
         logger.warning("API token not checked, the IdP cannot be reached: %s", error)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            IDP_UNAVAILABLE,
+            _(IDP_UNAVAILABLE),
             {"Retry-After": str(API_RETRY_AFTER_SECONDS)},
         ) from error
 
@@ -382,7 +384,7 @@ def get_api_user(request: Request, db: DbSession) -> User:
     except LoginNotAllowedError as error:
         logger.info("API token refused, none of the required groups")
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge()
+            status.HTTP_401_UNAUTHORIZED, _("Token ungültig."), bearer_challenge()
         ) from error
     db.commit()
     return user
@@ -406,14 +408,14 @@ def demo_api_user(request: Request, db: DbSession, token: str) -> User:
     except InvalidTokenError as error:
         logger.info("Demo token refused: %s", error)
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge()
+            status.HTTP_401_UNAUTHORIZED, _("Token ungültig."), bearer_challenge()
         ) from error
     # All visitors share four subjects; counting per address keeps one of them from locking out
     # the others, the reviewers of the app stores among them
     enforce(request, "api", f"{claims['sub']}@{client_address(request)}")
     user = db.scalar(select(User).where(User.oidc_subject == claims["sub"]))
     if user is None or user.is_admin:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token ungültig.", bearer_challenge())
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, _("Token ungültig."), bearer_challenge())
     return user
 
 

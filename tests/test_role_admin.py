@@ -171,7 +171,12 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     group = make_group(db_session)
     user, _ = owner_of(db_session, group)
     member = add_member(db_session, group, make_user(db_session))
-    assert member.roles[0].permission_keys == {"noten.lesen"}
+    # Besides reading, members tick off their own tasks of the organisation module (#441)
+    assert member.roles[0].permission_keys == {
+        "noten.lesen",
+        "organisation.lesen",
+        "organisation.eigene",
+    }
 
     writer = create_role(db_session, group, "Schreiber", ["noten.schreiben"], actor(user))
     set_member_roles(
@@ -185,6 +190,8 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     assert {key for role in member.roles for key in role.permission_keys} == {
         "noten.lesen",
         "noten.schreiben",
+        "organisation.lesen",
+        "organisation.eigene",
     }
 
 
@@ -333,7 +340,7 @@ def test_api_roles_lifecycle(client: TestClient, idp: FakeIdp, db_session: Sessi
     assert {"gruppe.rollen", "noten.schreiben"} <= {p["key"] for p in permissions}
     assert created.status_code == 201 and created.json()["standard"] is False
     assert changed.json()["permissions"] == ["noten.lesen", "noten.schreiben"]
-    assert [r["standard"] for r in roles] == [True, True, True, True, False]
+    assert [r["standard"] for r in roles] == [True, True, True, True, True, False]
     assert {entry["action"] for entry in log} == {"role.create", "role.update"}
     assert deleted.status_code == 204
 
@@ -463,7 +470,11 @@ def test_me_lists_the_permissions_per_group(
 
     body = client.get("/api/v1/me", headers=headers_of(idp, plain)).json()
 
-    assert body["groups"][0]["permissions"] == ["noten.lesen"]
+    assert body["groups"][0]["permissions"] == [
+        "noten.lesen",
+        "organisation.eigene",
+        "organisation.lesen",
+    ]
 
 
 # --- review findings

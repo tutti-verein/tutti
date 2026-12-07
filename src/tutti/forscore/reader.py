@@ -39,6 +39,7 @@ from tutti.forscore.metadata import (
     SetlistExport,
     SetlistItem,
 )
+from tutti.i18n import _
 
 # Uncompressed size of a setlist export; the PDFs are stored twice as long (zero padding)
 MAX_EXPORT_BYTES = 1024 * 1024 * 1024
@@ -76,12 +77,12 @@ def read_setlist_export(data: bytes, name: str, max_bytes: int = MAX_EXPORT_BYTE
     top = unarchive(load_plist(gunzip(data, unpacked_limit(data, max_bytes))))
     lines = top.get("setlist")
     if not isinstance(lines, list):
-        raise ForscoreFileError("Die Datei enthält keine forScore-Setlist.")
+        raise ForscoreFileError(_("Die Datei enthält keine forScore-Setlist."))
     name = unicodedata.normalize("NFC", name.strip())[:MAX_TEXT_LENGTH]
     setlist = Setlist(name=name or "forScore", items=_items(lines))
     raw_files = top.get("files") or []
     if not isinstance(raw_files, list) or len(raw_files) > MAX_FILES:
-        raise ForscoreFileError("Die Dateien der forScore-Setlist sind beschädigt.")
+        raise ForscoreFileError(_("Die Dateien der forScore-Setlist sind beschädigt."))
     files = []
     seen: set[str] = set()
     budget = max_bytes
@@ -112,17 +113,17 @@ def read_backup(data: bytes, max_plist_bytes: int = MAX_BACKUP_PLIST_BYTES) -> B
     main = _backup_main_entry(data)
     table = load_plist(gunzip(main, unpacked_limit(main, max_plist_bytes)))
     if not isinstance(table, dict):
-        raise ForscoreFileError("Das forScore-Backup ist beschädigt.")
+        raise ForscoreFileError(_("Das forScore-Backup ist beschädigt."))
     fields: dict[str, dict[str, Any]] = defaultdict(dict)
     for key, value in table.items():
         if not isinstance(key, str) or key.startswith("&") or "|" not in key:
             continue
-        file_path, _, field = key.partition("|")
+        file_path, _sep, field = key.partition("|")
         if "|" in field or field.endswith(".png"):
             continue
         fields[file_path][field] = value
         if len(fields) > MAX_FILES:
-            raise ForscoreFileError("Das forScore-Backup enthält zu viele Dateien.")
+            raise ForscoreFileError(_("Das forScore-Backup enthält zu viele Dateien."))
     files = tuple(ScoreMetadata.from_fields(path, values) for path, values in fields.items())
     return Backup(files=files, setlists=_backup_setlists(table))
 
@@ -146,22 +147,22 @@ def _backup_main_entry(data: bytes) -> bytes:
     :raises ForscoreFileError: on a wrong signature, broken lengths or no main entry.
     """
     if not data.startswith(BACKUP_MAGIC):
-        raise ForscoreFileError("Die Datei ist kein forScore-Backup.")
+        raise ForscoreFileError(_("Die Datei ist kein forScore-Backup."))
     view = memoryview(data)
     position = len(BACKUP_MAGIC)
-    for _ in range(MAX_BACKUP_ENTRIES):
+    for _entry in range(MAX_BACKUP_ENTRIES):
         if position >= len(data):
             break
         name_length = _length(view[position : position + _LENGTH_FIELD])
         data_length = _length(view[position + _LENGTH_FIELD : position + 2 * _LENGTH_FIELD])
         start = position + 2 * _LENGTH_FIELD
         if name_length > MAX_ENTRY_NAME or start + name_length + data_length > len(data):
-            raise ForscoreFileError("Das forScore-Backup ist beschädigt.")
+            raise ForscoreFileError(_("Das forScore-Backup ist beschädigt."))
         name = bytes(view[start : start + name_length])
         if b"|" not in name:
             return bytes(view[start + name_length : start + name_length + data_length])
         position = start + name_length + data_length
-    raise ForscoreFileError("Das forScore-Backup enthält keine Bibliothek.")
+    raise ForscoreFileError(_("Das forScore-Backup enthält keine Bibliothek."))
 
 
 def _length(field: memoryview) -> int:
@@ -173,7 +174,7 @@ def _length(field: memoryview) -> int:
     """
     text = bytes(field).strip(b" ")
     if len(field) != _LENGTH_FIELD or not text.isdigit():
-        raise ForscoreFileError("Das forScore-Backup ist beschädigt.")
+        raise ForscoreFileError(_("Das forScore-Backup ist beschädigt."))
     return int(text)
 
 
@@ -185,7 +186,7 @@ def _items(lines: list[Any]) -> tuple[SetlistItem, ...]:
     :raises ForscoreFileError: when there are too many lines.
     """
     if len(lines) > MAX_SETLIST_ITEMS:
-        raise ForscoreFileError("Die forScore-Setlist hat zu viele Einträge.")
+        raise ForscoreFileError(_("Die forScore-Setlist hat zu viele Einträge."))
     items = []
     for line in lines:
         if not isinstance(line, Mapping):
@@ -218,13 +219,13 @@ def _exported_file(entry: Any, budget: int) -> ExportedFile:
     :raises ForscoreFileError: when the entry has no PDF, the PDF is broken or too large.
     """
     if not isinstance(entry, Mapping):
-        raise ForscoreFileError("Die Dateien der forScore-Setlist sind beschädigt.")
+        raise ForscoreFileError(_("Die Dateien der forScore-Setlist sind beschädigt."))
     fields: dict[str, Any] = {}
     file_path = None
     for key, value in entry.items():
         if key == "pdfData" or "|" not in key:
             continue
-        path, _, field = key.partition("|")
+        path, _sep, field = key.partition("|")
         if "|" in field or field.endswith(".png"):
             continue
         file_path = file_path or path
@@ -232,7 +233,7 @@ def _exported_file(entry: Any, budget: int) -> ExportedFile:
             fields[field] = value
     pdf = _pdf(entry.get("pdfData"), budget)
     if file_path is None:
-        raise ForscoreFileError("Eine Datei der forScore-Setlist hat keinen Namen.")
+        raise ForscoreFileError(_("Eine Datei der forScore-Setlist hat keinen Namen."))
     return ExportedFile(metadata=ScoreMetadata.from_fields(file_path, fields), pdf=pdf)
 
 
@@ -248,12 +249,12 @@ def _pdf(data: Any, budget: int) -> bytes:
     :raises ForscoreFileError: when there is no PDF or it is larger than the budget.
     """
     if not isinstance(data, bytes):
-        raise ForscoreFileError("Eine Datei der forScore-Setlist enthält kein PDF.")
+        raise ForscoreFileError(_("Eine Datei der forScore-Setlist enthält kein PDF."))
     start = _FIRST_DATA_BYTE.search(data)
     if start is None or not data.startswith(b"%PDF-", start.start()):
-        raise ForscoreFileError("Eine Datei der forScore-Setlist enthält kein PDF.")
+        raise ForscoreFileError(_("Eine Datei der forScore-Setlist enthält kein PDF."))
     if len(data) - start.start() > budget:
-        raise ForscoreFileError("Die PDFs der forScore-Setlist sind zu groß.")
+        raise ForscoreFileError(_("Die PDFs der forScore-Setlist sind zu groß."))
     return data[start.start() :]
 
 
@@ -266,7 +267,7 @@ def _backup_setlists(table: Mapping[str, Any]) -> tuple[Setlist, ...]:
     """
     keys = [key for key in table if isinstance(key, str) and key.startswith(_SET_PREFIX)]
     if len(keys) > MAX_SETLISTS:
-        raise ForscoreFileError("Das forScore-Backup enthält zu viele Setlists.")
+        raise ForscoreFileError(_("Das forScore-Backup enthält zu viele Setlists."))
     known = set(keys)
     order = table.get("&SYS;setlists")
     named = order[:MAX_SETLISTS] if isinstance(order, list) else []
@@ -282,7 +283,7 @@ def _backup_setlists(table: Mapping[str, Any]) -> tuple[Setlist, ...]:
             continue
         total += len(lines)
         if total > MAX_BACKUP_ITEMS:
-            raise ForscoreFileError("Die Setlists des forScore-Backups haben zu viele Einträge.")
+            raise ForscoreFileError(_("Die Setlists des forScore-Backups haben zu viele Einträge."))
         raw_name = key[len(_SET_PREFIX) :]
         # Looked up by the name as stored, which may be decomposed (NFD) like the key
         library = _string(libraries.get(raw_name))

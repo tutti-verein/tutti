@@ -25,6 +25,7 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `OIDC_API_ISSUER` | Aussteller der Access-Tokens der nativen App, wenn er von `OIDC_ISSUER` abweicht (Authentik: ein eigener Provider und damit ein eigener Aussteller `https://<host>/application/o/<slug-der-app>/`). Leer nimmt `OIDC_ISSUER`. `/api/v1/server` veröffentlicht diesen Aussteller und seine Discovery-URL, die API prüft `iss` dagegen. Bei Entra und Authentik prüft der Start ihn wie `OIDC_ISSUER` |
 | `OIDC_API_CLIENT_ID` | Client-ID der nativen App beim IdP, veröffentlicht unter `/api/v1/server`. Leer nimmt `OIDC_API_AUDIENCE` (bei PocketID dieselbe) |
 | `INSTANCE_NAME` | Name der Installation in der Serverliste der App, Standard `Tutti` |
+| `DEFAULT_LANGUAGE` | Sprache der Oberfläche und der API-Texte, wenn weder die Sprachwahl im Benutzermenü noch der Browser (`Accept-Language`) eine unterstützte Sprache nennt: `de` (Standard) oder `en`. Für eine englische Instanz (etwa eine Demo) `en` setzen |
 | `OIDC_FETCH_PICTURE` | `true` (Standard) holt bei jedem Login das Profilbild (Claim `picture`, nur vom Host von `OIDC_ISSUER`, höchstens 1 MB, PNG, JPEG oder WebP) und liefert es selbst aus. `false` lässt es bei den Initialen und löscht gespeicherte Bilder beim nächsten Login, sofern `GRAVATAR_FALLBACK` aus ist |
 | `GRAVATAR_FALLBACK` | `false` (Standard). `true` holt das Bild von Gravatar, wenn der Anbieter keins liefert (etwa Microsoft Entra ID) oder `OIDC_FETCH_PICTURE=false` ist, mit denselben Prüfungen, siehe [Profilbilder von Gravatar](profilbilder.md#profilbilder-von-gravatar) |
 | `IMPORT_WORKER` | `true` (Standard) verarbeitet die Aufträge des Import-Assistenten und die großen „Meine Mappe“-Downloads (#408) auf je einem Thread des App-Prozesses. `false` schaltet das ab, etwa für den Dienst `worker` (siehe [Mehrere Instanzen](betrieb.md#mehrere-instanzen)) |
@@ -37,7 +38,7 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `VALKEY_PASSWORD` | Passwort von Valkey, **nur** in `.env.local` oder als Secret. Leer für ein Valkey ohne Passwort im internen Netz |
 | `VALKEY_PREFIX` | Präfix aller Schlüssel, Standard `tutti:`. Trennt mehrere Installationen auf einem Valkey |
 | `RATE_LIMITS_ENABLED` | `true` (Standard): Anmeldung (100 je 5 Minuten und Adresse, großzügig, weil eine ganze Kapelle hinter einem Router eine Adresse teilt), Uploads (300 je Stunde und Nutzer), die Eingabehilfe (600 je Minute und Nutzer), das Auflösen von Kurzlinks (120 je Minute und Nutzer), das Zeichnen von Etiketten, der Export des Inventars und Leih- und Ausgabescheine (je 30 je Minute und Nutzer, auch im Browser), forScore-Setlists mit PDFs (10 je Minute und Nutzer, auch im Browser), Meldungen von Schäden und Verlusten unter „Meine Ausrüstung“ (10 je Tag und Nutzer, auch im Browser; dazu höchstens 3 offene Meldungen je Gegenstand und Mitglied und 10 Fotos aus Meldungen je Gegenstand, unabhängig von diesem Schalter) und die API (1200 je Minute und Nutzer) werden begrenzt, darüber antwortet die App mit `429`. Sonstige Downloads im Browser sind nie begrenzt, Downloads über die API zählen zur Grenze `api`. Grenzen je Adresse brauchen die echte Adresse des Clients, siehe `FORWARDED_ALLOW_IPS` |
-| `RATE_LIMITS` | Ändert einzelne Grenzen, z. B. `login=10/60,api=600/60` (Anfragen je Sekunden). Namen: `login`, `upload`, `suggest`, `links`, `labels`, `export`, `slips`, `toc`, `forscore`, `reports`, `api` |
+| `RATE_LIMITS` | Ändert einzelne Grenzen, z. B. `login=10/60,api=600/60` (Anfragen je Sekunden). Namen: `login`, `upload`, `suggest`, `links`, `labels`, `export`, `slips`, `toc`, `timeline`, `shifts`, `forscore`, `reports`, `api` |
 | `MIGRATE_ON_START` | `true` (Standard) bringt beim Start des Containers die Datenbank auf den Stand. Mit mehreren Instanzen `false` und einmal der Dienst `migrate` |
 | `IMPORT_POLL_SECONDS` | Wartezeit des Workers (Import und Mappen-Export) bei leerer Warteschlange in Sekunden, Standard `2` |
 | `IMPORT_STOP_TIMEOUT_SECONDS` | So viele Sekunden lässt ein Worker, der beendet wird (Neustart, Update, Herunterskalieren), laufende Importe und Mappen-Exporte noch fertig werden. Neue Aufträge nimmt er dann nicht mehr an. Standard `25`, unter der Frist des Containers (Compose `stop_grace_period` in der Beispiel-Compose 30 s, Kubernetes `terminationGracePeriodSeconds` Standard 30 s). Wer lange Importe erwartet, hebt beide gemeinsam an. Im App-Prozess (`IMPORT_WORKER=true`) beginnt die Frist erst, wenn offene Anfragen beantwortet sind. Ein Import, der nicht rechtzeitig fertig wird, startet nach 5 Minuten ohne Fortschritt neu und zählt dabei als Versuch (höchstens 3) |
@@ -60,7 +61,49 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `LOG_FORMAT` | `text` (Standard) oder `json` (ein JSON-Objekt je Zeile mit Request-Id) |
 | `ACCESS_LOG_CLIENT_IPS` | `true` (Standard). `false` schreibt `-` statt der Adresse des Aufrufers ins Zugriffslog, etwa für eine Demo ohne personenbezogene Daten. Die Rate-Limits zählen weiter je Adresse, die Adresse steht dann nur für die Dauer des Zeitfensters als Zähler im Speicher des Prozesses bzw. in Valkey (ohne Persistenz) und in keinem Log. |
 | `TZ` | Zeitzone des Containers, z. B. `Europe/Berlin`. Sie bestimmt, welcher Tag „heute“ ist (Aussondern, Ausgabe, Fälligkeiten, Tage der Statistik, Monat der Kontingente, letzter Tag geteilter Setlists) und in welcher Zeit die Seiten Uhrzeiten zeigen. Ohne `TZ` gilt UTC |
+| `SMTP_HOST` | Adresse des SMTP-Relays für den E-Mail-Versand, siehe [E-Mail-Versand](#e-mail-versand). Leer (Standard) schaltet den Versand aus |
+| `SMTP_PORT` | Port des Relays. `0` (Standard) nimmt den üblichen Port der Verbindung: 587 bei `starttls`, 465 bei `ssl`, 25 bei `none` |
+| `SMTP_SECURITY` | Art der Verbindung: `starttls` (Standard), `ssl` (verschlüsselt von Anfang an) oder `none` (unverschlüsselt, nur im vertrauenswürdigen Netz). Mit `none` und `SMTP_USER` geht auch das Passwort unverschlüsselt über das Netz, die Seite „Allgemein“ warnt dann |
+| `SMTP_USER`, `SMTP_PASSWORD` | Anmeldung am Relay, das Passwort **nur** in `.env.local` oder als Secret. Beide leer sendet ohne Anmeldung, nur eins von beiden bricht den Start ab |
+| `SMTP_FROM_ADDRESS` | Absenderadresse, Pflicht, sobald `SMTP_HOST` gesetzt ist (sonst bricht der Start ab) |
+| `SMTP_FROM_NAME` | Anzeigename des Absenders. Leer nimmt `INSTANCE_NAME` |
+| `SMTP_TIMEOUT` | Wartezeit auf den Relay in Sekunden, Standard `10` |
+| `SMTP_VERIFY_TLS` | `true` (Standard) prüft das Zertifikat des Relays. `false` nimmt auch selbst signierte Zertifikate, nur im vertrauenswürdigen Netz: Die Verbindung ist dann verschlüsselt, der Relay aber nicht geprüft |
 | `SOURCE_URL` | Adresse des Quellcodes (AGPL). Sie steht im Fenster „Was ist neu“ (Version unter dem Benutzerblock der Sidebar) und unter Verwaltung → Allgemein, ebenso die Links zum Changelog und zur Lizenz. Das veröffentlichte Image setzt sie beim Build, ohne sie fehlen diese Links |
+
+## E-Mail-Versand
+
+Tutti verschickt E-Mails über einen Relay, den ihr selbst wählt, und bringt keinen Mailserver mit (siehe [Komponenten](komponenten.md#e-mail-versand-smtp-relay)). Heute geht damit nur die Test-E-Mail unter *Verwaltung → Allgemein* oder `docker compose exec app python -m tutti.mail test <adresse>`. Beispiele für die `.env`, das Passwort gehört in die `.env.local`:
+
+```bash
+# Eigener Mailserver (z. B. Postfix) im internen Netz, ohne Anmeldung
+SMTP_HOST=mail.example.org
+SMTP_SECURITY=none
+SMTP_FROM_ADDRESS=tutti@example.org
+
+# Brevo: Port 587 mit STARTTLS (Standard), Anmeldung mit den SMTP-Zugangsdaten des Kontos
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_USER=<login>
+SMTP_FROM_ADDRESS=tutti@example.org
+
+# Mailgun: 587 mit STARTTLS (Standard), für 465 zusätzlich SMTP_SECURITY=ssl
+SMTP_HOST=smtp.mailgun.org
+SMTP_USER=postmaster@mg.example.org
+SMTP_FROM_ADDRESS=tutti@mg.example.org
+
+# Allgemeiner Mailanbieter mit SSL auf 465
+SMTP_HOST=smtp.example.org
+SMTP_SECURITY=ssl
+SMTP_USER=tutti@example.org
+SMTP_FROM_ADDRESS=tutti@example.org
+```
+
+```bash
+# .env.local
+SMTP_PASSWORD=<passwort>
+```
+
+Bei `none` gilt Port 25, bei `ssl` 465, sonst 587, `SMTP_PORT` ändert das. Ein Relay im eigenen Netz mit selbst signiertem Zertifikat braucht `SMTP_VERIFY_TLS=false`. Der Relay muss den Absender erlauben, sonst lehnt er die E-Mail ab.
 
 ## MCP-Server
 

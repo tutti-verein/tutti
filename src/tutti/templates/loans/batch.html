@@ -34,20 +34,20 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
 {% block content %}
 {% set slug = ctx.group.slug %}
 {% set row_ids = rows|map(attribute="id")|list %}
-{{ back_link("/g/" ~ slug ~ "/loans", "Ausgeliehen") }}
+{{ back_link("/g/" ~ slug ~ "/loans", _("Ausgeliehen")) }}
 <div class="nw-page-head">
   <div>
-    <h1>{{ kind.plural or kind.label }} {{ kind.verb }}</h1>
-    <p>Mehrere auf einmal: Empfänger und Daten einmal, Zustand je Objekt. Jedes Objekt bekommt eine eigene Ausgabe, zusammen ein Schein.</p>
+    <h1>{{ kind.issue_heading(several=True) }}</h1>
+    <p>{{ _("Mehrere auf einmal: Empfänger und Daten einmal, Zustand je Objekt. Jedes Objekt bekommt eine eigene Ausgabe, zusammen ein Schein.") }}</p>
   </div>
 </div>
 
 {% if slip_loan %}
 <div class="alert alert-success" role="status">
-  <p class="mb-2"><i class="bi bi-check-circle" aria-hidden="true"></i> Ausgabe gespeichert.</p>
+  <p class="mb-2"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Ausgabe gespeichert.") }}</p>
   <div class="nw-actions">
-    <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ kind.slip_title }} drucken</a>
-    {% if person_path %}<a class="btn btn-outline-secondary" href="/g/{{ slug }}{{ person_path }}"><i class="bi bi-person" aria-hidden="true"></i> Zur Person</a>{% endif %}
+    <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("%(slip)s drucken", slip=kind.slip_title) }}</a>
+    {% if person_path %}<a class="btn btn-outline-secondary" href="/g/{{ slug }}{{ person_path }}"><i class="bi bi-person" aria-hidden="true"></i> {{ _("Zur Person") }}</a>{% endif %}
   </div>
 </div>
 {% endif %}
@@ -58,17 +58,17 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
   {% include "_csrf.html" %}
   <input type="hidden" name="kind" value="{{ kind.key }}">
   {# Default button for Enter in a field: searches, never saves #}
-  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true" name="step" value="search">Suchen</button>
+  <button type="submit" class="visually-hidden" tabindex="-1" aria-hidden="true" name="step" value="search">{{ _("Suchen") }}</button>
 
   <div class="nw-card">
     <div class="row g-3">
       {% if member %}
       <div class="col-12">
-        <span class="form-label d-block">Empfänger</span>
+        <span class="form-label d-block">{{ _("Empfänger") }}</span>
         <div class="nw-actions">
           <strong>{{ member.user.display_name }}</strong>
-          <span class="nw-badge nw-badge-accent">Mitglied</span>
-          <button type="submit" class="btn btn-sm btn-outline-secondary" name="other_recipient" value="1" formnovalidate>Anderen Empfänger wählen</button>
+          <span class="nw-badge nw-badge-accent">{{ _("Mitglied") }}</span>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" name="other_recipient" value="1" formnovalidate>{{ _("Anderen Empfänger wählen") }}</button>
         </div>
         <input type="hidden" name="membership_id" value="{{ member.id }}">
         <input type="hidden" name="recipient" value="{{ member.user.display_name }}">
@@ -76,34 +76,34 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
       </div>
       {% else %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="recipient">Empfänger</label>
+        <label class="form-label" for="recipient">{{ _("Empfänger") }}</label>
         <input class="form-control{{ ' is-invalid' if 'recipient' in field_errors }}" id="recipient" name="recipient" value="{{ form.recipient }}"
                maxlength="200" {{ described("recipient", "recipient-help") }}
                {{ suggest_attrs(ctx, kind.module ~ ".loan_recipient", "recipient") }}>
         {{ suggest_list("recipient") }}
         {{ feedback("recipient") }}
-        <div class="form-text" id="recipient-help">Mitglied der Gruppe oder Name einer Person ohne Konto.</div>
+        <div class="form-text" id="recipient-help">{{ _("Mitglied der Gruppe oder Name einer Person ohne Konto.") }}</div>
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="contact">Kontakt (optional)</label>
+        <label class="form-label" for="contact">{{ _("Kontakt (optional)") }}</label>
         <input class="form-control{{ ' is-invalid' if 'contact' in field_errors }}" id="contact" name="contact" value="{{ form.contact }}"
                maxlength="200" {{ described("contact", "contact-help") }}>
         {{ feedback("contact") }}
-        <div class="form-text" id="contact-help">Nur für Personen ohne Konto, z. B. Telefon.</div>
+        <div class="form-text" id="contact-help">{{ _("Nur für Personen ohne Konto, z. B. Telefon.") }}</div>
       </div>
       {% endif %}
       <div class="col-12 col-md-6">
-        <label class="form-label" for="issued_on">Ausgegeben am</label>
+        <label class="form-label" for="issued_on">{{ _("Ausgegeben am") }}</label>
         <input class="form-control{{ ' is-invalid' if 'issued_on' in field_errors }}" type="date" id="issued_on" name="issued_on" value="{{ form.issued_on }}" {{ described("issued_on") }}>
         {{ feedback("issued_on") }}
       </div>
       <div class="col-12 col-md-6">
-        <label class="form-label" for="due_on">Zurück bis (optional)</label>
+        <label class="form-label" for="due_on">{{ _("Zurück bis (optional)") }}</label>
         <input class="form-control{{ ' is-invalid' if 'due_on' in field_errors }}" type="date" id="due_on" name="due_on" value="{{ form.due_on }}" {{ described("due_on") }}>
         {{ feedback("due_on") }}
       </div>
       <div class="col-12">
-        <label class="form-label" for="note">Notiz (optional)</label>
+        <label class="form-label" for="note">{{ _("Notiz (optional)") }}</label>
         <textarea class="form-control" id="note" name="note" rows="2" maxlength="2000"
                   {% if kind.note_placeholder %}placeholder="{{ kind.note_placeholder }}"{% endif %}
                   {% if kind.status_note %}aria-describedby="note-help"{% endif %}>{{ form.note }}</textarea>
@@ -113,21 +113,32 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="with_parts" name="with_parts" value="1"
                  aria-describedby="with-parts-help" {% if form.with_parts %}checked{% endif %}>
-          <label class="form-check-label" for="with_parts">Teile von Sätzen mit {{ kind.verb }}</label>
+          <label class="form-check-label" for="with_parts">{{ _("Teile von Sätzen mit %(verb)s", verb=kind.verb) }}</label>
         </div>
-        <div class="form-text" id="with-parts-help">Jedes Teil bekommt eine eigene Ausgabe. Ein Teil, das auch in der Liste steht, geht nur einmal raus.</div>
+        <div class="form-text" id="with-parts-help">{{ _("Jedes Teil bekommt eine eigene Ausgabe. Ein Teil, das auch in der Liste steht, geht nur einmal raus.") }}</div>
       </div>
+      {% if notice.texts and notice.may_override %}
+      {# Reservations of projects (#453): without this confirmation reserved objects are skipped #}
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="override_reservation" name="override_reservation" value="1"
+                 aria-describedby="override-help" {% if form.override_reservation %}checked{% endif %}>
+          <label class="form-check-label" for="override_reservation">{{ _("Vormerkungen übergehen und trotzdem %(verb)s", verb=kind.verb) }}</label>
+        </div>
+        <div class="form-text" id="override-help">{{ _("Einige Gegenstände sind für ein Projekt vorgemerkt. Ohne Häkchen bleiben sie im vorgemerkten Zeitraum hier.") }}</div>
+      </div>
+      {% endif %}
     </div>
   </div>
 
   {% if searchable %}
   <div class="nw-card">
-    <label class="form-label" for="batch-q">Hinzufügen</label>
+    <label class="form-label" for="batch-q">{{ _("Hinzufügen") }}</label>
     <div class="nw-count-scan">
       <input class="form-control" id="batch-q" name="q" type="search" value="{{ form.q }}" maxlength="200" autocomplete="off"
-             placeholder="{{ 'Nummer, Name, Hersteller …' if kind.module == 'inventar' else 'Archivnummer oder Titel …' }}"
+             placeholder="{{ _('Nummer, Name, Hersteller …') if kind.module == 'inventar' else _('Archivnummer oder Titel …') }}"
              {{ pick_attrs(slug) }} hx-trigger="input changed delay:300ms, search">
-      <button type="submit" class="btn btn-outline-secondary" name="step" value="search"><i class="bi bi-search" aria-hidden="true"></i> Suchen</button>
+      <button type="submit" class="btn btn-outline-secondary" name="step" value="search"><i class="bi bi-search" aria-hidden="true"></i> {{ _("Suchen") }}</button>
     </div>
   </div>
   {% endif %}
@@ -138,7 +149,7 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
 
     {% if searchable and form.q %}
     <section class="nw-section mt-0" aria-labelledby="batch-results-heading">
-      <div class="nw-section-head"><h2 id="batch-results-heading">Treffer</h2></div>
+      <div class="nw-section-head"><h2 id="batch-results-heading">{{ _("Treffer") }}</h2></div>
       {% if results %}
       <ul class="nw-list">
         {% for result_id, found in results %}
@@ -148,21 +159,21 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
             {% if result_id not in row_ids and result_id in blocked %}<small><span class="nw-badge nw-badge-warn nw-badge-wrap">{{ blocked[result_id] }}</span></small>{% endif %}
           </span>
           {% if result_id in row_ids %}
-          <span class="nw-muted">in der Liste</span>
+          <span class="nw-muted">{{ _("in der Liste") }}</span>
           {% elif result_id not in blocked %}
-          <button type="submit" class="btn btn-sm btn-outline-secondary" name="add" value="{{ result_id }}" {{ pick_attrs(slug) }}><i class="bi bi-plus-lg" aria-hidden="true"></i> Hinzufügen</button>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" name="add" value="{{ result_id }}" {{ pick_attrs(slug) }}><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
           {% endif %}
         </li>
         {% endfor %}
       </ul>
       {% else %}
-      <p class="nw-muted">Keine Treffer.</p>
+      <p class="nw-muted">{{ _("Keine Treffer.") }}</p>
       {% endif %}
     </section>
     {% endif %}
 
     <section class="nw-section" aria-labelledby="batch-rows-heading">
-      <div class="nw-section-head"><h2 id="batch-rows-heading">Ausgewählt ({{ rows|length }} von höchstens {{ max_many }})</h2></div>
+      <div class="nw-section-head"><h2 id="batch-rows-heading">{{ _("Ausgewählt (%(count)s von höchstens %(max)s)", count=rows|length, max=max_many) }}</h2></div>
       {% if rows %}
       <ul class="nw-list">
         {% for row in rows %}
@@ -170,19 +181,20 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
           <input type="hidden" name="object_id" value="{{ row.id }}">
           <span class="nw-grow">
             <a href="/g/{{ slug }}{{ row.target.path }}">{{ row.target.label }}</a>
-            {% if row.id in skipped %}<small><span class="nw-badge nw-badge-danger nw-badge-wrap">Nicht {{ kind.done }}: {{ skipped[row.id] }}</span></small>
-            {% elif row.id in blocked %}<small><span class="nw-badge nw-badge-warn nw-badge-wrap">Wird übersprungen: {{ blocked[row.id] }}</span></small>{% endif %}
+            {% if row.id in skipped %}<small><span class="nw-badge nw-badge-danger nw-badge-wrap">{{ _("Nicht %(done)s: %(reason)s", done=kind.done, reason=skipped[row.id]) }}</span></small>
+            {% elif row.id in blocked %}<small><span class="nw-badge nw-badge-warn nw-badge-wrap">{{ _("Wird übersprungen: %(reason)s", reason=blocked[row.id]) }}</span></small>{% endif %}
+            {% if row.id not in skipped %}{% for text in notice.by_object.get(row.id, []) %}<small><span class="nw-badge nw-badge-warn nw-badge-wrap"><i class="bi bi-bookmark-star" aria-hidden="true"></i> {{ _("Vorgemerkt: %(text)s", text=text) }}</span></small>{% endfor %}{% endif %}
           </span>
-          <button type="submit" class="btn btn-sm btn-outline-secondary" name="drop" value="{{ row.id }}" aria-label="{{ row.target.label }} entfernen" {{ pick_attrs(slug) }}><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          <button type="submit" class="btn btn-sm btn-outline-secondary" name="drop" value="{{ row.id }}" aria-label="{{ _("%(name)s entfernen", name=row.target.label) }}" {{ pick_attrs(slug) }}><i class="bi bi-x-lg" aria-hidden="true"></i></button>
           <div class="w-100">
-            <label class="visually-hidden" for="condition-{{ loop.index }}">Zustand bei Ausgabe von {{ row.target.label }}</label>
-            {{ condition_select("condition-" ~ loop.index, "condition", row.condition, empty="Zustand bei Ausgabe (optional)") }}
+            <label class="visually-hidden" for="condition-{{ loop.index }}">{{ _("Zustand bei Ausgabe von %(name)s", name=row.target.label) }}</label>
+            {{ condition_select("condition-" ~ loop.index, "condition", row.condition, empty=_("Zustand bei Ausgabe (optional)")) }}
           </div>
           {% if row.stock %}
           <div class="w-100">
-            <label class="form-label" for="quantity-{{ loop.index }}">Menge</label>
+            <label class="form-label" for="quantity-{{ loop.index }}">{{ _("Menge") }}</label>
             <input class="form-control" type="number" id="quantity-{{ loop.index }}" name="quantity" min="1" max="{{ [row.stock.free, 1]|max }}" step="1" value="{{ row.quantity }}" aria-describedby="quantity-help-{{ loop.index }}">
-            <div class="form-text" id="quantity-help-{{ loop.index }}">frei: {{ row.stock.free }} von {{ row.stock.total }} {{ row.stock.unit }}</div>
+            <div class="form-text" id="quantity-help-{{ loop.index }}">{{ _("frei: %(free)s von %(total)s %(unit)s", free=row.stock.free, total=row.stock.total, unit=row.stock.unit|unit_label) }}</div>
           </div>
           {% else %}
           <input type="hidden" name="quantity" value="">
@@ -193,7 +205,7 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
       {% else %}
       <div class="nw-empty">
         <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
-        <p>Noch nichts ausgewählt. Wähle in der Liste mehrere Zeilen oder suche oben.</p>
+        <p>{{ _("Noch nichts ausgewählt. Wähle in der Liste mehrere Zeilen oder suche oben.") }}</p>
       </div>
       {% endif %}
     </section>
@@ -201,7 +213,7 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
     {# Inside #batch-pick, so a swap that brings the first row also unlocks saving #}
     <div class="nw-actions mt-3">
       <button type="submit" class="btn btn-primary" name="step" value="confirm" {% if not rows %}disabled{% endif %}>{{ kind.verb|capitalize }}</button>
-      <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">Abbrechen</a>
+      <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">{{ _("Abbrechen") }}</a>
     </div>
   </div>
 </form>

@@ -13,20 +13,20 @@
   <li class="nw-row">
     <span class="nw-grow">
       <strong>{{ item.label }}</strong>
-      <small>{{ item.kind.done | capitalize }} am {{ item.loan.issued_on | date_de }}</small>
+      <small>{{ _("%(done)s am %(date)s", done=item.kind.done | capitalize, date=item.loan.issued_on | date_de) }}</small>
     </span>
     <span class="nw-list-badges">
-      {% if item.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> überfällig</span>{% endif %}
-      <small class="nw-muted">{% if item.loan.due_on %}zurück bis {{ item.loan.due_on | date_de }}{% else %}ohne Rückgabedatum{% endif %}</small>
+      {% if item.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+      <small class="nw-muted">{% if item.loan.due_on %}{{ _("zurück bis %(date)s", date=item.loan.due_on | date_de) }}{% else %}{{ _("ohne Rückgabedatum") }}{% endif %}</small>
     </span>
   </li>
   {% endfor %}
 </ul>
 {% else %}
 {% if own %}
-<p class="nw-muted">Welche es sind, steht auf deinem {{ entry.kind.slip_title }}.</p>
+<p class="nw-muted">{{ _("Welche es sind, steht auf deinem %(slip)s.", slip=entry.kind.slip_title) }}</p>
 {% else %}
-<p class="nw-muted">Welche es sind, sieht nur, wer {{ entry.kind.plural or entry.kind.label }} {{ entry.kind.verb }} darf.</p>
+<p class="nw-muted">{{ _("Welche es sind, sieht nur, wer %(what)s %(verb)s darf.", what=entry.kind.objects_in_text(), verb=entry.kind.verb) }}</p>
 {% endif %}
 {% endif %}
 {% endfor %}

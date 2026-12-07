@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
 from typing import Any
@@ -84,12 +84,12 @@ def jsonable(value: Any) -> Any:
     """Turns a column value into something JSONB can hold.
 
     :param value: Value of a column.
-    :return: Dates as ISO text, decimals and ids as text, enums as their value, lists item by
-        item, everything else unchanged.
+    :return: Dates and times of day as ISO text, decimals and ids as text, enums as their
+        value, lists item by item, everything else unchanged.
     """
     if isinstance(value, Enum):
         return value.value
-    if isinstance(value, datetime | date):
+    if isinstance(value, datetime | date | time):
         return value.isoformat()
     if isinstance(value, Decimal | uuid.UUID):
         return str(value)

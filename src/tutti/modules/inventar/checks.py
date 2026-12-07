@@ -17,6 +17,7 @@ category instead (``learn_checks``). Web, API and imports all go through the fun
 from collections.abc import Iterable
 from typing import Any
 
+from tutti.i18n import _, ngettext
 from tutti.models import InventoryCategory
 from tutti.modules.inventar.field_values import MAX_OPTIONS, find_option
 from tutti.modules.inventar.service import MAX_CHECK_INTERVAL, InventoryError
@@ -56,7 +57,7 @@ def months_label(months: int) -> str:
     :param months: Whole months.
     :return: E.g. ``1 Monat``, ``12 Monate``.
     """
-    return "1 Monat" if months == 1 else f"{months} Monate"
+    return ngettext("{months} Monat", "{months} Monate", months).format(months=months)
 
 
 def check_kind_list(values: Iterable[Any], field: str = KINDS_FIELD) -> list[str]:
@@ -72,20 +73,23 @@ def check_kind_list(values: Iterable[Any], field: str = KINDS_FIELD) -> list[str
     seen: set[str] = set()
     for raw in values:
         if not isinstance(raw, str):
-            raise InventoryError("Die Prüfarten müssen Texte sein.", field=field)
+            raise InventoryError(_("Die Prüfarten müssen Texte sein."), field=field)
         kind = raw.strip()
         if not kind or kind.lower() in seen:
             continue
         if len(kind) > MAX_KIND_LENGTH:
             raise InventoryError(
-                f"Die Prüfart „{kind[:30]}“ ist länger als {MAX_KIND_LENGTH} Zeichen.",
+                _("Die Prüfart „{kind}“ ist länger als {limit} Zeichen.").format(
+                    kind=kind[:30], limit=MAX_KIND_LENGTH
+                ),
                 field=field,
             )
         seen.add(kind.lower())
         found.append(kind)
     if len(found) > MAX_OPTIONS:
         raise InventoryError(
-            f"Eine Kategorie kann höchstens {MAX_OPTIONS} Prüfarten haben.", field=field
+            _("Eine Kategorie kann höchstens {limit} Prüfarten haben.").format(limit=MAX_OPTIONS),
+            field=field,
         )
     return found
 
@@ -101,30 +105,37 @@ def check_interval_list(values: Iterable[Any], field: str = INTERVALS_FIELD) -> 
     found: set[int] = set()
     for raw in values:
         if isinstance(raw, bool):
-            raise InventoryError("Die Prüfintervalle müssen ganze Monate sein.", field=field)
+            raise InventoryError(_("Die Prüfintervalle müssen ganze Monate sein."), field=field)
         if isinstance(raw, str):
             text = raw.strip()
             if not text:
                 continue
             if not (text.isascii() and text.isdecimal() and len(text) <= 4):
                 raise InventoryError(
-                    f"Das Prüfintervall „{text[:30]}“ bitte in ganzen Monaten angeben.",
+                    _("Das Prüfintervall „{value}“ bitte in ganzen Monaten angeben.").format(
+                        value=text[:30]
+                    ),
                     field=field,
                 )
             months = int(text)
         elif isinstance(raw, int):
             months = raw
         else:
-            raise InventoryError("Die Prüfintervalle müssen ganze Monate sein.", field=field)
+            raise InventoryError(_("Die Prüfintervalle müssen ganze Monate sein."), field=field)
         if not 1 <= months <= MAX_CHECK_INTERVAL:
             raise InventoryError(
-                f"Ein Prüfintervall muss zwischen 1 und {MAX_CHECK_INTERVAL} Monaten liegen.",
+                _("Ein Prüfintervall muss zwischen 1 und {limit} Monaten liegen.").format(
+                    limit=MAX_CHECK_INTERVAL
+                ),
                 field=field,
             )
         found.add(months)
     if len(found) > MAX_OPTIONS:
         raise InventoryError(
-            f"Eine Kategorie kann höchstens {MAX_OPTIONS} Prüfintervalle haben.", field=field
+            _("Eine Kategorie kann höchstens {limit} Prüfintervalle haben.").format(
+                limit=MAX_OPTIONS
+            ),
+            field=field,
         )
     return sorted(found)
 
@@ -153,14 +164,18 @@ def set_checks(
     if default is not None:
         if not 1 <= default <= MAX_CHECK_INTERVAL:
             raise InventoryError(
-                f"Das Prüfintervall muss zwischen 1 und {MAX_CHECK_INTERVAL} Monaten liegen.",
+                _("Das Prüfintervall muss zwischen 1 und {limit} Monaten liegen.").format(
+                    limit=MAX_CHECK_INTERVAL
+                ),
                 field="check_interval_months",
             )
         if default not in checked_intervals:
             if not learn_default:
                 raise InventoryError(
-                    f"Das Standardintervall ({months_label(default)}) steht nicht in der Liste "
-                    "der Prüfintervalle.",
+                    _(
+                        "Das Standardintervall ({interval}) steht nicht in der Liste "
+                        "der Prüfintervalle."
+                    ).format(interval=months_label(default)),
                     field="check_interval_months",
                 )
             checked_intervals = check_interval_list([*checked_intervals, default])
@@ -198,12 +213,11 @@ def check_item_checks(
             checked_kind = listed
         elif checked_kind != previous_kind:
             if category is None:
-                message = "Für eine Prüfart zuerst eine Kategorie wählen."
+                message = _("Für eine Prüfart zuerst eine Kategorie wählen.")
             else:
-                message = (
-                    f"Die Prüfart „{checked_kind[:30]}“ steht nicht in der Liste der Kategorie "
-                    f"{name}."
-                )
+                message = _(
+                    "Die Prüfart „{kind}“ steht nicht in der Liste der Kategorie {name}."
+                ).format(kind=checked_kind[:30], name=name)
             raise InventoryError(message, field="check_kind")
     if (
         interval is not None
@@ -211,12 +225,11 @@ def check_item_checks(
         and interval != previous_interval
     ):
         if category is None:
-            message = "Für ein Prüfintervall zuerst eine Kategorie wählen."
+            message = _("Für ein Prüfintervall zuerst eine Kategorie wählen.")
         else:
-            message = (
-                f"Das Prüfintervall {months_label(interval)} steht nicht in der Liste der "
-                f"Kategorie {name}."
-            )
+            message = _(
+                "Das Prüfintervall {interval} steht nicht in der Liste der Kategorie {name}."
+            ).format(interval=months_label(interval), name=name)
         raise InventoryError(message, field="check_interval_months")
     return checked_kind, interval
 
@@ -238,7 +251,10 @@ def learn_checks(
     checked_kind = (kind or "").strip() or None
     if checked_kind is not None and len(checked_kind) > MAX_KIND_LENGTH:
         raise InventoryError(
-            f"Die Prüfart darf höchstens {MAX_KIND_LENGTH} Zeichen lang sein.", field="check_kind"
+            _("Die Prüfart darf höchstens {limit} Zeichen lang sein.").format(
+                limit=MAX_KIND_LENGTH
+            ),
+            field="check_kind",
         )
     if category is None:
         return checked_kind, interval
@@ -281,10 +297,9 @@ def check_record_kind(
     if checked == previous:
         return checked
     if category is None or not kinds_of(category):
-        message = "Für diesen Gegenstand gibt es keine Prüfarten."
+        message = _("Für diesen Gegenstand gibt es keine Prüfarten.")
     else:
-        message = (
-            f"Die Prüfart „{checked[:30]}“ steht nicht in der Liste der Kategorie "
-            f"„{category.name}“."
+        message = _("Die Prüfart „{kind}“ steht nicht in der Liste der Kategorie „{name}“.").format(
+            kind=checked[:30], name=category.name
         )
     raise InventoryError(message, field="check_kind")

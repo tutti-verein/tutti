@@ -9,6 +9,7 @@ so a key that was removed later never breaks a page.
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from tutti.i18n import _, _l
 from tutti.models import ScoreSet, User
 from tutti.modules.noten.catalog.service import format_duration
 
@@ -40,19 +41,23 @@ def _status_text(score_set: ScoreSet) -> str:
 
 # The order here is the order of the columns, whatever order the user ticked them in
 SCORE_COLUMNS: tuple[ScoreColumn, ...] = (
-    ScoreColumn("composer", "Komponist", lambda s: s.piece.composer or ""),
-    ScoreColumn("arranger", "Arrangeur", lambda s: s.piece.arranger or ""),
-    ScoreColumn("publisher", "Verlag", lambda s: s.piece.publisher or ""),
-    ScoreColumn("genre", "Genre", lambda s: s.piece.genre or ""),
-    ScoreColumn("difficulty", "Schwierigkeit", lambda s: s.piece.difficulty or ""),
-    ScoreColumn("gema_work_number", "GEMA-Werknummer", lambda s: s.piece.gema_work_number or ""),
-    ScoreColumn("duration", "Dauer", lambda s: format_duration(s.piece.duration_seconds)),
-    ScoreColumn("musical_key", "Tonart", lambda s: s.piece.musical_key_name or "", nowrap=True),
-    ScoreColumn("time_signature", "Taktart", lambda s: s.piece.time_signature or "", nowrap=True),
-    ScoreColumn("tempo", "Tempo", lambda s: str(s.piece.tempo_bpm or ""), nowrap=True),
-    ScoreColumn("status", "Status", _status_text),
-    ScoreColumn("archive_number", "Archivnummer", lambda s: s.archive_number or ""),
-    ScoreColumn("storage_location", "Lagerort", lambda s: s.storage_location or ""),
+    ScoreColumn("composer", _l("Komponist"), lambda s: s.piece.composer or ""),
+    ScoreColumn("arranger", _l("Arrangeur"), lambda s: s.piece.arranger or ""),
+    ScoreColumn("publisher", _l("Verlag"), lambda s: s.piece.publisher or ""),
+    ScoreColumn("genre", _l("Genre"), lambda s: s.piece.genre or ""),
+    ScoreColumn("difficulty", _l("Schwierigkeit"), lambda s: s.piece.difficulty or ""),
+    ScoreColumn(
+        "gema_work_number", _l("GEMA-Werknummer"), lambda s: s.piece.gema_work_number or ""
+    ),
+    ScoreColumn("duration", _l("Dauer"), lambda s: format_duration(s.piece.duration_seconds)),
+    ScoreColumn("musical_key", _l("Tonart"), lambda s: s.piece.musical_key_name or "", nowrap=True),
+    ScoreColumn(
+        "time_signature", _l("Taktart"), lambda s: s.piece.time_signature or "", nowrap=True
+    ),
+    ScoreColumn("tempo", _l("Tempo"), lambda s: str(s.piece.tempo_bpm or ""), nowrap=True),
+    ScoreColumn("status", _l("Status"), _status_text),
+    ScoreColumn("archive_number", _l("Archivnummer"), lambda s: s.archive_number or ""),
+    ScoreColumn("storage_location", _l("Lagerort"), lambda s: s.storage_location or ""),
 )
 COLUMN_KEYS = tuple(column.key for column in SCORE_COLUMNS)
 DEFAULT_COLUMN_KEYS = ("composer", "status")
@@ -93,5 +98,6 @@ def cell_text(column: ScoreColumn, score_set: ScoreSet, shown: Iterable[ScoreCol
     text = column.text(score_set)
     arranger = score_set.piece.arranger
     if column.key == "composer" and arranger and all(c.key != "arranger" for c in shown):
-        text = f"{text} · Arr. {arranger}" if text else f"Arr. {arranger}"
+        credit = _("Arr. {name}").format(name=arranger)
+        text = f"{text} · {credit}" if text else credit
     return text

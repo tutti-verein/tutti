@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.i18n import N_, _
 from tutti.models import AttachmentKind, InventoryAttachment
 from tutti.modules.inventar.access import ApiInventoryWriteAccess
 from tutti.modules.inventar.attachment_files import AttachmentFileError
@@ -60,7 +61,7 @@ router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 # Files of an attachment never change, a new upload is a new attachment; private because rights
 # can be taken away
 FILE_HEADERS = {"Cache-Control": "private, max-age=86400"}
-ONLY_PRIMARY = "Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört."
+ONLY_PRIMARY = N_("Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört.")
 
 
 def get_attachment(
@@ -218,7 +219,7 @@ def change_attachment(
     require_write(ctx, visible)
     sent = data.model_fields_set
     if "maintenance_id" in sent and visible.shared:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_PRIMARY)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY))
     try:
         update_attachment(
             db,

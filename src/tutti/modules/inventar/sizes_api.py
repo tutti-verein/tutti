@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.modules.inventar.access import ISSUE, WRITE
 from tutti.modules.inventar.sizes import has_sizes, size_overview
 
@@ -78,7 +79,7 @@ def get_sizes(
     """
     if not has_sizes(area):
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "In diesem Bereich gibt es keine Größen."
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("In diesem Bereich gibt es keine Größen.")
         )
     may_issue = ctx.can(ISSUE)
     may_write = ctx.can(WRITE)

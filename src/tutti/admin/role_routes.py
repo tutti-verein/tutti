@@ -37,6 +37,7 @@ from tutti.groups.role_admin import (
 )
 from tutti.groups.role_choices import role_groups
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import _
 from tutti.models import GroupRole, Membership, User
 from tutti.modules import permission_sections
 from tutti.templating import templates
@@ -225,7 +226,7 @@ def add_role(
     except RoleError as error:
         return render_list(request, ctx, db, error.message)
     db.commit()
-    flash(request, "Rolle angelegt.")
+    flash(request, _("Rolle angelegt."))
     return redirect_to(roles_path(ctx, f"/{role.id}"))
 
 
@@ -284,7 +285,7 @@ def save_role(
     except RoleError as error:
         return render_edit(request, ctx, db, role, error.message)
     db.commit()
-    flash(request, "Rolle gespeichert.")
+    flash(request, _("Rolle gespeichert."))
     return redirect_to(roles_path(ctx, f"/{role.id}"))
 
 
@@ -305,7 +306,7 @@ def remove_role(
     except RoleError as error:
         return render_edit(request, ctx, db, role, error.message)
     db.commit()
-    flash(request, "Rolle gelöscht.")
+    flash(request, _("Rolle gelöscht."))
     return redirect_to(roles_path(ctx))
 
 
@@ -336,7 +337,12 @@ def add_member_to_role(
         return redirect_to(roles_path(ctx, f"/{role.id}"))
     db.commit()
     name = member.user.display_name
-    flash(request, f"{name} hat jetzt die Rolle." if added else f"{name} hatte die Rolle schon.")
+    flash(
+        request,
+        (_("{name} hat jetzt die Rolle.") if added else _("{name} hatte die Rolle schon.")).format(
+            name=name
+        ),
+    )
     return redirect_to(roles_path(ctx, f"/{role.id}"))
 
 
@@ -365,7 +371,12 @@ def remove_member_from_role(
         return redirect_to(roles_path(ctx, f"/{role.id}"))
     db.commit()
     name = member.user.display_name
-    flash(request, f"Rolle bei {name} entfernt." if removed else f"{name} hatte die Rolle nicht.")
+    flash(
+        request,
+        (_("Rolle bei {name} entfernt.") if removed else _("{name} hatte die Rolle nicht.")).format(
+            name=name
+        ),
+    )
     return redirect_to(roles_path(ctx, f"/{role.id}"))
 
 
@@ -407,5 +418,5 @@ def assign_roles(
         # The checks run before anything changes, the choice is shown again with the reason
         return render_member_roles(request, ctx, db, member, error.message, set(role or []))
     db.commit()
-    flash(request, f"Rollen von {member.user.display_name} gespeichert.")
+    flash(request, _("Rollen von {name} gespeichert.").format(name=member.user.display_name))
     return redirect_to(f"/g/{ctx.group.slug}/admin/members")

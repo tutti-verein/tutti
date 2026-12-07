@@ -1,13 +1,13 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Import assistant: upload form and the jobs of the group #}
 {% extends "group_base.html" %}
-{% block title %}PDF-Import · {{ ctx.group.name }} · Tutti{% endblock %}
+{% block title %}{{ _("PDF-Import") }} · {{ ctx.group.name }} · Tutti{% endblock %}
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>PDF-Import</h1>
-    <p>Lade PDFs hoch, einzelne Stimmen oder ein Gesamt-PDF. Die Verarbeitung läuft im Hintergrund.</p>
-    {% if ctx.can("noten.schreiben") %}<p>Eine forScore-Setlist mit PDFs (.4ss) wird eine neue Setlist, ihre PDFs bringen Titel, Stimme, Tonart, Taktart und Tempo aus forScore mit.</p>{% endif %}
+    <h1>{{ _("PDF-Import") }}</h1>
+    <p>{{ _("Lade PDFs hoch, einzelne Stimmen oder ein Gesamt-PDF. Die Verarbeitung läuft im Hintergrund.") }}</p>
+    {% if ctx.can("noten.schreiben") %}<p>{{ _("Eine forScore-Setlist mit PDFs (.4ss) wird eine neue Setlist, ihre PDFs bringen Titel, Stimme, Tonart, Taktart und Tempo aus forScore mit.") }}</p>{% endif %}
   </div>
 </div>
 {% if error %}
@@ -18,18 +18,18 @@
   {% if target %}
   <input type="hidden" name="target_score_set_id" value="{{ target.id }}">
   <p class="nw-grow mb-0 align-self-center" id="import-target">
-    <i class="bi bi-plus-circle" aria-hidden="true"></i> Die Stimmen kommen zum Notensatz <strong>{{ target.piece.title }}</strong>{% if target.archive_number %} ({{ target.archive_number }}){% endif %}.
-    <a href="{{ base }}">Ziel entfernen</a>
+    <i class="bi bi-plus-circle" aria-hidden="true"></i> {% if target.archive_number %}{% trans title=target.piece.title, number=target.archive_number %}Die Stimmen kommen zum Notensatz <strong>{{ title }}</strong> ({{ number }}).{% endtrans %}{% else %}{% trans title=target.piece.title %}Die Stimmen kommen zum Notensatz <strong>{{ title }}</strong>.{% endtrans %}{% endif %}
+    <a href="{{ base }}">{{ _("Ziel entfernen") }}</a>
   </p>
   {% endif %}
   <div class="nw-grow">
-    <label class="form-label" for="files">PDF-Dateien{% if ctx.can("noten.schreiben") %} oder forScore-Setlist{% endif %}</label>
+    <label class="form-label" for="files">{% if ctx.can("noten.schreiben") %}{{ _("PDF-Dateien oder forScore-Setlist") }}{% else %}{{ _("PDF-Dateien") }}{% endif %}</label>
     <input class="form-control" type="file" id="files" name="files" accept="application/pdf,.pdf{% if ctx.can("noten.schreiben") %},.4ss{% endif %}" multiple required>
   </div>
-  <button class="btn btn-primary align-self-end"><i class="bi bi-cloud-upload" aria-hidden="true"></i> Hochladen</button>
+  <button class="btn btn-primary align-self-end"><i class="bi bi-cloud-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
 </form>
 <section class="nw-section" aria-labelledby="jobs-heading">
-  <h2 id="jobs-heading">Aufträge</h2>
+  <h2 id="jobs-heading">{{ _("Aufträge") }}</h2>
   {% include "importer/_jobs.html" %}
 </section>
 {% endblock %}

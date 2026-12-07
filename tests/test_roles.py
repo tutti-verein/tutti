@@ -22,6 +22,9 @@ from tutti.models import Group, GroupRole, Role, RolePermission
 from tutti.modules import MODULES, ModuleSpec, NavEntry, all_permissions
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, Permission
 
+# Members read the organisation module and tick off their own tasks there (#441)
+MEMBER_ORGANISATION = {"organisation.lesen", "organisation.eigene"}
+
 
 def context_of(db: Session, group: Group, role: Role):
     """Builds the group context of a new member with a standard role.
@@ -47,6 +50,7 @@ def test_new_groups_have_every_standard_role(db_session: Session) -> None:
         ("board", "Vorstand"),
         ("editor", "Notenwart"),
         ("inventar", "Inventarwart"),
+        ("organisation", "Organisation"),
     }
 
 
@@ -142,7 +146,7 @@ def test_permissions_of_several_roles_add_up(db_session: Session) -> None:
 
     ctx = load_group_context(group.slug, user, db_session)
 
-    assert ctx.permissions == {"noten.lesen", "noten.schreiben"}
+    assert ctx.permissions == {"noten.lesen", "noten.schreiben"} | MEMBER_ORGANISATION
     assert ctx.role == Role.MEMBER
 
 
@@ -203,7 +207,10 @@ def test_sync_repairs_standard_roles_to_the_catalog(db_session: Session) -> None
     assert standard_role(db_session, group.id, Role.EDITOR).permission_keys == standard_permissions(
         Role.EDITOR
     )
-    assert standard_role(db_session, group.id, Role.MEMBER).permission_keys == {"noten.lesen"}
+    assert standard_role(db_session, group.id, Role.MEMBER).permission_keys == {
+        "noten.lesen",
+        *MEMBER_ORGANISATION,
+    }
 
 
 def test_sync_takes_group_and_inventory_rights_from_an_old_tutti(db_session: Session) -> None:
@@ -278,7 +285,7 @@ def test_create_standard_roles_gives_the_derived_permissions(db_session: Session
 
     roles = create_standard_roles(db_session, group)
 
-    assert set(roles) == {"member", "board", "editor", "inventar"}
+    assert set(roles) == {"member", "board", "editor", "inventar", "organisation"}
     for key, role in roles.items():
         assert role.permission_keys == standard_permissions(key)
 

@@ -1,26 +1,26 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Import of an account export, the way to move a customer between installations. #}
 {% extends "admin/app_base.html" %}
-{% block admin_title %}Export importieren{% endblock %}
+{% block admin_title %}{{ _("Export importieren") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Export importieren</h1>
-    <p><a href="/admin/accounts"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Konten</a></p>
+    <h1>{{ _("Export importieren") }}</h1>
+    <p><a href="/admin/accounts"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Konten") }}</a></p>
   </div>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
 {% if notes %}
 <div class="alert alert-warning" role="note">
-  <strong>Nicht alles konnte übernommen werden:</strong>
+  <strong>{{ _("Nicht alles konnte übernommen werden:") }}</strong>
   <ul class="mb-0">{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
 </div>
 {% endif %}
 <form method="post" action="/admin/accounts/import" enctype="multipart/form-data" class="nw-card nw-form">
   {% include "_csrf.html" %}
-  <p>Legt aus einem Export einer anderen Installation ein neues Konto mit seinen Gruppen, Notensätzen, Dateien und Setlists an. Mitglieder gehören nicht zum Export, die Gruppen beginnen ohne Mitglieder.</p>
-  <div><label class="form-label" for="file">Export (ZIP)</label><input class="form-control" id="file" name="file" type="file" accept=".zip,application/zip" required></div>
-  <div><label class="form-label" for="owner-email">E-Mail des Besitzers (leer: du selbst)</label><input class="form-control" id="owner-email" name="owner_email" type="email"></div>
-  <div><button class="btn btn-primary">Importieren</button></div>
+  <p>{{ _("Legt aus einem Export einer anderen Installation ein neues Konto mit seinen Gruppen, Notensätzen, Dateien und Setlists an. Mitglieder gehören nicht zum Export, die Gruppen beginnen ohne Mitglieder.") }}</p>
+  <div><label class="form-label" for="file">{{ _("Export (ZIP)") }}</label><input class="form-control" id="file" name="file" type="file" accept=".zip,application/zip" required></div>
+  <div><label class="form-label" for="owner-email">{{ _("E-Mail des Besitzers (leer: du selbst)") }}</label><input class="form-control" id="owner-email" name="owner_email" type="email"></div>
+  <div><button class="btn btn-primary">{{ _("Importieren") }}</button></div>
 </form>
 {% endblock %}

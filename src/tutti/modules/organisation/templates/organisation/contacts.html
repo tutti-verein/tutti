@@ -1,0 +1,52 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Contacts of the group (#449): suppliers, authorities, artists, kept once and linked to projects with a role.
+   Everyone who reads the plans sees name, company and in how many projects a contact appears; phone and email only
+   with organisation.helfer (show_details), who also creates and changes contacts (can_manage). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Kontakte") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kontakte") }}</h1>
+    <p>{{ _("Lieferanten, Behörden, Künstler und Partner der Gruppe, einmal gepflegt und in den Projekten mit ihrer Rolle verknüpft.") }}</p>
+  </div>
+  {% if can_manage %}
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ base }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kontakt") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+<form class="nw-inline mb-3" method="get" action="{{ base }}" role="search">
+  <div class="nw-grow">
+    <label class="form-label" for="contact-search">{{ _("Suche") }}</label>
+    <input class="form-control" type="search" id="contact-search" name="q" value="{{ query }}" maxlength="200" placeholder="{{ _("Name oder Firma") }}">
+  </div>
+  <button class="btn btn-outline-secondary align-self-end">{{ _("Suchen") }}</button>
+  {% if query %}<a class="btn btn-link align-self-end" href="{{ base }}">{{ _("Zurücksetzen") }}</a>{% endif %}
+</form>
+
+{% if contacts %}
+<ul class="nw-list">
+  {% for contact in contacts %}
+  {% set count = counts.get(contact.id, 0) %}
+  <li>
+    <a href="{{ base }}/{{ contact.id }}">
+      <i class="bi bi-person nw-milestone-icon" aria-hidden="true"></i>
+      <div class="nw-grow">
+        <strong>{{ contact.name }}</strong>
+        <small class="d-block">{% if contact.company %}{{ contact.company }} · {% endif %}{% if count %}{{ ngettext("in %(num)s Projekt", "in %(num)s Projekten", count) }}{% else %}{{ _("noch in keinem Projekt") }}{% endif %}</small>
+        {% if show_details and (contact.phone or contact.email) %}<small class="d-block nw-muted nw-contact-details">{{ contact.phone or "" }}{% if contact.phone and contact.email %} · {% endif %}{{ contact.email or "" }}</small>{% endif %}
+      </div>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-person-lines-fill" aria-hidden="true"></i>
+  {% if query %}<strong>{{ _("Kein Kontakt passt zur Suche.") }}</strong>{% else %}<strong>{{ _("Noch keine Kontakte.") }}</strong>{% if can_manage %}<p>{{ _("Lege Lieferanten, Behörden oder Künstler einmal an und verknüpfe sie in den Projekten.") }}</p>{% endif %}{% endif %}
+</div>
+{% endif %}
+{% endblock %}

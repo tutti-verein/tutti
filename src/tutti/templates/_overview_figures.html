@@ -3,7 +3,7 @@
 {# Usage: {% from "_overview_figures.html" import overview_figures %}{{ overview_figures(figures, ctx.group.slug) }} #}
 {% macro overview_figures(figures, slug) %}
 {% if figures %}
-<ul class="nw-figures" aria-label="Kennzahlen">
+<ul class="nw-figures" aria-label="{{ _("Kennzahlen") }}">
   {% for f in figures %}
   {# Thousands with a dot as in German; the unit (e.g. €) follows after a space #}
   {% set shown = "{:,}".format(f.value).replace(",", ".") ~ ((" " ~ f.unit) if f.unit else "") %}

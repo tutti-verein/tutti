@@ -6,18 +6,18 @@
 <div class="nw-page-head">
   <div>
     <h1>{{ profile.name }}</h1>
-    <p><a href="/admin/quotas"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Profile</a></p>
+    <p><a href="/admin/quotas"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Profile") }}</a></p>
   </div>
 </div>
 {% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
 <form method="post" action="/admin/quotas/{{ profile.id }}" class="nw-card nw-form">
   {% include "_csrf.html" %}
-  <div><label class="form-label" for="profile-name">Name</label><input class="form-control" id="profile-name" name="name" value="{{ profile.name }}" required></div>
+  <div><label class="form-label" for="profile-name">{{ _("Name") }}</label><input class="form-control" id="profile-name" name="name" value="{{ profile.name }}" required></div>
   {% include "admin/_quota_fields.html" %}
-  <div><button class="btn btn-primary">Speichern</button></div>
+  <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
 </form>
-<form method="post" action="/admin/quotas/{{ profile.id }}/delete" class="nw-section" data-confirm="Das Profil „{{ profile.name }}“ wirklich löschen? Konten mit diesem Profil sind danach unbegrenzt.">
+<form method="post" action="/admin/quotas/{{ profile.id }}/delete" class="nw-section" data-confirm="{{ _("Das Profil „%(name)s“ wirklich löschen? Konten mit diesem Profil sind danach unbegrenzt.", name=profile.name) }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> Löschen</button>
+  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
 </form>
 {% endblock %}

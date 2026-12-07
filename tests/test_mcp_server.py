@@ -12,6 +12,7 @@ import asyncio
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -24,8 +25,17 @@ from sqlalchemy.orm import Session
 from starlette.testclient import TestClient
 
 from tests.api_helpers import FakeIdp, use_fake_idp
-from tests.factories import add_member, make_group, make_inventory_item, make_score_set
+from tests.factories import (
+    add_member,
+    make_group,
+    make_inventory_item,
+    make_project,
+    make_score_set,
+    make_task,
+    make_user,
+)
 from tests.test_account_deletion import make_account
+from tutti.clock import today
 from tutti.config import Settings
 from tutti.mcp_server import gateway as gateway_module
 from tutti.mcp_server import server as server_module
@@ -37,6 +47,7 @@ from tutti.mcp_server.gateway import (
     McpUser,
     install_overrides,
 )
+from tutti.mcp_server.organisation_tools import match_members
 from tutti.mcp_server.server import McpConfigError, build_server, mcp_settings, metadata_url
 from tutti.models import (
     AccountState,
@@ -45,11 +56,19 @@ from tutti.models import (
     Loan,
     Membership,
     ObjectEvent,
+    PlanningChecklistItem,
+    PlanningPackage,
+    PlanningProject,
+    PlanningTask,
     Role,
     ScoreSetStatus,
     Setlist,
+    TaskStatus,
     User,
 )
+from tutti.modules.organisation.checklists import ChecklistValues, ItemValues, create_checklist
+from tutti.modules.organisation.plan_templates import save_as_template
+from tutti.modules.organisation.service import PackageValues, create_package
 
 MCP_AUDIENCE = "tutti-mcp"
 PUBLIC_URL = "https://tutti.example/mcp"
@@ -942,3 +961,378 @@ def test_update_score_set_sets_links_and_keeps_them_otherwise(
         "https://video.example/watch?v=1",
     )
     assert refused["isError"]
+
+
+# --- Organisation (#455) ----------------------------------------------------------------------
+
+
+def organisation_group(db: Session) -> Group:
+    """Creates the group ``beispielstadt`` with the module Organisation switched on.
+
+    :param db: Database session, committed at the end.
+    :return: The group.
+    """
+    group = make_group(db, "beispielstadt", "Stadtkapelle Beispielstadt")
+    group.enabled_modules = [*group.enabled_modules, "organisation"]
+    db.commit()
+    return group
+
+
+def named_member(db: Session, group: Group, name: str) -> Membership:
+    """Adds a member with a display name and no further role.
+
+    :param db: Database session, committed at the end.
+    :param group: The group.
+    :param name: Display name of the new user.
+    :return: The membership.
+    """
+    return add_member(db, group, make_user(db, name))
+
+
+def sommerfest(db: Session, group: Group) -> PlanningProject:
+    """Creates a project with a package, two tasks (one overdue) and a checklist.
+
+    :param db: Database session, committed at the end.
+    :param group: The group.
+    :return: The project.
+    """
+    anna = named_member(db, group, "Anna Beispiel")
+    project = make_project(db, group, "Sommerfest Beispielstadt")
+    drinks = create_package(db, group, project, PackageValues(name="Getränke"))
+    late = make_task(
+        db,
+        project,
+        "Getränke bestellen",
+        assignee_membership_id=anna.id,
+        due_on=today() - timedelta(days=2),
+    )
+    late.package_id = drinks.id
+    make_task(db, project, "Plakate drucken", assignee_name="Erika Gast")
+    create_checklist(
+        db, group, project, ChecklistValues(name="Ablauf"), [ItemValues(title="Kasse zählen")]
+    )
+    db.commit()
+    return project
+
+
+def test_organisation_tools_and_prompt_are_listed(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The tools of the organisation module are offered; create_tasks carries the plan steps."""
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        tools = rpc(test_client, token(idp), "tools/list", {})["tools"]
+        prompts = rpc(test_client, token(idp), "prompts/list", {})["prompts"]
+        prompt = rpc(
+            test_client,
+            token(idp),
+            "prompts/get",
+            {"name": "plan_event", "arguments": {"source": "Protokoll der Sitzung"}},
+        )
+    by_name = {tool["name"]: tool for tool in tools}
+    for name in (
+        "list_projects",
+        "get_project",
+        "list_open_tasks",
+        "create_tasks",
+        "update_task",
+        "check_items",
+        "plan_from_template",
+    ):
+        assert name in by_name
+    assert "dry_run=true" in by_name["create_tasks"]["description"]
+    assert "plan_event" in [entry["name"] for entry in prompts]
+    text = prompt["messages"][0]["content"]["text"]
+    assert "Protokoll der Sitzung" in text
+    assert "create_tasks" in text
+
+
+def test_member_reads_projects_and_open_tasks(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A plain member lists projects, reads one compactly and filters the open tasks."""
+    group = organisation_group(db_session)
+    member(db_session, group)
+    project = sommerfest(db_session, group)
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        listed = payload(call_tool(test_client, token(idp), "list_projects", {}))
+        read = payload(
+            call_tool(test_client, token(idp), "get_project", {"project_id": str(project.id)})
+        )
+        overdue = payload(call_tool(test_client, token(idp), "list_open_tasks", {"overdue": True}))
+        erika = payload(
+            call_tool(test_client, token(idp), "list_open_tasks", {"assignee": "erika"})
+        )
+    assert [entry["name"] for entry in listed["projects"]] == ["Sommerfest Beispielstadt"]
+    assert read["progress"]["open"] == 2
+    assert [task["title"] for task in read["packages"][0]["tasks"]] == ["Getränke bestellen"]
+    assert [task["title"] for task in read["tasks_without_package"]] == ["Plakate drucken"]
+    assert read["checklists"][0]["items"][0]["title"] == "Kasse zählen"
+    assert [task["title"] for task in overdue["tasks"]] == ["Getränke bestellen"]
+    assert overdue["tasks"][0]["assignee_name"] == "Anna Beispiel"
+    assert [task["title"] for task in erika["tasks"]] == ["Plakate drucken"]
+
+
+def test_organisation_tools_answer_404_with_the_module_off(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """Without the module the tools answer like the API: 404."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR)
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        listed = call_tool(test_client, token(idp), "list_projects", {})
+        tasks = call_tool(test_client, token(idp), "list_open_tasks", {})
+    assert "404" in error_text(listed)
+    assert "404" in error_text(tasks)
+
+
+def test_create_tasks_dry_run_writes_nothing_then_writes(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The dry run shows matches and new packages; the second call writes as the member."""
+    group = organisation_group(db_session)
+    writer = member(db_session, group, extra_roles=("organisation",))
+    bernd = named_member(db_session, group, "Bernd Muster")
+    project = make_project(db_session, group, "Frühjahrskonzert")
+    tasks = [
+        {"title": "Plakate drucken", "assignee": "bernd", "package": "Werbung"},
+        {"title": "Saal reservieren", "assignee": "Frau Gast", "due_on": "2027-01-15"},
+    ]
+    arguments = {"project_id": str(project.id), "tasks": tasks}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        dry = payload(call_tool(test_client, token(idp), "create_tasks", arguments))
+        count_after_dry = db_session.scalar(select(func.count()).select_from(PlanningTask))
+        written = payload(
+            call_tool(test_client, token(idp), "create_tasks", {**arguments, "dry_run": False})
+        )
+    assert dry["written"] is False
+    assert dry["new_packages"] == ["Werbung"]
+    assert dry["tasks"][0]["assignee"]["membership_id"] == str(bernd.id)
+    assert dry["tasks"][1]["assignee"] == {
+        "membership_id": None,
+        "name": "Frau Gast",
+        "match": "text",
+    }
+    assert count_after_dry == 0
+    assert written["failed"] == []
+    assert written["written"] is True
+    assert [entry["name"] for entry in written["packages_created"]] == ["Werbung"]
+    stored = {task.title: task for task in db_session.scalars(select(PlanningTask))}
+    assert stored["Plakate drucken"].assignee_membership_id == bernd.id
+    assert stored["Plakate drucken"].package_id is not None
+    assert stored["Saal reservieren"].assignee_name == "Frau Gast"
+    created = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == stored["Saal reservieren"].id)
+    ).first()
+    assert created is not None
+    assert created.actor_id == writer.user_id
+
+
+def test_create_tasks_needs_the_write_right_also_for_a_dry_run(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A member who may only read gets 403 already for the dry run."""
+    group = organisation_group(db_session)
+    member(db_session, group)
+    project = make_project(db_session, group, "Frühjahrskonzert")
+    arguments = {"project_id": str(project.id), "tasks": [{"title": "Plakate drucken"}]}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        result = call_tool(test_client, token(idp), "create_tasks", arguments)
+    assert "403" in error_text(result)
+
+
+def test_ambiguous_name_asks_back_and_writes_nothing(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A name that fits two members returns a question, even with dry_run=false."""
+    group = organisation_group(db_session)
+    member(db_session, group, extra_roles=("organisation",))
+    first = named_member(db_session, group, "Anna Beispiel")
+    named_member(db_session, group, "Anna Muster")
+    project = make_project(db_session, group, "Frühjahrskonzert")
+    arguments = {
+        "project_id": str(project.id),
+        "tasks": [{"title": "Plakate drucken", "assignee": "Anna"}],
+        "dry_run": False,
+    }
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        asked = payload(call_tool(test_client, token(idp), "create_tasks", arguments))
+        count_after_question = db_session.scalar(select(func.count()).select_from(PlanningTask))
+        arguments["tasks"][0]["assignee_membership_id"] = str(first.id)
+        written = payload(call_tool(test_client, token(idp), "create_tasks", arguments))
+    assert asked["written"] is False
+    assert "Welches Mitglied" in asked["question"]
+    assert {entry["name"] for entry in asked["ambiguous"][0]["candidates"]} == {
+        "Anna Beispiel",
+        "Anna Muster",
+    }
+    assert count_after_question == 0
+    assert written["tasks"][0]["assignee_membership_id"] == str(first.id)
+
+
+def test_update_task_and_check_items_write_directly(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """update_task ticks off with a person and a note; check_items ticks a checklist item."""
+    group = organisation_group(db_session)
+    member(db_session, group, extra_roles=("organisation",))
+    member(db_session, group, subject=OTHER_SUBJECT)
+    project = sommerfest(db_session, group)
+    bernd = named_member(db_session, group, "Bernd Muster")
+    task = db_session.scalars(
+        select(PlanningTask).where(PlanningTask.title == "Plakate drucken")
+    ).one()
+    item = db_session.scalars(select(PlanningChecklistItem)).one()
+    change = {"task_id": str(task.id), "status": "done", "assignee": "Bernd", "note": "Erledigt"}
+    check = {"item_ids": [str(item.id)]}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        refused_task = call_tool(test_client, token(idp, OTHER_SUBJECT), "update_task", change)
+        refused_check = call_tool(test_client, token(idp, OTHER_SUBJECT), "check_items", check)
+        changed = payload(call_tool(test_client, token(idp), "update_task", change))
+        checked = payload(call_tool(test_client, token(idp), "check_items", check))
+    assert "403" in error_text(refused_task)
+    assert "403" in error_text(refused_check)
+    assert changed["status"] == "done"
+    assert changed["assignee_membership_id"] == str(bernd.id)
+    assert changed["notes"][0]["note"] == "Erledigt"
+    assert checked["items"][0]["checked"] is True
+    db_session.refresh(item)
+    assert item.checked_at is not None
+    assert project.id == task.project_id
+
+
+def test_plan_from_template_previews_then_creates(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The dry run shows the days and suggestions; dry_run=false creates the project."""
+    group = organisation_group(db_session)
+    member(db_session, group, extra_roles=("organisation",))
+    member(db_session, group, subject=OTHER_SUBJECT)
+    source = make_project(
+        db_session, group, "Frühjahrskonzert 2026", event_starts_on=date(2026, 4, 18)
+    )
+    make_task(
+        db_session,
+        source,
+        "Plakate drucken",
+        assignee_name="Erika Gast",
+        due_on=date(2026, 3, 28),
+    )
+    save_as_template(
+        db_session, group, source, "Frühjahrskonzert", {"n:Erika Gast": "Werbung"}, write_back=True
+    )
+    db_session.commit()
+    arguments = {"template": "frühjahr", "anchor": "2027-04-17"}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        refused = call_tool(test_client, token(idp, OTHER_SUBJECT), "plan_from_template", arguments)
+        dry = payload(call_tool(test_client, token(idp), "plan_from_template", arguments))
+        projects_after_dry = db_session.scalar(select(func.count()).select_from(PlanningProject))
+        created = payload(
+            call_tool(
+                test_client, token(idp), "plan_from_template", {**arguments, "dry_run": False}
+            )
+        )
+    assert "403" in error_text(refused)
+    assert dry["written"] is False
+    assert dry["name"] == "Frühjahrskonzert 2027"
+    assert dry["people"]["Werbung"]["name"] == "Erika Gast"
+    assert any(row["name"] == "Plakate drucken" for row in dry["rows"])
+    assert projects_after_dry == 1
+    assert created["project"]["name"] == "Frühjahrskonzert 2027"
+    new_task = db_session.scalars(
+        select(PlanningTask).where(PlanningTask.project_id == created["project"]["id"])
+    ).one()
+    assert (new_task.due_on, new_task.assignee_name) == (date(2027, 3, 27), "Erika Gast")
+
+
+def test_match_members_prefers_the_whole_name() -> None:
+    """The whole name wins; otherwise every word must be a word of the member's name."""
+    members = [
+        {"membership_id": "1", "name": "Anna Beispiel"},
+        {"membership_id": "2", "name": "Anna Muster"},
+        {"membership_id": "3", "name": "Annabell Müller"},
+    ]
+    assert [m["membership_id"] for m in match_members("anna beispiel", members)] == ["1"]
+    assert [m["membership_id"] for m in match_members("Anna", members)] == ["1", "2"]
+    assert [m["membership_id"] for m in match_members("annabell mueller", members)] == []
+    assert [m["membership_id"] for m in match_members("Annabell Muller", members)] == ["3"]
+
+
+def test_create_tasks_reports_broken_rules_already_in_the_dry_run(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A time without a day or off the quarter hour is named in the dry run; nothing is written."""
+    group = organisation_group(db_session)
+    member(db_session, group, extra_roles=("organisation",))
+    project = make_project(db_session, group, "Frühjahrskonzert")
+    tasks = [
+        {"title": "Saal reservieren", "due_time": "18:00"},
+        {"title": "Plakate drucken", "due_on": "2027-01-15", "due_time": "18:10"},
+        {"title": "Proben planen", "starts_on": "2027-02-01", "due_on": "2027-01-15"},
+        {"title": "Noten verteilen", "package": "Noten"},
+    ]
+    arguments = {"project_id": str(project.id), "tasks": tasks}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        dry = payload(call_tool(test_client, token(idp), "create_tasks", arguments))
+        real = payload(
+            call_tool(test_client, token(idp), "create_tasks", {**arguments, "dry_run": False})
+        )
+    for answer in (dry, real):
+        assert answer["written"] is False
+        assert [entry["title"] for entry in answer["errors"]] == [
+            "Saal reservieren",
+            "Plakate drucken",
+            "Proben planen",
+        ]
+    assert "braucht einen Tag" in dry["errors"][0]["error"]
+    assert db_session.scalar(select(func.count()).select_from(PlanningTask)) == 0
+    assert db_session.scalar(select(func.count()).select_from(PlanningPackage)) == 0
+
+
+def test_ambiguous_name_in_update_task_writes_nothing(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """update_task asks back for a name that fits two members and changes nothing."""
+    group = organisation_group(db_session)
+    member(db_session, group, extra_roles=("organisation",))
+    named_member(db_session, group, "Anna Beispiel")
+    named_member(db_session, group, "Anna Muster")
+    project = make_project(db_session, group, "Frühjahrskonzert")
+    task = make_task(db_session, project, "Plakate drucken")
+    change = {"task_id": str(task.id), "assignee": "Anna", "status": "done", "note": "Fertig"}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        asked = payload(call_tool(test_client, token(idp), "update_task", change))
+    assert asked["written"] is False
+    assert "Welches Mitglied" in asked["question"]
+    db_session.refresh(task)
+    assert (task.status, task.assignee_membership_id, task.assignee_name) == (
+        TaskStatus.OPEN,
+        None,
+        None,
+    )
+    notes = select(func.count()).select_from(ObjectEvent).where(ObjectEvent.event == "note")
+    assert db_session.scalar(notes) == 0
+
+
+@pytest.mark.parametrize("given", [{"people": {"Werbung": "Anna"}}, {"lead": "Anna"}])
+def test_ambiguous_name_in_plan_from_template_creates_nothing(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp, given: dict[str, Any]
+) -> None:
+    """A person or lead that fits two members returns a question, also with dry_run=false."""
+    group = organisation_group(db_session)
+    member(db_session, group, extra_roles=("organisation",))
+    named_member(db_session, group, "Anna Beispiel")
+    named_member(db_session, group, "Anna Muster")
+    source = make_project(
+        db_session, group, "Frühjahrskonzert 2026", event_starts_on=date(2026, 4, 18)
+    )
+    make_task(db_session, source, "Plakate drucken", assignee_name="Erika Gast")
+    save_as_template(
+        db_session, group, source, "Frühjahrskonzert", {"n:Erika Gast": "Werbung"}, write_back=True
+    )
+    db_session.commit()
+    arguments = {"template": "Frühjahrskonzert", "anchor": "2027-04-17", "dry_run": False, **given}
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        asked = payload(call_tool(test_client, token(idp), "plan_from_template", arguments))
+    assert asked["written"] is False
+    assert asked["ambiguous"][0]["name"] == "Anna"
+    assert db_session.scalar(select(func.count()).select_from(PlanningProject)) == 1

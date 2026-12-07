@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One checklist item as a row (#447), on the page of the checklist and in "Meine Aufgaben"; also the answer to a
+   tick by htmx, which replaces the row. The whole row is the button, so it is easy to hit on a phone. Expects
+   ``item``, ``checklist``, ``item_project``, ``checked_by`` (name or none), ``view`` (checklist or mine) and what
+   ``checklist_routes.item_row_context`` gives. Organisers tick every item, a member only the items assigned to them
+   (through the route of "Meine Aufgaben"), and not in a finished or cancelled project. #}
+{% set checked = item.checked_at is not none %}
+{% set own = own_membership_id and item.assignee_membership_id == own_membership_id %}
+{% set own_locked = item_project and item_project.status in closed_statuses %}
+{% if can_write %}{% set check_url = org_base ~ "/checklist-items/" ~ item.id ~ "/check" %}{% elif own and not own_locked %}{% set check_url = org_base ~ "/mine/checklist-items/" ~ item.id ~ "/check" %}{% else %}{% set check_url = "" %}{% endif %}
+{% macro body() %}
+<i class="bi bi-{{ 'check-square-fill' if checked else 'square' }}" aria-hidden="true"></i>
+<span class="nw-check-text">
+  <span class="nw-check-title">{% if item.at_time %}<span class="nw-check-time">{{ item.at_time.strftime("%H:%M") }}</span>{% endif %}{{ item.title }}</span>
+  <span class="nw-check-meta">
+    {%- if item.assignee_name %}<i class="bi bi-person" aria-hidden="true"></i> {{ item.assignee_name }}{% endif %}
+    {%- if view == "mine" %}{% if item.assignee_name %} · {% endif %}{{ checklist.name }} · {{ item_project.name }}{% endif %}
+    {%- if checked %}{% if item.assignee_name or view == "mine" %} · {% endif %}{% if checked_by %}{{ _("abgehakt %(when)s von %(who)s", when=item.checked_at|datetime_de, who=checked_by) }}{% else %}{{ _("abgehakt %(when)s", when=item.checked_at|datetime_de) }}{% endif %}{% endif %}
+  </span>
+</span>
+{% endmacro %}
+<li class="nw-check-item{% if checked %} nw-check-done{% endif %}" id="item-{{ item.id }}">
+  {% if check_url %}
+  <form method="post" action="{{ check_url }}" hx-post="{{ check_url }}" hx-target="#item-{{ item.id }}" hx-swap="outerHTML">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="checked" value="{{ 'false' if checked else 'true' }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <button class="nw-check-toggle" aria-pressed="{{ 'true' if checked else 'false' }}" title="{{ _('Haken entfernen') if checked else _('Abhaken') }}">{{ body() }}</button>
+  </form>
+  {% else %}
+  <div class="nw-check-static">{{ body() }}</div>
+  {% endif %}
+  {% if can_write and view == "checklist" %}
+  <a class="btn btn-sm btn-outline-secondary nw-check-edit" href="{{ org_base }}/checklist-items/{{ item.id }}/edit" aria-label="{{ _("„%(title)s“ bearbeiten", title=item.title) }}" title="{{ _('Bearbeiten') }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+  {% endif %}
+</li>

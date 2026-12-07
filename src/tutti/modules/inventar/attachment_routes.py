@@ -20,6 +20,7 @@ from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.i18n import N_, _
 from tutti.models import AttachmentKind, InventoryAttachment
 from tutti.modules.inventar.access import InventoryWriteAccess
 from tutti.modules.inventar.attachment_files import AttachmentFileError
@@ -54,7 +55,7 @@ router = APIRouter(prefix="/g/{slug}/inventory", tags=["inventar"])
 FILE_HEADERS = {"Cache-Control": "private, max-age=86400"}
 # Files chosen at once in the upload form
 MAX_FILES_AT_ONCE = 20
-ONLY_PRIMARY = "Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört."
+ONLY_PRIMARY = N_("Den Wartungseintrag ordnet nur die Gruppe zu, der der Gegenstand gehört.")
 
 
 def get_attachment(
@@ -121,9 +122,11 @@ def upload_attachments(
     files = [upload for upload in files if upload.filename]
     error: str | None = None
     if not files:
-        error = "Bitte eine Datei auswählen."
+        error = _("Bitte eine Datei auswählen.")
     elif len(files) > MAX_FILES_AT_ONCE:
-        error = f"Bitte höchstens {MAX_FILES_AT_ONCE} Dateien auf einmal hochladen."
+        error = _("Bitte höchstens {limit} Dateien auf einmal hochladen.").format(
+            limit=MAX_FILES_AT_ONCE
+        )
     if error is None:
         settings = request.app.state.settings
         single = len(files) == 1
@@ -156,7 +159,9 @@ def upload_attachments(
     label = KIND_LABELS[kind]
     flash(
         request,
-        f"{label} gespeichert." if len(files) == 1 else f"{len(files)} Dateien gespeichert.",
+        _("{label} gespeichert.").format(label=label)
+        if len(files) == 1
+        else _("{count} Dateien gespeichert.").format(count=len(files)),
     )
     return _back(ctx, area, visible)
 
@@ -188,7 +193,7 @@ def change_attachment(
     """
     require_write(ctx, visible)
     if visible.shared and maintenance_id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_PRIMARY)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY))
     try:
         update_attachment(db, attachment, title=title)
         if not visible.shared:
@@ -198,7 +203,7 @@ def change_attachment(
         db.rollback()
         raise not_found() from None
     db.commit()
-    flash(request, "Anhang gespeichert.")
+    flash(request, _("Anhang gespeichert."))
     return _back(ctx, area, visible)
 
 
@@ -231,7 +236,7 @@ def make_cover(
     except LookupError:
         raise not_found() from None
     db.commit()
-    flash(request, "Titelbild geändert.")
+    flash(request, _("Titelbild geändert."))
     return _back(ctx, area, visible)
 
 
@@ -266,7 +271,7 @@ def mark_receipt(
     except LookupError:
         raise not_found() from None
     db.commit()
-    flash(request, "Als Rechnung des Kaufs markiert." if value else "Markierung entfernt.")
+    flash(request, _("Als Rechnung des Kaufs markiert.") if value else _("Markierung entfernt."))
     return _back(ctx, area, visible)
 
 
@@ -298,7 +303,7 @@ def remove_attachment(
     except LookupError:
         raise not_found() from None
     db.commit()
-    flash(request, f"{label} gelöscht.")
+    flash(request, _("{label} gelöscht.").format(label=label))
     return _back(ctx, area, visible)
 
 

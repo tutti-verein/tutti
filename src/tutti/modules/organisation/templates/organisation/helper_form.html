@@ -1,0 +1,79 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Form to create or change a person of the card index of helpers (#542), only with organisation.helfer: names, phone,
+   email, circle from the list of the group, affiliation (suggestions from the card index), note, archived. A linked
+   member shows their display name; the names here are only kept for when the membership ends.
+   Context: person, member_name, values, errors, circles, affiliations, action, back. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{{ back_link(back, member_name or (person.last_name if person else _("Helfer"))) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Person bearbeiten") if person else _("Neue Person") }}</h1>
+    {% if member_name %}<p>{{ _("Mitglied der Gruppe: Die Kartei zeigt immer den aktuellen Namen „%(name)s“.", name=member_name) }}</p>{% endif %}
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ action }}" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Person") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="first_name">{{ _("Vorname") }}</label>
+        <input class="form-control{{ invalid('first_name') }}" id="first_name" name="first_name" value="{{ values.first_name }}" maxlength="100" autocomplete="off">
+        {{ feedback("first_name") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="last_name">{{ _("Nachname") }}</label>
+        <input class="form-control{{ invalid('last_name') }}" id="last_name" name="last_name" value="{{ values.last_name }}" maxlength="100" autocomplete="off" required>
+        {{ feedback("last_name") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="phone">{{ _("Telefon") }}</label>
+        <input class="form-control{{ invalid('phone') }}" type="tel" id="phone" name="phone" value="{{ values.phone }}" maxlength="50" autocomplete="off">
+        {{ feedback("phone") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="email">{{ _("E-Mail") }}</label>
+        <input class="form-control{{ invalid('email') }}" type="email" id="email" name="email" value="{{ values.email }}" maxlength="254" autocomplete="off">
+        {{ feedback("email") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="circle">{{ _("Kreis") }}</label>
+        <select class="form-select{{ invalid('circle') }}" id="circle" name="circle">
+          <option value="">{{ _("– keiner –") }}</option>
+          {% for value in circles %}<option{% if value == values.circle %} selected{% endif %}>{{ value }}</option>{% endfor %}
+        </select>
+        {{ feedback("circle") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="affiliation">{{ _("Zuordnung") }}</label>
+        <input class="form-control{{ invalid('affiliation') }}" id="affiliation" name="affiliation" value="{{ values.affiliation }}" maxlength="200" list="affiliation-list" placeholder="{{ _('z. B. Feuerwehr, Mutter von …') }}" aria-describedby="affiliation_help">
+        <datalist id="affiliation-list">{% for value in affiliations %}<option value="{{ value }}">{% endfor %}</datalist>
+        <div class="form-text" id="affiliation_help">{{ _("Woher ihr die Person kennt oder über wen der Kontakt läuft.") }}</div>
+        {{ feedback("affiliation") }}
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="note">{{ _("Notiz zur Person") }}</label>
+        <textarea class="form-control{{ invalid('note') }}" id="note" name="note" rows="4" maxlength="20000" aria-describedby="note_help">{{ values.note }}</textarea>
+        <div class="form-text" id="note_help">{{ _("Bleibt bei der Person, auch für die Feste der nächsten Jahre. Nur für Personen sichtbar, die die Kartei pflegen.") }}</div>
+        {{ feedback("note") }}
+      </div>
+      <div class="col-12">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="archived" name="archived" value="true"{% if values.archived %} checked{% endif %}>
+          <label class="form-check-label" for="archived">{{ _("Archiviert (wird nicht mehr für neue Anfragen angeboten)") }}</label>
+        </div>
+      </div>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary">{{ _("Speichern") if person else _("Anlegen") }}</button>
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+  </div>
+</form>
+{% endblock %}

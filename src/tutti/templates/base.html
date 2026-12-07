@@ -7,7 +7,7 @@
 {%- set current_accent = accent_key(request) -%}
 {%- set has_sidebar = request.state.user is defined and request.state.user is not none -%}
 <!doctype html>
-<html lang="de" data-bs-theme="{{ 'dark' if mode == 'dark' else 'light' }}" data-nw-color-mode="{{ mode }}">
+<html lang="{{ current_language() }}" data-bs-theme="{{ 'dark' if mode == 'dark' else 'light' }}" data-nw-color-mode="{{ mode }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -42,20 +42,20 @@
 </head>
 <body class="nw-body{% if not has_sidebar %} nw-no-sidebar{% endif %}{% block body_class %}{% endblock %}"
       hx-headers='{"X-CSRF-Token": "{{ csrf_token(request) }}"}'>
-  <a class="visually-hidden-focusable nw-skip" href="#inhalt">Zum Inhalt</a>
+  <a class="visually-hidden-focusable nw-skip" href="#inhalt">{{ _("Zum Inhalt") }}</a>
   <div class="nw-shell">
     {% if has_sidebar %}
-    <aside class="nw-sidebar" id="nw-sidebar" aria-label="Navigation">
+    <aside class="nw-sidebar" id="nw-sidebar" aria-label="{{ _("Navigation") }}">
       <div class="nw-sidebar-head">
-        <a href="/" class="nw-brand" aria-label="Tutti, zur Startseite">
+        <a href="/" class="nw-brand" aria-label="{{ _("Tutti, zur Startseite") }}">
           {% set mark_id = "nw-mark-side" %}{% include "layout/_mark.html" %}
           <span class="nw-brand-name">Tutti</span>
         </a>
         {# Desktop and tablet: collapse to the icon rail. Phone: close the drawer. #}
-        <button type="button" class="nw-side-toggle" data-nw-sidebar-toggle aria-label="Seitenleiste ein- oder ausklappen">
+        <button type="button" class="nw-side-toggle" data-nw-sidebar-toggle aria-label="{{ _("Seitenleiste ein- oder ausklappen") }}">
           <i class="bi bi-layout-sidebar-inset" aria-hidden="true"></i>
         </button>
-        <button type="button" class="nw-side-close" data-nw-drawer-close aria-label="Menü schließen">
+        <button type="button" class="nw-side-close" data-nw-drawer-close aria-label="{{ _("Menü schließen") }}">
           <i class="bi bi-x-lg" aria-hidden="true"></i>
         </button>
       </div>
@@ -64,8 +64,8 @@
         {% block nav %}
         {% set my_groups = user_groups(request.state.user) %}
         {% if my_groups %}
-        <nav aria-label="Deine Gruppen">
-          <p class="nw-side-heading"><span>Gruppen</span></p>
+        <nav aria-label="{{ _("Deine Gruppen") }}">
+          <p class="nw-side-heading"><span>{{ _("Gruppen") }}</span></p>
           <ul class="nw-side-list">
             {% for group in my_groups %}
             <li><a href="/g/{{ group.slug }}" title="{{ group.name }}"><i class="bi bi-people" aria-hidden="true"></i><span class="nw-side-label">{{ group.name }}</span></a></li>
@@ -81,7 +81,7 @@
       {% if request.state.user.is_admin %}
       <div class="nw-side-admin">
         <ul class="nw-side-list">
-          <li><a href="/admin" title="App-Verwaltung"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">App-Verwaltung</span></a></li>
+          <li><a href="/admin" title="{{ _("App-Verwaltung") }}"><i class="bi bi-shield" aria-hidden="true"></i><span class="nw-side-label">{{ _("App-Verwaltung") }}</span></a></li>
         </ul>
       </div>
       {% endif %}
@@ -96,11 +96,11 @@
     <div class="nw-page">
       <header class="nw-topbar">
         {% if has_sidebar %}
-        <button type="button" class="nw-topbar-button" data-nw-drawer-open aria-controls="nw-sidebar" aria-expanded="false" aria-label="Menü öffnen">
+        <button type="button" class="nw-topbar-button" data-nw-drawer-open aria-controls="nw-sidebar" aria-expanded="false" aria-label="{{ _("Menü öffnen") }}">
           <i class="bi bi-list" aria-hidden="true"></i>
         </button>
         {% endif %}
-        <a href="/" class="nw-brand" aria-label="Tutti, zur Startseite">
+        <a href="/" class="nw-brand" aria-label="{{ _("Tutti, zur Startseite") }}">
           {% set mark_id = "nw-mark-head" %}{% include "layout/_mark.html" %}
         </a>
         <strong class="nw-topbar-title">{% block topbar_title %}Tutti{% endblock %}</strong>
@@ -108,8 +108,8 @@
       {# Demo installation only (#256): says that the data is reset and offers the user switch #}
       {% if request.app.state.settings.demo_mode %}
       <div class="nw-demo-band" role="note">
-        <span>Demo – alle Daten werden jede Nacht zurückgesetzt.</span>
-        <a href="/demo">Benutzer wechseln</a>
+        <span>{{ _("Demo – alle Daten werden jede Nacht zurückgesetzt.") }}</span>
+        <a href="/demo">{{ _("Benutzer wechseln") }}</a>
       </div>
       {% endif %}
       {% include "layout/_toasts.html" %}

@@ -1,0 +1,363 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the PDF import assistant (#559).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Import"
+msgstr "Import"
+
+msgid "Import-Assistent: PDFs hochladen, Stimmen erkennen und als Notensatz anlegen."
+msgstr "Import assistant: upload PDFs, recognize parts and create a score set."
+
+msgid "Import-Assistent benutzen"
+msgstr "Use the import assistant"
+
+msgid "PDF-Import"
+msgstr "PDF import"
+
+msgid "Der Notensatz gehört nicht zu dieser Gruppe."
+msgstr "The score set does not belong to this group."
+
+msgid "Der Import läuft gerade."
+msgstr "The import is running right now."
+
+msgid "Der Import ist noch nicht fertig."
+msgstr "The import is not finished yet."
+
+msgid "Es bleibt keine Stimme übrig. Wähle mindestens eine aus."
+msgstr "No part is left. Choose at least one."
+
+msgid "Bitte wähle für jede Stimme ein Instrument oder verwirf sie."
+msgstr "Choose an instrument for every part or discard it."
+
+msgid "Eine Stimme hat keine Seiten. Verwirf sie oder weise Seiten zu."
+msgstr "A part has no pages. Discard it or assign pages."
+
+msgid "Seite {page} gibt es im PDF nicht."
+msgstr "The PDF has no page {page}."
+
+msgid "Seite {page} steht in zwei Stimmen."
+msgstr "Page {page} is in two parts."
+
+msgid "Der gewählte Notensatz gehört nicht zu dieser Gruppe."
+msgstr "The chosen score set does not belong to this group."
+
+msgid "Das gewählte Stück gibt es nicht mehr."
+msgstr "The chosen piece no longer exists."
+
+msgid "Bitte gib einen Titel an."
+msgstr "Enter a title."
+
+msgid "Die Gruppe gibt es nicht mehr."
+msgstr "The group no longer exists."
+
+msgid "Der Import wurde inzwischen gelöscht."
+msgstr "The import has been deleted in the meantime."
+
+msgid "Die Archivnummer ist in der Gruppe schon vergeben."
+msgstr "The archive number is already taken in the group."
+
+msgid "Titel in forScore"
+msgstr "Title in forScore"
+
+msgid "Label"
+msgstr "Label"
+
+msgid "Tonart"
+msgstr "Key"
+
+msgid "Taktart"
+msgstr "Time signature"
+
+msgid "Tempo"
+msgstr "Tempo"
+
+msgid "{bpm} BPM"
+msgstr "{bpm} BPM"
+
+msgid "Dauer"
+msgstr "Duration"
+
+msgid "Genre"
+msgstr "Genre"
+
+msgid "Schwierigkeit"
+msgstr "Difficulty"
+
+msgid "Stichwörter"
+msgstr "Keywords"
+
+msgid "Bibliotheken"
+msgstr "Libraries"
+
+msgid "Setlist „{name}“ angelegt, {jobs} PDF(s) werden verarbeitet."
+msgstr "Setlist “{name}” created, {jobs} PDF(s) are being processed."
+
+msgid "{count} Stück(e) ohne PDF im Export."
+msgstr "{count} piece(s) without a PDF in the export."
+
+msgid "Abgebrochen bei {error}"
+msgstr "Stopped at {error}"
+
+msgid "Die Datei ist größer als {mb} MB."
+msgstr "The file is larger than {mb} MB."
+
+msgid "Die forScore-Setlist ist leer."
+msgstr "The forScore setlist is empty."
+
+msgid "Die forScore-Setlist enthält mehr als {max} PDFs. Teile sie in forScore auf."
+msgstr "The forScore setlist has more than {max} PDFs. Split it up in forScore."
+
+msgid "Für eine forScore-Setlist brauchst du das Recht, Setlists anzulegen."
+msgstr "A forScore setlist needs the permission to create setlists."
+
+msgid "Ein forScore-Backup (.4sb) enthält keine PDFs. Exportiere die Setlist mit PDFs als .4ss oder gleiche das Backup unter „forScore-Abgleich“ mit dem Bestand ab."
+msgstr "A forScore backup (.4sb) contains no PDFs. Export the setlist with PDFs as .4ss, or compare the backup with the library under “forScore comparison”."
+
+msgid "Datei"
+msgstr "File"
+
+msgid "{count} Datei(en) vor dem Fehler angenommen."
+msgstr "{count} file(s) accepted before the error."
+
+msgid "{count} Datei(en) angenommen, sie werden verarbeitet."
+msgstr "{count} file(s) accepted, they are being processed."
+
+msgid "Import gelöscht."
+msgstr "Import deleted."
+
+msgid "Notensatz aus dem Import angelegt."
+msgstr "Score set created from the import."
+
+msgid "Wartet"
+msgstr "Waiting"
+
+msgid "Läuft"
+msgstr "Running"
+
+msgid "Fertig"
+msgstr "Done"
+
+msgid "Fehlgeschlagen"
+msgstr "Failed"
+
+msgid "Wartet auf die Verarbeitung"
+msgstr "Waiting to be processed"
+
+msgid "Wartet erneut"
+msgstr "Waiting again"
+
+msgid "Wird verarbeitet"
+msgstr "Processing"
+
+msgid "Seite {done} von {total} gelesen"
+msgstr "Page {done} of {total} read"
+
+msgid "Die Texterkennung (Tesseract) ist nicht installiert."
+msgstr "Text recognition (Tesseract) is not installed."
+
+msgid "Stimmen werden zugeordnet"
+msgstr "Assigning parts"
+
+msgid "Die Verarbeitung ist fehlgeschlagen."
+msgstr "Processing failed."
+
+msgid "Die Verarbeitung wurde unterbrochen und zu oft wiederholt."
+msgstr "Processing was interrupted and retried too often."
+
+msgid "%(num)s Seite"
+msgid_plural "%(num)s Seiten"
+msgstr[0] "%(num)s page"
+msgstr[1] "%(num)s pages"
+
+msgid "Platz %(position)s in der Warteschlange"
+msgstr "position %(position)s in the queue"
+
+msgid "wird ab dem %(date)s automatisch gelöscht"
+msgstr "will be deleted automatically from %(date)s"
+
+msgid "Fortschritt"
+msgstr "Progress"
+
+msgid "Prüfen"
+msgstr "Review"
+
+msgid "Import „%(name)s“ wirklich löschen?"
+msgstr "Really delete the import “%(name)s”?"
+
+msgid "Import %(name)s löschen"
+msgstr "Delete import %(name)s"
+
+msgid "Löschen"
+msgstr "Delete"
+
+msgid "Noch keine Importe."
+msgstr "No imports yet."
+
+msgid "Lade oben ein PDF hoch, um zu beginnen."
+msgstr "Upload a PDF above to get started."
+
+msgid "Neuer Notensatz zum vorhandenen Stück „%(title)s“"
+msgstr "New score set for the existing piece “%(title)s”"
+
+msgid "Neues Stück anlegen (Angaben unten)"
+msgstr "Create a new piece (details below)"
+
+msgid "Kein Notensatz gefunden."
+msgstr "No score set found."
+
+msgid "Zum Notensatz „%(title)s“ (%(number)s) hinzufügen"
+msgstr "Add to the score set “%(title)s” (%(number)s)"
+
+msgid "Zum Notensatz „%(title)s“ hinzufügen"
+msgstr "Add to the score set “%(title)s”"
+
+msgid "Eine forScore-Setlist mit PDFs (.4ss) wird eine neue Setlist, ihre PDFs bringen Titel, Stimme, Tonart, Taktart und Tempo aus forScore mit."
+msgstr "A forScore setlist with PDFs (.4ss) becomes a new setlist; its PDFs bring title, part, key, time signature and tempo from forScore."
+
+msgid "Die Stimmen kommen zum Notensatz <strong>%(title)s</strong> (%(number)s)."
+msgstr "The parts go to the score set <strong>%(title)s</strong> (%(number)s)."
+
+msgid "Die Stimmen kommen zum Notensatz <strong>%(title)s</strong>."
+msgstr "The parts go to the score set <strong>%(title)s</strong>."
+
+msgid "Ziel entfernen"
+msgstr "Remove target"
+
+msgid "PDF-Dateien oder forScore-Setlist"
+msgstr "PDF files or forScore setlist"
+
+msgid "PDF-Dateien"
+msgstr "PDF files"
+
+msgid "Hochladen"
+msgstr "Upload"
+
+msgid "Aufträge"
+msgstr "Jobs"
+
+msgid "Lade PDFs hoch, einzelne Stimmen oder ein Gesamt-PDF. Die Verarbeitung läuft im Hintergrund."
+msgstr "Upload PDFs, single parts or a complete PDF. Processing runs in the background."
+
+msgid "Dieses Instrument hat die Bildanalyse vorgeschlagen"
+msgstr "The image analysis suggested this instrument"
+
+msgid "Vorschlag der Bildanalyse"
+msgstr "Image analysis suggestion"
+
+msgid "Bitte prüfen"
+msgstr "Please check"
+
+msgid "unsicher (%(percent)s %%)"
+msgstr "unsure (%(percent)s %%)"
+
+msgid "sicher (%(percent)s %%)"
+msgstr "sure (%(percent)s %%)"
+
+msgid "Verwerfen"
+msgstr "Discard"
+
+msgid "Mit der vorherigen Stimme verbinden (gleiche Stimme auf mehreren Seiten)"
+msgstr "Merge with the previous part (same part on several pages)"
+
+msgid "Gelesener Text der Kopfzeile"
+msgstr "Text read from the header"
+
+msgid "Als Synonym merken"
+msgstr "Remember as synonym"
+
+msgid "Seiten der Stimme"
+msgstr "Pages of the part"
+
+msgid "Vorschau Seite %(number)s"
+msgstr "Preview of page %(number)s"
+
+msgid "Seite %(number)s in"
+msgstr "Page %(number)s in"
+
+msgid "Stimme %(number)s (%(instrument)s)"
+msgstr "Part %(number)s (%(instrument)s)"
+
+msgid "Seite verwerfen"
+msgstr "Discard page"
+
+msgid "Es wurden keine Stimmen gefunden."
+msgstr "No parts were found."
+
+msgid "Notensatz anlegen"
+msgstr "Create score set"
+
+msgid "Anlegen und weiter importieren"
+msgstr "Create and keep importing"
+
+msgid "Abbrechen"
+msgstr "Cancel"
+
+msgid "Das ist nur ein Vorschlag. Erst „Notensatz anlegen“ oder „Anlegen und weiter importieren“ speichert etwas, bis dahin kannst du alles ändern oder den Import verwerfen."
+msgstr "This is only a suggestion. Nothing is saved until you choose “Create score set” or “Create and keep importing”; until then you can change everything or discard the import."
+
+msgctxt "Noten"
+msgid "Stück"
+msgstr "Piece"
+
+msgid "Die Angaben sind geraten (Sicherheit %(percent)s %%), bitte prüfen."
+msgstr "The details are a guess (confidence %(percent)s %%), please check them."
+
+msgid "Wohin?"
+msgstr "Where to?"
+
+msgid "Anderen Notensatz suchen"
+msgstr "Search another score set"
+
+msgid "Titel, Komponist oder Arrangeur"
+msgstr "Title, composer or arranger"
+
+msgid "Hier lassen sich Stimmen auch zu einem Notensatz hinzufügen, den die Erkennung nicht gefunden hat."
+msgstr "You can also add parts to a score set the recognition did not find."
+
+msgid "Titel"
+msgstr "Title"
+
+msgid "Archivnummer"
+msgstr "Archive number"
+
+msgid "Komponist"
+msgstr "Composer"
+
+msgid "Arrangeur"
+msgstr "Arranger"
+
+msgid "Import prüfen"
+msgstr "Review import"
+
+msgid "Aus forScore"
+msgstr "From forScore"
+
+msgid "Titel, Komponist und Arrangeur sind aus forScore übernommen. Tonart, Taktart, Tempo, Dauer, Genre, Schwierigkeit und Stichwörter kommen beim Bestätigen ins Stück, bei einem vorhandenen Stück nur in leere Felder."
+msgstr "Title, composer and arranger are taken from forScore. Key, time signature, tempo, duration, genre, difficulty and keywords go into the piece when you confirm, into an existing piece only in empty fields."
+
+msgid "Nach dem Bestätigen steht der Notensatz in der Setlist an der Stelle der Zeile „%(line)s“. <a href=\"/g/%(slug)s/setlists/%(setlist)s\">Zur Setlist</a>"
+msgstr "After you confirm, the score set takes the place of the line “%(line)s” in the setlist. <a href=\"/g/%(slug)s/setlists/%(setlist)s\">To the setlist</a>"
+
+msgid "Gefundene Stimmen"
+msgstr "Parts found"
+
+msgid "Stimme %(number)s"
+msgstr "Part %(number)s"
+
+msgid "Instrument"
+msgstr "Instrument"
+
+msgid "– wählen –"
+msgstr "– choose –"
+
+msgid "Stimmung"
+msgstr "Tuning"
+
+msgid "Stimme"
+msgstr "Part"

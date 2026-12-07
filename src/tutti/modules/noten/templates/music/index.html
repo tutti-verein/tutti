@@ -7,8 +7,8 @@
 {% set slug = ctx.group.slug %}
 <div class="nw-page-head">
   <div>
-    <h1>Noten</h1>
-    <p>Notensätze, Setlists und deine Mappe von {{ ctx.group.name }}</p>
+    <h1>{{ _("Noten") }}</h1>
+    <p>{{ _("Notensätze, Setlists und deine Mappe von %(name)s", name=ctx.group.name) }}</p>
   </div>
 </div>
 
@@ -16,17 +16,17 @@
 {{ draw_charts(charts, slug) }}
 
 <ul class="nw-tiles nw-tiles-spaced">
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/scores"><i class="bi bi-music-note-list" aria-hidden="true"></i><span class="nw-tile-body"><span>Notensätze</span><span class="nw-tile-desc">Stücke mit Stimmen und Dateien suchen und verwalten</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/setlists"><i class="bi bi-list-ol" aria-hidden="true"></i><span class="nw-tile-body"><span>Setlists</span><span class="nw-tile-desc">Programme für Auftritte und Proben zusammenstellen</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/folder"><i class="bi bi-folder2-open" aria-hidden="true"></i><span class="nw-tile-body"><span>Meine Mappe</span><span class="nw-tile-desc">Deine Stimmen zu den Setlists</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/scores"><i class="bi bi-music-note-list" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Notensätze") }}</span><span class="nw-tile-desc">{{ _("Stücke mit Stimmen und Dateien suchen und verwalten") }}</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/setlists"><i class="bi bi-list-ol" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Setlists") }}</span><span class="nw-tile-desc">{{ _("Programme für Auftritte und Proben zusammenstellen") }}</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/folder"><i class="bi bi-folder2-open" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Meine Mappe") }}</span><span class="nw-tile-desc">{{ _("Deine Stimmen zu den Setlists") }}</span></span></a></li>
   {% if ctx.can("noten.schreiben") %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-tile-body"><span>Etiketten drucken</span><span class="nw-tile-desc">QR-Etiketten für Notensätze und Mappen</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/admin/stock-import"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span class="nw-tile-body"><span>Bestandsimport</span><span class="nw-tile-desc">Vorhandene Notensätze aus einer Tabelle übernehmen</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/admin/forscore"><i class="bi bi-arrow-left-right" aria-hidden="true"></i><span class="nw-tile-body"><span>forScore-Abgleich</span><span class="nw-tile-desc">Angaben und Setlists aus forScore übernehmen</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Etiketten drucken") }}</span><span class="nw-tile-desc">{{ _("QR-Etiketten für Notensätze und Mappen") }}</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/admin/stock-import"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Bestandsimport") }}</span><span class="nw-tile-desc">{{ _("Vorhandene Notensätze aus einer Tabelle übernehmen") }}</span></span></a></li>
+  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/admin/forscore"><i class="bi bi-arrow-left-right" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("forScore-Abgleich") }}</span><span class="nw-tile-desc">{{ _("Angaben und Setlists aus forScore übernehmen") }}</span></span></a></li>
   {% endif %}
 </ul>
 
 {% if figures | selectattr("key", "equalto", "noten.sets") | selectattr("value", "equalto", 0) | list %}
-<div class="nw-empty"><i class="bi bi-music-note-list" aria-hidden="true"></i><strong>Noch keine Notensätze.</strong><p>Lege den ersten Notensatz an oder übernimm deinen Bestand aus einer Tabelle.</p></div>
+<div class="nw-empty"><i class="bi bi-music-note-list" aria-hidden="true"></i><strong>{{ _("Noch keine Notensätze.") }}</strong><p>{{ _("Lege den ersten Notensatz an oder übernimm deinen Bestand aus einer Tabelle.") }}</p></div>
 {% endif %}
 {% endblock %}

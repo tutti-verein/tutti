@@ -16,6 +16,29 @@
   const startButton = panel.querySelector("[data-scan-start]");
   const stopButton = panel.querySelector("[data-scan-stop]");
   const status = panel.querySelector("[data-scan-status]");
+  // Texts for the user come from the template as data-msg-* attributes, translated there; the
+  // German text is the fallback when an attribute is missing
+  const MESSAGES = {
+    cameraUnsupported:
+      "Dieser Browser gibt die Kamera nicht frei. Die Inventarnummer lässt sich eintippen.",
+    cameraFailed: "Die Kamera ließ sich nicht starten. Die Inventarnummer lässt sich eintippen.",
+    cameraOn: "Kamera läuft. Etikett vor die Kamera halten.",
+    notLabel: "Dieser QR-Code ist kein Etikett des Inventars.",
+    busy: "Einen Moment, der letzte Scan läuft noch.",
+    forbidden: "Das ist hier nicht erlaubt, die Liste bleibt.",
+    failed: "Das hat nicht geklappt, die Liste bleibt. Bitte noch einmal versuchen.",
+    lost: "%(count)s weitere Scans wurden nicht gesendet.",
+  };
+
+  /**
+   * Looks up a message of the page.
+   * @param {string} key Key of MESSAGES, the attribute is data-msg-<key in kebab case>.
+   * @returns {string} The translated text of the template, else the German fallback.
+   */
+  function message(key) {
+    const name = "msg" + key.charAt(0).toUpperCase() + key.slice(1);
+    return panel.dataset[name] || MESSAGES[key];
+  }
   // The same code again counts only after this pause, so a label held in view is added once
   const REPEAT_MS = 3000;
 
@@ -110,7 +133,7 @@
     // Longer texts are no label of the inventory (a vCard, a payment code); the limit is the
     // one of the input
     if (input.maxLength > 0 && text.length > input.maxLength) {
-      say("Dieser QR-Code ist kein Etikett des Inventars.");
+      say(message("notLabel"));
       return;
     }
     input.value = text;
@@ -149,7 +172,7 @@
   /** Asks for the camera and starts reading; a refusal leaves the typed input. */
   async function open() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      say("Dieser Browser gibt die Kamera nicht frei. Die Inventarnummer lässt sich eintippen.");
+      say(message("cameraUnsupported"));
       return;
     }
     try {
@@ -162,13 +185,13 @@
       detect = await makeDetector();
     } catch (error) {
       stop();
-      say("Die Kamera ließ sich nicht starten. Die Inventarnummer lässt sich eintippen.");
+      say(message("cameraFailed"));
       return;
     }
     panel.classList.add("nw-scan-camera-on");
     startButton.hidden = true;
     stopButton.hidden = false;
-    say("Kamera läuft. Etikett vor die Kamera halten.");
+    say(message("cameraOn"));
     loop();
   }
 
@@ -220,14 +243,14 @@
 
   /**
    * Gives up the scans still waiting after a request failed, and says so.
-   * @param {string} text German reason.
+   * @param {string} text Reason, already translated.
    */
   function failed(text) {
     const lost = waiting.length;
     waiting.length = 0;
     queued = null;
     busy = false;
-    say(lost ? `${text} ${lost} weitere Scans wurden nicht gesendet.` : text);
+    say(lost ? `${text} ${message("lost").replace("%(count)s", lost)}` : text);
   }
 
   document.addEventListener(
@@ -246,7 +269,7 @@
           input.value = "";
         }
       } else {
-        say("Einen Moment, der letzte Scan läuft noch.");
+        say(message("busy"));
       }
     },
     true,
@@ -286,8 +309,8 @@
       typed = "";
       failed(
         xhr.status === 403
-          ? "Das ist hier nicht erlaubt, die Liste bleibt."
-          : "Das hat nicht geklappt, die Liste bleibt. Bitte noch einmal versuchen.",
+          ? message("forbidden")
+          : message("failed"),
       );
     }
     swapping = event.detail.shouldSwap;

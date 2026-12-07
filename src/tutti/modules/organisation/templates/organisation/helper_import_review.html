@@ -1,0 +1,100 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Import of the card index of helpers (#542), step 2: column mapping, the project the answers go to, a preview of the
+   first rows and the report of the dry run. table_json carries the parsed table to the next step.
+   Context: table, table_json, preview, mapping, fields, projects, project, report (ImportReport or none),
+   status_labels, error, base, back. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(base, _("Helferliste importieren")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Import prüfen") }}</h1>
+    <p>{{ _("%(rows)s Zeilen, %(columns)s Spalten", rows=table.rows | length, columns=table.headers | length) }}</p>
+  </div>
+</div>
+{% if error %}
+<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>
+{% endif %}
+
+<form method="post" action="{{ base }}/check" class="nw-card">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="table" value="{{ table_json }}">
+  <h2>{{ _("Spalten zuordnen") }}</h2>
+  <div class="row g-3">
+    {% for key, label in fields.items() %}
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="map_{{ key }}">{{ label }}</label>
+      <select class="form-select" id="map_{{ key }}" name="map_{{ key }}">
+        <option value="">{{ _("– nicht importieren –") }}</option>
+        {% for header in table.headers %}
+        <option value="{{ loop.index0 }}"{% if mapping.get(key) == loop.index0 %} selected{% endif %}>{{ header or _("(Spalte %(number)s)", number=loop.index) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <div class="col-12">
+      <label class="form-label" for="project_id">{{ _("Antworten auf die Anfrageliste von") }}</label>
+      <select class="form-select" id="project_id" name="project_id" aria-describedby="project_help">
+        <option value="">{{ _("– keinem Projekt –") }}</option>
+        {% for each in projects %}<option value="{{ each.id }}"{% if project and each.id == project.id %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+      </select>
+      <p class="form-text" id="project_help">{{ _("Mit einem Projekt kommt jede Zeile mit ihrer Antwort (Offen, Angefragt, Ja, Nein) auf dessen Anfrageliste, auch wer schon in der Kartei steht.") }}</p>
+    </div>
+  </div>
+  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+</form>
+
+<section class="nw-section" aria-labelledby="preview-heading">
+  <h2 id="preview-heading">{{ _("Vorschau der ersten Zeilen") }}</h2>
+  <div class="nw-table">
+    <table class="table mb-0">
+      <thead><tr>{% for header in table.headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in preview %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if report %}
+<section class="nw-section" aria-labelledby="report-heading">
+  <h2 id="report-heading">{{ _("Prüfbericht") }}</h2>
+  <p>
+    <span class="nw-badge nw-badge-accent">{{ _("%(count)s neu", count=report.count("create")) }}</span>
+    <span class="nw-badge">{{ _("%(count)s schon in der Kartei", count=report.count("existing")) }}</span>
+    <span class="nw-badge">{{ _("%(count)s übersprungen", count=report.count("skip")) }}</span>
+    <span class="nw-badge">{{ _("%(count)s mit Fehler", count=report.count("error")) }}</span>
+  </p>
+  {% if report.new_circles %}<p>{{ _("Neue Kreise für die Liste der Gruppe: %(circles)s", circles=report.new_circles|join(", ")) }}</p>{% endif %}
+  {% set notes = report.rows | selectattr("messages") | list %}
+  {% if notes %}
+  <ul class="nw-list">
+    {% for row in notes %}
+    <li>
+      <div class="nw-row">
+        <span class="nw-grow">
+          <strong>{{ _("Zeile %(number)s: %(name)s", number=row.number, name=row.name) }}</strong>
+          <small class="d-block">{{ row.messages | join(" ") }}{% if project %} {{ _("Antwort: %(answer)s.", answer=status_labels[row.answer.value]) }}{% endif %}</small>
+        </span>
+        <span class="nw-badge">{{ {"create": _("neu"), "existing": _("vorhanden"), "skip": _("übersprungen"), "error": pgettext("import row", "Fehler")}[row.action] }}</span>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if report.importable %}
+  <form method="post" action="{{ base }}/confirm" class="nw-section">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="table" value="{{ table_json }}">
+    <input type="hidden" name="project_id" value="{{ project.id if project else '' }}">
+    {% for key, index in mapping.items() %}<input type="hidden" name="map_{{ key }}" value="{{ index }}">{% endfor %}
+    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if project %}{{ ngettext("%(num)s Person anlegen und Anfragen eintragen", "%(num)s Personen anlegen und Anfragen eintragen", report.count("create")) }}{% else %}{{ ngettext("%(num)s Person anlegen", "%(num)s Personen anlegen", report.count("create")) }}{% endif %}</button>
+  </form>
+  {% else %}
+  <p class="alert alert-warning">{{ _("Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+<p><a href="{{ base }}">{{ _("Andere Datei wählen") }}</a></p>
+{% endblock %}

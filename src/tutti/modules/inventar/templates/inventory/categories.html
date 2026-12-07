@@ -6,7 +6,7 @@
    Below the table: the lists of makers and models of the area (#490, macro value_chips from _value_chips.html). #}
 {% extends "admin/group_base.html" %}
 {% from "_value_chips.html" import value_chips %}
-{% block admin_title %}Kategorien{% endblock %}
+{% block admin_title %}{{ _("Kategorien") }}{% endblock %}
 {% block scripts %}<script src="{{ url_for('static', path='js/inventory-tags.js') }}" defer></script>
 <script src="{{ url_for('static', path='js/save-highlight.js') }}" defer></script>{% endblock %}
 
@@ -20,15 +20,15 @@
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Kategorien</h1>
-    <p>Kategorien unterteilen die Bereiche des Inventars. Das Kürzel steht am Anfang neuer Inventarnummern (zum Beispiel IN-0001). Nummern, die schon vergeben sind, bleiben bei einer Änderung des Kürzels unverändert.</p>
+    <h1>{{ _("Kategorien") }}</h1>
+    <p>{{ _("Kategorien unterteilen die Bereiche des Inventars. Das Kürzel steht am Anfang neuer Inventarnummern (zum Beispiel IN-0001). Nummern, die schon vergeben sind, bleiben bei einer Änderung des Kürzels unverändert.") }}</p>
   </div>
   <div class="nw-actions">
-    <a href="{{ new_path }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> Neue Kategorie</a>
+    <a href="{{ new_path }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Kategorie") }}</a>
   </div>
 </div>
 
-<nav aria-label="Bereiche">
+<nav aria-label="{{ _("Bereiche") }}">
   <ul class="nw-area-tabs">
     {% for t, tab_path in area_tabs %}
     <li><a href="{{ tab_path }}"{% if t.key == area.key %} aria-current="page"{% endif %}><i class="bi bi-{{ t.icon }}" aria-hidden="true"></i> {{ t.label }}</a></li>
@@ -45,9 +45,9 @@
     <table class="table mb-0">
       <thead>
         <tr>
-          <th scope="col">Name</th>
-          <th scope="col">Kürzel</th>
-          <th scope="col" class="text-end">Gegenstände</th>
+          <th scope="col">{{ _("Name") }}</th>
+          <th scope="col">{{ _("Kürzel") }}</th>
+          <th scope="col" class="text-end">{{ _("Gegenstände") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -62,20 +62,20 @@
     </table>
   </div>
   {% else %}
-  <p class="nw-muted">Noch keine Kategorie in diesem Bereich.</p>
+  <p class="nw-muted">{{ _("Noch keine Kategorie in diesem Bereich.") }}</p>
   {% endif %}
 </section>
 
 {# Makers of the area and the models of each maker (#490): the lists the item form chooses from #}
 <section class="nw-section" id="makers" aria-labelledby="makers-heading">
-  <h2 id="makers-heading">Hersteller und Modelle</h2>
-  <p class="nw-muted">Beim Gegenstand wählst du Hersteller und Modell aus diesen Listen. Gegenstände behalten ihre Werte, auch wenn du sie hier entfernst. Entfernst du einen Hersteller, entfällt auch seine Modellliste.</p>
+  <h2 id="makers-heading">{{ _("Hersteller und Modelle") }}</h2>
+  <p class="nw-muted">{{ _("Beim Gegenstand wählst du Hersteller und Modell aus diesen Listen. Gegenstände behalten ihre Werte, auch wenn du sie hier entfernst. Entfernst du einen Hersteller, entfällt auch seine Modellliste.") }}</p>
   <form method="post" action="{{ makers_action }}" class="nw-card nw-cat-form" data-highlight-save>
     {% include "_csrf.html" %}
     <input type="hidden" name="area" value="{{ item_type.key }}">
-    <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
-    {{ value_chips("manufacturer", "Hersteller", makers, "makers", max_length, true, error_at == "makers", "z. B. Yamaha") }}
-    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+    <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
+    {{ value_chips("manufacturer", _("Hersteller"), makers, "makers", max_length, true, error_at == "makers", _("z. B. Yamaha")) }}
+    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
     {{ error_box("makers") }}
   </form>
   {% for maker in makers %}
@@ -84,9 +84,9 @@
     {% include "_csrf.html" %}
     <input type="hidden" name="area" value="{{ item_type.key }}">
     <input type="hidden" name="manufacturer" value="{{ maker }}">
-    <button class="visually-hidden" tabindex="-1" aria-hidden="true">Speichern</button>
-    {{ value_chips("model", "Modelle von " ~ maker, models[maker], at, max_length, true, error_at == at, "z. B. YTR-2330") }}
-    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> Speichern</button>
+    <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
+    {{ value_chips("model", _("Modelle von %(maker)s", maker=maker), models[maker], at, max_length, true, error_at == at, _("z. B. YTR-2330")) }}
+    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
     {{ error_box(at) }}
   </form>
   {% endfor %}

@@ -15,13 +15,16 @@ The unit of an item (``InventoryItem.unit``, #527) is listed the same way, altho
 column of its own and no extra field: ``UNIT_FIELD`` is part of ``listed_fields`` of every area,
 so the page "Kategorien", the category API and the account export keep its list in
 ``value_options["unit"]``. "Stück" (``DEFAULT_UNIT``) is always allowed, is never part of a list
-and is the unit of an item without one. Code that walks the extra fields of an item uses
+and is the unit of an item without one. It is stored in German in every language; pages show it
+through ``shown_unit`` (#579). Code that walks the extra fields of an item uses
 ``detail_fields``, which leaves the unit out; the service checks the unit with ``check_unit``.
 """
 
 from collections.abc import Iterable
 from typing import Any
 
+from tutti.display_text import DEFAULT_UNIT, is_default_unit, named_default_unit
+from tutti.i18n import _, _l
 from tutti.models import InventoryCategory
 from tutti.modules.inventar.service import InventoryError
 from tutti.modules.inventar.types import TYPES_BY_KEY, ItemField
@@ -32,11 +35,14 @@ SIZE_KEY = "size"
 MAX_OPTIONS = 60
 # Key of the unit (#527) in value_options and free_fields; a column of the item, not a detail
 UNIT_KEY = "unit"
-# Unit every category allows without listing it, and the unit of an item without one
-DEFAULT_UNIT = "Stück"
 # The unit as a listed field; max_length as the column InventoryItem.unit
 UNIT_FIELD = ItemField(
-    key=UNIT_KEY, label="Einheit", max_length=20, suggest=False, listed=True, plural="Einheiten"
+    key=UNIT_KEY,
+    label=_l("Einheit"),
+    max_length=20,
+    suggest=False,
+    listed=True,
+    plural=_l("Einheiten"),
 )
 # Value of the option "Andere…" in the select of a listed field; never a value of a list
 OTHER = "__other__"
@@ -62,16 +68,6 @@ def detail_fields(area: str) -> list[ItemField]:
     :return: The listed fields without the unit, which is a column of its own.
     """
     return [f for f in listed_fields(area) if f.key != UNIT_KEY]
-
-
-def is_default_unit(value: str) -> bool:
-    """Tells whether a unit is the implicit "Stück", whatever the case.
-
-    :param value: The unit as entered.
-    :return: ``True`` for "Stück" and for an empty value.
-    """
-    cleaned = value.strip().casefold()
-    return not cleaned or cleaned == DEFAULT_UNIT.casefold()
 
 
 def listed_field(area: str, key: str) -> ItemField | None:
@@ -142,16 +138,23 @@ def check_values(item_field: ItemField, values: Iterable[str], field: str) -> li
         if item_field.key == UNIT_KEY and is_default_unit(value):
             continue
         if value == OTHER:
-            raise InventoryError(f"„{OTHER}“ ist als Wert nicht erlaubt.", field=field)
+            raise InventoryError(
+                _("„{value}“ ist als Wert nicht erlaubt.").format(value=OTHER), field=field
+            )
         if len(value) > limit:
             raise InventoryError(
-                f"{item_field.label} „{value[:30]}“ ist länger als {limit} Zeichen.", field=field
+                _("{label} „{value}“ ist länger als {limit} Zeichen.").format(
+                    label=item_field.label, value=value[:30], limit=limit
+                ),
+                field=field,
             )
         seen.add(value.lower())
         found.append(value)
     if len(found) > MAX_OPTIONS:
         raise InventoryError(
-            f"Eine Kategorie kann höchstens {MAX_OPTIONS} Werte für {item_field.label} haben.",
+            _("Eine Kategorie kann höchstens {limit} Werte für {label} haben.").format(
+                limit=MAX_OPTIONS, label=item_field.label
+            ),
             field=field,
         )
     return found
@@ -181,7 +184,7 @@ def set_options(category: InventoryCategory, key: str, values: Iterable[str]) ->
     if item_field is None:
         if any(value.strip() for value in values):
             raise InventoryError(
-                "In diesem Bereich gibt es dieses Feld nicht.", field=options_field(key)
+                _("In diesem Bereich gibt es dieses Feld nicht."), field=options_field(key)
             )
         return []
     checked = check_values(item_field, values, options_field(key))
@@ -206,13 +209,14 @@ def check_free_fields(area: str, data: Any) -> list[str]:
     """
     if not isinstance(data, list) or not all(isinstance(key, str) for key in data):
         raise InventoryError(
-            "Die freien Felder müssen eine Liste von Texten sein.", field="free_fields"
+            _("Die freien Felder müssen eine Liste von Texten sein."), field="free_fields"
         )
     keys = [item_field.key for item_field in listed_fields(area)]
     unknown = next((key for key in data if key not in keys), None)
     if unknown is not None:
         raise InventoryError(
-            f"Für das Feld „{unknown[:30]}“ gibt es hier keine Liste.", field="free_fields"
+            _("Für das Feld „{field}“ gibt es hier keine Liste.").format(field=unknown[:30]),
+            field="free_fields",
         )
     return [key for key in keys if key in data]
 
@@ -240,17 +244,20 @@ def check_value_options(area: str, data: Any) -> dict[str, list[str]]:
         of texts, a value that is too long or too many values.
     """
     if not isinstance(data, dict):
-        raise InventoryError("Die Werte müssen je Feld als Liste kommen.", field="value_options")
+        raise InventoryError(_("Die Werte müssen je Feld als Liste kommen."), field="value_options")
     checked: dict[str, list[str]] = {}
     for key, values in data.items():
         item_field = listed_field(area, str(key))
         if item_field is None or key == SIZE_KEY:
             raise InventoryError(
-                f"Für das Feld „{str(key)[:30]}“ gibt es hier keine Liste.", field="value_options"
+                _("Für das Feld „{field}“ gibt es hier keine Liste.").format(field=str(key)[:30]),
+                field="value_options",
             )
         if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
             raise InventoryError(
-                f"Die Werte für {item_field.label} müssen eine Liste von Texten sein.",
+                _("Die Werte für {label} müssen eine Liste von Texten sein.").format(
+                    label=item_field.label
+                ),
                 field=options_field(item_field.key),
             )
         found = check_values(item_field, values, options_field(item_field.key))
@@ -338,12 +345,13 @@ def check_listed(
             checked[item_field.key] = listed
         elif not free_allowed(category, item_field) and value != previous.get(item_field.key):
             if category is None:
-                message = f"Für {item_field.label} zuerst eine Kategorie wählen."
-            else:
-                message = (
-                    f"{item_field.label} „{value[:30]}“ steht nicht in der Liste der Kategorie "
-                    f"„{category.name}“."
+                message = _("Für {label} zuerst eine Kategorie wählen.").format(
+                    label=item_field.label
                 )
+            else:
+                message = _(
+                    "{label} „{value}“ steht nicht in der Liste der Kategorie „{name}“."
+                ).format(label=item_field.label, value=value[:30], name=category.name)
             raise InventoryError(message, field=f"details.{item_field.key}")
     return checked
 
@@ -381,9 +389,12 @@ def check_unit(category: InventoryCategory | None, value: str | None, previous: 
         return unit
     if category is None:
         raise InventoryError(
-            f"Ohne Kategorie gibt es nur die Einheit „{DEFAULT_UNIT}“.", field=UNIT_KEY
+            _("Ohne Kategorie gibt es nur die Einheit „{unit}“.").format(unit=named_default_unit()),
+            field=UNIT_KEY,
         )
     raise InventoryError(
-        f"Einheit „{unit[:30]}“ steht nicht in der Liste der Kategorie „{category.name}“.",
+        _("Einheit „{unit}“ steht nicht in der Liste der Kategorie „{name}“.").format(
+            unit=unit[:30], name=category.name
+        ),
         field=UNIT_KEY,
     )

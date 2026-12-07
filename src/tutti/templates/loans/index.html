@@ -11,7 +11,7 @@
 {% set query = filter_query ~ ("&overdue=1" if overdue else "") ~ ("&returned=1" if returned else "") %}
 
 {% macro object_cell(row) -%}
-{% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">(gelöscht)</span>{% endif %}
+{% if row.loan.quantity > 1 %}{{ row.loan.quantity }} × {% endif %}{% if row.target %}<a href="/g/{{ ctx.group.slug }}{{ row.target.path }}">{{ row.target.label }}</a>{% else %}<span class="nw-muted">{{ _("(gelöscht)") }}</span>{% endif %}
 {%- endmacro %}
 
 {# Name of the recipient as a link to their page (#433): a member by membership, anyone else
@@ -21,47 +21,47 @@
 {%- endmacro %}
 
 {% macro recipient_cell(row) -%}
-{{ person_link(row) }}{% if row.member_left %} <span class="nw-badge nw-badge-warn">nicht mehr in der Gruppe</span>{% endif %}
-{%- if row.loan.confirmed_at %} <span class="nw-badge nw-badge-ok" title="Bestätigt am {{ row.loan.confirmed_at|datetime_de }}"><i class="bi bi-check2-circle" aria-hidden="true"></i> bestätigt</span>
-{%- elif row.kind.confirmable and row.loan.recipient_kind.value == "member" and not row.loan.returned_on and not row.member_left %} <span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> nicht bestätigt</span>{% endif %}
+{{ person_link(row) }}{% if row.member_left %} <span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>{% endif %}
+{%- if row.loan.confirmed_at %} <span class="nw-badge nw-badge-ok" title="{{ _("Bestätigt am %(date)s", date=row.loan.confirmed_at|datetime_de) }}"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("bestätigt") }}</span>
+{%- elif row.kind.confirmable and row.loan.recipient_kind.value == "member" and not row.loan.returned_on and not row.member_left %} <span class="nw-badge nw-badge-warn"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("nicht bestätigt") }}</span>{% endif %}
 {%- endmacro %}
 
 {% macro actions(row) -%}
 <div class="nw-actions">
-  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> Zurücknehmen</a>
-  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> Verlängern</a>
-  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/slip.pdf" target="_blank" rel="noopener" aria-label="Schein drucken" title="Schein drucken"><i class="bi bi-printer" aria-hidden="true"></i></a>
+  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
+  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Verlängern") }}</a>
+  <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/slip.pdf" target="_blank" rel="noopener" aria-label="{{ _("Schein drucken") }}" title="{{ _("Schein drucken") }}"><i class="bi bi-printer" aria-hidden="true"></i></a>
 </div>
 {%- endmacro %}
 
 {# Units of a stock written off as lost (#483) have no receipt #}
 {% macro receipt_button(row) -%}
-{% if row.loan.written_off %}<span class="nw-badge nw-badge-warn">als verloren ausgebucht</span>{% else %}
-<a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Rücknahmebeleg</a>{% endif %}
+{% if row.loan.written_off %}<span class="nw-badge nw-badge-warn">{{ _("als verloren ausgebucht") }}</span>{% else %}
+<a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/receipt.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Rücknahmebeleg") }}</a>{% endif %}
 {%- endmacro %}
 
 {% block content %}
 <div class="nw-page-head">
   <div>
-    <h1>Ausgeliehen</h1>
-    <p>Was gerade verliehen ist, über alle Module.</p>
+    <h1>{{ _("Ausgeliehen") }}</h1>
+    <p>{{ _("Was gerade verliehen ist, über alle Module.") }}</p>
   </div>
-  <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> Nach Person</a>
+  <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Nach Person") }}</a>
 </div>
 
 <form method="get" action="{{ base }}" class="nw-filters" role="search">
   {% if returned %}<input type="hidden" name="returned" value="1">{% endif %}
   <div class="nw-search">
     <i class="bi bi-search" aria-hidden="true"></i>
-    <label class="visually-hidden" for="q">Suche nach Empfänger</label>
-    <input class="form-control" id="q" name="q" type="search" value="{{ q }}" placeholder="Empfänger suchen">
+    <label class="visually-hidden" for="q">{{ _("Suche nach Empfänger") }}</label>
+    <input class="form-control" id="q" name="q" type="search" value="{{ q }}" placeholder="{{ _("Empfänger suchen") }}">
   </div>
   <div class="row g-2 align-items-end">
     {% if kinds|length > 1 %}
     <div class="col-12 col-md-4">
-      <label class="form-label" for="module">Modul</label>
+      <label class="form-label" for="module">{{ _("Modul") }}</label>
       <select class="form-select" id="module" name="module">
-        <option value="">Alle</option>
+        <option value="">{{ _("Alle") }}</option>
         {% for kind in kinds %}
         <option value="{{ kind.module }}" {{ "selected" if kind.module == module }}>{{ kind.label }}</option>
         {% endfor %}
@@ -72,36 +72,36 @@
     <div class="col-12 col-md-auto nw-checks">
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="overdue" name="overdue" value="1" {{ "checked" if overdue }}>
-        <label class="form-check-label" for="overdue">nur überfällige</label>
+        <label class="form-check-label" for="overdue">{{ _("nur überfällige") }}</label>
       </div>
     </div>
     {% endif %}
     <div class="col-12 col-md-auto">
-      <button class="btn btn-outline-secondary w-100" type="submit">Filtern</button>
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
     </div>
   </div>
-  <div class="btn-group" role="group" aria-label="Status der Ausleihen">
-    <a class="btn {{ 'btn-primary' if not returned else 'btn-outline-secondary' }}" href="{{ base }}?{{ filter_query }}" {{ 'aria-current=page' if not returned }}>Offen</a>
-    <a class="btn {{ 'btn-primary' if returned else 'btn-outline-secondary' }}" href="{{ base }}?{{ filter_query }}&amp;returned=1" {{ 'aria-current=page' if returned }}>Zurückgegeben</a>
+  <div class="btn-group" role="group" aria-label="{{ _("Status der Ausleihen") }}">
+    <a class="btn {{ 'btn-primary' if not returned else 'btn-outline-secondary' }}" href="{{ base }}?{{ filter_query }}" {{ 'aria-current=page' if not returned }}>{{ _("Offen") }}</a>
+    <a class="btn {{ 'btn-primary' if returned else 'btn-outline-secondary' }}" href="{{ base }}?{{ filter_query }}&amp;returned=1" {{ 'aria-current=page' if returned }}>{{ _("Zurückgegeben") }}</a>
   </div>
 </form>
 
-<p class="nw-count">{{ total }} {{ "Eintrag" if total == 1 else "Einträge" }}</p>
+<p class="nw-count">{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", total) }}</p>
 {% if rows %}
 <div class="nw-table d-none d-lg-block">
   <table class="table mb-0">
     <thead>
       <tr>
-        <th scope="col">Objekt</th>
-        <th scope="col">Art</th>
-        <th scope="col">Bei</th>
-        <th scope="col">Seit</th>
+        <th scope="col">{{ _("Objekt") }}</th>
+        <th scope="col">{{ _("Art") }}</th>
+        <th scope="col">{{ _("Bei") }}</th>
+        <th scope="col">{{ _("Seit") }}</th>
         {% if returned %}
-        <th scope="col">Zurück am</th>
-        <th scope="col"><span class="visually-hidden">Aktionen</span></th>
+        <th scope="col">{{ _("Zurück am") }}</th>
+        <th scope="col"><span class="visually-hidden">{{ _("Aktionen") }}</span></th>
         {% else %}
-        <th scope="col">Zurück bis</th>
-        <th scope="col"><span class="visually-hidden">Aktionen</span></th>
+        <th scope="col">{{ _("Zurück bis") }}</th>
+        <th scope="col"><span class="visually-hidden">{{ _("Aktionen") }}</span></th>
         {% endif %}
       </tr>
     </thead>
@@ -116,7 +116,7 @@
         <td>{{ row.loan.returned_on|date_de if row.loan.returned_on else "" }}</td>
         <td><div class="nw-actions">{{ receipt_button(row) }}</div></td>
         {% else %}
-        <td>{{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% if row.overdue %} <span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}</td>
+        <td>{{ row.loan.due_on|date_de if row.loan.due_on else _("offen") }}{% if row.overdue %} <span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}</td>
         <td>{{ actions(row) }}</td>
         {% endif %}
       </tr>
@@ -130,9 +130,9 @@
     <div class="nw-row">
       <span class="nw-grow">
         <strong>{{ object_cell(row) }}</strong>
-        <small>{{ row.kind.label }} · bei {{ recipient_cell(row) }}</small>
-        <small>Seit {{ row.loan.issued_on|date_de }}{% if returned %}{% if row.loan.returned_on %} · zurück am {{ row.loan.returned_on|date_de }}{% endif %}{% else %} · zurück bis {{ row.loan.due_on|date_de if row.loan.due_on else "offen" }}{% endif %}</small>
-        {% if row.overdue and not returned %}<span class="nw-badge nw-badge-danger">überfällig</span>{% endif %}
+        <small>{{ _("%(kind)s · bei %(who)s", kind=row.kind.label, who=recipient_cell(row)) }}</small>
+        <small>{{ _("Seit %(date)s", date=row.loan.issued_on|date_de) }}{% if returned %}{% if row.loan.returned_on %} · {{ _("zurück am %(date)s", date=row.loan.returned_on|date_de) }}{% endif %}{% else %} · {% if row.loan.due_on %}{{ _("zurück bis %(date)s", date=row.loan.due_on|date_de) }}{% else %}{{ _("ohne Rückgabedatum") }}{% endif %}{% endif %}</small>
+        {% if row.overdue and not returned %}<span class="nw-badge nw-badge-danger">{{ _("überfällig") }}</span>{% endif %}
         {% if returned %}<div class="mt-2 nw-actions">{{ receipt_button(row) }}</div>{% else %}<div class="mt-2">{{ actions(row) }}</div>{% endif %}
       </span>
     </div>
@@ -142,27 +142,27 @@
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
-  <strong>{{ "Keine zurückgegebenen Ausleihen." if returned else "Nichts ausgeliehen." }}</strong>
+  <strong>{{ _("Keine zurückgegebenen Ausleihen.") if returned else _("Nichts ausgeliehen.") }}</strong>
   {% if q or module or overdue %}
-  <p>Probiere einen anderen Suchbegriff oder setze die Filter zurück.</p>
-  <a class="btn btn-outline-secondary" href="{{ base }}{{ '?returned=1' if returned }}">Filter zurücksetzen</a>
+  <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
+  <a class="btn btn-outline-secondary" href="{{ base }}{{ '?returned=1' if returned }}">{{ _("Filter zurücksetzen") }}</a>
   {% elif returned %}
-  <p>Sobald etwas zurückgegeben wird, erscheint es hier.</p>
+  <p>{{ _("Sobald etwas zurückgegeben wird, erscheint es hier.") }}</p>
   {% else %}
-  <p>Gerade ist nichts verliehen. Verliehenes erscheint hier mit Empfänger und Rückgabedatum.</p>
+  <p>{{ _("Gerade ist nichts verliehen. Verliehenes erscheint hier mit Empfänger und Rückgabedatum.") }}</p>
   {% endif %}
 </div>
 {% endif %}
 {% if pages > 1 %}
-<nav class="nw-pager" aria-label="Seiten">
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
   {% if page > 1 %}
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page=1" aria-label="Erste Seite"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> Zurück</a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page=1" aria-label="{{ _("Erste Seite") }}"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>
   {% endif %}
-  <span class="nw-pager-info">Seite {{ page }} von {{ pages }}</span>
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(pages)s", page=page, pages=pages) }}</span>
   {% if page < pages %}
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page + 1 }}">Weiter <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
-  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ pages }}" aria-label="Letzte Seite"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ page + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  <a class="btn btn-outline-secondary" href="{{ base }}?{{ query }}&amp;page={{ pages }}" aria-label="{{ _("Letzte Seite") }}"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
   {% endif %}
 </nav>
 {% endif %}

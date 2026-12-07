@@ -28,7 +28,9 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.clock import today
+from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind, LoanObject, Stock
+from tutti.loans.reservations import ReservedError
 from tutti.loans.service import (
     ALL_OUT,
     ALREADY_LENT,
@@ -47,13 +49,15 @@ MAX_MANY = 200
 # Most search results the page offers at once
 SEARCH_LIMIT = 20
 
-TOO_MANY = f"Höchstens {MAX_MANY} Objekte auf einmal."
-NOTHING_CHOSEN = "Bitte mindestens ein Objekt wählen."
+# Messages are marked with ``N_`` and translated where they are used; ``{max}`` and ``{done}``
+# are filled after translating (``_(TOO_MANY).format(max=MAX_MANY)``)
+TOO_MANY = N_("Höchstens {max} Objekte auf einmal.")
+NOTHING_CHOSEN = N_("Bitte mindestens ein Objekt wählen.")
 # No object of the list could go out; pages and API refuse the whole issue then
-NOTHING_ISSUED = "Nichts {done}, bei keinem Objekt geht es."
+NOTHING_ISSUED = N_("Nichts {done}, bei keinem Objekt geht es.")
 # Same words for an id that does not exist and one of another group, so nothing leaks
-NOT_FOUND = "Nicht gefunden."
-NOT_FOUND_LABEL = "Unbekanntes Objekt"
+NOT_FOUND = N_("Nicht gefunden.")
+NOT_FOUND_LABEL = N_("Unbekanntes Objekt")
 
 
 class SharedDataError(LoanError):
@@ -109,11 +113,14 @@ class SkippedLine:
     :param object_id: The object, as sent.
     :param label: How it is shown; ``NOT_FOUND_LABEL`` for one the group does not see.
     :param reason: German reason.
+    :param reserved: Whether a reservation (#453) kept it back that the user may override; the
+        page then offers to issue anyway.
     """
 
     object_id: uuid.UUID
     label: str
     reason: str
+    reserved: bool = False
 
 
 @dataclass
@@ -196,9 +203,9 @@ def blocked_reasons(
     reasons: dict[uuid.UUID, str] = {}
     for object_id in object_ids:
         if object_id in stocks and stocks[object_id].free <= 0:
-            reasons[object_id] = ALL_OUT.format(done=kind.done)
+            reasons[object_id] = _(ALL_OUT).format(done=kind.done)
         elif object_id in lent:
-            reasons[object_id] = ALREADY_LENT.format(done=kind.done)
+            reasons[object_id] = _(ALREADY_LENT).format(done=kind.done)
         elif kind.check is not None and (refused := kind.check(db, ctx.group.id, object_id)):
             reasons[object_id] = refused
     return reasons
@@ -254,6 +261,7 @@ def issue_many(
     due_on: date | None = None,
     note: str | None = None,
     with_parts: bool = False,
+    override_reservation: bool = False,
 ) -> ManyResult:
     """Issues several objects of one kind to one recipient, one loan each, as far as possible.
 
@@ -271,18 +279,19 @@ def issue_many(
     :param due_on: Planned return, optional.
     :param note: Free text for every loan.
     :param with_parts: Issue the parts of sets along with their main objects.
+    :param override_reservation: Issue reserved objects too (#453), for users who may.
     :return: Loans, parts and skipped objects; no loan at all is for the caller to refuse.
     :raises LoanError: Without objects or with more than ``MAX_MANY``; ``SharedDataError`` with
         the field without a recipient, for a membership of another group, a contact too long or
         wrong dates. Nothing is written then.
     """
     if not lines:
-        raise LoanError(NOTHING_CHOSEN)
+        raise LoanError(_(NOTHING_CHOSEN))
     if len(lines) > MAX_MANY:
-        raise LoanError(TOO_MANY)
+        raise LoanError(_(TOO_MANY).format(max=MAX_MANY))
     # The shared data first: a mistake there is one for the form, not one per object
     at_field("recipient", lambda: chosen_recipient(db, ctx.group, recipient, membership_id))
-    at_field("contact", lambda: _clean(contact, "Der Kontakt"))
+    at_field("contact", lambda: _clean(contact, N_("Der Kontakt")))
     day = issued_on or today()
     at_field("due_on", lambda: _check_dates(day, due_on))
     conditions: dict[uuid.UUID, str | None] = {}
@@ -296,7 +305,7 @@ def issue_many(
     result = ManyResult()
     for object_id in ids:
         if object_id not in shown:
-            result.skipped.append(SkippedLine(object_id, NOT_FOUND_LABEL, NOT_FOUND))
+            result.skipped.append(SkippedLine(object_id, _(NOT_FOUND_LABEL), _(NOT_FOUND)))
     known = [object_id for object_id in ids if object_id in shown]
     sets = _along(db, ctx, kind, known) if with_parts else {}
     if kind.stocks is not None and known:
@@ -334,7 +343,13 @@ def issue_many(
                     condition=condition,
                     note=note,
                     quantity=quantity,
+                    override_reservation=override_reservation,
                 )
+        except ReservedError as error:
+            result.skipped.append(
+                SkippedLine(object_id, label, str(error), reserved=error.may_override)
+            )
+            return None
         except LoanError as error:
             result.skipped.append(SkippedLine(object_id, label, str(error)))
             return None

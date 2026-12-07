@@ -1,12 +1,13 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Audit log of role changes: who changed what and when, newest first. #}
+{# Audit log of role changes: who changed what and when, newest first. Details are stored in German
+   and shown in the language of the reader through role_log_detail (#581). #}
 {% extends "admin/group_base.html" %}
-{% block admin_title %}Änderungsprotokoll{% endblock %}
+{% block admin_title %}{{ _("Änderungsprotokoll") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
   <div>
-    <h1>Änderungsprotokoll</h1>
-    <p><a href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-arrow-left" aria-hidden="true"></i> Alle Rollen</a></p>
+    <h1>{{ _("Änderungsprotokoll") }}</h1>
+    <p><a href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Rollen") }}</a></p>
   </div>
 </div>
 {% if entries %}
@@ -15,13 +16,13 @@
   <li class="nw-row">
     <span class="nw-grow">
       <strong>{{ entry.subject }}</strong>
-      <small>{{ entry.detail or "" }}</small>
+      <small>{{ role_log_detail(entry) }}</small>
       <small>{{ entry.actor_name }} · {{ entry.at | datetime_de }} · {{ entry.action }}</small>
     </span>
   </li>
   {% endfor %}
 </ul>
 {% else %}
-<div class="nw-empty"><i class="bi bi-clock-history" aria-hidden="true"></i><strong>Noch keine Änderungen.</strong></div>
+<div class="nw-empty"><i class="bi bi-clock-history" aria-hidden="true"></i><strong>{{ _("Noch keine Änderungen.") }}</strong></div>
 {% endif %}
 {% endblock %}

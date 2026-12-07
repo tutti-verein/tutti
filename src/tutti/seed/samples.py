@@ -22,20 +22,21 @@ from tutti.forscore.reader import BACKUP_MAGIC
 
 # Both demo groups play the same pieces, so many parts repeat; the result is the same each time
 @lru_cache(maxsize=512)
-def part_pdf(header: str, footer: str, pages: int = 2) -> bytes:
+def part_pdf(header: str, footer: str, pages: int = 2, page_word: str = "Seite") -> bytes:
     """Draws a synthetic part with a header line and empty staves.
 
     :param header: Text at the top of each page, e.g. ``Trompete in B 1``; the import reads the
         instrument from it.
     :param footer: Smaller line below, e.g. the title of the piece.
     :param pages: Number of pages.
+    :param page_word: Word before the page number, ``"Page"`` for the English demo group (#576).
     :return: The PDF.
     """
     document = pymupdf.open()
     for page_number in range(1, pages + 1):
         page = document.new_page(width=595, height=842)
         page.insert_text((72, 72), header, fontsize=20)
-        page.insert_text((72, 110), f"{footer}, Seite {page_number}", fontsize=11)
+        page.insert_text((72, 110), f"{footer}, {page_word} {page_number}", fontsize=11)
         # One shape for all staff lines; a drawing call per line is ten times slower
         shape = page.new_shape()
         for staff in range(10):
@@ -50,39 +51,77 @@ def part_pdf(header: str, footer: str, pages: int = 2) -> bytes:
     return content
 
 
-def parts_pdf(headers: list[str], footer: str) -> bytes:
+def parts_pdf(headers: list[str], footer: str, page_word: str = "Seite") -> bytes:
     """Puts several one-page parts into one PDF, like a scanned stack for the import.
 
     :param headers: Header line of each part, one page each.
     :param footer: Smaller line below the header.
+    :param page_word: Word before the page number, see ``part_pdf``.
     :return: The PDF with one page per header.
     """
     document = pymupdf.open()
     for header in headers:
-        with pymupdf.open(stream=part_pdf(header, footer, pages=1), filetype="pdf") as part:
+        with pymupdf.open(
+            stream=part_pdf(header, footer, pages=1, page_word=page_word), filetype="pdf"
+        ) as part:
             document.insert_pdf(part)
     content = document.tobytes(garbage=3, deflate=True)
     document.close()
     return content
 
 
-def receipt_pdf(shop: str, number: str, lines: list[tuple[str, str]]) -> bytes:
+def receipt_pdf(
+    shop: str,
+    number: str,
+    lines: list[tuple[str, str]],
+    title: str = "Rechnung",
+    footer: str = "Beispieldaten, keine echte Rechnung",
+) -> bytes:
     """Draws a simple invoice of an invented shop.
 
     :param shop: Name of the shop.
     :param number: Invoice number.
     :param lines: Position and amount, e.g. ``("Notensatz", "89,00 €")``.
+    :param title: Word before the number, ``"Invoice"`` for the English demo group (#576).
+    :param footer: Note at the foot of the page that the data is invented.
     :return: The PDF, one page.
     """
     document = pymupdf.open()
     page = document.new_page(width=595, height=842)
     page.insert_text((72, 80), shop, fontsize=18)
-    page.insert_text((72, 120), f"Rechnung {number}", fontsize=13)
+    page.insert_text((72, 120), f"{title} {number}", fontsize=13)
     for index, (text, amount) in enumerate(lines):
         y = 180 + index * 24
         page.insert_text((72, y), text, fontsize=11)
         page.insert_text((440, y), amount, fontsize=11)
-    page.insert_text((72, 760), "Beispieldaten, keine echte Rechnung", fontsize=9)
+    page.insert_text((72, 760), footer, fontsize=9)
+    content = document.tobytes(garbage=3, deflate=True)
+    document.close()
+    return content
+
+
+def letter_pdf(
+    sender: str,
+    subject: str,
+    lines: list[str],
+    footer: str = "Beispieldaten, kein echtes Schreiben",
+) -> bytes:
+    """Draws a short letter of an invented sender, e.g. a permit or an offer.
+
+    :param sender: Name of the sender, e.g. ``"Ordnungsamt Beispielstadt"``.
+    :param subject: Subject line.
+    :param lines: Lines of the text, one per line on the page.
+    :param footer: Note at the foot of the page that the letter is invented, English for the
+        English demo group (#576).
+    :return: The PDF, one page.
+    """
+    document = pymupdf.open()
+    page = document.new_page(width=595, height=842)
+    page.insert_text((72, 80), sender, fontsize=16)
+    page.insert_text((72, 130), subject, fontsize=13)
+    for index, text in enumerate(lines):
+        page.insert_text((72, 180 + index * 22), text, fontsize=11)
+    page.insert_text((72, 760), footer, fontsize=9)
     content = document.tobytes(garbage=3, deflate=True)
     document.close()
     return content

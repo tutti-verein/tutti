@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from tutti import i18n
 from tutti.access import ApiGroupAccess, ApiUser, all_permission_keys
 from tutti.api.schemas import (
     GroupInfo,
@@ -24,6 +25,7 @@ from tutti.api.schemas import (
 from tutti.auth.providers import APP_REDIRECT_URI
 from tutti.config import Settings
 from tutti.db import DbSession
+from tutti.display_text import shown
 from tutti.groups.roles import held_role_names
 from tutti.groups.routes import avatar_response
 from tutti.groups.service import visible_groups
@@ -51,9 +53,10 @@ def server_features(settings: Settings) -> list[str]:
     :return: Feature keys, sorted.
     """
     # The delta sync of the offline folder (GET /api/v1/g/{slug}/changes), that of the inventory
-    # (GET /api/v1/g/{slug}/inventory/changes, where the group has the module) and short links in
+    # (GET /api/v1/g/{slug}/inventory/changes, where the group has the module), that of the planning
+    # (GET /api/v1/g/{slug}/organisation/changes, #451) and short links in
     # QR codes (GET /api/v1/links/{code})
-    features = {"changes", "inventory_changes", "short_links"}
+    features = {"changes", "inventory_changes", "organisation_changes", "short_links"}
     # Limits apply with quotas and on a demo installation, 409 quota_exceeded is possible then
     if limits_enforced(settings):
         features.add("quotas")
@@ -96,6 +99,8 @@ def server(request: Request) -> ServerInfo:
         short_link_url=link_url(settings, "{code}"),
         app_redirect_uri=APP_REDIRECT_URI,
         mcp=mcp_info(settings),
+        languages=list(i18n.SUPPORTED),
+        default_language=settings.default_language,
     )
 
 
@@ -179,7 +184,9 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
                 role_names=held_role_names(membership.roles) if membership is not None else [],
                 read_only=group.account.state == AccountState.READ_ONLY,
                 permissions=held,
-                modules=[ModuleInfo(key=m.key, label=m.label) for m in enabled_modules(group)],
+                modules=[
+                    ModuleInfo(key=m.key, label=shown(m.label)) for m in enabled_modules(group)
+                ],
             )
         )
     default_accent = request.app.state.settings.accent
@@ -211,7 +218,7 @@ def onboarding_info(db: DbSession, user: User) -> OnboardingInfo:
         state=current.state,
         pending=current.pending,
         steps=[
-            OnboardingStepInfo(key=step.key, label=step.label, done=done)
+            OnboardingStepInfo(key=step.key, label=str(step.label), done=done)
             for step, done in (current.steps if current.active else [])
         ],
     )

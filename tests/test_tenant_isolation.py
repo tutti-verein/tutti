@@ -2,6 +2,11 @@
 """Sweeps every route of the app, so that a new route is covered without touching this file.
 
 A new path parameter fails these tests until tests/isolation_samples.py knows it.
+
+The world of groups, users and objects is built once per module (``module_world``); every test runs
+in a savepoint that is rolled back, so a request that changes data, e.g. a POST of the app admin,
+leaves the world unchanged for the next test (#564). In-process caches start empty for every test
+(``apply_settings`` builds a new ``app.state.shared``).
 """
 
 import re
@@ -11,8 +16,10 @@ from dataclasses import dataclass
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection
 from sqlalchemy.orm import Session
 
+from tests.conftest import module_data_session
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import iter_routes, log_in
 from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects
@@ -20,12 +27,14 @@ from tutti.access import RequirePermission, require_admin
 from tutti.config import Settings
 from tutti.main import ALL_ROUTERS
 from tutti.models import Group, Role, User
-from tutti.modules import MODULES
+from tutti.modules import MODULES, all_permissions
 
 GROUP_PREFIX = "/g/{slug}"
 # The API has its own sweep with Bearer tokens in tests/test_api_isolation.py
 API_PREFIX = "/api/v1"
 APP_ADMIN_PREFIX = "/admin"
+# The world is built once for the module, every test rolls back its changes (tests/conftest.py)
+pytestmark = pytest.mark.module_data
 # Routes that check their right in their own dependency or body instead of ``RequirePermission``
 # (the shop list belongs to no single module, ``modules.may_manage_shops``); the sweeps would miss
 # them. Value: the status a plain member gets. A removed check makes the sweep fail.
@@ -33,6 +42,11 @@ ROUTES_WITH_CUSTOM_CHECK = {
     ("GET", "/g/{slug}/admin/shops"): 403,
     ("POST", "/g/{slug}/admin/shops"): 403,
 }
+# Permissions the standard role "Mitglied" holds (``for_members``): a route that needs one of them
+# lets plain members through, e.g. "Meine Aufgaben" with ``organisation.eigene`` (#444)
+MEMBER_PERMISSIONS = frozenset(
+    permission.key for permission in all_permissions() if permission.for_members
+)
 ROUTES_OUTSIDE_GROUPS = {
     "/",
     # Demo only (#256): 404 without DEMO_MODE, the demo users hold no data of a group
@@ -43,9 +57,12 @@ ROUTES_OUTSIDE_GROUPS = {
     "/auth/login",
     "/auth/logout",
     "/color-mode",
+    # Language of the viewer in a cookie (#559), nothing about groups
+    "/language",
     "/admin",
     "/admin/back",
     "/admin/general",
+    "/admin/general/test-mail",
     "/admin/accounts",
     "/admin/accounts/import",
     "/admin/accounts/{account_id}",
@@ -125,7 +142,8 @@ class RouteCase:
 
         :return: ``True`` for routes that need a permission members lack.
         """
-        return self.permission is not None or self.custom_check_status is not None
+        above_members = self.permission is not None and self.permission not in MEMBER_PERMISSIONS
+        return above_members or self.custom_check_status is not None
 
     @property
     def denied_status(self) -> int:
@@ -245,11 +263,10 @@ class World:
     objects_of_foreign_group: dict[str, str]
 
 
-@pytest.fixture
-def world(db_session: Session) -> World:
+def build_world(db_session: Session) -> World:
     """Creates the home group with admins, editor and member, and a foreign group with objects.
 
-    :param db_session: Database session of the test.
+    :param db_session: Database session, committed.
     :return: The created world.
     """
     home = make_group(db_session, "heimat")
@@ -274,6 +291,41 @@ def world(db_session: Session) -> World:
         editor_of_home=editor_of_home,
         member_of_home=member_of_home,
         objects_of_foreign_group=build_foreign_objects(db_session, foreign),
+    )
+
+
+@pytest.fixture(scope="module")
+def module_world(module_db_connection: Connection) -> World:
+    """Builds the world once per module, in the transaction of the module.
+
+    Building it took about half a second, per test that was half of the run time of the whole
+    suite and grew with every route and every object type (#564).
+
+    :param module_db_connection: Connection of the module, its transaction holds the world.
+    :return: The world; its objects are detached, tests use ``world``.
+    """
+    with module_data_session(module_db_connection) as session:
+        return build_world(session)
+
+
+@pytest.fixture
+def world(module_world: World, db_session: Session) -> World:
+    """Hands the world of the module to a test, its groups and users loaded in the test session.
+
+    Changes of the test stay in its savepoint and are rolled back afterwards, see ``db_connection``.
+
+    :param module_world: The world built once per module.
+    :param db_session: Database session of the test.
+    :return: The world with objects of the test session.
+    """
+    return World(
+        home=db_session.get_one(Group, module_world.home.id),
+        foreign=db_session.get_one(Group, module_world.foreign.id),
+        admin_of_home=db_session.get_one(User, module_world.admin_of_home.id),
+        app_admin_member_of_home=db_session.get_one(User, module_world.app_admin_member_of_home.id),
+        editor_of_home=db_session.get_one(User, module_world.editor_of_home.id),
+        member_of_home=db_session.get_one(User, module_world.member_of_home.id),
+        objects_of_foreign_group=module_world.objects_of_foreign_group,
     )
 
 
@@ -403,6 +455,8 @@ MEMBERSHIP_ROUTES = (
     "/g/{slug}/inventory/mine/{item_id}",
     "/g/{slug}/inventory/mine/confirm",
     "/g/{slug}/inventory/mine/statement.pdf",
+    # "Meine Aufgaben" (#444): the tasks assigned to the own membership
+    "/g/{slug}/organisation/mine",
 )
 
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
@@ -418,6 +472,9 @@ ROUTES_WITHOUT_DATA = {
     # The sample attachment has no file in the store (#203)
     "/g/{slug}/inventory/{type_path}/{item_id}/attachments/{attachment_id}/file",
     "/g/{slug}/inventory/{type_path}/{item_id}/attachments/{attachment_id}/preview",
+    # The sample project document has no file in the store (#449)
+    "/g/{slug}/organisation/documents/{document_id}/file",
+    "/g/{slug}/organisation/documents/{document_id}/preview",
     "/g/{slug}/admin/instruments/{instrument_id}/synonyms/{synonym_id}/delete",
     # The sample setlist is a concert setlist, only repertoire folders have a table (#408)
     "/g/{slug}/setlists/{setlist_id}/toc.pdf",

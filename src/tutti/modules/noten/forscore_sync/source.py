@@ -30,6 +30,7 @@ from tutti.forscore.fields import (
     text,
 )
 from tutti.forscore.reader import BACKUP_MAGIC
+from tutti.i18n import N_, _
 
 # Most PDFs, setlists and lines of one setlist taken from a file; a forScore library of a
 # musician in several ensembles has a few thousand PDFs and some hundred setlists
@@ -54,11 +55,13 @@ UNPACKED_FACTOR = 2
 
 SourceKind = Literal["backup", "setlist"]
 
-NOT_FORSCORE = "Das ist keine forScore-Datei. Lade ein Backup (.4sb) oder eine Setlist (.4ss) hoch."
-SOURCE_BROKEN = (
+NOT_FORSCORE = N_(
+    "Das ist keine forScore-Datei. Lade ein Backup (.4sb) oder eine Setlist (.4ss) hoch."
+)
+SOURCE_BROKEN = N_(
     "Die Daten der forScore-Datei sind nicht mehr lesbar. Bitte lade die Datei neu hoch."
 )
-SOURCE_TOO_LARGE = (
+SOURCE_TOO_LARGE = N_(
     "Die forScore-Datei enthält zu viele Angaben für einen Abgleich. Exportiere einzelne Setlists."
 )
 
@@ -156,23 +159,23 @@ class Source:
         :raises SyncFileError: When the object is broken or too large.
         """
         if not isinstance(raw, dict) or raw.get("kind") not in ("backup", "setlist"):
-            raise SyncFileError(SOURCE_BROKEN)
+            raise SyncFileError(_(SOURCE_BROKEN))
         files, setlists = raw.get("files"), raw.get("setlists")
         if not isinstance(files, list) or not isinstance(setlists, list):
-            raise SyncFileError(SOURCE_BROKEN)
+            raise SyncFileError(_(SOURCE_BROKEN))
         if len(files) > MAX_FILES or len(setlists) > MAX_SETLISTS:
-            raise SyncFileError(SOURCE_TOO_LARGE)
+            raise SyncFileError(_(SOURCE_TOO_LARGE))
         lines = sum(
             len(s["items"])
             for s in setlists
             if isinstance(s, dict) and isinstance(s.get("items"), list)
         )
         if lines > MAX_TOTAL_ITEMS:
-            raise SyncFileError(SOURCE_TOO_LARGE)
+            raise SyncFileError(_(SOURCE_TOO_LARGE))
         try:
             clean_files = tuple(clean_metadata(item) for item in files)
         except ValueError as error:
-            raise SyncFileError(SOURCE_BROKEN) from error
+            raise SyncFileError(_(SOURCE_BROKEN)) from error
         return cls(
             kind=raw["kind"],
             # A PDF without a name cannot be found again by any line; it is left out
@@ -189,7 +192,7 @@ class Source:
         data = json.dumps(self.to_json(), ensure_ascii=False, separators=(",", ":"))
         packed = base64.urlsafe_b64encode(zlib.compress(data.encode(), 9)).decode("ascii")
         if len(packed) > MAX_ENCODED_BYTES:
-            raise SyncFileError(SOURCE_TOO_LARGE)
+            raise SyncFileError(_(SOURCE_TOO_LARGE))
         return packed
 
     @classmethod
@@ -201,21 +204,21 @@ class Source:
         :raises SyncFileError: When the field is missing, broken or unpacks too large.
         """
         if not packed or len(packed) > MAX_ENCODED_BYTES:
-            raise SyncFileError(SOURCE_BROKEN)
+            raise SyncFileError(_(SOURCE_BROKEN))
         try:
             unpacker = zlib.decompressobj()
             data = unpacker.decompress(base64.urlsafe_b64decode(packed), MAX_JSON_BYTES)
         except (binascii.Error, ValueError, zlib.error) as error:
-            raise SyncFileError(SOURCE_BROKEN) from error
+            raise SyncFileError(_(SOURCE_BROKEN)) from error
         if unpacker.unconsumed_tail or not unpacker.eof:
-            raise SyncFileError(SOURCE_BROKEN)
+            raise SyncFileError(_(SOURCE_BROKEN))
         if data.count(b"{") + data.count(b"[") > MAX_CONTAINERS:
-            raise SyncFileError(SOURCE_TOO_LARGE)
+            raise SyncFileError(_(SOURCE_TOO_LARGE))
         try:
             raw = json.loads(data)
         # Deeply nested lists exhaust the recursion of the parser
         except (ValueError, RecursionError) as error:
-            raise SyncFileError(SOURCE_BROKEN) from error
+            raise SyncFileError(_(SOURCE_BROKEN)) from error
         return cls.from_json(raw)
 
 
@@ -227,13 +230,13 @@ def _setlist_from_json(raw: Any) -> SourceSetlist:
     :raises SyncFileError: When it is broken or has too many lines.
     """
     if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
-        raise SyncFileError(SOURCE_BROKEN)
+        raise SyncFileError(_(SOURCE_BROKEN))
     if len(raw["items"]) > MAX_ITEMS:
-        raise SyncFileError(SOURCE_TOO_LARGE)
+        raise SyncFileError(_(SOURCE_TOO_LARGE))
     items = []
     for item in raw["items"]:
         if not isinstance(item, dict):
-            raise SyncFileError(SOURCE_BROKEN)
+            raise SyncFileError(_(SOURCE_BROKEN))
         heading = item.get("heading") is True
         file_path = None if heading else text(item.get("file_path"))
         title = text(item.get("title")) or file_path
@@ -280,13 +283,13 @@ def read_source(filename: str, data: bytes, max_upload_bytes: int) -> Source:
             )
             kind = "setlist"
         else:
-            raise SyncFileError(NOT_FORSCORE)
+            raise SyncFileError(_(NOT_FORSCORE))
     except ForscoreFileError as error:
         raise SyncFileError(str(error)) from error
     if len(files) > MAX_FILES or len(setlists) > MAX_SETLISTS:
-        raise SyncFileError(SOURCE_TOO_LARGE)
+        raise SyncFileError(_(SOURCE_TOO_LARGE))
     if any(len(setlist.items) > MAX_ITEMS for setlist in setlists):
-        raise SyncFileError(SOURCE_TOO_LARGE)
+        raise SyncFileError(_(SOURCE_TOO_LARGE))
     # Through JSON and back, so the web pages and the API work on exactly the same values
     return Source.from_json(
         {

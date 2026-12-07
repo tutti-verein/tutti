@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from tutti.db import DbSession
 from tutti.flash import flash
+from tutti.i18n import N_, ngettext
 from tutti.modules.noten.access import WriteAccess
 from tutti.modules.noten.stock_import.service import (
     FIELDS,
@@ -35,7 +36,7 @@ from tutti.templating import templates
 router = APIRouter(prefix="/g/{slug}/admin/stock-import")
 
 PREVIEW_ROWS = 5
-NOTHING_TO_IMPORT = "Es gibt nichts anzulegen. Prüfe die Zuordnung und die Hinweise."
+NOTHING_TO_IMPORT = N_("Es gibt nichts anzulegen. Prüfe die Zuordnung und die Hinweise.")
 
 
 def mapping_from_form(form: dict[str, str], table: Table) -> Mapping:
@@ -206,7 +207,12 @@ async def confirm_import(request: Request, ctx: WriteAccess, db: DbSession) -> R
         created = apply_import(db, ctx.group.id, ctx.group.account_id, report)
     except ImportConflictError:
         return render_review(
-            request, ctx, db, table, mapping, "Eine Archivnummer wurde inzwischen vergeben."
+            request, ctx, db, table, mapping, _("Eine Archivnummer wurde inzwischen vergeben.")
         )
-    flash(request, f"{created} Notensätze angelegt.")
+    flash(
+        request,
+        ngettext("{count} Notensatz angelegt.", "{count} Notensätze angelegt.", created).format(
+            count=created
+        ),
+    )
     return RedirectResponse(f"/g/{ctx.group.slug}/scores", status.HTTP_303_SEE_OTHER)

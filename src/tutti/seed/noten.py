@@ -61,6 +61,7 @@ from tutti.purchase import (
     set_receipt,
     store_receipt,
 )
+from tutti.seed.language import english
 from tutti.seed.members import instrument_named
 from tutti.seed.samples import part_pdf, receipt_pdf
 from tutti.storage import receipt_prefix, score_file_key
@@ -68,6 +69,7 @@ from tutti.value_lists import SHOP, extend_list
 
 # Contact of the friendly band the polka is lent to, invented like the band (#433)
 BAND_CONTACT = "Anna Beispiel, jugend@musterdorf.example"
+BAND_CONTACT_EN = "Anna Example, youth@sampletown.example"
 
 # title, composer, arranger, genre, duration in seconds, wanted status
 PIECES = [
@@ -85,13 +87,48 @@ PIECES = [
     ("Abendlied am Dirigentenpult", "Anna Beispiel", None, "Choral", 160, ScoreSetStatus.MISSING),
 ]
 
-# Key, time signature and tempo of the demo pieces (#388); the choral stays empty, so the pages
-# also show a piece without them
+# Pieces of the English group (#576), same order and roles as ``PIECES`` (the index decides what
+# a piece is used for: lineup, loans, setlists); invented like the German ones
+ENGLISH_PIECES = [
+    ("March of the Rehearsal Rascals", "Anna Example", None, "March", 195, ScoreSetStatus.COMPLETE),
+    (
+        "Polka from the Music Stand",
+        "Bert Sample",
+        "Clara Rehearsal",
+        "Polka",
+        210,
+        ScoreSetStatus.COMPLETE,
+    ),
+    ("Waltz for Brass and Woodwind", "Dora Sound", None, "Waltz", 280, ScoreSetStatus.INCOMPLETE),
+    (
+        "Overture to the Dress Rehearsal",
+        "Emil Beat",
+        "Clara Rehearsal",
+        "Concert",
+        420,
+        ScoreSetStatus.COMPLETE,
+    ),
+    (
+        "Evening Hymn at the Conductor's Stand",
+        "Anna Example",
+        None,
+        "Chorale",
+        160,
+        ScoreSetStatus.MISSING,
+    ),
+]
+
+# Key, time signature and tempo of the demo pieces (#388), by title in both languages; the
+# choral stays empty, so the pages also show a piece without them
 MUSICAL_FIELDS: dict[str, tuple[str, str, int]] = {
     "Marsch der Probenmuffel": ("Eb", "2/4", 116),
     "Polka vom Notenständer": ("Bb", "2/4", 126),
     "Walzer für Blech und Holz": ("Ab", "3/4", 168),
     "Ouvertüre zur Hauptprobe": ("Gm", "4/4", 92),
+    "March of the Rehearsal Rascals": ("Eb", "2/4", 116),
+    "Polka from the Music Stand": ("Bb", "2/4", 126),
+    "Waltz for Brass and Woodwind": ("Ab", "3/4", 168),
+    "Overture to the Dress Rehearsal": ("Gm", "4/4", 92),
 }
 
 # Publisher page and recording of the demo score sets (#530), under the reserved top-level domain
@@ -104,10 +141,21 @@ WEB_LINKS: dict[str, tuple[str | None, str | None]] = {
     ),
     "Polka vom Notenständer": (None, "https://audio.example/track/polka-vom-notenstaender"),
     "Ouvertüre zur Hauptprobe": ("https://verlag.example/noten/ouvertuere-zur-hauptprobe", None),
+    "March of the Rehearsal Rascals": (
+        "https://publisher.example/scores/march-of-the-rehearsal-rascals",
+        "https://video.example/watch?v=rehearsal-rascals",
+    ),
+    "Polka from the Music Stand": (None, "https://audio.example/track/polka-from-the-music-stand"),
+    "Overture to the Dress Rehearsal": (
+        "https://publisher.example/scores/overture-to-the-dress-rehearsal",
+        None,
+    ),
 }
 
 # The part an incomplete score set lacks, named in its comment
 MISSING_PART = ("Tenorhorn", "2")
+# How the comment names it in English; a comment is free text the interface does not translate
+MISSING_COMMENT_EN = "Tenor horn 2 is missing"
 
 
 @dataclass(frozen=True)
@@ -139,6 +187,18 @@ LINEUPS = {
         LineupLine("Tuba"),
         LineupLine("Schlagwerk"),
     ],
+    # The same ensemble as Beispielstadt; instruments are catalog names, shown translated
+    "exampleton": [
+        SCORE_LINE,
+        LineupLine("Flöte", None, ("1", "2")),
+        LineupLine("Klarinette", "B", ("1", "2", "3")),
+        LineupLine("Altsaxophon", "Es", ("1", "2")),
+        LineupLine("Trompete", "B", ("1", "2")),
+        LineupLine("Tenorhorn", "B", ("1", "2")),
+        LineupLine("Posaune", None, ("1", "2")),
+        LineupLine("Tuba"),
+        LineupLine("Schlagwerk"),
+    ],
     "musterhausen": [
         SCORE_LINE,
         LineupLine("Kornett", "B", ("1", "2")),
@@ -153,15 +213,18 @@ LINEUPS = {
 }
 
 
-def ensure_pieces(db: Session) -> list[Piece]:
+def ensure_pieces(db: Session, *, english: bool = False) -> list[Piece]:
     """Creates the demo pieces in the default account, or finds them from an earlier run.
 
     :param db: Database session, the caller commits.
-    :return: The pieces in the order of ``PIECES``.
+    :param english: The pieces of the English group (#576) instead of the German ones.
+    :return: The pieces in the order of ``PIECES`` (or ``ENGLISH_PIECES``).
     """
     account_id = default_account(db).id
     pieces = []
-    for title, composer, arranger, genre, duration_seconds, _ in PIECES:
+    for title, composer, arranger, genre, duration_seconds, _ in (
+        ENGLISH_PIECES if english else PIECES
+    ):
         piece = db.scalar(select(Piece).where(Piece.title == title))
         if piece is None:
             piece = Piece(
@@ -201,6 +264,7 @@ def add_files(
     score_set: ScoreSet,
     lineup: list[LineupLine],
     skip: tuple[str, str] | None,
+    page_word: str = "Seite",
 ) -> None:
     """Gives a score set its lineup and one synthetic PDF per part.
 
@@ -209,6 +273,7 @@ def add_files(
     :param score_set: Score set with an id.
     :param lineup: Lines of its lineup.
     :param skip: Instrument and part left out, for an incomplete score set.
+    :param page_word: Word before the page number in the PDFs, ``"Page"`` in English (#576).
     """
     title = score_set.piece.title
     for line in lineup:
@@ -221,7 +286,7 @@ def add_files(
         for part in line.parts or (None,):
             if skip is not None and (line.instrument, part) == skip:
                 continue
-            content = part_pdf(header_of(line, part), title)
+            content = part_pdf(header_of(line, part), title, page_word=page_word)
             stored_name = f"{uuid.uuid4().hex}.pdf"
             store.write_bytes(
                 score_file_key(score_set.group_id, score_set.id, stored_name), content
@@ -240,22 +305,28 @@ def add_files(
             )
 
 
-def add_receipt(settings: Settings, score_set: ScoreSet, shop: str, number: str) -> None:
+def add_receipt(
+    settings: Settings, score_set: ScoreSet, shop: str, number: str, *, in_english: bool = False
+) -> None:
     """Stores an invented invoice as receipt of a score set.
 
     :param settings: Settings naming the file store.
     :param score_set: Score set with an id.
     :param shop: Name of the shop.
     :param number: Invoice number.
+    :param in_english: Write the line and the file name in English (#576).
     """
-    content = receipt_pdf(
-        shop,
-        number,
-        [(f"Notensatz „{score_set.piece.title}“", f"{format_cost(score_set.purchase_cost)} €")],
+    title = score_set.piece.title
+    item = f"Score “{title}”" if in_english else f"Notensatz „{title}“"
+    lines = [(item, f"{format_cost(score_set.purchase_cost)} €")]
+    content = (
+        receipt_pdf(shop, number, lines, "Invoice", "Sample data, not a real invoice")
+        if in_english
+        else receipt_pdf(shop, number, lines)
     )
     stored = store_receipt(
         io.BytesIO(content),
-        f"Rechnung {number}.pdf",
+        f"{'Invoice' if in_english else 'Rechnung'} {number}.pdf",
         settings,
         receipt_prefix(score_set.group_id, score_set.id),
     )
@@ -275,13 +346,16 @@ def seed_scores(
     :return: The score sets in the order of ``PIECES``.
     """
     lineup = LINEUPS.get(group.slug, [SCORE_LINE])
+    in_english = english(group)
     score_sets = []
     for number, (piece, values) in enumerate(zip(pieces, PIECES, strict=True), start=1):
         score_set = ScoreSet(
             group_id=group.id,
             piece=piece,
             archive_number=f"A-{number:03d}",
-            storage_location=f"Schrank 1, Fach {number}",
+            storage_location=(
+                f"Cabinet 1, shelf {number}" if in_english else f"Schrank 1, Fach {number}"
+            ),
             status=values[-1],
             publisher_url=WEB_LINKS.get(piece.title, (None, None))[0],
             recording_url=WEB_LINKS.get(piece.title, (None, None))[1],
@@ -304,21 +378,28 @@ def seed_scores(
                 )
             continue
         skip = MISSING_PART if wanted == ScoreSetStatus.INCOMPLETE else None
-        add_files(db, store, score_set, lineup, skip)
+        add_files(db, store, score_set, lineup, skip, "Page" if in_english else "Seite")
         if skip is not None:
-            db.add(ScoreSetComment(score_set_id=score_set.id, body=f"{skip[0]} {skip[1]} fehlt"))
+            body = MISSING_COMMENT_EN if in_english else f"{skip[0]} {skip[1]} fehlt"
+            db.add(ScoreSetComment(score_set_id=score_set.id, body=body))
     db.flush()
     for score_set in score_sets:
         score_set.status = lineup_status(score_set) or score_set.status
 
     marsch, _, third, ouverture, fifth = score_sets
     # The shops of the purchases are on the shop list of the group (#490)
-    extend_list(db, group.id, SHOP, "", ["Musikverlag Beispiel", "Notenversand Muster"])
+    publisher, mail_order = (
+        ("Example Music Publishing", "Sample Sheet Music Mail Order")
+        if in_english
+        else ("Musikverlag Beispiel", "Notenversand Muster")
+    )
+    invoice = "INV-2026-0815" if in_english else "RE-2026-0815"
+    extend_list(db, group.id, SHOP, "", [publisher, mail_order])
     apply_purchase(
         marsch,
         PurchaseValues(
             purchase_date=date(2024, 3, 12),
-            purchase_shop="Musikverlag Beispiel",
+            purchase_shop=publisher,
             purchase_cost=Decimal("64.00"),
         ),
     )
@@ -326,18 +407,18 @@ def seed_scores(
         ouverture,
         PurchaseValues(
             purchase_date=today() - timedelta(days=60),
-            purchase_shop="Notenversand Muster",
-            invoice_number="RE-2026-0815",
+            purchase_shop=mail_order,
+            invoice_number=invoice,
             purchase_cost=Decimal("129.50"),
         ),
     )
-    add_receipt(settings, ouverture, "Notenversand Muster", "RE-2026-0815")
+    add_receipt(settings, ouverture, mail_order, invoice, in_english=in_english)
     # Two more purchases within the year, so the chart of spending shows a course (#373)
     apply_purchase(
         third,
         PurchaseValues(
             purchase_date=today() - timedelta(days=200),
-            purchase_shop="Musikverlag Beispiel",
+            purchase_shop=publisher,
             purchase_cost=Decimal("89.90"),
         ),
     )
@@ -345,11 +426,32 @@ def seed_scores(
         fifth,
         PurchaseValues(
             purchase_date=today() - timedelta(days=15),
-            purchase_shop="Notenversand Muster",
+            purchase_shop=mail_order,
             purchase_cost=Decimal("42.00"),
         ),
     )
     return score_sets
+
+
+# Names and notes of the two concerts, German and English (#576)
+SETLIST_TEXTS = {
+    "spring": "Jahreskonzert",
+    "spring_place": "Bürgerhaus",
+    "autumn": "Kirchenkonzert",
+    "autumn_place": "Stadthalle",
+    "break": "Pause",
+    "repeat": "mit Wiederholung",
+    "awards": "Ehrungen",
+}
+SETLIST_TEXTS_EN = {
+    "spring": "Annual Concert",
+    "spring_place": "Town Hall",
+    "autumn": "Church Concert",
+    "autumn_place": "City Hall",
+    "break": "Intermission",
+    "repeat": "with repeat",
+    "awards": "Awards",
+}
 
 
 def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None:
@@ -362,18 +464,19 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
     :param group: The new demo group.
     :param score_sets: Score sets in the order of ``PIECES``.
     """
+    texts = SETLIST_TEXTS_EN if english(group) else SETLIST_TEXTS
     spring = Setlist(
         group_id=group.id,
-        name="Jahreskonzert",
+        name=texts["spring"],
         event_date=today() + timedelta(days=60),
-        location="Bürgerhaus",
+        location=texts["spring_place"],
         kind=SetlistKind.CONCERT,
     )
     autumn = Setlist(
         group_id=group.id,
-        name="Kirchenkonzert",
+        name=texts["autumn"],
         event_date=today() - timedelta(days=30),
-        location="Stadthalle",
+        location=texts["autumn_place"],
         kind=SetlistKind.CONCERT,
     )
     db.add_all([spring, autumn])
@@ -382,16 +485,16 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
         spring: [
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[3].id),
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[0].id),
-            SetlistEntry(kind=SetlistEntryKind.HEADING, text="Pause"),
+            SetlistEntry(kind=SetlistEntryKind.HEADING, text=texts["break"]),
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[1].id),
             SetlistEntry(
-                kind=SetlistEntryKind.PIECE, score_set_id=score_sets[2].id, text="mit Wiederholung"
+                kind=SetlistEntryKind.PIECE, score_set_id=score_sets[2].id, text=texts["repeat"]
             ),
         ],
         autumn: [
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[0].id),
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[1].id),
-            SetlistEntry(kind=SetlistEntryKind.HEADING, text="Ehrungen"),
+            SetlistEntry(kind=SetlistEntryKind.HEADING, text=texts["awards"]),
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[3].id),
         ],
     }
@@ -427,7 +530,13 @@ def seed_folder_exports(db: Session, group: Group, user: User) -> None:
     if folder is None:
         return
     finished = utc_now() - timedelta(hours=2)
-    common = {"group_id": group.id, "user_id": user.id, "setlist_id": folder.id}
+    common = {
+        "group_id": group.id,
+        "user_id": user.id,
+        "setlist_id": folder.id,
+        # The language the member asked in (#559), the table of contents follows it
+        "language": "en" if english(group) else "de",
+    }
     db.add_all(
         [
             FolderExport(
@@ -447,7 +556,11 @@ def seed_folder_exports(db: Session, group: Group, user: User) -> None:
                 format=FolderExportFormat.FORSCORE,
                 cache_key="1" * 64,
                 status=FolderExportStatus.FAILED,
-                message="Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart.",
+                message=(
+                    "A file is missing from storage. Please report it to your music librarian."
+                    if english(group)
+                    else "Eine Datei fehlt im Speicher. Bitte melde das deinem Notenwart."
+                ),
                 done_files=3,
                 total_files=len(folder.entries),
                 attempts=1,
@@ -471,6 +584,11 @@ REPERTOIRE: dict[str, tuple[str, SetlistSortMode, list[str | int]]] = {
         "Saison",
         SetlistSortMode.MANUAL,
         ["Start", 0, "Block", 2, 1, 3, "Schluss", 4],
+    ),
+    "exampleton": (
+        "Entertainment Folder",
+        SetlistSortMode.ALPHABETICAL,
+        ["Entertainment", 2, 1, 0, "Concert", 3, "Sacred Music", 4],
     ),
 }
 # Pieces that came into a folder recently, so the demo shows what is new since a date
@@ -537,18 +655,19 @@ def seed_score_loans(
     :param rng: Random numbers of this group.
     """
     now = today()
+    in_english = english(group)
     record_loan(
         db,
         group_id=group.id,
         kind=SCORE_SET_KIND,
         object_id=score_sets[1].id,
-        recipient="Jugendkapelle Musterdorf",
+        recipient="Sampletown Youth Band" if in_english else "Jugendkapelle Musterdorf",
         membership_id=None,
         issued_on=now - timedelta(days=24),
         due_on=now - timedelta(days=3),
-        note="Für das Sommerfest ausgeliehen",
+        note="Lent for the summer festival" if in_english else "Für das Sommerfest ausgeliehen",
         # A recipient without account with a way to reach them, shown on their page (#433)
-        contact=BAND_CONTACT,
+        contact=BAND_CONTACT_EN if in_english else BAND_CONTACT,
     )
     if len(members) > 2 and len(score_sets) > 2:
         # The same member as the clarinet; drawn without rng, the other loans stay as they were
@@ -562,7 +681,7 @@ def seed_score_loans(
             membership_id=membership.id,
             issued_on=now - timedelta(days=30),
             due_on=now - timedelta(days=2),
-            note="Zum Üben zu Hause",
+            note="For practising at home" if in_english else "Zum Üben zu Hause",
         )
     if members:
         membership, user = rng.choice(members)
@@ -577,5 +696,5 @@ def seed_score_loans(
             due_on=now - timedelta(days=15),
             returned_on=now - timedelta(days=17),
             condition_in=Condition.GOOD,
-            note="Vollständig zurück",
+            note="Returned complete" if in_english else "Vollständig zurück",
         )

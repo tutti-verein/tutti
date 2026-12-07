@@ -46,7 +46,7 @@ def list_layouts(user: ApiUser) -> LayoutsOut:
         items=[
             LayoutOut(
                 key=layout.key,
-                label=layout.label,
+                label=str(layout.label),
                 label_width_mm=layout.label_width,
                 label_height_mm=layout.label_height,
                 per_page=layout.per_page,

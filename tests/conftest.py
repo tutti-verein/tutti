@@ -9,10 +9,16 @@ drop nor migrate each other's data. All of them live in the same Postgres server
 
 The app is built once per worker and reset before every test (``app``), building it per test
 cost about a second each (#348).
+
+Modules marked with ``module_data`` share data that is expensive to build (the world of the route
+sweep, the demo seed): it lives in one transaction per module (``module_db_connection``), every
+test of the module runs in a savepoint inside it that is rolled back afterwards (#564).
 """
 
 import os
+import shutil
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -93,9 +99,25 @@ def migrated_engine(database_url: str) -> Iterator[Engine]:
     engine.dispose()
 
 
-@pytest.fixture
-def db_connection(migrated_engine: Engine) -> Iterator[Connection]:
-    """Opens a connection with a transaction that is rolled back after the test.
+def open_session(connection: Connection) -> Session:
+    """Opens a session whose commits only release savepoints inside the transaction of a connection.
+
+    :param connection: Connection with an open transaction, which the session never ends.
+    :return: The session; the caller closes it.
+    """
+    return Session(
+        bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
+    )
+
+
+@pytest.fixture(scope="module")
+def module_db_connection(migrated_engine: Engine) -> Iterator[Connection]:
+    """Opens a connection with one transaction for a whole module, rolled back at its end.
+
+    Only for modules marked with ``module_data``: their module fixtures build shared data in this
+    transaction, and ``db_connection`` runs each of their tests in a savepoint inside it. While it
+    is open, the uncommitted rows lock their unique keys, so no test of the same module may use a
+    connection of its own; tests that need an empty database belong in another module.
 
     :param migrated_engine: Engine of the migrated test database.
     :return: Iterator yielding the connection.
@@ -106,6 +128,47 @@ def db_connection(migrated_engine: Engine) -> Iterator[Connection]:
         transaction.rollback()
 
 
+@contextmanager
+def module_data_session(connection: Connection) -> Iterator[Session]:
+    """Opens a session for building the shared data of a module in its transaction.
+
+    :param connection: ``module_db_connection`` of the module.
+    :return: Iterator yielding the session, closed afterwards; its commits keep the data in the
+        transaction of the module.
+    :raises AssertionError: When called inside the savepoint of a test, whose rollback would take
+        the data away again (a module fixture requested after a function fixture).
+    """
+    assert not connection.in_nested_transaction(), "shared data must be built outside a test"
+    with open_session(connection) as session:
+        yield session
+
+
+@pytest.fixture
+def db_connection(request: pytest.FixtureRequest, migrated_engine: Engine) -> Iterator[Connection]:
+    """Opens a connection with a transaction that is rolled back after the test.
+
+    In a module marked with ``module_data`` the test runs instead in a savepoint on the connection
+    of the module (``module_db_connection``), so it sees the shared data of the module, and its
+    changes, even committed ones, are gone for the next test.
+
+    :param request: Request of the test, tells whether its module shares data.
+    :param migrated_engine: Engine of the migrated test database.
+    :return: Iterator yielding the connection.
+    """
+    if request.node.get_closest_marker("module_data") is None:
+        with migrated_engine.connect() as connection:
+            transaction = connection.begin()
+            yield connection
+            transaction.rollback()
+        return
+    connection: Connection = request.getfixturevalue("module_db_connection")
+    savepoint = connection.begin_nested()
+    yield connection
+    # Rolling back to the savepoint also recovers a transaction that a failed statement aborted
+    if savepoint.is_active:
+        savepoint.rollback()
+
+
 @pytest.fixture
 def db_session(db_connection: Connection) -> Iterator[Session]:
     """Opens a session whose commits only release savepoints inside the test transaction.
@@ -113,9 +176,7 @@ def db_session(db_connection: Connection) -> Iterator[Session]:
     :param db_connection: Connection with the outer test transaction.
     :return: Iterator yielding the session.
     """
-    with Session(
-        bind=db_connection, join_transaction_mode="create_savepoint", expire_on_commit=False
-    ) as session:
+    with open_session(db_connection) as session:
         yield session
 
 
@@ -142,6 +203,22 @@ def build_settings(database_url: str, data_dir: Path) -> Settings:
         quota_reconcile=False,
         source_url="https://example.org/tutti",
     )
+
+
+def settings_with_copied_files(database_url: str, source: Path, tmp_path: Path) -> Settings:
+    """Builds the settings of a test whose data directory starts as a copy of another one.
+
+    For modules that seed once (``module_data``): the database changes of a test are rolled back,
+    its files are not, so every test writes into its own copy of the seeded files.
+
+    :param database_url: URL of the test database.
+    :param source: Data directory filled once for the module.
+    :param tmp_path: Temporary directory of the test, receives the copy.
+    :return: Settings with fixed test values and the copy as data directory.
+    """
+    data_dir = tmp_path / "data"
+    shutil.copytree(source, data_dir)
+    return build_settings(database_url, data_dir)
 
 
 @pytest.fixture

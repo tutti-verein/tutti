@@ -1,0 +1,53 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# People of a shift plan (#541, shift_routes.shift_people): everybody with a shift or a duty in the project, their
+   shifts and duties by day and time, a warning beside every shift that overlaps with another one of the same person
+   ("bis Schluss" counts until 03:00 of the next day). "Nur Überschneidungen" keeps only people with a warning. Names
+   link to the card index only for those who may open it (helpers_base). Context: project, rows (PersonDuties),
+   overlaps, helpers_base, base and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(base, _("Schichtplan")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Personen im Schichtplan") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  <div class="nw-actions">
+    {% if overlaps %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/people">{{ _("Alle Personen") }}</a>
+    {% else %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/people?overlaps=1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Nur Überschneidungen") }}</a>
+    {% endif %}
+  </div>
+</div>
+{% if rows %}
+<ul class="nw-list">
+  {% for row in rows %}
+  <li class="nw-card">
+    <div class="nw-section-head">
+      <h2 class="fs-6 mb-0">{% if helpers_base and row.person_id %}<a href="{{ helpers_base }}/{{ row.person_id }}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</h2>
+      <span class="nw-badge nw-badge-muted">{{ ngettext("%(num)s Schicht", "%(num)s Schichten", row.shift_count) }}</span>
+      {% if row.overlaps %}<span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Überschneidung") }}</span>{% endif %}
+    </div>
+    <ul class="nw-shift-entries">
+      {% for duty in row.duties %}
+      <li class="nw-shift-entry{% if loop.index0 in row.overlaps %} nw-shift-overlap{% endif %}{% if duty.assignment and duty.assignment.tentative %} nw-shift-tentative{% endif %}">
+        <span>
+          <a href="{{ base }}?day={{ duty.day.day.isoformat() }}">{{ duty.day.day|date_de }}</a> · {{ duty.title }}{% if duty.time_text %} · {{ duty.time_text }}{% endif %}
+          {% if duty.assignment and duty.assignment.tentative %}<span class="nw-badge nw-badge-warn" title="{{ _('vorläufig') }}">?</span><span class="visually-hidden"> {{ _("vorläufig") }}</span>{% endif %}
+          {% if loop.index0 in row.overlaps %}<span class="visually-hidden"> {{ _("(überschneidet sich)") }}</span>{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{% if overlaps %}{{ _("Keine Überschneidungen.") }}{% else %}{{ _("Noch niemand eingeteilt.") }}{% endif %}</strong>
+</div>
+{% endif %}
+{% endblock %}

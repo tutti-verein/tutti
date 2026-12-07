@@ -1,0 +1,118 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Shift plan of a project (#541, shift_routes.show_shift_plan): a tab per day (set-up, event days, tear-down), the
+   figures of the day, first and last of the whole event, then the grid like the old spreadsheet: a column per area
+   with its responsible people, first and last, a row per shift block, in each cell the shifts (_shift_cell.html).
+   "Nur offene" keeps only cells with open places (the project page links there, also per area). With
+   organisation.schichten the page offers setup, new shifts, duties and "Einteilen" per cell; everybody who reads the
+   plan sees names only. Context: project, plan, grid (DayGrid or none), open_only, area_id, can_shifts, project_url,
+   base, org_base and the labels. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(project_url, project.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Schichtplan") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  <div class="nw-actions">
+    {% if can_shifts %}
+    {% if plan.days and plan.areas %}<a class="btn btn-primary" href="{{ base }}/new{% if grid %}?day={{ grid.day.id }}{% endif %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Schicht") }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/setup"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Tage und Bereiche") }}</a>
+    {% if plan.days %}<a class="btn btn-outline-secondary" href="{{ base }}/roles{% if grid %}?day={{ grid.day.day.isoformat() }}{% endif %}"><i class="bi bi-person-badge" aria-hidden="true"></i> {{ _("Dienste") }}</a>{% endif %}
+    {% endif %}
+    {% if plan.views %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Personen") }}</a>
+    {% if grid %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/print?day={{ grid.day.day.isoformat() }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Drucken") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}.pdf?day={{ grid.day.day.isoformat() }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+    {% endif %}
+    {% endif %}
+  </div>
+</div>
+
+{% if not plan.days %}
+<div class="nw-empty">
+  <i class="bi bi-calendar3-week" aria-hidden="true"></i>
+  <strong>{{ _("Noch kein Schichtplan.") }}</strong>
+  <p>{% if can_shifts %}{{ _("Lege die Tage (Aufbau, Veranstaltung, Abbau) und die Bereiche an, etwa Kasse, Getränke oder Spülen.") }}{% else %}{{ _("Die Organisatoren haben noch keine Tage angelegt.") }}{% endif %}</p>
+  {% if can_shifts %}<a class="btn btn-primary" href="{{ base }}/setup">{{ _("Tage und Bereiche anlegen") }}</a>{% endif %}
+</div>
+{% else %}
+<nav aria-label="{{ _('Tage') }}">
+  <ul class="nw-area-tabs">
+    {% for day in plan.days %}
+    <li><a href="{{ base }}?day={{ day.day.isoformat() }}{% if open_only %}&amp;open=1{% endif %}{% if area_id %}&amp;area={{ area_id }}{% endif %}"{% if grid and day.id == grid.day.id %} aria-current="page"{% endif %}>{{ day.day|date_de }} <small>{{ day_kind_labels[day.kind.value] }}</small></a></li>
+    {% endfor %}
+  </ul>
+</nav>
+
+{% if grid %}
+{% set figures = grid.figures %}
+<div class="nw-section-head">
+  <h2>{{ day_kind_labels[grid.day.kind.value] }}{% if grid.day.title %}: {{ grid.day.title }}{% endif %}</h2>
+  <div class="nw-actions">
+    {% if open_only or area_id %}
+    <a class="btn btn-outline-secondary" href="{{ base }}?day={{ grid.day.day.isoformat() }}">{{ _("Alle Schichten") }}</a>
+    {% else %}
+    <a class="btn btn-outline-secondary" href="{{ base }}?day={{ grid.day.day.isoformat() }}&amp;open=1"><i class="bi bi-question-square" aria-hidden="true"></i> {{ _("Nur offene") }}</a>
+    {% endif %}
+  </div>
+</div>
+<dl class="nw-facts">
+  <div><dt>{{ _("Benötigt") }}</dt><dd>{{ figures.needed }}</dd></div>
+  <div><dt>{{ _("Besetzt") }}</dt><dd>{{ figures.firm }}</dd></div>
+  <div><dt>{{ _("Vorläufig") }}</dt><dd>{{ figures.tentative }}</dd></div>
+  <div><dt>{{ _("Platzhalter") }}</dt><dd>{{ figures.placeholders }}</dd></div>
+  <div><dt>{{ _("Offen") }}</dt><dd>{% if figures.open %}<span class="nw-badge nw-badge-warn">{{ figures.open }}</span>{% else %}0{% endif %}</dd></div>
+</dl>
+{% if grid.event_roles %}
+<p class="nw-muted"><i class="bi bi-key" aria-hidden="true"></i>
+  {% if grid.firsts.get(none) %}{{ _("Erster:") }} {% for entry in grid.firsts[none] %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+  {% if grid.firsts.get(none) and grid.lasts.get(none) %} · {% endif %}
+  {% if grid.lasts.get(none) %}{{ _("Letzter:") }} {% for entry in grid.lasts[none] %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+</p>
+{% endif %}
+
+{% if grid.rows %}
+<div class="nw-table nw-shift-grid">
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col" class="nw-shift-time">{{ _("Zeit") }}</th>
+        {% for area in grid.areas %}
+        <th scope="col" class="nw-shift-area{% if area.color %} nw-shift-color-{{ area.color }}{% endif %}" id="area-{{ area.id }}">
+          {{ area.name }}
+          {% if grid.leads.get(area.id) %}<span class="nw-shift-area-roles">{{ _("Verantwortlich:") }} {% for entry in grid.leads[area.id] %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+          {% if grid.firsts.get(area.id) %}<span class="nw-shift-area-roles">{{ _("Erster:") }} {% for entry in grid.firsts[area.id] %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+          {% if grid.lasts.get(area.id) %}<span class="nw-shift-area-roles">{{ _("Letzter:") }} {% for entry in grid.lasts[area.id] %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for slot, cells in grid.rows %}
+      <tr id="slot-{{ slot.key }}">
+        <th scope="row" class="nw-shift-time">{{ slot.text }}</th>
+        {% for area in grid.areas %}
+        <td>
+          {% for view in cells.get(area.id, []) %}
+          {% set editing = false %}{% set message = none %}{% set warnings = [] %}
+          {% include "organisation/_shift_cell.html" %}
+          {% endfor %}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-calendar3-week" aria-hidden="true"></i>
+  {% if open_only %}<strong>{{ _("An diesem Tag sind alle Plätze besetzt.") }}</strong>{% else %}<strong>{{ _("An diesem Tag gibt es noch keine Schichten.") }}</strong>{% if can_shifts and plan.areas %}<p><a href="{{ base }}/new?day={{ grid.day.id }}">{{ _("Schicht anlegen") }}</a></p>{% endif %}{% endif %}
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

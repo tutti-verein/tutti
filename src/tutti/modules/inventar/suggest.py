@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.i18n import _l
 from tutti.loans.service import recipient_suggestions
 from tutti.models import InventoryCategory, InventoryItem, InventoryMaintenance
 from tutti.modules.inventar.access import ISSUE, WRITE
@@ -123,6 +124,6 @@ FIELDS = (
         )
         for key, label in _DETAIL_FIELDS.items()
     ),
-    SuggestField("inventar.loan_recipient", "Empfänger", ISSUE, _loan_recipients),
-    SuggestField("inventar.maintenance_provider", "Firma", WRITE, _providers),
+    SuggestField("inventar.loan_recipient", _l("Empfänger"), ISSUE, _loan_recipients),
+    SuggestField("inventar.maintenance_provider", _l("Firma"), WRITE, _providers),
 )

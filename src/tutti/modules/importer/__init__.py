@@ -13,6 +13,7 @@ from fastapi import APIRouter, FastAPI
 from sqlalchemy.orm import Session
 
 from tutti.config import Settings
+from tutti.i18n import _l
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry
 from tutti.permissions import Permission
 
@@ -53,7 +54,7 @@ def _start_workers(app: FastAPI) -> Callable[[], None] | None:
         return None
     workers = [
         ImportWorker(app.state.session_factory, settings)
-        for _ in range(max(settings.import_worker_threads, 1))
+        for _index in range(max(settings.import_worker_threads, 1))
     ]
     for worker in workers:
         worker.start()
@@ -79,19 +80,21 @@ def _housekeeping(db: Session, settings: Settings) -> int:
 
 MODULE = ModuleSpec(
     key="import",
-    label="Import",
-    description="Import-Assistent: PDFs hochladen, Stimmen erkennen und als Notensatz anlegen.",
+    label=_l("Import"),
+    description=_l("Import-Assistent: PDFs hochladen, Stimmen erkennen und als Notensatz anlegen."),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
     start_workers=_start_workers,
     housekeeping=_housekeeping,
-    permissions=(Permission("import.verwenden", "Import-Assistent benutzen"),),
+    permissions=(Permission("import.verwenden", _l("Import-Assistent benutzen")),),
     # The import fills the score archive, so its right belongs to the role "Notenwart"
     role=ModuleRole("editor", "Notenwart"),
     default_enabled=True,
     # Daily work of the score archive, so its entry is part of the menu "Noten" (#466); the pages
     # keep their paths below /admin
-    nav=(NavEntry("imports", "PDF-Import", "cloud-upload", "/admin/imports", "import.verwenden"),),
+    nav=(
+        NavEntry("imports", _l("PDF-Import"), "cloud-upload", "/admin/imports", "import.verwenden"),
+    ),
     nav_menu="noten",
     template_dir=Path(__file__).parent / "templates",
 )
