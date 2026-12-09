@@ -17,7 +17,13 @@ Overview:
 | `GET /labels/layouts` | signed in | Core |
 | `GET /me` | signed in | Core |
 | `GET /me/avatar` | signed in | Core |
+| `PUT /me/avatar` | signed in | Core |
+| `DELETE /me/avatar` | signed in | Core |
 | `PUT /me/onboarding` | signed in | Core |
+| `GET /me/calendar` | signed in | Core |
+| `POST /me/calendar` | signed in | Core |
+| `PUT /me/calendar/kinds` | signed in | Core |
+| `DELETE /me/calendar` | signed in | Core |
 | `GET /g/{slug}/ping` | Member | Core |
 | `GET /accounts` | Account owner | Core |
 | `GET /accounts/{account_id}/exports` | Account owner | Core |
@@ -109,6 +115,8 @@ Overview:
 | `POST /g/{slug}/inventory/items` | Member with `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/labels` | Member with `inventar.schreiben` | inventar |
 | `PATCH /g/{slug}/inventory/items/{item_id}` | Member with `inventar.schreiben` | inventar |
+| `GET /g/{slug}/inventory/items/{item_id}/part-candidates` | Member with `inventar.lesen` | inventar |
+| `POST /g/{slug}/inventory/items/{item_id}/parts` | Member with `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/items/{item_id}/retire` | Member with `inventar.schreiben` | inventar |
 | `POST /g/{slug}/inventory/items/{item_id}/restore` | Member with `inventar.schreiben` | inventar |
 | `DELETE /g/{slug}/inventory/items/{item_id}` | Member with `inventar.schreiben` | inventar |
@@ -225,6 +233,7 @@ Overview:
 | `GET /g/{slug}/organisation/helper-requests/{helper_request_id}/events` | Member with `organisation.helfer` | organisation |
 | `POST /g/{slug}/organisation/helper-requests/{helper_request_id}/events` | Member with `organisation.helfer` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/shift-plan` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/shift-plan.pdf` | Member with `organisation.lesen` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/shift-plan/people` | Member with `organisation.lesen` | organisation |
 | `GET /g/{slug}/organisation/shifts/{shift_id}` | Member with `organisation.lesen` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/shift-days` | Member with `organisation.schichten` | organisation |
@@ -233,6 +242,9 @@ Overview:
 | `POST /g/{slug}/organisation/projects/{project_id}/shift-areas` | Member with `organisation.schichten` | organisation |
 | `PATCH /g/{slug}/organisation/shift-areas/{shift_area_id}` | Member with `organisation.schichten` | organisation |
 | `DELETE /g/{slug}/organisation/shift-areas/{shift_area_id}` | Member with `organisation.schichten` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/info-sheet` | Member with `organisation.schichten` | organisation |
+| `PUT /g/{slug}/organisation/projects/{project_id}/info-sheet` | Member with `organisation.schichten` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/info-sheets.pdf` | Member with `organisation.schichten` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/shift-plan/shifts` | Member with `organisation.schichten` | organisation |
 | `PATCH /g/{slug}/organisation/shifts/{shift_id}` | Member with `organisation.schichten` | organisation |
 | `DELETE /g/{slug}/organisation/shifts/{shift_id}` | Member with `organisation.schichten` | organisation |
@@ -249,6 +261,16 @@ Overview:
 | `POST /g/{slug}/organisation/bring-categories/{bring_category_id}/pledges` | Member with `organisation.helfer` | organisation |
 | `PATCH /g/{slug}/organisation/bring-pledges/{bring_pledge_id}` | Member with `organisation.helfer` | organisation |
 | `DELETE /g/{slug}/organisation/bring-pledges/{bring_pledge_id}` | Member with `organisation.helfer` | organisation |
+| `GET /g/{slug}/organisation/bring-slip-templates` | Member with `organisation.lesen` | organisation |
+| `POST /g/{slug}/organisation/bring-slip-templates` | Member with `organisation.vorlagen` | organisation |
+| `POST /g/{slug}/organisation/bring-slip-templates/example` | Member with `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/bring-slip-templates/{slip_template_id}` | Member with `organisation.lesen` | organisation |
+| `PATCH /g/{slug}/organisation/bring-slip-templates/{slip_template_id}` | Member with `organisation.vorlagen` | organisation |
+| `DELETE /g/{slug}/organisation/bring-slip-templates/{slip_template_id}` | Member with `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image` | Member with `organisation.lesen` | organisation |
+| `PUT /g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image` | Member with `organisation.vorlagen` | organisation |
+| `DELETE /g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image` | Member with `organisation.vorlagen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/bring-slips.pdf` | Member with `organisation.helfer` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/reservations` | Member with `organisation.lesen` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/reservations` | Member with `organisation.schreiben` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/reservations/checklist` | Member with `organisation.schreiben` | organisation |
@@ -262,7 +284,18 @@ Overview:
 | `POST /g/{slug}/organisation/mine/{task_id}/status` | Member with `organisation.eigene` | organisation |
 | `POST /g/{slug}/organisation/mine/{task_id}/notes` | Member with `organisation.eigene` | organisation |
 | `POST /g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check` | Member with `organisation.eigene` | organisation |
+| `GET /g/{slug}/organisation/mine/info-sheet.pdf` | Member with `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/changes` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/feedback` | Member with `organisation.lesen`, or with `organisation.eigene` and assigned in the project; without `organisation.feedback` and not the lead only own entries | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/feedback` | as `GET` | organisation |
+| `GET /g/{slug}/organisation/feedback/{feedback_id}` | as `GET` | organisation |
+| `PATCH /g/{slug}/organisation/feedback/{feedback_id}` | as `GET`, a changed status needs `organisation.feedback` or the project lead | organisation |
+| `DELETE /g/{slug}/organisation/feedback/{feedback_id}` | as `GET` | organisation |
+| `POST /g/{slug}/organisation/feedback/{feedback_id}/photo` | as `GET` | organisation |
+| `GET /g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/file` | as `GET` | organisation |
+| `GET /g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/preview` | as `GET` | organisation |
+| `POST /g/{slug}/organisation/projects/{project_id}/feedback/merge` | Member with `organisation.feedback` or the project lead | organisation |
+| `POST /g/{slug}/organisation/feedback/{feedback_id}/apply-to-template` | Member with `organisation.feedback` or the project lead, with `confirm: true` also `organisation.vorlagen` | organisation |
 | `GET /g/{slug}/organisation/templates` | Member with `organisation.vorlagen` | organisation |
 | `POST /g/{slug}/organisation/templates` | Member with `organisation.vorlagen` | organisation |
 | `GET /g/{slug}/organisation/templates/{template_id}` | Member with `organisation.vorlagen` | organisation |
@@ -369,6 +402,23 @@ The user's own profile picture.
 - **Response `200`:** the image (`image/png`, `image/jpeg`, or `image/webp`) with `ETag`. With `If-None-Match`, the server answers `304` without content.
 - **Errors:** `404` without a profile picture (the app then shows initials)
 
+### PUT /api/v1/me/avatar
+
+Uploads an own profile picture and replaces an earlier one (#611). It takes precedence over the picture of the sign-in service and Gravatar, no login replaces it. Tutti checks the content and shrinks the picture to at most 256 px, a smaller one stays small.
+
+- **Role:** signed in. **Module:** core.
+- **Body:** `multipart/form-data` with the field `file`, PNG, JPEG or WebP, at most 1 MB, no SVG
+- **Response `200`:** [`AvatarOut`](modelle.md#avatarout) with the path of the new picture
+- **Errors:** `401`, `404` (uploading switched off with `PROFILE_PICTURE_UPLOAD=false`), `422` (too large, not a PNG, JPEG or WebP file, damaged, too many pixels), `429` (upload limit)
+
+### DELETE /api/v1/me/avatar
+
+Removes the picture the member uploaded. The next login fetches the picture of the sign-in service or Gravatar again. Works with uploading switched off, too.
+
+- **Role:** signed in. **Module:** core.
+- **Response `204`:** no content
+- **Errors:** `401`, `404` (no uploaded picture)
+
 ### PUT /api/v1/me/onboarding
 
 Saves a choice in onboarding (#534): later, set up, or skipped. Web and apps share the state; a hint dismissed in the app no longer appears in the web app either.
@@ -377,6 +427,42 @@ Saves a choice in onboarding (#534): later, set up, or skipped. Web and apps sha
 - **Body:** [`OnboardingInput`](modelle.md#onboardinginput)
 - **Response `200`:** [`OnboardingInfo`](modelle.md#onboardinginfo). `open` does not bring back a finished onboarding (`done`, `skipped`); the response then shows the unchanged state. If the user adds an instrument in the web app, onboarding ends by itself with `done`.
 - **Errors:** `401`, `404` (API switched off), `422` for a value other than `open`, `done`, or `skipped`
+
+### GET /api/v1/me/calendar
+
+Calendar subscription by secret link (#604): state of the user's own link and the kinds of entries the user can choose. The link itself is never in this response.
+
+- **Role:** signed in, each user for themselves. **Module:** Core, no module needs to be enabled.
+- **Response `200`:** [`CalendarInfo`](modelle.md#calendarinfo). `kinds` lists the kinds offered to the user: those of the modules at least one of their groups has enabled and for which they have the permission there. Without a link `exists` is `false` and `selected` is `false` everywhere.
+- **Errors:** `401`, `404` if the operator has switched the calendar subscription off (`CALENDAR_FEEDS_ENABLED=false`; `calendar_feed` is then also missing from `features` of `GET /server`)
+
+### POST /api/v1/me/calendar
+
+Creates the link or creates it anew. A new link makes the old one invalid at once; the subscription in the calendar must then be set up again.
+
+- **Role:** signed in. **Module:** Core.
+- **Body (optional):** [`CalendarLinkInput`](modelle.md#calendarlinkinput) with `kinds`. Without `kinds` a new link gets only `organisation.tasks`, an existing link keeps its choice.
+- **Response `201`:** [`CalendarLink`](modelle.md#calendarlink): the state as in `GET`, plus `url` (https) and `webcal_url`. The link is **only in this response**; the server stores only a hash. The app shows or hands it over at once (see [Subscribing to the calendar](ablaeufe.md#subscribing-to-the-calendar)).
+- **Errors:** `401`, `404` while the calendar subscription is off, `422` for a kind that is not offered to the user
+
+### PUT /api/v1/me/calendar/kinds
+
+Changes what the calendar shows. The link stays the same; the calendar picks up the choice at its next refresh.
+
+- **Role:** signed in. **Module:** Core.
+- **Body:** [`CalendarKindsInput`](modelle.md#calendarkindsinput), `kinds` may be empty (the calendar then stays empty).
+- **Response `200`:** [`CalendarInfo`](modelle.md#calendarinfo). Kinds chosen earlier that are not offered right now (the permission is missing for the time being) stay stored and appear again once the permission is back.
+- **Errors:** `401`, `404` without a link or while the calendar subscription is off, `422` for an unknown kind or one that is not offered
+
+### DELETE /api/v1/me/calendar
+
+Deletes the link and the choice. The calendar then gets no more entries; the user removes the subscription there themselves.
+
+- **Role:** signed in. **Module:** Core.
+- **Response `204`**, also if there was no link.
+- **Errors:** `401`, `404` while the calendar subscription is off
+
+The calendar itself is **not** an API endpoint: `GET /calendar/{token}.ics` lies outside `/api/v1`, needs no sign-in (the token in the path is the access), returns `text/calendar` with `ETag` (`304` for `If-None-Match`), is limited to 120 fetches per hour per link (failed attempts per address) and answers `404` for an invalid link. It is therefore not in the OpenAPI schema. Entries hold only title, day or time, place, group and a link to Tutti.
 
 ### GET /api/v1/g/{slug}/ping
 
@@ -1387,7 +1473,7 @@ Downloads the items that the group sees (own and shared) as a CSV or Excel file,
 `page` and `per_page` do not exist; the file contains all hits.
 
 - **Response `200`:** the file (`text/csv; charset=utf-8` or `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`) with `Content-Disposition: attachment; filename="inventar-<slug>-<bereichspfad|alle>-<YYYY-MM-DD>.<csv|xlsx>"` and `Cache-Control: private, no-store` (purchase data and names do not belong in any shared cache). One row per item.
-- **Columns:** first the columns that the Excel import recognizes, so the file can be imported again unchanged: `Inventarnummer`, `Bereich`, `Kategorie`, `Bezeichnung`, `Hersteller`, `Modell`, `Seriennummer`, `Anzahl`, `Einheit`, `Zustand`, `Standort`, `Letzte Prüfung`, `Wiederbeschaffungswert`, `Anschaffungsdatum`, `Anschaffungswert`, `Händler`, `Rechnungsnummer`, `Zugeordnet an`, `Ausgabedatum`, `Geplante Rückgabe`, `Bemerkungen`. Then the additional fields of the area (without `area`, the additional fields of all areas, each once), and finally `Status` (`Verfügbar`, `Teilweise ausgegeben`, `Ausgegeben`, `In Reparatur`, `Leer` for a stock with quantity 0, `Ausgesondert`), `Ausgesondert am`, `Grund der Aussonderung`, and `Gehört zu` (the group that owns a shared item).
+- **Columns:** first the columns that the Excel import recognizes, so the file can be imported again unchanged: `Inventarnummer`, `Bereich`, `Kategorie`, `Bezeichnung`, `Hersteller`, `Modell`, `Seriennummer`, `Anzahl`, `Einheit`, `Zustand`, `Standort`, `Letzte Prüfung`, `Wiederbeschaffungswert`, `Anschaffungsdatum`, `Anschaffungswert`, `Händler`, `Rechnungsnummer`, `Zugeordnet an`, `Ausgabedatum`, `Geplante Rückgabe`, `Bemerkungen`. Then the additional fields of the area (without `area`, the additional fields of all areas, each once), and finally `Status` (`Verfügbar`, `Teilweise ausgegeben`, `Ausgegeben`, `Reparatur offen` (reported only), `In Reparatur` (under way), `Leer` for a stock with quantity 0, `Ausgesondert`), `Ausgesondert am`, `Grund der Aussonderung`, and `Gehört zu` (the group that owns a shared item).
 - **Permissions in the content:** The file contains only what the list also shows. `Anschaffungsdatum`, `Anschaffungswert`, `Händler`, and `Rechnungsnummer` are filled in only with write permission on the item (for shared items, the share level counts). `Zugeordnet an`, `Ausgabedatum`, and `Geplante Rückgabe` only with issue permission and only if the own group issued the item. Otherwise the cells are empty.
 - **Errors:** `403` without `inventar.lesen`, `404` for a non-member or if the module is switched off, `422` for an unknown `format`, `area`, `category`, `condition`, `origin`, `status`, or `sort` (unlike the web interface, which ignores unknown values), for an invalid `id`, and for more than 20000 items (`detail` names the limit; then filter), `429` above the "export" limit (30 per 60 seconds and user, shared with the web interface's export, `Retry-After` gives the seconds).
 
@@ -1440,7 +1526,7 @@ Creates an item in the group. It belongs to the group in the path.
 - **Role:** member with `inventar.schreiben`. **Module:** `inventar`.
 - **Body:** [`ItemInput`](modelle.md#iteminput). Without `number`, the server assigns the next free number after the prefix of the category (or the area), for example `BL-0012`.
 - **Response `201`:** [`ItemOut`](modelle.md#itemout)
-- **Errors:** `422` also for `manufacturer`, `model`, `location`, or `purchase.purchase_shop` outside the group's lists (see `GET …/inventory/value-lists`, #490). `409` if the inventory number is already taken in the group (case is ignored). `422` for an unknown `area`, a category that does not match the area or the group, an additional field that the area does not know, a last inspection or a purchase date in the future, an instrument that does not exist (only area `instrument`), a size (`details.size`) outside the `size_options`, a color (`details.colour`) or a cut (`details.cut`, #493) outside the category's `value_options.colour` or `value_options.cut`, respectively, as long as the field is not in the category's `free_fields` (without a category, no value is possible), an inspection kind (`check_kind`) outside the `check_kinds` or an inspection interval (`check_interval_months`) outside the category's `check_intervals` (without a category, none is possible), a unit (`unit`) other than "Stück" that is not in the category's `value_options.unit`, as long as `unit` is not in `free_fields` (without a category only "Stück", #527), or values that are too long or invalid. The server stores values of a value list and inspection kinds in the spelling of the list (case).
+- **Errors:** `422` also for `manufacturer`, `model`, `location`, or `purchase.purchase_shop` outside the group's lists (see `GET …/inventory/value-lists`, #490). `409` if the inventory number is already taken in the group (case is ignored). `422` for an unknown `area`, a category that does not match the area or the group, an additional field that the area does not know, a last inspection or a purchase date in the future, an instrument that does not exist (only area `instrument`), a size (`details.size`) outside the `size_options`, a color (`details.colour`) or a cut (`details.cut`, #493) outside the category's `value_options.colour` or `value_options.cut`, respectively, as long as the field is not in the category's `free_fields` (without a category, no value is possible), an inspection kind (`check_kind`) outside the `check_kinds` or an inspection interval (`check_interval_months`) outside the category's `check_intervals` (without a category, none is possible), a unit (`unit`) other than "Stück" that is not in the category's `value_options.unit`, as long as `unit` is not in `free_fields` (without a category only "Stück", #527), or values that are too long or invalid. The server stores values of a value list and inspection kinds in the spelling of the list (case). With `parent_id` (new, #631), the new item goes directly into the set of the main item, with the rules of `parent_id` at `PATCH`; if the set refuses it (main item unknown or from a foreign group, itself a part, retired, or a stock, `quantity` above 1), the server answers `422` and creates nothing. `409` does not occur for this, a new item is in no other set.
 
 ### PATCH /api/v1/g/{slug}/inventory/items/{item_id}
 
@@ -1465,6 +1551,28 @@ Changes an item. Only the fields sent change; what is missing stays.
   - `409` for an inventory number that is already taken in the item's group, and if the item already belongs to another set (first take it out with `parent_id: null`, then set the new main item).
   - `422` on the field `quantity` for a quantity below the issued units of a stock ("N Stück sind ausgegeben, die Menge kann nicht darunter liegen. …"),
   - `422` for `name` or `quantity` with `null`, a category into which the group may not move the item ("In diese Kategorie kann deine Gruppe den Gegenstand nicht verschieben."), a last inspection or a purchase date in the future, for `parent_id` of a main item that does not exist in the group (including a foreign group), of the item itself, of a main item that is itself a part or retired, of an item that itself has parts, is retired, or is not a single piece, for `quantity` above 1 for an item of a set, a new size (`details.size`), color (`details.colour`), or a new cut (`details.cut`) outside the category's list, as long as the field is not in `free_fields` (without a category no new value is possible; the item's unchanged previous value remains allowed), a new unit (`unit`) other than "Stück" outside `value_options.unit` under the same condition (#527), and otherwise invalid values. The server stores values of a value list in the spelling of the list.
+
+### GET /api/v1/g/{slug}/inventory/items/{item_id}/part-candidates
+
+Lists the searched items of the group that can become part of the set of this main item (new, #631). These are exactly the ones `POST …/items/{item_id}/parts` accepts: single pieces (quantity 1), not retired, in no set, without parts themselves, and not the main item. Only the group's own items, no shared ones.
+
+- **Role:** member with `inventar.lesen`. **Module:** `inventar`.
+- **Query:** `q` (search text in inventory number, name, serial number, manufacturer, and model, at most 200 characters), `area` (key of an area, all if omitted), `category_id`, `page` (from 1, default 1), and `per_page` (10, 25, 50, or 100, default as for `GET …/inventory/items`). Sorted by inventory number.
+- **Response `200`:** [`ItemPage`](modelle.md#itempage), the page as for `GET …/inventory/items`. The list is empty if the item itself cannot be a main item (it is itself a part of a set, retired, or a stock with quantity above 1).
+- **Errors:** `403` for a shared item ("Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern.", only the primary group forms the set), `404` for an unknown item and one the group does not see (including a foreign group), `422` for an unknown `area` or a `per_page` outside the four values. A switched-off module `inventar` answers `404`.
+
+### POST /api/v1/g/{slug}/inventory/items/{item_id}/parts
+
+Makes several items parts of the set of this main item at once, all or nothing (new, #631). `GET …/items/{item_id}/part-candidates` supplies the candidates.
+
+- **Role:** member with `inventar.schreiben`. Only the primary group of the main item forms the set. **Module:** `inventar`.
+- **Body:** [`PartsInput`](modelle.md#partsinput), 1 to 100 ids. An id that occurs twice counts once. The rules of `parent_id` at `PATCH …/inventory/items/{item_id}` apply.
+- **Response `200`:** [`ItemOut`](modelle.md#itemout) of the main item, `part_ids` names the parts including the new ones. The history of each part gets an entry "added to the set".
+- **Errors:**
+  - `403` for a shared item ("Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern.") and without `inventar.schreiben`.
+  - `404` for an unknown item and one the group does not see.
+  - `422` for an empty list, more than 100 ids, or an id that is not a UUID (schema error as everywhere).
+  - `422` with `detail` as an object `{message, problems}` if the set rejects at least one id. `problems` has one entry `{item_id, label, error}` per rejected id: `label` is the inventory number, empty for an unknown or foreign id, `error` the reason (for example already in a set, itself a main item with parts, retired, not a single piece, the main item itself). If the main item itself cannot head a set (itself a part, retired, a stock), every id is rejected. Nothing is changed. An item that is a part of another set is also a `422` at that id, not `409`.
 
 ### POST /api/v1/g/{slug}/inventory/items/{item_id}/retire
 
@@ -2402,7 +2510,7 @@ Writes the review and replaces the previous one. An empty or missing `text` remo
 
 ## Organization: Documents and Photos
 
-Documents and photos of a project (#449), structured like the attachments in the inventory. Reading requires `organisation.lesen`, uploading, changing, and deleting `organisation.schreiben`. A project, task, or document of another group responds with `404`, as does a switched-off module or a non-member.
+Documents and photos of a project (#449), structured like the attachments in the inventory. Reading requires `organisation.lesen`, uploading, changing, and deleting `organisation.schreiben`. Photos of a feedback entry (`feedback_id`, #620) are an exception: list, single read, file, preview and sync show them only to the author and those who evaluate the entry, everybody else misses them in lists and gets `404`. A project, task, or document of another group responds with `404`, as does a switched-off module or a non-member.
 
 - **Files:** A photo is rotated upright and rewritten without metadata (EXIF, GPS), HEIC becomes JPEG. A document is a PDF or an image. A new file is always a new document; a document's file never changes.
 - **Limits:** At most 200 documents and photos per project, each file at most the server's `MAX_UPLOAD_MB`. The upload counts toward the account's storage.
@@ -2750,6 +2858,7 @@ Adds a correction to the history (`event` = `correction`). Earlier entries stay 
 Templates for recurring events (#448). A template holds work packages, tasks, milestones, and checklists with days relative to the event day (for `project`, to the first day) and with roles instead of people. The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, `422` with a German message in `detail`).
 
 - **Permissions:** All template routes require `organisation.vorlagen`, `403` without it. Creating a project from a template additionally requires `organisation.schreiben`. `copy` and `shift` require only `organisation.schreiben`.
+- **Info sheets:** Texts, switches, and place and hint of the areas (#607) come along with "Plan next time" and in templates (part `info_sheet` in `extras`, see "Organization: Info Sheets"). The contact (name and phone) comes along only with `copy`, never into a template, and the picture never does.
 - **Foreign groups:** An unknown template, an unknown project, or one of another group responds with `404`. This also applies to `template_id` in the body of `POST …/projects/{project_id}/template`.
 - **Document:** A template is the same document as the file for export and import ([`TemplateDocument`](modelle.md#templatedocument), format `tutti.organisation.template`, version 1). The API rejects unknown fields with `422`.
 - **Error `422` when writing a template:** violation of a rule, e.g., an offset outside the allowed range, a time that is not on a quarter hour, a reference to an unknown key, or a cycle in `depends_on`.
@@ -2871,6 +2980,22 @@ Reads the whole plan: days, areas, shifts with places (by day and start), respon
 - **Response `200`:** [`ShiftPlanOut`](modelle.md#shiftplanout)
 - **Errors:** `404` for an unknown or foreign project, `403` without `organisation.lesen`.
 
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan.pdf
+
+Draws the shift plan as a PDF in the print design of the group: logo at the top right, group name and title in the decorative font, primary color of the group. One page per day as long as the day fits on one page (column width by content, smaller header, font down to 6.5 pt); otherwise the day continues on further pages with the note "<weekday> does not fit on A4, print on A3". The logo never comes from an SVG. No phone numbers are included. It is the same file as that of the web page `…/shifts.pdf`, meant for sharing and printing in the apps.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation` (switched off: `404`).
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `day` | date `YYYY-MM-DD`, optional | only this day; every day of the plan without |
+| `paper` | `a4` (default) or `a3` | paper, always landscape |
+| `marks` | [`ShiftMarks`](modelle.md#shiftmarks), default `none` | marks: `gaps` red bar and "N missing" on a red highlight on shifts with open places, `unasked` yellow highlight behind assigned people not asked yet (only with `organisation.helfer`, otherwise nothing is marked and there is no error), `both` both; with marks a legend is in the bottom margin; without `marks` the PDF is unchanged |
+
+- **Response `200`:** the PDF (`application/pdf`) as a download: `Content-Disposition: attachment` with the file name "Schichtplan <project>[ <day>].pdf" (in English "Shift plan <project>[ <day>].pdf"), `Cache-Control: private, no-store`
+- **Errors:** `404` for a day that is not in the plan and for an unknown or foreign project, `403` without `organisation.lesen`, `422` for an unknown `paper` or `marks` or an invalid date, `429` above the limit `shifts`.
+
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan/people
 
 Lists every person in the plan (directory person or member) with their shifts and responsibilities by name.
@@ -2924,7 +3049,7 @@ Deletes a day with its shifts, places, and responsibilities. If the bring list (
 Adds an area to the plan, for example cash desk or dishwashing.
 
 - **Role:** member with `organisation.schichten`. **Module:** `organisation`.
-- **Body:** [`ShiftAreaInput`](modelle.md#shiftareainput)
+- **Body:** [`ShiftAreaInput`](modelle.md#shiftareainput); `location` and `hint` appear on the info sheets (#607)
 - **Response `201`:** [`ShiftAreaOut`](modelle.md#shiftareaout)
 - **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`, `422` for a name that the plan already has, an unknown color, or when the upper limit is exceeded.
 
@@ -3028,6 +3153,55 @@ Deletes a responsibility.
 
 ---
 
+## Organization: Info Sheets
+
+The info sheet for helpers (#607): per person a front with greeting, assignment, tasks, and contact and a back with notes, printed as PDF. The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, `422` with a German message in `detail`).
+
+- **Permissions:** Setting up and printing for others requires `organisation.schichten`, `403` without it. A member's own sheet requires `organisation.eigene` (see "Organization: My Tasks").
+- **Foreign groups:** An unknown project or one of another group responds with `404`.
+- **Texts:** `intro`, `plan_note`, `work_note`, and `closing` may contain the placeholders `{vorname}`, `{name}`, `{fest}`, `{verein}`, and `{datum}`, at most 2000 characters. While the project has no texts of its own (`own` is `false`), the API returns the texts of the group's print template ("Print templates" in the administration).
+- **Phone:** The sheet carries only the contact's number, never a number from the helper directory.
+- **Areas:** Place (`location`) and hint (`hint`) of an area are fields of the area in the shift plan; without a place the sheet shows the project's location.
+- **Copies and templates:** Texts and switches come along with "Plan next time" and in templates (part `info_sheet` in `extras`), as do place and hint of the areas. The contact comes along only with `copy`, never into a template, and the picture never does.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/info-sheet
+
+Reads texts, picture, contact, and switches of the info sheet.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Response `200`:** [`InfoSheetOut`](modelle.md#infosheetout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`.
+
+### PUT /api/v1/g/{slug}/organisation/projects/{project_id}/info-sheet
+
+Stores the project's info sheet. The body replaces everything: omitted texts are stored empty, omitted switches are on. Afterwards `own` is `true`.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Body:** [`InfoSheetFields`](modelle.md#infosheetfields)
+- **Response `200`:** [`InfoSheetOut`](modelle.md#infosheetout)
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.schichten`, `422` for a text that is too long, a phone number with letters or without `contact_name`, or an `image_id` that is not a photo (PNG, JPEG, WebP) of the project's documents.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/info-sheets.pdf
+
+Draws the info sheets of the people in the shift plan as PDF, by last name. Every print remembers what the sheets showed, for "Changed since the last print" on the web page.
+
+- **Role:** member with `organisation.schichten`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `person_id` | UUID, optional | only this person of the card index (with the member it is linked to) |
+| `membership_id` | UUID, optional | only this member, also when they are entered only through a duty |
+| `day` | date `YYYY-MM-DD`, optional | only people with a shift on this day |
+| `area_id` | UUID, optional | only people with a shift in this area |
+| `format` | `a5` (default) or `a4` | `a5`: two sheets on A4 landscape with cut marks, `a4`: one per page |
+| `duplex` | bool, default `true` | double-sided; with `a5` the backs are swapped for turning over the short edge |
+
+- **Response `200`:** the PDF (`application/pdf`) as a download with `Content-Disposition: attachment`, `Cache-Control: private, no-store`
+- **Errors:** `404` for an unknown or foreign project and whenever the selection yields nobody with a sheet (`person_id` without a sheet, `day` or `area_id` without duties of people, an empty plan), `403` without `organisation.schichten`, `422` for an unknown `format`, an invalid date or more than 1000 sheets in one PDF (then print by day or area), `429` above the limit `shifts`.
+
+---
+
 ## Organization: Bring List
 
 A project's bring list (#544): per day of the shift plan, categories such as cake or salad with the need and the commitments with person, kind, quantity, note, and "uncertain". The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, `422` with a German message in `detail`).
@@ -3107,6 +3281,107 @@ Deletes a commitment.
 - **Role:** member with `organisation.helfer`. **Module:** `organisation`.
 - **Response `204`:** empty
 - **Errors:** `404` for an unknown or foreign commitment, `403` without `organisation.helfer`.
+
+### Slips of the bring list (#608)
+
+A category can have a slip template (a front with text and placeholders, a back with ingredients to tick). The commitments become numbered slips to print. Slips never show a phone number.
+
+- **Rights:** reading templates needs `organisation.lesen`, creating, changing and deleting them `organisation.vorlagen`, the PDF `organisation.helfer`; without it `403`. Module switched off or non-member `404`, as for a template, project or category of another group.
+- **Numbers:** They run per category (`next_slip_number`). A commitment gets one number per piece on its first print (`slip_numbers` of the commitment) and keeps it on every later print. Blank slips (`blank`) draw from the same counter. The PDF leaves out categories without a slip template.
+- **Placeholders in the text:** `{vorname}`, `{fest}`, `{tag}`, `{ort}`, `{uhrzeit}`, `{verein}`. `{ort}` and `{uhrzeit}` come from `drop_off_place` and `drop_off_from` of the category.
+- **Storage:** A picture and the example count towards the storage of the account. When it is full, both answer `409` with `code` `quota_exceeded`.
+
+### GET /api/v1/g/{slug}/organisation/bring-slip-templates
+
+Lists the slip templates of the group by name.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`SlipTemplateOut`](modelle.md#sliptemplateout)
+- **Errors:** `403` without `organisation.lesen`.
+
+### POST /api/v1/g/{slug}/organisation/bring-slip-templates
+
+Creates a slip template without a picture.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** [`SlipTemplateInput`](modelle.md#sliptemplateinput)
+- **Response `201`:** [`SlipTemplateOut`](modelle.md#sliptemplateout)
+- **Errors:** `403` without `organisation.vorlagen`, `422` for a name the group already has, texts that are too long, more than 40 ingredients or more than 50 templates per group.
+
+### POST /api/v1/g/{slug}/organisation/bring-slip-templates/example
+
+Creates the example template "Kuchen" with texts, ingredients and the drawing of a cake ("Create example cake"). If the name is taken, it gets a number. No body.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `201`:** [`SlipTemplateOut`](modelle.md#sliptemplateout)
+- **Errors:** `403` without `organisation.vorlagen`, `422` for more than 50 templates, `409` (`quota_exceeded`) when the storage is full.
+
+### GET /api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}
+
+Reads a slip template.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** [`SlipTemplateOut`](modelle.md#sliptemplateout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}
+
+Changes a slip template, only the fields that are sent. `title` and `body` may be `null`, `ingredients` replaces the whole list.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** [`SlipTemplatePatch`](modelle.md#sliptemplatepatch)
+- **Response `200`:** [`SlipTemplateOut`](modelle.md#sliptemplateout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`, `422` as for creating and for `null` in `name`.
+
+### DELETE /api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}
+
+Deletes a slip template with its picture. Categories using it are left without a template (`slip_template_id` `null`); numbers already given stay.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`.
+
+### GET /api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image
+
+Downloads the picture of a template.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** the picture as `image/png`, `Cache-Control: private, no-store`
+- **Errors:** `404` for an unknown or foreign template and for a template without a picture (`has_image` `false`), `403` without `organisation.lesen`.
+
+### PUT /api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image
+
+Replaces the picture of a template. PNG, JPEG or WebP up to 2 MB; a PNG of at most 1200 pixels is stored.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** `multipart/form-data` with the field `file`
+- **Response `200`:** [`SlipTemplateOut`](modelle.md#sliptemplateout)
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`, `422` for another type or a file that is too large or not readable, `409` (`quota_exceeded`) when the storage is full, `429` above the limit `upload`.
+
+### DELETE /api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image
+
+Removes the picture of a template.
+
+- **Role:** member with `organisation.vorlagen`. **Module:** `organisation`.
+- **Response `200`:** [`SlipTemplateOut`](modelle.md#sliptemplateout) with `has_image` `false`
+- **Errors:** `404` for an unknown or foreign template, `403` without `organisation.vorlagen`.
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/bring-slips.pdf
+
+Gives the numbers of the chosen slips and returns them as PDF. Without a selection, the firm commitments of all categories with a slip template are printed.
+
+- **Role:** member with `organisation.helfer`. **Module:** `organisation`.
+- **Parameters (query):**
+  - `day` (date, optional): only categories of this day
+  - `category_id` (UUID, optional): only this category
+  - `pledge_id` (UUID, repeatable, at most 500, optional): only these commitments, also uncertain ones
+  - `tentative` (bool, default `false`): print uncertain commitments too (without `pledge_id`)
+  - `blank` (number 0 to 100, default `0`): blank slips per category, numbers go on
+  - `blank_only` (bool, default `false`): only blank slips, no commitments
+  - `format` (`a5` or `a4`, default `a5`): `a5` puts two on A4 landscape, `a4` one per page
+  - `duplex` (bool, default `true`): both sides; the backs of A5 are swapped for turning over the short edge
+- **Response `200`:** the PDF (`application/pdf`) as a download with `Content-Disposition: attachment`, `Cache-Control: private, no-store`
+- **Errors:** `404` for an unknown or foreign project, `403` without `organisation.helfer`, `422` for a category or commitment that is not part of the selection, a selection without any slip, an unknown `format` or more slips than one PDF takes (nothing is numbered then), `429` above the limit `shifts`.
 
 ---
 
@@ -3241,17 +3516,128 @@ Checks off an own checklist item or removes the checkmark (#447). An item is own
 - **Response `200`:** [`MyChecklistItemOut`](modelle.md#mychecklistitemout)
 - **Errors:** `404` for a foreign or unknown item or without membership, `403` without `organisation.eigene`, `422` for an item of a completed or canceled project ("Das Projekt ist abgeschlossen, die Liste ändert sich nicht mehr.").
 
+### GET /api/v1/g/{slug}/organisation/mine/info-sheet.pdf
+
+Draws the member's own info sheet as PDF (#607), the way the organizers print it. Without `project_id` it covers every project that is not over and in which the member has a shift or responsibility from today on.
+
+- **Role:** member with `organisation.eigene`. **Module:** `organisation`.
+- **Query:**
+
+| Parameter | Type | Meaning |
+|---|---|---|
+| `project_id` | UUID, optional | only this project |
+| `format` | `a5` (default) or `a4` | as when printing for everybody |
+| `duplex` | bool, default `false` | double-sided |
+
+- **Response `200`:** the PDF (`application/pdf`) as a download, `Cache-Control: private, no-store`
+- **Errors:** `404` without membership, with the module switched off, or when the member has no own sheet there, `403` without `organisation.eigene`, `422` for an unknown `format`, `429` above the limit `shifts`.
+
 ---
+
+## Organization: Feedback on the Event
+
+Feedback that participants note during an event (#620): what went well or badly, what should be different next time. The entries can be evaluated later and adopted into a template as a change. An entry always has an author, anonymous is not possible.
+
+- **Noting:** member with `organisation.lesen`, or with `organisation.eigene` if assigned in the project (project lead, responsible for a task, a work package or a checklist item, in a shift). Whoever does not evaluate sees, changes and deletes only their own entries.
+- **Evaluating** (changing the status, merging, preparing a change of the template): `organisation.feedback` or the project lead. Whoever evaluates sees all entries of the project. Confirming a change of the template also needs `organisation.vorlagen`.
+- **`404`** for a project or an entry of another group, for a project in which the caller may not note feedback, for another member's entry without the right to evaluate, for an entry of a project other than the one in the path, if the module is switched off, and for non-members. `403` without `organisation.lesen` and `organisation.eigene`. Noting also works offline, see [Noting feedback, also without a network](ablaeufe.md#noting-feedback-also-without-a-network).
+
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/feedback
+
+Lists the entries of a project. Whoever evaluates gets all, everyone else only their own. Entries merged into another are not listed on their own, they come in `merged` of the entry they were merged into.
+
+- **Role:** see above. **Module:** `organisation`.
+- **Query** (all optional): `category` ([`FeedbackCategory`](modelle.md#feedbackcategory) or `none` for entries without a category), `author` (UUID of the account), `status` ([`FeedbackStatus`](modelle.md#feedbackstatus)), `q` (words in the text, at most 200 characters, case does not matter), `sort` (`newest` (default), `oldest`, `category`, `status`, `importance`).
+- **Response `200`:** list of [`FeedbackOut`](modelle.md#feedbackout)
+- **Errors:** `404` and `403` see above, `422` for an unknown value in `category`, `status` or `sort`.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/feedback
+
+Notes an entry, the author is the caller. With `client_id` the call is idempotent, so the app can safely resend an entry it captured offline.
+
+- **Role:** see above. **Module:** `organisation`.
+- **Body:** [`FeedbackInput`](modelle.md#feedbackinput). Only `text` is required.
+- **Response `201`:** [`FeedbackOut`](modelle.md#feedbackout), the new entry. **`200`** with the entry made first if the same `client_id` already names an entry of the same project and author.
+- **Errors:** `409` with error code `client_id_taken` (`detail` = `{"code": "client_id_taken", "message": "…"}`) if the `client_id` names an entry of another project or author. `422` for an empty or too long text or a work package, task or shift of another project. The same holds for a task, work package or shift that an account with only `organisation.eigene` does not have as its own. `404` and `403` see above.
+- **`noted_at`:** The moment the app captured the entry. A moment in the future counts as now. Without `noted_at` the moment of the call applies.
+
+### GET /api/v1/g/{slug}/organisation/feedback/{feedback_id}
+
+Reads an entry with the entries merged into it and its photos.
+
+- **Role:** see above. **Module:** `organisation`.
+- **Response `200`:** [`FeedbackOut`](modelle.md#feedbackout)
+- **Errors:** `404` and `403` see above.
+
+### PATCH /api/v1/g/{slug}/organisation/feedback/{feedback_id}
+
+Changes an entry, only the fields sent. Author and moment stay. Whoever does not evaluate changes only their own entries (text, category, importance, links). `null` removes category, importance and links.
+
+- **Role:** see above. **Module:** `organisation`.
+- **Body:** [`FeedbackPatch`](modelle.md#feedbackpatch)
+- **Response `200`:** [`FeedbackOut`](modelle.md#feedbackout)
+- **Errors:** `403` for a changed `status` without `organisation.feedback` and not the project lead (sending the status it already has is accepted). `422` for a sent `null` for `text` or `status` ("Das Feld … braucht einen Wert.") and for values that break a rule. Links to other people's tasks, work packages and shifts are refused with only `organisation.eigene` (links already set stay). `404` see above.
+
+### DELETE /api/v1/g/{slug}/organisation/feedback/{feedback_id}
+
+Deletes an entry with its photos (files included, the account's storage is freed). Entries that were merged into it are listed again on their own.
+
+- **Role:** see above (own entry, or whoever evaluates). **Module:** `organisation`.
+- **Response `204`:** empty
+- **Errors:** `404` and `403` see above.
+
+### POST /api/v1/g/{slug}/organisation/feedback/{feedback_id}/photo
+
+Attaches a photo to an entry. It is stored as a photo of the project and carries `feedback_id`, but is as private as the entry: the document routes (list, file, preview) and the sync show it only to the author and those who evaluate, for everybody else they answer `404` or leave it out. It is rotated upright and rewritten without metadata (EXIF, GPS), HEIC becomes JPEG.
+
+- **Role:** see above. **Module:** `organisation`.
+- **Body:** `multipart/form-data` with `file` (required, an image, at most the server's `MAX_UPLOAD_MB`)
+- **Response `201`:** [`DocumentOut`](modelle.md#documentout)
+- **Errors:** `409` with error code `quota_exceeded` (the account's storage is full, see [README, Errors](README.md#errors)). `422` for a file that is no image, or if the project already has the maximum number of documents. `429` at the "upload" limit. `404` and `403` see above, `404` also if the project was deleted in the meantime.
+
+### GET /api/v1/g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/file
+
+Sends the file of a photo of an entry and answers `Range` with `206`. This is the way for everybody who may see the entry, also for the author without `organisation.lesen` (with `organisation.eigene` alone); `file_url` and `preview_url` in `photos` point here.
+
+- **Role:** see above (own entry, or whoever evaluates). **Module:** `organisation`.
+- **Answer `200`** (`206` with `Range`): the file with its name
+- **Errors:** `404` for a document that is no photo of this entry and for an entry the caller may not see. `404` and `403` see above.
+
+### GET /api/v1/g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/preview
+
+Sends the JPEG preview of a photo of an entry, rights as for the file.
+
+- **Role:** see above. **Module:** `organisation`.
+- **Answer `200`:** `image/jpeg`
+- **Errors:** `404` without a preview and as for the file.
+
+### POST /api/v1/g/{slug}/organisation/projects/{project_id}/feedback/merge
+
+Merges entries that say the same into one. Authors and texts stay at the target.
+
+- **Role:** member with `organisation.feedback` or the project lead. **Module:** `organisation`.
+- **Body:** [`FeedbackMergeInput`](modelle.md#feedbackmergeinput)
+- **Response `200`:** [`FeedbackOut`](modelle.md#feedbackout), the target with the merged entries in `merged`
+- **Errors:** `403` without the right to evaluate. `404` for an entry of another group or project. `422` if the target was itself merged into another or nothing is left to merge.
+
+### POST /api/v1/g/{slug}/organisation/feedback/{feedback_id}/apply-to-template
+
+Turns an entry with status `adopt` into a change of a template: a new task, a new checklist item or a moved task. With `confirm: false` (default) the route writes nothing and only answers what would change, so the app can show it first. With `confirm: true` the change is written, the template entry names the project as its `origin`, and the entry turns `done` with the summary of the change.
+
+- **Role:** member with `organisation.feedback` or the project lead (preview), with `confirm: true` also `organisation.vorlagen`. **Module:** `organisation`.
+- **Body:** [`ApplyToTemplateInput`](modelle.md#applytotemplateinput). Work package, checklist and task of the template (`package_id`, `checklist_id`, `task_id`) name the short keys of the document of `GET …/templates/{template_id}` (`p1`, `c1`, `t1`). The route does not take row ids.
+- **Response `200`:** [`TemplateChangeOut`](modelle.md#templatechangeout) with `applied` = `false` (preview) or `true`
+- **Errors:** `403` without the right to evaluate, and for `confirm: true` without `organisation.vorlagen`. `404` see above. `422` if the entry is not `adopt`, was merged into another, a key does not belong to the template (the message names the field), no template fits (without `template_id` the template the project was made from applies) or the change breaks a rule of templates.
 
 ## Organization: Offline Sync
 
 ### GET /api/v1/g/{slug}/organisation/changes
 
-What has changed in the group's planning since the last sync (#451): new and changed projects, work packages, tasks, milestones, checklists with their items, notes and documents, the shift plan (days, areas, shifts, places, and persons in charge), plus entries that were deleted. The basis of the app's offline planning for the festival day, see [Sync planning offline](ablaeufe.md#syncing-planning-offline). The shift plan comes with names only (decision of 2026-12-06): phone, email, and notes from the helper directory never appear in the response. The helper directory, contacts, and bring list are not part of it; they contain data of people without an account and stay online. Read only; writing stays online with the routes above.
+What has changed in the group's planning since the last sync (#451): new and changed projects, work packages, tasks, milestones, checklists with their items, notes and documents, the shift plan (days, areas, shifts, places, and persons in charge), the account's own feedback entries (#620), plus entries that were deleted. The basis of the app's offline planning for the festival day, see [Sync planning offline](ablaeufe.md#syncing-planning-offline). The shift plan comes with names only (decision of 2026-12-06): phone, email, and notes from the helper directory never appear in the response. **Feedback:** `feedback` contains only the entries the account noted itself, never those of other members (not even for those who evaluate); their photos are in `documents` with `feedback_id`, merged entries name their target in `merged_into_id`. The helper directory, contacts, and bring list are not part of it; they contain data of people without an account and stay online. Read only; writing stays online with the routes above.
 
 - **Role:** member with `organisation.lesen`. **Module:** `organisation`. If the module is switched off in the group, the server responds with `404`.
 - **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (objects of all kinds and deletions together).
 - **Response `200`:** [`OrganisationChangesOut`](modelle.md#organisationchangesout). The objects come as simple rows without the figures that the pages compute (progress, next milestone, state of a milestone, overdue tasks, conflicts in the schedule); the app computes them from the rows it holds. Tasks and milestones carry in `depends_on` what they wait for. A checklist's items are in `checklist_items`, documents in `documents` as in `GET …/projects/{project_id}/documents`; the app downloads the files via `file_url`. The shift plan is in `shift_days`, `shift_areas`, `shifts`, `shift_assignments`, and `shift_roles`; shifts carry their `version` as in `PATCH …/shifts/{shift_id}`, so the app can send changes after the festival day with a conflict check. Places and persons in charge carry the displayed name (`name`): for a person from the helper directory who is linked to a member, that member's current display name, otherwise first and last name, for a placeholder the group; a deleted person appears as `kind` = `deleted` with "Person gelöscht". If a name changes (helper directory or the member's display name), the affected places and persons in charge come again. An object appears at most once per page with its current state. `has_more` true means: continue querying immediately with `cursor`.
-  - **Full sync** (without `since`): kind by kind (projects, packages, tasks, milestones, checklists, items, notes, documents, shift days, areas, shifts, places, persons in charge), each by `id`, `full` is true on all pages.
+  - **Full sync** (without `since`): kind by kind (projects, packages, tasks, milestones, checklists, items, notes, documents, feedback, shift days, areas, shifts, places, persons in charge), each by `id`, `full` is true on all pages.
   - **Delta** (with `since`): entries in the order of their change. An object comes back when it is changed itself. In addition, a task or milestone comes back when a dependency is added or removed or a predecessor is deleted, and everything that was in a deleted work package (tasks, milestones, checklists, notes, then without a package), as well as the documents of a deleted task. `deleted` names deleted objects with their kind. A deleted project takes everything in it along, a deleted checklist its items; these do not appear individually in `deleted`. Rows of the shift plan, by contrast, always appear individually in `deleted`, even if a day, an area, a shift, or the whole project takes them along.
 - **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}` if the cursor is unreadable, comes from the future, is older than the state from which the group still knows deletions (90 days), or the group's permissions have changed (`rights_version`). The app then does a full sync without `since`. `422` for a `limit` outside the range. `401` without a valid token, `403` without `organisation.lesen`, `404` for a non-member and if the module is switched off.

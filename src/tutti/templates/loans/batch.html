@@ -46,8 +46,8 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
 <div class="alert alert-success" role="status">
   <p class="mb-2"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Ausgabe gespeichert.") }}</p>
   <div class="nw-actions">
-    <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("%(slip)s drucken", slip=kind.slip_title) }}</a>
     {% if person_path %}<a class="btn btn-outline-secondary" href="/g/{{ slug }}{{ person_path }}"><i class="bi bi-person" aria-hidden="true"></i> {{ _("Zur Person") }}</a>{% endif %}
+    <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan.id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("%(slip)s drucken", slip=kind.slip_title) }}</a>
   </div>
 </div>
 {% endif %}
@@ -65,7 +65,7 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
       {% if member %}
       <div class="col-12">
         <span class="form-label d-block">{{ _("Empfänger") }}</span>
-        <div class="nw-actions">
+        <div class="nw-actions nw-actions-flat">
           <strong>{{ member.user.display_name }}</strong>
           <span class="nw-badge nw-badge-accent">{{ _("Mitglied") }}</span>
           <button type="submit" class="btn btn-sm btn-outline-secondary" name="other_recipient" value="1" formnovalidate>{{ _("Anderen Empfänger wählen") }}</button>
@@ -212,8 +212,8 @@ hx-post="/g/{{ slug }}/loans/batch" hx-target="#batch-pick" hx-select="#batch-pi
 
     {# Inside #batch-pick, so a swap that brings the first row also unlocks saving #}
     <div class="nw-actions mt-3">
-      <button type="submit" class="btn btn-primary" name="step" value="confirm" {% if not rows %}disabled{% endif %}>{{ kind.verb|capitalize }}</button>
       <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">{{ _("Abbrechen") }}</a>
+      <button type="submit" class="btn btn-primary" name="step" value="confirm" {% if not rows %}disabled{% endif %}>{{ kind.verb|capitalize }}</button>
     </div>
   </div>
 </form>

@@ -16,17 +16,20 @@ without membership (an app admin or the service user of an MCP client).
 import uuid
 from datetime import date
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 
 from tutti.db import DbSession
+from tutti.filestore import file_store
 from tutti.i18n import _
 from tutti.models import TaskStatus
 from tutti.modules.organisation.access import ApiOrganisationOwnAccess
 from tutti.modules.organisation.api import unprocessable
 from tutti.modules.organisation.checklist_api import CheckInput, ChecklistItemOut, item_out
 from tutti.modules.organisation.checklists import set_item_checked
+from tutti.modules.organisation.info_sheet_pdf import own_document
 from tutti.modules.organisation.mine import (
     MyChecklistItem,
     MyTask,
@@ -47,6 +50,8 @@ from tutti.modules.organisation.service import (
 )
 from tutti.modules.organisation.shifts import MyDuty, my_duties
 from tutti.modules.organisation.task_api import NoteInput, NoteOut, TaskOut, note_out, task_fields
+from tutti.print_sheets import SheetFormat
+from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
@@ -284,3 +289,50 @@ def my_item_check_api(
     set_item_checked(db, entry.item, body.checked, ctx.user)
     db.commit()
     return my_item_out(my_checklist_item(db, ctx, entry.item.id))
+
+
+@router.get(
+    "/mine/info-sheet.pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "The own info sheet"}},
+)
+def my_info_sheet_api(
+    request: Request,
+    ctx: ApiOrganisationOwnAccess,
+    db: DbSession,
+    project_id: Annotated[
+        uuid.UUID | None, Query(description="Only this project; every open one with duties without")
+    ] = None,
+    format: Annotated[  # noqa: A002
+        SheetFormat, Query(description="`a5`: on A4 landscape, `a4`: one per page")
+    ] = SheetFormat.A5_TWO_UP,
+    duplex: Annotated[bool, Query(description="Printed on both sides")] = False,
+) -> Response:
+    """Draws the info sheet of the member asking (#607), like the organisers print it.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.eigene``.
+    :param db: Database session of the request.
+    :param project_id: The project, ``None`` for every project not over with a shift or duty of
+        the member from today on.
+    :param format: ``a5`` (default: front and back side by side on A4 landscape) or ``a4``.
+    :param duplex: Double-sided; single-sided by default, a member prints one sheet.
+    :return: The PDF.
+    :raises HTTPException: 404 without membership or when the member has no sheet there, 429
+        above the limit ``shifts``.
+    """
+    enforce(request, "shifts", str(ctx.user.id))
+    found = own_document(
+        db, file_store(request.app.state.settings), ctx, project_id, format, duplex
+    )
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    pdf, name = found
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{quote(name)}",
+            "Cache-Control": "private, no-store",
+        },
+    )

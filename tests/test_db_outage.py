@@ -378,3 +378,21 @@ def test_warning_log_has_no_statement_parameters(
     assert response.status_code == 503
     assert "ConnectionFailure" in caplog.text
     assert "someone@example.org" not in caplog.text
+
+
+def test_outage_logs_mask_the_token_of_a_calendar_link(
+    app: FastAPI, client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Repeat and warning of a failed feed fetch show ``***`` in place of the token (#604)."""
+    add_route(app, "GET", "/_test/calendar/SecretToken123.ics", FlakyRoute(outage_error(), 99))
+
+    with caplog.at_level(logging.DEBUG):
+        response = client.get("/_test/calendar/SecretToken123.ics")
+
+    assert response.status_code == 503
+    assert "Repeating GET /_test/calendar/***.ics" in caplog.text
+    assert "Database unavailable during GET /_test/calendar/***.ics" in caplog.text
+    # The test client (httpx) logs the URL it asked for itself; only the logs of the app count
+    app_lines = [r.getMessage() for r in caplog.records if r.name.startswith("tutti")]
+    assert app_lines
+    assert not [line for line in app_lines if "SecretToken123" in line]

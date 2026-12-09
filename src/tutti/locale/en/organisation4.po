@@ -1,0 +1,366 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the organisation module, part 4: slips of the bring list (#608).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Diese Zettelvorlage gibt es in der Gruppe nicht."
+msgstr "This slip template does not exist in the group."
+
+msgid "Der Abgabeort"
+msgstr "The drop-off place"
+
+msgid "Bitte eine Zettelvorlage wählen."
+msgstr "Please choose a slip template."
+
+msgid "Sorte:"
+msgstr "Variety:"
+
+msgid "{category} von:"
+msgstr "{category} from:"
+
+msgid "Hinweis:"
+msgstr "Note:"
+
+msgid "Zutaten"
+msgstr "Ingredients"
+
+msgid "Bitte ankreuzen, was drin ist."
+msgstr "Please tick what is in it."
+
+msgid "Weitere Zutaten:"
+msgstr "Other ingredients:"
+
+msgid "Für diese Auswahl gibt es keinen Zettel."
+msgstr "There is no slip for this selection."
+
+msgid "So viele Zettel passen nicht in ein PDF (höchstens {limit}). Bitte nach Tag oder Kategorie drucken."
+msgstr "That many slips do not fit into one PDF (at most {limit}). Please print by day or category."
+
+msgid "Zettel Mitbringliste {project}"
+msgstr "Slips bring list {project}"
+
+msgid "Sommerfest"
+msgstr "Summer fair"
+
+msgid "Kuchenstand"
+msgstr "Cake stand"
+
+msgid "Käsekuchen"
+msgstr "Cheesecake"
+
+msgid "Zettelvorlage „{name}“ angelegt."
+msgstr "Slip template “{name}” created."
+
+msgid "Zettelvorlage gespeichert."
+msgstr "Slip template saved."
+
+msgid "Zettelvorlage gelöscht."
+msgstr "Slip template deleted."
+
+msgid "Bild gespeichert."
+msgstr "Picture saved."
+
+msgid "Bild entfernt."
+msgstr "Picture removed."
+
+msgid "Jede Zutat braucht einen Namen."
+msgstr "Every ingredient needs a name."
+
+msgid "Eine Zutat darf höchstens {limit} Zeichen lang sein."
+msgstr "An ingredient may be at most {limit} characters long."
+
+msgid "Eine Vorlage hat höchstens {limit} Zutaten."
+msgstr "A template has at most {limit} ingredients."
+
+msgid "Eine Zettelvorlage mit diesem Namen gibt es schon."
+msgstr "A slip template with this name already exists."
+
+msgid "Die Überschrift"
+msgstr "The heading"
+
+msgid "Eine Gruppe hat höchstens {limit} Zettelvorlagen."
+msgstr "A group has at most {limit} slip templates."
+
+msgid "Das Bild ist zu groß, erlaubt sind 2 MB."
+msgstr "The picture is too large, 2 MB are allowed."
+
+msgid "Das Bild hat zu viele Pixel."
+msgstr "The picture has too many pixels."
+
+msgid "Bitte ein Bild als PNG, JPEG oder WebP hochladen."
+msgstr "Please upload a picture as PNG, JPEG or WebP."
+
+msgid "Eier"
+msgstr "Eggs"
+
+msgid "Butter"
+msgstr "Butter"
+
+msgid "Margarine"
+msgstr "Margarine"
+
+msgid "Öl"
+msgstr "Oil"
+
+msgid "Vanillezucker"
+msgstr "Vanilla sugar"
+
+msgid "Zucker"
+msgstr "Sugar"
+
+msgid "Hefe"
+msgstr "Yeast"
+
+msgid "Backpulver"
+msgstr "Baking powder"
+
+msgid "Mehl"
+msgstr "Flour"
+
+msgid "Puddingpulver"
+msgstr "Custard powder"
+
+msgid "Nüsse"
+msgstr "Nuts"
+
+msgid "Obst"
+msgstr "Fruit"
+
+msgid "Gewürze"
+msgstr "Spices"
+
+msgid "Milch"
+msgstr "Milk"
+
+msgid "Sahne"
+msgstr "Cream"
+
+msgid "Quark"
+msgstr "Quark"
+
+msgid "Gelatine"
+msgstr "Gelatine"
+
+msgid "Kakao"
+msgstr "Cocoa"
+
+msgid "Kokosraspeln"
+msgstr "Desiccated coconut"
+
+msgid "Alkohol"
+msgstr "Alcohol"
+
+msgid "Erdnüsse"
+msgstr "Peanuts"
+
+msgid "Soja"
+msgstr "Soy"
+
+msgid "Sesam"
+msgstr "Sesame"
+
+msgid "Lupinen"
+msgstr "Lupin"
+
+msgid "Sulfite (z. B. Trockenobst, Wein)"
+msgstr "Sulphites (e.g. dried fruit, wine)"
+
+msgid "Danke für deinen Kuchen!"
+msgstr "Thank you for your cake!"
+
+msgid "Liebe Kuchenspenderin, lieber Kuchenspender,\nwir freuen uns sehr, dass du unser {fest} am {tag} mit einem Kuchen unterstützt.\n\nBitte gib deinen Kuchen ohne Deckel und Zubehör ab: ab {uhrzeit} am {ort}.\n\nFüll bitte die Rückseite aus und gib diesen Zettel zusammen mit dem Kuchen ab. So können wir unseren Gästen sagen, was drin ist.\n\nVielen Dank!\n{verein}"
+msgstr "Dear cake baker,\nwe are very happy that you support our {fest} on {tag} with a cake.\n\nPlease hand in your cake without lid or extras: from {uhrzeit} at the {ort}.\n\nPlease fill in the back and hand in this slip together with the cake. That way we can tell our guests what is in it.\n\nThank you very much!\n{verein}"
+
+msgid "Vorname der Person, leer auf leeren Zetteln"
+msgstr "First name of the person, empty on blank slips"
+
+msgid "Tag der Kategorie, z. B. Samstag, 04.07.2027"
+msgstr "Day of the category, e.g. Saturday, 04.07.2027"
+
+msgid "Abgabeort der Kategorie"
+msgstr "Drop-off place of the category"
+
+msgid "Abgabe ab, z. B. 13:30"
+msgstr "Drop-off from, e.g. 13:30"
+
+msgid "Leere Zettel: eine Zahl von 0 bis {max}."
+msgstr "Blank slips: a number from 0 to {max}."
+
+msgid "Diese Kategorie hat das Projekt nicht."
+msgstr "The project has no such category."
+
+msgid "Diese Zusage gehört nicht zur Auswahl."
+msgstr "This pledge is not part of the selection."
+
+msgid "(Sorte)"
+msgstr "(variety)"
+
+msgid "Die Zettelvorlage ist keine gültige Id."
+msgstr "The slip template is not a valid id."
+
+msgid "Der Abgabeort muss ein Text sein."
+msgstr "The drop-off place must be text."
+
+msgid "„Abgabe ab“ ist keine Uhrzeit (HH:MM)."
+msgstr "“Drop-off from” is not a time (HH:MM)."
+
+msgid "Zettel für die Mitbringliste"
+msgstr "Slips for the bring list"
+
+msgid "Zettelvorlage"
+msgstr "Slip template"
+
+msgid "Keine"
+msgstr "None"
+
+msgid "Abgabeort"
+msgstr "Drop-off place"
+
+msgid "z. B. Kuchenstand im Festzelt"
+msgstr "e.g. cake stand in the marquee"
+
+msgid "Abgabe ab"
+msgstr "Drop-off from"
+
+msgid "Noch keine Zettelvorlage."
+msgstr "No slip template yet."
+
+msgid "Zettelvorlage anlegen"
+msgstr "Create slip template"
+
+msgid "Zettel drucken"
+msgstr "Print slips"
+
+msgid "Zettel"
+msgstr "Slip"
+
+msgid "Abgabe"
+msgstr "Drop-off"
+
+msgid "ab %(time)s"
+msgstr "from %(time)s"
+
+msgid "Zettelvorlage „%(name)s“ löschen? Kategorien, die sie nutzen, haben danach keine Vorlage mehr."
+msgstr "Delete slip template “%(name)s”? Categories using it will no longer have a template."
+
+msgid "Zettelvorlage löschen"
+msgstr "Delete slip template"
+
+msgid "Neue Zettelvorlage"
+msgstr "New slip template"
+
+msgid "in %(num)s Kategorie"
+msgid_plural "in %(num)s Kategorien"
+msgstr[0] "in %(num)s category"
+msgstr[1] "in %(num)s categories"
+
+msgid "Überschrift"
+msgstr "Heading"
+
+msgid "Ohne Überschrift steht der Name oben."
+msgstr "Without a heading, the name is shown at the top."
+
+msgid "Zutaten zum Ankreuzen"
+msgstr "Ingredients to tick"
+
+msgid "Eine Zutat je Zeile, höchstens %(max)s. Mit „%(mark)s“ dahinter folgt eine Linie für die Sorte, z. B. „Mehl %(mark)s“."
+msgstr "One ingredient per line, at most %(max)s. With “%(mark)s” after it, a line for the variety follows, e.g. “Flour %(mark)s”."
+
+msgid "Bild hochladen"
+msgstr "Upload picture"
+
+msgid "PNG, JPEG oder WebP, höchstens 2 MB. Es steht in der Mitte der Vorderseite."
+msgstr "PNG, JPEG or WebP, at most 2 MB. It is shown in the middle of the front."
+
+msgid "Bild entfernen?"
+msgstr "Remove picture?"
+
+msgid "Bild entfernen"
+msgstr "Remove picture"
+
+msgid "Vorschau mit einer erfundenen Zusage. Sie zeigt den gespeicherten Stand. Ein Klick öffnet die Seite in voller Größe."
+msgstr "Preview with an invented pledge. It shows the saved state. A click opens the page in full size."
+
+msgid "Vorschau der Vorderseite des Zettels"
+msgstr "Preview of the front of the slip"
+
+msgid "Vorschau der Rückseite des Zettels"
+msgstr "Preview of the back of the slip"
+
+msgid "Zettelvorlagen"
+msgstr "Slip templates"
+
+msgid "Noch keine Kategorie in der Mitbringliste."
+msgstr "No category in the bring list yet."
+
+msgid "Alle Kategorien des Tages"
+msgstr "All categories of the day"
+
+msgid "%(num)s Zusage"
+msgid_plural "%(num)s Zusagen"
+msgstr[0] "%(num)s pledge"
+msgstr[1] "%(num)s pledges"
+
+msgid "nächste Nummer %(num)s"
+msgstr "next number %(num)s"
+
+msgid "ohne Zettelvorlage, in der Kategorie wählen"
+msgstr "no slip template, choose one in the category"
+
+msgid "Ohne Haken druckst du alle Zusagen der Auswahl oben. Eine Nummer bekommt jeder Zettel beim ersten Druck, danach bleibt sie."
+msgstr "Without ticks you print all pledges of the selection above. Every slip gets a number when first printed, and it keeps it."
+
+msgid "Unsichere Zusagen mitdrucken"
+msgstr "Also print unsure pledges"
+
+msgid "Nummern der Zettel"
+msgstr "Numbers of the slips"
+
+msgid "Nr. %(numbers)s"
+msgstr "No. %(numbers)s"
+
+msgid "noch nicht gedruckt"
+msgstr "not printed yet"
+
+msgid "Noch keine Zusagen in Kategorien mit Zettelvorlage."
+msgstr "No pledges in categories with a slip template yet."
+
+msgid "Leere Zettel"
+msgstr "Blank slips"
+
+msgid "Leere Zettel je Kategorie für spontane Spenden"
+msgstr "Blank slips per category for spontaneous donations"
+
+msgid "Ohne Namen, mit eigener Nummer; die Nummern laufen danach weiter."
+msgstr "Without a name, each with its own number; the numbers continue afterwards."
+
+msgid "Nur leere Zettel"
+msgstr "Only blank slips"
+
+msgid "Hier legst du fest, wie die gedruckten Zettel aussehen."
+msgstr "Here you set how the printed sheets and slips look."
+
+msgid "Wer etwas für die Mitbringliste zusagt, bekommt einen Zettel: vorn Dank und wo und ab wann abgeben, hinten eine Zutatenliste zum Ankreuzen, die mit dem Kuchen zurückkommt. In der Mitbringliste wählst du je Kategorie eine Vorlage."
+msgstr "Whoever pledges something for the bring list gets a slip: on the front thanks and where and from when to hand it in, on the back a list of ingredients to tick that comes back with the cake. In the bring list you choose a template per category."
+
+msgid "%(num)s Zutat"
+msgid_plural "%(num)s Zutaten"
+msgstr[0] "%(num)s ingredient"
+msgstr[1] "%(num)s ingredients"
+
+msgid "Am schnellsten geht es mit dem Beispiel: Texte, gezeichnetes Bild und die Zutaten eines Kuchenzettels."
+msgstr "The quickest way is the example: texts, a drawn picture and the ingredients of a cake slip."
+
+msgid "Beispiel Kuchen anlegen"
+msgstr "Create example cake"
+
+msgid "Das Beispiel fragt neben den üblichen Zutaten die Hauptallergene ab, die in Kuchen vorkommen können. Ob und wie ihr am Stand kennzeichnen müsst, klärt ihr mit eurer Lebensmittelüberwachung."
+msgstr "Besides the usual ingredients, the example asks for the main allergens that cakes can contain. Whether and how you have to label them at the stand, clarify with your food safety authority."
+
+msgid "Zettelvorlage {name}"
+msgstr "Slip template {name}"

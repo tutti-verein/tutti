@@ -8,8 +8,11 @@ HEIC becomes JPEG, documents are PDFs or pictures, every file gets a JPEG previe
 permit, a contract, a site plan, an offer, a poster or photos of the day.
 
 - Reading needs the read permission of the module, uploading, changing and removing
-  ``organisation.schreiben``. A document may be tied to a task of the same project (e.g. the
-  permit to "Genehmigung beantragen"); deleting the task keeps the document in the project.
+  ``organisation.schreiben``. A photo of a feedback entry (``feedback_id``, #620) is the exception:
+  it is shown, listed, synced and sent only to whoever may see the entry (its author and the
+  evaluators); every loading of documents for a caller goes through ``visible_to`` for that.
+- A document may be tied to a task of the same project (e.g. the permit to "Genehmigung
+  beantragen"); deleting the task keeps the document in the project.
 - Files lie below the group (``storage.planning_file_key``). New files are written before the
   commit and removed again on a rollback, the files of removed rows go only after the commit
   (``tutti.file_cleanup``). Deleting a project removes its documents through
@@ -25,9 +28,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import BinaryIO
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from tutti.access import GroupContext
 from tutti.config import Settings
 from tutti.file_cleanup import delete_after_commit, delete_after_rollback
 from tutti.filestore import FileStore, file_store
@@ -36,12 +40,14 @@ from tutti.models import (
     AttachmentKind,
     Group,
     PlanningAttachment,
+    PlanningFeedback,
     PlanningProject,
     PlanningTask,
     QuotaMetric,
     User,
 )
 from tutti.modules.inventar.attachment_files import AttachmentFileError, prepare_file
+from tutti.modules.organisation.access import FEEDBACK
 from tutti.purchase import clean_filename
 from tutti.quotas.usage import ensure_room
 from tutti.storage import planning_file_key
@@ -131,32 +137,69 @@ def preview_key(document: PlanningAttachment) -> str | None:
     return planning_file_key(document.group_id, document.project_id, document.preview_stored_name)
 
 
-def document_in_group(db: Session, group: Group, document_id: uuid.UUID) -> PlanningAttachment:
-    """Loads a document of the group.
+def visible_to(ctx: GroupContext) -> ColumnElement[bool]:
+    """Builds the condition for the documents the member asking may see.
+
+    A photo of a feedback entry (#620) is as private as the entry: only its author and whoever
+    evaluates the project (``organisation.feedback`` or its lead, as ``feedback.may_see``) see it.
+    All other documents follow the read permission, which the routes already check. Every query
+    for documents of a caller (list, load by id, sync) adds this, so a new way to read documents
+    cannot forget the rule.
+
+    :param ctx: Group context of the request.
+    :return: A condition on ``PlanningAttachment``.
+    """
+    if ctx.can(FEEDBACK):
+        return true()
+    entries = select(PlanningFeedback.id).where(PlanningFeedback.group_id == ctx.group.id)
+    allowed = [
+        PlanningAttachment.feedback_id.is_(None),
+        PlanningAttachment.feedback_id.in_(
+            entries.where(PlanningFeedback.author_id == ctx.user.id)
+        ),
+    ]
+    if ctx.is_member:
+        led = entries.join(
+            PlanningProject, PlanningProject.id == PlanningFeedback.project_id
+        ).where(PlanningProject.lead_membership_id == ctx.membership.id)
+        allowed.append(PlanningAttachment.feedback_id.in_(led))
+    return or_(*allowed)
+
+
+def document_in_group(db: Session, ctx: GroupContext, document_id: uuid.UUID) -> PlanningAttachment:
+    """Loads a document of the group the member asking may see.
 
     :param db: Database session.
-    :param group: Group of the request.
+    :param ctx: Group context of the request.
     :param document_id: Id of the document.
     :return: The document.
-    :raises LookupError: when it does not exist in this group.
+    :raises LookupError: when it does not exist in this group or is the photo of a feedback entry
+        the member may not see (the same answer as for a missing one).
     """
-    document = db.get(PlanningAttachment, document_id)
-    if document is None or document.group_id != group.id:
+    document = db.scalar(
+        select(PlanningAttachment).where(
+            PlanningAttachment.id == document_id,
+            PlanningAttachment.group_id == ctx.group.id,
+            visible_to(ctx),
+        )
+    )
+    if document is None:
         raise LookupError(document_id)
     return document
 
 
-def documents(db: Session, project: PlanningProject) -> list[PlanningAttachment]:
-    """Lists the documents of a project, photos after the documents, the newest first.
+def documents(db: Session, project: PlanningProject, ctx: GroupContext) -> list[PlanningAttachment]:
+    """Lists the documents of a project the member asking may see, photos after the documents.
 
     :param db: Database session.
     :param project: The project.
+    :param ctx: Group context of the request.
     :return: Documents, then photos, each newest first.
     """
     return list(
         db.scalars(
             select(PlanningAttachment)
-            .where(PlanningAttachment.project_id == project.id)
+            .where(PlanningAttachment.project_id == project.id, visible_to(ctx))
             .order_by(PlanningAttachment.kind, PlanningAttachment.created_at.desc())
         )
     )
@@ -231,6 +274,7 @@ def add_document(
     *,
     title: str | None = None,
     task_id: uuid.UUID | None = None,
+    feedback_id: uuid.UUID | None = None,
     user: User | None = None,
     check_quota: bool = True,
 ) -> PlanningAttachment:
@@ -244,6 +288,8 @@ def add_document(
     :param filename: Name of the upload.
     :param title: Title shown instead of the file name.
     :param task_id: Task of the same project the document belongs to.
+    :param feedback_id: Feedback entry of the same project the photo belongs to (#620), checked
+        by the caller (``feedback.add_feedback_photo``).
     :param user: Who uploads it.
     :param check_quota: Refuse when the storage of the account is full; the account import
         leaves this out, like all its writes.
@@ -273,6 +319,7 @@ def add_document(
         group_id=project.group_id,
         project_id=project.id,
         task_id=task,
+        feedback_id=feedback_id,
         kind=kind,
         title=title,
         filename=clean_filename(filename, prepared.suffix),

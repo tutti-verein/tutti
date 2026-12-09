@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.conftest import recreate_database
 from tests.factories import make_group, make_user
-from tests.helpers import iter_routes, log_in
+from tests.helpers import iter_routes, log_in, sent_to_login
 from tests.test_account_deletion import add_export, add_import_job, fill_account, make_account
 from tutti.admin import app_routes, factory_reset
 from tutti.admin.factory_reset import (
@@ -198,10 +198,9 @@ def test_route_resets_the_content_and_ends_every_session(
     assert done.status_code == 200
     assert "Tutti wurde zurückgesetzt" in done.text
     assert db_session.get(Group, group.id) is None
-    assert client.get("/admin/reset", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/admin/reset", follow_redirects=False))
     login = other_client.get("/admin/general", follow_redirects=False)
-    assert login.status_code == 303
-    assert login.headers["location"].startswith("/auth/login")
+    assert sent_to_login(login)
 
 
 def test_a_login_after_the_reset_counts(
@@ -248,7 +247,7 @@ def test_route_hands_everything_to_the_schema_rebuild(
     assert done.status_code == 200
     assert len(calls) == 1
     assert calls[0][2:] == (admin.id, admin.oidc_subject, INSTANCE)
-    assert client.get("/admin/reset", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/admin/reset", follow_redirects=False))
 
 
 def test_reset_is_missing_in_the_demo(
@@ -358,7 +357,7 @@ def test_route_resets_everything_on_a_real_engine(settings: Settings, own_databa
 
             assert done.status_code == 200
             assert "Tutti wurde zurückgesetzt" in done.text
-            assert client.get("/admin/reset", follow_redirects=False).status_code == 303
+            assert sent_to_login(client.get("/admin/reset", follow_redirects=False))
         with Session(engine) as db:
             assert count(db, User) == 0
             assert count(db, Group) == 0

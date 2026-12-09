@@ -82,6 +82,14 @@ class OnboardingInput(BaseModel):
     )
 
 
+class AvatarOut(BaseModel):
+    """The own profile picture after an upload (#611)."""
+
+    avatar_url: str | None = Field(
+        description="Path of the new picture (`/api/v1/me/avatar?v=<checksum>`), needs the token"
+    )
+
+
 class Me(BaseModel):
     """The signed-in user, with everything an app needs to build its navigation."""
 

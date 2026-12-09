@@ -7,16 +7,19 @@ On their own task the member sets the status (open, in progress, done) and write
 else (decision of 05.12.2026); checklist items assigned to them (#447) they tick off or untick.
 Task and item come from the path (``get_my_task``, ``get_my_item``) before the form is read, so
 another member's one answers 404 like an unknown one. An app admin or service user without
-membership has no own tasks and gets 404 everywhere here.
+membership has no own tasks and gets 404 everywhere here. The page links the feedback (#620) of
+every project the member has a duty in, the only way there without the read permission.
 """
 
 import uuid
 from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, Response
 
 from tutti.db import DbSession
+from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
@@ -28,6 +31,7 @@ from tutti.modules.organisation.checklist_routes import (
     render_item_row,
 )
 from tutti.modules.organisation.checklists import set_item_checked
+from tutti.modules.organisation.info_sheet_pdf import own_document
 from tutti.modules.organisation.mine import (
     MyChecklistItem,
     MyTask,
@@ -53,6 +57,8 @@ from tutti.modules.organisation.task_routes import (
     is_htmx,
     render_task_row,
 )
+from tutti.print_sheets import SheetFormat, format_of
+from tutti.ratelimit import enforce
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
@@ -79,7 +85,7 @@ MyTaskByPath = Annotated[MyTask, Depends(get_my_task)]
 
 @router.get("/mine", response_class=HTMLResponse)
 def my_tasks_page(request: Request, ctx: OrganisationOwnAccess, db: DbSession) -> HTMLResponse:
-    """Shows the sections of "Meine Aufgaben": open tasks first, then recently finished ones.
+    """Shows the sections of "Meine Aufgaben" and the links to the feedback of their projects.
 
     :param request: Current request.
     :param ctx: Group context with ``organisation.eigene``.
@@ -91,12 +97,18 @@ def my_tasks_page(request: Request, ctx: OrganisationOwnAccess, db: DbSession) -
         sections = mine_sections(db, ctx)
     except LookupError:
         raise not_found() from None
+    # Projects of the member's duties, each with a link to its feedback (#620); members without the
+    # read permission reach it only from here
+    projects = {
+        entry.project.id: entry.project for section in sections for entry in section.entries
+    }
     return templates.TemplateResponse(
         request,
         "organisation/mine.html",
         {
             "ctx": ctx,
             "sections": sections,
+            "feedback_projects": sorted(projects.values(), key=lambda each: each.name.lower()),
             "view": "mine",
             **row_context(ctx),
             # Checklist items of the member (#447) share the row partial with the checklist page
@@ -220,3 +232,49 @@ def my_item_check(
     if is_htmx(request):
         return render_item_row(request, ctx, db, item, form.view)
     return redirect_to(back_after_check(ctx, item, form.view))
+
+
+@router.get("/mine/info-sheet.pdf")
+def my_info_sheet(
+    request: Request,
+    ctx: OrganisationOwnAccess,
+    db: DbSession,
+    project_id: Annotated[str, Query(max_length=50)] = "",
+    format: Annotated[str, Query(max_length=4)] = SheetFormat.A5_TWO_UP.value,  # noqa: A002
+    sides: Annotated[str, Query(max_length=8)] = "one",
+) -> Response:
+    """Sends the own info sheet of the member (#607) as PDF.
+
+    :param request: Current request.
+    :param ctx: Group context with ``organisation.eigene``.
+    :param db: Database session of the request.
+    :param project_id: The project, empty for every open project with own duties.
+    :param format: ``a5`` (default) or ``a4``.
+    :param sides: ``one`` (default) or ``both``.
+    :return: The PDF as download.
+    :raises HTTPException: 404 without membership or own sheet, 429 above the limit ``shifts``.
+    """
+    enforce(request, "shifts", str(ctx.user.id))
+    try:
+        project = uuid.UUID(project_id) if project_id else None
+    except ValueError:
+        raise not_found() from None
+    found = own_document(
+        db,
+        file_store(request.app.state.settings),
+        ctx,
+        project,
+        format_of(format),
+        sides == "both",
+    )
+    if found is None:
+        raise not_found()
+    pdf, name = found
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{quote(name)}",
+            "Cache-Control": "private, no-store",
+        },
+    )

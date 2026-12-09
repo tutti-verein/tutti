@@ -9,7 +9,7 @@
 {% set query = "q=" ~ (q|urlencode) ~ ("&overdue=1" if overdue else "") %}
 
 {% macro name_cell(row) -%}
-<a href="/g/{{ ctx.group.slug }}{{ row.path }}">{{ row.recipient.name }}</a>
+<a href="/g/{{ ctx.group.slug }}{{ row.path }}">{{ row.recipient.name|recipient }}</a>
 {%- if row.recipient.member_left %} <span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>
 {%- elif not row.recipient.membership_id %} <span class="nw-badge nw-badge-muted">{{ _("ohne Konto") }}</span>{% endif %}
 {%- endmacro %}

@@ -782,3 +782,6 @@ msgstr "units"
 
 msgid "ausleihen"
 msgstr "lend"
+
+msgid "Anonymisiert"
+msgstr "Anonymized"

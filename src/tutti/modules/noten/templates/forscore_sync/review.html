@@ -151,11 +151,11 @@
   {% endif %}
 
   <div class="nw-actions nw-section">
+    <a class="btn btn-link" href="{{ base }}">{{ _("Andere Datei wählen") }}</a>
     <button class="btn btn-outline-secondary" formaction="{{ base }}/check"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
     {% if report and report.has_effect %}
     <button class="btn btn-primary" formaction="{{ base }}/confirm"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ pgettext("Noten", "Übernehmen") }}</button>
     {% endif %}
-    <a class="btn btn-link" href="{{ base }}">{{ _("Andere Datei wählen") }}</a>
   </div>
 </form>
 {% endblock %}

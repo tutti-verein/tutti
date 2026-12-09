@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the calendar subscription (#604): page, API messages and the kinds of entries.
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Diese Auswahl gibt es nicht."
+msgstr "This choice does not exist."
+
+msgid "Auswahl gespeichert. Dein Kalender übernimmt sie beim nächsten Abruf."
+msgstr "Choice saved. Your calendar picks it up at its next refresh."
+
+msgid "Kalender-Link gelöscht. Entferne das Abo auch in deinem Kalender."
+msgstr "Calendar link deleted. Remove the subscription from your calendar as well."
+
+msgid "Kalender-Abo"
+msgstr "Calendar subscription"
+
+msgid "Meine Aufgaben mit Frist"
+msgstr "My tasks with a due date"
+
+msgid "Meine Schichten und Dienste"
+msgstr "My shifts and duties"
+
+msgid "Veranstaltungstage der Projekte"
+msgstr "Event days of the projects"
+
+msgid "In deinen Gruppen gibt es gerade nichts für den Kalender."
+msgstr "Your groups have nothing for the calendar right now."
+
+msgid "Gut zu wissen"
+msgstr "Good to know"
+
+msgid "Kalender fragen von sich aus nach, Google oft erst nach mehreren Stunden. Für kurzfristige Änderungen schau in Tutti."
+msgstr "Calendars check for changes on their own schedule, Google often only after several hours. For short-notice changes, look in Tutti."
+
+msgid "Das Abo ist nur zum Lesen: Abhaken und Ändern geht weiter nur in Tutti."
+msgstr "The subscription is read only: ticking off and changing still happen in Tutti."
+
+msgid "Je Eintrag stehen nur Titel, Tag oder Uhrzeit, Ort, Gruppe und ein Link nach Tutti im Kalender. Beschreibungen, Notizen und Namen anderer bleiben in Tutti."
+msgstr "Each entry holds only title, day or time, place, group and a link to Tutti. Descriptions, notes and names of others stay in Tutti."
+
+msgid "Verlierst du ein Recht oder verlässt eine Gruppe, verschwinden ihre Einträge beim nächsten Abruf."
+msgstr "If you lose a permission or leave a group, its entries disappear at the next refresh."
+
+msgid "Deine Aufgaben und Termine aus Tutti in Apple Kalender, Google Kalender oder Outlook."
+msgstr "Your tasks and dates from Tutti in Apple Calendar, Google Calendar or Outlook."
+
+msgid "Dein Link"
+msgstr "Your link"
+
+msgid "Du siehst den Link nur jetzt."
+msgstr "You see the link only now."
+
+msgid "Tutti speichert ihn nicht lesbar. Brauchst du ihn später wieder, erzeuge einen neuen."
+msgstr "Tutti does not store it in readable form. If you need it again later, create a new one."
+
+msgid "Link kopieren"
+msgstr "Copy link"
+
+msgid "Abonnieren"
+msgstr "Subscribe"
+
+msgid "Wer den Link kennt, sieht deine Einträge. Gib ihn nicht weiter."
+msgstr "Anyone who knows the link sees your entries. Do not pass it on."
+
+msgid "So abonnierst du"
+msgstr "How to subscribe"
+
+msgid "Apple Kalender (iPhone, iPad, Mac)"
+msgstr "Apple Calendar (iPhone, iPad, Mac)"
+
+msgid "Tippe auf „Abonnieren“ und bestätige. Am Mac geht es auch über „Ablage“ › „Neues Kalenderabonnement“ mit dem kopierten Link."
+msgstr "Tap “Subscribe” and confirm. On a Mac you can also use “File” › “New Calendar Subscription” with the copied link."
+
+msgid "Google Kalender"
+msgstr "Google Calendar"
+
+msgid "Kopiere den Link. Öffne Google Kalender im Browser, dann „Weitere Kalender“ › „Per URL“ und füge ihn ein. Google holt Änderungen oft erst nach einigen Stunden."
+msgstr "Copy the link. Open Google Calendar in the browser, then “Other calendars” › “From URL” and paste it. Google often picks up changes only after several hours."
+
+msgid "Outlook"
+msgstr "Outlook"
+
+msgid "Kopiere den Link. In Outlook „Kalender hinzufügen“ › „Aus dem Internet abonnieren“ wählen und den Link einfügen."
+msgstr "Copy the link. In Outlook choose “Add calendar” › “Subscribe from web” and paste the link."
+
+msgid "Abo"
+msgstr "Subscription"
+
+msgid "Link erzeugt am %(when)s."
+msgstr "Link created on %(when)s."
+
+msgid "Zuletzt abgerufen am %(when)s."
+msgstr "Last fetched on %(when)s."
+
+msgid "Noch von keinem Kalender abgerufen."
+msgstr "Not fetched by any calendar yet."
+
+msgid "Ein neuer Link macht den alten sofort ungültig, etwa wenn du ihn versehentlich weitergegeben hast. Danach musst du neu abonnieren."
+msgstr "A new link makes the old one invalid at once, for instance if you passed it on by mistake. You then need to subscribe again."
+
+msgid "Neuen Link erzeugen? Der alte funktioniert dann nicht mehr."
+msgstr "Create a new link? The old one will stop working."
+
+msgid "Neuen Link erzeugen"
+msgstr "Create new link"
+
+msgid "Link löschen? Dein Kalender bekommt dann keine Einträge mehr."
+msgstr "Delete the link? Your calendar will get no more entries."
+
+msgid "Link löschen"
+msgstr "Delete link"
+
+msgid "Du erzeugst einen persönlichen Link und abonnierst ihn in deinem Kalender. Er zeigt deine Einträge aus allen deinen Gruppen."
+msgstr "You create a personal link and subscribe to it in your calendar. It shows your entries from all your groups."
+
+msgid "Link erzeugen"
+msgstr "Create link"
+
+msgid "Was der Kalender zeigt"
+msgstr "What the calendar shows"
+
+msgid "Einträge im Kalender"
+msgstr "Entries in the calendar"

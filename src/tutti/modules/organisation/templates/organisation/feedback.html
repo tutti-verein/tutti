@@ -1,0 +1,86 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Feedback of a project (#620, feedback_routes.feedback_page): the quick entry on top with the focus, so a thought is
+   saved in seconds on a phone, the list below. Members see their own entries; whoever evaluates the project sees all
+   with filter by category, author and status, search, order, export as CSV and PDF and merging the ticked entries
+   (the first ticked one stays). The list shows its empty text through CSS (data-empty), so the first entry added by
+   htmx replaces it without script. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/organisation-feedback.js') }}" defer></script>
+{% if list_filter %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endif %}
+{% endblock %}
+{% block content %}
+{% if can_open_project %}{{ back_link(project_path, project.name) }}{% else %}{{ back_link(org_base ~ "/mine", _("Meine Aufgaben")) }}{% endif %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Feedback") }}</h1>
+    <p>{{ project.name }}{% if project.event_starts_on %} · {{ project.event_starts_on|date_de }}{% if project.event_ends_on and project.event_ends_on != project.event_starts_on %} – {{ project.event_ends_on|date_de }}{% endif %}{% endif %}</p>
+  </div>
+  {% if can_evaluate %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/export.csv{{ export_query }}"><i class="bi bi-filetype-csv" aria-hidden="true"></i> {{ _("CSV") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/export.pdf{{ export_query }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% include "organisation/_feedback_form.html" %}
+
+<section class="nw-section" aria-labelledby="feedback-list-heading">
+  <h2 id="feedback-list-heading">{{ _("Alle Einträge") if can_evaluate else _("Deine Einträge") }}</h2>
+  {% if list_filter %}
+  {% set lf = list_filter %}
+  <form class="mb-3" method="get" action="{{ lf.results_url }}" role="search" aria-label="{{ _('Filter') }}" data-list-filter>
+    <div class="row g-2 align-items-end">
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="feedback-search">{{ lf.search_label }}</label>
+        <div class="nw-search">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <input class="form-control" type="search" id="feedback-search" name="q" value="{{ lf.query }}" maxlength="200" enterkeyhint="search" autocomplete="off">
+        </div>
+      </div>
+      {% for select in lf.selects %}
+      <div class="col-6 col-md-2">
+        <label class="form-label" for="feedback-{{ select.name }}">{{ select.label }}</label>
+        <select class="form-select" id="feedback-{{ select.name }}" name="{{ select.name }}">
+          <option value="">{{ _("Alle") }}</option>
+          {% for option in select.options %}<option value="{{ option.value }}"{% if option.value == select.value %} selected{% endif %}>{{ option.label }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+      <div class="col-6 col-md-2">
+        <label class="form-label" for="feedback-sort">{{ _("Sortierung") }}</label>
+        <select class="form-select" id="feedback-sort" name="sort">
+          {% for value, label in sort_labels.items() %}<option value="{{ value }}"{% if value == applied.sort %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-auto nw-list-filter-buttons">
+        <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+          <i class="bi bi-funnel" aria-hidden="true"></i>
+          <span data-list-filter-clean>{{ _("Filtern") }}</span>
+          <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+        </button>
+        {% if lf.active or applied.sort != "newest" %}<a class="btn btn-outline-secondary" href="{{ base }}"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+      </div>
+    </div>
+  </form>
+  <div class="nw-list-filter-summary" id="treffer" tabindex="-1">
+    <p class="nw-list-filter-count">{% if lf.active %}{{ ngettext("%(shown)s von %(num)s Eintrag", "%(shown)s von %(num)s Einträgen", lf.total, shown=lf.shown) }}{% else %}{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", lf.shown) }}{% endif %}</p>
+    {% if lf.active %}
+    <ul class="nw-filter-chips" aria-label="{{ _('Angewendete Filter') }}">
+      {% for chip in lf.chips %}
+      <li><a class="nw-filter-chip" href="{{ chip.url }}"><span>{{ chip.label }}</span><i class="bi bi-x" aria-hidden="true"></i><span class="visually-hidden"> {{ _("(Filter entfernen)") }}</span></a></li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+  <form id="feedback-merge" class="nw-feedback-merge" method="post" action="{{ base }}/merge">
+    {% include "_csrf.html" %}
+    <small class="nw-muted">{{ _("Einträge ankreuzen, die dasselbe sagen. Der oberste bleibt, die anderen hängen darunter.") }}</small>
+    <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-union" aria-hidden="true"></i> {{ _("Zusammenführen") }}</button>
+  </form>
+  {% endif %}
+  <div id="feedback-list" class="nw-feedback-list" data-empty="{{ _('Keine Einträge zu diesem Filter.') if list_filter and list_filter.active else _('Noch kein Feedback. Was dir auffällt, gleich oben eintragen.') }}">{% for row in rows %}{% include "organisation/_feedback_row.html" %}{% endfor %}</div>
+</section>
+{% endblock %}

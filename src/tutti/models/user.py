@@ -44,6 +44,9 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     oidc_subject: Mapped[str] = mapped_column(unique=True)
     email: Mapped[str | None]
+    # Claim the address came from at the last login: "email", or with OIDC_EMAIL_FROM_USERNAME
+    # "preferred_username" or "upn" (#612); empty without address and for users not logged in since
+    email_claim: Mapped[str | None] = mapped_column(String(32))
     display_name: Mapped[str]
     is_admin: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -55,6 +58,10 @@ class User(Base):
     picture_sha256: Mapped[str | None]
     picture_type: Mapped[str | None]
     picture_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Where the picture comes from (#611): "manual" (uploaded by the member, never touched by a
+    # login), "idp" or "gravatar"; empty without a picture, and for pictures from before the
+    # column existed until the next login.
+    picture_source: Mapped[str | None] = mapped_column(String(16))
     # Accent of the interface from the fixed palette (key), empty for the installation default
     accent: Mapped[str | None]
     # Fields the score list shows next to the title (keys, see the module "noten"), empty for the

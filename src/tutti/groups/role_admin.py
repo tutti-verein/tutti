@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
@@ -27,13 +28,15 @@ from tutti.models import (
     membership_roles,
 )
 from tutti.permissions import ROLES_ADMIN
-from tutti.stored_text import source_text, translated_template
+from tutti.stored_text import in_source_language, source_text, translated_template
 
 MAX_NAME_LENGTH = 60
 
-# Details of the audit log. They are stored in German like the names of the standard roles,
-# whatever language the user has, and ``log_detail`` shows them translated (#581); the API keeps
-# the stored text. Each is the German template the log is written with and read back by.
+# Details of the audit log. New entries keep what changed as values in ``detail_data`` (role names
+# and permission keys, #586) and ``log_detail`` writes the text in the language of the reader. The
+# API gets the German text. Entries from before hold that German text in ``detail``, written with
+# the templates below and read back by them (#581); a role name with a separator in it is only
+# partly translated there.
 ROLES_DETAIL = N_("Rollen: {names}")
 NO_PERMISSIONS = N_("keine Berechtigungen")
 UNCHANGED = N_("unverändert")
@@ -124,7 +127,12 @@ def lock_group(db: Session, group: Group) -> None:
 
 
 def log_membership_event(
-    db: Session, group: Group, actor: Actor, action: str, subject: str, detail: str | None = None
+    db: Session,
+    group: Group,
+    actor: Actor,
+    action: str,
+    subject: str,
+    detail_data: dict[str, Any] | None = None,
 ) -> None:
     """Writes a membership event (taking a user in, leaving) to the audit log.
 
@@ -133,9 +141,9 @@ def log_membership_event(
     :param actor: Who acts.
     :param action: Short key such as ``member.add``.
     :param subject: Name of the person concerned.
-    :param detail: What happened, in German.
+    :param detail_data: What happened as values, see ``log_detail``.
     """
-    _log(db, group, actor, action, subject, detail)
+    _log(db, group, actor, action, subject, detail_data)
 
 
 def catalog_keys() -> frozenset[str]:
@@ -150,7 +158,12 @@ def catalog_keys() -> frozenset[str]:
 
 
 def _log(
-    db: Session, group: Group, actor: Actor, action: str, subject: str, detail: str | None = None
+    db: Session,
+    group: Group,
+    actor: Actor,
+    action: str,
+    subject: str,
+    detail_data: dict[str, Any] | None = None,
 ) -> None:
     """Writes one entry to the audit log.
 
@@ -159,7 +172,7 @@ def _log(
     :param actor: Who changed it.
     :param action: Short key such as ``role.create``.
     :param subject: Name of the role or member concerned.
-    :param detail: What changed, for people to read.
+    :param detail_data: What changed as language-neutral values, see ``log_detail``.
     """
     db.add(
         RoleAuditEntry(
@@ -168,7 +181,7 @@ def _log(
             actor_name=actor.name,
             action=action,
             subject=subject,
-            detail=detail,
+            detail_data=detail_data,
         )
     )
 
@@ -324,7 +337,7 @@ def create_role(
     role = GroupRole(group_id=group.id, name=clean)
     role.permissions = [RolePermission(permission=key) for key in keys]
     db.add(role)
-    _log(db, group, actor, "role.create", clean, LIST_SEPARATOR.join(keys) or NO_PERMISSIONS)
+    _log(db, group, actor, "role.create", clean, {"permissions": keys})
     db.flush()
     return role
 
@@ -359,14 +372,14 @@ def update_role(
     old_name = role.name
     role.name = clean
     role.permissions = [RolePermission(permission=key) for key in keys]
-    changes = []
+    changes: dict[str, Any] = {}
     if old_name != clean:
-        changes.append(RENAMED.format(name=old_name))
+        changes["renamed_from"] = old_name
     if added := sorted(set(keys) - before):
-        changes.append(ADDED.format(keys=LIST_SEPARATOR.join(added)))
+        changes["added"] = added
     if removed := sorted(before - set(keys)):
-        changes.append(REMOVED.format(keys=LIST_SEPARATOR.join(removed)))
-    _log(db, group, actor, "role.update", clean, CHANGE_SEPARATOR.join(changes) or UNCHANGED)
+        changes["removed"] = removed
+    _log(db, group, actor, "role.update", clean, changes)
     db.flush()
 
 
@@ -416,9 +429,8 @@ def set_member_roles(
     if would_lose_last_owner(db, group, member_roles={membership.id: wanted}):
         raise RoleError(RoleProblem.LAST_OWNER)
     membership.roles = [roles[role_id] for role_id in wanted]
-    names = LIST_SEPARATOR.join(sorted(roles[role_id].name for role_id in wanted))
-    detail = ROLES_DETAIL.format(names=names)
-    _log(db, group, actor, "member.roles", membership.user.display_name, detail)
+    names = sorted(roles[role_id].name for role_id in wanted)
+    _log(db, group, actor, "member.roles", membership.user.display_name, {"roles": names})
     db.flush()
 
 
@@ -566,17 +578,56 @@ def _change_text(change: str) -> str:
     return change
 
 
-def log_detail(entry: RoleAuditEntry) -> str:
-    """Shows the detail of an audit log entry in the language of the request (#581).
+def _data_text(action: str, data: dict[str, Any]) -> str | None:
+    """Writes the detail of an entry from its values, in the language of the request.
 
-    The log stores German texts with role names as stored; standard roles under their default
-    name are translated, own roles keep their name, unknown texts stay as they are. The text is
-    split at the separators (``"; "`` between changes, ``", "`` between names), so a role name
-    that contains one of them is only partly translated.
+    :param action: Action of the entry.
+    :param data: ``detail_data`` of the entry: ``roles`` for ``member.add`` and ``member.roles``,
+        ``permissions`` for ``role.create``, ``renamed_from``, ``added`` and ``removed`` for
+        ``role.update``.
+    :return: The text, ``None`` for an action without detail or values of the wrong shape.
+    """
+    if action in ("member.add", "member.roles"):
+        names = data.get("roles")
+        if not isinstance(names, list):
+            return None
+        return shown(ROLES_DETAIL).format(
+            names=LIST_SEPARATOR.join(_role_name(str(name)) for name in names)
+        )
+    if action == "role.create":
+        keys = data.get("permissions")
+        if not isinstance(keys, list):
+            return None
+        return LIST_SEPARATOR.join(str(key) for key in keys) or shown(NO_PERMISSIONS)
+    if action == "role.update":
+        changes = []
+        if data.get("renamed_from") is not None:
+            changes.append(shown(RENAMED).format(name=data["renamed_from"]))
+        for key, template in (("added", ADDED), ("removed", REMOVED)):
+            if data.get(key):
+                changes.append(
+                    shown(template).format(keys=LIST_SEPARATOR.join(str(k) for k in data[key]))
+                )
+        return CHANGE_SEPARATOR.join(changes) or shown(UNCHANGED)
+    return None
+
+
+def log_detail(entry: RoleAuditEntry) -> str:
+    """Shows the detail of an audit log entry in the language of the request (#581, #586).
+
+    Entries with ``detail_data`` are written from their values, so role names with ``", "`` or
+    ``"; "`` in them are no problem. Older entries hold German text: it is split at the
+    separators (``"; "`` between changes, ``", "`` between names) and translated as far as it can
+    be told, standard roles under their default name are translated, own roles keep their name,
+    unknown texts stay as they are.
 
     :param entry: The entry.
     :return: The detail to show, ``""`` without one.
     """
+    if entry.detail_data is not None:
+        text = _data_text(entry.action, entry.detail_data)
+        if text is not None:
+            return text
     detail = entry.detail or ""
     if entry.action in ("member.add", "member.roles"):
         text = translated_template(
@@ -594,3 +645,12 @@ def log_detail(entry: RoleAuditEntry) -> str:
             _change_text(change) for change in detail.split(CHANGE_SEPARATOR)
         )
     return detail
+
+
+def german_log_detail(entry: RoleAuditEntry) -> str:
+    """Gives the detail of an entry in German, as the API reports it.
+
+    :param entry: The entry.
+    :return: The detail in the source language, ``""`` without one.
+    """
+    return in_source_language(lambda: log_detail(entry))

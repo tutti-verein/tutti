@@ -1,0 +1,107 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# A slip template of the list to bring (#608, bring_slip_routes.render_template_form) in the setup ("Druckvorlagen"):
+   name, heading and text of the front with placeholders, the ingredients of the back one per line ("(Sorte)" behind
+   adds a line for the sort). A saved template also shows its picture form (upload PNG, JPEG or WebP, or remove it), a
+   preview of front and back with a sample pledge and the button to delete it. Works without JavaScript.
+   Context: ctx, template (or none for a new one), values (SlipTemplateForm), error (PlanningError with .field, or none),
+   placeholders, variety_mark, max_text, max_name, max_ingredients, usage (categories using it), back_url, base,
+   create_url, preview_stamp. #}
+{% extends "admin/group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block admin_title %}{{ template.name if template else _("Neue Zettelvorlage") }}{% endblock %}
+{% block admin_content %}
+{% macro invalid(name) %}{% if error and error.field == name %} is-invalid" aria-describedby="slip-{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if error and error.field == name %}<div class="invalid-feedback" id="slip-{{ name }}-error">{{ error }}</div>{% endif %}{% endmacro %}
+{{ back_link(back_url, _("Druckvorlagen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ template.name if template else _("Neue Zettelvorlage") }}</h1>
+    <p>{{ _("Zettel für die Mitbringliste") }}{% if template %} · {{ ngettext("in %(num)s Kategorie", "in %(num)s Kategorien", usage) }}{% endif %}</p>
+  </div>
+</div>
+
+{% if error and error.field not in ("name", "title", "body", "ingredients") %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+<form method="post" action="{{ base if template else create_url }}" class="nw-form">
+  {% include "_csrf.html" %}
+  <section class="nw-card">
+    <h2 class="fs-5">{{ _("Vorderseite") }}</h2>
+    <div class="mb-3">
+      <label class="form-label" for="slip-name">{{ _("Name") }}</label>
+      <input class="form-control{{ invalid('name') }}" id="slip-name" name="name" value="{{ values.name }}" maxlength="{{ max_name }}" required placeholder="{{ _('z. B. Kuchen, Salat') }}">
+      {{ feedback("name") }}
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="slip-title">{{ _("Überschrift") }}</label>
+      <input class="form-control{{ invalid('title') }}" id="slip-title" name="title" value="{{ values.title }}" maxlength="{{ max_name }}" aria-describedby="slip-title-help">
+      {{ feedback("title") }}
+      <p class="form-text mb-0" id="slip-title-help">{{ _("Ohne Überschrift steht der Name oben.") }}</p>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="slip-body">{{ _("Text") }}</label>
+      <textarea class="form-control{{ invalid('body') }}" id="slip-body" name="body" rows="9" maxlength="{{ max_text }}">{{ values.body }}</textarea>
+      {{ feedback("body") }}
+    </div>
+    <h3 class="h6">{{ _("Platzhalter") }}</h3>
+    <ul class="mb-0">
+      {% for name, label in placeholders.items() %}
+      <li><code>{{ '{' ~ name ~ '}' }}</code> – {{ label }}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="nw-card">
+    <h2 class="fs-5">{{ _("Rückseite") }}</h2>
+    <label class="form-label" for="slip-ingredients">{{ _("Zutaten zum Ankreuzen") }}</label>
+    <textarea class="form-control{{ invalid('ingredients') }}" id="slip-ingredients" name="ingredients" rows="12" aria-describedby="slip-ingredients-help">{{ values.ingredients }}</textarea>
+    {{ feedback("ingredients") }}
+    <p class="form-text mb-0" id="slip-ingredients-help">{{ _("Eine Zutat je Zeile, höchstens %(max)s. Mit „%(mark)s“ dahinter folgt eine Linie für die Sorte, z. B. „Mehl %(mark)s“.", max=max_ingredients, mark=variety_mark) }}</p>
+  </section>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  </div>
+</form>
+
+{% if template %}
+<section class="nw-section" aria-labelledby="slip-image-heading">
+  <h2 id="slip-image-heading">{{ _("Bild") }}</h2>
+  <form method="post" action="{{ base }}/image" enctype="multipart/form-data" class="nw-card">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="slip-image">{{ _("Bild hochladen") }}</label>
+    <input class="form-control{{ invalid('image') }}" type="file" id="slip-image" name="image" accept="image/png,image/jpeg,image/webp" required aria-describedby="slip-image-help">
+    {{ feedback("image") }}
+    <p class="form-text" id="slip-image-help">{{ _("PNG, JPEG oder WebP, höchstens 2 MB. Es steht in der Mitte der Vorderseite.") }}</p>
+    <div class="nw-actions">
+      <button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+    </div>
+  </form>
+  {% if template.image_name %}
+  <form method="post" action="{{ base }}/image/delete" class="mt-2" data-confirm="{{ _("Bild entfernen?") }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger btn-sm"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Bild entfernen") }}</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="slip-preview-title">
+  <h2 id="slip-preview-title">{{ _("Vorschau") }}</h2>
+  <p class="nw-muted">{{ _("Vorschau mit einer erfundenen Zusage. Sie zeigt den gespeicherten Stand. Ein Klick öffnet die Seite in voller Größe.") }}</p>
+  <div class="nw-sheet-preview">
+    <figure>
+      <a href="{{ base }}/front.png?v={{ preview_stamp }}"><img src="{{ base }}/front.png?v={{ preview_stamp }}" alt="{{ _('Vorschau der Vorderseite des Zettels') }}" loading="lazy"></a>
+      <figcaption>{{ _("Vorderseite") }}</figcaption>
+    </figure>
+    <figure>
+      <a href="{{ base }}/back.png?v={{ preview_stamp }}"><img src="{{ base }}/back.png?v={{ preview_stamp }}" alt="{{ _('Vorschau der Rückseite des Zettels') }}" loading="lazy"></a>
+      <figcaption>{{ _("Rückseite") }}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<form method="post" action="{{ base }}/delete" data-confirm="{{ _("Zettelvorlage „%(name)s“ löschen? Kategorien, die sie nutzen, haben danach keine Vorlage mehr.", name=template.name) }}">
+  {% include "_csrf.html" %}
+  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Zettelvorlage löschen") }}</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_score_set, make_user
-from tests.helpers import log_in
+from tests.helpers import log_in, sent_to_login
 from tests.test_accounts import second_account
 from tests.test_purchase import exported_archive
 from tutti.config import Settings
@@ -252,8 +252,8 @@ def test_link_without_login_goes_to_the_login_and_back(client: TestClient, code:
     """A scan without a session redirects to the login with the link as return path."""
     response = client.get(f"/l/{code}", follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"] == f"/auth/login?next=%2Fl%2F{code}"
+    assert sent_to_login(response)
+    assert f'content="0; url=/auth/login?next=%2Fl%2F{code}"' in response.text
 
 
 def test_member_is_redirected_to_the_score_set(

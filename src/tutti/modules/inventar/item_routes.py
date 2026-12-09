@@ -96,9 +96,11 @@ from tutti.modules.inventar.service import (
 )
 from tutti.modules.inventar.sets import (
     ONLY_PRIMARY,
+    add_part,
     add_part_by_number,
     parts_of,
     remove_part,
+    visible_part_ids,
 )
 from tutti.modules.inventar.sharing import (
     MAX_PAGE,
@@ -331,10 +333,14 @@ def item_list(
     # Open loans of the page by item, several for a stock (#483)
     loans = open_item_loans(db, [visible.item.id for visible in found])
     page_count = max(1, -(-total // filters.per_page))
+    set_parents, set_counts = set_hints(db, ctx, found)
     context = {
         "ctx": ctx,
         "area": area,
         "items": found,
+        # Set hints of the rows (#631): main item of each part and number of parts per main item
+        "set_parents": set_parents,
+        "set_counts": set_counts,
         # Open loans of the page; names only of own loans and only where the user may issue
         # the item (permission and level of the grant)
         "loans": loans,
@@ -585,7 +591,11 @@ def render_form(
 
 @router.get("/{type_path}/new", response_class=HTMLResponse)
 def new_item_form(
-    request: Request, ctx: InventoryWriteAccess, db: DbSession, area: AreaByPath
+    request: Request,
+    ctx: InventoryWriteAccess,
+    db: DbSession,
+    area: AreaByPath,
+    parent: Annotated[str, Query(max_length=36)] = "",
 ) -> HTMLResponse:
     """Shows the empty form for a new item of an area.
 
@@ -595,11 +605,13 @@ def new_item_form(
     :param ctx: Group context with ``inventar.schreiben``.
     :param db: Database session of the request.
     :param area: Area from the path.
+    :param parent: Id of a main item: the form passes it on as a hidden field and the new item
+        becomes a part of its set (#631). Not checked here, ``create_item_route`` does.
     :return: Rendered form.
     """
     if may_store(ctx.group) and ensure_default_categories(db, ctx.group):
         db.commit()
-    return render_form(request, ctx, db, area, ItemForm())
+    return render_form(request, ctx, db, area, ItemForm(parent=parent))
 
 
 @router.get("/{type_path}/fields", response_class=HTMLResponse)
@@ -721,17 +733,94 @@ def create_item_route(
     :param db: Database session of the request.
     :param area: Area from the path.
     :param form: Sent form.
-    :return: Redirect to the new item, or the form with the error at its field.
+    :return: Redirect to the new item, or the form with the error at its field. With a valid
+        ``parent`` in the form the message names the set the item joined.
     """
     try:
         item = create_item(db, ctx.group, area.key, read_form(form, area))
     except InventoryError as error:
         db.rollback()
         return render_form(request, ctx, db, area, form, error=error)
+    main = join_set_after_create(request, db, ctx, item, form.parent)  # type: ignore[attr-defined]
     db.commit()
-    flash(request, _("{number} angelegt.").format(number=item.number))
-    # The page offers printing the label right away (#217)
+    if main is not None:
+        flash(
+            request,
+            _("{number} angelegt, gehört jetzt zum Satz {main}.").format(
+                number=item.number, main=f"{main.number} · {main.name}"
+            ),
+        )
+    else:
+        flash(request, _("{number} angelegt.").format(number=item.number))
+    # The page offers printing the label right away (#217); a part shows its set there (#631)
     return redirect_to(f"{item_path(ctx, area, item.id)}?created=1")
+
+
+def join_set_after_create(
+    request: Request, db: DbSession, ctx: GroupContext, item: InventoryItem, parent: str
+) -> InventoryItem | None:
+    """Puts a new item into the set it was created for (#631), as far as that is allowed.
+
+    The item exists already and stays whatever happens here: the person filled in a whole form
+    and must not lose it because the set refuses, say a main item that was retired or became
+    a part in the meantime, or a forged id. The reason is shown as a warning instead.
+
+    :param request: Current request, for the message.
+    :param db: Database session; the caller commits.
+    :param ctx: Group context with ``inventar.schreiben``.
+    :param item: The new item.
+    :param parent: Id of the main item from the form, empty for none.
+    :return: The main item when the item joined its set, else ``None``.
+    """
+    if not parent.strip():
+        return None
+    try:
+        visible = item_for_group(db, ctx.group, uuid.UUID(parent.strip()))
+    except (ValueError, LookupError):
+        flash(request, _("Diesen Hauptgegenstand gibt es nicht."), "warning")
+        return None
+    if visible.shared or WRITE not in allowed_permissions(visible, ctx.permissions):
+        flash(request, _(ONLY_PRIMARY), "warning")
+        return None
+    # A savepoint, so a refusal undoes only the set and not the new item
+    try:
+        with db.begin_nested():
+            add_part(db, visible.item, item)
+    except InventoryError as error:
+        flash(request, f"{item.number}: {error}", "warning")
+        return None
+    return visible.item
+
+
+def set_hints(
+    db: DbSession, ctx: GroupContext, found: list[VisibleItem]
+) -> tuple[dict[uuid.UUID, dict[str, object]], dict[uuid.UUID, int]]:
+    """Collects what a list shows of sets (#631): "Teil von …" and "Satz · N Teile".
+
+    Three queries for the whole page of own items (parents, parts, visibility of the parts), a
+    few more for items shared by other groups, whatever the number of rows. A group sees a main
+    item or a part only as far as it sees that item itself (``sharing.items_by_id``).
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param found: The items of the page.
+    :return: The main item with its path (``item``, ``path``) by id of each part, and the
+        number of visible parts by id of each main item; items outside a set are in neither.
+    """
+    wanted = {v.item.id: v.item.parent_id for v in found if v.item.parent_id is not None}
+    seen = items_by_id(db, ctx.group, set(wanted.values())) if wanted else {}
+    parents = {
+        item_id: {"item": seen[parent_id].item, "path": path_of(seen[parent_id].item)}
+        for item_id, parent_id in wanted.items()
+        if parent_id in seen
+    }
+    mains = [v.item.id for v in found if v.item.parent_id is None and v.item.quantity == 1]
+    counts = {
+        main_id: len(part_ids)
+        for main_id, part_ids in visible_part_ids(db, ctx.group, mains).items()
+        if part_ids
+    }
+    return parents, counts
 
 
 def set_context(db: DbSession, ctx: GroupContext, visible: VisibleItem) -> dict[str, object]:

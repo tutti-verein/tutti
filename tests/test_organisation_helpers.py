@@ -5,7 +5,8 @@ Covers the service (people with circles from the value list, members taken over 
 follows the display name, requests with history, "Vorjahr übernehmen" without the notes of the
 requests, anonymising requests when a person is deleted, the deletion hint after the retention
 years, the optional copy part), import and export of lists, the pages (card index, request list
-with filters and the quick status change, project figures), the rights (``organisation.helfer``
+with filters and the quick status change, project figures, the shared filter form of #609 with
+result line and removable chips), the rights (``organisation.helfer``
 for everything, members and planners without it get 403 and see no phone numbers, another
 group 404) and the same through the API.
 """
@@ -56,6 +57,7 @@ from tutti.modules.organisation.helpers import (
     create_person,
     delete_person,
     people,
+    people_total,
     project_requests,
     request_figures,
     set_circles,
@@ -63,6 +65,12 @@ from tutti.modules.organisation.helpers import (
     set_retention_years,
     take_over_previous,
     update_request,
+)
+from tutti.modules.organisation.list_filter import (
+    FilterCheck,
+    FilterOption,
+    FilterSelect,
+    ListFilter,
 )
 from tutti.modules.organisation.plan_templates import copy_project
 from tutti.modules.organisation.service import PlanningError
@@ -731,3 +739,86 @@ def test_api_without_the_right(
     )
     assert copied.status_code == 403
     assert uuid.UUID(str(helper.id))
+
+
+def test_filter_chips_remove_one_filter_and_keep_the_mode() -> None:
+    """Each applied filter becomes a chip linking to the page without it, at the results (#609)."""
+    chosen = ListFilter(
+        key="helper",
+        action="/g/beispiel/organisation/helpers",
+        search_label="Nach Name suchen",
+        search_chip="Name",
+        query=" Muster ",
+        selects=(
+            FilterSelect("status", "Antwort", (FilterOption("yes", "Zusage"),), "yes"),
+            FilterSelect("circle", "Kreis", (FilterOption("Aktiv", "Aktiv"),), "Weg"),
+        ),
+        checks=(FilterCheck("mine", "Von mir angefragt", True), FilterCheck("x", "X", False)),
+        keep={"stale": "1"},
+    )
+    empty = ListFilter(key="request", action="/r", search_label="s", search_chip="Name")
+
+    chips = chosen.chips
+
+    assert [chip.label for chip in chips] == [
+        "Name: Muster",
+        "Antwort: Zusage",
+        "Kreis: Weg",
+        "Von mir angefragt",
+    ]
+    assert chips[0].url == (
+        "/g/beispiel/organisation/helpers?status=yes&circle=Weg&mine=true&stale=1#treffer"
+    )
+    assert chips[3].url.endswith("?q=Muster&status=yes&circle=Weg&stale=1#treffer")
+    assert chosen.active and not empty.active and empty.chips == []
+    assert empty.results_url == "/r#treffer" and empty.reset_url == "/r"
+    assert chosen.reset_url == "/g/beispiel/organisation/helpers?stale=1"
+
+
+def test_people_total_counts_active_archived_or_all(db_session: Session, group: Group) -> None:
+    """The line "3 von 244 Personen" counts the scope without search and filters (#609)."""
+    person(db_session, group, "Alpha")
+    person(db_session, group, "Beta", circle="Extern")
+    gone = person(db_session, group, "Gamma")
+    gone.archived = True
+    db_session.commit()
+
+    assert people_total(db_session, group) == 2
+    assert people_total(db_session, group, True) == 1
+    assert people_total(db_session, group, None) == 3
+
+
+def test_filter_form_of_the_request_list_and_card_index(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, project
+) -> None:
+    """Both pages share the filter form: search, count of hits, chips and reset (#609)."""
+    editor = join(db_session, group, "Ella Orga", Role.EDITOR)
+    first = person(db_session, group, "Muster", "Mia", circle="Aktiv")
+    second = person(db_session, group, "Probe", "Paul", circle="Extern")
+    add_requests(db_session, group, project, [first.id, second.id])
+    db_session.commit()
+    log_in(client, editor.user, settings)
+    base = f"{ORG}/projects/{project.id}/requests"
+
+    plain = client.get(base)
+    filtered = client.get(base, params={"q": "muster", "circle": "Aktiv"})
+    helpers = client.get(f"{ORG}/helpers", params={"q": "probe"})
+    stale = client.get(f"{ORG}/helpers", params={"stale": "1", "circle": "Extern"})
+
+    assert plain.status_code == 200 and filtered.status_code == 200
+    assert 'enterkeyhint="search"' in plain.text and "js/list-filter.js" in plain.text
+    assert f'action="{base}#treffer"' in plain.text and 'id="treffer"' in plain.text
+    assert "2 Personen" in plain.text and "Zurücksetzen" not in plain.text
+    assert "Nach Name suchen" in plain.text and "nw-facts-compact" in plain.text
+    text = html.unescape(filtered.text)
+    assert "Mia Muster" in text and "Paul Probe" not in text
+    assert "1 von 2 Personen" in text and "Name: muster" in text and "Kreis: Aktiv" in text
+    assert f'href="{base}?circle=Aktiv#treffer"' in text
+    assert f'href="{base}?q=muster#treffer"' in text and f'href="{base}">' in text
+    assert helpers.status_code == 200 and "1 von 2 Personen" in helpers.text
+    assert "Nach Name, Zuordnung oder Telefon suchen" in helpers.text
+    stale_text = html.unescape(stale.text)
+    assert stale.status_code == 200 and 'name="stale" value="1"' in stale.text
+    assert f'href="{ORG}/helpers?stale=1#treffer"' in stale_text
+    # "Zurücksetzen" keeps the deletion suggestions, which count against all suggestions
+    assert f'href="{ORG}/helpers?stale=1">' in stale_text and "0 von 0 Personen" in stale_text

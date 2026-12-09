@@ -856,3 +856,57 @@ def test_patch_cannot_take_a_shared_item_out_of_a_category_grant(
     assert response.status_code == 422
     db_session.refresh(item)
     assert item.category_id == brass.id
+
+
+def test_api_answers_in_german_for_values_stored_as_keys(client, db_session, group, keeper, api):
+    """Anonymised recipients and stocktaking reasons are stored as keys but read German (#586).
+
+    The API keeps the texts it answered before, whatever the language of the request, so apps
+    never show a raw key.
+    """
+    from tutti.modules.inventar.counts import (
+        EntryValues,
+        check_entry,
+        finish_count,
+        retire_missing,
+        start_count,
+    )
+
+    english = {**api, "Accept-Language": "en"}
+    tuba = make_inventory_item(db_session, group, "Tuba")
+    record_loan(
+        db_session,
+        group_id=group.id,
+        kind=ITEM_KIND,
+        object_id=tuba.id,
+        recipient="Erika Muster",
+        membership_id=None,
+        issued_on=date(2026, 1, 1),
+        returned_on=date(2026, 1, 20),
+    )
+    from tutti.modules.inventar.service import retire_item
+
+    retire_item(db_session, tuba, date(2026, 3, 1), None)
+    horn = make_inventory_item(db_session, group, "Horn", number="I-9")
+    count = start_count(db_session, group, None, None, None)
+    for entry in count.entries:
+        check_entry(entry, EntryValues(0), None)
+    db_session.flush()
+    finish_count(db_session, count, None)
+    retire_missing(db_session, count)
+    db_session.commit()
+
+    loans = client.get(f"{BASE}/loans?returned=true", headers=english).json()
+    events = client.get(f"{BASE}/items/{tuba.id}/events", headers=english).json()
+    detail = client.get(f"{BASE}/items/{horn.id}", headers=english).json()
+    horn_events = client.get(f"{BASE}/items/{horn.id}/events", headers=english).json()
+
+    assert horn.retired_reason.startswith("inventory-count:")
+    assert [loan["recipient_name"] for loan in loans["items"]] == ["Anonymisiert"]
+    assert [
+        event["data"]["recipient_name"] for event in events["items"] if event["event"] == "loaned"
+    ] == ["Anonymisiert"]
+    assert detail["retired_reason"].startswith("Bei der Inventur am ")
+    assert detail["retired_reason"].endswith(" nicht gefunden")
+    retired = [event for event in horn_events["items"] if event["event"] == "retired"]
+    assert retired[0]["data"]["reason"] == detail["retired_reason"]

@@ -1,0 +1,72 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One feedback entry in the list of a project (#620), also the answer to a status set by htmx, which replaces it.
+   Text, author, moment, badges for phase, category, importance and status, the linked work package, task or shift,
+   photos (shown via the feedback routes, so also without organisation.lesen), the change of the template made
+   from it and the entries merged into it, folded, each with "Trennen" for evaluators. Evaluators also tick it for
+   merging (form="feedback-merge"), set the status in place and open "In Vorlage übernehmen" for status "Übernehmen".
+   Expects ``row`` (feedback.FeedbackRow) and what ``feedback_routes.row_context`` gives. #}
+{% set e = row.entry %}
+{% set status = e.status.value %}
+<article class="nw-feedback-entry" id="feedback-{{ e.id }}">
+  <div class="nw-feedback-head">
+    {% if can_evaluate %}
+    <input class="form-check-input" type="checkbox" name="ids" value="{{ e.id }}" form="feedback-merge" aria-label="{{ _("Zum Zusammenführen auswählen") }}">
+    {% endif %}
+    <span class="nw-muted">{{ e.author_name or _("(gelöschtes Konto)") }} · <time datetime="{{ e.noted_at.isoformat() }}">{{ e.noted_at|datetime_de }}</time></span>
+  </div>
+  <div class="nw-terms-text nw-feedback-text">{{ e.body }}</div>
+  <p class="nw-task-badges mb-0">
+    <span class="nw-badge {{ status_classes[status] }}">{{ status_labels[status] }}</span>
+    {% if e.phase %}<span class="nw-badge nw-badge-muted">{{ phase_labels[e.phase.value] }}</span>{% endif %}
+    {% if e.category %}<span class="nw-badge nw-badge-accent"><i class="bi bi-tag" aria-hidden="true"></i> {{ category_labels[e.category.value] }}</span>{% endif %}
+    {% if e.importance and e.importance.value != "normal" %}<span class="nw-badge {{ 'nw-badge-danger' if e.importance.value == 'high' else 'nw-badge-muted' }}">{{ importance_labels[e.importance.value] }}</span>{% endif %}
+    {% for link_id in (e.package_id, e.task_id, e.shift_id) %}{% if link_id and link_names.get(link_id) %}<span class="nw-badge nw-badge-muted nw-badge-wrap"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ link_names[link_id] }}</span>{% endif %}{% endfor %}
+  </p>
+  {% if e.applied_change %}
+  <p class="nw-feedback-applied mb-0"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("In Vorlage übernommen: %(change)s", change=change_summary(e.applied_change)) }}</p>
+  {% endif %}
+  {% if row.photos %}
+  <div class="nw-feedback-photos">
+    {% for photo in row.photos %}
+    <a class="nw-att-thumb" href="{{ org_base }}/feedback/{{ e.id }}/photos/{{ photo.id }}/file" target="_blank" rel="noopener">
+      {% if photo.preview_stored_name %}<img src="{{ org_base }}/feedback/{{ e.id }}/photos/{{ photo.id }}/preview" alt="{{ photo.title or photo.filename }}" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden">{{ photo.title or photo.filename }}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if row.merged %}
+  <details class="nw-task-more">
+    <summary>{{ ngettext("%(num)s zusammengeführter Eintrag", "%(num)s zusammengeführte Einträge", row.merged|length) }}</summary>
+    <ul class="nw-feedback-merged">
+      {% for child in row.merged %}
+      <li>
+        <small class="nw-muted">{{ child.author_name or _("(gelöschtes Konto)") }} · {{ child.noted_at|datetime_de }}</small>
+        <div class="nw-terms-text">{{ child.body }}</div>
+        {% if can_evaluate %}
+        <form method="post" action="{{ org_base }}/feedback/{{ child.id }}/unmerge">
+          {% include "_csrf.html" %}
+          <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-scissors" aria-hidden="true"></i> {{ _("Trennen") }}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  <div class="nw-feedback-actions">
+    <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/feedback/{{ e.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Ergänzen") }}</a>
+    {% if can_evaluate %}
+    <form method="post" action="{{ org_base }}/feedback/{{ e.id }}/status" hx-post="{{ org_base }}/feedback/{{ e.id }}/status" hx-trigger="change" hx-target="#feedback-{{ e.id }}" hx-swap="outerHTML" class="nw-feedback-status">
+      {% include "_csrf.html" %}
+      <label class="visually-hidden" for="status-{{ e.id }}">{{ _("Status") }}</label>
+      <select class="form-select form-select-sm" id="status-{{ e.id }}" name="status">
+        {% for value in statuses %}<option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ status_labels[value] }}</option>{% endfor %}
+      </select>
+      <noscript><button class="btn btn-sm btn-outline-secondary">{{ _("Setzen") }}</button></noscript>
+    </form>
+    {% if status == "adopt" and not e.applied_change %}
+    <a class="btn btn-sm btn-primary" href="{{ org_base }}/feedback/{{ e.id }}/apply"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> {{ _("In Vorlage übernehmen") }}</a>
+    {% endif %}
+    {% endif %}
+  </div>
+</article>

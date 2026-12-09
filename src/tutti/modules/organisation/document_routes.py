@@ -55,10 +55,11 @@ def get_document(document_id: uuid.UUID, ctx: GroupAccess, db: DbSession) -> Pla
     :param ctx: Group context of the request.
     :param db: Database session of the request.
     :return: The document.
-    :raises HTTPException: 404 for a document of another group.
+    :raises HTTPException: 404 for a document of another group or a feedback photo the member
+        may not see.
     """
     try:
-        return document_in_group(db, ctx.group, document_id)
+        return document_in_group(db, ctx, document_id)
     except LookupError:
         raise not_found() from None
 

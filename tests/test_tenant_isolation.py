@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from tests.conftest import module_data_session
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import iter_routes, log_in
-from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects
+from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects, store_sample_files
 from tutti.access import RequirePermission, require_admin
 from tutti.config import Settings
 from tutti.main import ALL_ROUTERS
@@ -102,12 +102,17 @@ ROUTES_OUTSIDE_GROUPS = {
     "/l/{code}",
     "/l/{code}/qr.svg",
     "/l/{code}/qr.png",
+    # The secret calendar link (#604): the token is the key, the route checks the memberships and
+    # rights of its user on every fetch (calendar_feed.service.feed_entries)
+    "/calendar/{token}.ics",
     # Public on purpose: the setup code of the native app only holds BASE_URL (app_setup.py)
     "/app",
     "/app/qr.svg",
     "/me/accent",
     "/manifest/{key}.webmanifest",
     "/me/avatar",
+    # Remove the own uploaded picture (#611)
+    "/me/avatar/delete",
     # Own onboarding state of the user (#534), nothing about groups
     "/me/onboarding",
     "/s/{token}",
@@ -309,15 +314,17 @@ def module_world(module_db_connection: Connection) -> World:
 
 
 @pytest.fixture
-def world(module_world: World, db_session: Session) -> World:
+def world(module_world: World, db_session: Session, settings: Settings) -> World:
     """Hands the world of the module to a test, its groups and users loaded in the test session.
 
     Changes of the test stay in its savepoint and are rolled back afterwards, see ``db_connection``.
 
     :param module_world: The world built once per module.
     :param db_session: Database session of the test.
+    :param settings: Settings of the test, the sample files go into its file store.
     :return: The world with objects of the test session.
     """
+    store_sample_files(db_session, settings, module_world.objects_of_foreign_group)
     return World(
         home=db_session.get_one(Group, module_world.home.id),
         foreign=db_session.get_one(Group, module_world.foreign.id),
@@ -418,8 +425,9 @@ def test_anonymous_visitor_is_sent_to_login(
 
     response = client.get(url, follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"].startswith("/auth/login")
+    # The interim page (#589) forwards to the login via meta refresh instead of a redirect
+    assert response.status_code == 200
+    assert 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text
 
 
 @pytest.mark.parametrize("case", [case for case in CASES if case.is_restricted], ids=str)
@@ -457,6 +465,8 @@ MEMBERSHIP_ROUTES = (
     "/g/{slug}/inventory/mine/statement.pdf",
     # "Meine Aufgaben" (#444): the tasks assigned to the own membership
     "/g/{slug}/organisation/mine",
+    # The calendar subscription (#604): the link of the own user, shown under "Für mich"
+    "/g/{slug}/calendar",
 )
 
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
@@ -597,5 +607,6 @@ def test_anonymous_visitor_is_sent_to_login_from_the_app_administration(
     """
     response = client.get(case.path, follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"].startswith("/auth/login")
+    # The interim page (#589) forwards to the login via meta refresh instead of a redirect
+    assert response.status_code == 200
+    assert 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text

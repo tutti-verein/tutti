@@ -152,8 +152,8 @@
   <form method="post" action="{{ base }}/retire" class="nw-card">
     {% include "_csrf.html" %}
     <h2 id="count-retire-heading" class="h5">{{ _("Fehlende Gegenstände aussondern") }}</h2>
-    {# The reason is stored in German (counts.MISSING_REASON), so it is quoted as it is #}
-    {% set stored_reason %}Bei der Inventur{% if finished_on %} am {{ finished_on.strftime("%d.%m.%Y") }}{% endif %} nicht gefunden{% endset %}
+    {# The reason is stored as key and day (retire_reason.missing_reason), the page writes it #}
+    {% set stored_reason = count_missing_reason(finished_on or today_date()) %}
     <p>{{ _("Als Grund steht „%(reason)s“. Ausgegebene Gegenstände lassen sich nicht aussondern.", reason=stored_reason) }}</p>
     <ul class="nw-count-pick">
       {% for entry in missing %}

@@ -2,7 +2,7 @@
 """Tests for stored texts under an English interface (#559, #581).
 
 The interface follows ``tutti_language`` or ``Accept-Language``. The history of an item stores
-keys and raw values (#581), the role log and the hint lines of setlists German templates; pages
+keys and raw values (#581, #586), the hint lines of setlists a German template; pages
 show them in the language of the reader, also older entries with German labels. The inventory
 export, whose columns the import reads again, stays German. The tests use English requests and
 look at what was stored, shown or downloaded. Data is invented.
@@ -10,6 +10,7 @@ look at what was stored, shown or downloaded. Data is invented.
 
 import csv
 import io
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,11 +29,28 @@ from tests.helpers import log_in
 from tests.test_inventar_export import fill_inventory, import_actions
 from tutti.clock import today
 from tutti.config import Settings
-from tutti.groups.role_admin import Actor, list_roles, recent_log, set_member_roles
+from tutti.groups.role_admin import (
+    Actor,
+    create_role,
+    list_roles,
+    recent_log,
+    set_member_roles,
+    update_role,
+)
+from tutti.history.anonymous import ANONYMOUS
 from tutti.history.service import record_event
 from tutti.i18n import reset_language, set_language
-from tutti.models import Group, ObjectEvent, Role, User
+from tutti.loans.service import record_loan
+from tutti.models import Group, ObjectEvent, Role, RoleAuditEntry, User
+from tutti.modules.inventar.counts import (
+    EntryValues,
+    check_entry,
+    finish_count,
+    retire_missing,
+    start_count,
+)
 from tutti.modules.inventar.history import ITEM_KIND
+from tutti.modules.inventar.service import retire_item
 from tutti.modules.noten.setlists.hints import PENDING_PREFIX
 
 ENGLISH = {"Accept-Language": "en"}
@@ -151,8 +169,116 @@ def test_role_log_is_stored_german_and_read_in_english(
     entry = recent_log(db_session, group)[0]
     page = client.get("/g/stadt/admin/roles/log", headers=ENGLISH).text
 
-    assert entry.detail == "Rollen: Mitglied, Vorstand"
+    # Values, no text with a German frame since #586
+    assert entry.detail is None
+    assert entry.detail_data == {"roles": ["Mitglied", "Vorstand"]}
     assert "Roles: Member, Board" in page
+
+
+def test_role_names_with_separators_stay_whole_in_the_log(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A role named ``Dirigent, Stv.`` is one name in the English log, not two roles (#586)."""
+    erika = make_user(db_session, "Erika")
+    membership = add_member(db_session, group, erika, Role.MEMBER)
+    odd = create_role(db_session, group, "Dirigent, Stv.; Probe", ["noten.lesen"], Actor.of(keeper))
+    roles = {role.key: role.id for role in list_roles(db_session, group)}
+    set_member_roles(db_session, group, membership, [odd.id, roles["board"]], Actor.of(keeper))
+    update_role(db_session, group, odd, "Dirigent, Stv.; Probe", ["noten.lesen"], Actor.of(keeper))
+    db_session.commit()
+
+    english = client.get("/g/stadt/admin/roles/log", headers=ENGLISH).text
+    german = client.get("/g/stadt/admin/roles/log", headers=GERMAN).text
+
+    assert "Roles: Dirigent, Stv.; Probe, Board" in english
+    assert "Rollen: Dirigent, Stv.; Probe, Vorstand" in german
+    assert "unchanged" in english
+
+
+def test_old_role_log_entry_with_german_text_still_reads_in_english(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """An entry written before #586 has the German text and no values; it is translated."""
+    db_session.add(
+        RoleAuditEntry(
+            group_id=group.id,
+            actor_name="Iris",
+            action="member.roles",
+            subject="Erika",
+            detail="Rollen: Mitglied, Vorstand",
+        )
+    )
+    db_session.commit()
+
+    page = client.get("/g/stadt/admin/roles/log", headers=ENGLISH).text
+
+    assert "Roles: Member, Board" in page
+
+
+def test_anonymised_recipient_is_stored_as_key_and_shown_in_the_language(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Retiring an item stores the key; the history page names it in each language (#586)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    record_loan(
+        db_session,
+        group_id=group.id,
+        kind=ITEM_KIND,
+        object_id=item.id,
+        recipient="Erika Muster",
+        membership_id=None,
+        issued_on=date(2026, 1, 1),
+        returned_on=date(2026, 1, 20),
+    )
+    retire_item(db_session, item, date(2026, 3, 1), None)
+    db_session.commit()
+
+    event = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == item.id, ObjectEvent.event == "loaned")
+    ).one()
+    english = client.get(f"{MAINTENANCE}/{item.id}/history", headers=ENGLISH).text
+    german = client.get(f"{MAINTENANCE}/{item.id}/history", headers=GERMAN).text
+
+    assert event.data["recipient_name"] == ANONYMOUS == "anonymised"
+    assert "Erika Muster" not in english
+    assert "To Anonymized" in english
+    assert "An Anonymisiert" in german
+
+
+def test_stocktaking_unit_and_missing_reason_follow_the_language_of_the_reader(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A count with the default unit reads ``pcs`` and a missing item's reason is written (#586)."""
+    stock = make_inventory_item(db_session, group, "Notenständer", quantity=5, area="office")
+    lost = make_inventory_item(db_session, group, "Tuba", number="I-1")
+    count = start_count(db_session, group, None, None, None)
+    for entry in count.entries:
+        values = EntryValues(3 if entry.item_id == stock.id else 0)
+        check_entry(entry, values, None)
+    db_session.flush()
+    finish_count(db_session, count, None)
+    retire_missing(db_session, count)
+    db_session.commit()
+
+    counted = db_session.scalars(
+        select(ObjectEvent).where(ObjectEvent.object_id == stock.id, ObjectEvent.event == "counted")
+    ).one()
+    english = client.get(
+        f"/g/stadt/inventory/office-supplies/{stock.id}/history", headers=ENGLISH
+    ).text
+    german = client.get(
+        f"/g/stadt/inventory/office-supplies/{stock.id}/history", headers=GERMAN
+    ).text
+    detail_en = client.get(f"{MAINTENANCE}/{lost.id}", headers=ENGLISH).text
+    detail_de = client.get(f"{MAINTENANCE}/{lost.id}", headers=GERMAN).text
+
+    assert counted.data["unit"] == "Stück"
+    assert "3 of 5 pcs" in english
+    assert "3 von 5 Stück" in german
+    day = date.fromisoformat(db_session.refresh(lost) or lost.retired_reason.split(":")[1])
+    assert lost.retired_reason == f"inventory-count:{day.isoformat()}"
+    assert "Not found at stocktaking on" in detail_en
+    assert "Bei der Inventur am" in detail_de
 
 
 def test_forscore_hint_line_is_stored_german_and_read_in_english(
@@ -187,3 +313,27 @@ def test_english_export_has_german_columns_and_goes_back_through_the_import(
     assert len(report.items) == 4
     assert report.count("unchanged") == 4
     assert report.errors == 0
+
+
+@pytest.mark.parametrize(("headers", "word"), [(ENGLISH, "Anonymized"), (GERMAN, "Anonymisiert")])
+def test_templates_name_an_anonymised_recipient_instead_of_the_key(
+    client: TestClient, db_session: Session, group: Group, keeper: User, headers: dict, word: str
+) -> None:
+    """The loan block of an item and the list of people write the word, never the key (#586)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    record_loan(
+        db_session,
+        group_id=group.id,
+        kind=ITEM_KIND,
+        object_id=item.id,
+        recipient=ANONYMOUS,
+        membership_id=None,
+        issued_on=date(2026, 1, 1),
+        returned_on=date(2026, 1, 20),
+    )
+    db_session.commit()
+
+    detail = client.get(f"{MAINTENANCE}/{item.id}", headers=headers).text
+
+    assert word in detail
+    assert "anonymised" not in detail

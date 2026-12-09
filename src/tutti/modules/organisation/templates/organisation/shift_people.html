@@ -3,7 +3,8 @@
    shifts and duties by day and time, a warning beside every shift that overlaps with another one of the same person
    ("bis Schluss" counts until 03:00 of the next day). "Nur Überschneidungen" keeps only people with a warning. Names
    link to the card index only for those who may open it (helpers_base). Context: project, rows (PersonDuties),
-   overlaps, helpers_base, base and the labels. #}
+   overlaps, helpers_base, info_sheets_url (print page of the info sheets #607, ``None`` without organisation.schichten,
+   then no link), base and the labels. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% block content %}
@@ -18,6 +19,9 @@
     <a class="btn btn-outline-secondary" href="{{ base }}/people">{{ _("Alle Personen") }}</a>
     {% else %}
     <a class="btn btn-outline-secondary" href="{{ base }}/people?overlaps=1"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Nur Überschneidungen") }}</a>
+    {% endif %}
+    {% if info_sheets_url %}
+    <a class="btn btn-outline-secondary" href="{{ info_sheets_url }}"><i class="bi bi-file-earmark-person" aria-hidden="true"></i> {{ _("Infozettel") }}</a>
     {% endif %}
   </div>
 </div>

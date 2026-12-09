@@ -44,6 +44,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_, _, format_day
 from tutti.loans.kinds import LoanKind, Reservation, ReservationSource
 from tutti.loans.service import LoanError
@@ -372,7 +373,7 @@ def hints(
             if loan.due_on is not None and loan.due_on < start:
                 continue
             who = (
-                " " + _("an {name}").format(name=loan.recipient_name)
+                " " + _("an {name}").format(name=shown_recipient(loan.recipient_name))
                 if named and loan.group_id == ctx.group.id
                 else ""
             )

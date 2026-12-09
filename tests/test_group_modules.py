@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_setlist, make_user
-from tests.helpers import log_in
+from tests.helpers import log_in, sent_to_login
 from tutti.config import Settings
 from tutti.models import Group, Role, User
 
@@ -214,5 +214,4 @@ def test_visitor_without_login_is_sent_to_the_login_not_told_about_the_switch(
 
     response = client.get("/g/beispiel/scores", follow_redirects=False)
 
-    assert response.status_code == 303
-    assert "/auth/login" in response.headers["location"]
+    assert sent_to_login(response)

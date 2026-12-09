@@ -666,7 +666,7 @@ def test_deleting_a_returned_score_set_clears_name_contact_and_note_but_keeps_th
     lent_and_returned: ScoreSet,
     editor: User,
 ) -> None:
-    """After the delete loan events read "Anonymisiert", have no contact or note, keep condition."""
+    """After the delete loan events hold the key "anonymised", no contact or note, same state."""
     score_id = lent_and_returned.id
     log_in(client, editor, settings)
 
@@ -684,7 +684,7 @@ def test_deleting_a_returned_score_set_clears_name_contact_and_note_but_keeps_th
     )
     assert {event.event for event in events} == {"loaned", "extended", "returned"}
     for event in events:
-        assert event.data["recipient_name"] == "Anonymisiert"
+        assert event.data["recipient_name"] == "anonymised"
         assert event.data["recipient_contact"] is None
         assert event.note is None
     loaned = next(event for event in events if event.event == "loaned")

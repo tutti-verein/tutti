@@ -17,9 +17,19 @@ from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
 from tutti.modules.organisation import (
     bring,  # noqa: F401  (registers the list to bring after the shift plan, whose days it uses, #544)
     events,  # noqa: F401  (registers the mapper events, #451)
+    info_sheets,  # noqa: F401  (registers the info sheet as part of copies and templates, #607)
     shifts,  # noqa: F401  (registers the shift plan as part of copies and templates, #541)
 )
-from tutti.modules.organisation.access import HELPERS, OWN, READ, SHIFTS, TEMPLATES, WRITE
+from tutti.modules.organisation.access import (
+    FEEDBACK,
+    HELPERS,
+    OWN,
+    READ,
+    SHIFTS,
+    TEMPLATES,
+    WRITE,
+)
+from tutti.modules.organisation.calendar import CALENDAR_KINDS, calendar_entries
 from tutti.modules.organisation.history import (
     PROJECT_HISTORY_KIND,
     REQUEST_HISTORY_KIND,
@@ -44,10 +54,12 @@ def _load_routers() -> list[APIRouter]:
     :return: routers below ``/g/{slug}/organisation``
     """
     from tutti.modules.organisation.bring_routes import router as bring_router
+    from tutti.modules.organisation.bring_slip_routes import router as bring_slip_router
     from tutti.modules.organisation.checklist_routes import router as checklist_router
     from tutti.modules.organisation.contact_routes import router as contact_router
     from tutti.modules.organisation.document_routes import router as document_router
     from tutti.modules.organisation.helper_routes import router as helper_router
+    from tutti.modules.organisation.info_sheet_routes import router as info_sheet_router
     from tutti.modules.organisation.link_routes import router as link_router
     from tutti.modules.organisation.milestone_routes import router as milestone_router
     from tutti.modules.organisation.note_routes import router as note_router
@@ -68,7 +80,9 @@ def _load_routers() -> list[APIRouter]:
         contact_router,
         helper_router,
         shift_router,
+        info_sheet_router,
         bring_router,
+        bring_slip_router,
         link_router,
         timeline_router,
         template_router,
@@ -82,15 +96,18 @@ def _load_api_routers() -> list[APIRouter]:
     :return: routers below ``/api/v1/g/{slug}/organisation`` (projects since #443, packages and
         tasks since #444, milestones since #445, checklists since #447, notes, documents and
         contacts since #449, the schedule since #446, templates, copies and shifts since #448,
-        helpers and their requests since #542, the shift plan since #541, the list to bring
-        since #544, reserved material and setlists since #453, the offline sync since #451)
+        helpers and their requests since #542, the shift plan since #541, the info sheets since
+        #607, the list to bring since #544 with its slips since #608, reserved material and
+        setlists since #453, the offline sync since #451)
     """
     from tutti.modules.organisation.api import router
     from tutti.modules.organisation.bring_api import router as bring_router
+    from tutti.modules.organisation.bring_slip_api import router as bring_slip_router
     from tutti.modules.organisation.checklist_api import router as checklist_router
     from tutti.modules.organisation.contact_api import router as contact_router
     from tutti.modules.organisation.document_api import router as document_router
     from tutti.modules.organisation.helper_api import router as helper_router
+    from tutti.modules.organisation.info_sheet_api import router as info_sheet_router
     from tutti.modules.organisation.link_api import router as link_router
     from tutti.modules.organisation.milestone_api import router as milestone_router
     from tutti.modules.organisation.note_api import router as note_router
@@ -110,7 +127,9 @@ def _load_api_routers() -> list[APIRouter]:
         contact_router,
         helper_router,
         shift_router,
+        info_sheet_router,
         bring_router,
+        bring_slip_router,
         link_router,
         timeline_router,
         template_router,
@@ -119,23 +138,31 @@ def _load_api_routers() -> list[APIRouter]:
 
 
 def _load_personal_routers() -> list[APIRouter]:
-    """Imports and returns the page router of "Meine Aufgaben" (#444).
+    """Imports and returns the page routers of "Meine Aufgaben" (#444) and of the feedback (#620).
 
-    :return: the router below ``/g/{slug}/organisation/mine``
+    The feedback pages are personal because members assigned in a project note entries with
+    ``organisation.eigene`` alone; they check the read permission or the own tasks themselves.
+
+    :return: the routers below ``/g/{slug}/organisation/mine`` and of the feedback
     """
+    from tutti.modules.organisation.feedback_routes import router as feedback_router
     from tutti.modules.organisation.mine_routes import router
 
-    return [router]
+    return [router, feedback_router]
 
 
 def _load_personal_api_routers() -> list[APIRouter]:
-    """Imports and returns the JSON router of "Meine Aufgaben" (#444).
+    """Imports and returns the JSON routers of "Meine Aufgaben" (#444) and of the feedback (#620).
 
-    :return: the router below ``/api/v1/g/{slug}/organisation/mine``
+    The feedback routes are personal because members assigned in a project note entries with
+    ``organisation.eigene`` alone; they check the read permission or the own tasks themselves.
+
+    :return: the routers below ``/api/v1/g/{slug}/organisation/mine`` and of the feedback
     """
+    from tutti.modules.organisation.feedback_api import router as feedback_router
     from tutti.modules.organisation.mine_api import router
 
-    return [router]
+    return [router, feedback_router]
 
 
 MODULE = ModuleSpec(
@@ -180,6 +207,12 @@ MODULE = ModuleSpec(
         # The shift plan (#541, decision of 05.12.2026): its own right, independent of writing the
         # project; the role Organisation and the board, not members (no signing up oneself)
         Permission(SHIFTS, _l("Schichtplan einrichten und Helfer in Schichten einteilen")),
+        # Evaluating feedback of events (#620, decision of 08.12.2026): with the right to write by
+        # default (board and role Organisation); the lead of a project evaluates it without it
+        Permission(
+            FEEDBACK,
+            _l("Feedback zu Projekten auswerten, zusammenführen und in Vorlagen übernehmen"),
+        ),
     ),
     read_permission=READ,
     # Projects and tasks keep a history (#442), written by service.py
@@ -231,6 +264,17 @@ MODULE = ModuleSpec(
             "/organisation/templates",
             permission=TEMPLATES,
         ),
+        # Default texts of printed sheets such as the info sheets of helpers (#607), for those who
+        # set up the shift plan, and the slip templates of the list to bring (#608), for those who
+        # maintain templates
+        NavEntry(
+            "organisation-print-templates",
+            _l("Druckvorlagen"),
+            "printer",
+            "/organisation/print-templates",
+            permission=SHIFTS,
+            any_of=(TEMPLATES,),
+        ),
     ),
     nav_icon="kanban",
     tiles=(OverviewTile(_l("Organisation"), "/organisation"),),
@@ -245,4 +289,7 @@ MODULE = ModuleSpec(
     reservations=RESERVATION_SOURCE,
     # Projects, helpers, contacts and templates move with the account (#451)
     account_transfer=ACCOUNT_TRANSFER,
+    # Own tasks, shifts and event days in the personal calendar subscription (#604)
+    calendar_kinds=CALENDAR_KINDS,
+    calendar_entries=calendar_entries,
 )

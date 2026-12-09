@@ -71,6 +71,9 @@ DEFAULT_LIMITS = {
     # and day; each is a repair for the Inventarwart and may carry a photo, a member makes one or
     # two in a season. ``damage.py`` limits them per item on top
     "reports": Limit(10, 86400),
+    # Fetches of the calendar subscription (#604), per feed, and links that do not work, per
+    # address. Calendars poll every 5 to 60 minutes, a member may subscribe on a few devices
+    "calendar": Limit(120, 3600),
 }
 
 

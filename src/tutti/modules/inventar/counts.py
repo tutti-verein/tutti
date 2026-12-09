@@ -40,6 +40,7 @@ from tutti.models.base import utc_now
 from tutti.modules.inventar.links import scanned_item
 from tutti.modules.inventar.loans import item_stocks
 from tutti.modules.inventar.maintenance import checks_enabled
+from tutti.modules.inventar.retire_reason import missing_reason
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
     MAX_NOTE_LENGTH,
@@ -53,8 +54,6 @@ from tutti.modules.inventar.types import TYPES_BY_KEY
 
 # Longest location, the same as the column of the items
 MAX_LOCATION_LENGTH = 200
-# Reason of items retired because a count missed them, with the day of the count
-MISSING_REASON = "Bei der Inventur am {day} nicht gefunden"
 # Answers of ``scan``
 SCAN_FOUND = "found"
 SCAN_ADDED = "added"
@@ -604,7 +603,8 @@ def retire_missing(
             raise InventoryError(_("Nur fehlende Gegenstände lassen sich aussondern."))
         missing = [entry for entry in missing if entry.id in entry_ids]
     day = finished_on(count) or today()
-    reason = MISSING_REASON.format(day=day.strftime("%d.%m.%Y"))
+    # A key with the day, the page writes the sentence in the language of the reader (#586)
+    reason = missing_reason(day)
     retired: list[InventoryCountEntry] = []
     problems: list[RetireProblem] = []
     for entry in missing:

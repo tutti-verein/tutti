@@ -27,14 +27,6 @@
     </p>
   </div>
   <div class="nw-actions">
-    {% if editor and planned %}
-    <a class="btn btn-primary" href="{{ base_url }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
-    {% elif editor %}
-    <form method="post" action="{{ base_url }}/reopen">
-      {% include "_csrf.html" %}
-      <button class="btn btn-primary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button>
-    </form>
-    {% endif %}
     <a class="btn btn-outline-secondary" href="{{ base_url }}/print" target="_blank" rel="noopener" aria-label="{{ _("Druckansicht (neuer Tab)") }}" title="{{ _("Druckansicht") }}"><i class="bi bi-printer" aria-hidden="true"></i></a>
     {# Table of contents as A4 PDF (#408), for the front of the paper folder; only repertoire folders have one #}
     {% if is_repertoire %}
@@ -63,6 +55,15 @@
         </form>
       </div>
     </div>
+    {% endif %}
+    {# The main button comes last, i.e. on the right (#644) #}
+    {% if editor and planned %}
+    <a class="btn btn-primary" href="{{ base_url }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {% elif editor %}
+    <form method="post" action="{{ base_url }}/reopen">
+      {% include "_csrf.html" %}
+      <button class="btn btn-primary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button>
+    </form>
     {% endif %}
   </div>
 </div>

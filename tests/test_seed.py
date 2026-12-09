@@ -1049,7 +1049,7 @@ def test_seed_plans_the_summer_festival_in_beispielstadt(
     statuses = db_session.scalars(
         select(PlanningProject.status).where(PlanningProject.group_id == musterhausen.id)
     ).all()
-    assert sorted(statuses) == [ProjectStatus.CANCELLED, ProjectStatus.DRAFT]
+    assert sorted(statuses) == [ProjectStatus.CANCELLED, ProjectStatus.DRAFT, ProjectStatus.RUNNING]
     assert last_year.closed_on is not None
 
 
@@ -1141,7 +1141,9 @@ def test_seed_has_notes_documents_and_contacts_for_the_festival(
     db_session: Session, settings: Settings
 ) -> None:
     """Last year's festival has a review, both festivals notes, files and contacts (#449)."""
+    from tutti.access import GroupContext
     from tutti.models import PlanningAttachment, PlanningProject
+    from tutti.modules.organisation.access import FEEDBACK
     from tutti.modules.organisation.contacts import project_links
     from tutti.modules.organisation.documents import documents
     from tutti.modules.organisation.documents import file_key as document_key
@@ -1156,7 +1158,9 @@ def test_seed_has_notes_documents_and_contacts_for_the_festival(
     assert review is not None and "# Was wir ändern" in review.text
     assert notes(db_session, last_year) and len(notes(db_session, festival)) == 2
     assert any(note.package_id for note in notes(db_session, festival))
-    files = documents(db_session, festival)
+    # Everything of the project is seen by whoever evaluates its feedback
+    viewer = GroupContext(group, None, None, frozenset({FEEDBACK}))  # type: ignore[arg-type]
+    files = documents(db_session, festival, viewer)
     assert {each.kind for each in files} == {AttachmentKind.DOCUMENT, AttachmentKind.PHOTO}
     assert any(each.task_id for each in files)
     store = file_store(settings)
@@ -1165,6 +1169,141 @@ def test_seed_has_notes_documents_and_contacts_for_the_festival(
     roles = {row.link.role for row in project_links(db_session, festival)}
     assert {"Liefert Getränke", "Festzelt", "Grillgut"} <= roles
     assert len(project_links(db_session, last_year)) == 3
+
+
+def test_seed_has_feedback_in_every_state_for_the_festival(
+    db_session: Session, settings: Settings
+) -> None:
+    """Last year's festival has feedback in every status, phase and category, merged entries, a
+    photo and one entry taken into the template; this year's has fresh ones at a shift (#620).
+    """
+    from tutti.models import (
+        FeedbackCategory,
+        FeedbackPhase,
+        FeedbackStatus,
+        PlanningAttachment,
+        PlanningFeedback,
+        PlanningProject,
+        PlanningTemplate,
+        PlanningTemplateTask,
+    )
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    last_year = db_session.get(PlanningProject, festival.origin_project_id)
+    entries = list(
+        db_session.scalars(
+            select(PlanningFeedback).where(PlanningFeedback.project_id == last_year.id)
+        )
+    )
+    assert {each.status for each in entries} == set(FeedbackStatus)
+    assert {each.phase for each in entries} == set(FeedbackPhase)
+    assert {each.category for each in entries} == {*FeedbackCategory, None}
+    assert len({each.author_id for each in entries}) >= 3
+    assert sum(1 for each in entries if each.merged_into_id) == 2
+    assert any(each.package_id for each in entries) and any(each.task_id for each in entries)
+    applied = [each for each in entries if each.applied_template_id]
+    assert len(applied) == 1 and applied[0].status == FeedbackStatus.DONE
+    template = db_session.get(PlanningTemplate, applied[0].applied_template_id)
+    assert template.id == festival.origin_template_id
+    assert db_session.scalar(
+        select(PlanningAttachment).where(PlanningAttachment.feedback_id.is_not(None))
+    )
+    fresh = list(
+        db_session.scalars(
+            select(PlanningFeedback).where(PlanningFeedback.project_id == festival.id)
+        )
+    )
+    assert {each.phase for each in fresh} == {FeedbackPhase.BEFORE}
+    assert any(each.shift_id for each in fresh)
+    origins = db_session.scalars(
+        select(PlanningTemplateTask.origin).where(PlanningTemplateTask.template_id == template.id)
+    )
+    assert last_year.name in set(origins)
+
+
+def test_shift_plan_pdf_of_the_demo_has_a_page_per_day(
+    db_session: Session, settings: Settings
+) -> None:
+    """Every day of the demo festival fits one A4 page, the full evening included (#606)."""
+    import pymupdf
+
+    from tutti.models import PlanningProject
+    from tutti.modules.organisation.shift_pdf import MIN_SIZE, render_shift_plan
+    from tutti.modules.organisation.shifts import shift_plan
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    group = db_session.get(Group, festival.group_id)
+    plan = shift_plan(db_session, group, festival)
+    grids = [plan.grid(day) for day in plan.days]
+    full = max(grids, key=lambda grid: len(grid.areas))
+    names = {
+        entry.name
+        for _slot, cells in full.rows
+        for views in cells.values()
+        for view in views
+        for entry in view.entries
+    }
+
+    data = render_shift_plan(grids, festival.name, group.name, festival.event_starts_on)
+
+    document = pymupdf.open(stream=data, filetype="pdf")
+    assert document.page_count == len(plan.days)
+    assert len(full.areas) == 8 and len(names) >= 35
+    sizes = [
+        span["size"]
+        for page in document
+        for block in page.get_text("dict")["blocks"]
+        for line in block.get("lines", [])
+        for span in line["spans"]
+    ]
+    assert min(sizes) >= MIN_SIZE - 0.01
+
+
+def test_red_bars_of_the_demo_are_the_shifts_with_open_places(
+    db_session: Session, settings: Settings
+) -> None:
+    """The working copy of the demo festival: a red bar per shift with open places, yellow people,
+    still a page per day (#614)."""
+    import pymupdf
+
+    from tests.test_shift_pdf import bars
+    from tutti.models import PlanningProject
+    from tutti.modules.organisation.helpers import asked_people
+    from tutti.modules.organisation.shift_pdf import (
+        GAP_RGB,
+        UNASKED_RGB,
+        PlanMarks,
+        render_shift_plan,
+    )
+    from tutti.modules.organisation.shifts import shift_plan
+
+    festival = db_session.scalar(
+        select(PlanningProject).where(PlanningProject.name == "Sommerfest Beispielstadt")
+    )
+    group = db_session.get(Group, festival.group_id)
+    plan = shift_plan(db_session, group, festival)
+    marks = PlanMarks(gaps=True, asked=asked_people(db_session, festival))
+
+    data = render_shift_plan(
+        [plan.grid(day) for day in plan.days],
+        festival.name,
+        group.name,
+        festival.event_starts_on,
+        marks=marks,
+    )
+
+    document = pymupdf.open(stream=data, filetype="pdf")
+    assert document.page_count == len(plan.days)
+    open_shifts = sum(1 for view in plan.views if view.figures.open)
+    assert open_shifts >= 3
+    assert sum(bars(page, GAP_RGB) for page in document) == open_shifts
+    unasked = sum(1 for view in plan.views for entry in view.entries if marks.unasked(entry))
+    assert unasked >= 3
+    assert sum(bars(page, UNASKED_RGB) for page in document) >= unasked
 
 
 def test_seed_has_helpers_and_requests_for_the_festival(
@@ -1196,7 +1335,7 @@ def test_seed_has_helpers_and_requests_for_the_festival(
 
 
 def test_seed_has_a_shift_plan_for_the_festival(db_session: Session, settings: Settings) -> None:
-    """Set-up, three days, tear-down, five areas and every state of a place (#541)."""
+    """Set-up, three days, tear-down, eight areas and every state of a place (#541, #606)."""
     from tutti.models import PlanningProject, ShiftDayKind
     from tutti.modules.organisation.helpers import project_requests
     from tutti.modules.organisation.shifts import people_duties, shift_plan
@@ -1213,7 +1352,7 @@ def test_seed_has_a_shift_plan_for_the_festival(db_session: Session, settings: S
         ShiftDayKind.EVENT,
         ShiftDayKind.TEARDOWN,
     ]
-    assert len(plan.areas) == 5
+    assert len(plan.areas) == 8
     figures = plan.figures
     assert figures.firm and figures.tentative and figures.placeholders and figures.open
     assert any(view.shift.until_close for view in plan.views)
@@ -1222,6 +1361,29 @@ def test_seed_has_a_shift_plan_for_the_festival(db_session: Session, settings: S
     assert any(row.overlaps for row in people_duties(plan))
     mismatches = {row.mismatch for row in project_requests(db_session, group, festival)}
     assert {"not_promised", "more_than_promised"} <= mismatches
+
+
+def test_seed_shift_days_lie_in_the_event_period(db_session: Session) -> None:
+    """Every shift day of every seeded project lies in its event period (#623).
+
+    Set-up and tear-down may lie one day before and after the event days, nothing further away.
+    """
+    from tutti.models import PlanningProject, PlanningShiftDay
+
+    planned = 0
+    for project in db_session.scalars(select(PlanningProject)).all():
+        days = db_session.scalars(
+            select(PlanningShiftDay.day).where(PlanningShiftDay.project_id == project.id)
+        ).all()
+        if not days:
+            continue
+        planned += 1
+        first = project.event_starts_on
+        assert first is not None, project.name
+        last = project.event_ends_on or first
+        assert min(days) >= first - timedelta(days=1), project.name
+        assert max(days) <= last + timedelta(days=1), project.name
+    assert planned
 
 
 def test_seed_has_a_list_to_bring_for_the_festival(db_session: Session, settings: Settings) -> None:
@@ -1691,6 +1853,7 @@ def test_seed_leaves_no_german_texts_in_exampleton(db_session: Session, settings
         "planning_shift_areas",
         "value_lists",
         "planning_notes",
+        "planning_feedback",
     } <= tables
     for table, column, value in texts:
         for prefix in CORE_PREFIXES:
@@ -1698,3 +1861,19 @@ def test_seed_leaves_no_german_texts_in_exampleton(db_session: Session, settings
         assert not GERMAN_TEXT.search(value), (table, column, value)
         for word in GERMAN_WORDS:
             assert word.lower() not in value.lower(), (table, column, value, word)
+
+
+def test_seed_gives_a_member_a_calendar_subscription(
+    db_session: Session, settings: Settings
+) -> None:
+    """A member of the festival group has a calendar link with every kind and entries (#604)."""
+    from tutti.calendar_feed.service import feed_entries
+    from tutti.models import CalendarFeed
+
+    feeds = db_session.scalars(select(CalendarFeed)).all()
+    assert feeds
+    feed = feeds[0]
+    assert set(feed.kinds) == {"organisation.tasks", "organisation.shifts", "organisation.events"}
+    assert feed.last_fetched_at is not None
+    user = db_session.get(User, feed.user_id)
+    assert feed_entries(db_session, user, feed.kinds)

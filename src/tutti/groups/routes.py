@@ -10,7 +10,17 @@ import uuid
 from collections.abc import Sequence
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -18,7 +28,17 @@ from sqlalchemy.exc import IntegrityError
 from tutti.access import AdminUser, GroupAccess, GroupAccessForLeaving, GroupContext, MemberAccess
 from tutti.app_setup import setup_context
 from tutti.auth.session import CurrentUser, safe_next_path
-from tutti.avatars import PICTURE_HEADERS, PICTURE_MEDIA_TYPES, picture_source, stored_picture_key
+from tutti.avatars import (
+    MAX_PICTURE_BYTES,
+    PICTURE_HEADERS,
+    PICTURE_MEDIA_TYPES,
+    PICTURE_SOURCE_MANUAL,
+    delete_picture,
+    picture_source,
+    prepare_upload,
+    store_picture,
+    stored_picture_key,
+)
 from tutti.db import DbSession
 from tutti.filestore import file_store
 from tutti.flash import flash
@@ -42,7 +62,9 @@ from tutti.onboarding import choose_state, finish_if_complete, onboarding_status
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
 from tutti.permissions import GROUP_ADMIN
 from tutti.quotas.usage import usage_of
+from tutti.ratelimit import enforce
 from tutti.responses import file_with_etag
+from tutti.storage import RejectedUploadError
 from tutti.templating import templates
 
 global_router = APIRouter()
@@ -248,6 +270,91 @@ def own_avatar(request: Request, user: CurrentUser) -> Response:
     :raises HTTPException: 404 when the user has no picture.
     """
     return avatar_response(request, user)
+
+
+def save_own_picture(request: Request, user: User, upload: UploadFile) -> None:
+    """Checks an uploaded picture and stores it as the own picture of the user (#611).
+
+    Web and API share this: the switch, the rate limit, the checks and the storage.
+
+    :param request: Current request, its app holds the settings.
+    :param user: The user who uploads, changed but not committed here.
+    :param upload: The uploaded file.
+    :raises HTTPException: 404 when ``PROFILE_PICTURE_UPLOAD`` is off, 429 over the upload limit.
+    :raises RejectedUploadError: When the file is no usable picture.
+    """
+    settings = request.app.state.settings
+    if not settings.profile_picture_upload:
+        raise not_found()
+    enforce(request, "upload", str(user.id))
+    content = upload.file.read(MAX_PICTURE_BYTES + 1)
+    prepared, picture_type = prepare_upload(content)
+    store_picture(settings, user, prepared, picture_type, PICTURE_SOURCE_MANUAL)
+
+
+def remove_own_picture(request: Request, user: User) -> None:
+    """Deletes the own picture of the user; the next login fetches IdP or Gravatar again (#611).
+
+    Only an own upload can be removed, a picture of the IdP or Gravatar would come back at the
+    next login anyway. Works with ``PROFILE_PICTURE_UPLOAD`` off, too.
+
+    :param request: Current request, its app holds the settings.
+    :param user: The user, changed but not committed here.
+    :raises HTTPException: 404 when the user has no own picture.
+    """
+    if user.picture_source != PICTURE_SOURCE_MANUAL:
+        raise not_found()
+    delete_picture(request.app.state.settings, user)
+
+
+@global_router.post("/me/avatar")
+def upload_own_avatar(
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    picture: Annotated[UploadFile, File()],
+    next_path: Annotated[str, Form(alias="next")] = "/",
+) -> RedirectResponse:
+    """Stores a picture the member uploaded as the own profile picture (#611).
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in user.
+    :param db: Database session of the request.
+    :param picture: The uploaded image.
+    :param next_path: Local path to return to, the profile page.
+    :return: Redirect back, with the message or the reason for the refusal.
+    :raises HTTPException: 404 when uploading is switched off.
+    """
+    try:
+        save_own_picture(request, user, picture)
+    except RejectedUploadError as error:
+        flash(request, error.message, "danger")
+    else:
+        db.commit()
+        flash(request, _("Profilbild gespeichert."))
+    return redirect_to(safe_next_path(next_path))
+
+
+@global_router.post("/me/avatar/delete")
+def delete_own_avatar(
+    request: Request,
+    user: CurrentUser,
+    db: DbSession,
+    next_path: Annotated[str, Form(alias="next")] = "/",
+) -> RedirectResponse:
+    """Removes the own uploaded profile picture (#611).
+
+    :param request: Current request, the message is queued in its session.
+    :param user: Logged-in user.
+    :param db: Database session of the request.
+    :param next_path: Local path to return to, the profile page.
+    :return: Redirect back with a message.
+    :raises HTTPException: 404 without an own picture.
+    """
+    remove_own_picture(request, user)
+    db.commit()
+    flash(request, _("Profilbild entfernt."))
+    return redirect_to(safe_next_path(next_path))
 
 
 # Messages after a choice in the onboarding (#534)
@@ -489,7 +596,8 @@ def profile_page(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResp
             "onboarding": onboarding_status(db, ctx.user),
             "instruments": instruments,
             "open_loans": own_open_loans(db, ctx),
-            "picture_source": picture_source(request.app.state.settings),
+            "picture_source": picture_source(request.app.state.settings, ctx.user),
+            "picture_upload": request.app.state.settings.profile_picture_upload,
             **setup_context(request.app.state.settings),
             **mcp_setup_context(request.app.state.settings),
         },

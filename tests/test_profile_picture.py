@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import log_in
+from tests.helpers import log_in, sent_to_login
 from tutti.auth.oidc import read_claims, sign_in
 from tutti.avatars import (
     MAX_PICTURE_BYTES,
@@ -409,8 +409,7 @@ def test_anonymous_visitor_is_sent_to_login(client: TestClient) -> None:
     """The picture is no public file."""
     response = client.get("/me/avatar", follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"].startswith("/auth/login")
+    assert sent_to_login(response)
 
 
 def test_member_sees_the_picture_of_another_member_of_the_group(
@@ -492,7 +491,7 @@ def test_menu_and_profile_show_the_picture_or_the_initials(
     assert f'src="/me/avatar?v={with_picture.picture_sha256[:12]}"' in page
     assert "Das Bild kommt von deinem Anmeldedienst" in page
     assert "Pocket ID" not in page
-    assert "/me/avatar" not in plain
+    assert "<img" not in plain.split("nw-profile-head", 1)[1].split("</section>", 1)[0]
     assert "MM" in plain
 
 
@@ -500,7 +499,9 @@ def test_profile_page_says_when_pictures_are_switched_off(
     client: TestClient, db_session: Session, settings: Settings, group: Group, app
 ) -> None:
     """The note on the profile page follows OIDC_FETCH_PICTURE."""
-    app.state.settings = settings.model_copy(update={"oidc_fetch_picture": False})
+    app.state.settings = settings.model_copy(
+        update={"oidc_fetch_picture": False, "profile_picture_upload": False}
+    )
     user = make_user(db_session)
     add_member(db_session, group, user, Role.MEMBER)
     log_in(client, user, settings)
@@ -742,7 +743,11 @@ def test_profile_page_names_the_source_of_the_picture(
     :param text: Part of the note that must appear.
     """
     app.state.settings = settings.model_copy(
-        update={"oidc_fetch_picture": fetch, "gravatar_fallback": fallback}
+        update={
+            "oidc_fetch_picture": fetch,
+            "gravatar_fallback": fallback,
+            "profile_picture_upload": False,
+        }
     )
     user = make_user(db_session)
     add_member(db_session, group, user, Role.MEMBER)
@@ -752,3 +757,411 @@ def test_profile_page_names_the_source_of_the_picture(
 
     assert text in page
     assert "Pocket ID" not in page
+
+
+ENTRA_GRAPH_PHOTO = "https://graph.microsoft.com/v1.0/me/photo/$value"
+
+
+def avatar_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Collects the warnings of the picture code.
+
+    :param caplog: Log capture of the test.
+    :return: Messages of the warnings logged by ``tutti.avatars``.
+    """
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "tutti.avatars" and record.levelno == logging.WARNING
+    ]
+
+
+def as_entra(settings: Settings) -> Settings:
+    """Copies the settings with ``OIDC_PROVIDER=entra``.
+
+    :param settings: Settings of the app under test.
+    :return: The changed copy, issuer and everything else unchanged.
+    """
+    return settings.model_copy(update={"oidc_provider": "entra"})
+
+
+def test_foreign_host_with_fallback_asks_gravatar(
+    db_session: Session, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A claim on another host counts as no usable picture: Gravatar is asked, never the host."""
+    idp = serving(PNG)
+
+    with caplog.at_level(logging.WARNING, logger="tutti.avatars"):
+        user = log_in_with(
+            db_session, with_gravatar(settings), idp, picture="http://elsewhere.test/pic.png"
+        )
+
+    assert [str(request.url) for request in idp.requests] == [gravatar_url("ada@example.org")]
+    assert user.picture_type == "png"
+    assert files_of(settings, user) == ["avatar.png"]
+    assert any("not on the host of the issuer" in text for text in avatar_warnings(caplog))
+
+
+def test_foreign_host_with_fallback_and_no_email_deletes_the_picture(
+    db_session: Session, settings: Settings
+) -> None:
+    """Like a missing claim: without an address for Gravatar no picture stays."""
+    user = log_in_with(db_session, settings, serving(PNG))
+    user.email = None
+    idp = serving(OTHER_PNG)
+
+    refresh_picture(user, "http://elsewhere.test/pic.png", with_gravatar(settings), idp.client)
+
+    assert idp.requests == []
+    assert user.picture_type is None
+    assert files_of(settings, user) == []
+
+
+def test_entra_graph_photo_falls_back_to_gravatar_without_warning(
+    db_session: Session, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Entra always names its Graph photo: no request to Graph, Gravatar instead, quiet log."""
+    user = log_in_with(db_session, settings, serving(PNG), picture=None)
+    idp = serving(PNG)
+
+    with caplog.at_level(logging.WARNING, logger="tutti.avatars"):
+        refresh_picture(user, ENTRA_GRAPH_PHOTO, with_gravatar(as_entra(settings)), idp.client)
+
+    assert [request.url.host for request in idp.requests] == [GRAVATAR_HOST]
+    assert user.picture_type == "png"
+    assert avatar_warnings(caplog) == []
+
+
+def test_entra_graph_photo_without_fallback_keeps_the_picture_quietly(
+    db_session: Session, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Without the fallback the previous picture stays as before, only the warning is gone."""
+    user = log_in_with(db_session, settings, serving(PNG))
+    checksum = user.picture_sha256
+    idp = serving(OTHER_PNG)
+
+    with caplog.at_level(logging.WARNING, logger="tutti.avatars"):
+        refresh_picture(user, ENTRA_GRAPH_PHOTO, as_entra(settings), idp.client)
+
+    assert idp.requests == []
+    assert user.picture_sha256 == checksum
+    assert files_of(settings, user) == ["avatar.png"]
+    assert avatar_warnings(caplog) == []
+
+
+def test_graph_photo_with_another_provider_is_still_logged(
+    db_session: Session, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only with OIDC_PROVIDER=entra is the Graph address expected and passed over quietly."""
+    idp = serving(PNG)
+
+    with caplog.at_level(logging.WARNING, logger="tutti.avatars"):
+        log_in_with(db_session, settings, idp, picture=ENTRA_GRAPH_PHOTO)
+
+    assert idp.requests == []
+    assert any("not on the host of the issuer" in text for text in avatar_warnings(caplog))
+
+
+GRAPH_HOST = "graph.microsoft.com"
+GRAPH_TOKEN = "graph-token-value"
+TENANT_ISSUER = "https://login.microsoftonline.com/12345678-1234-1234-1234-123456789abc/v2.0"
+
+
+def graph_login(
+    db: Session,
+    settings: Settings,
+    idp: FakeIdp,
+    token: str | None = GRAPH_TOKEN,
+    picture: object = ENTRA_GRAPH_PHOTO,
+) -> User:
+    """Runs the sign-in of an Entra login that carries a Graph access token.
+
+    :param db: Database session of the test.
+    :param settings: Settings with ``OIDC_PROVIDER=entra``.
+    :param idp: Fake that answers Graph and Gravatar.
+    :param token: Access token of the login, ``None`` for a login without one.
+    :param picture: Value of the ``picture`` claim.
+    :return: The user of the login.
+    """
+    claims = {"sub": "abc", "oid": "abc", "email": "ada@example.org", "picture": picture}
+    return sign_in(db, claims, settings, idp.client, token)
+
+
+def by_host(host: str) -> Callable[[Callable[[httpx2.Request], httpx2.Response]], Handler]:
+    """Builds a handler that answers Graph and Gravatar differently.
+
+    :param host: Host the wrapped answer is for; every other host answers 404.
+    :return: Decorator that turns an answer function into a handler.
+    """
+
+    def wrap(answer: Callable[[httpx2.Request], httpx2.Response]) -> Handler:
+        """Wraps the answer for one host.
+
+        :param answer: Function that answers a request to the host.
+        :return: Handler that sends the other hosts to 404.
+        """
+        return lambda request: answer(request) if request.url.host == host else httpx2.Response(404)
+
+    return wrap
+
+
+def test_graph_photo_is_fetched_with_the_token_and_marked_idp(
+    db_session: Session, settings: Settings
+) -> None:
+    """One request to exactly the Graph photo, the token in the header, source idp."""
+    idp = serving(PNG)
+
+    user = graph_login(db_session, as_entra(settings), idp)
+
+    assert [str(request.url) for request in idp.requests] == [ENTRA_GRAPH_PHOTO]
+    assert idp.requests[0].headers["authorization"] == f"Bearer {GRAPH_TOKEN}"
+    assert user.picture_source == "idp"
+    assert user.picture_type == "png"
+    assert files_of(settings, user) == ["avatar.png"]
+
+
+def test_graph_token_is_neither_stored_nor_logged(
+    db_session: Session, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Not in the log, not in any column of the user, also when the call fails."""
+    idp = FakeIdp(lambda request: httpx2.Response(401))
+
+    with caplog.at_level(logging.DEBUG):
+        user = graph_login(db_session, as_entra(settings), idp)
+
+    assert GRAPH_TOKEN not in caplog.text
+    assert GRAPH_TOKEN not in repr(vars(user))
+
+
+def test_graph_photo_needs_the_token(db_session: Session, settings: Settings) -> None:
+    """A login without access token never calls Graph, the claim is passed over quietly."""
+    idp = serving(PNG)
+
+    user = graph_login(db_session, as_entra(settings), idp, token=None)
+
+    assert idp.requests == []
+    assert user.picture_type is None
+
+
+@pytest.mark.parametrize("provider", ["pocketid", "authentik"])
+def test_graph_is_only_asked_with_entra(
+    provider: str, db_session: Session, settings: Settings
+) -> None:
+    """The token of another provider is never sent anywhere.
+
+    :param provider: Provider other than Entra.
+    """
+    idp = serving(PNG)
+
+    graph_login(db_session, settings.model_copy(update={"oidc_provider": provider}), idp)
+
+    assert idp.requests == []
+
+
+def test_graph_photo_switched_off_keeps_the_quiet_transition(
+    db_session: Session, settings: Settings
+) -> None:
+    """With OIDC_GRAPH_PHOTO off Graph is not asked, the claim counts as before (#610)."""
+    idp = serving(PNG)
+    off = as_entra(settings).model_copy(update={"oidc_graph_photo": False})
+
+    user = graph_login(db_session, with_gravatar(off), idp)
+
+    assert [request.url.host for request in idp.requests] == [GRAVATAR_HOST]
+    assert user.picture_source == "gravatar"
+
+
+def test_graph_404_falls_back_to_gravatar(db_session: Session, settings: Settings) -> None:
+    """No photo in Entra: the next source applies and is marked as such."""
+    idp = FakeIdp(by_host(GRAVATAR_HOST)(lambda request: httpx2.Response(200, content=PNG)))
+
+    user = graph_login(db_session, with_gravatar(as_entra(settings)), idp)
+
+    assert [request.url.host for request in idp.requests] == [GRAPH_HOST, GRAVATAR_HOST]
+    assert user.picture_source == "gravatar"
+    assert user.picture_type == "png"
+
+
+def test_graph_404_without_fallback_leaves_the_initials(
+    db_session: Session, settings: Settings
+) -> None:
+    """No photo and no Gravatar: no picture, and a stored one of before goes."""
+    user = log_in_with(db_session, settings, serving(PNG))
+    idp = FakeIdp(lambda request: httpx2.Response(404))
+
+    refresh_picture(user, None, as_entra(settings), idp.client, GRAPH_TOKEN)
+
+    assert [request.url.host for request in idp.requests] == [GRAPH_HOST]
+    assert user.picture_type is None
+    assert user.picture_source is None
+    assert files_of(settings, user) == []
+
+
+def timeout(request: httpx2.Request) -> httpx2.Response:
+    """Answers like an IdP that is too slow.
+
+    :param request: Request of the app.
+    :raises httpx2.ReadTimeout: Always.
+    """
+    raise httpx2.ReadTimeout("slow", request=request)
+
+
+@pytest.mark.parametrize("failure", [401, 403, 500, "timeout", "svg"])
+def test_graph_failure_keeps_the_picture_and_the_login(
+    failure: int | str, db_session: Session, settings: Settings
+) -> None:
+    """401, 403, a timeout or a bad answer: the login runs through, the stored picture stays.
+
+    Gravatar is not asked, because there still is a picture.
+
+    :param failure: Status code, ``timeout`` or ``svg`` for a refused content.
+    """
+    user = log_in_with(db_session, settings, serving(PNG))
+    checksum = user.picture_sha256
+    if failure == "timeout":
+        idp = FakeIdp(timeout)
+    elif failure == "svg":
+        idp = serving(SVG)
+    else:
+        idp = FakeIdp(lambda request: httpx2.Response(int(failure)))
+
+    user = graph_login(db_session, with_gravatar(as_entra(settings)), idp)
+
+    assert [request.url.host for request in idp.requests] == [GRAPH_HOST]
+    assert user.picture_sha256 == checksum
+    assert files_of(settings, user) == ["avatar.png"]
+
+
+def test_graph_failure_without_picture_tries_gravatar(
+    db_session: Session, settings: Settings
+) -> None:
+    """Missing consent and no picture yet: Gravatar still gives the member a picture."""
+    idp = FakeIdp(
+        lambda request: (
+            httpx2.Response(200, content=PNG)
+            if request.url.host == GRAVATAR_HOST
+            else httpx2.Response(403)
+        )
+    )
+
+    user = graph_login(db_session, with_gravatar(as_entra(settings)), idp)
+
+    assert [request.url.host for request in idp.requests] == [GRAPH_HOST, GRAVATAR_HOST]
+    assert user.picture_source == "gravatar"
+
+
+def test_graph_photo_is_not_replaced_by_gravatar_on_the_next_login(
+    db_session: Session, settings: Settings
+) -> None:
+    """The IdP picture comes before Gravatar: a found photo ends the search."""
+    idp = serving(PNG)
+    gravatar = with_gravatar(as_entra(settings))
+
+    graph_login(db_session, gravatar, idp)
+    user = graph_login(db_session, gravatar, idp)
+
+    assert [request.url.host for request in idp.requests] == [GRAPH_HOST, GRAPH_HOST]
+    assert user.picture_source == "idp"
+
+
+def test_manual_picture_is_never_touched(db_session: Session, settings: Settings) -> None:
+    """Several logins by any provider or fallback neither replace nor delete the own picture."""
+    user = log_in_with(db_session, settings, serving(PNG))
+    user.picture_source = "manual"
+    checksum = user.picture_sha256
+    idp = serving(OTHER_PNG)
+
+    for provider_settings in (
+        settings,
+        as_entra(settings),
+        with_gravatar(as_entra(settings)),
+        with_gravatar(settings, fetch_picture=False),
+        settings.model_copy(update={"oidc_fetch_picture": False}),
+    ):
+        user = graph_login(db_session, provider_settings, idp)
+        refresh_picture(user, None, provider_settings, idp.client)
+        refresh_picture(user, "http://elsewhere.test/x.png", provider_settings, idp.client)
+
+    assert idp.requests == []
+    assert user.picture_source == "manual"
+    assert user.picture_sha256 == checksum
+    assert files_of(settings, user) == ["avatar.png"]
+
+
+def test_source_follows_the_order_idp_then_gravatar(
+    db_session: Session, settings: Settings
+) -> None:
+    """The claim is marked idp; without a claim Gravatar takes over and is marked as such."""
+    idp = serving(PNG)
+
+    user = log_in_with(db_session, with_gravatar(settings), idp)
+    assert user.picture_source == "idp"
+
+    refresh_picture(user, None, with_gravatar(settings), idp.client)
+
+    assert user.picture_source == "gravatar"
+
+
+def settings_for(settings: Settings, provider: str, **extra: object) -> Settings:
+    """Builds validated settings for a provider, as the start of the app does.
+
+    :param settings: Settings of the app under test, supply database and data directory.
+    :param provider: Value of ``OIDC_PROVIDER``.
+    :param extra: Further settings, e.g. ``oidc_graph_photo`` or ``oidc_scopes``.
+    :return: Settings with the provider defaults applied.
+    """
+    issuer = {
+        "entra": TENANT_ISSUER,
+        "authentik": "http://idp.test/application/o/tutti/",
+    }.get(provider, "http://idp.test")
+    return Settings(
+        _env_file=None,
+        base_url="http://testserver",
+        database_url=settings.database_url,
+        secret_key="test-secret-key",
+        data_dir=settings.data_dir,
+        oidc_issuer=issuer,
+        oidc_client_id="tutti",
+        oidc_client_secret="test-client-secret",
+        oidc_provider=provider,
+        source_url="https://example.org/tutti",
+        **extra,
+    )
+
+
+def test_login_scope_user_read_only_with_entra_and_the_setting(settings: Settings) -> None:
+    """User.Read is asked with Entra by default, not when switched off, not elsewhere."""
+    assert settings_for(settings, "entra").oidc_scopes == [
+        "openid",
+        "profile",
+        "email",
+        "User.Read",
+    ]
+    assert settings_for(settings, "entra", oidc_graph_photo=False).oidc_scopes == [
+        "openid",
+        "profile",
+        "email",
+    ]
+    assert settings_for(settings, "entra", oidc_fetch_picture=False).oidc_scopes == [
+        "openid",
+        "profile",
+        "email",
+    ]
+    for provider in ("pocketid", "authentik", "authelia", "generic"):
+        assert "User.Read" not in settings_for(settings, provider).oidc_scopes
+
+
+def test_operator_scopes_win_over_the_graph_scope(settings: Settings) -> None:
+    """OIDC_SCOPES set by the operator is used as given, User.Read is not added."""
+    entra = settings_for(settings, "entra", oidc_scopes="openid profile")
+
+    assert entra.oidc_scopes == ["openid", "profile"]
+
+
+def test_login_requests_the_scope_and_api_scopes_stay_clean(settings: Settings) -> None:
+    """The web login sends User.Read to the IdP; the scopes of the native app do not get it."""
+    from tutti.auth.oidc import build_oauth
+
+    entra = settings_for(settings, "entra")
+
+    assert "User.Read" in build_oauth(entra).idp.client_kwargs["scope"].split()
+    assert "User.Read" not in entra.oidc_api_scopes

@@ -43,6 +43,8 @@ ROUTES_WITHOUT_DATA = {
     # The sample project document has no file in the store (#449)
     "/api/v1/g/{slug}/organisation/documents/{document_id}/file",
     "/api/v1/g/{slug}/organisation/documents/{document_id}/preview",
+    # The sample slip template has no picture (#608)
+    "/api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image",
     # The sample setlist is a concert setlist, only repertoire folders have a table (#408)
     "/api/v1/g/{slug}/setlists/{setlist_id}/toc",
     # A folder download job belongs to the member who asked, not even an app admin sees it (#408)
@@ -74,6 +76,9 @@ API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/me/avatar",
     # Own onboarding state of the user (#534), nothing about groups
     "/api/v1/me/onboarding",
+    # The calendar subscription of the user of the token (#604), outside any group
+    "/api/v1/me/calendar",
+    "/api/v1/me/calendar/kinds",
     "/api/v1/accounts",
     "/api/v1/accounts/{account_id}/stats",
     "/api/v1/accounts/{account_id}/exports",

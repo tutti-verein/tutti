@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from tests.api_helpers import anonymous, bearer
 from tests.conftest import recreate_database
 from tests.factories import make_group, make_user
-from tests.helpers import CSRF_TOKEN, sign_session
+from tests.helpers import CSRF_TOKEN, sent_to_login, sign_session
 from tutti.api.routes import server_features
 from tutti.api.tokens import InvalidTokenError
 from tutti.clock import today
@@ -239,7 +239,7 @@ def test_logout_in_the_demo_returns_to_the_demo_page(
     response = demo_client.post("/auth/logout", data=page_csrf(demo_client), follow_redirects=False)
 
     assert response.headers["location"] == "/demo"
-    assert demo_client.get("/g/beispielstadt", follow_redirects=False).status_code == 303
+    assert sent_to_login(demo_client.get("/g/beispielstadt", follow_redirects=False))
 
 
 def test_app_gets_a_token_and_uses_the_api(demo_client: TestClient, demo_group: Group) -> None:

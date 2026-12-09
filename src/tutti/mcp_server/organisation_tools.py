@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tools of the MCP server for the organisation module (#455): projects, tasks, checklists.
+"""Tools of the MCP server for the organisation module (#455, #588): projects, tasks, checklists.
 
 The questions an assistant gets most ("What is still open for the summer fete?", "Who has
 overdue tasks?") and the entries it makes most ("Make tasks out of these minutes", "Tick off
@@ -47,6 +47,8 @@ WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint
 BASE = "/organisation"
 # Most tasks or checklist items one call writes; a protocol rarely has more
 MAX_BATCH = 100
+# Most items of one checklist a call writes, as many as the API takes with a new list
+MAX_ITEMS = 500
 # Fields of a task the tools hand back, enough to talk about it and to change it
 TASK_FIELDS = (
     "id",
@@ -104,6 +106,10 @@ title, work package (new or existing), person (member or free text), due day.
 4. If the tool returns a question (a name fits several members), ask the user which member is \
 meant and pass assignee_membership_id.
 5. Only after the user agreed, call the same tool again with dry_run=false.
+
+The same way for the other parts of an event: checklists with create_checklist, the shift plan \
+with get_shift_plan and create_shifts, people with create_helpers (card index) and the places \
+with assign_helpers; each dry run first, shown as a table, written after the user agreed.
 """
 
 # Description of create_tasks; clients without prompts read the steps of plan_event here
@@ -158,6 +164,43 @@ class TaskDraft(BaseModel):
     due_on: date | None = None
     due_time: time | None = Field(None, description="HH:MM on a quarter of an hour, needs due_on")
     priority: TaskPriority = TaskPriority.NORMAL
+
+
+class ChecklistItemDraft(BaseModel):
+    """One item to enter with ``create_checklist``."""
+
+    title: str = Field(min_length=1, max_length=MAX_NAME)
+    at_time: time | None = Field(None, description="HH:MM on a quarter of an hour, optional")
+    assignee: AssigneeArg = None
+    assignee_membership_id: AssigneeIdArg = None
+
+
+def template_parts(document: dict[str, Any]) -> dict[str, Any]:
+    """Counts what a template brings besides tasks: checklists, shift plan and list to bring.
+
+    :param document: ``document`` of ``GET /templates/{id}``.
+    :return: Figures per part the template has, empty parts left out.
+    """
+    parts: dict[str, Any] = {}
+    checklists = document.get("checklists") or []
+    if checklists:
+        parts["checklists"] = {
+            "count": len(checklists),
+            "items": sum(len(entry.get("items") or []) for entry in checklists),
+        }
+    extras = document.get("extras") or {}
+    shifts = extras.get("shifts") or {}
+    if shifts.get("days") or shifts.get("areas"):
+        parts["shift_plan"] = {
+            "days": len(shifts.get("days") or []),
+            "areas": len(shifts.get("areas") or []),
+            "shifts": len(shifts.get("shifts") or []),
+            "places": sum(entry.get("needed", 1) for entry in shifts.get("shifts") or []),
+        }
+    bring = extras.get("bring") or {}
+    if bring.get("categories"):
+        parts["bring_list"] = {"categories": len(bring["categories"])}
+    return parts
 
 
 def fold(text: str) -> str:
@@ -691,6 +734,168 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         return {"items": done, "failed": failed}
 
     @server.tool(annotations=WRITE)
+    async def create_checklist(
+        ctx: Context,
+        project_id: ProjectIdArg,
+        name: Annotated[str, Field(min_length=1, max_length=MAX_NAME)],
+        items: Annotated[
+            list[ChecklistItemDraft],
+            Field(max_length=MAX_ITEMS, description="Items in their order"),
+        ],
+        group: GroupArg = None,
+        package: Annotated[
+            str | None,
+            Field(max_length=MAX_NAME, description="Name of an existing work package, optional"),
+        ] = None,
+        dry_run: DryRunArg = True,
+    ) -> dict[str, Any]:
+        """Enter a checklist with its items in a project, e.g. one sheet of last year's
+        checklist: items with an optional time and responsible person. When the project already
+        has a checklist of this name, the items are added at its end instead. Runs as a dry run
+        by default: shows the items and how each name was matched (member or free text) and
+        writes nothing. Already the dry run checks the rules (times on a quarter of an hour, an
+        existing work package); with errors or an open question nothing is written. A new
+        checklist is written at once with all its items. Needs organisation.schreiben."""
+        base = f"{BASE}/projects/{project_id}"
+        project = await call(ctx, group, "GET", base)
+        people = await load_people(ctx, group)
+        title = " ".join(name.split())
+        errors: list[dict[str, str]] = []
+        package_id = None
+        if package:
+            packages = await call(ctx, group, "GET", f"{base}/packages")
+            found = [entry for entry in packages if fold(entry["name"]) == fold(package)]
+            if found:
+                package_id = found[0]["id"]
+            else:
+                names = ", ".join(entry["name"] for entry in packages) or "keine"
+                errors.append(
+                    {"package": package, "error": f"Dieses Arbeitspaket fehlt. Vorhanden: {names}."}
+                )
+        lists = await call(ctx, group, "GET", f"{base}/checklists")
+        same = [entry for entry in lists if fold(entry["name"]) == fold(title)]
+        target = same[0] if same else None
+        planned = []
+        for draft in items:
+            person = people.resolve(draft.assignee, draft.assignee_membership_id)
+            try:
+                at_time = check_time(draft.at_time, "at_time")
+            except PlanningError as error:
+                errors.append({"title": draft.title, "error": str(error)})
+                continue
+            body = {
+                "title": draft.title.strip(),
+                "at_time": at_time.strftime("%H:%M") if at_time else None,
+                **person_fields(person, "assignee"),
+            }
+            planned.append((body, person))
+        question = people.question()
+        if question:
+            return question
+        if errors:
+            return {
+                "dry_run": dry_run,
+                "written": False,
+                "errors": errors,
+                "note": "Nichts geschrieben. Bitte die genannten Einträge korrigieren.",
+            }
+        preview = [
+            {"title": body["title"], "at_time": body["at_time"], "assignee": person}
+            for body, person in planned
+        ]
+        if dry_run:
+            return {
+                "dry_run": True,
+                "written": False,
+                "project": project["name"],
+                "checklist": title,
+                "existing_checklist_id": target["id"] if target else None,
+                "existing_items": len(target["items"]) if target else 0,
+                "items": preview,
+                "note": "Nichts geschrieben. Zum Eintragen noch einmal mit dry_run=false aufrufen."
+                + (" Die Einträge kommen an das Ende der vorhandenen Liste." if target else ""),
+            }
+        if target is None:
+            created = await call(
+                ctx,
+                group,
+                "POST",
+                f"{base}/checklists",
+                body={
+                    "name": title,
+                    "package_id": package_id,
+                    "items": [body for body, _ in planned],
+                },
+            )
+            return {
+                "dry_run": False,
+                "written": True,
+                "checklist_id": created["id"],
+                "checklist": created["name"],
+                "items": [{"id": item["id"], "title": item["title"]} for item in created["items"]],
+                "failed": [],
+            }
+        written = []
+        failed = []
+        for body, _ in planned:
+            try:
+                item = await call(
+                    ctx, group, "POST", f"{BASE}/checklists/{target['id']}/items", body=body
+                )
+            except ToolError as error:
+                failed.append({"title": body["title"], "error": str(error)})
+                continue
+            written.append({"id": item["id"], "title": item["title"]})
+        return {
+            "dry_run": False,
+            "written": bool(written),
+            "checklist_id": target["id"],
+            "checklist": target["name"],
+            "items": written,
+            "failed": failed,
+        }
+
+    @server.tool(annotations=WRITE)
+    async def update_checklist_item(
+        ctx: Context,
+        item_id: Annotated[uuid.UUID, Field(description="UUID of the item (see get_project)")],
+        group: GroupArg = None,
+        title: Annotated[str | None, Field(min_length=1, max_length=MAX_NAME)] = None,
+        at_time: Annotated[time | None, Field(description="HH:MM on a quarter of an hour")] = None,
+        clear_time: Annotated[bool, Field(description="true removes the time")] = False,
+        assignee: AssigneeArg = None,
+        assignee_membership_id: AssigneeIdArg = None,
+        position: Annotated[
+            int | None, Field(ge=0, description="New place in the list, 0 is the first")
+        ] = None,
+    ) -> Any:
+        """Change one checklist item directly: title, time, responsible person or its place in
+        the list (to reorder). Only the fields you pass change. Tick items off with
+        check_items. Needs organisation.schreiben."""
+        patch: dict[str, Any] = {}
+        if title is not None:
+            patch["title"] = title
+        if clear_time:
+            patch["at_time"] = None
+        elif at_time is not None:
+            try:
+                patch["at_time"] = check_time(at_time, "at_time").strftime("%H:%M")  # type: ignore[union-attr]
+            except PlanningError as error:
+                raise ToolError(str(error)) from error
+        if position is not None:
+            patch["position"] = position
+        if assignee is not None or assignee_membership_id is not None:
+            people = await load_people(ctx, group)
+            person = people.resolve(assignee, assignee_membership_id)
+            question = people.question()
+            if question:
+                return question
+            patch.update(person_fields(person, "assignee"))
+        if not patch:
+            raise ToolError("Keine Änderung angegeben.")
+        return await call(ctx, group, "PATCH", f"{BASE}/checklist-items/{item_id}", body=patch)
+
+    @server.tool(annotations=WRITE)
     async def plan_from_template(
         ctx: Context,
         template: Annotated[str, Field(description="UUID or name of the template")],
@@ -718,12 +923,16 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
         ] = None,
         dry_run: DryRunArg = True,
     ) -> dict[str, Any]:
-        """Plan a new project from a template for recurring events, e.g. the spring concert:
-        all tasks, milestones and checklists move to the new anchor day, the persons come from
-        the last project of the template unless given. Runs as a dry run by default: shows the
-        days, entries and persons and writes nothing."""
+        """Plan a new project from a template for recurring events, e.g. the spring concert or
+        a yearly fête: all tasks, milestones and checklists move to the new anchor day, and the
+        shift plan (days, areas, shifts, places needed, functions of the responsible people)
+        and the list to bring come along when the template has them; the persons come from the
+        last project of the template unless given. Shifts come without people: fill them with
+        assign_helpers. Runs as a dry run by default: shows the days, entries, persons and what
+        else the template brings (parts) and writes nothing."""
         templates = await call(ctx, group, "GET", f"{BASE}/templates")
         chosen = find_template(templates, template)
+        content = await call(ctx, group, "GET", f"{BASE}/templates/{chosen['id']}")
         members = await load_people(ctx, group)
         preview = await call(
             ctx, group, "GET", f"{BASE}/templates/{chosen['id']}/preview", {"anchor": anchor}
@@ -785,6 +994,7 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
                 "lead": chosen_lead,
                 "people": chosen_people,
                 "rows": preview["rows"],
+                "parts": template_parts(content["document"]),
                 "note": "Nichts geschrieben. Zum Anlegen noch einmal mit dry_run=false aufrufen.",
             }
         if chosen_lead is None:

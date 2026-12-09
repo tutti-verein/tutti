@@ -2,9 +2,10 @@
 {# Shift plan of a project (#541, shift_routes.show_shift_plan): a tab per day (set-up, event days, tear-down), the
    figures of the day, first and last of the whole event, then the grid like the old spreadsheet: a column per area
    with its responsible people, first and last, a row per shift block, in each cell the shifts (_shift_cell.html).
-   "Nur offene" keeps only cells with open places (the project page links there, also per area). With
-   organisation.schichten the page offers setup, new shifts, duties and "Einteilen" per cell; everybody who reads the
-   plan sees names only. Context: project, plan, grid (DayGrid or none), open_only, area_id, can_shifts, project_url,
+   "Nur offene" keeps only cells with open places (the project page links there, also per area) and prints the
+   working copy with gaps and people not asked yet marked (#614); otherwise print and PDF are the sheet to hang up. With
+   organisation.schichten the page offers setup, new shifts, duties, the info sheets (#607) and "Einteilen" per cell;
+   everybody who reads the plan sees names only. Context: project, plan, grid (DayGrid or none), open_only, area_id, can_shifts, project_url,
    base, org_base and the labels. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
@@ -17,16 +18,21 @@
   </div>
   <div class="nw-actions">
     {% if can_shifts %}
-    {% if plan.days and plan.areas %}<a class="btn btn-primary" href="{{ base }}/new{% if grid %}?day={{ grid.day.id }}{% endif %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Schicht") }}</a>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ base }}/setup"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Tage und Bereiche") }}</a>
     {% if plan.days %}<a class="btn btn-outline-secondary" href="{{ base }}/roles{% if grid %}?day={{ grid.day.day.isoformat() }}{% endif %}"><i class="bi bi-person-badge" aria-hidden="true"></i> {{ _("Dienste") }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ project_url }}/info-sheet"><i class="bi bi-file-earmark-person" aria-hidden="true"></i> {{ _("Infozettel") }}</a>
     {% endif %}
     {% if plan.views %}
     <a class="btn btn-outline-secondary" href="{{ base }}/people"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Personen") }}</a>
     {% if grid %}
-    <a class="btn btn-outline-secondary" href="{{ base }}/print?day={{ grid.day.day.isoformat() }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Drucken") }}</a>
-    <a class="btn btn-outline-secondary" href="{{ base }}.pdf?day={{ grid.day.day.isoformat() }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+    {# The sheet to hang up has no marks; "Nur offene" is the working view and prints with them (#614) #}
+    {% set marks_query = "&marks=both" if open_only else "" %}
+    <a class="btn btn-outline-secondary" href="{{ base }}/print?day={{ grid.day.day.isoformat() }}{{ marks_query }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Drucken") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}.pdf?day={{ grid.day.day.isoformat() }}{{ marks_query }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
     {% endif %}
+    {% endif %}
+    {% if can_shifts %}
+    {% if plan.days and plan.areas %}<a class="btn btn-primary" href="{{ base }}/new{% if grid %}?day={{ grid.day.id }}{% endif %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Schicht") }}</a>{% endif %}
     {% endif %}
   </div>
 </div>

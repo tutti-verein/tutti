@@ -38,6 +38,9 @@ from tutti.auth.providers import warn_about_app_login
 from tutti.auth.routes import router as auth_router
 from tutti.auth.session import LoginRequiredError, redirect_to_login
 from tutti.auth.session_middleware import RotatingSessionMiddleware
+from tutti.calendar_feed.api import router as api_calendar_router
+from tutti.calendar_feed.routes import feed_router as calendar_feed_router
+from tutti.calendar_feed.routes import page_router as calendar_page_router
 from tutti.config import Settings, get_settings
 from tutti.db import DbSession, make_engine
 from tutti.db_outage import RetryReadsMiddleware, database_unavailable
@@ -210,6 +213,10 @@ ALL_ROUTERS = [
     api_links_router,
     app_setup_router,
     api_labels_router,
+    # Calendar subscription (#604): the feed of the secret link, the page and the API of the user
+    calendar_feed_router,
+    calendar_page_router,
+    api_calendar_router,
     # Answers 404 outside the demo
     demo_router,
     # Routers of the modules come from the registry, the core imports none of them by name

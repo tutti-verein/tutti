@@ -1,0 +1,53 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Picker for the parts of a set (#631, set_routes.py): search, filters, ticked list and the button that
+   adds them. Content of the modal on the detail page (loaded by htmx) and of the page part_picker.html.
+   Two forms: the filters (GET, htmx refreshes only #part-picker-pick while typing, so the search field
+   keeps its focus) and the tick list (POST, all or none). What is ticked travels with every refresh
+   (hx-include of the checked boxes) and comes back as the list "Ausgewählt". Without JavaScript the
+   filter button reloads the page and the ticked boxes are lost; the buttons of the pager do the same. #}
+<div id="part-picker">
+  <form method="get" action="{{ picker_path }}" id="part-picker-filters" class="nw-filters" role="search"
+        hx-get="{{ picker_path }}" hx-target="#part-picker-pick" hx-include="#part-picker-pick input[name=item_ids]:checked"
+        hx-trigger="input changed delay:300ms from:input[name=q], change from:select, submit">
+    <div class="nw-search">
+      <i class="bi bi-search" aria-hidden="true"></i>
+      <label class="visually-hidden" for="picker-q">{{ _("Suche nach Nummer, Bezeichnung, Seriennummer oder Hersteller") }}</label>
+      <input class="form-control" id="picker-q" name="q" type="search" value="{{ q }}" placeholder="{{ _("Nummer, Name, Hersteller …") }}">
+    </div>
+    <div class="row g-2">
+      <div class="col-6">
+        <label class="form-label" for="picker-in">{{ _("Objektart") }}</label>
+        <select class="form-select" id="picker-in" name="in">
+          <option value="">{{ _("Alle") }}</option>
+          {% for kind in areas %}
+          <option value="{{ kind.key }}"{{ " selected" if kind.key == filter_area }}>{{ kind.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6">
+        <label class="form-label" for="picker-category">{{ _("Kategorie") }}</label>
+        <select class="form-select" id="picker-category" name="category">
+          <option value="">{{ _("Alle") }}</option>
+          {% for kind, options in category_options if options %}
+          <optgroup label="{{ kind.label }}">
+            {% for option in options %}<option value="{{ option.id }}"{{ " selected" if option.id == category_id }}>{{ option.name }}</option>{% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    {# Only needed without JavaScript, htmx filters while typing #}
+    <noscript><button class="btn btn-outline-secondary mt-2">{{ _("Filtern") }}</button></noscript>
+  </form>
+
+  <form method="post" action="{{ picker_path }}" id="part-picker-form" class="mt-3">
+    {% include "_csrf.html" %}
+    <div id="part-picker-pick" aria-live="polite">
+      {% include "inventory/_part_picker_pick.html" %}
+    </div>
+    <div class="nw-actions mt-3">
+      {% if picker_cancel_href %}<a class="btn btn-outline-secondary" href="{{ picker_cancel_href }}">{{ _("Abbrechen") }}</a>{% endif %}
+      <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Ausgewählte hinzufügen") }}</button>
+    </div>
+  </form>
+</div>

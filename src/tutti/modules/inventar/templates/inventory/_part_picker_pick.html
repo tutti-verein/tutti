@@ -1,0 +1,51 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The lists of the part picker (#631): refused items of the last try, the items ticked so far and the
+   candidates of this page with their pager. Swapped alone by htmx on every filter or page change
+   (hx-target part-picker-pick). Ticked boxes are named item_ids and sit inside the POST form. #}
+{% set base = "?q=" ~ (q|urlencode) ~ "&in=" ~ filter_area ~ "&category=" ~ (category_id or "") %}
+{% macro row(v, checked) %}
+<li class="nw-row">
+  <label class="nw-part-pick">
+    <input class="form-check-input" type="checkbox" name="item_ids" value="{{ v.item.id }}"{{ " checked" if checked }}>
+    <span class="nw-part-text">
+      <strong>{{ v.item.number }}</strong> · {{ v.item.name }}
+      <small class="nw-muted d-block">{{ areas_by_key[v.item.area].label }}{% if names.get(v.item.category_id) %} · {{ names[v.item.category_id] }}{% endif %}</small>
+    </span>
+  </label>
+</li>
+{% endmacro %}
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+{% if problems %}
+<div class="alert alert-danger" role="alert">
+  <p class="mb-1">{{ _("Nicht alle Gegenstände können Teil des Satzes werden. Es wurde nichts hinzugefügt.") }}</p>
+  <ul class="mb-0">
+    {% for problem in problems %}<li>{{ problem.label or problem.item_id }}: {{ problem.error }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% if chosen %}
+<h3 class="h6 mt-3">{{ _("Ausgewählt (%(num)s)", num=chosen|length) }}</h3>
+<ul class="nw-list">
+  {% for v in chosen %}{{ row(v, true) }}{% endfor %}
+</ul>
+{% endif %}
+<h3 class="h6 mt-3">{{ _("Verfügbare Gegenstände") }}</h3>
+<p class="nw-count">{{ ngettext("%(num)s Gegenstand", "%(num)s Gegenstände", total) }}</p>
+{% if candidates %}
+<ul class="nw-list">
+  {% for v in candidates %}{{ row(v, false) }}{% endfor %}
+</ul>
+{% else %}
+<p class="nw-muted">{% if q or filter_area or category_id %}{{ _("Keine Treffer. Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}{% else %}{{ _("Es gibt keine Gegenstände, die Teil eines Satzes werden können.") }}{% endif %}</p>
+{% endif %}
+{% if page > 1 or has_next_page %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if page > 1 %}
+  <a class="btn btn-outline-secondary" href="{{ picker_path }}{{ base }}&page={{ page - 1 }}" hx-get="{{ picker_path }}{{ base }}&page={{ page - 1 }}" hx-target="#part-picker-pick" hx-include="#part-picker-pick input[name=item_ids]:checked"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>
+  {% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(count)s", page=page, count=page_count) }}</span>
+  {% if has_next_page %}
+  <a class="btn btn-outline-secondary" href="{{ picker_path }}{{ base }}&page={{ page + 1 }}" hx-get="{{ picker_path }}{{ base }}&page={{ page + 1 }}" hx-target="#part-picker-pick" hx-include="#part-picker-pick input[name=item_ids]:checked">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+  {% endif %}
+</nav>
+{% endif %}

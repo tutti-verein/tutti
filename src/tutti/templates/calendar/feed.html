@@ -1,0 +1,118 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Kalender-Abo" under "Für mich" (#604). The secret link belongs to the user and is the same
+   in every group. Without a link: what the subscription does and "Link erzeugen". Right after
+   making it (feed_url set, only in the answer to the form): the link with "Abonnieren"
+   (webcal://), "Link kopieren" (static/js/copy.js) and short guides for Apple, Google and Outlook.
+   Later: when it was made and last fetched, the choice of kinds, make anew and delete. Expects
+   ctx, feed, kinds (key, label, selected), feed_url, webcal_url and error. #}
+{% extends "group_base.html" %}
+{% block scripts %}{% if feed_url %}<script src="{{ url_for('static', path='js/copy.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Kalender-Abo") }}</h1>
+    <p>{{ _("Deine Aufgaben und Termine aus Tutti in Apple Kalender, Google Kalender oder Outlook.") }}</p>
+  </div>
+</div>
+
+{% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+
+{% if feed_url %}
+<section class="nw-section" aria-labelledby="calendar-link-heading">
+  <h2 id="calendar-link-heading">{{ _("Dein Link") }}</h2>
+  <div class="nw-card nw-form">
+    <p class="mb-0"><strong>{{ _("Du siehst den Link nur jetzt.") }}</strong> {{ _("Tutti speichert ihn nicht lesbar. Brauchst du ihn später wieder, erzeuge einen neuen.") }}</p>
+    <div class="nw-copy-row">
+      <code class="nw-copy-value" id="calendar-url">{{ feed_url }}</code>
+      <button type="button" class="btn btn-outline-secondary nw-copy" data-copy-target="calendar-url" data-copied="{{ _("Kopiert") }}"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="nw-copy-label" aria-live="polite">{{ _("Link kopieren") }}</span></button>
+    </div>
+    <div><a class="btn btn-primary" href="{{ webcal_url }}"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Abonnieren") }}</a></div>
+    <p class="nw-muted mb-0">{{ _("Wer den Link kennt, sieht deine Einträge. Gib ihn nicht weiter.") }}</p>
+  </div>
+</section>
+
+<section class="nw-section" aria-labelledby="calendar-guides-heading">
+  <h2 id="calendar-guides-heading">{{ _("So abonnierst du") }}</h2>
+  <div class="nw-card">
+    <details>
+      <summary>{{ _("Apple Kalender (iPhone, iPad, Mac)") }}</summary>
+      <p class="mt-2 mb-0">{{ _("Tippe auf „Abonnieren“ und bestätige. Am Mac geht es auch über „Ablage“ › „Neues Kalenderabonnement“ mit dem kopierten Link.") }}</p>
+    </details>
+    <details class="mt-2">
+      <summary>{{ _("Google Kalender") }}</summary>
+      <p class="mt-2 mb-0">{{ _("Kopiere den Link. Öffne Google Kalender im Browser, dann „Weitere Kalender“ › „Per URL“ und füge ihn ein. Google holt Änderungen oft erst nach einigen Stunden.") }}</p>
+    </details>
+    <details class="mt-2">
+      <summary>{{ _("Outlook") }}</summary>
+      <p class="mt-2 mb-0">{{ _("Kopiere den Link. In Outlook „Kalender hinzufügen“ › „Aus dem Internet abonnieren“ wählen und den Link einfügen.") }}</p>
+    </details>
+  </div>
+</section>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="calendar-state-heading">
+  <h2 id="calendar-state-heading">{{ _("Abo") }}</h2>
+  <div class="nw-card nw-form">
+    {% if feed %}
+    <p class="mb-0">
+      {{ _("Link erzeugt am %(when)s.", when=feed.created_at | datetime_de) }}
+      {% if feed.last_fetched_at %}{{ _("Zuletzt abgerufen am %(when)s.", when=feed.last_fetched_at | datetime_de) }}{% else %}{{ _("Noch von keinem Kalender abgerufen.") }}{% endif %}
+    </p>
+    <p class="nw-muted mb-0">{{ _("Ein neuer Link macht den alten sofort ungültig, etwa wenn du ihn versehentlich weitergegeben hast. Danach musst du neu abonnieren.") }}</p>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post" action="/g/{{ ctx.group.slug }}/calendar/link" data-confirm="{{ _("Neuen Link erzeugen? Der alte funktioniert dann nicht mehr.") }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neuen Link erzeugen") }}</button>
+      </form>
+      <form method="post" action="/g/{{ ctx.group.slug }}/calendar/delete" data-confirm="{{ _("Link löschen? Dein Kalender bekommt dann keine Einträge mehr.") }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Link löschen") }}</button>
+      </form>
+    </div>
+    {% else %}
+    <p class="mb-0">{{ _("Du erzeugst einen persönlichen Link und abonnierst ihn in deinem Kalender. Er zeigt deine Einträge aus allen deinen Gruppen.") }}</p>
+    <form method="post" action="/g/{{ ctx.group.slug }}/calendar/link">
+      {% include "_csrf.html" %}
+      <button class="btn btn-primary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Link erzeugen") }}</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if feed %}
+<section class="nw-section" aria-labelledby="calendar-kinds-heading">
+  <h2 id="calendar-kinds-heading">{{ _("Was der Kalender zeigt") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/calendar/kinds" class="nw-card nw-form">
+    {% include "_csrf.html" %}
+    {% if kinds %}
+    <fieldset>
+      <legend class="visually-hidden">{{ _("Einträge im Kalender") }}</legend>
+      <div class="nw-checks nw-checks-list">
+        {% for key, label, selected in kinds %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="kinds" id="kind-{{ key }}" value="{{ key }}"{% if selected %} checked{% endif %}>
+          <label class="form-check-label" for="kind-{{ key }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("In deinen Gruppen gibt es gerade nichts für den Kalender.") }}</p>
+    {% endif %}
+  </form>
+</section>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="calendar-limits-heading">
+  <h2 id="calendar-limits-heading">{{ _("Gut zu wissen") }}</h2>
+  <div class="nw-card">
+    <ul class="nw-muted mb-0">
+      <li>{{ _("Kalender fragen von sich aus nach, Google oft erst nach mehreren Stunden. Für kurzfristige Änderungen schau in Tutti.") }}</li>
+      <li>{{ _("Das Abo ist nur zum Lesen: Abhaken und Ändern geht weiter nur in Tutti.") }}</li>
+      <li>{{ _("Je Eintrag stehen nur Titel, Tag oder Uhrzeit, Ort, Gruppe und ein Link nach Tutti im Kalender. Beschreibungen, Notizen und Namen anderer bleiben in Tutti.") }}</li>
+      <li>{{ _("Verlierst du ein Recht oder verlässt eine Gruppe, verschwinden ihre Einträge beim nächsten Abruf.") }}</li>
+    </ul>
+  </div>
+</section>
+{% endblock %}

@@ -20,6 +20,7 @@ from sqlalchemy import select
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import _, ngettext
 from tutti.models import InventoryCount, InventoryCountEntry, InventoryItem, ItemCondition, User
 from tutti.modules.inventar.access import ISSUE, InventoryWriteAccess
@@ -283,7 +284,7 @@ def issued_out(
     for item_id, loans in open_item_loans(db, list(by_item)).items():
         text = _("{count} ausgegeben").format(count=issued_units(loans))
         shown = [
-            f"{loan.recipient_name} {loan.quantity}"
+            f"{shown_recipient(loan.recipient_name)} {loan.quantity}"
             for loan in loans
             if names and loan.group_id == ctx.group.id
         ]

@@ -30,8 +30,9 @@ OIDC_ADMIN_GROUPS=tutti-admins
 2. Under *Certificates & secrets*, create a client secret with an expiry date and enter the **value** (not the ID) as `OIDC_CLIENT_SECRET`.
 3. Under *App roles*, create the role `tutti-admins` for users and groups. Tutti needs no other roles. What matters is the role's *value*. Tutti reads it from the `roles` claim, because Entra's `groups` claim contains only object IDs.
 4. Under *Enterprise applications → Tutti → Properties*, set *Assignment required* to *Yes* and under *Users and groups* assign people or groups, app admins with the role `tutti-admins`, everyone else without a role. Whoever has no assignment cannot sign in. Assigning whole groups instead of individual people requires Entra ID P1 or higher.
-5. Optional, for the email address: Under *Token configuration*, add the optional claim `email` for the ID token. If it is missing, Tutti asks the userinfo endpoint, and sign-in continues even without an email address.
-6. `OIDC_ISSUER` is the v2.0 issuer of exactly one tenant, with the tenant ID (GUID) and without a trailing slash. Otherwise startup aborts. `OIDC_ADMIN_GROUPS` is the value of the admin role. Tutti identifies users at Entra by `oid` (object ID), not by `sub`, because `sub` is a different value for every application. Web login and native app would otherwise create two users. `OIDC_SCOPES` must not contain a scope of your own API, that belongs in `OIDC_API_SCOPES`.
+5. For the email address: Under *Token configuration → Add optional claim*, choose the token type *ID* and add the claim `email`. If Entra offers to grant the Graph permission `email` as well, confirm it. Entra otherwise does not reliably send `email` in the ID token, not even for members of your own tenant who have a mailbox. Tutti then also asks the userinfo endpoint, but in one observed case the address did not arrive there either, and the member list shows no email address. With the claim, Tutti takes over the address at the member's next sign-in. According to the Microsoft docs, not yet checked on the tenant: whether the claim actually delivers the address in this case. If the address is still missing, sign-in continues without it. Entra only sends `email` if the *Email* field (`mail`) of the user is filled in, which is often not the case for accounts without a mailbox. If the sign-in name (UPN) equals the real mail address, Tutti takes `preferred_username` or `upn` instead with `OIDC_EMAIL_FROM_USERNAME=true`. This is fine with Entra ID because the administrator assigns the UPN and users cannot change it themselves. Do not set the switch for providers where users can edit their sign-in name: the address is also used to find a user (for example as new owner) and appears in the API, so someone could impersonate another person. Every member sees under *My profile* whether an address arrives and where it comes from.
+6. For the member's photo (default, `OIDC_GRAPH_PHOTO=true`): Under *API permissions → Add a permission → Microsoft Graph → Delegated permissions*, add `User.Read` (often already present on new registrations) and grant consent. Add the permission **before updating** to this version and grant it for the whole tenant under *Grant admin consent*. Tutti requests `User.Read` at login and uses the access token only to fetch the member's own photo. Without the consent, Entra decides at sign-in: if the user may consent themselves, they see an additional consent page. If user consent is blocked in the tenant, the login fails with "Admin approval required" before Tutti sees it. Anyone who does not want to grant the permission sets `OIDC_GRAPH_PHOTO=false`. Details in [Profile pictures](profilbilder.md#photo-from-microsoft-entra-id).
+7. `OIDC_ISSUER` is the v2.0 issuer of exactly one tenant, with the tenant ID (GUID) and without a trailing slash. Otherwise startup aborts. `OIDC_ADMIN_GROUPS` is the value of the admin role. Tutti identifies users at Entra by `oid` (object ID), not by `sub`, because `sub` is a different value for every application. Web login and native app would otherwise create two users. `OIDC_SCOPES` must not contain a scope of your own API, that belongs in `OIDC_API_SCOPES`.
 
 ```
 OIDC_PROVIDER=entra
@@ -41,6 +42,40 @@ OIDC_ADMIN_GROUPS=tutti-admins
 # optional: nur diese Rollen dürfen hinein (dafür eine zweite App-Rolle anlegen), die Admin-Rolle zählt immer mit
 OIDC_REQUIRED_GROUPS=tutti-admins,tutti-nutzer
 ```
+
+## Peculiarities of Microsoft Entra ID
+
+Entra ID behaves differently from PocketID, Authentik and Authelia in a few places. The points here explain what stands out during setup, and when not to look for a bug in Tutti. What Tutti does is backed by the code. Statements about Entra itself that have not yet been checked on a tenant carry the note "according to the Microsoft docs, not yet checked on the tenant".
+
+### Difference from PocketID
+
+- **Sign-in:** PocketID issues refresh tokens without a fixed upper limit, so the MCP sign-in of an assistant lasts there. Entra limits tokens, and tenant policies can force a new sign-in. Having to sign in again after some time is therefore expected with Entra and not a fault of Tutti.
+- **Picture and address:** PocketID delivers `picture` and `email` as claims. With Entra the picture only comes through Microsoft Graph, and `email` only when the *Email* field of the user is filled.
+- **Groups:** Entra issues groups only as object IDs. Tutti therefore reads app roles from the `roles` claim (see [Microsoft Entra ID](#microsoft-entra-id), step 3).
+
+### Email address
+
+- The scopes `openid`, `profile`, `email` and `offline_access` are not enough on their own. Entra sends the `email` claim only when the attribute *Email* (`mail`) of the user is filled. For plain Entra accounts without a mailbox or Microsoft 365 licence it is often empty, even when the sign-in name (UPN) looks like an address.
+- As a substitute, Tutti takes the claim `preferred_username` or `upn` with `OIDC_EMAIL_FROM_USERNAME=true`. That only works when the UPN is the real address. The conditions are in [Configuration](konfiguration.md) and in step 5 above.
+- The optional claim `email` for the ID token is added under *Token configuration* of the app registration. Every member sees under *My profile* whether and from where an address arrives.
+- Without an address the Gravatar fallback does not work and the initials remain.
+
+### Profile picture
+
+- Entra sets the claim `picture` to an address at Microsoft Graph. The picture is only available with a Graph token with `User.Read`. Tutti never fetches an address outside the host of the issuer. With Entra that is expected and stays silent, with other providers the log shows a warning "Picture claim ignored".
+- Tutti fetches the photo itself through Graph (`OIDC_GRAPH_PHOTO`, on by default). For that, `User.Read` must be added as a delegated permission and admin consent granted **before the update**. Otherwise every user sees a consent page, or the login fails when the tenant blocks user consent. The steps are in step 6 above, the details in [Profile pictures](profilbilder.md#photo-from-microsoft-entra-id). According to the Microsoft docs, not yet checked on the tenant: whether Entra shows a consent page or rejects the login for `User.Read` without admin consent depends on the consent settings of the tenant.
+- Without a photo in Entra, Tutti asks Gravatar (with `GRAVATAR_FALLBACK=true`, privacy note in [Profile pictures](profilbilder.md#profile-pictures-from-gravatar)). A picture uploaded by the member (`PROFILE_PICTURE_UPLOAD`) takes precedence over all sources, see [Profile pictures](profilbilder.md#uploading-your-own-picture).
+
+### MCP sign-in
+
+The steps for the app registration `Tutti MCP` are in [MCP server](mcp.md#microsoft-entra-id). These points decide how long a sign-in lasts:
+
+- **Platform type of the redirect URI:** The assistant is a public client, so the URI belongs on the platform *Public client/native (mobile and desktop)*, with *Allow public client flows* = *Yes*. According to the Microsoft docs, not yet checked on the tenant: if the same URI is on the platform *Single-page application*, the refresh token expires after 24 hours. With a public client it lasts considerably longer (up to 90 days with use). The platform *Web* demands a client secret, which an assistant does not have.
+- **`offline_access`:** The scope belongs in `MCP_OIDC_SCOPES`, and the assistant must request it. Otherwise Entra issues no refresh token and the sign-in ends with the lifetime of the access token. Whether Claude requests the scope when the connector is created has not yet been checked on the tenant.
+- **Admin consent:** The scope `https://<host>/mcp/access` needs admin consent (step 3 of the guide), otherwise Entra asks every member individually.
+- **Lifetime of access tokens:** According to the Microsoft docs, not yet checked on the tenant: access tokens last about 60 to 90 minutes. After that the server answers `401` and the log shows "API token refused" with a note about an expired token. That is normal and not a fault: the assistant gets a new access token with the refresh token.
+- **Tenant policies:** According to the Microsoft docs, not yet checked on the tenant: Conditional Access with *sign-in frequency*, token lifetime policies and the security defaults can force a new sign-in, even with a valid token. A reset password invalidates refresh tokens.
+- **Narrowing down frequent sign-ins:** First check the platform type of the redirect URI, then `offline_access` in `MCP_OIDC_SCOPES`, then the policies of the tenant.
 
 ## Authentik
 
@@ -98,6 +133,10 @@ OIDC_ADMIN_GROUPS=tutti-admins
 ## MCP server
 
 The optional [MCP server](mcp.md) for AI assistants needs its own public client at the provider with its own audience (`MCP_OIDC_AUDIENCE`), with PocketID plus an API with the address of the server, with Entra its own app registration. The steps per provider are in [MCP server](mcp.md#providers). Members sign in through it and act with their own permissions. A login with a subject of former service users (`mcp:<name>`) is rejected.
+
+## Exception: secret calendar link
+
+Sign-in otherwise runs only through OIDC. The link of the calendar subscription (`/calendar/<token>.ics`) is a deliberate exception: it releases only a few entries (title, day or time, place) and only for reading, the member can renew or delete it at any time, and the permissions are checked again on every fetch. See [Calendar subscription](betrieb.md#calendar-subscription).
 
 ## Who may sign in
 

@@ -572,7 +572,7 @@ def test_retire_form_retires_picked_entries(
     db_session.expire_all()
     assert lost.retired_on is not None
     assert lost.retired_reason is not None
-    assert "nicht gefunden" in lost.retired_reason
+    assert lost.retired_reason.startswith("inventory-count:")
     assert other.retired_on is None
 
 

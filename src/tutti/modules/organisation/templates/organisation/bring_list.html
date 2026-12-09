@@ -5,7 +5,7 @@
    same day. A row of sums closes each day; a click on a category leads to its pledges. With organisation.helfer a
    form adds a category to a day. Days come from the shift plan; without days the page points there. Context:
    project, bring (BringList), last_year (LastYear or none), can_helpers, can_shifts, values, errors, project_url,
-   base, org_base and the labels. #}
+   base, org_base, slips_url (print page of the slips, #608) and the labels. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "organisation/_bring_macros.html" import balance %}
@@ -45,6 +45,7 @@
     {% if day_list.views %}
     <div class="nw-actions">
       <a class="btn btn-outline-secondary" href="{{ base }}/print?day={{ day_list.day.day.isoformat() }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Liste für die Theke") }}</a>
+      {% if can_helpers %}<a class="btn btn-outline-secondary" href="{{ slips_url }}?day={{ day_list.day.day.isoformat() }}"><i class="bi bi-card-text" aria-hidden="true"></i> {{ _("Zettel drucken") }}</a>{% endif %}
     </div>
     {% endif %}
   </div>

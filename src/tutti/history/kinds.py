@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from tutti.display_text import shown
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_
 
 # Events every module may write, with their German names
@@ -62,9 +63,13 @@ class HistoryKind:
 
         :param event: Stored event.
         :param data: Stored details.
-        :return: Details as ``present`` shows them, a copy of ``data`` without it.
+        :return: Details as ``present`` shows them, a copy of ``data`` without it; an anonymised
+            recipient is named (#586).
         """
-        return self.present(event, data) if self.present is not None else dict(data)
+        shown_data = self.present(event, data) if self.present is not None else dict(data)
+        if isinstance(shown_data.get("recipient_name"), str):
+            shown_data["recipient_name"] = shown_recipient(shown_data["recipient_name"])
+        return shown_data
 
     def event_label(self, event: str) -> str:
         """Names an event.

@@ -127,6 +127,7 @@ class TaskPlan:
     :param priority: How urgent it is.
     :param depends_on: Keys of the tasks and milestones it waits for.
     :param person: Responsible person, only when read from a project for a copy.
+    :param origin: Name of the project whose feedback added or changed it (#620), templates only.
     """
 
     key: str
@@ -141,6 +142,7 @@ class TaskPlan:
     priority: TaskPriority = TaskPriority.NORMAL
     depends_on: list[str] = field(default_factory=list)
     person: Person | None = None
+    origin: str | None = None
 
 
 @dataclass
@@ -171,12 +173,14 @@ class ItemPlan:
     :param role: Function of the responsible person.
     :param at_time: Time of day on a quarter of an hour.
     :param person: Responsible person, only when read from a project for a copy.
+    :param origin: Name of the project whose feedback added it (#620), templates only.
     """
 
     title: str
     role: str | None = None
     at_time: time | None = None
     person: Person | None = None
+    origin: str | None = None
 
 
 @dataclass
@@ -875,6 +879,7 @@ def read_template(db: Session, template: PlanningTemplate) -> Blueprint:
             due_time=row.due_time,
             priority=row.priority,
             depends_on=waits.get(row.id, []),
+            origin=row.origin,
         )
         for row in db.scalars(
             select(PlanningTemplateTask)
@@ -915,7 +920,12 @@ def read_template(db: Session, template: PlanningTemplate) -> Blueprint:
             .order_by(PlanningTemplateChecklistItem.position)
         ):
             items_by_list.setdefault(item.checklist_id, []).append(
-                ItemPlan(title=item.title, role=item.assignee_role, at_time=item.at_time)
+                ItemPlan(
+                    title=item.title,
+                    role=item.assignee_role,
+                    at_time=item.at_time,
+                    origin=item.origin,
+                )
             )
     plan.checklists = [
         ChecklistPlan(
@@ -1020,6 +1030,7 @@ def write_template(
                 ends_offset=task.due,
                 due_time=task.due_time,
                 priority=task.priority,
+                origin=task.origin,
             )
         )
     for milestone in plan.milestones:
@@ -1076,10 +1087,33 @@ def write_template(
                     position=item_position,
                     assignee_role=item.role,
                     at_time=item.at_time,
+                    origin=item.origin,
                 )
             )
     db.flush()
     return template
+
+
+def keep_origin[T](old: T, new: T) -> T:
+    """Carries where a template entry came from (#620) into its edited form.
+
+    A form knows nothing of the origin; a task keeps it, the items of a checklist keep it by title,
+    so an item changed into something else no longer claims to come from the feedback.
+
+    :param old: The entry as the template held it.
+    :param new: The entry built from the form, with the same key.
+    :return: ``new`` with the origins of ``old`` where it has none of its own.
+    """
+    if isinstance(old, TaskPlan) and isinstance(new, TaskPlan) and new.origin is None:
+        return replace(new, origin=old.origin)  # type: ignore[return-value]
+    if isinstance(old, ChecklistPlan) and isinstance(new, ChecklistPlan):
+        origins = {item.title: item.origin for item in old.items if item.origin}
+        items = [
+            item if item.origin else replace(item, origin=origins.get(item.title))
+            for item in new.items
+        ]
+        return replace(new, items=items)  # type: ignore[return-value]
+    return new
 
 
 @dataclass(frozen=True)

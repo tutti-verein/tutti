@@ -19,6 +19,7 @@ from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
 from tutti.modules.inventar.links import LINK_KIND
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.mine import MINE_PATH, personal_tiles
+from tutti.modules.inventar.sharing import present_share_event
 from tutti.modules.inventar.stats import (
     STAT_FIGURES,
     overview_charts,
@@ -48,6 +49,7 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.inventar.maintenance_routes import router as maintenance_router
     from tutti.modules.inventar.routes import router
     from tutti.modules.inventar.scan_routes import router as scan_router
+    from tutti.modules.inventar.set_routes import router as set_router
 
     # Fixed paths (start page, shares, categories, import, export, maintenance, counts, labels)
     # before the item routes, whose ``/{type_path}`` would catch them otherwise
@@ -63,6 +65,7 @@ def _load_routers() -> list[APIRouter]:
         label_router,
         scan_router,
         attachment_router,
+        set_router,
         item_router,
     ]
 
@@ -163,6 +166,8 @@ MODULE = ModuleSpec(
                 "category": _l("Umfang"),
                 "level": _l("Stufe"),
             },
+            # Level and scope are stored as keys, the page names them (#586)
+            present=present_share_event,
         ),
     ),
     read_permission=READ,

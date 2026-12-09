@@ -631,3 +631,67 @@ msgstr "If a share for the same group and scope already exists, only its level c
 
 msgid "Freigabe speichern"
 msgstr "Save share"
+
+msgid "Nicht alle Gegenstände können Teil des Satzes werden."
+msgstr "Not every item can become part of the set."
+
+msgid "Bitte mindestens einen Gegenstand angeben."
+msgstr "Please give at least one item."
+
+msgid "Diesen Gegenstand gibt es in dieser Gruppe nicht."
+msgstr "This item does not exist in this group."
+
+msgid "Diesen Hauptgegenstand gibt es nicht."
+msgstr "This main item does not exist."
+
+msgid "{number} angelegt, gehört jetzt zum Satz {main}."
+msgstr "{number} created, now part of the set {main}."
+
+msgid "Bitte mindestens einen Gegenstand ankreuzen."
+msgstr "Please tick at least one item."
+
+msgid "%(num)s Teil hinzugefügt."
+msgid_plural "%(num)s Teile hinzugefügt."
+msgstr[0] "%(num)s part added."
+msgstr[1] "%(num)s parts added."
+
+msgid "Objektart"
+msgstr "Object type"
+
+msgid "Ausgewählte hinzufügen"
+msgstr "Add selected"
+
+msgid "Nicht alle Gegenstände können Teil des Satzes werden. Es wurde nichts hinzugefügt."
+msgstr "Not every item can become part of the set. Nothing was added."
+
+msgid "Ausgewählt (%(num)s)"
+msgstr "Selected (%(num)s)"
+
+msgid "Verfügbare Gegenstände"
+msgstr "Available items"
+
+msgid "Keine Treffer. Probiere einen anderen Suchbegriff oder setze die Filter zurück."
+msgstr "No matches. Try another search term or reset the filters."
+
+msgid "Es gibt keine Gegenstände, die Teil eines Satzes werden können."
+msgstr "There are no items that can become part of a set."
+
+msgid "Teil von %(number)s"
+msgstr "Part of %(number)s"
+
+msgid "Satz · %(num)s Teil"
+msgid_plural "Satz · %(num)s Teile"
+msgstr[0] "Set · %(num)s part"
+msgstr[1] "Set · %(num)s parts"
+
+msgid "Aus Inventar wählen"
+msgstr "Pick from inventory"
+
+msgid "Neuen Gegenstand als Teil anlegen"
+msgstr "Create a new item as a part"
+
+msgid "Wird geladen …"
+msgstr "Loading …"
+
+msgid "Teile für den Satz %(number)s · %(name)s: Einzelstücke deiner Gruppe, die noch in keinem Satz sind."
+msgstr "Parts for the set %(number)s · %(name)s: single items of your group that are in no set yet."

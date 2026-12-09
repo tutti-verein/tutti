@@ -43,7 +43,8 @@ from tutti.clock import today
 from tutti.conditions import Condition, ConditionError, clean_condition
 from tutti.display_text import shown_unit
 from tutti.history.actor import anonymous_actor
-from tutti.history.service import ANONYMOUS, anonymise_recipients, record_event
+from tutti.history.anonymous import ANONYMOUS, ANONYMOUS_NAMES
+from tutti.history.service import anonymise_recipients, record_event
 from tutti.i18n import N_, _, _l
 from tutti.loans.kinds import LoanKind, LoanObject, Stock
 from tutti.loans.terms import object_terms, terms_digest, terms_scope_key
@@ -1549,7 +1550,7 @@ def recipient_suggestions(db: Session, group: Group, text: str, limit: int) -> l
     earlier = select(Loan.recipient_name.label("value"), func.count().label("count")).where(
         Loan.group_id == group.id,
         Loan.recipient_kind == RecipientKind.TEXT,
-        Loan.recipient_name != ANONYMOUS,
+        Loan.recipient_name.not_in(ANONYMOUS_NAMES),
     )
     if pattern:
         members = members.where(User.display_name.icontains(pattern, autoescape=True))

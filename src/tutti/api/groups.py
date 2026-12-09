@@ -36,6 +36,7 @@ from tutti.groups.role_admin import (
     RoleProblem,
     create_role,
     delete_role,
+    german_log_detail,
     list_roles,
     member_counts,
     recent_log,
@@ -252,7 +253,7 @@ def get_role_log(
             actor=entry.actor_name,
             action=entry.action,
             subject=entry.subject,
-            detail=entry.detail,
+            detail=german_log_detail(entry) or None,
         )
         for entry in recent_log(db, ctx.group, limit)
     ]

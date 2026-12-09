@@ -52,6 +52,7 @@ from tutti.modules.inventar.field_values import (
 from tutti.modules.inventar.links import ITEM_LINK_KIND
 from tutti.modules.inventar.loans import issued_units, label_of, open_item_loans
 from tutti.modules.inventar.maintenance import CheckState, check_states, checks_enabled
+from tutti.modules.inventar.retire_reason import shown_reason
 from tutti.modules.inventar.service import (
     InventoryConflict,
     InventoryError,
@@ -69,7 +70,11 @@ from tutti.modules.inventar.service import (
     update_item,
 )
 from tutti.modules.inventar.sets import (
+    MAX_PARTS_AT_ONCE,
     ONLY_PRIMARY,
+    PartsRefused,
+    add_parts,
+    set_candidates,
     set_parent,
     visible_parent_ids,
     visible_part_ids,
@@ -92,6 +97,7 @@ from tutti.modules.inventar.sharing import (
 from tutti.modules.inventar.sizes import set_sizes
 from tutti.modules.inventar.types import TYPES_BY_KEY, ItemType
 from tutti.purchase import PurchaseError, parse_purchase
+from tutti.stored_text import in_source_language
 
 router = APIRouter(prefix="/api/v1/g/{slug}/inventory", tags=["inventar"])
 
@@ -531,6 +537,23 @@ class ItemInput(BaseModel):
     instrument_id: uuid.UUID | None = Field(None, description="Only for instruments")
     note: str | None = Field(None, max_length=5000)
     purchase: ItemPurchaseInput | None = None
+    parent_id: uuid.UUID | None = Field(
+        None,
+        description="Makes the new item a part of the set of this main item of the group (#631), "
+        "with the rules of `parent_id` in `ItemPatch`; if the set refuses it, nothing is created "
+        "(422)",
+    )
+
+
+class PartsInput(BaseModel):
+    """Items to add to a set."""
+
+    item_ids: list[uuid.UUID] = Field(
+        min_length=1,
+        max_length=MAX_PARTS_AT_ONCE,
+        description="Ids of the items that become parts, all or none; see "
+        "`GET …/items/{id}/part-candidates` for the items that can",
+    )
 
 
 class ItemPatch(BaseModel):
@@ -741,7 +764,7 @@ def item_out(
         instrument_id=item.instrument_id,
         note=item.note,
         retired_on=item.retired_on,
-        retired_reason=item.retired_reason,
+        retired_reason=in_source_language(lambda: shown_reason(item.retired_reason)),
         group_id=item.group_id,
         shared=visible.shared,
         owner_name=visible.owner_name,
@@ -1065,8 +1088,8 @@ def post_item(data: ItemInput, ctx: ApiInventoryWriteAccess, db: DbSession) -> I
     :param ctx: Group context with ``inventar.schreiben``.
     :param db: Database session of the request.
     :return: The new item.
-    :raises HTTPException: 409 for an inventory number in use, 422 for an unknown area or a
-        value the inventory cannot take.
+    :raises HTTPException: 409 for an inventory number in use, 422 for an unknown area or a value
+        the inventory cannot take, ``parent_id`` included (a set that refuses the item).
     """
     area = area_or_422(data.area)
     try:
@@ -1092,6 +1115,9 @@ def post_item(data: ItemInput, ctx: ApiInventoryWriteAccess, db: DbSession) -> I
             purchase=purchase_values(data.purchase, None),
         )
         item = create_item(db, ctx.group, area.key, values)
+        if data.parent_id is not None:
+            # Same rules as PATCH; a refused set undoes the creation (the rollback below)
+            set_parent(db, ctx.group, item, data.parent_id)
     except (InventoryError, PurchaseError) as error:
         db.rollback()
         raise unprocessable(error) from error
@@ -1168,6 +1194,119 @@ def patch_item(
         raise unprocessable(error) from error
     db.commit()
     return item_out_of(db, ctx, item_for_group(db, ctx.group, item.id))
+
+
+def primary_main_item(visible: VisibleItem) -> InventoryItem:
+    """Returns the item of the path as the main item of a set, for the group that owns it.
+
+    :param visible: Item from the path.
+    :return: The item.
+    :raises HTTPException: 403 for a shared item, only its primary group changes its set.
+    """
+    if visible.shared:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, _(ONLY_PRIMARY))
+    return visible.item
+
+
+@router.get("/items/{item_id}/part-candidates")
+def list_part_candidates(
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    visible: ItemByPath,
+    area: Annotated[str | None, Query(max_length=32)] = None,
+    q: Annotated[str, Query(max_length=200)] = "",
+    category_id: uuid.UUID | None = None,
+    page: Annotated[int, Query(ge=1, le=MAX_PAGE)] = 1,
+    per_page: Annotated[int, Query()] = PAGE_SIZE,
+) -> ItemPage:
+    """Lists the items that can become parts of the set of this item (#631).
+
+    These are the items of the group that `POST …/items/{id}/parts` accepts: single items, not
+    retired, in no set yet, no main item of parts and not the item itself. Search and filters
+    work like those of `GET …/items`.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param visible: The main item from the path.
+    :param area: Only this area (`AreaOut.key`), all areas when empty.
+    :param q: Text searched in inventory number, name, serial number, maker and model.
+    :param category_id: Only items of this category.
+    :param page: Page, starting at 1.
+    :param per_page: 10, 25, 50 or 100.
+    :return: One page of items, empty when the item cannot be a main item (itself a part,
+        retired or a stock).
+    :raises HTTPException: 403 for a shared item, 422 for an unknown area or page size.
+    """
+    main = primary_main_item(visible)
+    if area is not None and area not in TYPES_BY_KEY:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("Diesen Bereich gibt es nicht.")
+        )
+    if per_page not in PAGE_SIZES:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, _("per_page muss 10, 25, 50 oder 100 sein.")
+        )
+    filters = ItemFilters(query=q.strip(), category_id=category_id, page=page, per_page=per_page)
+    found, total = set_candidates(db, ctx.group, main, area, filters)
+    loans = open_item_loans(db, [item.item.id for item in found])
+    states = check_states(db, [item.item for item in found])
+    parts = visible_part_ids(db, ctx.group, [item.item.id for item in found])
+    parents = visible_parent_ids(db, ctx.group, [item.item for item in found])
+    codes = item_codes(db, ctx.group, found)
+    attachments = item_attachments(db, ctx, found)
+    return ItemPage(
+        items=[
+            item_out(
+                ctx,
+                item,
+                loans.get(item.item.id, []),
+                states.get(item.item.id),
+                parts.get(item.item.id),
+                parents.get(item.item.id),
+                codes.get(item.item.id),
+                attachments.get(item.item.id, ()),
+            )
+            for item in found
+        ],
+        total=total,
+        page=page,
+        per_page=per_page,
+    )
+
+
+@router.post("/items/{item_id}/parts")
+def post_parts(
+    data: PartsInput, ctx: ApiInventoryWriteAccess, db: DbSession, visible: ItemByPath
+) -> ItemOut:
+    """Adds several items to the set of this item, all or none (#631).
+
+    :param data: Ids of the new parts.
+    :param ctx: Group context with ``inventar.schreiben``.
+    :param db: Database session of the request.
+    :param visible: The main item from the path.
+    :return: The main item with its new `part_ids`.
+    :raises HTTPException: 403 for a shared item, 422 when the main item cannot have parts or an
+        item cannot join: `detail` has `message` and `problems`, one entry per refused id
+        (`item_id`, `label`, `error`); nothing is added then.
+    """
+    require_write(ctx, visible)
+    main = primary_main_item(visible)
+    try:
+        add_parts(db, main, data.item_ids)
+    except PartsRefused as error:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {
+                "message": str(error),
+                "problems": [
+                    {"item_id": str(p.item_id), "label": p.label, "error": p.error}
+                    for p in error.problems
+                ],
+            },
+        ) from error
+    db.commit()
+    return item_out_of(db, ctx, item_for_group(db, ctx.group, main.id))
 
 
 @router.post("/items/{item_id}/retire")

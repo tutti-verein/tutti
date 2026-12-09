@@ -46,6 +46,7 @@ PUBLIC_HOSTS = frozenset(
         "forscore.co",
         "fsf.org",
         "github.com",
+        "graph.microsoft.com",
         "gravatar.com",
         "hub.docker.com",
         "login.microsoftonline.com",

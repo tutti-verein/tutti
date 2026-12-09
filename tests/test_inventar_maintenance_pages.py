@@ -7,6 +7,8 @@ form and the categories page, and the figure "Prüfung überfällig" of the star
 are invented (Beispielstadt, Musterhausen).
 """
 
+import csv
+import io
 from datetime import timedelta
 from decimal import Decimal
 
@@ -170,7 +172,11 @@ def test_list_shows_overdue_never_checked_and_repair_items(
     never.check_interval_months = 6
     inspect_item(db_session, never)
     repaired = make_inventory_item(db_session, group, "Euphonium")
-    add_record(db_session, repaired, description="Ventil klemmt")
+    add_record(
+        db_session, repaired, description="Ventil klemmt", status=MaintenanceStatus.IN_PROGRESS
+    )
+    reported = make_inventory_item(db_session, group, "Zugposaune")
+    add_record(db_session, reported, description="Zug verbogen")
     fine = make_inventory_item(db_session, group, "Piccoloflöte")
     db_session.commit()
 
@@ -184,6 +190,7 @@ def test_list_shows_overdue_never_checked_and_repair_items(
     assert "Euphonium" in response.text
     assert "Ventil klemmt" in response.text
     assert "in Reparatur" in response.text
+    assert "Reparatur offen" in response.text
     assert fine.name not in response.text
     assert "Nichts fällig." not in response.text
 
@@ -294,7 +301,7 @@ def test_post_creates_the_record_and_redirects_to_the_section(
     detail = client.get(f"{LIST}/{item.id}")
     assert "Wartung und Reparaturen" in detail.text
     assert "Zug verbogen" in detail.text
-    assert "In Reparatur" in detail.text
+    assert "Reparatur offen" in detail.text
 
 
 def test_post_with_done_status_but_no_done_day_shows_the_error_at_the_field(
@@ -397,7 +404,7 @@ def test_member_without_write_permission_gets_403_on_the_record_pages(
 def test_group_with_a_grant_sees_the_repair_badge_but_not_the_records(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """A group with a grant sees "In Reparatur", not the section, and gets 404 on the form."""
+    """A group with a grant sees the repair badge, not the section, and gets 404 on the form."""
     other = other_group(db_session, group)
     item = make_inventory_item(db_session, group, "Tuba")
     add_record(db_session, item, description="Geheimer Schaden")
@@ -411,7 +418,7 @@ def test_group_with_a_grant_sees_the_repair_badge_but_not_the_records(
     detail = client.get(url)
 
     assert detail.status_code == 200
-    assert "In Reparatur" in detail.text
+    assert "Reparatur offen" in detail.text
     assert "Wartung und Reparaturen" not in detail.text
     assert "Geheimer Schaden" not in detail.text
     assert client.get(f"{url}/maintenance/new").status_code == 404
@@ -433,9 +440,73 @@ def test_list_filter_repair_shows_only_items_in_repair_with_badge(
 
     assert "Kaputtes Horn" in filtered.text
     assert "Ganzes Horn" not in filtered.text
-    assert "In Reparatur" in filtered.text
+    assert "Reparatur offen" in filtered.text
     assert "Ganzes Horn" in everything.text
-    assert "In Reparatur" in everything.text
+    assert "Reparatur offen" in everything.text
+
+
+# Badge by status of the repair: (statuses of the records, badge text or None) (#654)
+REPAIR_BADGES = [
+    pytest.param([MaintenanceStatus.OPEN], "Reparatur offen", id="open"),
+    pytest.param([MaintenanceStatus.IN_PROGRESS], "In Reparatur", id="in-progress"),
+    pytest.param(
+        [MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS], "In Reparatur", id="both"
+    ),
+    pytest.param([MaintenanceStatus.DONE], None, id="done"),
+]
+
+
+def badges_in(text: str) -> set[str]:
+    """Tells which of the two repair badges a page shows.
+
+    :param text: HTML of the page.
+    :return: The badge texts found.
+    """
+    return {badge for badge in ("Reparatur offen", "In Reparatur") if f">{badge}</span>" in text}
+
+
+@pytest.mark.parametrize(("statuses", "badge"), REPAIR_BADGES)
+def test_list_and_detail_badge_follows_the_status_of_the_repair(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    keeper: User,
+    statuses: list[MaintenanceStatus],
+    badge: str | None,
+) -> None:
+    """Open says "Reparatur offen", in progress wins with "In Reparatur", done shows none (#654)."""
+    item = make_inventory_item(db_session, group, "Waldhorn")
+    for status in statuses:
+        done_on = today() if status is MaintenanceStatus.DONE else None
+        add_record(db_session, item, status=status, done_on=done_on)
+
+    listing = client.get(LIST)
+    detail = client.get(f"{LIST}/{item.id}")
+
+    expected = {badge} if badge else set()
+    assert badges_in(listing.text) == expected
+    assert badges_in(detail.text) == expected
+
+
+@pytest.mark.parametrize(("statuses", "badge"), REPAIR_BADGES)
+def test_export_status_follows_the_status_of_the_repair(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    keeper: User,
+    statuses: list[MaintenanceStatus],
+    badge: str | None,
+) -> None:
+    """The column "Status" of the CSV tells "Reparatur offen" and "In Reparatur" apart (#654)."""
+    item = make_inventory_item(db_session, group, "Waldhorn")
+    for status in statuses:
+        done_on = today() if status is MaintenanceStatus.DONE else None
+        add_record(db_session, item, status=status, done_on=done_on)
+
+    response = client.get(f"{BASE}/export", params={"format": "csv"})
+
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")), delimiter=";"))
+    assert rows[0]["Status"] == (badge or "Verfügbar")
 
 
 # --- interval in the item form and the categories -------------------------------------------

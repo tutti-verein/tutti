@@ -188,6 +188,9 @@ Ein Satz ist ein Hauptgegenstand mit Teilen (zum Beispiel ein Schlagzeug mit Bec
 
 1. **Satz erkennen:** `ItemOut.part_ids` am Hauptgegenstand nennt die Teile (soweit die Gruppe sie sieht), `ItemOut.parent_id` am Teil nennt den Hauptgegenstand.
 2. **Satz bilden oder auflösen:** `PATCH …/inventory/items/{item_id}` mit `parent_id` am Teil setzt es in den Satz, `null` nimmt es heraus. Nur die primäre Gruppe darf das (`403` sonst). Bei `409` ist das Teil schon in einem anderen Satz, bei `422` zeigt die App den `detail`.
+   - **Kandidaten suchen:** `GET …/inventory/items/{item_id}/part-candidates?q=…` am Hauptgegenstand listet die Gegenstände, die Teil werden können (Filter `area`, `category_id`, Seiten wie bei der Gegenstandsliste). Die Liste ist leer, wenn der Gegenstand selbst kein Hauptgegenstand sein kann.
+   - **Mehrere hinzufügen:** Die App lässt Treffer ankreuzen und sendet `POST …/inventory/items/{item_id}/parts` mit `item_ids`. Alles oder nichts: Bei `422` mit `detail.problems` zeigt sie je `item_id` das `label` und den `error`, ändert sich nichts, und die Auswahl bleibt zum Korrigieren stehen. Bei Erfolg liefert die Antwort den Hauptgegenstand mit neuen `part_ids`.
+   - **Beim Anlegen zuordnen:** `POST …/inventory/items` mit `parent_id` legt den neuen Gegenstand gleich als Teil an. Lehnt der Satz ab, gibt es `422` und es entsteht nichts.
 3. **Ausgeben:** `POST …/inventory/items/{item_id}/loans` mit `with_parts: true` am Hauptgegenstand. Die Antwort `ItemLoanOut` enthält in `parts` die Ausleihen der mit ausgegebenen Teile. Was nicht ausgegeben werden konnte, steht mit Grund in `skipped`, die App zeigt es an, die übrigen Teile sind trotzdem draußen.
 4. **Zurücknehmen:** `POST …/inventory/loans/{item_loan_id}/return` mit `with_parts: true` am Hauptstück nimmt auch die offenen Teile zurück, die an denselben Empfänger gingen. Ein Teil lässt sich auch einzeln über seine eigene Ausleihe zurücknehmen.
 
@@ -278,6 +281,16 @@ Die App hält die Planung der Gruppe für den Festtag offline vor (#451): Projek
 
 Schreiben bleibt online mit den bestehenden Routen. Was die App ohne Netz ändert (vor allem Haken in Checklisten und der Stand von Aufgaben), sendet sie später über diese Routen, Änderungen an einer Schicht mit deren `version` (veraltet: `409`); der zuletzt gesendete Stand gilt, der Verlauf des Projekts bzw. der Aufgabe hält jeden Wechsel fest (siehe [Checkliste am Festtag abhaken](#checkliste-am-festtag-abhaken)).
 
+## Feedback erfassen, auch ohne Netz
+
+Beteiligte notieren während der Veranstaltung, was gut oder schlecht lief (#620), auch dort, wo kein Netz ist. Erfassen darf, wer `organisation.lesen` hat oder mit `organisation.eigene` im Projekt eingeteilt ist, Modul `organisation`.
+
+1. **Erfassen:** Die App vergibt für jeden Eintrag eine eigene `client_id` (UUID) und merkt sich den Zeitpunkt der Erfassung als `noted_at`. Online sendet sie `POST …/projects/{project_id}/feedback` sofort, ohne Netz legt sie den Eintrag in eine Warteschlange.
+2. **Senden:** Sobald wieder Netz da ist, sendet die App jeden Eintrag der Warteschlange mit `client_id` und `noted_at`. `201` heißt: angelegt. `200` heißt: Der Eintrag war schon da (zum Beispiel, weil die erste Antwort verloren ging), die App übernimmt die Antwort und streicht ihn aus der Warteschlange. Bei `409` mit `client_id_taken` gehört die `client_id` einem anderen Projekt oder Autor: Die App wählt eine neue `client_id` und sendet den Eintrag erneut.
+3. **Fotos:** Fotos hängt die App erst an, wenn der Eintrag angelegt ist: `POST …/feedback/{feedback_id}/photo`. Bei `409` mit `quota_exceeded` ist der Speicher des Kontos voll, bei einem Fehler wiederholt sie das Senden später. Die Dateien eines Fotos liefern `file_url` und `preview_url` aus `photos` des Eintrags (`GET …/feedback/{feedback_id}/photos/{photo_id}/file` und `…/preview`); sie gehen auch mit `organisation.eigene` allein.
+4. **Abgleich:** `GET …/organisation/changes` liefert dem Konto seine eigenen Einträge in `feedback`, ihre Fotos in `documents` (mit `feedback_id`, nur für Konten mit `organisation.lesen`; die Fotos fremder Einträge kommen nur für die, die auswerten) und gelöschte Einträge in `deleted` mit `kind` = `feedback`. Einträge anderer Mitglieder kommen nie, auch nicht für die, die auswerten. Die Auswertung (Status, Zusammenführen, Änderung der Vorlage) bleibt online. Nach einem Wechsel der Projektleitung stimmen die Feedback-Fotos erst nach einem Vollabgleich (ohne `cursor`): Die neue Leitung bekommt die Fotos fremder Einträge vorher nicht, die bisherige behält die schon geladenen.
+5. **Auswerten:** Wer `organisation.feedback` hat oder das Projekt leitet, liest mit `GET …/projects/{project_id}/feedback` alle Einträge, setzt `status`, führt mit `POST …/feedback/merge` doppelte zusammen und bereitet mit `POST …/feedback/{feedback_id}/apply-to-template` (`confirm: false` zeigt nur die Vorschau) die Änderung einer Vorlage vor. Bestätigen (`confirm: true`) darf nur, wer zusätzlich `organisation.vorlagen` hat.
+
 ## Dokument zu einem Projekt hochladen
 
 Für Fotos und Dokumente im Modul Organisation (#449, `organisation.schreiben`):
@@ -304,6 +317,22 @@ Für Lieferanten, Ämter und Helfer (#449):
 3. **Mit Projekt verknüpfen:** `POST …/projects/{project_id}/contacts` mit `contact_id` und `role` (`organisation.schreiben`), `PATCH|DELETE …/contact-links/{contact_link_id}` ändert die Rolle oder entfernt die Verknüpfung.
 4. **Gelöschter Kontakt:** Die Verknüpfung bleibt mit `role`, `contact_id` und `contact` sind `null`. Die App zeigt „Kontakt gelöscht“.
 
+## Infozettel für Helfer drucken
+
+Für Veranstaltungen mit Schichtplan (#607). Einrichten und für andere drucken braucht `organisation.schichten`, das eigene Blatt `organisation.eigene`.
+
+1. **Einrichten:** `GET …/projects/{project_id}/info-sheet` liest Texte und Schalter (`own: false` heißt Texte der Gruppe), `PUT` speichert sie. Ort und Hinweis je Bereich stehen an `…/shift-areas`.
+2. **Alle drucken:** `GET …/projects/{project_id}/info-sheets.pdf` liefert die Blätter nach Nachname, mit `person_id`, `day` oder `area_id` nur einen Teil. `format=a5` (Standard) setzt zwei auf A4 quer, `a4` eines je Seite. `duplex` steht standardmäßig an. Die App lädt die Datei und gibt sie an den Teilen-Dialog.
+3. **Eigenes Blatt:** `GET …/mine/info-sheet.pdf` (optional `project_id`), `404`, wenn das Mitglied nichts zu tun hat.
+
+## Zettel der Mitbringliste drucken
+
+Für Kuchen und Co. mit Zettel zum Abgeben (#608). Vorlagen einrichten braucht `organisation.vorlagen`, drucken `organisation.helfer`.
+
+1. **Vorlage:** `GET …/bring-slip-templates` listet sie, `POST …/bring-slip-templates/example` legt die Vorlage „Kuchen“ an, `POST` eine eigene. Das Bild kommt per `PUT …/{slip_template_id}/image`.
+2. **Kategorie verknüpfen:** `PATCH …/bring-categories/{bring_category_id}` mit `slip_template_id`, `drop_off_place` und `drop_off_from`.
+3. **Drucken:** `GET …/projects/{project_id}/bring-slips.pdf` mit `day`, `category_id` oder `pledge_id` und optional `blank`, `format`, `duplex`. Beim ersten Druck bekommt jede Zusage ihre `slip_numbers`, danach bleiben sie gleich. Die App lädt die Datei und gibt sie an den Teilen-Dialog.
+
 ## Vorlagen und wiederkehrende Veranstaltungen
 
 Für Veranstaltungen, die jedes Jahr wiederkommen (#448). Die Routen brauchen `organisation.vorlagen`, ein Projekt anlegen zusätzlich `organisation.schreiben`; die App blendet die Schaltflächen ohne das Recht aus.
@@ -311,8 +340,20 @@ Für Veranstaltungen, die jedes Jahr wiederkommen (#448). Die Routen brauchen `o
 1. **Als Vorlage speichern:** `GET …/projects/{project_id}/people` liefert die Personen mit `person_key`. Die App lässt je Person eine Funktion eintragen und sendet sie in `roles` an `POST …/projects/{project_id}/template`. Mit `template_id` ersetzt sie eine vorhandene Vorlage. Stände, Haken und Erledigt-Tage bleiben im Projekt zurück.
 2. **Vorschau:** `GET …/templates/{template_id}/preview?anchor=2027-06-12` zeigt die Einträge mit ihren neuen Tagen und je Funktion die Person, die sie zuletzt am häufigsten hatte. Es wird nichts geschrieben.
 3. **Projekt anlegen:** `POST …/templates/{template_id}/projects` mit `name`, `anchor` und optional `people` und `lead`. Was fehlt, nimmt den Vorschlag. Die App schickt die in der Vorschau geänderten Personen mit. Das Projekt trägt `origin_template_id` und als `origin_project_id` das letzte Projekt der Vorlage.
-4. **Nächstes Mal planen ohne Vorlage:** `POST …/projects/{project_id}/copy` mit `name` und neuem `anchor` kopiert das Projekt auf den neuen Tag, Kontakte kommen mit, Stände und Haken nicht.
+4. **Nächstes Mal planen ohne Vorlage:** `POST …/projects/{project_id}/copy` mit `name` und neuem `anchor` kopiert das Projekt auf den neuen Tag, Kontakte und der Infozettel (Texte, Schalter, Ansprechpartner, Orte der Bereiche) kommen mit, Stände und Haken nicht. Eine Vorlage übernimmt Texte und Schalter, nie den Ansprechpartner.
 5. **Verschieben:** `POST …/projects/{project_id}/shift` mit `anchor` (neuer Tag) oder `days` (Anzahl, nicht 0). Alle Tage des Projekts ziehen mit, das Protokoll nennt das Ereignis `shifted`.
+
+## Kalender abonnieren
+
+Aufgaben, Schichten und Veranstaltungstage im Kalender des Telefons (#604). Die App bietet es an, wenn `GET /server` den Schlüssel `calendar_feed` in `features` nennt.
+
+1. **Stand lesen:** `GET /me/calendar` zeigt, ob es schon einen Link gibt (`exists`), wann ein Kalender ihn zuletzt abgerufen hat und die wählbaren `kinds`. Ist `kinds` leer, gibt es für den Benutzer nichts zu abonnieren, die App blendet das Abo aus.
+2. **Abonnieren:** `POST /me/calendar` (optional mit `kinds`) erzeugt den Link. Die App übergibt `webcal_url` an das System, iOS und macOS öffnen damit ihre Kalender-App und legen das Abo an. Google Kalender kann kein `webcal://`: Dort kopiert der Benutzer `url` (https) und fügt sie im Browser unter „Weitere Kalender“ › „Per URL“ ein, die App bietet dafür „Link kopieren“.
+3. **Link nur jetzt:** Der Server speichert nur einen Hash, spätere Antworten enthalten den Link nie. Die App speichert ihn nicht und zeigt ihn nur in dieser Sitzung. Braucht der Benutzer ihn wieder, ruft sie `POST` erneut auf: Das macht den alten Link sofort ungültig, das Abo muss neu angelegt werden. Die App warnt vorher.
+4. **Auswahl ändern:** `PUT /me/calendar/kinds` mit `kinds`. Der Link bleibt, der Kalender übernimmt die Auswahl beim nächsten Abruf (Google oft erst nach Stunden).
+5. **Beenden:** `DELETE /me/calendar` löscht den Link. Das Abo im Kalender entfernt der Benutzer selbst, bis dahin ruft der Kalender ins Leere (`404`).
+
+Der Kalender ist schreibgeschützt: Abhaken und Ändern geht weiter nur in Tutti.
 
 ## Export eines Kontos
 

@@ -8,7 +8,10 @@ Below ``/g/{slug}/organisation``:
   people, placeholders and open places; ``?open=1`` (and ``&area=<id>``) shows only cells with
   open places, the project page links there. ``…/shifts/people`` lists every person with their
   shifts and duties and warns of overlaps, ``…/shifts/print`` and ``…/shifts.pdf`` give a day
-  (or every day) to hang up at the event, without phone numbers.
+  (or every day) to hang up at the event, without phone numbers, in the print design of the group
+  and on A4 or A3 landscape (``?paper=a3``, #606). ``?marks=both`` (or ``gaps``, ``unasked``)
+  marks shifts with places missing red and people not asked yet yellow for the working copy
+  (#614); the sheet to hang up has no marks, the view "Nur offene" prints with them.
 - ``…/shifts/setup`` days and areas, ``…/shifts/new`` and ``/shifts/{shift_id}/edit`` a shift,
   ``…/shifts/roles`` the responsible people, first and last of a day.
 - ``/shifts/{shift_id}/cell`` one cell, ``/shifts/{shift_id}/assign`` the cell to fill (htmx swaps
@@ -34,6 +37,7 @@ from pydantic import BaseModel, Field
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
+from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
@@ -50,10 +54,19 @@ from tutti.models import (
 from tutti.modules.organisation.access import HELPERS, SHIFTS, OrganisationShiftsAccess
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
 from tutti.modules.organisation.service import PlanningError, member_choices
-from tutti.modules.organisation.shift_pdf import render_shift_plan
+from tutti.modules.organisation.shift_pdf import (
+    ShiftMarks,
+    day_title,
+    gap_text,
+    overflow_note,
+    pdf_file_name,
+    plan_marks,
+    shift_plan_document,
+)
 from tutti.modules.organisation.shifts import (
     AREA_COLORS,
     DAY_KIND_LABELS,
+    MAX_HINT,
     MAX_NEEDED,
     MAX_PLACES,
     ROLE_KIND_LABELS,
@@ -92,6 +105,9 @@ from tutti.modules.organisation.shifts import (
     update_shift,
 )
 from tutti.modules.organisation.task_routes import _text, _time, _uuid, is_htmx
+from tutti.modules.organisation.timeline_pdf import PAPER_LABELS, Paper
+from tutti.modules.organisation.timeline_routes import paper_of
+from tutti.print_design import LOGO_FORMATS
 from tutti.ratelimit import enforce
 from tutti.templating import templates
 
@@ -112,6 +128,8 @@ class AreaForm(BaseModel):
     name: str = Field("", max_length=1000)
     position: str = Field("", max_length=10)
     color: str = Field("", max_length=16)
+    location: str = Field("", max_length=1000)
+    hint: str = Field("", max_length=2000)
 
 
 class ShiftForm(BaseModel):
@@ -923,6 +941,7 @@ def render_setup(
             "errors": errors or {},
             "base": plan_path(ctx, project.id),
             "org_base": org_path(ctx),
+            "max_hint": MAX_HINT,
             **_labels(),
         },
         status_code=422 if errors else 200,
@@ -1036,7 +1055,7 @@ def _area_values(form: AreaForm) -> AreaValues:
     :raises PlanningError: for a place that is no number.
     """
     position = _number(form.position, "position", 0, 999) if form.position.strip() else None
-    return AreaValues(form.name, position, form.color)
+    return AreaValues(form.name, position, form.color, form.location, form.hint)
 
 
 @router.post("/projects/{project_id}/shift-areas", response_model=None)
@@ -1317,6 +1336,10 @@ def shift_people(
             "overlaps": overlaps,
             # Links to the card index only for those who may open it
             "helpers_base": f"{org_path(ctx)}/helpers" if ctx.can(HELPERS) else None,
+            # Print page of the info sheets (#607), only for those who may print them
+            "info_sheets_url": (
+                f"{org_path(ctx)}/projects/{project.id}/info-sheets" if ctx.can(SHIFTS) else None
+            ),
             "base": plan_path(ctx, project.id),
             **_labels(),
         },
@@ -1346,18 +1369,40 @@ def print_shift_plan(
     db: DbSession,
     project: ProjectByPath,
     day: Annotated[str, Query(max_length=20)] = "",
+    paper: Annotated[str, Query(max_length=8)] = Paper.A4.value,
+    marks: Annotated[str, Query(max_length=10)] = "",
 ) -> HTMLResponse:
     """Shows the print view of a day (or every day) to hang up at the event.
+
+    Looks like the PDF (``shift_pdf``): the letterhead of the group, a sheet per day in A4 or A3
+    landscape that ``print.js`` shrinks to one page when it can. The switch "Lücken und
+    ungefragte Personen markieren" (#614) turns the marks of the working copy on and off.
 
     :param request: Current request.
     :param ctx: Group context; the registry checked the read permission.
     :param db: Database session.
     :param project: Project from the path.
     :param day: Day ``YYYY-MM-DD``, empty for every day.
+    :param paper: ``a4`` (default) or ``a3``; anything else counts as A4.
+    :param marks: ``both``, ``gaps`` or ``unasked``; anything else marks nothing.
     :return: The page, a sheet per day without the frame of the app.
     """
     plan = shift_plan(db, ctx.group, project)
     chosen = _print_days(plan, day)
+    chosen_paper = paper_of(paper)
+    choice = ShiftMarks.of(marks)
+    day_query = f"day={chosen[0].day.isoformat()}&" if len(chosen) == 1 else ""
+    print_base = f"{plan_path(ctx, project.id)}/print?{day_query}"
+
+    def marks_query(on: bool) -> str:
+        """Writes the marks of a link of the toolbar.
+
+        :param on: Marks on (the current choice) or off.
+        :return: E.g. ``&marks=both``, empty when off.
+        """
+        return f"&marks={choice.value}" if on else ""
+
+    on = choice != ShiftMarks.NONE
     return templates.TemplateResponse(
         request,
         "organisation/shift_print.html",
@@ -1366,8 +1411,25 @@ def print_shift_plan(
             "group": ctx.group,
             "grids": [plan.grid(each) for each in chosen],
             "back": plan_path(ctx, project.id, chosen[0].day if len(chosen) == 1 else None),
-            "pdf_url": f"{plan_path(ctx, project.id)}.pdf"
-            + (f"?day={chosen[0].day.isoformat()}" if len(chosen) == 1 else ""),
+            "pdf_url": f"{plan_path(ctx, project.id)}.pdf?{day_query}paper={chosen_paper.value}"
+            + marks_query(on),
+            "paper": chosen_paper.value,
+            "papers": {
+                key.value: (label, f"{print_base}paper={key.value}{marks_query(on)}")
+                for key, label in PAPER_LABELS.items()
+            },
+            "marks": plan_marks(db, ctx, project, choice),
+            "marks_on": on,
+            "marks_urls": {
+                False: f"{print_base}paper={chosen_paper.value}",
+                True: f"{print_base}paper={chosen_paper.value}&marks={ShiftMarks.BOTH.value}",
+            },
+            "can_helpers": ctx.can(HELPERS),
+            "gap_text": gap_text,
+            "day_title": day_title,
+            "overflow_note": lambda grid: overflow_note(grid, chosen_paper),
+            # The PDF never draws an SVG logo, the print view follows it (#606)
+            "logo": (ctx.group.logo_path or ".").rsplit(".", 1)[-1] in LOGO_FORMATS,
             "design_url": f"/g/{ctx.group.slug}/design.css",
             "logo_url": f"/g/{ctx.group.slug}/logo",
             "drawn_on": today(),
@@ -1383,25 +1445,36 @@ def shift_plan_pdf(
     db: DbSession,
     project: ProjectByPath,
     day: Annotated[str, Query(max_length=20)] = "",
+    paper: Annotated[str, Query(max_length=8)] = Paper.A4.value,
+    marks: Annotated[str, Query(max_length=10)] = "",
 ) -> Response:
-    """Sends a day (or every day) of the shift plan as PDF, A4 landscape, a page per day.
+    """Sends a day (or every day) of the shift plan as PDF in the print design of the group.
+
+    A page per day when the day fits on one (``shift_pdf``), A4 or A3 landscape, with the marks of
+    the working copy when asked for (#614).
 
     :param request: Current request.
     :param ctx: Group context; the registry checked the read permission.
     :param db: Database session.
     :param project: Project from the path.
     :param day: Day ``YYYY-MM-DD``, empty for every day.
+    :param paper: ``a4`` (default) or ``a3``; anything else counts as A4.
+    :param marks: ``both``, ``gaps`` or ``unasked``; anything else marks nothing.
     :return: The PDF as download.
     :raises HTTPException: 429 above the limit ``shifts``.
     """
     enforce(request, "shifts", str(ctx.user.id))
     plan = shift_plan(db, ctx.group, project)
-    chosen = _print_days(plan, day)
-    pdf = render_shift_plan(
-        [plan.grid(each) for each in chosen], project.name, ctx.group.name, today()
+    grids = [plan.grid(each) for each in _print_days(plan, day)]
+    pdf = shift_plan_document(
+        file_store(request.app.state.settings),
+        ctx.group,
+        project.name,
+        grids,
+        paper_of(paper),
+        plan_marks(db, ctx, project, ShiftMarks.of(marks)),
     )
-    suffix = f" {chosen[0].day.isoformat()}" if len(chosen) == 1 else ""
-    file_name = _("Schichtplan {project}").format(project=project.name) + f"{suffix}.pdf"
+    file_name = pdf_file_name(project.name, grids)
     return Response(
         pdf,
         media_type="application/pdf",

@@ -6,17 +6,22 @@ of a group into ``export.json``, ``tutti.groups.account_import`` hands it back t
 on the new installation (``ACCOUNT_TRANSFER``, the hook ``ModuleSpec.account_transfer``). The part
 holds every table of the module: projects with their work packages, tasks, milestones,
 dependencies, checklists with their items, notes, contact links, helper requests (#542), shift
-plan (#541), list to bring (#544), reserved material and setlists (#453), and besides the projects
-the contacts, the card index of helpers, the settings and the templates (#448) of the group. The
-history of projects, tasks and requests is generic and travels with the core, keyed by the ids
-``import_group`` maps; documents and photos (#449) travel as files through ``export_files`` and
-``import_files``.
+plan (#541), list to bring (#544) with the numbers of its slips (#608), reserved material and
+setlists (#453), feedback entries (#620), and besides the projects the contacts, the card index of
+helpers, the settings, the templates (#448) and the slip templates (#608) of the group. The history
+of projects, tasks and requests is generic and travels with the core, keyed by the ids
+``import_group`` maps; documents and photos (#449) and the pictures of slip templates (#608) travel
+as files through ``export_files`` and ``import_files``.
 
 People: members are not part of the export, only their display names (``members``). A responsible
 person, lead, asker or duty that was a member is linked to the membership of the new group whose
 member has the same display name (the owners of the imported account); otherwise the name stays as
 free text, the way the plan showed it. Who ticked an item off or finished a task is an account and
-is not taken over, the tick and its time are.
+is not taken over, the tick and its time are. The author of a feedback entry (#620) keeps their
+name; the account is linked when the member with the same display name came along, its
+``client_id`` of the app is not taken over. A change of a template made from an entry keeps its
+template when the template came along, the templates keep the origin of their entries in their
+file.
 
 Links to other modules: reservations name an object of a loan kind (``inventar.item``) and
 references a setlist (``noten.setlist``) by their id in the export. ``import_links`` runs once
@@ -44,6 +49,7 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.filestore import file_store
 from tutti.groups.transfer_kinds import (
     AccountTransfer,
     ArchiveReader,
@@ -56,15 +62,22 @@ from tutti.history.service import jsonable
 from tutti.i18n import _, ngettext
 from tutti.models import (
     AttachmentKind,
+    FeedbackCategory,
+    FeedbackImportance,
+    FeedbackPhase,
+    FeedbackStatus,
     Group,
     Membership,
     PlanningAttachment,
     PlanningBringCategory,
     PlanningBringPledge,
+    PlanningBringSlipTemplate,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningContact,
     PlanningContactLink,
+    PlanningFeedback,
+    PlanningInfoSheet,
     PlanningMilestone,
     PlanningNote,
     PlanningPackage,
@@ -92,7 +105,18 @@ from tutti.models import (
 )
 from tutti.models.base import utc_now
 from tutti.modules.inventar.attachment_files import AttachmentFileError
-from tutti.modules.organisation import bring, checklists, contacts, helpers, notes, shifts
+from tutti.modules.organisation import (
+    bring,
+    bring_slips,
+    checklists,
+    contacts,
+    feedback,
+    helpers,
+    info_sheets,
+    notes,
+    print_templates,
+    shifts,
+)
 from tutti.modules.organisation.blueprint import read_template
 from tutti.modules.organisation.blueprint_doc import read_file, write_file
 from tutti.modules.organisation.documents import add_document, document_files
@@ -136,6 +160,10 @@ BROKEN = (
 MAX_POSITION = 100_000
 # Kind of milestones in ``objects``; projects, tasks and requests use the kinds of their history
 MILESTONE_KIND = "organisation.milestone"
+# Kind of feedback entries in ``objects``, so their photos find them again (#620)
+FEEDBACK_KIND = "organisation.feedback"
+# Largest stored change of a template taken over, as JSON text; a real one is a few hundred bytes
+MAX_APPLIED_CHANGE = 4000
 
 
 # --- Export ---------------------------------------------------------------------------------
@@ -222,6 +250,19 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
         pid,
         PlanningBringCategory.position,
     )
+    entries = _rows_of(
+        db, PlanningFeedback, PlanningFeedback.project_id, pid, PlanningFeedback.noted_at
+    )
+    # Authors are accounts; the export names them by their membership, as every other person
+    authors = {
+        user_id: membership_id
+        for membership_id, user_id in db.execute(
+            select(Membership.id, Membership.user_id).where(
+                Membership.group_id == project.group_id,
+                Membership.user_id.in_({e.author_id for e in entries if e.author_id}),
+            )
+        )
+    }
     return {
         "id": str(pid),
         "name": project.name,
@@ -360,11 +401,19 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
             for each in days
         ],
         "shift_areas": [
-            {"id": str(each.id), "name": each.name, "position": each.position, "color": each.color}
+            {
+                "id": str(each.id),
+                "name": each.name,
+                "position": each.position,
+                "color": each.color,
+                "location": each.location,
+                "hint": each.hint,
+            }
             for each in areas
         ],
         "shifts": [
             {
+                "id": str(each.id),
                 "area": str(each.area_id),
                 "day": str(each.day_id),
                 "starts_at": jsonable(each.starts_at),
@@ -415,6 +464,11 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
                 "name": each.name,
                 "needed": each.needed,
                 "position": each.position,
+                # Slips (#608): template by its id in the export, drop-off, the numbers given
+                "slip_template": _id(each.slip_template_id),
+                "drop_off_place": each.drop_off_place,
+                "drop_off_from": jsonable(each.drop_off_from),
+                "next_slip_number": each.next_slip_number,
                 "pledges": [
                     {
                         "person": _id(pledge.person_id),
@@ -423,6 +477,7 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
                         "quantity": pledge.quantity,
                         "hint": pledge.hint,
                         "tentative": pledge.tentative,
+                        "slip_numbers": list(pledge.slip_numbers or []),
                     }
                     for pledge in _rows_of(
                         db,
@@ -434,6 +489,27 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
                 ],
             }
             for each in categories
+        ],
+        "feedback": [
+            {
+                "id": str(each.id),
+                "text": each.body,
+                "category": each.category.value if each.category else None,
+                "importance": each.importance.value if each.importance else None,
+                "status": each.status.value,
+                "phase": each.phase.value if each.phase else None,
+                "noted_at": jsonable(each.noted_at),
+                "author": _who(authors.get(each.author_id), each.author_name),
+                "package": _id(each.package_id),
+                "task": _id(each.task_id),
+                "shift": _id(each.shift_id),
+                "merged_into": _id(each.merged_into_id),
+                "applied_template": _id(each.applied_template_id),
+                "applied_at": jsonable(each.applied_at),
+                "applied_change": each.applied_change,
+                "created_at": jsonable(each.created_at),
+            }
+            for each in entries
         ],
         "reservations": [
             {
@@ -462,7 +538,30 @@ def _project_data(db: Session, project: PlanningProject) -> dict[str, Any]:
                 PlanningReference.created_at,
             )
         ],
+        "info_sheet": _info_sheet(db, project),
     }
+
+
+def _info_sheet(db: Session, project: PlanningProject) -> dict[str, Any] | None:
+    """Describes the info sheet of a project (#607), its picture by the id of the document.
+
+    :param db: Database session.
+    :param project: The project.
+    :return: Texts, contact, switches and picture; ``None`` while the project uses the defaults.
+    """
+    row = info_sheets.sheet_row(db, project)
+    if row is None:
+        return None
+    names = (
+        *info_sheets.TEXT_FIELDS,
+        "contact_name",
+        "contact_phone",
+        "show_setup_days",
+        "show_team",
+        "show_pledges",
+        "show_tentative",
+    )
+    return {**{name: getattr(row, name) for name in names}, "image": _id(row.image_id)}
 
 
 def export_group(db: Session, group: Group) -> dict[str, Any]:
@@ -492,7 +591,11 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
     ).all()
     return {
         "members": [{"id": str(row[0]), "name": row[1]} for row in members],
-        "settings": {"helper_retention_years": settings.helper_retention_years}
+        "settings": {
+            "helper_retention_years": settings.helper_retention_years,
+            # Default texts of printed sheets (#607), by kind
+            "print_texts": settings.print_texts or {},
+        }
         if settings is not None
         else {},
         "contacts": [
@@ -526,6 +629,17 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
             )
         ],
         "projects": [_project_data(db, project) for project in projects],
+        # Slip templates of the list to bring (#608); their pictures travel as files
+        "slip_templates": [
+            {
+                "id": str(each.id),
+                "name": each.name,
+                "title": each.title,
+                "body": each.body,
+                "ingredients": list(each.ingredients or []),
+            }
+            for each in bring_slips.slip_templates(db, group)
+        ],
         "templates": [
             {
                 "id": str(template.id),
@@ -683,6 +797,9 @@ class _Import:
         self.people: dict[str, uuid.UUID] = {}
         self.projects: dict[str, PlanningProject] = {}
         self.templates: dict[str, uuid.UUID] = {}
+        # Feedback entries by their id in the export, for the templates they changed (#620)
+        self.feedback: dict[str, PlanningFeedback] = {}
+        self.slip_templates: dict[str, uuid.UUID] = {}
 
     def _members(self, exported: list[dict[str, Any]]) -> dict[str, uuid.UUID]:
         """Links the members of the export to memberships of the new group with the same name.
@@ -734,12 +851,28 @@ class _Import:
 
 
 def _import_settings(run: _Import, data: dict[str, Any]) -> None:
-    """Takes over the settings of the module, so far the years of the card index.
+    """Takes over the settings of the module: years of the card index, texts of printed sheets.
 
     :param run: The import of the group.
     :param data: The part of the group.
     """
     settings = data.get("settings")
+    texts = settings.get("print_texts") if isinstance(settings, dict) else None
+    known = {kind.key for kind in print_templates.PRINT_KINDS}
+    for key, values in texts.items() if isinstance(texts, dict) else ():
+        if key not in known or not isinstance(values, dict):
+            continue
+        _attempt(
+            run.db,
+            run.notes,
+            _("Druckvorlage"),
+            lambda key=key, values=values: print_templates.set_group_texts(
+                run.db,
+                run.group,
+                key,
+                {k: _text(v, print_templates.MAX_TEXT) for k, v in values.items()},
+            ),
+        )
     years = settings.get("helper_retention_years") if isinstance(settings, dict) else None
     if years is None:
         return
@@ -825,6 +958,64 @@ def _import_people(run: _Import, data: dict[str, Any]) -> None:
         person = _attempt(run.db, run.notes, label, write)
         if person is not None and entry.get("id") is not None:
             run.people[str(entry["id"])] = person.id
+
+
+def _import_slip_templates(run: _Import, data: dict[str, Any]) -> None:
+    """Creates the slip templates of the list to bring (#608), checked like the form.
+
+    Their pictures follow in ``import_files``.
+
+    :param run: The import of the group.
+    :param data: The part of the group.
+    """
+    for entry in _entries(data, "slip_templates"):
+        raw = entry.get("ingredients")
+
+        def write(entry: dict[str, Any] = entry, raw: Any = raw) -> PlanningBringSlipTemplate:
+            ingredients = tuple(
+                bring_slips.Ingredient(
+                    name=str(item.get("name") or ""), variety=item.get("variety") is True
+                )
+                for item in (raw if isinstance(raw, list) else [])
+                if isinstance(item, dict)
+            )
+            return bring_slips.create_slip_template(
+                run.db,
+                run.group,
+                bring_slips.SlipTemplateValues(
+                    name=_text(entry.get("name")) or "",
+                    title=_text(entry.get("title")),
+                    body=_text(entry.get("body"), print_templates.MAX_TEXT),
+                    ingredients=ingredients,
+                ),
+            )
+
+        template = _attempt(
+            run.db,
+            run.notes,
+            _("Zettelvorlage {name}").format(name=_quoted(entry.get("name"))),
+            write,
+        )
+        if template is not None and entry.get("id") is not None:
+            run.slip_templates[str(entry["id"])] = template.id
+
+
+def _slip_numbers(value: Any) -> list[int]:
+    """Reads the slip numbers of a pledge of the archive (#608).
+
+    :param value: The list as the export wrote it.
+    :return: The distinct whole numbers from 1, ascending; anything else is left out.
+    """
+    if not isinstance(value, list):
+        return []
+    # Up to the largest value of the integer column
+    return sorted(
+        {
+            each
+            for each in value
+            if isinstance(each, int) and not isinstance(each, bool) and 0 < each < 2**31
+        }
+    )
 
 
 def _import_templates(run: _Import, data: dict[str, Any]) -> None:
@@ -1063,7 +1254,16 @@ def _import_project(run: _Import, entry: dict[str, Any]) -> None:
     _import_notes(run, entry, project, prefix, package_of)
     _import_contact_links(run, entry, project, prefix)
     _import_requests(run, entry, project, prefix)
-    _import_shift_plan(run, entry, project, prefix)
+    shift_ids = _import_shift_plan(run, entry, project, prefix)
+    _import_feedback(
+        run,
+        entry,
+        project,
+        prefix,
+        package_of,
+        {old: task.id for old, task in tasks.items()},
+        shift_ids,
+    )
 
 
 def _import_dependencies(
@@ -1322,14 +1522,16 @@ def _import_requests(
 
 def _import_shift_plan(
     run: _Import, entry: dict[str, Any], project: PlanningProject, prefix: str
-) -> None:
+) -> dict[str, uuid.UUID]:
     """Creates the shift plan (#541) and the list to bring (#544) of a project.
 
     :param run: The import of the group.
     :param entry: The project as written by the export.
     :param project: The new project.
     :param prefix: Start of every note, names the project.
+    :return: New shifts by their id in the export, for the feedback entries naming them (#620).
     """
+    shift_ids: dict[str, uuid.UUID] = {}
     db, group = run.db, run.group
     days: dict[str, uuid.UUID] = {}
     for data in _entries(entry, "shift_days"):
@@ -1368,6 +1570,8 @@ def _import_shift_plan(
                     name=_text(data.get("name")) or "",
                     position=_whole(data.get("position"), 0, 999),
                     color=_text(data.get("color"), 16),
+                    location=_text(data.get("location")),
+                    hint=_text(data.get("hint"), shifts.MAX_HINT),
                 ),
             ),
         )
@@ -1405,6 +1609,8 @@ def _import_shift_plan(
         )
         if shift is None:
             continue
+        if data.get("id") is not None:
+            shift_ids[str(data["id"])] = shift.id
         for place in _entries(data, "assignments"):
 
             def write_place(place: dict[str, Any] = place, shift: PlanningShift = shift) -> Any:
@@ -1481,15 +1687,23 @@ def _import_shift_plan(
                     name=_text(data.get("name")) or "",
                     needed=_whole(data.get("needed"), 0, bring.MAX_NEEDED, 0),
                     position=_whole(data.get("position"), 0, MAX_POSITION),
+                    slip_template_id=ref(run.slip_templates, data.get("slip_template")),
+                    drop_off_place=_text(data.get("drop_off_place")),
+                    drop_off_from=_clock(data.get("drop_off_from")),
                 ),
             ),
         )
         if category is None:
             continue
+        # Numbers already printed stay with their pledges (#608); the counter goes on behind the
+        # highest of them, so no number is given twice
+        given: list[int] = []
         for pledge in _entries(data, "pledges"):
 
             def write_pledge(
-                pledge: dict[str, Any] = pledge, category: PlanningBringCategory = category
+                pledge: dict[str, Any] = pledge,
+                category: PlanningBringCategory = category,
+                given: list[int] = given,
             ) -> PlanningBringPledge:
                 person = ref(run.people, pledge.get("person"))
                 if pledge.get("person") and person is None:
@@ -1516,15 +1730,142 @@ def _import_shift_plan(
                 )
                 if anonymous:
                     row.name = None
+                numbers = [
+                    each for each in _slip_numbers(pledge.get("slip_numbers")) if each not in given
+                ]
+                row.slip_numbers = numbers[: row.quantity]
                 db.add(row)
                 return row
 
-            _attempt(
+            row = _attempt(
                 db,
                 run.notes,
                 _("{prefix} Zusage der Mitbringliste").format(prefix=prefix),
                 write_pledge,
             )
+            if row is not None:
+                given.extend(row.slip_numbers)
+        counter = _whole(data.get("next_slip_number"), 1, 2**31 - 1, 1) or 1
+        category.next_slip_number = max(counter, max(given, default=0) + 1)
+    sheet = entry.get("info_sheet")
+    if isinstance(sheet, dict):
+        _attempt(
+            db,
+            run.notes,
+            _("{prefix} Infozettel").format(prefix=prefix),
+            lambda: info_sheets.save_sheet(
+                db,
+                group,
+                project,
+                info_sheets.SheetValues(
+                    **{
+                        name: _text(sheet.get(name), print_templates.MAX_TEXT)
+                        for name in info_sheets.TEXT_FIELDS
+                    },
+                    contact_name=_text(sheet.get("contact_name")),
+                    contact_phone=_text(sheet.get("contact_phone"), info_sheets.MAX_PHONE),
+                    show_setup_days=sheet.get("show_setup_days") is not False,
+                    show_team=sheet.get("show_team") is not False,
+                    show_pledges=sheet.get("show_pledges") is not False,
+                    show_tentative=sheet.get("show_tentative") is not False,
+                ),
+            ),
+        )
+    return shift_ids
+
+
+def _applied_change(value: Any) -> dict[str, object] | None:
+    """Reads the stored change of a template of a feedback entry, small and plain.
+
+    :param value: ``applied_change`` of the archive.
+    :return: The object, ``None`` for something else or one too big to be real.
+    """
+    if not isinstance(value, dict):
+        return None
+    if len(json.dumps(value, ensure_ascii=False)) > MAX_APPLIED_CHANGE:
+        return None
+    return value
+
+
+def _import_feedback(
+    run: _Import,
+    entry: dict[str, Any],
+    project: PlanningProject,
+    prefix: str,
+    package_of: Callable[[Any], uuid.UUID | None],
+    tasks: dict[str, uuid.UUID],
+    shift_ids: dict[str, uuid.UUID],
+) -> None:
+    """Creates the feedback entries of a project (#620), then merges them as in the export.
+
+    The text and links go through the checks of the service; the author keeps their name, the
+    account is linked only through a member of the new group with the same display name.
+
+    :param run: The import of the group.
+    :param entry: The project as written by the export.
+    :param project: The new project.
+    :param prefix: Start of every note, names the project.
+    :param package_of: Finds the new work package by its id in the export.
+    :param tasks: New tasks by their id in the export.
+    :param shift_ids: New shifts by their id in the export.
+    """
+    db, group = run.db, run.group
+    created: list[tuple[dict[str, Any], PlanningFeedback]] = []
+    for data in _entries(entry, "feedback"):
+
+        def write(data: dict[str, Any] = data) -> PlanningFeedback:
+            moment = min(_moment(data.get("noted_at")) or utc_now(), utc_now())
+            author = data.get("author")
+            if author is not None and not isinstance(author, dict):
+                raise TypeError(author)
+            membership = run.member((author or {}).get("member"))
+            name = _text((author or {}).get("name"))
+            phase = data.get("phase")
+            row = PlanningFeedback(
+                id=uuid.uuid4(),
+                group_id=group.id,
+                project_id=project.id,
+                noted_at=moment,
+                phase=FeedbackPhase(phase) if phase else feedback.phase_of(project, moment),
+                status=FeedbackStatus(data.get("status") or FeedbackStatus.NEW),
+                author_id=db.get(Membership, membership).user_id if membership else None,
+                author_name=name.strip()[:MAX_NAME] if name else None,
+                applied_at=_moment(data.get("applied_at")),
+                applied_change=_applied_change(data.get("applied_change")),
+            )
+            category, importance = data.get("category"), data.get("importance")
+            feedback._apply_change(  # noqa: SLF001
+                db,
+                row,
+                feedback.FeedbackChange(
+                    text=_text(data.get("text"), feedback.MAX_TEXT) or "",
+                    category=FeedbackCategory(category) if category else None,
+                    importance=FeedbackImportance(importance) if importance else None,
+                    package_id=package_of(data.get("package")),
+                    task_id=tasks.get(str(data.get("task"))) if data.get("task") else None,
+                    shift_id=shift_ids.get(str(data.get("shift"))) if data.get("shift") else None,
+                ),
+            )
+            row.created_at = _moment(data.get("created_at")) or row.created_at or utc_now()
+            db.add(row)
+            return row
+
+        row = _attempt(
+            db,
+            run.notes,
+            _("{prefix} Feedback {name}").format(prefix=prefix, name=_quoted(data.get("text"))),
+            write,
+        )
+        if row is not None and data.get("id") is not None:
+            run.feedback[str(data["id"])] = row
+            run.objects[(FEEDBACK_KIND, str(data["id"]))] = row.id
+            created.append((data, row))
+    # Merged entries, once every entry of the project exists; a missing target lists it again
+    for data, row in created:
+        target = run.feedback.get(str(data.get("merged_into")))
+        if target is not None and target is not row and target.project_id == project.id:
+            row.merged_into_id = target.id
+    db.flush()
 
 
 def import_group(
@@ -1544,6 +1885,8 @@ def import_group(
     _import_settings(run, data)
     _import_contacts(run, data)
     _import_people(run, data)
+    # Before the projects: their categories name a slip template (#608)
+    _import_slip_templates(run, data)
     for entry in _entries(data, "projects"):
         _import_project(run, entry)
     _import_templates(run, data)
@@ -1557,6 +1900,11 @@ def import_group(
             origin.id if origin is not None and origin is not project else None
         )
         project.origin_template_id = run.templates.get(str(entry.get("origin_template")))
+        # The template a feedback entry changed, when it came along (#620)
+        for data in _entries(entry, "feedback"):
+            row = run.feedback.get(str(data.get("id")))
+            if row is not None:
+                row.applied_template_id = run.templates.get(str(data.get("applied_template")))
     db.flush()
     return {old: project.id for old, project in run.projects.items()}
 
@@ -1699,8 +2047,11 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
         document = db.get(PlanningAttachment, file.document_id)
         entries.append(
             {
+                # Lets the info sheet of the project find its picture again (#607)
+                "id": str(document.id),
                 "project": str(document.project_id),
                 "task": _id(document.task_id),
+                "feedback": _id(document.feedback_id),
                 "kind": document.kind.value,
                 "title": document.title,
                 "filename": file.filename,
@@ -1710,6 +2061,30 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
             }
         )
     data["documents"] = entries
+    pictures = []
+    for template in bring_slips.slip_templates(db, group):
+        key = bring_slips.image_key(template)
+        path = writer.add(key, f"{template.name}.png") if key is not None else ""
+        if path:
+            pictures.append({"template": str(template.id), "path": path})
+    # Pictures of the slip templates (#608), by the id of the template in the export
+    data["slip_pictures"] = pictures
+
+
+def _feedback_of(
+    db: Session, project: PlanningProject, objects: Objects, value: Any
+) -> uuid.UUID | None:
+    """Finds the new feedback entry a photo of the archive belongs to (#620).
+
+    :param db: Database session.
+    :param project: The new project of the photo.
+    :param objects: New ids by the id in the export.
+    :param value: Id of the entry in the export, or empty.
+    :return: The new entry, ``None`` when it did not come along or is of another project.
+    """
+    found = objects.get((FEEDBACK_KIND, str(value))) if value else None
+    entry = db.get(PlanningFeedback, found) if found else None
+    return entry.id if entry is not None and entry.project_id == project.id else None
 
 
 def import_files(
@@ -1730,6 +2105,7 @@ def import_files(
     :param notes_: Collects what could not be taken over.
     """
     skipped = 0
+    documents: dict[str, uuid.UUID] = {}
     for entry in _entries(imported.data, "documents"):
         project_id = objects.get((PROJECT_KIND, str(entry.get("project"))))
         project = db.get(PlanningProject, project_id) if project_id else None
@@ -1752,12 +2128,17 @@ def import_files(
                     task_id=objects.get((TASK_KIND, str(entry.get("task"))))
                     if entry.get("task")
                     else None,
+                    feedback_id=_feedback_of(db, project, objects, entry.get("feedback")),
                     check_quota=False,
                 )
                 document.created_at = _moment(entry.get("created_at")) or document.created_at
                 db.flush()
+            if entry.get("id") is not None:
+                documents[str(entry["id"])] = document.id
         except (*BROKEN, AttachmentFileError):
             skipped += 1
+    _link_sheet_pictures(db, imported, objects, documents)
+    skipped += _import_slip_pictures(db, settings, imported, reader)
     if skipped:
         notes_.append(
             ngettext(
@@ -1766,6 +2147,64 @@ def import_files(
                 skipped,
             ).format(num=skipped)
         )
+
+
+def _import_slip_pictures(
+    db: Session, settings: Settings, imported: ImportedGroup, reader: ArchiveReader
+) -> int:
+    """Gives the imported slip templates their pictures back (#608), checked like an upload.
+
+    The templates are found by name: the import keeps the names of the export, and a name is
+    unique within a group.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store.
+    :param imported: The new group with its part of the archive.
+    :param reader: Reads the files from the archive.
+    :return: Number of pictures left out.
+    """
+    names = {
+        str(entry.get("id")): entry.get("name")
+        for entry in _entries(imported.data, "slip_templates")
+    }
+    by_name = {each.name: each for each in bring_slips.slip_templates(db, imported.group)}
+    store = file_store(settings)
+    skipped = 0
+    for entry in _entries(imported.data, "slip_pictures"):
+        template = by_name.get(names.get(str(entry.get("template"))))
+        if template is None:
+            skipped += 1
+            continue
+        try:
+            content = reader.read(str(entry.get("path") or ""))
+            if content is None:
+                continue
+            with db.begin_nested():
+                bring_slips.set_image(db, store, template, content)
+        except BROKEN:
+            skipped += 1
+    return skipped
+
+
+def _link_sheet_pictures(
+    db: Session, imported: ImportedGroup, objects: Objects, documents: dict[str, uuid.UUID]
+) -> None:
+    """Gives the info sheets of the imported projects their picture back (#607).
+
+    :param db: Database session.
+    :param imported: The new group with its part of the archive.
+    :param objects: New ids of projects by the id in the export.
+    :param documents: New ids of documents by the id in the export.
+    """
+    for entry in _entries(imported.data, "projects"):
+        sheet = entry.get("info_sheet")
+        if not isinstance(sheet, dict) or str(sheet.get("image")) not in documents:
+            continue
+        project_id = objects.get((PROJECT_KIND, str(entry.get("id"))))
+        row = db.get(PlanningInfoSheet, project_id) if project_id else None
+        if row is not None and row.group_id == imported.group.id:
+            row.image_id = documents[str(sheet["image"])]
+    db.flush()
 
 
 # --- Table for people -----------------------------------------------------------------------

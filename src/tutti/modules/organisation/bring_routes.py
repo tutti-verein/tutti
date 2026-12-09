@@ -8,7 +8,9 @@ Below ``/g/{slug}/organisation``:
   ``organisation.helfer``, a form to add a category. ``…/bring-list/print?day=YYYY-MM-DD`` is the
   list of a day to hang up at the cake counter, without phone numbers.
 - ``/bring-categories/{bring_category_id}`` a category with its pledges and last year's, with
-  ``organisation.helfer`` the forms to add a pledge and to change or delete the category;
+  ``organisation.helfer`` the forms to add a pledge and to change or delete the category (also
+  its slip template, place and time of handing in, #608); slips are printed in
+  ``bring_slip_routes``;
   ``/bring-pledges/{bring_pledge_id}/edit`` changes a pledge.
 
 Reading needs the read permission of the module (checked by the registry) and shows names, sorts
@@ -30,7 +32,12 @@ from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import N_, _
 from tutti.models import PlanningBringCategory, PlanningBringPledge, PlanningPerson, PlanningProject
-from tutti.modules.organisation.access import HELPERS, SHIFTS, OrganisationHelpersAccess
+from tutti.modules.organisation.access import (
+    HELPERS,
+    SHIFTS,
+    TEMPLATES,
+    OrganisationHelpersAccess,
+)
 from tutti.modules.organisation.bring import (
     HINTS,
     MAX_NEEDED,
@@ -52,11 +59,12 @@ from tutti.modules.organisation.bring import (
     update_category,
     update_pledge,
 )
+from tutti.modules.organisation.bring_slips import numbers_of, slip_templates
 from tutti.modules.organisation.helpers import people
 from tutti.modules.organisation.routes import ProjectByPath, _day, project_path
 from tutti.modules.organisation.service import PlanningError
 from tutti.modules.organisation.shifts import DAY_KIND_LABELS, days
-from tutti.modules.organisation.task_routes import _uuid
+from tutti.modules.organisation.task_routes import _time, _uuid
 from tutti.templating import templates
 
 router = APIRouter(prefix="/g/{slug}/organisation", tags=["organisation"])
@@ -72,6 +80,9 @@ class CategoryForm(BaseModel):
     name: str = Field("", max_length=1000)
     needed: str = Field("0", max_length=10)
     position: str = Field("", max_length=10)
+    slip_template_id: str = Field("", max_length=50)
+    drop_off_place: str = Field("", max_length=1000)
+    drop_off_from: str = Field("", max_length=10)
 
 
 class PledgeForm(BaseModel):
@@ -201,6 +212,9 @@ def _category_values(form: CategoryForm) -> CategoryValues:
         form.name,
         _number(form.needed or "0", "needed", 0, MAX_NEEDED),
         position,
+        _uuid(form.slip_template_id, "slip_template_id", _("Bitte eine Zettelvorlage wählen.")),
+        form.drop_off_place,
+        _time(form.drop_off_from, "drop_off_from"),
     )
 
 
@@ -272,6 +286,7 @@ def render_list(
             "project_url": project_path(ctx, project),
             "base": list_path(ctx, project.id),
             "org_base": org_path(ctx),
+            "slips_url": f"{org_path(ctx)}/projects/{project.id}/bring-slips",
             **_labels(),
         },
         status_code=422 if errors else 200,
@@ -330,6 +345,8 @@ def print_bring_list(
 ) -> HTMLResponse:
     """Shows the list of a day (or every day) for the cake counter, without phone numbers.
 
+    Pledges show the numbers of their slips (#608), so each cake finds its slip.
+
     :param request: Current request.
     :param ctx: Group context; the registry checked the read permission.
     :param db: Database session.
@@ -356,6 +373,7 @@ def print_bring_list(
             "design_url": f"/g/{ctx.group.slug}/design.css",
             "logo_url": f"/g/{ctx.group.slug}/logo",
             "drawn_on": today(),
+            "numbers_of": numbers_of,
             **_labels(),
         },
     )
@@ -422,6 +440,7 @@ def render_category(
     view = category_view(db, ctx.group, category)
     before = last_year_of(db, ctx.group, category)
     can_helpers = ctx.can(HELPERS)
+    slip_choices = slip_templates(db, ctx.group)
     return templates.TemplateResponse(
         request,
         "organisation/bring_category.html",
@@ -444,7 +463,20 @@ def render_category(
                 name=category.name,
                 needed=str(category.needed),
                 position=str(category.position),
+                slip_template_id=str(category.slip_template_id or ""),
+                drop_off_place=category.drop_off_place or "",
+                drop_off_from=category.drop_off_from.strftime("%H:%M")
+                if category.drop_off_from
+                else "",
             ),
+            "slip_templates": slip_choices if can_helpers else [],
+            "slip_template": next(
+                (each for each in slip_choices if each.id == category.slip_template_id), None
+            ),
+            "numbers_of": numbers_of,
+            "can_templates": ctx.can(TEMPLATES),
+            "slips_url": f"{org_path(ctx)}/projects/{project.id}/bring-slips",
+            "templates_url": f"{org_path(ctx)}/print-templates#zettel",
             "errors": errors or {},
             "list_url": list_path(ctx, project.id),
             "base": category_path(ctx, category.id),

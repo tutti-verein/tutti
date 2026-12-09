@@ -19,6 +19,7 @@ Diese Seite zeigt auf einen Blick, was Tutti zum Laufen braucht und was sich bei
 | Metriken | Prometheus-Endpunkt `/metrics` | `/metrics` antwortet `404` | `METRICS_ENABLED=true` |
 | KI-Bilderkennung beim Import | Vorschläge für Seiten, die die Texterkennung nicht zuordnet | solche Seiten bleiben „unsicher“ und werden von Hand zugeordnet | `IMPORT_VISION_ENDPOINT` und `IMPORT_VISION_MODEL` |
 | Gravatar-Fallback | Profilbild, wenn der Anbieter keines liefert | Initialen | `GRAVATAR_FALLBACK=true` |
+| Kalender-Abo | Aufgaben, Schichten und Veranstaltungstage per geheimem Link im Kalender | ist standardmäßig eingeschaltet, abschaltbar | `CALENDAR_FEEDS_ENABLED=false` schaltet es aus |
 | E-Mail-Versand (SMTP-Relay) | E-Mails über einen Relay eurer Wahl, Grundlage für Benachrichtigungen | keine E-Mails, *Verwaltung → Allgemein* erklärt die Variablen | `SMTP_HOST` und `SMTP_FROM_ADDRESS` |
 
 ## Valkey
@@ -158,3 +159,18 @@ GRAVATAR_FALLBACK=true
 ```
 
 Mehr: [Profilbilder von Gravatar](profilbilder.md#profilbilder-von-gravatar).
+
+## Kalender-Abo
+
+**Wann:** Mitglieder wollen ihre Aufgaben, Schichten und Veranstaltungstage im Kalender ihres Telefons sehen.
+
+**Ohne:** Menüeintrag und Seite *Für mich → Kalender-Abo* verschwinden, der Feed `/calendar/<token>.ics` und die API `/api/v1/me/calendar` antworten `404`. Gespeicherte Links bleiben und gehen wieder, wenn die Funktion eingeschaltet wird.
+
+**Hinweis:** Das Token steht im Zugriffslog des Reverse-Proxys, siehe [Kalender-Abo](betrieb.md#kalender-abo).
+
+**Ausschalten:**
+
+```bash
+# .env
+CALENDAR_FEEDS_ENABLED=false
+```

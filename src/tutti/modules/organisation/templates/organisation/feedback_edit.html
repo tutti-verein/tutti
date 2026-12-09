@@ -1,0 +1,91 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Ergänzen" of a feedback entry (#620, feedback_routes.edit_feedback): text, category (with "ohne"), importance,
+   link to a work package, task or shift of the project and, for whoever evaluates, the status. Below the photos of the
+   entry (previews only with organisation.lesen) with the upload, then deleting. Author and moment stay. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% macro choice(name, label, empty, options) %}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<select class="form-select{{ invalid(name) }}" id="{{ name }}" name="{{ name }}">
+  <option value="">{{ empty }}</option>
+  {% for value, text in options %}<option value="{{ value }}"{% if value|string == values[name] %} selected{% endif %}>{{ text }}</option>{% endfor %}
+</select>
+{{ feedback(name) }}
+{% endmacro %}
+{{ back_link(back, _("Feedback")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Feedback ergänzen") }}</h1>
+    <p>{{ project.name }} · {{ entry.author_name or _("(gelöschtes Konto)") }} · {{ entry.noted_at|datetime_de }}{% if entry.phase %} · {{ phase_labels[entry.phase.value] }}{% endif %}</p>
+  </div>
+</div>
+
+<form method="post" class="nw-form" action="{{ org_base }}/feedback/{{ entry.id }}/edit" data-warn-unsaved>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Eintrag") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="text">{{ _("Text") }}</label>
+        <textarea class="form-control{{ invalid('text') }}" id="text" name="text" rows="4" maxlength="{{ max_text }}" required>{{ values.text }}</textarea>
+        {{ feedback("text") }}
+      </div>
+      <div class="col-6 col-md-4">{{ choice("category", _("Kategorie"), _("– ohne Kategorie –"), category_labels.items()) }}</div>
+      <div class="col-6 col-md-4">{{ choice("importance", _("Wichtigkeit"), _("– ohne –"), importance_labels.items()) }}</div>
+      {% if can_evaluate %}
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="status">{{ _("Status") }}</label>
+        <select class="form-select{{ invalid('status') }}" id="status" name="status">
+          {% for value in statuses %}<option value="{{ value }}"{% if value == values.status %} selected{% endif %}>{{ status_labels[value] }}</option>{% endfor %}
+        </select>
+        {{ feedback("status") }}
+      </div>
+      {% endif %}
+    </div>
+  </fieldset>
+  {% if packages or tasks or shifts %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Gehört zu") }}</legend>
+    <div class="row g-3">
+      {% if packages %}<div class="col-12 col-md-4">{{ choice("package_id", _("Arbeitspaket"), _("– ohne Arbeitspaket –"), packages) }}</div>{% endif %}
+      {% if tasks %}<div class="col-12 col-md-4">{{ choice("task_id", _("Aufgabe"), _("– ohne Aufgabe –"), tasks) }}</div>{% endif %}
+      {% if shifts %}<div class="col-12 col-md-4">{{ choice("shift_id", _("Schicht"), _("– ohne Schicht –"), shifts) }}</div>{% endif %}
+    </div>
+  </fieldset>
+  {% endif %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
+  </div>
+</form>
+
+<section class="nw-section" aria-labelledby="photos-heading">
+  <h2 id="photos-heading">{{ _("Fotos") }}</h2>
+  {% if photos %}
+  <div class="nw-feedback-photos mb-3">
+    {% for photo in photos %}
+    <a class="nw-att-thumb" href="{{ org_base }}/feedback/{{ entry.id }}/photos/{{ photo.id }}/file" target="_blank" rel="noopener">
+      {% if photo.preview_stored_name %}<img src="{{ org_base }}/feedback/{{ entry.id }}/photos/{{ photo.id }}/preview" alt="{{ photo.title or photo.filename }}" loading="lazy">{% else %}<i class="bi bi-image" aria-hidden="true"></i><span class="visually-hidden">{{ photo.title or photo.filename }}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <form method="post" action="{{ org_base }}/feedback/{{ entry.id }}/photo" enctype="multipart/form-data" class="nw-card">
+    {% include "_csrf.html" %}
+    <label class="form-label" for="photo-file">{{ _("Foto hinzufügen") }}</label>
+    <input class="form-control" type="file" id="photo-file" name="file" accept="image/*" capture="environment" required>
+    <div class="nw-actions mt-2"><button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button></div>
+  </form>
+</section>
+
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Feedback löschen") }}</h2>
+  <form method="post" action="{{ org_base }}/feedback/{{ entry.id }}/delete" class="nw-card" data-confirm="{{ _('Diesen Eintrag wirklich löschen?') }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Feedback löschen") }}</button>
+  </form>
+</section>
+{% endblock %}

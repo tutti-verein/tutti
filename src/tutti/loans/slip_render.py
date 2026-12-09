@@ -34,13 +34,12 @@ from tutti.labels.render import (
     PT_PER_MM,
     draw_qr,
     fit_text,
-    font_buffer,
-    measuring_font,
+    wrap_all,
     wrap_text,
 )
 from tutti.loans.slip import Slip, SlipTerms
 from tutti.loans.terms import terms_blocks
-from tutti.print_design import BLACK, HEADING_FONT, embed_heading_font, fit_heading, heading_measure
+from tutti.print_design import BLACK, HeadLayout, PrintDesign, SheetFonts, draw_letterhead
 
 # A4 portrait in points, margins of 18 mm
 PAGE_WIDTH, PAGE_HEIGHT = 210 * PT_PER_MM, 297 * PT_PER_MM
@@ -50,8 +49,10 @@ CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN
 FOOTER_SPACE = 12 * PT_PER_MM
 # Edge of the QR code for the return, large enough for a phone at arm's length
 QR_EDGE = 30 * PT_PER_MM
-LOGO_HEIGHT = 16 * PT_PER_MM
-LOGO_MAX_WIDTH = 45 * PT_PER_MM
+# The letterhead of the core (``print_design.draw_letterhead``) in its default sizes
+HEAD = HeadLayout()
+LOGO_HEIGHT = HEAD.logo_height
+LOGO_MAX_WIDTH = HEAD.logo_max_width
 # Width of the labels of the facts (Empfänger, Ausgabe am, …)
 FACT_LABEL_WIDTH = 38 * PT_PER_MM
 GREY = (0.4, 0.4, 0.4)
@@ -163,10 +164,8 @@ class Writer:
         """
         self.document = document
         self.color = sheet.color if sheet is not None else BLACK
-        font = sheet.heading_font if sheet is not None else None
-        # Heading font of the group, dropped when PyMuPDF cannot open or embed it
-        self.heading_measure = heading_measure(font) if font is not None else None
-        self.heading_font = font if self.heading_measure is not None else None
+        # Inter and the heading font of the group, dropped when PyMuPDF cannot open or embed it
+        self.fonts = SheetFonts(sheet.heading_font if sheet is not None else None)
         self.page = self._new_page()
         self.y = MARGIN
 
@@ -176,12 +175,7 @@ class Writer:
         :return: The new page.
         """
         page = self.document.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
-        for weight, name in FONT_NAMES.items():
-            page.insert_font(fontname=name, fontbuffer=font_buffer(weight))
-        # PyMuPDF rejects a few fonts that fontTools accepted; the title uses Inter then
-        if self.heading_font is not None and not embed_heading_font(page, self.heading_font):
-            self.heading_font = None
-            self.heading_measure = None
+        self.fonts.add_to(page)
         return page
 
     @property
@@ -246,7 +240,7 @@ class Writer:
         color: tuple[float, float, float],
         underline: bool = False,
     ) -> None:
-        """Writes a line of the head in the heading font of the group, at the left margin.
+        """Writes a line in the heading font of the group at the left margin (``SheetFonts``).
 
         Without a usable heading font the line is bold Inter.
 
@@ -256,19 +250,7 @@ class Writer:
         :param color: RGB from 0 to 1.
         :param underline: Whether a thin line in the same colour runs under the text.
         """
-        if self.heading_measure is not None:
-            fitted = fit_heading(self.heading_measure, text, size, width)
-            length = self.heading_measure.text_length(fitted, fontsize=size)
-            self.page.insert_text(
-                (MARGIN, self.y), fitted, fontname=HEADING_FONT, fontsize=size, color=color
-            )
-        else:
-            fitted = fit_text(text, "bold", size, width)
-            length = measuring_font("bold").text_length(fitted, fontsize=size)
-            self.text(MARGIN, fitted, "bold", size, width, color)
-        if underline:
-            line_y = self.y + size * 0.3
-            self.page.draw_line((MARGIN, line_y), (MARGIN + length, line_y), color=color, width=1.0)
+        self.fonts.display(self.page, (MARGIN, self.y), text, size, width, color, underline)
 
     def rule(self, color: tuple[float, float, float] = RULE) -> None:
         """Draws a thin line across the content at the current position.
@@ -302,29 +284,22 @@ def render_slip(slip: Slip) -> bytes:
 def draw_head(writer: Writer, sheet: Sheet) -> None:
     """Draws the head like the letterhead of a group: logo at the top right, name and heading left.
 
-    Name and heading use the heading font of the group, the heading also its primary colour and a
-    line below, like the categories of the table of contents of a setlist. Both stop short of the
-    logo.
+    The head is the shared letterhead of the core (``print_design.draw_letterhead``) in its
+    default sizes across the content width: name and heading in the heading font of the group,
+    the heading also in its primary colour with a line below.
 
     :param writer: Position on the page.
     :param sheet: The slip, the receipt or another sheet.
     """
-    reserve = 0.0
-    if sheet.logo is not None:
-        image = pymupdf.Pixmap(sheet.logo)
-        width = min(LOGO_HEIGHT * image.width / max(image.height, 1), LOGO_MAX_WIDTH)
-        right = PAGE_WIDTH - MARGIN
-        box = pymupdf.Rect(right - width, MARGIN, right, MARGIN + LOGO_HEIGHT)
-        writer.page.insert_image(box, stream=sheet.logo, keep_proportion=True)
-        reserve = width + 6 * PT_PER_MM
-    text_width = CONTENT_WIDTH - reserve
-    writer.y = MARGIN + SIZES["group"]
-    writer.display(sheet.group_name, SIZES["group"], text_width, BLACK)
-    writer.y += 6 * PT_PER_MM + SIZES["title"]
-    writer.display(sheet.title, SIZES["title"], text_width, writer.color, underline=True)
-    writer.y = max(writer.y, MARGIN + (LOGO_HEIGHT if sheet.logo is not None else 0))
-    # Room below the line under the heading
-    writer.y += 9.5 * PT_PER_MM
+    writer.y = draw_letterhead(
+        writer.page,
+        writer.fonts,
+        pymupdf.Rect(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - MARGIN),
+        group_name=sheet.group_name,
+        title=sheet.title,
+        design=PrintDesign(logo=sheet.logo, color=writer.color),
+        layout=HEAD,
+    )
 
 
 def _draw_facts(writer: Writer, slip: Slip) -> None:
@@ -514,46 +489,6 @@ def terms_lines(text: str) -> list[tuple[str, str]]:
         else:
             parts.extend(("line", line) for line in block.lines)
     return parts
-
-
-def wrap_all(text: str, weight: str, size: float, width: float) -> list[str]:
-    """Breaks a text into lines of a width without shortening anything.
-
-    Lines break at spaces; a word wider than the width (a long address) is broken where it
-    reaches the edge.
-
-    :param text: The text.
-    :param weight: ``regular`` or ``bold``.
-    :param size: Font size in points.
-    :param width: Available width in points.
-    :return: The lines, every word of the text in them.
-    """
-    font = measuring_font(weight)
-    space = font.text_length(" ", fontsize=size)
-    lines: list[str] = []
-    current, current_width = "", 0.0
-    for word in text.split():
-        word_width = font.text_length(word, fontsize=size)
-        if current and current_width + space + word_width <= width:
-            current, current_width = f"{current} {word}", current_width + space + word_width
-            continue
-        if current:
-            lines.append(current)
-        current, current_width = word, word_width
-        if word_width > width:
-            # Broken letter by letter, the rest starts the next line
-            pieces, piece, piece_width = [], "", 0.0
-            for letter in word:
-                letter_width = font.text_length(letter, fontsize=size)
-                if piece and piece_width + letter_width > width:
-                    pieces.append(piece)
-                    piece, piece_width = "", 0.0
-                piece, piece_width = piece + letter, piece_width + letter_width
-            lines.extend(pieces)
-            current, current_width = piece, font.text_length(piece, fontsize=size)
-    if current:
-        lines.append(current)
-    return lines
 
 
 def _terms_heading(terms: SlipTerms, several: bool) -> str:

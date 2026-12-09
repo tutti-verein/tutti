@@ -6,7 +6,9 @@ packages, tasks, milestones, dependencies, checklists, notes, documents, contact
 helpers, shift plan, list to bring, reservations of items and a setlist reference) and imports it
 into a fresh account; every table of the planning must hold the same plan afterwards. Members are
 not imported, so assignees arrive as names. Further tests cover hostile entries, which become
-notes, and the deletion of an account, which takes the plan and its files along.
+notes, the deletion of an account, which takes the plan and its files along, and the feedback
+entries (#620): author linked by display name, merged entries, photos, the template changed and the
+origin of template entries.
 """
 
 import random
@@ -14,7 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import inspect, select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.orm import Session
 
 from tests.factories import make_group, make_setlist, make_user
@@ -32,8 +34,10 @@ from tutti.models import (
     InventoryItem,
     Membership,
     PlanningAttachment,
+    PlanningBringSlipTemplate,
     PlanningChecklistItem,
     PlanningDependency,
+    PlanningInfoSheet,
     PlanningPerson,
     PlanningProject,
     PlanningReference,
@@ -46,6 +50,7 @@ from tutti.models import (
 from tutti.models.base import Base, utc_now
 from tutti.modules import MODULES
 from tutti.modules.organisation.documents import file_key
+from tutti.modules.organisation.print_templates import INFO_SHEET, group_texts, set_group_texts
 from tutti.seed.inventar import seed_inventory
 from tutti.seed.members import seed_members
 from tutti.seed.organisation import FESTIVAL_GROUP, seed_organisation
@@ -157,6 +162,9 @@ def fingerprint(db: Session, group: Group) -> dict[str, list[tuple]]:
                     continue
                 if key in PROCESSED and getattr(row, "kind", None) == AttachmentKind.PHOTO:
                     continue
+                # The picture of a slip template is stored again under a new name (#608)
+                if table is PlanningBringSlipTemplate and key == "image_name":
+                    value = value is not None
                 values[key] = value
             rows.append(tuple(sorted((k, repr(v)) for k, v in values.items())))
         plan[table.__tablename__] = sorted(rows)
@@ -168,6 +176,9 @@ def test_plan_round_trips_through_export_and_import(
 ) -> None:
     """Every table of the planning holds the same plan in the imported group."""
     account, group = build_plan(db_session, settings)
+    # Group defaults of the printed sheets travel with the settings (#607)
+    set_group_texts(db_session, group, INFO_SHEET, {"intro": "Moin {vorname}!"})
+    db_session.commit()
     before = fingerprint(db_session, group)
     archive = exported_archive(db_session, settings, account)
 
@@ -209,6 +220,13 @@ def test_plan_round_trips_through_export_and_import(
         select(PlanningAttachment).where(PlanningAttachment.group_id == new.id)
     ).all()
     assert documents and all(store.size(file_key(d)) is not None for d in documents)
+    # The info sheet finds its photo again among the new documents (#607)
+    sheets = db_session.scalars(
+        select(PlanningInfoSheet).where(PlanningInfoSheet.group_id == new.id)
+    ).all()
+    pictures = [sheet.image_id for sheet in sheets if sheet.image_id]
+    assert pictures and set(pictures) <= {d.id for d in documents}
+    assert group_texts(db_session, new, INFO_SHEET)["intro"] == "Moin {vorname}!"
 
 
 def test_hostile_entries_become_notes_and_the_rest_arrives(
@@ -409,3 +427,70 @@ def test_group_b_cannot_point_at_objects_of_group_a(
     # Group A keeps its own objects untouched
     assert db_session.scalars(select(InventoryItem).where(InventoryItem.group_id == a.id)).all()
     assert db_session.scalars(select(Setlist).where(Setlist.group_id == a.id)).all()
+
+
+def test_feedback_keeps_author_merges_photos_and_template(
+    db_session: Session, settings: Settings
+) -> None:
+    """Feedback arrives with its author (by name), merged entries, photos and changed template."""
+    from tests.factories import add_member
+    from tests.test_inventar_attachments_routes import jpeg_bytes
+    from tutti.models import PlanningFeedback, PlanningTemplate, PlanningTemplateTask
+    from tutti.modules.organisation import feedback
+
+    account, group = build_plan(db_session, settings)
+    author = make_user(db_session, "Frieda Feedback")
+    add_member(db_session, group, author)
+    project = db_session.scalars(
+        select(PlanningProject).where(PlanningProject.group_id == group.id)
+    ).first()
+    target, _new = feedback.create_feedback(
+        db_session, group, project, "Strom fehlte", author, client_id=uuid.uuid4()
+    )
+    child, _new = feedback.create_feedback(db_session, group, project, "Kein Strom", author)
+    feedback.merge_feedback(db_session, target, [child])
+    feedback.add_feedback_photo(
+        db_session, settings, project, target, jpeg_bytes(), "strom.jpg", author
+    )
+    db_session.commit()
+    applied_before = db_session.scalar(
+        select(func.count()).where(
+            PlanningFeedback.group_id == group.id, PlanningFeedback.applied_change.is_not(None)
+        )
+    )
+    archive = exported_archive(db_session, settings, account)
+
+    importer = make_user(db_session, "Frieda Feedback")
+    new_account, notes = import_archive(db_session, settings, archive, [importer])
+    db_session.commit()
+
+    new = new_groups(db_session, new_account)["Stadtkapelle Beispielstadt"]
+    assert notes == []
+    entries = {
+        entry.body: entry
+        for entry in db_session.scalars(
+            select(PlanningFeedback).where(PlanningFeedback.group_id == new.id)
+        )
+    }
+    new_target, new_child = entries["Strom fehlte"], entries["Kein Strom"]
+    # The account of the member with the same display name, the app's id stays behind
+    assert new_target.author_id == importer.id and new_target.author_name == "Frieda Feedback"
+    assert new_target.client_id is None
+    assert new_child.merged_into_id == new_target.id
+    photos = db_session.scalars(
+        select(PlanningAttachment).where(PlanningAttachment.feedback_id == new_target.id)
+    ).all()
+    assert len(photos) == 1 and photos[0].group_id == new.id
+    # The change of the template points at the imported template, whose task keeps its origin
+    applied = [entry for entry in entries.values() if entry.applied_change]
+    templates = set(
+        db_session.scalars(select(PlanningTemplate.id).where(PlanningTemplate.group_id == new.id))
+    )
+    assert applied_before and len(applied) == applied_before
+    assert all(entry.applied_template_id in templates for entry in applied)
+    origins = db_session.scalars(
+        select(PlanningTemplateTask.origin).where(
+            PlanningTemplateTask.group_id == new.id, PlanningTemplateTask.origin.is_not(None)
+        )
+    ).all()
+    assert origins

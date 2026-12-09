@@ -31,6 +31,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import condition_label
 from tutti.filestore import FileStore
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind
 from tutti.loans.people import Recipient
@@ -292,7 +293,7 @@ def build_statement(
         logo=logo_png(store, ctx.group),
         color=hex_to_rgb(ctx.group.print_primary_color),
         heading_font=heading_font_ttf(store, ctx.group),
-        recipient=person.name,
+        recipient=shown_recipient(person.name) or person.name,
         contact=person.contact or "",
         created_on=today(),
         sections=tuple(sections),

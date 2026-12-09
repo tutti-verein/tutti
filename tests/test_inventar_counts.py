@@ -45,6 +45,7 @@ from tutti.modules.inventar.counts import (
     delete_count,
     entry_in_count,
     finish_count,
+    finished_on,
     missing_entries,
     retire_missing,
     scan,
@@ -672,8 +673,8 @@ def test_retire_missing_retires_with_reason(db_session: Session, group: Group) -
     assert problems == []
     assert lost.retired_on is not None
     assert lost.retired_reason is not None
-    assert lost.retired_reason.startswith("Bei der Inventur am ")
-    assert lost.retired_reason.endswith(" nicht gefunden")
+    # Key and ISO day, the page writes the sentence in the language of the reader (#586)
+    assert lost.retired_reason == f"inventory-count:{(finished_on(count) or today()).isoformat()}"
     assert found.retired_on is None
 
 

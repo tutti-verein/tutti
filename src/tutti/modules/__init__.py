@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupAccess, GroupContext
+from tutti.calendar_feed.kinds import CalendarEntry, CalendarKind
 from tutti.config import Settings
 from tutti.display_text import shown
 from tutti.groups.transfer_kinds import AccountTransfer
@@ -58,6 +59,8 @@ class NavEntry:
     :param also_active: further paths below ``/g/{slug}`` on which, and below which, the entry
         counts as active: one entry for several pages of the same kind, e.g. "Bestand" for every
         area of the inventory (#466)
+    :param any_of: further permissions that show the entry as well as ``permission``: a page
+        with sections for several rights, e.g. "Druckvorlagen" of the organisation (#608)
     """
 
     key: str
@@ -68,6 +71,16 @@ class NavEntry:
     exact: bool = False
     mine: bool = False
     also_active: tuple[str, ...] = ()
+    any_of: tuple[str, ...] = ()
+
+    def visible_to(self, ctx: GroupContext) -> bool:
+        """Tells whether the permissions of a member show the entry.
+
+        :param ctx: Group context of the request.
+        :return: ``True`` without a permission or when the member holds one of them.
+        """
+        wanted = (self.permission, *self.any_of) if self.permission else self.any_of
+        return not wanted or any(ctx.can(each) for each in wanted)
 
 
 @dataclass(frozen=True)
@@ -175,6 +188,11 @@ class ModuleSpec:
         of a reservable loan kind goes out. ``None`` for a module that reserves nothing.
     :param reference_kinds: Kinds of objects other modules may refer to (#453, the setlists of
         the score archive for projects), see ``tutti.references.kinds``.
+    :param calendar_kinds: Kinds of entries the module offers for the personal calendar
+        subscription (#604), each with the permission it needs; see ``tutti.calendar_feed``.
+    :param calendar_entries: Builds the member's entries of one group for the kinds given (only
+        chosen kinds whose permission the member holds there, of a module the group has on).
+        Called on every fetch of the feed; ``None`` for a module without calendar kinds.
     """
 
     key: str
@@ -212,6 +230,10 @@ class ModuleSpec:
     shop_permission: str | None = None
     reservations: ReservationSource | None = None
     reference_kinds: tuple[ReferenceKind, ...] = ()
+    calendar_kinds: tuple[CalendarKind, ...] = ()
+    calendar_entries: (
+        Callable[[Session, GroupContext, frozenset[str]], list[CalendarEntry]] | None
+    ) = None
 
 
 def _registered_modules() -> tuple[ModuleSpec, ...]:
@@ -578,15 +600,35 @@ def _resolve(entry: NavEntry, base: str, current_path: str) -> NavLink:
 
 # The menu of the member's own things (#466), above the module menus
 MINE_SECTION = ("mine", N_("Für mich"), "person")
+# The page of the personal calendar subscription (#604), a part of the core in "Für mich"
+CALENDAR_ENTRY = NavEntry("calendar", N_("Kalender-Abo"), "calendar-check", "/calendar", mine=True)
 # The menu of the loans of all modules, a part of the core, after the module menus
 LOANS_SECTION = ("loans", N_("Ausleihe"), "box-arrow-up-right")
 
 
-def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
+def offers_calendar(ctx: GroupContext) -> bool:
+    """Tells whether the group gives the member anything for the calendar subscription (#604).
+
+    :param ctx: Group, user and permissions of the request.
+    :return: ``True`` for a member when a module the group has on offers a calendar kind whose
+        permission the member holds; never for an app admin without membership.
+    """
+    return ctx.is_member and any(
+        ctx.can(kind.permission)
+        for module in enabled_modules(ctx.group)
+        for kind in module.calendar_kinds
+    )
+
+
+def group_nav_sections(
+    ctx: GroupContext, current_path: str, calendar: bool = False
+) -> list[NavSection]:
     """Builds the folding menus of the daily work in the sidebar (#466).
 
     :param ctx: Group, user and permissions of the request.
     :param current_path: Path of the current request, marks the active entry.
+    :param calendar: Whether the instance has the calendar subscription on
+        (``CALENDAR_FEEDS_ENABLED``); its page then closes "Für mich" where ``offers_calendar``.
     :return: "Für mich" with the member's own pages, one menu per module (a module with
         ``nav_menu`` adds its entries to that module's menu) and "Ausleihe"; menus without a
         visible entry are left out. Without the read permission of a module only its entries
@@ -604,13 +646,15 @@ def group_nav_sections(ctx: GroupContext, current_path: str) -> list[NavSection]
         for entry in module.nav:
             if not (readable or (entry.mine and entry.permission)):
                 continue
-            if entry.permission and not ctx.can(entry.permission):
+            if not entry.visible_to(ctx):
                 continue
             # An app admin without membership has no own things, those pages answer 404
             if entry.mine and not ctx.is_member:
                 continue
             link = _resolve(entry, base, current_path)
             (mine if entry.mine else menus.setdefault(owner, [])).append(link)
+    if calendar and offers_calendar(ctx):
+        mine.append(_resolve(CALENDAR_ENTRY, base, current_path))
     sections: list[NavSection] = []
     if mine:
         key, label, icon = MINE_SECTION
@@ -790,7 +834,7 @@ def _links(
     return [
         _resolve(entry, base, current_path)
         for entry in entries
-        if ctx is None or not entry.permission or ctx.can(entry.permission)
+        if ctx is None or entry.visible_to(ctx)
     ]
 
 
@@ -884,17 +928,20 @@ class GroupSidebar:
         return self.admin_sections[0].links[0].url if self.admin_sections else None
 
 
-def group_sidebar(ctx: GroupContext, menu_path: str, page_path: str) -> GroupSidebar:
+def group_sidebar(
+    ctx: GroupContext, menu_path: str, page_path: str, calendar: bool = False
+) -> GroupSidebar:
     """Decides between the menus of the daily work and the administration (#466).
 
     :param ctx: Group, user and permissions of the request.
     :param menu_path: Path that marks the active entry (a page may name another one).
     :param page_path: Path of the current request.
+    :param calendar: Whether the instance has the calendar subscription on (#604).
     :return: Both lists; the administration is shown when no menu entry is active and the page is
         one of its pages or lies below ``/g/{slug}/admin`` (the PDF import lies there too, but has
         an entry in the menu "Noten").
     """
-    sections = tuple(group_nav_sections(ctx, menu_path))
+    sections = tuple(group_nav_sections(ctx, menu_path, calendar))
     admin_sections = tuple(group_admin_sections(ctx, menu_path))
     admin_root = f"/g/{ctx.group.slug}/admin"
     in_admin = not any(section.active for section in sections) and (

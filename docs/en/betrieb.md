@@ -85,6 +85,24 @@ possible:
 - Until the database is back, `/health/ready` reports `503`, and the load balancer then sends no more requests.
   `/health` also responds with `503` and JSON. `/health/live` stays green; the outage does not restart any instance.
 
+## Calendar subscription
+
+Members subscribe to their tasks, shifts and event days in their calendar through a secret link `<BASE_URL>/calendar/<token>.ics` (see [Features](funktionen.md)). For operation:
+
+- **Token in the reverse proxy's access log.** The app never writes the token to logs or metrics, uvicorn's access log shows the path as `/calendar/***.ics`. The reverse proxy's access log (Caddy, Traefik, nginx), however, holds the full path with the token. Whoever can read that log can fetch the feed. Limit how long the log is kept and mask or exclude the path `/calendar/` in the proxy log.
+- **Reachable from the internet.** Google Calendar fetches the link from its servers. The instance must therefore be reachable from the internet, and no login in front of the proxy (forward auth or similar) may block the path `/calendar/`. The path needs no sign-in, the token is the credential.
+- **Fetch limit.** The feed is limited to 120 fetches per hour per link (`RATE_LIMITS`, name `calendar`), failed attempts per address count as well.
+- **Revocation.** A member replaces or deletes their link under *For me → Calendar subscription*. A token that ended up in a log becomes invalid that way.
+- **Switch off.** `CALENDAR_FEEDS_ENABLED=false` hides the menu entry and the page, feed and API answer `404`. The saved links stay and work again once the variable is switched on.
+
+## Link preview
+
+Every page carries Open Graph and Twitter tags and `<meta name="description">` in its `<head>` (#589). They are the same on all pages and never contain page content: the title and `og:site_name` come from `INSTANCE_NAME`, the description is a fixed, translated text, the image is the app icon (`icon-512.png`) in the color of `ACCENT`, and `og:url` is the address of the page without a query string. All addresses are built from `BASE_URL`, which must therefore be the public `https://` address.
+
+- The preview crawlers (WhatsApp, Telegram, Signal, Slack) fetch links without signing in. The image under `/static/icons/` must be reachable for them: no bot protection, no firewall rule and no login of the proxy in front.
+- Anonymous calls of protected pages get an interim page (status `200`, `Cache-Control: no-store`) with the same generic tags. It forwards browsers to the sign-in at the provider at once via `<meta http-equiv="refresh">` (with the previous `next` target, a "Sign in" link as fallback), crawlers read the tags and do not follow. This applies to every call, there is no browser detection, and the page shows nothing of the target except its path in `og:url`. htmx calls, forms and the API behave as before.
+- Messengers cache previews. After changing the name, color or image, use a new link (for example with `?v=2`) or, on Telegram, the bot `@WebpageBot`, which reloads the preview.
+
 ## Demo installation
 
 A demo is used for the review of the native app by Apple and Google and for trying things out, also during development. With `DEMO_MODE=true`:

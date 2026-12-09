@@ -2,7 +2,8 @@
 {# "Meine Aufgaben" (#444, my_tasks_page in mine_routes.py): the member's own duties in the organisation module,
    one section per ``mine.MineSection`` in their order. Each section renders its entries with its own partial
    (``section.template``), so a new kind of duty such as
-   shifts (#541) adds a section without touching this page. #}
+   shifts (#541) adds a section without touching this page. Below, the projects of these duties link their feedback
+   (#620, ``feedback_projects``), the way there for members without the read permission. #}
 {% extends "group_base.html" %}
 {% block content %}
 <div class="nw-page-head">
@@ -22,4 +23,16 @@
   {% endif %}
 </section>
 {% endfor %}
+
+{% if feedback_projects %}
+<section class="nw-section" id="feedback" aria-labelledby="feedback-heading">
+  <h2 id="feedback-heading">{{ _("Feedback geben") }}</h2>
+  <p class="nw-muted">{{ _("Was dir bei einer Veranstaltung auffällt, gleich notieren, damit es beim nächsten Mal besser läuft.") }}</p>
+  <div class="nw-actions">
+    {% for project in feedback_projects %}
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/organisation/projects/{{ project.id }}/feedback"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ project.name }}</a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

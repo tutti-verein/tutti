@@ -4,7 +4,8 @@
    Open loans (#209) come in as ``loans`` (item id -> list of loans, several for a stock, #483, shown as "8 von 40
    ausgegeben" via stock_badge); the recipient name is only shown to the group that issued the item, for items
    in ``may_name`` (permission and grant allow issuing).
-   ``repairs`` (#212) holds the ids of items with an open repair, shown as "In Reparatur" badge.
+   ``repairs`` (#212) maps the ids of items with an open repair to its status, shown as badge "Reparatur offen"
+   (``open``) or "In Reparatur" (``in_progress``, #654).
    With ``can_write`` or ``can_issue`` the table starts with a checkbox column bound to the filter
    form, so "Etiketten drucken" (#217) and "Ausgeben" (#435) take just the checked items. Labels
    only exist for own items; a row of another group gets a box only if the user may issue it
@@ -16,6 +17,11 @@
 {% macro thumb(item) %}
 {% set cover = covers.get(item.id) %}
 <span class="nw-thumb">{% if cover and cover.preview_stored_name %}<img src="{{ list_path }}/{{ item.id }}/attachments/{{ cover.id }}/preview" alt="" loading="lazy" width="40" height="40">{% else %}<i class="bi bi-image" aria-hidden="true"></i>{% endif %}</span>
+{% endmacro %}
+{# Set hint (#631): "Teil von <number>" for a part (links to its main item, which may be in another area), badge
+   "Satz · N Teile" for a main item; the data comes from item_routes.set_hints, one query for all rows #}
+{% macro set_hint(item, link=true) %}
+{% if item.id in set_parents %}{% set main = set_parents[item.id] %}{% if link %}<a class="nw-badge nw-badge-accent" href="/g/{{ ctx.group.slug }}{{ main.path }}">{{ _("Teil von %(number)s", number=main.item.number) }}</a>{% else %}<span class="nw-badge nw-badge-accent">{{ _("Teil von %(number)s", number=main.item.number) }}</span>{% endif %}{% elif item.id in set_counts %}<span class="nw-badge nw-badge-accent">{{ ngettext("Satz · %(num)s Teil", "Satz · %(num)s Teile", set_counts[item.id]) }}</span>{% endif %}
 {% endmacro %}
 {% set query = "q=" ~ (filters.query|urlencode) ~ "&category=" ~ (filters.category_id or "") ~ "&condition=" ~ (filters.condition.value if filters.condition else "") ~ "&location=" ~ ((filters.location or "")|urlencode) ~ "&size=" ~ ((filters.size or "")|urlencode) ~ "&cut=" ~ ((filters.cut or "")|urlencode) ~ "&name=" ~ ((filters.name or "")|urlencode) ~ "&origin=" ~ (filters.origin or "") ~ "&status=" ~ (filters.status or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
 {% set condition_classes = {"new": "nw-badge-ok", "very_good": "nw-badge-ok", "good": "nw-badge-ok", "used": "nw-badge-accent", "needs_repair": "nw-badge-warn"} %}
@@ -54,7 +60,8 @@
           {% set loan = item_loans[0] if item_loans else none %}
           {{ loan_badge(loan, show_name=loan and item.id in may_name and loan.group_id == ctx.group.id, word=_("ausgegeben")) }}
           {% endif %}
-          {% if item.id in repairs %}<span class="nw-badge nw-badge-warn">{{ _("In Reparatur") }}</span>{% endif %}
+          {% if item.id in repairs %}<span class="nw-badge nw-badge-warn">{{ _("In Reparatur") if repairs[item.id] == "in_progress" else _("Reparatur offen") }}</span>{% endif %}
+          {{ set_hint(item) }}
           {% if item.manufacturer or item.model %}<br><small class="nw-muted">{{ [item.manufacturer, item.model] | select | join(" ") }}</small>{% endif %}
         </td>
         <td>{{ item.category.name if item.category else "" }}</td>
@@ -84,14 +91,16 @@
       </span>
       {% set item_loans = loans.get(item.id, []) %}
       {% set loan = item_loans[0] if item_loans else none %}
-      {% if item.condition or v.shared or item.retired_on or loan or item.id in repairs %}
+      {% if item.condition or v.shared or item.retired_on or loan or item.id in repairs or item.id in set_parents or item.id in set_counts %}
       <span class="nw-list-badges">
         {% if item.condition %}<span class="nw-badge {{ condition_classes.get(item.condition.value, '') }}">{{ condition_labels[item.condition] }}</span>{% endif %}
         {% if v.shared %}<span class="nw-badge nw-badge-accent">{{ _("von %(name)s", name=v.owner_name) }}</span>{% endif %}
         {% if item.retired_on %}<span class="nw-badge nw-badge-warn">{{ _("ausgesondert") }}</span>{% endif %}
         {# Without the name on phones: a long badge would push the name onto two lines #}
         {% if item.quantity != 1 %}{{ stock_badge(item, item_loans) }}{% else %}{{ loan_badge(loan, word=_("ausgegeben")) }}{% endif %}
-        {% if item.id in repairs %}<span class="nw-badge nw-badge-warn">{{ _("In Reparatur") }}</span>{% endif %}
+        {% if item.id in repairs %}<span class="nw-badge nw-badge-warn">{{ _("In Reparatur") if repairs[item.id] == "in_progress" else _("Reparatur offen") }}</span>{% endif %}
+        {# A card is one link, so the hint is no link of its own #}
+        {{ set_hint(item, false) }}
       </span>
       {% endif %}
     </a>

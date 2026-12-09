@@ -8,6 +8,7 @@ provider.
 """
 
 import logging
+import re
 import time
 from typing import Any
 
@@ -24,6 +25,15 @@ from tutti.models.base import utc_now
 from tutti.models.user import SERVICE_SUBJECT_PREFIX
 
 logger = logging.getLogger(__name__)
+
+# Claims that may stand in for a missing "email" with OIDC_EMAIL_FROM_USERNAME, in this order
+USERNAME_EMAIL_CLAIMS = ("preferred_username", "upn")
+# Something before and after one "@" and a dot in the domain, no blanks; enough to tell a mail
+# address from a plain login name, the IdP vouches for the rest
+EMAIL_LIKE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# Entra names guests by their home address mangled into a UPN of the tenant,
+# e.g. "ada_example.org#EXT#@tenant.onmicrosoft.com": no mailbox to use
+ENTRA_GUEST_MARK = "#EXT#"
 
 # Timeout of every call of the login to the IdP; a slow IdP gives an error page, not a hang
 LOGIN_TIMEOUT_SECONDS = 5.0
@@ -137,12 +147,37 @@ def read_groups(claims: dict[str, Any], claim: str = "groups") -> set[str]:
     return {group for group in groups if isinstance(group, str)}
 
 
+def read_email(claims: dict[str, Any], settings: Settings) -> tuple[str | None, str | None]:
+    """Picks the email address of a login and names the claim it came from.
+
+    The ``email`` claim always wins. Only with ``OIDC_EMAIL_FROM_USERNAME`` and without it,
+    ``preferred_username`` and then ``upn`` are taken, and only a value that looks like a mail
+    address; plain login names and Entra guest names (``#EXT#``) are skipped.
+
+    :param claims: Claims of the identity.
+    :param settings: Settings with ``OIDC_EMAIL_FROM_USERNAME``.
+    :return: The trimmed, lower-case address and the name of its claim, ``(None, None)`` without
+        one.
+    """
+    names = ("email", *USERNAME_EMAIL_CLAIMS) if settings.oidc_email_from_username else ("email",)
+    for name in names:
+        value = claims.get(name)
+        address = value.strip().lower() if isinstance(value, str) else ""
+        if not address:
+            continue
+        if name == "email":
+            return address, name
+        if EMAIL_LIKE.fullmatch(address) and ENTRA_GUEST_MARK.lower() not in address:
+            return address, name
+    return None, None
+
+
 def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> User:
     """Creates or updates the user of a set of claims and sets the admin flag from the groups.
 
     Web login and API token share this code, so both grant exactly the same rights from the same
-    claims. A user created here starts the onboarding (#534). Neither the picture nor the time of
-    the login is touched here.
+    claims. A user created here starts the onboarding (#534). The email address and its claim
+    come from ``read_email``. Neither the picture nor the time of the login is touched here.
 
     :param db: Database session, the caller commits.
     :param claims: Claims of the identity, the subject claim of the provider is required
@@ -165,7 +200,7 @@ def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> Use
         # such a subject must not take over a client's user and its place in the history
         logger.warning("Login refused: subject with the reserved prefix %r", SERVICE_SUBJECT_PREFIX)
         raise LoginNotAllowedError
-    email = (claims.get("email") or "").strip().lower() or None
+    email, email_claim = read_email(claims, settings)
     oidc_groups = read_groups(claims, settings.oidc_groups_claim)
     allowed = {*settings.oidc_required_groups, *settings.oidc_admin_groups}
     if settings.oidc_required_groups and oidc_groups.isdisjoint(allowed):
@@ -178,6 +213,7 @@ def apply_claims(db: Session, claims: dict[str, Any], settings: Settings) -> Use
         db.add(user)
 
     user.email = email
+    user.email_claim = email_claim
     user.display_name = claims.get("name") or claims.get("preferred_username") or email or subject
     user.is_admin = not oidc_groups.isdisjoint(settings.oidc_admin_groups)
     db.flush()
@@ -189,6 +225,7 @@ def sign_in(
     claims: dict[str, Any],
     settings: Settings,
     http_client: httpx2.Client | None = None,
+    access_token: str | None = None,
 ) -> User:
     """Creates or updates the user of a login, with admin flag and picture.
 
@@ -196,10 +233,12 @@ def sign_in(
     :param claims: Claims of the login, ``sub`` is required.
     :param settings: Settings with the OIDC admin groups and the picture setting.
     :param http_client: HTTP client for the profile picture, tests pass one with a fake transport.
+    :param access_token: Access token of this login; only used for the Entra photo at Microsoft
+        Graph (``OIDC_GRAPH_PHOTO``), neither stored nor logged.
     :return: The logged-in user.
     """
     user = apply_claims(db, claims, settings)
     user.last_login_at = utc_now()
-    refresh_picture(user, claims.get("picture"), settings, http_client)
+    refresh_picture(user, claims.get("picture"), settings, http_client, access_token)
     db.commit()
     return user

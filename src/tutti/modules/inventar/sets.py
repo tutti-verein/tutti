@@ -12,21 +12,28 @@ keeps its own loan, so a single part can come back on its own or go out alone. M
 takes its parts along (``sharing.move_item``), moving or deleting a part takes it out of its set,
 deleting a main item frees its parts (``service.delete_item``). Retired parts stay in the set but
 do not go out.
+
+The picker (#631) finds the items that can join a set (``set_candidates``) and adds several at
+once (``add_parts``); both follow the rules of ``check_part``.
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, exists, false, func, select
+from sqlalchemy.orm import Session, aliased
 
 from tutti.i18n import N_, _
 from tutti.models import Group, InventoryItem
 from tutti.modules.inventar.service import InventoryConflict, InventoryError
-from tutti.modules.inventar.sharing import items_by_id
+from tutti.modules.inventar.sharing import ItemFilters, VisibleItem, items_by_id, search_items
 
 # Field of the web form and of the API for the number of a new part
 PART_FIELD = "part_number"
+
+# Most items one request adds to a set (API and picker)
+MAX_PARTS_AT_ONCE = 100
 
 # Refusal for a group that sees the item through a grant (web and API answer 403)
 ONLY_PRIMARY = N_("Nur die Gruppe, der der Gegenstand gehört, kann seinen Satz ändern.")
@@ -91,20 +98,20 @@ def _lock(db: Session, group_id: uuid.UUID) -> None:
     db.execute(select(Group.id).where(Group.id == group_id).with_for_update())
 
 
-def add_part(db: Session, parent: InventoryItem, part: InventoryItem) -> InventoryItem:
-    """Makes an item a part of a set.
+def check_part(db: Session, parent: InventoryItem, part: InventoryItem) -> None:
+    """Checks the rules for making an item a part of a set, without changing anything.
 
-    :param db: Database session, the caller commits.
-    :param parent: The main item, loaded in its primary group.
-    :param part: The new part, an item of the same primary group.
-    :return: The part.
+    This is the one place for the rules of a set. ``add_part`` and ``add_parts`` call it, and
+    ``candidate_condition`` states the same rules as SQL for the picker, so ``set_candidates``
+    never offers an item that this refuses (``tests/test_inventar_set_picker.py`` compares both).
+
+    :param db: Database session.
+    :param parent: The main item, refreshed under the lock of its group.
+    :param part: The new part, refreshed likewise.
     :raises InventoryError: at the field ``part_number`` for the item itself, another group,
         a second level, a quantity or a retired item; ``InventoryConflict`` when the item is a
         part of another set already.
     """
-    _lock(db, parent.group_id)
-    db.refresh(parent)
-    db.refresh(part)
     if part.id == parent.id:
         raise InventoryError(_("Ein Gegenstand kann nicht Teil von sich selbst sein."), PART_FIELD)
     if part.group_id != parent.group_id:
@@ -142,9 +149,153 @@ def add_part(db: Session, parent: InventoryItem, part: InventoryItem) -> Invento
             raise InventoryError(
                 _("{number} ist ausgesondert.").format(number=item.number), PART_FIELD
             )
+
+
+def add_part(db: Session, parent: InventoryItem, part: InventoryItem) -> InventoryItem:
+    """Makes an item a part of a set.
+
+    :param db: Database session, the caller commits.
+    :param parent: The main item, loaded in its primary group.
+    :param part: The new part, an item of the same primary group.
+    :return: The part.
+    :raises InventoryError: see ``check_part``; ``InventoryConflict`` when the item is a part
+        of another set already.
+    """
+    _lock(db, parent.group_id)
+    db.refresh(parent)
+    db.refresh(part)
+    check_part(db, parent, part)
     part.parent_id = parent.id
     db.flush()
     return part
+
+
+@dataclass(frozen=True)
+class PartProblem:
+    """One item ``add_parts`` refused.
+
+    :param item_id: Id as sent.
+    :param label: Inventory number, empty for an id the group does not have.
+    :param error: German reason.
+    """
+
+    item_id: uuid.UUID
+    label: str
+    error: str
+
+
+class PartsRefused(InventoryError):
+    """``add_parts`` refused some items, nothing was added.
+
+    :param problems: Every refused item, in the order of the request.
+    """
+
+    def __init__(self, problems: list[PartProblem]) -> None:
+        super().__init__(_("Nicht alle Gegenstände können Teil des Satzes werden."), "item_ids")
+        self.problems = problems
+
+
+def add_parts(
+    db: Session, parent: InventoryItem, item_ids: Sequence[uuid.UUID]
+) -> list[InventoryItem]:
+    """Makes several items parts of a set, all or none.
+
+    Every item is checked with ``check_part`` before the first one is changed, and each joins
+    like with ``add_part`` (the history records ``set_joined`` for each). An id twice counts once.
+
+    :param db: Database session, the caller commits; the caller rolls back on an error.
+    :param parent: The main item, loaded in its primary group.
+    :param item_ids: Ids of the new parts, items of the same primary group.
+    :return: The parts, in the order of the ids.
+    :raises PartsRefused: with a message for every id that is unknown (also in another group)
+        or refused by ``check_part``; for an empty list at ``item_ids`` as plain
+        ``InventoryError``.
+    """
+    ids = list(dict.fromkeys(item_ids))
+    if not ids:
+        raise InventoryError(_("Bitte mindestens einen Gegenstand angeben."), "item_ids")
+    _lock(db, parent.group_id)
+    db.refresh(parent)
+    found = {
+        item.id: item
+        for item in db.scalars(
+            select(InventoryItem).where(
+                InventoryItem.id.in_(ids), InventoryItem.group_id == parent.group_id
+            )
+        )
+    }
+    refused: list[PartProblem] = []
+    for item_id in ids:
+        part = found.get(item_id)
+        if part is None:
+            refused.append(
+                PartProblem(item_id, "", _("Diesen Gegenstand gibt es in dieser Gruppe nicht."))
+            )
+            continue
+        db.refresh(part)
+        try:
+            check_part(db, parent, part)
+        except InventoryError as error:
+            refused.append(PartProblem(item_id, part.number, str(error)))
+    if refused:
+        raise PartsRefused(refused)
+    for part in found.values():
+        part.parent_id = parent.id
+    db.flush()
+    return [found[item_id] for item_id in ids]
+
+
+def candidate_condition(parent: InventoryItem) -> ColumnElement[bool]:
+    """States as SQL which items of the group can become parts of a set (rules of ``check_part``).
+
+    A parent that is no main item (itself a part, several units or retired) has no candidates.
+
+    :param parent: The main item.
+    :return: Condition over ``InventoryItem``.
+    """
+    child = aliased(InventoryItem)
+    has_children = exists(select(child.id).where(child.parent_id == InventoryItem.id))
+    if parent.parent_id is not None or parent.quantity != 1 or parent.retired_on is not None:
+        return false()
+    return and_(
+        InventoryItem.group_id == parent.group_id,
+        InventoryItem.id != parent.id,
+        InventoryItem.parent_id.is_(None),
+        InventoryItem.quantity == 1,
+        InventoryItem.retired_on.is_(None),
+        ~has_children,
+    )
+
+
+def set_candidates(
+    db: Session,
+    group: Group,
+    parent: InventoryItem,
+    area: str | None,
+    filters: ItemFilters,
+    exclude: Collection[uuid.UUID] = (),
+) -> tuple[list[VisibleItem], int]:
+    """Finds the items that can become parts of a set, for the picker of the web and the API.
+
+    :param db: Database session.
+    :param group: The primary group of the main item.
+    :param parent: The main item.
+    :param area: Key of the area to look in, ``None`` for all.
+    :param filters: Search text, category, page and size (other filters are ignored).
+    :param exclude: Ids to leave out, e.g. the items the picker of the web has chosen already.
+    :return: One page of candidates by inventory number, and the number of all candidates.
+    """
+    narrowed = ItemFilters(
+        query=filters.query,
+        category_id=filters.category_id,
+        origin="own",
+        page=filters.page,
+        per_page=filters.per_page,
+    )
+    condition = candidate_condition(parent)
+    if exclude:
+        condition = and_(condition, InventoryItem.id.not_in(list(exclude)))
+    return search_items(db, group, area, narrowed, where=condition)
 
 
 def add_part_by_number(db: Session, parent: InventoryItem, number: str) -> InventoryItem:

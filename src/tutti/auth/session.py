@@ -115,13 +115,30 @@ CurrentUser = Annotated[User, Depends(require_user)]
 
 
 async def redirect_to_login(request: Request, error: LoginRequiredError) -> Response:
-    """Sends the browser to the login, for htmx requests via ``HX-Redirect``.
+    """Sends the browser to the login.
+
+    htmx requests get ``HX-Redirect``. Plain ``GET`` requests get a small interim page with
+    status 200 instead of the redirect (#589): it carries the generic link preview tags of
+    ``base.html``, so the crawler of a messenger sees them, and forwards browsers at once via
+    ``meta refresh``. It is the same page for everyone (no user-agent detection) and shows
+    nothing of the requested page. Other methods keep the redirect.
 
     :param request: Request that needed a login.
-    :param error: Error holding the path to return to.
-    :return: Redirect response.
+    :param error: Error holding the path to return to; it is checked again here, so no sink
+        sees an unsafe target.
+    :return: HX-Redirect response, interim page or redirect response.
     """
-    login_url = f"/auth/login?{urlencode({'next': error.next_path})}"
+    login_url = f"/auth/login?{urlencode({'next': safe_next_path(error.next_path)})}"
     if "hx-request" in request.headers:
         return Response(headers={"HX-Redirect": login_url})
+    if request.method == "GET":
+        # Late import: the templating module imports helpers of this package
+        from tutti.templating import templates
+
+        return templates.TemplateResponse(
+            request,
+            "login_redirect.html",
+            {"login_url": login_url},
+            headers={"Cache-Control": "no-store"},
+        )
     return RedirectResponse(login_url, status.HTTP_303_SEE_OTHER)

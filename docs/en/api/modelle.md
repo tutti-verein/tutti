@@ -107,6 +107,26 @@ State of a job of the import wizard.
 | `done` | finished, can be reviewed |
 | `failed` | failed, `message` gives the reason. The job can only be deleted |
 
+### Paper
+
+Paper of the PDF print in the Organisation module, always landscape (query `paper`).
+
+| Value | Meaning |
+|---|---|
+| `a4` | A4 landscape (default) |
+| `a3` | A3 landscape |
+
+### ShiftMarks
+
+Marks in the PDF of the shift plan (query `marks` on `shift-plan.pdf`). With any mark a legend is in the bottom margin. Phone numbers and notes never appear.
+
+| Value | Meaning |
+|---|---|
+| `none` | no marks, the PDF is unchanged (default) |
+| `gaps` | red striped bar on every shift with fewer assigned people than required, plus the number of missing places ("2 missing"). Counted like `figures.open`: placeholders of friendly groups and tentative assignments count as staffed |
+| `unasked` | name highlighted in yellow of every assigned person of the helper file who has not been asked for the project yet (no request or status `open`). Never placeholders and deleted people. Only with `organisation.helfer`, otherwise `unasked` marks nothing (no error) |
+| `both` | `gaps` and `unasked` |
+
 ---
 
 ## Profile
@@ -125,7 +145,7 @@ Response of `GET /server`, without login.
 | `audience` | text | Value the access tokens must carry in `aud` (`OIDC_API_AUDIENCE`) |
 | `scopes` | list of text | Scopes for login, to be requested exactly as given, never hard-coded in the app. The operator configures them (`OIDC_API_SCOPES`, empty = `OIDC_SCOPES`, otherwise the provider default). For PocketID, Authelia and generic providers `openid`, `profile`, `email`, `groups`, for Authentik `openid`, `profile`, `email`, for Entra `openid`, `profile`, `email` and the scope of the own API (e.g. `api://<client-id>/access_as_user`) |
 | `deployment_mode` | text | Always `selfhost`: Tutti only runs on your own server. Kept so that existing apps continue to work |
-| `features` | list of text | Enabled features. Known: `changes` (offline sync via `GET /g/{slug}/changes`), `inventory_changes` (offline sync of the inventory via `GET /g/{slug}/inventory/changes`, where the group has enabled the module), `organisation_changes` (offline sync of planning via `GET /g/{slug}/organisation/changes`, where the group has enabled the module, #451), `quotas` (quotas apply, `409` with `quota_exceeded` is possible), `short_links` (short links in QR codes, `GET /links/{code}`). `demo` (demo installation: the app shows the demo users from `GET /demo/users` instead of logging in at the provider, see [Login in the demo](ablaeufe.md#signing-in-to-the-demo)). The app ignores unknown values. The former key `app_membership` is gone: the board adds members on the web, the API has no endpoint for it. An app shows no way to join and does not assume a key for it |
+| `features` | list of text | Enabled features. Known: `changes` (offline sync via `GET /g/{slug}/changes`), `inventory_changes` (offline sync of the inventory via `GET /g/{slug}/inventory/changes`, where the group has enabled the module), `organisation_changes` (offline sync of planning via `GET /g/{slug}/organisation/changes`, where the group has enabled the module, #451), `quotas` (quotas apply, `409` with `quota_exceeded` is possible), `short_links` (short links in QR codes, `GET /links/{code}`), `calendar_feed` (calendar subscription by secret link via `/me/calendar`, only while the operator has enabled it, #604), `demo` (demo installation: the app shows the demo users from `GET /demo/users` instead of logging in at the provider, see [Login in the demo](ablaeufe.md#signing-in-to-the-demo)). The app ignores unknown values. The former key `app_membership` is gone: the board adds members on the web, the API has no endpoint for it. An app shows no way to join and does not assume a key for it |
 | `source_url` | text? | Source code of this installation (AGPL), `null` if not given |
 | `short_link_url` | text | Pattern of the short links in QR codes, `{code}` stands for the code (e.g. `https://noten.example.org/l/{code}`). The app uses it to recognize scanned links of this server. New field |
 | `app_redirect_uri` | text | Redirect URI of the native apps, always `tutti://oauth` and the same for every installation. The operator registers it at the identity provider as the redirect URI of the app client, the app may compare it with its own. Authelia does not support it (only allows `http`/`https`), so app login is not possible there. New field |
@@ -230,6 +250,14 @@ Part of [Me](#me) and response of `PUT /me/onboarding`.
 | `key` | text | fixed key of the step, currently only `instruments` (choose own instruments) |
 | `label` | text | Name of the step in the interface |
 | `done` | bool | completed in at least one group of the user |
+
+### AvatarOut
+
+Answer after uploading the own profile picture (#611).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `avatar_url` | text | Path of the new picture (`/api/v1/me/avatar?v=<checksum>`), fetched with the token |
 
 ### OnboardingInput
 
@@ -409,7 +437,7 @@ A permission a role can grant.
 | `actor` | text | Name of the user who made the change, at the time of the change |
 | `action` | text | `role.create`, `role.update`, `role.delete`, `member.add` (added on the web), `member.roles` or `member.remove` |
 | `subject` | text | Name of the role or the member |
-| `detail` | text? | what changed, in the language of the request |
+| `detail` | text? | what changed, in German |
 
 ### ModuleInfo
 
@@ -426,6 +454,58 @@ An existing value of an input field, see `GET /g/{slug}/suggest/{field}`.
 |---|---|---|
 | `value` | text | the value as stored; adopt this spelling |
 | `count` | number | how many entries use it |
+
+## Calendar subscription
+
+Calendar subscription by secret link (#604), endpoints under `/me/calendar` (see [Endpoints](endpunkte.md#get-apiv1mecalendar)).
+
+### CalendarKindInfo
+
+A kind of entries the user can choose.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | Key of the kind. Currently (Organisation module): `organisation.tasks` ("My tasks with a due date", permission `organisation.eigene`, default for new links), `organisation.shifts` ("My shifts and duties", `organisation.eigene`), `organisation.events` ("Event days of the projects", `organisation.lesen`). Other modules may add kinds; the app shows `label` and does not ignore unknown keys |
+| `label` | text | Name in the language of the request |
+| `selected` | bool | whether the calendar shows it |
+
+### CalendarInfo
+
+State of the user's calendar subscription, never the link itself.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `exists` | bool | whether the user has a link |
+| `created_at` | timestamp or `null` | when the current link was created |
+| `last_fetched_at` | timestamp or `null` | last fetch by a calendar, updated at most every 15 minutes, `null` while never fetched |
+| `kinds` | list of [CalendarKindInfo](#calendarkindinfo) | the kinds offered to the user: modules one of their groups has enabled, with the permission there |
+
+### CalendarLink
+
+Response of `POST /me/calendar`: all fields of [CalendarInfo](#calendarinfo) and in addition the link, only in this response.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `url` | text | Address of the calendar (`https://…/calendar/<token>.ics`), for Google Calendar and the browser |
+| `webcal_url` | text | the same address as `webcal://…`, opens the calendar app of the system |
+
+### CalendarKindsInput
+
+Body of `PUT /me/calendar/kinds`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kinds` | list of text, **required** | Keys of the chosen kinds, empty for none |
+
+### CalendarLinkInput
+
+Optional body of `POST /me/calendar`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kinds` | list of text, optional | Keys of the kinds. Left out: a new link takes only `organisation.tasks`, an existing one keeps its choice |
+
+---
 
 ---
 
@@ -1921,6 +2001,15 @@ Body of `POST /g/{slug}/inventory/items`.
 | `instrument_id` | UUID? | no | Instrument from the instrument list, only in the area `instrument` |
 | `note` | text? | no | Note, at most 5000 characters |
 | `purchase` | [ItemPurchaseInput](#itempurchaseinput)? | no | Purchase data |
+| `parent_id` | UUID? | no | Main item of a set of the group: the new item is put into the set as a part right away, with the rules of `ItemPatch.parent_id`. If the set refuses it, the answer is `422` and nothing is created (#631). New optional field |
+
+### PartsInput
+
+Body of `POST /g/{slug}/inventory/items/{item_id}/parts` (new, #631).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `item_ids` | list of UUID | yes | Ids of the items that become parts of the set, 1 to 100, a repeated id counts once. All or nothing: if the set rejects an id, `422` with `detail` `{message, problems}` follows and nothing changes. `problems` has one entry `{item_id, label, error}` per rejected id (`label` is the inventory number, empty for an unknown or foreign id). An empty list or more than 100 ids gives `422` as a schema error |
 
 ### ItemPatch
 
@@ -2893,6 +2982,7 @@ Response of `GET /g/{slug}/organisation/changes` (#451).
 | `shifts` | list of [SyncShiftOut](#syncshiftout) | New or changed shifts |
 | `shift_assignments` | list of [SyncShiftAssignmentOut](#syncshiftassignmentout) | New or changed places in shifts, with names only; they also come again when the displayed name changes |
 | `shift_roles` | list of [SyncShiftRoleOut](#syncshiftroleout) | New or changed people in charge, first and last, with names only; they also come again when the displayed name changes |
+| `feedback` | list of [SyncFeedbackOut](#syncfeedbackout) | New or changed feedback entries (#620), only those the account noted itself, never those of other members |
 | `deleted` | list of [OrganisationDeletedOut](#organisationdeletedout) | Deleted objects; a deleted project takes everything in it with it, a deleted checklist its items; rows of the shift plan always appear individually |
 
 ### OrganisationDeletedOut
@@ -2901,7 +2991,7 @@ An object of the planning that was deleted or that the group no longer has.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kind` | text | `project`, `package`, `task`, `milestone`, `checklist`, `checklist_item`, `note`, `document`, `shift_day`, `shift_area`, `shift`, `shift_assignment`, or `shift_role` |
+| `kind` | text | `project`, `package`, `task`, `milestone`, `checklist`, `checklist_item`, `note`, `document`, `shift_day`, `shift_area`, `shift`, `shift_assignment`, `shift_role`, or `feedback` |
 | `id` | UUID | Id of the object |
 
 ### SyncProjectOut
@@ -3023,6 +3113,8 @@ An area of the shift plan, e.g. cash desk or dishwashing.
 | `name` | text | Name |
 | `position` | number | Place in the order of the columns |
 | `color` | text? | `blau`, `orange`, `gruen`, `akzent`, or `null` |
+| `location` | text? | Place for the info sheets (#607), `null`: the project's place |
+| `hint` | text? | Hint for the info sheets (#607) |
 
 ### SyncShiftOut
 
@@ -3075,6 +3167,23 @@ A responsibility on a day: in charge of an area, first or last, with names only.
 | `membership_id` | UUID? | named member or the one the person is linked to |
 | `role` | text? | Function, e.g. `Thekenchef` |
 
+### SyncFeedbackOut
+
+A feedback entry of the account syncing (#620), without photos and merged entries: photos come in `documents` with `feedback_id` (only when the account may see the entry), a merged entry names its target in `merged_into_id`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id`, `project_id` | UUID | Entry and project |
+| `client_id` | UUID? | Id the app chose |
+| `text` | text | The entry |
+| `category`, `importance`, `status`, `phase` | as in [FeedbackOut](#feedbackout) | |
+| `package_id`, `task_id`, `shift_id` | UUID? | Links |
+| `merged_into_id` | UUID? | Entry this one was merged into |
+| `author_name` | text? | Who noted it |
+| `noted_at` | timestamp | When it was noted |
+| `applied_template_id`, `applied_at`, `applied_change_summary` | as in [FeedbackOut](#feedbackout) | Change of the template made from the entry |
+| `updated_at` | timestamp | last changed |
+
 ### MyChecklistItemOut
 
 A checklist item of the member. All fields of [ChecklistItemOut](#checklistitemout) (`id`, `checklist_id`, `title`, `position`, `at_time`, `assignee_membership_id`, `assignee_name`, `checked`, `checked_at`, `checked_by_name`), plus:
@@ -3109,6 +3218,15 @@ Kind of a day in the shift plan.
 | `setup` | Setup |
 | `event` | Event |
 | `teardown` | Teardown |
+
+### SheetFormat
+
+Paper format of the info sheets (query `format`).
+
+| Value | Meaning |
+|---|---|
+| `a5` | A5, two sheets on A4 landscape with cut marks (default) |
+| `a4` | A4, one per page |
 
 ### ShiftRoleKind
 
@@ -3155,6 +3273,8 @@ An area of the shift plan, for example cash desk or dishwashing.
 | `name` | text | Name |
 | `position` | number | Place in the order of the columns |
 | `color` | text? | `blau`, `orange`, `gruen`, `akzent`, or `null` |
+| `location` | text? | Place on the info sheets (#607), `null` for the project's location |
+| `hint` | text? | Hint on the info sheets, e.g. "Eingang über den Hof" |
 
 ### ShiftAssignmentOut
 
@@ -3282,6 +3402,8 @@ Body of `POST …/projects/{project_id}/shift-areas`.
 | `name` | text | yes | Name, unique within the plan |
 | `position` | number? | no | Place, 0 to 999, last if omitted |
 | `color` | text? | no | `blau`, `orange`, `gruen`, or `akzent` |
+| `location` | text? | no | Place on the info sheets, at most 200 characters; without it the project's location appears there |
+| `hint` | text? | no | Hint on the info sheets, at most 500 characters |
 
 ### ShiftAreaPatch
 
@@ -3292,6 +3414,37 @@ Body of `PATCH …/shift-areas/{shift_area_id}`. All fields optional, only field
 | `name` | text? | Name |
 | `position` | number? | Place, 0 to 999 |
 | `color` | text? | Color as when creating |
+| `location` | text? | Place on the info sheets, `null` clears |
+| `hint` | text? | Hint on the info sheets, `null` clears |
+
+### InfoSheetFields
+
+Content of the info sheet for helpers (#607) and body of `PUT …/projects/{project_id}/info-sheet`. All fields are optional; what is missing is stored empty, the switches are then on.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `intro` | text? | Greeting at the top of the front, at most 2000 characters |
+| `plan_note` | text? | Note "Zum Einteilungsplan", at most 2000 characters |
+| `work_note` | text? | Note on set-up, tear-down, and food, at most 2000 characters |
+| `closing` | text? | Thanks and sender, at most 2000 characters |
+| `contact_name` | text? | Whom to ask, under "Questions?" |
+| `contact_phone` | text? | The contact's phone number, the only one on the sheet; only digits, spaces, and `+ ( ) / . -`, at most 50 characters, needs `contact_name` |
+| `image_id` | UUID? | Photo of the project's documents (PNG, JPEG, or WebP) |
+| `show_setup_days` | bool | Table of the days of set-up and tear-down, default `true` |
+| `show_team` | bool | "Who else is there?" on each shift, default `true` |
+| `show_pledges` | bool | Pledges of the bring list, default `true` |
+| `show_tentative` | bool | Shifts marked "vorläufig"; otherwise left out, default `true` |
+
+The placeholders `{vorname}`, `{name}`, `{fest}`, `{verein}`, and `{datum}` apply in the four texts.
+
+### InfoSheetOut
+
+Response of `GET` and `PUT …/projects/{project_id}/info-sheet`: all fields of [InfoSheetFields](#infosheetfields) and
+
+| Field | Type | Meaning |
+|---|---|---|
+| `project_id` | UUID | Project |
+| `own` | bool | `false` while the project uses the texts of the group's print template |
 
 ### ShiftCreateInput
 
@@ -3389,6 +3542,7 @@ A pledge on the bring list: who brings what.
 | `quantity` | number | Count, 1 to 99 |
 | `hint` | text? | Hint, for example "glutenfrei" or "für Kinder" |
 | `tentative` | bool | "uncertain", the "?" after the name |
+| `slip_numbers` | list of numbers | Numbers of its slips, one per piece, given on the first print and unchanged afterwards, empty before |
 
 ### BringCategoryOut
 
@@ -3402,6 +3556,10 @@ A category of a day with pledges and figures.
 | `name` | text | Name, for example "Kuchen" |
 | `needed` | number | Need, `0` without a target |
 | `position` | number | Place in the order of the day |
+| `slip_template_id` | UUID? | Slip template of the group, `null` without |
+| `drop_off_place` | text? | Drop-off place, for `{ort}` |
+| `drop_off_from` | time? | Drop-off from (`HH:MM`), for `{uhrzeit}` |
+| `next_slip_number` | number | Number the next slip of the category gets |
 | `figures` | [BringFiguresOut](#bringfiguresout) | Figures |
 | `pledges` | list of [BringPledgeOut](#bringpledgeout) | Pledges, firm before uncertain, by name |
 | `last_year` | [BringFiguresOut](#bringfiguresout)? | Figures of the category with the same name on the same day of the predecessor project, `null` if none |
@@ -3440,6 +3598,9 @@ Body of `POST …/projects/{project_id}/bring-categories`.
 | `name` | text | yes | 1 to 200 characters, unique per day |
 | `needed` | number | no | Need 0 to 999, default `0` |
 | `position` | number? | no | Place 0 to 999, empty to the end |
+| `slip_template_id` | UUID? | no | Slip template of the group, one of another group gives `422` |
+| `drop_off_place` | text? | no | Drop-off place, at most 200 characters |
+| `drop_off_from` | time? | no | Drop-off from, on a quarter of an hour (`HH:MM`), otherwise `422` |
 
 ### BringCategoryPatch
 
@@ -3451,6 +3612,9 @@ Body of `PATCH …/bring-categories/{bring_category_id}`, only fields that are s
 | `name` | text? | no | 1 to 200 characters |
 | `needed` | number? | no | 0 to 999 |
 | `position` | number? | no | 0 to 999; if it is missing or `null`, the place stays, on a new day the category goes to the end |
+| `slip_template_id` | UUID? | no | another slip template, `null` removes it |
+| `drop_off_place` | text? | no | Drop-off place, at most 200 characters, `null` clears it |
+| `drop_off_from` | time? | no | Drop-off from on a quarter of an hour, `null` clears it |
 
 ### BringPledgeInput
 
@@ -3477,6 +3641,50 @@ Body of `PATCH …/bring-pledges/{bring_pledge_id}`, only fields that are sent c
 | `quantity` | number? | no | 1 to 99 |
 | `hint` | text? | no | Hint |
 | `tentative` | bool? | no | "uncertain" |
+
+### SlipIngredient
+
+An ingredient to tick on the back of a slip.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | Name, at most 60 characters, for example "Mehl" |
+| `variety` | bool | followed by a line "Sorte", default `false` |
+
+### SlipTemplateOut
+
+A slip template of the group (#608).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | Name in the lists, for example "Kuchen" |
+| `title` | text? | Heading on the front |
+| `body` | text? | Text of the front with the placeholders `{vorname}`, `{fest}`, `{tag}`, `{ort}`, `{uhrzeit}`, `{verein}` |
+| `ingredients` | list of [SlipIngredient](#slipingredient) | Ingredients on the back |
+| `has_image` | bool | whether a picture is set, available at `…/image` |
+
+### SlipTemplateInput
+
+Body of `POST …/bring-slip-templates`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | at most 200 characters, unique per group |
+| `title` | text? | no | Heading, at most 200 characters |
+| `body` | text? | no | Text, at most 2000 characters |
+| `ingredients` | list of [SlipIngredient](#slipingredient) | no | at most 40, default empty |
+
+### SlipTemplatePatch
+
+Body of `PATCH …/bring-slip-templates/{slip_template_id}`, only fields that are sent change.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text? | no | at most 200 characters, not `null` |
+| `title` | text? | no | Heading, `null` clears it |
+| `body` | text? | no | Text, `null` clears it |
+| `ingredients` | list of [SlipIngredient](#slipingredient)? | no | replaces the list, at most 40 |
 
 ### MyStatusInput
 
@@ -3635,6 +3843,7 @@ A document or photo of a project (#449).
 | `id` | UUID | Id |
 | `project_id` | UUID | Project |
 | `task_id` | UUID? | Task of the same project, `null` if none |
+| `feedback_id` | UUID? | Feedback entry the photo belongs to (#620), `null` if none; such a photo is seen only by the author and those who evaluate the entry |
 | `kind` | [AttachmentKind](#attachmentkind) | `photo` or `document` |
 | `title` | text? | Title, `null` if none (then the app shows the file name) |
 | `filename` | text | Name on download |
@@ -3654,6 +3863,133 @@ Body of `PATCH /g/{slug}/organisation/documents/{document_id}`. All fields optio
 |---|---|---|
 | `title` | text? | new title, at most 200 characters, empty or `null` removes it |
 | `task_id` | UUID? | Task of the same project, `null` removes the task link |
+
+### FeedbackCategory
+
+`setup`, `technology`, `catering`, `staff`, `process`, `other`.
+
+### FeedbackImportance
+
+`low`, `normal`, `high`.
+
+### FeedbackStatus
+
+`new`, `adopt` (adopt), `later`, `rejected`, `done`.
+
+### FeedbackPhase
+
+When an entry was made, measured against the event days of the project: `before`, `during`, `after`.
+
+### FeedbackOut
+
+A feedback entry of a project (#620).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `project_id` | UUID | Project |
+| `client_id` | UUID? | Id the app chose when it captured the entry |
+| `text` | text | The entry, plain text |
+| `category` | [FeedbackCategory](#feedbackcategory)? | Category, `null` if none |
+| `importance` | [FeedbackImportance](#feedbackimportance)? | Importance, `null` if none |
+| `status` | [FeedbackStatus](#feedbackstatus) | State of the evaluation |
+| `phase` | [FeedbackPhase](#feedbackphase)? | `null` for a project without event days |
+| `package_id`, `task_id`, `shift_id` | UUID? | Work package, task, shift of the same project the entry belongs to |
+| `merged_into_id` | UUID? | Entry this one was merged into, `null` while it is listed on its own |
+| `merged` | list of [FeedbackMergedOut](#feedbackmergedout) | Entries merged into this one that the caller may see, oldest first |
+| `author_name` | text? | Who noted it, kept when the account goes |
+| `own` | bool | Noted by the caller |
+| `noted_at` | timestamp | When it was noted, for offline capture the moment in the app |
+| `can_evaluate` | bool | The caller evaluates the feedback of the project (`organisation.feedback` or its lead): sees all entries and sets the status; the same for every entry |
+| `photos` | list of [DocumentOut](#documentout) | Photos of the entry (documents of the project with `feedback_id`); `file_url` and `preview_url` point to `…/feedback/{feedback_id}/photos/{photo_id}/…` |
+| `applied_template_id` | UUID? | Template changed from the entry, `null` if none or if it is gone |
+| `applied_at` | timestamp? | When the template was changed |
+| `applied_change_summary` | text? | What changed, one line in the language of the caller |
+| `created_at`, `updated_at` | timestamp | created and last changed |
+
+### FeedbackMergedOut
+
+An entry merged into another.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `text` | text | Text |
+| `author_name` | text? | Who noted it |
+| `own` | bool | Noted by the caller |
+| `noted_at` | timestamp | When it was noted |
+
+### FeedbackInput
+
+Body of `POST …/projects/{project_id}/feedback`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `text` | text | yes | 1 to 2000 characters |
+| `client_id` | UUID? | no | Id chosen by the app; sending the same id again returns the entry made first |
+| `noted_at` | timestamp? | no | When the app captured the entry, with a zone; later than now counts as now |
+| `category` | [FeedbackCategory](#feedbackcategory)? | no | Category |
+| `importance` | [FeedbackImportance](#feedbackimportance)? | no | Importance |
+| `package_id`, `task_id`, `shift_id` | UUID? | no | Work package, task, shift of the same project |
+
+### FeedbackPatch
+
+Body of `PATCH …/feedback/{feedback_id}`. All fields optional, only the ones sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `text` | text | 1 to 2000 characters, not `null` |
+| `category`, `importance` | as in `FeedbackInput` | `null` removes the value |
+| `status` | [FeedbackStatus](#feedbackstatus) | only with the right to evaluate, else `403`; not `null` |
+| `package_id`, `task_id`, `shift_id` | UUID? | `null` removes the link |
+
+### FeedbackMergeInput
+
+Body of `POST …/projects/{project_id}/feedback/merge`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `target_id` | UUID | Entry that stays in the list |
+| `ids` | list of UUID | Entries merged into the target, 1 to 500 |
+
+### ChangeKind
+
+Kind of change of a template made from a feedback entry: `task` (new task), `checklist_item` (new checklist item), `reschedule` (move a task).
+
+### ApplyToTemplateInput
+
+Body of `POST …/feedback/{feedback_id}/apply-to-template`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `confirm` | bool | no | `false` (default) only previews, `true` writes (needs `organisation.vorlagen`) |
+| `kind` | text | yes | `task` (new task), `checklist_item` (new item) or `reschedule` (move a task) |
+| `template_id` | UUID? | no | Template; empty takes the one the project was made from |
+| `title` | text? | no | Empty takes the first line of the entry, at most 200 characters |
+| `description` | text? | no | New task: empty takes the whole entry |
+| `package_id` | text? | no | New task: work package of the template (short key such as `p1`) |
+| `starts_offset`, `due_offset` | number? | no | First and due day as an offset from the event day, negative before it |
+| `role` | text? | no | Function responsible for the new task or item |
+| `checklist_id` | text? | no | New item: checklist of the template (short key such as `c1`) |
+| `checklist_name` | text? | no | New item: name of a new checklist if none is named |
+| `at_time` | time? | no | New item: time of day on a quarter hour |
+| `task_id` | text? | no | Move: task of the template (short key such as `t1`) |
+
+### TemplateChangeOut
+
+What a change of a template does or did.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `template_id`, `template_name` | UUID, text | The template |
+| `kind` | text | `task`, `checklist_item` or `reschedule` |
+| `summary` | text | One line naming the change, in the language of the caller |
+| `title` | text | Title of the new or moved task, or of the new item |
+| `before` | text | Days of a moved task before, empty otherwise |
+| `after` | text | Days of the new or moved task, or the time of the item |
+| `target` | text | Checklist or work package it goes into, empty for none |
+| `origin` | text | Name of the project the template entry names as origin |
+| `applied` | bool | `true` written, `false` preview |
 
 ### ContactOut
 
@@ -3935,7 +4271,7 @@ An entire template. Export file, import file, and API body are the same document
 | `tasks` | list of [TaskDoc](#taskdoc) | no | Tasks |
 | `milestones` | list of [MilestoneDoc](#milestonedoc) | no | Milestones |
 | `checklists` | list of [ChecklistDoc](#checklistdoc) | no | Checklists |
-| `extras` | object | no | Data of further parts by their key, unknown ones are dropped; `bring` (bring list, #544) has `categories` with `offset` (day as distance from the anchor day), `name`, and `needed` |
+| `extras` | object | no | Data of further parts by their key, unknown ones are dropped; `bring` (bring list, #544) has `categories` with `offset` (day as distance from the anchor day), `name`, and `needed`; `info_sheet` (info sheet, #607) has the four texts and the switches of [InfoSheetFields](#infosheetfields), never contact or picture |
 
 ### PackageDoc
 
@@ -3962,6 +4298,7 @@ An entire template. Export file, import file, and API body are the same document
 | `due_time` | text? | no | Time `HH:MM` |
 | `priority` | [TaskPriority](#taskpriority) | no | Default `normal` |
 | `depends_on` | list of text | no | Keys of tasks and milestones it depends on, at most 100 |
+| `origin` | text? | no | Name of the project whose feedback added or changed the task (#620), at most 300 characters; left out of the file when empty |
 
 ### MilestoneDoc
 
@@ -3990,6 +4327,7 @@ An entire template. Export file, import file, and API body are the same document
 | `title` | text | yes | 1 to 200 characters |
 | `role` | text? | no | Function of the responsible person |
 | `at_time` | text? | no | Time `HH:MM` |
+| `origin` | text? | no | Name of the project whose feedback added the item (#620), at most 300 characters; left out of the file when empty |
 
 ### PersonInput
 

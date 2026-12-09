@@ -9,6 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Connection, func, select
 from sqlalchemy.orm import Session
 
@@ -408,3 +409,54 @@ def test_seed_gives_part_of_the_score_sets_links_and_of_the_people_shown_recordi
         assert all(clean_url(url) == url for url in recordings + pages)
     shown = [user.show_recordings for user in db_session.scalars(select(User)).all()]
     assert any(shown) and not all(shown)
+
+
+def test_seed_gives_every_project_feedback(db_session: Session, seeded: dict) -> None:
+    """Each project holds feedback in every status, part of it linked and merged (#620)."""
+    from tutti.models import FeedbackStatus, PlanningFeedback, PlanningProject
+
+    projects = db_session.scalars(select(PlanningProject.id)).all()
+    entries = db_session.scalars(select(PlanningFeedback)).all()
+    assert projects and {each.project_id for each in entries} == set(projects)
+    assert {each.status for each in entries} == set(FeedbackStatus)
+    assert any(each.merged_into_id for each in entries)
+    assert any(each.task_id for each in entries) and any(each.package_id for each in entries)
+    assert any(each.client_id for each in entries)
+    assert all(each.author_id for each in entries)
+
+
+def test_seed_shift_days_lie_in_the_event_period(db_session: Session, settings: Settings) -> None:
+    """Every shift day of the load-test projects lies in its event period (#623)."""
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from tutti.models import PlanningProject, PlanningShiftDay
+
+    planned = 0
+    for project in db_session.scalars(select(PlanningProject)).all():
+        days = db_session.scalars(
+            select(PlanningShiftDay.day).where(PlanningShiftDay.project_id == project.id)
+        ).all()
+        if not days:
+            continue
+        planned += 1
+        first = project.event_starts_on
+        assert first is not None, project.name
+        last = project.event_ends_on or first
+        assert min(days) >= first - timedelta(days=1), project.name
+        assert max(days) <= last + timedelta(days=1), project.name
+    assert planned
+
+
+def test_seed_gives_calendar_links_locust_can_fetch(
+    client: TestClient, db_session: Session, settings: Settings, seeded: dict
+) -> None:
+    """data.json names calendar tokens whose feeds answer like a calendar app expects (#604)."""
+    data = deepcopy(seeded)
+
+    tokens = [token for group in data["groups"].values() for token in group["calendar_tokens"]]
+    assert tokens
+    response = client.get(f"/calendar/{tokens[0]}.ics")
+    assert response.status_code == 200
+    assert response.text.startswith("BEGIN:VCALENDAR")

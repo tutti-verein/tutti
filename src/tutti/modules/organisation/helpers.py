@@ -558,6 +558,21 @@ def people(
     return rows
 
 
+def people_total(db: Session, group: Group, archived: bool | None = False) -> int:
+    """Counts the card index without search and filters, for the line "3 von 244 Personen" (#609).
+
+    :param db: Database session.
+    :param group: The group.
+    :param archived: ``False`` for the active people, ``True`` for the archive, ``None`` for
+        everybody (the deletion suggestions look at both).
+    :return: The number of people.
+    """
+    statement = select(func.count()).where(PlanningPerson.group_id == group.id)
+    if archived is not None:
+        statement = statement.where(PlanningPerson.archived.is_(archived))
+    return db.scalar(statement) or 0
+
+
 def person_row(db: Session, group: Group, person: PlanningPerson) -> PersonRow:
     """Builds the row of one person.
 
@@ -859,6 +874,27 @@ def assigned_without_request(
         group,
         db.scalars(select(PlanningPerson).where(PlanningPerson.id.in_(missing))),
         with_last=False,
+    )
+
+
+def asked_people(db: Session, project: PlanningProject) -> frozenset[uuid.UUID]:
+    """Lists the people of the card index already asked for a project (#614).
+
+    Asked means a request with the answer "angefragt", "zugesagt" or "abgesagt"; a person without
+    a request or with the status "offen" was not asked yet, the shift plan marks them yellow.
+
+    :param db: Database session.
+    :param project: The project.
+    :return: Ids of the people asked.
+    """
+    return frozenset(
+        db.scalars(
+            select(PlanningRequest.person_id).where(
+                PlanningRequest.project_id == project.id,
+                PlanningRequest.person_id.is_not(None),
+                PlanningRequest.status != RequestStatus.OPEN,
+            )
+        )
     )
 
 

@@ -22,9 +22,10 @@ Several people fill the plan at the same time. Every change of a shift or its as
 raises ``ShiftConflict`` instead of "the last one wins". The shift row is locked while it is
 checked, so two requests in the same moment cannot both pass.
 
-Areas, days, shifts and responsible people come along when a project is copied or saved as a
-template (copy part ``SHIFTS_PART``, #448), days relative to the anchor day; assignments, first
-and last do not. Templates keep only the function of a responsible person, never the person.
+Areas (with the place and hint of the info sheets, #607), days, shifts and responsible people
+come along when a project is copied or saved as a template (copy part ``SHIFTS_PART``, #448),
+days relative to the anchor day; assignments, first and last do not. Templates keep only the
+function of a responsible person, never the person.
 
 Objects are loaded restricted to the group (``*_in_group``); an id of another group raises
 ``LookupError``, input that breaks a rule ``PlanningError``.
@@ -78,6 +79,8 @@ MAX_AREAS = 40
 MAX_SHIFTS = 2000
 MAX_NEEDED = 99
 MAX_PLACES = 99
+# Most characters of the hint of an area for the info sheets (#607)
+MAX_HINT = 500
 # Most people assigned to one shift
 MAX_ASSIGNED = 99
 # Most roles of one day
@@ -150,11 +153,16 @@ class AreaValues:
     :param position: Place in the order, ``None`` puts a new area last and keeps the place of an
         existing one.
     :param color: Key of ``AREA_COLORS`` or empty.
+    :param location: Where the helpers of the area go, for their info sheet (#607); empty for the
+        place of the project.
+    :param hint: What they should know there, e.g. "Eingang über den Hof" (#607).
     """
 
     name: str
     position: int | None = None
     color: str | None = None
+    location: str | None = None
+    hint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -626,7 +634,8 @@ def _apply_area(
     :param project: The project.
     :param area: The area to fill.
     :param values: Entered values.
-    :raises PlanningError: without a name, for a name the plan already has or an unknown colour.
+    :raises PlanningError: without a name, for a name the plan already has, an unknown colour or
+        a place or hint that is too long.
     """
     name = _text(values.name, "name", _("Der Name"))
     if name is None:
@@ -647,6 +656,8 @@ def _apply_area(
         area.position = values.position
     area.name = name
     area.color = color
+    area.location = _text(values.location, "location", _("Der Ort"))
+    area.hint = _text(values.hint, "hint", _("Der Hinweis"), MAX_HINT)
 
 
 def create_area(
@@ -1974,7 +1985,14 @@ def _read_part(db: Session, project: PlanningProject, anchor: date | None) -> di
             for day in plan_days
         ],
         "areas": [
-            {"key": str(area.id), "name": area.name, "color": area.color} for area in plan_areas
+            {
+                "key": str(area.id),
+                "name": area.name,
+                "color": area.color,
+                "location": area.location,
+                "hint": area.hint,
+            }
+            for area in plan_areas
         ],
         "shifts": [
             {
@@ -2098,7 +2116,16 @@ def _check_part(data: Any) -> dict[str, Any]:
             raise PlanningError(_("Diese Farbe gibt es nicht."), path)
         area_keys.add(key)
         names.add(name.casefold())
-        result["areas"].append({"key": key, "name": name, "color": color})
+        result["areas"].append(
+            {
+                "key": key,
+                "name": name,
+                "color": color,
+                # Place and hint of the info sheets (#607) come along with copies and templates
+                "location": _text(entry.get("location"), path, _("Der Ort")),
+                "hint": _text(entry.get("hint"), path, _("Der Hinweis"), MAX_HINT),
+            }
+        )
     for index, entry in enumerate(entries("shifts", MAX_SHIFTS)):
         path = f"extras.shifts.shifts.{index}"
         if entry.get("area") not in area_keys or entry.get("day") not in day_keys:
@@ -2194,6 +2221,8 @@ def _write_part(
             name=entry["name"],
             position=position,
             color=entry.get("color"),
+            location=entry.get("location"),
+            hint=entry.get("hint"),
         )
         db.add(area)
         area_ids[str(entry["key"])] = area.id

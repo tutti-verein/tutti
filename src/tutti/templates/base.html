@@ -12,6 +12,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
+  {# Generic link preview for messengers: the same for every page and viewer, never page content (#589) #}
+  {%- set og_tags = link_preview(request) %}
+  <meta name="description" content="{{ og_tags.description }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ og_tags.site_name }}">
+  <meta property="og:title" content="{{ og_tags.site_name }}">
+  <meta property="og:description" content="{{ og_tags.description }}">
+  <meta property="og:image" content="{{ og_tags.image }}">
+  <meta property="og:url" content="{{ og_tags.url }}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ og_tags.site_name }}">
+  <meta name="twitter:description" content="{{ og_tags.description }}">
+  <meta name="twitter:image" content="{{ og_tags.image }}">
   {# The CSP forbids style attributes: no indicator styles, and a swap does not copy "style"
      (a textarea resized by hand carries one, setAttribute would break the CSP, #271) #}
   <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"attributesToSettle":["class","width","height"]}'>

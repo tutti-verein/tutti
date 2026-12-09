@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for showing stored keys and German texts in the language of the reader (#581).
+"""Tests for showing stored keys and German texts in the language of the reader (#581, #586).
 
 New history events, hint lines of setlists and entries of the role log store keys, raw values or
 a German template; the display translates them. Events written before keep German labels and
@@ -8,15 +8,19 @@ English and with an old German entry. Data is invented.
 """
 
 from collections.abc import Callable
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from tutti.groups.role_admin import log_detail
+from tutti.groups.role_admin import german_log_detail, log_detail
+from tutti.history.anonymous import ANONYMOUS, LEGACY_ANONYMOUS, shown_recipient
 from tutti.i18n import Language, reset_language, set_language
 from tutti.loans.terms import terms_scope_label
 from tutti.models import RoleAuditEntry
+from tutti.modules.inventar import MODULE as INVENTAR
 from tutti.modules.inventar.history_text import present_item_event
+from tutti.modules.inventar.retire_reason import missing_reason, shown_reason
 from tutti.modules.noten.history import present_score_set_event
 from tutti.modules.noten.setlists.hints import NO_PDF_PREFIX, PENDING_PREFIX, heading_text
 from tutti.stored_text import amount_text, stored_amount, translated_template
@@ -154,11 +158,17 @@ def test_changed_condition_is_named_from_key_and_from_old_label() -> None:
                 "location": "Schrank 2",
                 "counted": 3,
                 "expected": 5,
-                "unit": "pcs",
+                "unit": "m",
                 "single": False,
             },
-            ("Clothing · Schrank 2", "3 of 5 pcs"),
-            ("Bekleidung · Schrank 2", "3 von 5 pcs"),
+            ("Clothing · Schrank 2", "3 of 5 m"),
+            ("Bekleidung · Schrank 2", "3 von 5 m"),
+        ),
+        # The default unit is stored as "Stück" and named by the language of the reader (#586)
+        (
+            {"area": None, "location": None, "counted": 3, "expected": 5, "unit": "Stück"},
+            ("Entire inventory", "3 of 5 pcs"),
+            ("Gesamtes Inventar", "3 von 5 Stück"),
         ),
         (
             {"area": None, "location": None, "counted": 1, "expected": 1, "single": True},
@@ -173,8 +183,13 @@ def test_changed_condition_is_named_from_key_and_from_old_label() -> None:
         # Before #581: scope and result as German text
         (
             {"scope": "Bekleidung · Schrank 2", "result": "3 von 5 Stück"},
-            ("Clothing · Schrank 2", "3 of 5 Stück"),
+            ("Clothing · Schrank 2", "3 of 5 pcs"),
             ("Bekleidung · Schrank 2", "3 von 5 Stück"),
+        ),
+        (
+            {"scope": "Gesamtes Inventar", "result": "2 von 4 m"},
+            ("Entire inventory", "2 of 4 m"),
+            ("Gesamtes Inventar", "2 von 4 m"),
         ),
         (
             {"scope": "Gesamtes Inventar", "result": "gefunden, nicht auf der Liste"},
@@ -251,14 +266,17 @@ def test_hint_lines_of_setlists_read_in_the_language_of_the_reader() -> None:
 # --- Role log ---------------------------------------------------------------------------------
 
 
-def entry(action: str, detail: str | None) -> RoleAuditEntry:
+def entry(action: str, detail: str | None, data: dict[str, object] | None = None) -> RoleAuditEntry:
     """Builds an entry of the role log without storing it.
 
     :param action: Stored action.
-    :param detail: Stored detail.
+    :param detail: Stored German detail, the form before #586.
+    :param data: Stored values, the form since #586.
     :return: The entry.
     """
-    return RoleAuditEntry(action=action, subject="Erika", actor_name="Max", detail=detail)
+    return RoleAuditEntry(
+        action=action, subject="Erika", actor_name="Max", detail=detail, detail_data=data
+    )
 
 
 def test_role_log_names_standard_roles_and_keeps_own_ones() -> None:
@@ -304,3 +322,157 @@ def test_money_filter_writes_euros_in_the_page_language(language: str, expected:
         assert money(None) == ""
     finally:
         reset_language(token)
+
+
+# --- Language-neutral values (#586) -----------------------------------------------------------
+
+
+def test_role_log_values_keep_names_with_separators_whole() -> None:
+    """Role names with ``", "`` and ``"; "`` in them are never split when stored as values."""
+    stored = entry("member.roles", None, {"roles": ["Dirigent, Stv.", "Member; Probe", "Vorstand"]})
+
+    assert speaking("en", lambda: log_detail(stored)) == (
+        "Roles: Dirigent, Stv., Member; Probe, Board"
+    )
+    assert speaking("de", lambda: log_detail(stored)) == (
+        "Rollen: Dirigent, Stv., Member; Probe, Vorstand"
+    )
+
+
+@pytest.mark.parametrize(
+    ("action", "data", "english", "german"),
+    [
+        ("member.add", {"roles": ["Mitglied"]}, "Roles: Member", "Rollen: Mitglied"),
+        ("role.create", {"permissions": []}, "no permissions", "keine Berechtigungen"),
+        ("role.create", {"permissions": ["noten.lesen"]}, "noten.lesen", "noten.lesen"),
+        ("role.update", {}, "unchanged", "unverändert"),
+        (
+            "role.update",
+            {"renamed_from": "Technik; Licht", "added": ["noten.lesen"], "removed": ["a.b", "c.d"]},
+            'renamed from "Technik; Licht"; added: noten.lesen; removed: a.b, c.d',
+            "umbenannt von „Technik; Licht“; hinzu: noten.lesen; entfernt: a.b, c.d",
+        ),
+        # Values of another shape fall back to the stored text
+        ("member.roles", {"roles": "Mitglied"}, "Roles: X", "Rollen: X"),
+    ],
+)
+def test_role_log_values_read_in_the_language_of_the_reader(
+    action: str, data: dict[str, object], english: str, german: str
+) -> None:
+    """Every action writes its detail from the values, and the API gets the German text."""
+    stored = entry(action, "Rollen: X", data)
+
+    assert speaking("en", lambda: log_detail(stored)) == english
+    assert speaking("de", lambda: log_detail(stored)) == german
+    assert speaking("en", lambda: german_log_detail(stored)) == german
+
+
+def share_kind() -> object:
+    """Finds the history kind of the grants of the inventory.
+
+    :return: The kind ``inventar.share``.
+    """
+    return next(kind for kind in INVENTAR.history_kinds if kind.key == "inventar.share")
+
+
+@pytest.mark.parametrize(
+    ("data", "english", "german"),
+    [
+        (
+            {"recipient": "Jugend", "category": None, "level": "issue"},
+            ("Entire stock", "View and issue"),
+            ("Gesamter Bestand", "Ansehen und ausgeben"),
+        ),
+        (
+            {"recipient": "Jugend", "category": "Technik", "level": "read"},
+            ("Technik", "View"),
+            ("Technik", "Ansehen"),
+        ),
+        # Before #586: German texts
+        (
+            {"recipient": "Jugend", "category": "Gesamter Bestand", "level": "Ansehen"},
+            ("Entire stock", "View"),
+            ("Gesamter Bestand", "Ansehen"),
+        ),
+    ],
+)
+def test_grant_event_names_scope_and_level_in_the_language_of_the_reader(
+    data: dict[str, object], english: tuple[str, str], german: tuple[str, str]
+) -> None:
+    """A grant stores level key and no category for the whole stock; old events read the same."""
+    kind = share_kind()
+
+    shown_en = speaking("en", lambda: kind.shown_data("created", data))
+    shown_de = speaking("de", lambda: kind.shown_data("created", data))
+
+    assert (shown_en["category"], shown_en["level"]) == english
+    assert (shown_de["category"], shown_de["level"]) == german
+
+
+def test_changed_grant_level_reads_old_and_new_value() -> None:
+    """The ``updated`` event of a grant holds both levels, as keys or old German labels."""
+    kind = share_kind()
+
+    for levels in (["read", "write"], ["Ansehen", "Ansehen, ausgeben und bearbeiten"]):
+        shown = speaking("en", lambda levels=levels: kind.shown_data("updated", {"level": levels}))
+        assert shown["level"] == ["View", "View, issue and edit"]
+    # Without any details (a grant taken back after its group was gone) nothing is added
+    assert speaking("en", lambda: kind.shown_data("deleted", {})) == {}
+
+
+def test_anonymised_recipient_is_named_in_the_language_of_the_reader() -> None:
+    """The stored key and the German text of older entries both read as one word."""
+    assert ANONYMOUS != LEGACY_ANONYMOUS
+    for stored in (ANONYMOUS, LEGACY_ANONYMOUS):
+        assert speaking("en", lambda stored=stored: shown_recipient(stored)) == "Anonymized"
+        assert speaking("de", lambda stored=stored: shown_recipient(stored)) == "Anonymisiert"
+    assert shown_recipient("Erika Muster") == "Erika Muster"
+    assert shown_recipient(None) is None
+
+
+DAY_DE = "Bei der Inventur am 07.12.2026 nicht gefunden"
+DAY_EN = "Not found at stocktaking on Dec 7, 2026"
+
+
+@pytest.mark.parametrize(
+    ("stored", "english", "german"),
+    [
+        (missing_reason(date(2026, 12, 7)), DAY_EN, DAY_DE),
+        (DAY_DE, DAY_EN, DAY_DE),
+        ("verkauft", "verkauft", "verkauft"),
+        # A day that is none stays as it was
+        ("Bei der Inventur am gestern nicht gefunden",) * 3,
+        ("inventory-count:morgen",) * 3,
+    ],
+)
+def test_missing_reason_reads_in_the_language_of_the_reader(
+    stored: str, english: str, german: str
+) -> None:
+    """Key and day, and the German sentence of older items, read with the day in the language."""
+    assert speaking("en", lambda: shown_reason(stored)) == english
+    assert speaking("de", lambda: shown_reason(stored)) == german
+
+
+def test_missing_reason_is_stored_as_key_and_iso_day() -> None:
+    """The stored text holds no language and no notation of the day."""
+    assert missing_reason(date(2026, 12, 7)) == "inventory-count:2026-12-07"
+    assert shown_reason(None) is None
+    assert shown_reason("") == ""
+
+
+def test_loan_event_names_an_anonymised_recipient_for_every_kind() -> None:
+    """The history of any kind shows the key and the old German text as one word (#586)."""
+    kind = next(kind for kind in INVENTAR.history_kinds if kind.key == "inventar.item")
+
+    for stored in (ANONYMOUS, LEGACY_ANONYMOUS):
+        data = {"recipient_name": stored, "quantity": 1}
+        assert (
+            speaking("en", lambda data=data: kind.shown_data("loaned", data))["recipient_name"]
+            == "Anonymized"
+        )
+        assert (
+            speaking("de", lambda data=data: kind.shown_data("loaned", data))["recipient_name"]
+            == "Anonymisiert"
+        )
+    # Details without a recipient stay as they are
+    assert speaking("en", lambda: kind.shown_data("returned", {"quantity": 1})) == {"quantity": 1}

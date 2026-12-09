@@ -33,6 +33,7 @@ from tutti.clock import today
 from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.groups.routes import redirect_to
+from tutti.history.anonymous import ANONYMOUS_NAMES
 from tutti.i18n import N_, _, ngettext
 from tutti.loans.kinds import LoanKind, LoanObject
 from tutti.loans.many import (
@@ -297,7 +298,8 @@ def batch_page(
             member = _member(db, ctx, loan.recipient_membership_id)
             form.membership_id = str(loan.recipient_membership_id)
             form.recipient = loan.recipient_name
-        else:
+        elif loan.recipient_name not in ANONYMOUS_NAMES:
+            # An anonymised recipient is a stored key, not a name: leave the fields empty
             form.recipient = loan.recipient_name
             form.contact = loan.recipient_contact or ""
     # Both lists may hold MAX_MANY each; the page offers no more rows than one issue takes

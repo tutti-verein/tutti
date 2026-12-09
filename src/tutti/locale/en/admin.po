@@ -1013,3 +1013,6 @@ msgstr "added: {keys}"
 
 msgid "entfernt: {keys}"
 msgstr "removed: {keys}"
+
+msgid "Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo drucken sie nicht."
+msgstr "PDF printouts like the loan slip and the shift plan need the logo as PNG or JPEG, WebP works too. They do not print an SVG logo."

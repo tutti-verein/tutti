@@ -1,0 +1,18 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Interim page for anonymous visitors of a protected page (#589): carries the generic link preview
+   tags of base.html so messenger crawlers see them, and forwards browsers to the login at once via
+   meta refresh (no inline script, the CSP forbids it). The link is the fallback. Shows nothing of
+   the requested page. #}
+{% extends "base.html" %}
+{% block title %}{{ _("Anmelden") }} · Tutti{% endblock %}
+{% block head %}
+  <meta http-equiv="refresh" content="0; url={{ login_url }}">
+{% endblock %}
+{% block content %}
+<div class="nw-empty nw-notice">
+  <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>
+  <h1>{{ _("Weiter zur Anmeldung") }}</h1>
+  <p>{{ _("Du wirst zur Anmeldung weitergeleitet.") }}</p>
+  <a href="{{ login_url }}" class="btn btn-primary">{{ _("Anmelden") }}</a>
+</div>
+{% endblock %}

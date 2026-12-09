@@ -28,12 +28,14 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.groups.account_export import csv_bytes
+from tutti.history.anonymous import api_recipient
 from tutti.i18n import _
-from tutti.models import Loan
+from tutti.models import Loan, MaintenanceStatus
 from tutti.modules.inventar.access import ISSUE, WRITE
 from tutti.modules.inventar.german import german
 from tutti.modules.inventar.loans import issued_units, open_item_loans
 from tutti.modules.inventar.maintenance import repair_items
+from tutti.modules.inventar.retire_reason import shown_reason
 from tutti.modules.inventar.service import CONDITION_LABELS
 from tutti.modules.inventar.sharing import (
     ItemFilters,
@@ -42,6 +44,7 @@ from tutti.modules.inventar.sharing import (
     search_items,
 )
 from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY, ItemType
+from tutti.stored_text import in_source_language
 
 # Formats and their media types
 FORMATS = {
@@ -126,15 +129,15 @@ def columns_for(area: ItemType | None) -> list[tuple[str, str]]:
     return [*IMPORT_COLUMNS, *details.items(), *EXTRA_COLUMNS]
 
 
-def _status(visible: VisibleItem, loans: Sequence[Loan], in_repair: bool) -> str:
+def _status(visible: VisibleItem, loans: Sequence[Loan], repair: MaintenanceStatus | None) -> str:
     """Names the state of an item in a word.
 
     :param visible: The item as the group sees it.
     :param loans: Its open loans, whichever group issued them.
-    :param in_repair: Whether a repair of it is open or in progress.
+    :param repair: Status of its open repair, ``None`` without one (#654).
     :return: ``Ausgesondert``, ``Ausgegeben``, ``Teilweise ausgegeben`` (a stock with free
-        units, #483), ``In Reparatur``, ``Leer``
-        (an emptied stock) or ``Verfügbar``.
+        units, #483), ``In Reparatur`` (running repair), ``Reparatur offen`` (only reported),
+        ``Leer`` (an emptied stock) or ``Verfügbar``.
     """
     if visible.item.retired_on is not None:
         return "Ausgesondert"
@@ -142,8 +145,10 @@ def _status(visible: VisibleItem, loans: Sequence[Loan], in_repair: bool) -> str
         return "Teilweise ausgegeben"
     if loans:
         return "Ausgegeben"
-    if in_repair:
+    if repair is MaintenanceStatus.IN_PROGRESS:
         return "In Reparatur"
+    if repair is not None:
+        return "Reparatur offen"
     if visible.item.quantity == 0:
         # A stock whose units were all written off (#483): nothing to issue, like on the page
         return "Leer"
@@ -155,7 +160,7 @@ def _row(
     visible: VisibleItem,
     keys: Sequence[str],
     loans: Sequence[Loan],
-    in_repair: bool,
+    repair: MaintenanceStatus | None,
 ) -> list[Cell]:
     """Writes one item as a row, leaving out what the member may not see.
 
@@ -163,7 +168,7 @@ def _row(
     :param visible: The item as the group sees it.
     :param keys: Column keys of the export.
     :param loans: Its open loans, empty when it is not issued; several for a stock (#483).
-    :param in_repair: Whether a repair of it is open or in progress.
+    :param repair: Status of its open repair, ``None`` without one.
     :return: The values by column; a stock out to several recipients names each with its
         quantity in "Zugeordnet an" and the earliest dates.
     """
@@ -193,16 +198,18 @@ def _row(
         "purchase_cost": item.purchase_cost if may_buy else None,
         "purchase_shop": item.purchase_shop if may_buy else None,
         "invoice_number": item.invoice_number if may_buy else None,
-        "assigned_to": "; ".join(f"{found.recipient_name} ({found.quantity})" for found in shown)
+        "assigned_to": "; ".join(
+            f"{api_recipient(found.recipient_name)} ({found.quantity})" for found in shown
+        )
         if stock and shown
-        else (shown_loan.recipient_name if shown_loan is not None else None),
+        else (api_recipient(shown_loan.recipient_name) if shown_loan is not None else None),
         "issued_on": shown_loan.issued_on if shown_loan is not None else None,
         "due_on": min((found.due_on for found in shown if found.due_on), default=None),
         "note": item.note,
-        "status": _status(visible, loans, in_repair),
+        "status": _status(visible, loans, repair),
         "issued_quantity": issued_units(loans) if stock else None,
         "retired_on": item.retired_on,
-        "retired_reason": item.retired_reason,
+        "retired_reason": in_source_language(lambda: shown_reason(item.retired_reason)),
         "owner": visible.owner_name,
     }
     details = item.details or {}
@@ -249,7 +256,7 @@ def build_export(
     loans = open_item_loans(db, item_ids)
     repairs = repair_items(db, item_ids)
     rows = [
-        _row(ctx, visible, keys, loans.get(visible.item.id, []), visible.item.id in repairs)
+        _row(ctx, visible, keys, loans.get(visible.item.id, []), repairs.get(visible.item.id))
         for visible in found
     ]
     return Export(keys=keys, headers=[label for _key, label in columns], rows=rows)

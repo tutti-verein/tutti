@@ -51,10 +51,11 @@ def test_pocketid_is_the_default_with_groups_scope(tmp_path: Path) -> None:
 
 
 def test_entra_uses_roles_and_no_groups_scope(tmp_path: Path) -> None:
-    """Entra takes scopes without groups, the claim roles, and no userinfo for API tokens."""
+    """Entra: scopes without groups plus User.Read for the photo (#611), roles, no userinfo."""
     settings = build(tmp_path, oidc_provider="entra", oidc_issuer=ENTRA_ISSUER)
 
-    assert settings.oidc_scopes == ["openid", "profile", "email"]
+    assert settings.oidc_scopes == ["openid", "profile", "email", "User.Read"]
+    assert settings.oidc_api_scopes == ["openid", "profile", "email"]
     assert settings.oidc_groups_claim == "roles"
     assert settings.api_userinfo is False
 

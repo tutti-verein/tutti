@@ -14,15 +14,17 @@ behaves the same everywhere. Deleting and moving an item stay with the primary g
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import Select, case, event, exists, func, inspect, or_, select
+from sqlalchemy import ColumnElement, Select, case, event, exists, func, inspect, or_, select
 from sqlalchemy.orm import Session
 
+from tutti.display_text import shown
 from tutti.filestore import FileStore
 from tutti.history.service import record_event
-from tutti.i18n import _, _l, ngettext
+from tutti.i18n import N_, _, _l, ngettext
 from tutti.models import (
     Group,
     InventoryCategory,
@@ -37,7 +39,6 @@ from tutti.models import (
 )
 from tutti.modules.inventar.access import ISSUE, READ, WRITE
 from tutti.modules.inventar.attachment_storage import has_attachments, move_files
-from tutti.modules.inventar.german import german
 from tutti.modules.inventar.maintenance import OPEN_STATUSES
 from tutti.modules.inventar.service import (
     ITEM_LOAN_KIND,
@@ -47,6 +48,7 @@ from tutti.modules.inventar.service import (
     category_in_group,
 )
 from tutti.modules.inventar.types import CUT_OPTIONS
+from tutti.stored_text import source_text, stored_label
 
 MODULE_KEY = "inventar"
 # Kind of the grants in the history (``object_events``)
@@ -57,6 +59,9 @@ LEVEL_LABELS = {
     ShareLevel.ISSUE: _l("Ansehen und ausgeben"),
     ShareLevel.WRITE: _l("Ansehen, ausgeben und bearbeiten"),
 }
+# What a grant of the whole inventory is called in the history; new events store no category for
+# it, events from before #586 stored this German text
+WHOLE_STOCK = N_("Gesamter Bestand")
 # Inventory permissions a level allows at most
 LEVEL_PERMISSIONS = {
     ShareLevel.READ: frozenset({READ}),
@@ -458,7 +463,11 @@ def _filtered(query: Select, group: Group, filters: ItemFilters) -> Select:
 
 
 def search_items(
-    db: Session, group: Group, area: str | None, filters: ItemFilters
+    db: Session,
+    group: Group,
+    area: str | None,
+    filters: ItemFilters,
+    where: ColumnElement[bool] | None = None,
 ) -> tuple[list[VisibleItem], int]:
     """Finds the items the group sees, filtered, sorted and one page of them.
 
@@ -466,9 +475,12 @@ def search_items(
     :param group: The group looking.
     :param area: Key of the area, ``None`` for all areas (API, #202).
     :param filters: Search, filters, sort order and page from the query string.
+    :param where: Further condition over ``InventoryItem``, e.g. the candidates of a set (#631).
     :return: The items of the page with level and owner, and the number of all matching items.
     """
     query = select(InventoryItem).where(_visible_condition(group))
+    if where is not None:
+        query = query.where(where)
     if area is not None:
         query = query.where(InventoryItem.area == area)
     query = _filtered(query, group, filters)
@@ -712,21 +724,51 @@ def _partner(db: Session, group: Group, partner_id: uuid.UUID) -> Group:
     return partner
 
 
-def _describe(share: InventoryShare, recipient: Group) -> dict[str, str]:
-    """Collects what the history keeps about a grant: German names, not ids or keys.
+def _describe(share: InventoryShare, recipient: Group) -> dict[str, str | None]:
+    """Collects what the history keeps about a grant: names and keys, not ids.
 
-    The entry stays readable after the grant, the group or the category is gone.
+    The entry stays readable after the grant, the group or the category is gone. The level is
+    stored as its key and the whole inventory as no category; ``present_share_event`` names
+    them in the language of the reader (#586).
 
     :param share: The grant.
     :param recipient: Its receiving group.
     :return: Fields of the history event.
     """
-    category = share.category.name if share.category is not None else "Gesamter Bestand"
     return {
         "recipient": recipient.name,
-        "category": category,
-        "level": german(LEVEL_LABELS[share.level]),
+        "category": share.category.name if share.category is not None else None,
+        "level": share.level.value,
     }
+
+
+def _level_text(value: object) -> object:
+    """Names a level stored as key or, before #586, as German label.
+
+    :param value: Stored value.
+    :return: The label in the language of the request, unknown values unchanged.
+    """
+    return stored_label(value, LEVEL_LABELS)
+
+
+def present_share_event(event: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    """Describes the details of an event of a grant in the language of the request (#586).
+
+    :param event: Stored event.
+    :param data: Stored details: ``recipient``, ``category`` (none for the whole inventory) and
+        ``level``, for ``updated`` the level as old and new value. Events from before #586 hold
+        the German labels.
+    :return: New details with scope and level named.
+    """
+    result = dict(data)
+    if "category" in data and data["category"] in (None, source_text(WHOLE_STOCK)):
+        result["category"] = shown(WHOLE_STOCK)
+    level = data.get("level")
+    if isinstance(level, list):
+        result["level"] = [_level_text(value) for value in level]
+    elif level is not None:
+        result["level"] = _level_text(level)
+    return result
 
 
 def set_grant(
@@ -772,7 +814,7 @@ def set_grant(
                 event="updated",
                 data={
                     **_describe(share, recipient),
-                    "level": [german(LEVEL_LABELS[old]), german(LEVEL_LABELS[level])],
+                    "level": [old.value, level.value],
                 },
             )
         return share

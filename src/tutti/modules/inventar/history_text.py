@@ -13,9 +13,10 @@ from collections.abc import Mapping
 from typing import Any
 
 from tutti.conditions import condition_label
-from tutti.display_text import shown
+from tutti.display_text import shown, shown_unit
 from tutti.i18n import N_
 from tutti.modules.inventar.maintenance import KIND_LABELS, REPORT_LABELS, STATUS_LABELS
+from tutti.modules.inventar.retire_reason import shown_reason
 from tutti.modules.inventar.types import ITEM_TYPES
 from tutti.stored_text import amount_text, source_text, stored_label, translated_template
 
@@ -158,14 +159,19 @@ def _result(data: Mapping[str, Any]) -> object:
         for text in (MISSING, FOUND, FOUND_EXTRA):
             if old == text:
                 return shown(text)
-        return translated_template(COUNTED, old) or old
+        return (
+            translated_template(
+                COUNTED, old, lambda name, value: shown_unit(value) if name == "unit" else value
+            )
+            or old
+        )
     counted = data.get("counted") or 0
     if counted == 0:
         return shown(MISSING)
     if data.get("single"):
         return shown(FOUND if data.get("expected") else FOUND_EXTRA)
     return shown(COUNTED).format(
-        counted=counted, expected=data.get("expected"), unit=data.get("unit") or ""
+        counted=counted, expected=data.get("expected"), unit=shown_unit(data.get("unit"))
     )
 
 
@@ -194,4 +200,6 @@ def present_item_event(event: str, data: Mapping[str, Any]) -> dict[str, Any]:
         return _updated(data)
     if event == "counted":
         return _counted(data)
+    if event == "retired" and isinstance(data.get("reason"), str):
+        return {**data, "reason": shown_reason(data["reason"])}
     return dict(data)

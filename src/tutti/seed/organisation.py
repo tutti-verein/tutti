@@ -31,7 +31,11 @@ tear-down in five areas (Kasse, Ausschank, Grill, Kuchen und Kaffee, Spülen) wi
 people, first and last, people assigned firmly and "vorläufig", one with an own time, a
 placeholder for the Brassband Musterhausen, open places, an overlap, a person in a shift who was
 never asked and promises that differ from the plan, so the grid, the figures, the person view,
-the request list and "Meine Aufgaben" of the member taken over show every state.
+the request list and "Meine Aufgaben" of the member taken over show every state. The festival
+evening is a full day (#606): three more areas (Einlass, Parkplatz, Bühnentechnik) and a crew of
+about thirty more people, so the PDF shows a day of eight areas and about forty helpers on one A4
+sheet. Open places and people not asked yet (no request, or a request still "offen") are on
+several days, so the working copy of the print (#614) shows red and yellow marks.
 The tasks ticked off carry the day they were finished on, so the start page and the statistics
 (#450) show finished tasks over several months next to overdue ones and coming milestones.
 
@@ -40,6 +44,14 @@ pledges; this year's festival has cakes still missing (firm and unsure pledges, 
 "glutenfrei" and "für Kinder", a name not in the card index and a pledge of a person deleted
 since), salads matching last year's, cakes with a surplus on the last day and finger food without
 a target, so the list, a category, "Vorjahr", the print and the project page show every state.
+Info sheets (#607): Kasse, Ausschank and Grill name their place and a hint, the other areas use
+the place of the project; this year's festival has its own texts, a contact with phone number and
+its photo, last year's keeps the default texts of the group.
+Slips of the list to bring (#608): the group has the example "Kuchen" with its drawing and a
+template "Salat"; cakes and salads of both festivals use them with a place and a time to hand in,
+finger food has none. Last year's slips were all printed, so its pledges carry their numbers;
+this year's cakes of the first day were printed once before two more pledges came in, so the
+print page shows numbered pledges next to ones still without a number.
 Material and setlists (#453): this year's festival reserves the big drum, the tuba (in repair, so
 the project page shows the hint) and 20 metres of loudspeaker cable for the festival days, has the
 checklist "Material" made from them and links the setlist "Jahreskonzert"; issuing the drum in
@@ -48,10 +60,17 @@ show too.
 Exampleton (#576) gets the same plan in English: every text lives in ``TEXTS`` as a German and an
 English version, the code picks one with ``say(group)``, so the logic exists once. The names of
 people and firms stay invented, the dates follow the same rules.
+Feedback (#620): last year's festival has entries noted before, during and after its days in every
+category, importance and status, linked to a work package and a task, two merged into others, one
+with a photo and one already taken into the template "Sommerfest" as a new task ("aus Feedback");
+this year's festival has two entries noted while planning, one at a shift of the set-up day.
+The second member of the festival group has a calendar subscription with every kind (#604), so
+the page "Kalender-Abo" shows a link made, fetched and its choice.
 Musterhausen has a project without an event day still in draft and a cancelled trip. Everything
 is written through the service, so checks and history apply as in the app.
 """
 
+import secrets
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -60,20 +79,30 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from tutti.calendar_feed.service import TOKEN_BYTES, hash_token
 from tutti.clock import today
 from tutti.config import Settings
+from tutti.filestore import file_store
 from tutti.history.actor import ACTOR_KEY, set_actor
+from tutti.i18n import reset_language, set_language
 from tutti.models import (
     AttachmentKind,
+    CalendarFeed,
+    FeedbackCategory,
+    FeedbackImportance,
+    FeedbackStatus,
     Group,
     InventoryItem,
     Membership,
+    PlanningAttachment,
     PlanningBringCategory,
+    PlanningFeedback,
     PlanningPackage,
     PlanningPerson,
     PlanningProject,
     PlanningRequest,
     PlanningShift,
+    PlanningShiftArea,
     PlanningShiftDay,
     PlanningTask,
     ProjectKind,
@@ -86,6 +115,8 @@ from tutti.models import (
     TaskStatus,
     User,
 )
+from tutti.models.base import utc_now
+from tutti.modules.organisation import bring_slips
 from tutti.modules.organisation.blueprint import (
     Blueprint,
     ChecklistPlan,
@@ -99,8 +130,12 @@ from tutti.modules.organisation.bring import (
     CategoryValues,
     PledgeValues,
     add_pledge,
+    categories,
     create_category,
+    pledges,
+    update_category,
 )
+from tutti.modules.organisation.calendar import CALENDAR_KINDS
 from tutti.modules.organisation.checklists import (
     ChecklistValues,
     ItemValues,
@@ -116,6 +151,16 @@ from tutti.modules.organisation.contacts import (
     link_contact,
 )
 from tutti.modules.organisation.documents import add_document
+from tutti.modules.organisation.feedback import (
+    ChangeKind,
+    FeedbackChange,
+    TemplateChange,
+    add_feedback_photo,
+    apply_template_change,
+    create_feedback,
+    merge_feedback,
+    update_feedback,
+)
 from tutti.modules.organisation.helpers import (
     Asker,
     PersonValues,
@@ -128,6 +173,7 @@ from tutti.modules.organisation.helpers import (
     take_over_previous,
     update_request,
 )
+from tutti.modules.organisation.info_sheets import SheetValues, save_sheet
 from tutti.modules.organisation.notes import NoteValues, create_note, set_review
 from tutti.modules.organisation.plan_templates import (
     create_template,
@@ -163,6 +209,7 @@ from tutti.modules.organisation.shifts import (
     create_role,
     create_shift,
 )
+from tutti.modules.organisation.slip_drawings import salad_png
 from tutti.modules.organisation.tasks import person_key
 from tutti.seed.language import english
 from tutti.seed.samples import letter_pdf, photo_jpeg, receipt_pdf
@@ -361,6 +408,45 @@ TEXTS: dict[str, tuple[str, str]] = {
     "area_grill": ("Grill", "Grill"),
     "area_cake": ("Kuchen und Kaffee", "Cakes and coffee"),
     "area_wash": ("Spülen", "Washing up"),
+    "area_door": ("Einlass", "Entrance"),
+    "area_parking": ("Parkplatz", "Car park"),
+    "area_stage": ("Bühnentechnik", "Stage crew"),
+    # Info sheets (#607): place and hint of an area, texts and contact of the festival
+    "where_cash": ("Kassenhäuschen am Haupteingang", "Ticket booth at the main gate"),
+    "hint_cash": (
+        "Wechselgeld holt die Kassenleitung um 10 Uhr bei der Bank ab.",
+        "The cash desk lead fetches the change from the bank at 10 am.",
+    ),
+    "where_bar": ("Ausschankwagen neben der Bühne", "Bar trailer next to the stage"),
+    "hint_bar": (
+        "Bitte geschlossene Schuhe tragen, Schürzen liegen bereit.",
+        "Please wear closed shoes, aprons are provided.",
+    ),
+    "where_grill": ("Grillzelt hinter dem Festzelt", "Grill tent behind the marquee"),
+    "hint_grill": ("Grillhandschuhe liegen im Zelt.", "Grill gloves are in the tent."),
+    "sheet_intro": (
+        "Liebe(r) {vorname},\nschön, dass du beim {fest} mithilfst! Hier steht alles, was du "
+        "für deine Einsätze wissen musst.",
+        "Dear {vorname},\nthank you for helping at the {fest}! This sheet tells you everything "
+        "you need to know about your shifts.",
+    ),
+    "sheet_plan": (
+        "Bitte sei zehn Minuten vor Schichtbeginn da. Kannst du nicht, sag uns früh Bescheid, "
+        "dann suchen wir Ersatz.",
+        "Please be there ten minutes before your shift starts. If you cannot make it, tell us "
+        "early so we can find someone else.",
+    ),
+    "sheet_work": (
+        "Beim Aufbau und Abbau freuen wir uns über jede Hand. Helfer bekommen Essen und "
+        "Getränke frei.",
+        "Every pair of hands helps with setting up and clearing away. Helpers eat and drink "
+        "for free.",
+    ),
+    "sheet_closing": (
+        "Vielen Dank für deine Hilfe!\n{verein}",
+        "Thank you for your help!\n{verein}",
+    ),
+    "sheet_contact": ("Erika Musterfrau", "Erika Example"),
     "day_1": ("Bieranstich", "Keg tapping"),
     "day_2": ("Festabend", "Fair evening"),
     "day_3": ("Frühschoppen", "Brunch session"),
@@ -392,12 +478,85 @@ TEXTS: dict[str, tuple[str, str]] = {
     "v_brioche": ("Hefezopf", "Sweet braided loaf"),
     "v_skewers": ("Käsespieße", "Cheese skewers"),
     "h_vegetarian": ("vegetarisch", "vegetarian"),
+    # Slips of the list to bring (#608)
+    "slip_cakes_place": ("Kuchenstand im Festzelt", "cake stand in the marquee"),
+    "slip_salads_place": ("Küche im Vereinsheim", "kitchen of the club house"),
+    "slip_salad_name": ("Salat", "Salad"),
+    "slip_salad_title": ("Danke für deinen Salat!", "Thank you for your salad!"),
+    "slip_salad_body": (
+        "Hallo {vorname},\n"
+        "danke, dass du für unser {fest} am {tag} einen Salat machst.\n\n"
+        "Bitte bring ihn gekühlt ab {uhrzeit} in die {ort}.\n\n"
+        "Kreuz auf der Rückseite an, was drin ist.\n\n"
+        "Danke!\n{verein}",
+        "Hello {vorname},\n"
+        "thank you for making a salad for our {fest} on {tag}.\n\n"
+        "Please bring it chilled to the {ort} from {uhrzeit}.\n\n"
+        "Tick on the back what is in it.\n\n"
+        "Thank you!\n{verein}",
+    ),
     "leaving_last": ("Wegzug", "Mover"),
     "leaving_first": ("Paula", "Paula"),
     "forgotten_last": ("Vergessen", "Forgotten"),
     "retired_last": ("Ruhestand", "Retired"),
     # Material and setlists
     "bass_drum_note": ("für den Umzug am Sonntag", "for the parade on Sunday"),
+    # Feedback (#620)
+    "fb_drinks_late": (
+        "Getränkebestellung kam erst am Vortag, nächstes Mal eine Woche Puffer einplanen.",
+        "The drinks order only arrived the day before, plan a week's buffer next time.",
+    ),
+    "fb_setup_slow": (
+        "Aufbau hat 30 Minuten länger gedauert, die Zeltstangen waren nicht sortiert.",
+        "Set-up took 30 minutes longer, the tent poles were not sorted.",
+    ),
+    "fb_setup_task": ("Zeltstangen vorher sortieren", "Sort the tent poles beforehand"),
+    "fb_bar_narrow": (
+        "Getränkeausgabe war zu eng, zwei Zapfstellen nebeneinander reichen nicht.",
+        "The drinks counter was too narrow, two taps side by side are not enough.",
+    ),
+    "fb_bar_queue": (
+        "Am Ausschank staut es sich ab 20 Uhr, wir brauchen eine zweite Ausgabe.",
+        "From 8 pm people queue at the bar, we need a second counter.",
+    ),
+    "fb_power": (
+        "Strom am Zelt hat gefehlt, der Kühlschrank lief über eine lange Verlängerung.",
+        "There was no power at the tent, the fridge ran on a long extension cable.",
+    ),
+    "fb_fuse": (
+        "Die Sicherung am Kühlwagen ist zweimal rausgeflogen.",
+        "The fuse at the refrigerated trailer tripped twice.",
+    ),
+    "fb_photo_label": ("Verteiler am Zelt", "Power box at the tent"),
+    "fb_photo_file": ("verteiler-zelt.jpg", "power-box-tent.jpg"),
+    "fb_cash_staff": (
+        "Beim Frühschoppen waren nur zwei Leute an der Kasse, eine dritte Person fehlte.",
+        "Only two people worked the cash desk at the brunch session, a third was missing.",
+    ),
+    "fb_cakes_out": (
+        "Kuchen waren schon um 15 Uhr aus.",
+        "The cakes had run out by 3 pm.",
+    ),
+    "fb_bouncy": (
+        "Nächstes Jahr eine Hüpfburg für die Kinder?",
+        "A bouncy castle for the children next year?",
+    ),
+    "fb_teardown": (
+        "Abbau am Montag ging schnell, weil jede Gruppe ihre Kiste hatte. So beibehalten.",
+        "Tear-down on Monday was quick because every team had its own box. Keep it that way.",
+    ),
+    "fb_signs": (
+        "Die Parkplatzschilder hat niemand gefunden.",
+        "Nobody could find the car park signs.",
+    ),
+    "fb_tent_people": (
+        "Für den Zeltaufbau fehlen noch zwei kräftige Leute.",
+        "Two more strong people are needed to put up the tent.",
+    ),
+    "fb_fridge_confirm": (
+        "Kühlwagen beim Getränkehändler schriftlich bestätigen lassen.",
+        "Get the refrigerated trailer confirmed in writing by the drinks supplier.",
+    ),
 }
 # Invented helpers in the English group, same order and meaning as ``HELPERS``
 HELPERS_EN = (
@@ -408,6 +567,23 @@ HELPERS_EN = (
     ("Lena", "Neighbour", "External", "Fairground neighbourhood", "555 0100 105", None),
     ("Paul", "Friend", "External", "Friend of Jonas Tapman", None, "Saturdays only"),
     ("Clara", "Cashier", "Active", "Cash team", "555 0100 107", None),
+)
+# Ingredients of the template "Salat" (#608): German, English and whether a line for the sort
+# follows; with the main allergens a salad can contain (mustard, celery, egg, fish, sesame)
+SALAD_INGREDIENTS = (
+    ("Nudeln", "Pasta", True),
+    ("Kartoffeln", "Potatoes", False),
+    ("Mayonnaise", "Mayonnaise", False),
+    ("Joghurt", "Yoghurt", False),
+    ("Essig", "Vinegar", True),
+    ("Öl", "Oil", True),
+    ("Senf", "Mustard", False),
+    ("Sellerie", "Celery", False),
+    ("Ei", "Egg", False),
+    ("Fisch (z. B. Thunfisch)", "Fish (e.g. tuna)", False),
+    ("Nüsse", "Nuts", True),
+    ("Sesam", "Sesame", False),
+    ("Soja", "Soy", False),
 )
 # The pledges of cakes in the English group, same order and meaning as ``CAKES``
 CAKES_EN = (
@@ -1293,8 +1469,21 @@ def _shift_plan(
         ("cake", "gruen"),
         ("wash", "akzent"),
     )
+    # Three areas name their place and a hint for the info sheets (#607), the others use the
+    # place of the project
+    placed = ("cash", "bar", "grill")
     areas = {
-        key: create_area(db, group, project, AreaValues(t(f"area_{key}"), color=color))
+        key: create_area(
+            db,
+            group,
+            project,
+            AreaValues(
+                t(f"area_{key}"),
+                color=color,
+                location=t(f"where_{key}") if key in placed else None,
+                hint=t(f"hint_{key}") if key in placed else None,
+            ),
+        )
         for key, color in names
     }
 
@@ -1419,6 +1608,109 @@ def _shift_plan(
             project,
             RoleValues(day.id, ShiftRoleKind.LAST, areas["wash"].id, role=t("role_wash_last")),
         )
+    _full_day(db, group, project, days[1], areas)
+
+
+# The crew of the full festival evening (#606): invented first and last names, paired in turn
+CREW_FIRST = (
+    ("Anna", "Ben", "Carla", "David", "Elif", "Finn", "Gisela", "Henrik", "Ines", "Jakob", "Karin"),
+    ("Amy", "Ben", "Carla", "Dylan", "Ella", "Finn", "Grace", "Harry", "Isla", "Jack", "Kate"),
+)
+CREW_LAST = (
+    ("Becher", "Fassdaube", "Glocke", "Krug", "Notenständer", "Pauke", "Schellenbaum", "Trommler"),
+    ("Mugsworth", "Barrelby", "Bellman", "Jugg", "Standish", "Drummond", "Cymbal", "Hornby"),
+)
+# Shifts of the full evening in the areas the other evenings do without: area, start, end (None
+# until closing), places
+FULL_DAY_SHIFTS = (
+    ("cake", 15, 18, 3),
+    ("cake", 18, 21, 3),
+    ("door", 16, 19, 5),
+    ("door", 19, None, 3),
+    ("parking", 15, 18, 4),
+    ("parking", 18, 21, 3),
+    ("stage", 14, 17, 6),
+    ("stage", 17, None, 5),
+)
+
+
+def _full_day(
+    db: Session,
+    group: Group,
+    project: PlanningProject,
+    day: PlanningShiftDay,
+    areas: dict[str, PlanningShiftArea],
+) -> None:
+    """Fills the festival evening up to a full day: eight areas, about forty helpers (#606).
+
+    The PDF of the shift plan should put a normal day of up to eight areas and forty helpers on one
+    A4 sheet; this day shows it in the demo and the screenshots. The crew is asked for the
+    festival and said yes, but for three: two are not on the request list and one is still
+    "offen", so the working copy of the print marks them yellow (#614); the last two shifts keep a
+    place open each and get the red bar.
+
+    :param db: Database session.
+    :param group: The group.
+    :param project: This year's festival.
+    :param day: The festival evening.
+    :param areas: The areas by key; entrance, car park and stage crew are added.
+    """
+    t = say(group)
+    language = 1 if english(group) else 0
+    for key, color in (("door", "blau"), ("parking", None), ("stage", "orange")):
+        areas[key] = create_area(db, group, project, AreaValues(t(f"area_{key}"), color=color))
+    shifts = [
+        (
+            create_shift(
+                db,
+                group,
+                project,
+                ShiftValues(
+                    areas[key].id,
+                    day.id,
+                    time(start),
+                    time(end) if end is not None else None,
+                    end is None,
+                    places,
+                ),
+            ),
+            places,
+        )
+        for key, start, end, places in FULL_DAY_SHIFTS
+    ]
+    firsts, lasts = CREW_FIRST[language], CREW_LAST[language]
+    needed = sum(places for _shift, places in shifts) - 2
+    crew = [
+        create_person(
+            db,
+            group,
+            PersonValues(
+                first_name=firsts[number % len(firsts)],
+                last_name=lasts[(number * 3 + number // len(firsts)) % len(lasts)],
+                circle=t("circle_active") if number % 3 else t("circle_passive"),
+            ),
+        )
+        for number in range(needed)
+    ]
+    # The first two are not on the list, the first request stays "offen" (#614)
+    requests = add_requests(db, group, project, [person.id for person in crew[2:]])
+    for request in requests[1:]:
+        update_request(db, group, request, RequestValues(status=RequestStatus.YES, shifts=1), None)
+    queue = iter(crew)
+    for index, (target, places) in enumerate(shifts):
+        # The last two shifts keep a place open each
+        for _place in range(places - (1 if index >= len(shifts) - 2 else 0)):
+            person = next(queue)
+            add_assignment(
+                db, group, target, AssignmentValues(person_id=person.id, tentative=index % 4 == 1)
+            )
+    for key in ("door", "stage"):
+        create_role(
+            db,
+            group,
+            project,
+            RoleValues(day.id, ShiftRoleKind.LEAD, areas[key].id, person_id=crew[0].id),
+        )
 
 
 # Pledges of cakes: index into the people of ``_helpers`` (``None`` for a name not in the card
@@ -1535,6 +1827,77 @@ def _bring_list(
     pledge(finger_food, 4, t("v_skewers"), 2, t("h_vegetarian"), False)
 
 
+def _bring_slips(
+    db: Session,
+    settings: Settings,
+    group: Group,
+    origin: PlanningProject,
+    current: PlanningProject,
+) -> None:
+    """Writes the slip templates and the numbers of printed slips (#608).
+
+    :param db: Database session.
+    :param settings: Settings naming the file store, for the pictures.
+    :param group: The group.
+    :param origin: Last year's festival, all of its slips printed.
+    :param current: This year's festival; the cakes of the first day printed once.
+    """
+    t = say(group)
+    english_group = english(group)
+    store = file_store(settings)
+    # The example in the language of the group, as the button on the page creates it
+    token = set_language("en" if english_group else "de")
+    try:
+        cake = bring_slips.create_example(db, store, group)
+    finally:
+        reset_language(token)
+    salad = bring_slips.create_slip_template(
+        db,
+        group,
+        bring_slips.SlipTemplateValues(
+            name=t("slip_salad_name"),
+            title=t("slip_salad_title"),
+            body=t("slip_salad_body"),
+            ingredients=tuple(
+                bring_slips.Ingredient(english_name if english_group else name, variety)
+                for name, english_name, variety in SALAD_INGREDIENTS
+            ),
+        ),
+    )
+    bring_slips.set_image(db, store, salad, salad_png())
+    names = {
+        t("cat_cakes"): (cake, "slip_cakes_place", time(13)),
+        t("cat_salads"): (salad, "slip_salads_place", time(11)),
+    }
+    for project in (origin, current):
+        for category in categories(db, project):
+            if category.name not in names:
+                continue
+            template, place, start = names[category.name]
+            update_category(
+                db,
+                group,
+                project,
+                category,
+                CategoryValues(
+                    day_id=category.day_id,
+                    name=category.name,
+                    needed=category.needed,
+                    slip_template_id=template.id,
+                    drop_off_place=t(place),
+                    drop_off_from=start,
+                ),
+            )
+    for category in categories(db, origin):
+        if category.slip_template_id is not None:
+            bring_slips.assign_numbers(db, category, pledges(db, [category.id]))
+    first = next(iter(categories(db, current)), None)
+    if first is not None and first.slip_template_id is not None:
+        # Printed before the last two pledges came in: they still have no number
+        rows = [row for row in pledges(db, [first.id]) if not row.tentative]
+        bring_slips.assign_numbers(db, first, rows[:-2])
+
+
 def _material_and_setlists(
     db: Session, group: Group, current: PlanningProject, members: list[tuple[Membership, User]]
 ) -> None:
@@ -1602,6 +1965,291 @@ def _material_and_setlists(
         add_reference(db, ctx, current, "noten.setlist", setlist.id)
 
 
+def _local(day: date, hour: int, minute: int = 0) -> datetime:
+    """Gives a moment of a local day, as the app stores when an entry was noted.
+
+    :param day: The local day.
+    :param hour: Hour of the day.
+    :param minute: Minute of the hour.
+    :return: Timezone-aware timestamp in the local zone.
+    """
+    return datetime.combine(day, time(hour, minute)).astimezone()
+
+
+def _feedback(
+    db: Session,
+    settings: Settings,
+    group: Group,
+    origin: PlanningProject,
+    current: PlanningProject,
+    members: list[tuple[Membership, User]],
+) -> None:
+    """Writes the feedback of both festivals (#620).
+
+    Last year's festival lies in the past, so its entries were noted before, during and after the
+    festival days; they cover every category (and none), every importance, every status, links to
+    a work package and a task, two entries merged into others, a photo and an entry already taken
+    into the template "Sommerfest" as a new task, so the template shows "aus Feedback …". This
+    year's festival is still ahead: two fresh entries noted before it, one at a shift of the
+    set-up day.
+
+    :param db: Database session, the caller commits.
+    :param settings: Settings naming the file store, for the photo.
+    :param group: The group.
+    :param origin: Last year's festival.
+    :param current: This year's festival, made from the template, with its shift plan.
+    :param members: Memberships and users of the group, the authors.
+    """
+    if not members or origin.event_starts_on is None or current.origin_template_id is None:
+        return
+    t = say(group)
+    first = origin.event_starts_on
+
+    def author(index: int) -> User:
+        """Picks an author round the members.
+
+        :param index: Position of the member.
+        :return: The user.
+        """
+        return members[index % len(members)][1]
+
+    def by_name(model: type, project: PlanningProject, column: str, value: str) -> uuid.UUID:
+        """Finds the id of a work package or task of a project by its name.
+
+        :param model: ``PlanningPackage`` or ``PlanningTask``.
+        :param project: The project.
+        :param column: Name of the column holding the name.
+        :param value: The name.
+        :return: The id.
+        """
+        return db.scalars(
+            select(model.id).where(model.project_id == project.id, getattr(model, column) == value)
+        ).one()
+
+    setup_pkg = by_name(PlanningPackage, origin, "name", t("pkg_setup"))
+    drinks_pkg = by_name(PlanningPackage, origin, "name", t("pkg_drinks"))
+    order_task = by_name(PlanningTask, origin, "title", t("t_order"))
+
+    def note(
+        key: str,
+        index: int,
+        moment: datetime,
+        details: FeedbackChange,
+        project: PlanningProject = origin,
+    ) -> PlanningFeedback:
+        """Notes one entry in the name of a member.
+
+        :param key: Key of the text in ``TEXTS``.
+        :param index: Position of the author among the members.
+        :param moment: When it was noted.
+        :param details: Category, importance and links.
+        :param project: The project, last year's festival by default.
+        :return: The entry.
+        """
+        entry, _created = create_feedback(
+            db, group, project, t(key), author(index), noted_at=moment, details=details
+        )
+        return entry
+
+    drinks_late = note(
+        "fb_drinks_late",
+        1,
+        _local(first - timedelta(days=2), 19, 30),
+        FeedbackChange(
+            category=FeedbackCategory.CATERING,
+            importance=FeedbackImportance.NORMAL,
+            task_id=order_task,
+        ),
+    )
+    setup_slow = note(
+        "fb_setup_slow",
+        2,
+        _local(first - timedelta(days=1), 20, 45),
+        FeedbackChange(
+            category=FeedbackCategory.SETUP,
+            importance=FeedbackImportance.HIGH,
+            package_id=setup_pkg,
+        ),
+    )
+    bar_narrow = note(
+        "fb_bar_narrow",
+        3,
+        _local(first, 20, 15),
+        FeedbackChange(
+            category=FeedbackCategory.SETUP,
+            importance=FeedbackImportance.HIGH,
+            package_id=drinks_pkg,
+        ),
+    )
+    bar_queue = note(
+        "fb_bar_queue",
+        4,
+        _local(first, 20, 40),
+        FeedbackChange(category=FeedbackCategory.CATERING, package_id=drinks_pkg),
+    )
+    power = note(
+        "fb_power",
+        0,
+        _local(first + timedelta(days=1), 18, 5),
+        FeedbackChange(category=FeedbackCategory.TECHNOLOGY, importance=FeedbackImportance.HIGH),
+    )
+    fuse = note(
+        "fb_fuse",
+        2,
+        _local(first + timedelta(days=1), 22, 10),
+        FeedbackChange(category=FeedbackCategory.TECHNOLOGY),
+    )
+    note(
+        "fb_cash_staff",
+        1,
+        _local(first + timedelta(days=2), 11, 30),
+        FeedbackChange(category=FeedbackCategory.STAFF, importance=FeedbackImportance.NORMAL),
+    )
+    cakes_out = note(
+        "fb_cakes_out",
+        3,
+        _local(first + timedelta(days=2), 15, 0),
+        FeedbackChange(category=FeedbackCategory.CATERING, importance=FeedbackImportance.NORMAL),
+    )
+    bouncy = note(
+        "fb_bouncy",
+        4,
+        _local(first + timedelta(days=4), 9, 15),
+        FeedbackChange(category=FeedbackCategory.OTHER, importance=FeedbackImportance.LOW),
+    )
+    teardown = note(
+        "fb_teardown",
+        0,
+        _local(first + timedelta(days=4), 10, 0),
+        FeedbackChange(category=FeedbackCategory.PROCESS, importance=FeedbackImportance.LOW),
+    )
+    # Without category and importance, as noted in a hurry; it stays "neu"
+    note("fb_signs", 2, _local(first + timedelta(days=5), 8, 45), FeedbackChange())
+    add_feedback_photo(
+        db,
+        settings,
+        origin,
+        power,
+        photo_jpeg(t("fb_photo_label"), (90, 110, 150)),
+        t("fb_photo_file"),
+        author(0),
+    )
+    with _acting_as(db, members, 0):
+        merge_feedback(db, bar_narrow, [bar_queue])
+        merge_feedback(db, power, [fuse])
+        for entry, status in (
+            (drinks_late, FeedbackStatus.LATER),
+            (cakes_out, FeedbackStatus.LATER),
+            (bar_narrow, FeedbackStatus.ADOPT),
+            (setup_slow, FeedbackStatus.ADOPT),
+            (bouncy, FeedbackStatus.REJECTED),
+            (teardown, FeedbackStatus.DONE),
+        ):
+            update_feedback(db, entry, FeedbackChange(status=status), evaluate=True)
+        apply_template_change(
+            db,
+            group,
+            origin,
+            setup_slow,
+            TemplateChange(
+                kind=ChangeKind.TASK,
+                template_id=current.origin_template_id,
+                title=t("fb_setup_task"),
+                starts=-3,
+                due=-2,
+                role=festival_roles(group)[2],
+            ),
+            author(0),
+        )
+    # This year's festival is still ahead: entries noted while planning, one at a shift
+    tent_shift = db.scalars(
+        select(PlanningShift.id)
+        .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShift.day_id)
+        .where(PlanningShift.project_id == current.id, PlanningShiftDay.kind == ShiftDayKind.SETUP)
+        .order_by(PlanningShift.starts_at)
+        .limit(1)
+    ).first()
+    note(
+        "fb_tent_people",
+        2,
+        _local(today() - timedelta(days=2), 19, 0),
+        FeedbackChange(
+            category=FeedbackCategory.STAFF,
+            importance=FeedbackImportance.HIGH,
+            shift_id=tent_shift,
+        ),
+        current,
+    )
+    note(
+        "fb_fridge_confirm",
+        1,
+        _local(today() - timedelta(days=1), 10, 30),
+        FeedbackChange(
+            category=FeedbackCategory.CATERING,
+            importance=FeedbackImportance.NORMAL,
+            package_id=by_name(PlanningPackage, current, "name", t("pkg_drinks")),
+            task_id=by_name(PlanningTask, current, "title", t("t_order")),
+        ),
+        current,
+    )
+
+
+def _info_sheet(db: Session, group: Group, project: PlanningProject) -> None:
+    """Writes the info sheet of this year's festival (#607) with the photo of the project.
+
+    Last year's festival keeps the default texts of the group, so both states are shown.
+
+    :param db: Database session.
+    :param group: The group.
+    :param project: This year's festival, with its photo stored.
+    """
+    t = say(group)
+    photo = db.scalar(
+        select(PlanningAttachment.id).where(
+            PlanningAttachment.project_id == project.id,
+            PlanningAttachment.kind == AttachmentKind.PHOTO,
+        )
+    )
+    save_sheet(
+        db,
+        group,
+        project,
+        SheetValues(
+            intro=t("sheet_intro"),
+            plan_note=t("sheet_plan"),
+            work_note=t("sheet_work"),
+            closing=t("sheet_closing"),
+            contact_name=t("sheet_contact"),
+            # Invented number, the area code 0123 does not exist
+            contact_phone="0123 4567890",
+            image_id=photo,
+        ),
+    )
+
+
+def _calendar_feed(db: Session, members: list[tuple[Membership, User]]) -> None:
+    """Gives the second member a calendar subscription with every kind (#604).
+
+    The token is random and forgotten at once, as in the app; the page "Kalender-Abo" then shows
+    a link made and fetched, with the choice. A user who has one keeps it (two groups, two runs).
+
+    :param db: Database session.
+    :param members: Memberships and users of the group.
+    """
+    user = _user(members, 1)
+    if user is None or db.scalar(select(CalendarFeed.id).where(CalendarFeed.user_id == user.id)):
+        return
+    db.add(
+        CalendarFeed(
+            user_id=user.id,
+            token_hash=hash_token(secrets.token_urlsafe(TOKEN_BYTES)),
+            kinds=[kind.key for kind in CALENDAR_KINDS],
+            created_at=utc_now() - timedelta(days=12),
+            last_fetched_at=utc_now() - timedelta(hours=2),
+        )
+    )
+
+
 def seed_organisation(
     db: Session, settings: Settings, group: Group, members: list[tuple[Membership, User]]
 ) -> None:
@@ -1624,7 +2272,11 @@ def seed_organisation(
         people = _helpers(db, group, origin, current, members)
         _shift_plan(db, group, current, people)
         _bring_list(db, group, origin, current, people)
+        _bring_slips(db, settings, group, origin, current)
+        _info_sheet(db, group, current)
         _material_and_setlists(db, group, current, members)
+        _feedback(db, settings, group, origin, current, members)
+        _calendar_feed(db, members)
         return
     project = create_project(
         db,
@@ -1662,5 +2314,19 @@ def seed_organisation(
             status=ProjectStatus.CANCELLED,
             closed_on=today() - timedelta(days=20),
             lead=Person(name="Max Muster"),
+        ),
+    )
+    # A running project, so all five states show across the demo groups (#645)
+    create_project(
+        db,
+        group,
+        ProjectValues(
+            name="Probenwochenende",
+            kind=ProjectKind.EVENT,
+            location="Musterhausen, Vereinsheim",
+            event_starts_on=today() - timedelta(days=1),
+            event_ends_on=today() + timedelta(days=1),
+            status=ProjectStatus.RUNNING,
+            lead=_member(members, 1),
         ),
     )

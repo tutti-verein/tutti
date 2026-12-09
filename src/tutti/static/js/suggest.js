@@ -21,10 +21,13 @@
     input.dataset.suggestTicket = ticket;
     fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" } })
       .then(function (response) {
-        return response.ok ? response.text() : "";
+        return response.ok && !response.redirected ? response.text() : null;
       })
       .then(function (html) {
-        if (input.dataset.suggestTicket === ticket) {
+        // A whole page (the login interim page after an expired session) is no list of options;
+        // an empty answer is a valid empty list and clears old suggestions
+        const page = html !== null && /<html[\s>]/i.test(html);
+        if (input.dataset.suggestTicket === ticket && html !== null && !page) {
           list.innerHTML = html;
         }
       })

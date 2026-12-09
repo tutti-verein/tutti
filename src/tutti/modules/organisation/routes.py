@@ -33,7 +33,13 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.history.service import add_correction, history_kind_for
 from tutti.history.views import render_history
 from tutti.i18n import _
-from tutti.models import PlanningProject, PlanningTemplate, ProjectKind, ProjectStatus
+from tutti.models import (
+    FeedbackStatus,
+    PlanningProject,
+    PlanningTemplate,
+    ProjectKind,
+    ProjectStatus,
+)
 from tutti.modules.organisation.access import (
     HELPERS,
     OWN,
@@ -47,6 +53,7 @@ from tutti.modules.organisation.checklists import checklists
 from tutti.modules.organisation.checklists import progress_of as checklist_progress
 from tutti.modules.organisation.contacts import contacts, may_see_details, project_links
 from tutti.modules.organisation.documents import KIND_LABELS, documents, task_titles
+from tutti.modules.organisation.feedback import count_feedback, may_evaluate
 from tutti.modules.organisation.gantt import gantt, legend
 from tutti.modules.organisation.helpers import request_figures
 from tutti.modules.organisation.milestones import MILESTONE_STATE_LABELS, project_milestones
@@ -479,7 +486,7 @@ def show_project(
     chosen = task_filter(person, task_status, overdue)
     project_checklists = checklists(db, project)
     package_names = {each.id: each.name for each in packages(db, project)}
-    project_documents = documents(db, project)
+    project_documents = documents(db, project, ctx)
     return templates.TemplateResponse(
         request,
         "organisation/project.html",
@@ -495,6 +502,12 @@ def show_project(
             "list_path": f"/g/{ctx.group.slug}/organisation/projects",
             "can_write": can_write,
             "can_templates": ctx.can(TEMPLATES),
+            # Feedback of the event (#620): every reader notes entries, evaluators see the new ones
+            "feedback_new": (
+                count_feedback(db, project)[FeedbackStatus.NEW]
+                if may_evaluate(ctx, project)
+                else None
+            ),
             "history_url": f"{base}/history" if can_write else None,
             "statuses": [value.value for value in ProjectStatus],
             "board": task_board(db, ctx.group, project, chosen),

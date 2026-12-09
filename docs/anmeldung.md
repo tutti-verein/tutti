@@ -30,8 +30,9 @@ OIDC_ADMIN_GROUPS=tutti-admins
 2. Unter *Zertifikate & Geheimnisse* ein Client-Secret mit Ablaufdatum anlegen und den **Wert** (nicht die ID) als `OIDC_CLIENT_SECRET` eintragen.
 3. Unter *App-Rollen* für Benutzer und Gruppen die Rolle `tutti-admins` anlegen. Weitere Rollen braucht Tutti nicht. Maßgeblich ist der *Wert* der Rolle. Tutti liest ihn aus dem Claim `roles`, denn der Claim `groups` von Entra enthält nur Objekt-IDs.
 4. Unter *Unternehmensanwendungen → Tutti → Eigenschaften* *Zuweisung erforderlich* auf *Ja* stellen und unter *Benutzer und Gruppen* Personen oder Gruppen zuweisen, App-Admins mit der Rolle `tutti-admins`, alle anderen ohne Rolle. Wer keine Zuweisung hat, kann sich nicht anmelden. Ganze Gruppen statt einzelner Personen zuzuweisen setzt Entra ID P1 oder höher voraus.
-5. Optional, für die E-Mail-Adresse: Unter *Token-Konfiguration* den optionalen Claim `email` für das ID-Token hinzufügen. Fehlt er, fragt Tutti den Userinfo-Endpunkt, und die Anmeldung geht auch ohne E-Mail-Adresse weiter.
-6. `OIDC_ISSUER` ist der v2.0-Aussteller genau eines Tenants, mit der Tenant-ID (GUID) und ohne Schrägstrich am Ende. Sonst bricht der Start ab. `OIDC_ADMIN_GROUPS` ist der Wert der Admin-Rolle. Tutti erkennt Benutzer bei Entra an `oid` (Objekt-ID), nicht an `sub`, denn `sub` ist für jede Anwendung ein anderer Wert. Web-Login und native App würden sonst zwei Benutzer anlegen. `OIDC_SCOPES` darf keinen Scope der eigenen API enthalten, der gehört in `OIDC_API_SCOPES`.
+5. Für die E-Mail-Adresse: Unter *Token-Konfiguration → Optionalen Anspruch hinzufügen* den Tokentyp *ID* wählen und den Claim `email` hinzufügen. Bietet Entra dabei an, die Graph-Berechtigung `email` mit zu erteilen, das bestätigen. Entra schickt `email` im ID-Token sonst nicht zuverlässig mit, auch nicht für Mitglieder des eigenen Tenants mit Postfach. Tutti fragt dann zwar zusätzlich den Userinfo-Endpunkt, in einem beobachteten Fall kam die Adresse dort aber auch nicht, und die Mitgliederliste zeigt keine E-Mail-Adresse. Mit dem Claim übernimmt Tutti die Adresse bei der nächsten Anmeldung des Mitglieds. Laut Microsoft-Doku, am Tenant noch nicht geprüft: ob der Claim die Adresse in diesem Fall tatsächlich liefert. Fehlt die Adresse trotzdem, geht die Anmeldung auch ohne sie weiter. Entra liefert `email` nur, wenn am Benutzer das Feld *E-Mail* (`mail`) gefüllt ist, bei Konten ohne Postfach oft nicht. Entspricht der Anmeldename (UPN) der echten Mailadresse, übernimmt Tutti mit `OIDC_EMAIL_FROM_USERNAME=true` ersatzweise `preferred_username` bzw. `upn`. Das passt bei Entra ID, weil der Administrator den UPN vergibt und Benutzer ihn nicht selbst ändern können. Bei Anbietern mit selbst änderbarem Anmeldenamen den Schalter nicht setzen: Die Adresse dient auch zum Suchen eines Benutzers (etwa als neuer Besitzer) und erscheint in der API, man könnte sich als jemand anderes ausgeben. Ob und woher eine Adresse ankommt, sieht jedes Mitglied unter *Mein Profil*.
+6. Für das Foto des Mitglieds (Standard, `OIDC_GRAPH_PHOTO=true`): Unter *API-Berechtigungen → Berechtigung hinzufügen → Microsoft Graph → Delegierte Berechtigungen* `User.Read` eintragen (bei neuen Registrierungen oft schon vorhanden) und die Zustimmung geben. Tragen Sie die Berechtigung **vor dem Update** auf diese Version ein und erteilen Sie unter *Administratoreinwilligung erteilen* die Zustimmung für den ganzen Tenant. Tutti fordert `User.Read` beim Login an und ruft mit dem Zugriffstoken nur das eigene Foto ab. Fehlt die Einwilligung, entscheidet Entra schon beim Anmelden: Darf der Benutzer selbst zustimmen, sieht er eine zusätzliche Zustimmungsseite. Ist die Benutzerzustimmung im Tenant gesperrt, scheitert der Login mit „Administratorgenehmigung erforderlich“, bevor Tutti ihn sieht. Wer die Berechtigung nicht vergeben will, setzt `OIDC_GRAPH_PHOTO=false`. Details in [Profilbilder](profilbilder.md#foto-aus-microsoft-entra-id).
+7. `OIDC_ISSUER` ist der v2.0-Aussteller genau eines Tenants, mit der Tenant-ID (GUID) und ohne Schrägstrich am Ende. Sonst bricht der Start ab. `OIDC_ADMIN_GROUPS` ist der Wert der Admin-Rolle. Tutti erkennt Benutzer bei Entra an `oid` (Objekt-ID), nicht an `sub`, denn `sub` ist für jede Anwendung ein anderer Wert. Web-Login und native App würden sonst zwei Benutzer anlegen. `OIDC_SCOPES` darf keinen Scope der eigenen API enthalten, der gehört in `OIDC_API_SCOPES`.
 
 ```
 OIDC_PROVIDER=entra
@@ -41,6 +42,40 @@ OIDC_ADMIN_GROUPS=tutti-admins
 # optional: nur diese Rollen dürfen hinein (dafür eine zweite App-Rolle anlegen), die Admin-Rolle zählt immer mit
 OIDC_REQUIRED_GROUPS=tutti-admins,tutti-nutzer
 ```
+
+## Besonderheiten von Microsoft Entra ID
+
+Entra ID verhält sich an einigen Stellen anders als PocketID, Authentik und Authelia. Die Punkte hier erklären, was bei der Einrichtung auffällt, und wann man keinen Fehler in Tutti suchen muss. Was der Code von Tutti tut, ist am Code belegt. Angaben zu Entra selbst, die noch nicht an einem Tenant geprüft sind, tragen den Vermerk „laut Microsoft-Doku, am Tenant noch nicht geprüft“.
+
+### Unterschied zu PocketID
+
+- **Anmeldung:** PocketID gibt Refresh-Tokens ohne feste Obergrenze aus, die MCP-Anmeldung eines Assistenten hält dort dauerhaft. Entra begrenzt Tokens und kann über Richtlinien des Tenants eine neue Anmeldung erzwingen. Eine neue Anmeldung nach einiger Zeit ist bei Entra deshalb zu erwarten und kein Fehler von Tutti.
+- **Bild und Adresse:** PocketID liefert `picture` und `email` als Claims. Bei Entra kommt das Bild nur über Microsoft Graph, und `email` nur, wenn am Benutzer das Feld *E-Mail* gefüllt ist.
+- **Gruppen:** Entra gibt Gruppen nur als Objekt-IDs aus. Tutti liest deshalb App-Rollen aus dem Claim `roles` (siehe [Microsoft Entra ID](#microsoft-entra-id), Schritt 3).
+
+### E-Mail-Adresse
+
+- Die Scopes `openid`, `profile`, `email` und `offline_access` genügen nicht allein. Entra schickt den Claim `email` nur, wenn das Attribut *E-Mail* (`mail`) am Benutzer gefüllt ist. Bei reinen Entra-Konten ohne Postfach oder Microsoft-365-Lizenz ist es oft leer, auch wenn der Anmeldename (UPN) wie eine Adresse aussieht.
+- Als Ersatz übernimmt Tutti mit `OIDC_EMAIL_FROM_USERNAME=true` den Claim `preferred_username` bzw. `upn`. Das taugt nur, wenn der UPN der echten Adresse entspricht. Die Bedingungen stehen in [Konfiguration](konfiguration.md) und bei Schritt 5 oben.
+- Den optionalen Claim `email` für das ID-Token trägt man unter *Token-Konfiguration* der App-Registrierung ein. Ob und woher eine Adresse ankommt, sieht jedes Mitglied unter *Mein Profil*.
+- Ohne Adresse arbeitet der Gravatar-Fallback nicht, es bleibt bei den Initialen.
+
+### Profilbild
+
+- Entra setzt den Claim `picture` auf eine Adresse bei Microsoft Graph. Das Bild gibt es nur mit einem Graph-Token mit `User.Read`. Tutti ruft eine Adresse außerhalb des Hosts des Ausstellers nie ab. Bei Entra ist das erwartet und bleibt still, bei anderen Anbietern steht im Log eine Warnung „Picture claim ignored“.
+- Tutti holt das Foto selbst über Graph (`OIDC_GRAPH_PHOTO`, Standard an). Dafür muss **vor dem Update** `User.Read` als delegierte Berechtigung eingetragen und die Administratoreinwilligung erteilt sein. Sonst sieht jeder Benutzer eine Zustimmungsseite, oder der Login scheitert, wenn der Tenant die Benutzerzustimmung sperrt. Die Schritte stehen bei Schritt 6 oben, die Einzelheiten in [Profilbilder](profilbilder.md#foto-aus-microsoft-entra-id). Laut Microsoft-Doku, am Tenant noch nicht geprüft: ob Entra bei `User.Read` ohne Einwilligung des Administrators eine Zustimmungsseite zeigt oder den Login ablehnt, hängt von den Zustimmungseinstellungen des Tenants ab.
+- Ohne Foto in Entra fragt Tutti Gravatar (mit `GRAVATAR_FALLBACK=true`, Hinweis zum Datenschutz in [Profilbilder](profilbilder.md#profilbilder-von-gravatar)). Ein selbst hochgeladenes Bild (`PROFILE_PICTURE_UPLOAD`) geht allen Quellen vor, siehe [Profilbilder](profilbilder.md#eigenes-bild-hochladen).
+
+### MCP-Anmeldung
+
+Die Schritte der App-Registrierung `Tutti MCP` stehen in [MCP-Server](mcp.md#microsoft-entra-id). Diese Punkte entscheiden darüber, wie lange eine Anmeldung hält:
+
+- **Plattformtyp der Umleitungs-URI:** Der Assistent ist ein öffentlicher Client, die URI gehört an die Plattform *Öffentlicher Client/nativ (mobil und Desktop)*, mit *Öffentliche Clientflows zulassen* = *Ja*. Laut Microsoft-Doku, am Tenant noch nicht geprüft: Steht dieselbe URI an der Plattform *Single-Page-Anwendung*, läuft das Refresh-Token nach 24 Stunden ab. Beim öffentlichen Client hält es deutlich länger (bis zu 90 Tage bei Nutzung). Die Plattform *Web* verlangt ein Client-Secret, das ein Assistent nicht hat.
+- **`offline_access`:** Der Scope gehört in `MCP_OIDC_SCOPES`, und der Assistent muss ihn anfordern. Sonst gibt Entra kein Refresh-Token aus, und die Anmeldung läuft nach der Lebensdauer des Zugriffstokens ab. Ob Claude den Scope beim Anlegen des Connectors anfordert, ist am Tenant noch nicht geprüft.
+- **Zustimmung des Administrators:** Der Bereich `https://<host>/mcp/access` braucht die Administratorzustimmung (Schritt 3 der Anleitung), sonst fragt Entra jedes Mitglied einzeln.
+- **Lebensdauer der Zugriffstokens:** Laut Microsoft-Doku, am Tenant noch nicht geprüft: Zugriffstokens halten etwa 60 bis 90 Minuten. Danach antwortet der Server mit `401`, und im Log steht „API token refused“ mit dem Hinweis auf ein abgelaufenes Token. Das ist normal und kein Fehler: Der Assistent holt mit dem Refresh-Token ein neues Zugriffstoken.
+- **Richtlinien des Tenants:** Laut Microsoft-Doku, am Tenant noch nicht geprüft: Bedingter Zugriff mit *Anmeldehäufigkeit*, Richtlinien zur Tokenlebensdauer und die Standardsicherheitseinstellungen können eine neue Anmeldung erzwingen, auch bei gültigem Token. Ein zurückgesetztes Passwort macht Refresh-Tokens ungültig.
+- **Häufige Neuanmeldung eingrenzen:** Zuerst den Plattformtyp der Umleitungs-URI prüfen, dann `offline_access` in `MCP_OIDC_SCOPES`, dann die Richtlinien des Tenants.
 
 ## Authentik
 
@@ -98,6 +133,10 @@ OIDC_ADMIN_GROUPS=tutti-admins
 ## MCP-Server
 
 Der optionale [MCP-Server](mcp.md) für KI-Assistenten braucht beim Anbieter einen eigenen öffentlichen Client mit eigener Audience (`MCP_OIDC_AUDIENCE`), bei PocketID dazu eine API mit der Adresse des Servers, bei Entra eine eigene App-Registrierung. Die Schritte je Anbieter stehen in [MCP-Server](mcp.md#anbieter). Mitglieder melden sich darüber an und handeln mit ihren eigenen Rechten. Ein Login mit einem Subject früherer Dienstbenutzer (`mcp:<name>`) wird abgelehnt.
+
+## Ausnahme: geheimer Kalender-Link
+
+Die Anmeldung läuft sonst nur über OIDC. Eine bewusste Ausnahme ist der Link des Kalender-Abos (`/calendar/<token>.ics`): Er gibt nur lesend wenige Einträge frei (Titel, Tag oder Uhrzeit, Ort), das Mitglied kann ihn jederzeit erneuern oder löschen, und die Rechte werden bei jedem Abruf neu geprüft. Siehe [Kalender-Abo](betrieb.md#kalender-abo).
 
 ## Wer sich anmelden darf
 

@@ -303,6 +303,34 @@ class RequirePermission:
         return context
 
 
+class RequireAnyPermission(RequirePermission):
+    """Lets a route through for members holding one of several permissions.
+
+    For a page with sections for different rights (#608, "Druckvorlagen"); the page shows each
+    section only to its holders. ``permission`` is the first one, so the route sweep of the
+    tests treats the route like one with that permission.
+    """
+
+    def __init__(self, *permissions: str) -> None:
+        """Stores the permissions, any of which opens the route.
+
+        :param permissions: Keys such as ``organisation.schichten``, at least one.
+        """
+        super().__init__(permissions[0])
+        self.permissions = permissions
+
+    def __call__(self, context: GroupAccess) -> GroupContext:
+        """Checks the permissions of the group context.
+
+        :param context: Group context of the request.
+        :return: The same context when one of the permissions is granted.
+        :raises HTTPException: 403 when none is.
+        """
+        if not any(context.can(each) for each in self.permissions):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
 def require_admin(user: CurrentUser) -> User:
     """Lets only app admins through, for routes outside of a group.
 

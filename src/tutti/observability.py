@@ -266,10 +266,44 @@ class HideClientAddress(logging.Filter):
         return True
 
 
+# Token of a calendar link in a path (#604), e.g. /calendar/<token>.ics
+CALENDAR_TOKEN = re.compile(r"(/calendar/)[^/?#\s]+(\.ics)")
+
+
+def mask_calendar_token(path: str) -> str:
+    """Replaces the token of a calendar link in a path with ``***``.
+
+    :param path: Path, possibly with query string.
+    :return: The path without the token.
+    """
+    return CALENDAR_TOKEN.sub(r"\1***\2", path)
+
+
+class MaskCalendarToken(logging.Filter):
+    """Keeps the token of a calendar link out of the access log of uvicorn (#604).
+
+    The link is the only key of a calendar subscription; whoever reads the log must not be able to
+    subscribe to someone else's calendar. Only the path argument of the line changes.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Masks the token in one access log line.
+
+        :param record: Record of the logger ``uvicorn.access``.
+        :return: Always True, the line is written with the token masked.
+        """
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                mask_calendar_token(arg) if isinstance(arg, str) else arg for arg in record.args
+            )
+        return True
+
+
 def configure_logging(log_format: str, client_ips: bool = True) -> None:
     """Hides client addresses in the access log and switches to JSON lines when asked.
 
-    The address filter sits on the logger ``uvicorn.access`` and works for every format. With
+    The address filter sits on the logger ``uvicorn.access`` and works for every format, next to
+    the filter that masks the tokens of calendar links (always on). With
     ``json`` the logger ``tutti`` gets its own handler (level INFO, no passing on to the
     root logger, so nothing is written twice). Any other value leaves the logging as it is: the
     text format has no place for the request id.
@@ -279,6 +313,8 @@ def configure_logging(log_format: str, client_ips: bool = True) -> None:
         (``ACCESS_LOG_CLIENT_IPS``).
     """
     access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, MaskCalendarToken) for f in access.filters):
+        access.addFilter(MaskCalendarToken())
     hiding = [f for f in access.filters if isinstance(f, HideClientAddress)]
     if not client_ips and not hiding:
         access.addFilter(HideClientAddress())

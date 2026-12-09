@@ -1,9 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Print view of the list to bring (#544, bring_routes.print_bring_list): an A4 sheet per day in the design of the
    group (print.css) to lay out at the cake counter: per category the need and the figures, then who brings which sort
-   with number and hint, "?" behind unsure pledges and a box to tick off what arrived. Phone numbers never appear. The
-   toolbar never prints. Context: project, group, sheets (DayList), back, design_url, logo_url, drawn_on and the
-   labels. #}
+   with number and hint, "?" behind unsure pledges and a box to tick off what arrived. The column "Nr." shows the
+   numbers of the slips of each pledge (#608), so each cake finds its slip. Phone numbers never appear. The
+   toolbar never prints. Context: project, group, sheets (DayList), back, design_url, logo_url, drawn_on, numbers_of
+   and the labels. #}
 <!doctype html>
 <html lang="{{ current_language() }}">
 <head>
@@ -41,6 +42,7 @@
       <thead>
         <tr>
           <th class="box"><span class="visually-hidden">{{ _("Da") }}</span></th>
+          <th class="count">{{ _("Nr.") }}</th>
           <th class="person">{{ _("Name") }}</th>
           <th>{{ _("Sorte") }}</th>
           <th class="count">{{ _("Anzahl") }}</th>
@@ -51,9 +53,11 @@
         {% for entry in view.entries %}
         <tr>
           <td class="box"><span class="tick" aria-label="{{ _('offen') }}"></span></td>
+          {% set slip_numbers = numbers_of(entry.pledge) %}
+          <td class="count nr">{% if slip_numbers %}<span class="bring-label">{{ _("Nr.") }} </span>{{ slip_numbers|join(", ") }}{% endif %}</td>
           <td class="person">{{ entry.name }}{% if entry.pledge.tentative %} ?{% endif %}</td>
           <td class="title">{{ entry.pledge.variety or "" }}</td>
-          <td class="count">{{ entry.pledge.quantity }}</td>
+          <td class="count qty">{{ entry.pledge.quantity }}</td>
           <td class="hint">{{ entry.pledge.hint or "" }}</td>
         </tr>
         {% endfor %}

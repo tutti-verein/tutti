@@ -3,12 +3,12 @@
    progress and next milestone. Expects ``row`` (ProjectRow), ``paths`` and the label maps of the page. #}
 {% set project = row.project %}
 {% set closed = project.status.value in closed_statuses %}
-<a class="nw-card" href="{{ paths[project.id] }}">
+<a class="nw-card nw-status-{{ project.status.value }}" href="{{ paths[project.id] }}">
   <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
-    <strong class="nw-grow">{{ project.name }}</strong>
+    <strong class="nw-grow nw-project-title">{{ project.name }}</strong>
     <span class="nw-inv-badges">
       <span class="nw-badge nw-badge-muted">{{ kind_labels[project.kind.value] }}</span>
-      <span class="nw-badge{% if project.status.value == 'done' %} nw-badge-ok{% elif project.status.value == 'cancelled' %} nw-badge-danger{% elif project.status.value == 'running' %} nw-badge-accent{% elif project.status.value == 'planning' %} nw-badge-warn{% else %} nw-badge-muted{% endif %}">{{ status_labels[project.status.value] }}</span>
+      <span class="nw-badge nw-status-{{ project.status.value }}">{{ status_labels[project.status.value] }}</span>
     </span>
   </div>
   <p class="nw-muted mb-0 mt-1">

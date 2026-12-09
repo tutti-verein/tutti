@@ -6,9 +6,11 @@ Four kinds of users, chosen on the command line by class name:
 - ``Musician`` logs in through the Dex form like a browser and reads: score list, search, detail,
   downloads of single parts (with ``Range``, as PDF viewers ask), setlists and "Meine Mappe", the
   plans of the organisation module with the schedule as Gantt chart and now and then its PDF
-  (#446) and "Meine Aufgaben", where they tick an own task off and on again (#444), and the
+  (#446) and "Meine Aufgaben", where they tick an own task off and on again (#444) and now and
+  then print their info sheet (#607), and the
   checklists of a project, where they tick an own item off and on (#447), and the contact list
-  of the group, without phone numbers (#449).
+  of the group, without phone numbers (#449), the page "Kalender-Abo" and, as a calendar app
+  would, the feed behind a secret link with ``If-None-Match`` (#604).
 - ``AppClient`` is the native app: a token from the password grant at Dex, then ``/api/v1/me``,
   the offline sync with its cursor, the score list, downloads, the loan terms (#419) and the
   lines to sign on the slip (#420), the tasks of a project with its schedule (#446) and "Meine
@@ -23,7 +25,11 @@ Four kinds of users, chosen on the command line by class name:
   organisation module with the preview of a project, in the browser and through the API (#448),
   and the card index of helpers with the request list of a project, where it answers a request
   through the API (#542), and the material and setlists of a project with the reservation form,
-  in the browser and through the API, where the app reads the reservations of an item (#453).
+  in the browser and through the API, where the app reads the reservations of an item (#453),
+  and the feedback of a project (#620): the page with filters, a quick entry as htmx sends it
+  and, like the app, the list and an entry captured offline with ``client_id``, sent twice;
+  both entries are deleted again, so a long run stays below the limit of a project,
+  and the info sheets of a project with preview, print page and PDF, also through the API (#607).
 - ``InventoryKeeper`` is an Inventarwart: inventory start page, area lists with search, item
   details, maintenance, the loan terms (#419), the receipt of a return (#423) and the own
   equipment in the browser, and with a token the offline sync of the inventory, as the scanner of
@@ -90,11 +96,17 @@ CSRF_HEADER = re.compile(r'"X-CSRF-Token":\s*"([^"]+)"')
 # Hidden field of the forScore comparison that carries the packed backup to the next step
 SOURCE_FIELD = re.compile(r'name="source" value="([^"]+)"')
 # Quick tick of an own task on "Meine Aufgaben" (#444)
+# Link to the own info sheet of a project on "Meine Aufgaben" (#607)
+MY_INFO_SHEET = re.compile(
+    r'href="(/g/[^"/]+/organisation/mine/info-sheet\.pdf\?project_id=[0-9a-f-]+)"'
+)
 MY_TASK_STATUS = re.compile(r'hx-post="(/g/[^"/]+/organisation/mine/[0-9a-f-]+/status)"')
 # Tick of a checklist item on its page or on "Meine Aufgaben" (#447)
 CHECKLIST_CHECK = re.compile(
     r'hx-post="(/g/[^"/]+/organisation/(?:mine/)?checklist-items/[0-9a-f-]+/check)"'
 )
+# Entry of the feedback list, its id for the clean-up after a quick entry (#620)
+FEEDBACK_EDIT = re.compile(r"/organisation/feedback/([0-9a-f-]{36})/edit")
 # Link to the page of a person in the overview "Nach Person" (#433)
 PERSON_LINK = re.compile(r'href="(/g/[^/"]+/loans/people/(?:members|loans)/[0-9a-f-]+)"')
 # Loan kind of inventory items, for the issue of several at once (#435)
@@ -304,18 +316,44 @@ class Musician(WebUser):
             )
 
     @task(1)
+    def calendar(self) -> None:
+        """Opens "Kalender-Abo" and fetches a calendar link of the group like a calendar app (#604).
+
+        The feed ignores the session, the token is the key. A calendar sends the ETag of its last
+        copy; every other fetch here does too, so the 304 path is measured next to the full feed.
+        """
+        self.page(f"/g/{self.slug}/calendar", name="/g/[slug]/calendar")
+        tokens = self.group_data.get("calendar_tokens") or []
+        if not tokens:
+            return
+        path = f"/calendar/{random.choice(tokens)}.ics"
+        response = self.client.get(path, name="/calendar/[token].ics")
+        etag = response.headers.get("etag")
+        if etag and random.random() < 0.5:
+            self.client.get(
+                path,
+                name="/calendar/[token].ics (304)",
+                headers={"If-None-Match": etag},
+            )
+
+    @task(1)
     def open_tasks(self) -> None:
         """Opens "Alle offenen Aufgaben", the tasks of all projects by person (#444)."""
         self.page(f"/g/{self.slug}/organisation/tasks", name="/g/[slug]/organisation/tasks")
 
     @task(1)
     def my_tasks(self) -> None:
-        """Opens "Meine Aufgaben" and ticks one of the own tasks off and on again (#444).
+        """Opens "Meine Aufgaben" and ticks one of the own tasks off and on again (#444); now
+        and then it prints the own info sheet of a project (#607).
 
         The tick goes as htmx sends it, the row comes back; opening it again keeps the data as
         it was for the next round.
         """
         page = self.page(f"/g/{self.slug}/organisation/mine", name="/g/[slug]/organisation/mine")
+        sheets = MY_INFO_SHEET.findall(page.text)
+        if sheets and random.random() < 0.2:
+            # The own info sheet of a project with duties (#607)
+            self.page(random.choice(sheets), name="/g/[slug]/organisation/mine/info-sheet.pdf")
         csrf = CSRF_HEADER.search(page.text)
         found = MY_TASK_STATUS.findall(page.text)
         if csrf is None or not found:
@@ -692,8 +730,10 @@ class Editor(WebUser):
     @task(1)
     def shifts(self) -> None:
         """Opens the shift plan of a project with only the open places, the people with their
-        overlaps, the print view and now and then the PDF, reads the plan through the API and
-        fills an open place with a placeholder and frees it again (#541).
+        overlaps, the print view and now and then the PDF, reads the plan (now and then its PDF,
+        #606) through the API and fills an open place with a placeholder and frees it again (#541).
+        Print and PDF come as the sheet to hang up or as the working copy with gaps and people not
+        asked yet marked (#614), which reads the requests of the project as well.
         """
         if not self.group_data.get("shift_projects"):
             return
@@ -702,9 +742,10 @@ class Editor(WebUser):
         self.page(base, name="/g/[slug]/organisation/projects/[id]/shifts")
         self.page(f"{base}?open=1", name="/g/[slug]/organisation/projects/[id]/shifts?open")
         self.page(f"{base}/people", name="/g/[slug]/organisation/projects/[id]/shifts/people")
-        self.page(f"{base}/print", name="/g/[slug]/organisation/projects/[id]/shifts/print")
+        marks = random.choice(("", "?marks=both"))
+        self.page(f"{base}/print{marks}", name="/g/[slug]/organisation/projects/[id]/shifts/print")
         if random.random() < 0.2:
-            self.page(f"{base}.pdf", name="/g/[slug]/organisation/projects/[id]/shifts.pdf")
+            self.page(f"{base}.pdf{marks}", name="/g/[slug]/organisation/projects/[id]/shifts.pdf")
         headers = {"Authorization": f"Bearer {self.token}"}
         api = f"/api/v1/g/{self.slug}/organisation"
         response = self.client.get(
@@ -714,6 +755,17 @@ class Editor(WebUser):
         )
         if response.status_code != 200:
             return
+        if random.random() < 0.2:
+            # The apps share the PDF of the plan (#606); A3 for the full day of the first project
+            self.client.get(
+                f"{api}/projects/{project}/shift-plan.pdf",
+                params={
+                    "paper": random.choice(("a4", "a3")),
+                    "marks": random.choice(("none", "gaps", "unasked", "both")),
+                },
+                headers=headers,
+                name="/api/v1/g/[slug]/organisation/projects/[id]/shift-plan.pdf",
+            )
         open_shifts = [each for each in response.json()["shifts"] if each["figures"]["open"]]
         if not open_shifts:
             return
@@ -735,6 +787,42 @@ class Editor(WebUser):
             headers=headers,
             name="/api/v1/g/[slug]/organisation/shift-assignments/[id]",
         )
+
+    @task(1)
+    def info_sheets(self) -> None:
+        """Opens the info sheet of a project with its preview and the print page, now and then
+        prints the sheets changed since the last print as PDF, and reads the sheet through the
+        API, now and then with the PDF of all sheets (#607).
+        """
+        if not self.group_data.get("shift_projects"):
+            return
+        project = random.choice(self.group_data["shift_projects"])
+        base = f"/g/{self.slug}/organisation/projects/{project}"
+        self.page(f"{base}/info-sheet", name="/g/[slug]/organisation/projects/[id]/info-sheet")
+        self.page(
+            f"{base}/info-sheet/front.png",
+            name="/g/[slug]/organisation/projects/[id]/info-sheet/[side].png",
+        )
+        self.page(f"{base}/info-sheets", name="/g/[slug]/organisation/projects/[id]/info-sheets")
+        if random.random() < 0.2:
+            self.page(
+                f"{base}/info-sheets.pdf?scope=changed&format=a5&sides=both",
+                name="/g/[slug]/organisation/projects/[id]/info-sheets.pdf",
+            )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation/projects/{project}"
+        self.client.get(
+            f"{api}/info-sheet",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/info-sheet",
+        )
+        if random.random() < 0.1:
+            self.client.get(
+                f"{api}/info-sheets.pdf",
+                params={"format": random.choice(("a5", "a4"))},
+                headers=headers,
+                name="/api/v1/g/[slug]/organisation/projects/[id]/info-sheets.pdf",
+            )
 
     @task(1)
     def bring_list(self) -> None:
@@ -783,6 +871,50 @@ class Editor(WebUser):
         )
 
     @task(1)
+    def bring_slips(self) -> None:
+        """Opens the print page of the slips of a list to bring and a slip template with its
+        preview, now and then prints the slips of a project as PDF (numbers are given once, so
+        later prints only read them), and reads the templates through the API (#608).
+        """
+        if not self.group_data.get("shift_projects"):
+            return
+        project = random.choice(self.group_data["shift_projects"])
+        base = f"/g/{self.slug}/organisation"
+        self.page(
+            f"{base}/projects/{project}/bring-slips",
+            name="/g/[slug]/organisation/projects/[id]/bring-slips",
+        )
+        if random.random() < 0.2:
+            self.page(
+                f"{base}/projects/{project}/bring-slips.pdf?format=a5&sides=both",
+                name="/g/[slug]/organisation/projects/[id]/bring-slips.pdf",
+            )
+        if self.group_data.get("slip_templates"):
+            template = random.choice(self.group_data["slip_templates"])
+            self.page(
+                f"{base}/print-templates/slips/{template}",
+                name="/g/[slug]/organisation/print-templates/slips/[id]",
+            )
+            self.page(
+                f"{base}/print-templates/slips/{template}/back.png",
+                name="/g/[slug]/organisation/print-templates/slips/[id]/[side].png",
+            )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation"
+        self.client.get(
+            f"{api}/bring-slip-templates",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/bring-slip-templates",
+        )
+        if random.random() < 0.1:
+            self.client.get(
+                f"{api}/projects/{project}/bring-slips.pdf",
+                params={"format": random.choice(("a5", "a4"))},
+                headers=headers,
+                name="/api/v1/g/[slug]/organisation/projects/[id]/bring-slips.pdf",
+            )
+
+    @task(1)
     def project_material(self) -> None:
         """Opens a project with reserved items, its reservation form and setlist search, and reads
         material and setlists through the API with the reservations of the first item (#453).
@@ -817,6 +949,76 @@ class Editor(WebUser):
             f"/api/v1/g/{self.slug}/inventory/items/{item}/reservations",
             headers=headers,
             name="/api/v1/g/[slug]/inventory/items/[id]/reservations",
+        )
+
+    @task(1)
+    def feedback(self) -> None:
+        """Opens the feedback of a project with a filter, notes an entry in the browser and one
+        through the API as the app sends it offline (twice, the second answer is 200), and deletes
+        both again (#620).
+        """
+        if not self.group_data["projects"]:
+            return
+        project = random.choice(self.group_data["projects"])
+        base = f"/g/{self.slug}/organisation"
+        page = self.page(
+            f"{base}/projects/{project}/feedback",
+            name="/g/[slug]/organisation/projects/[id]/feedback",
+        )
+        self.page(
+            f"{base}/projects/{project}/feedback",
+            name="/g/[slug]/organisation/projects/[id]/feedback?filter",
+            params={"status": "new", "sort": "importance", "q": "Strom"},
+        )
+        csrf = CSRF_HEADER.search(page.text)
+        if csrf is not None:
+            headers = {"X-CSRF-Token": csrf.group(1), "HX-Request": "true"}
+            created = self.client.post(
+                f"{base}/projects/{project}/feedback",
+                data={"text": "Lasttest: Getränkeausgabe war zu eng."},
+                headers=headers,
+                name="POST /g/[slug]/organisation/projects/[id]/feedback",
+            )
+            found = FEEDBACK_EDIT.search(created.text) if created.status_code == 200 else None
+            if found is not None:
+                self.client.post(
+                    f"{base}/feedback/{found.group(1)}/delete",
+                    headers=headers,
+                    allow_redirects=False,
+                    name="POST /g/[slug]/organisation/feedback/[id]/delete",
+                )
+        headers = {"Authorization": f"Bearer {self.token}"}
+        api = f"/api/v1/g/{self.slug}/organisation"
+        self.client.get(
+            f"{api}/projects/{project}/feedback",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/feedback",
+        )
+        body = {
+            "text": "Lasttest: Strom am Zelt hat gefehlt.",
+            "client_id": str(uuid.uuid4()),
+            "category": "technology",
+            "noted_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        }
+        added = self.client.post(
+            f"{api}/projects/{project}/feedback",
+            json=body,
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/feedback",
+        )
+        if added.status_code != 201:
+            return
+        # The app sends it again when it missed the answer; the same entry comes back
+        self.client.post(
+            f"{api}/projects/{project}/feedback",
+            json=body,
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/projects/[id]/feedback (again)",
+        )
+        self.client.delete(
+            f"{api}/feedback/{added.json()['id']}",
+            headers=headers,
+            name="/api/v1/g/[slug]/organisation/feedback/[id]",
         )
 
 
@@ -1325,6 +1527,22 @@ class InventoryKeeper(WebUser):
                 headers=headers,
                 name="/api/v1/g/[slug]/loans/[id]/return",
             )
+
+    @task(1)
+    def part_candidates(self) -> None:
+        """Searches the items that can join the set of a random item, as the picker does (#631).
+
+        Without and with a search text and one area, each a page of 10, like the modal does while
+        somebody types. A 422 (an item that cannot be a main item answers an empty page, not an
+        error) would mean a broken query.
+        """
+        if not self.group_data["items"]:
+            return
+        item = random.choice(self.group_data["items"])["id"]
+        base = f"/api/v1/g/{self.slug}/inventory/items/{item}/part-candidates"
+        name = "/api/v1/g/[slug]/inventory/items/[id]/part-candidates"
+        self.api(f"{base}?per_page=10", name)
+        self.api(f"{base}?per_page=10&q=a&area=instrument", name)
 
     @task(1)
     def issue_stock(self) -> None:

@@ -155,12 +155,13 @@
     {% endfor %}
   </section>
 
+  {# Enter submits the first submit button of the form, so a hidden copy of the main one comes first: the visible main
+     button is last (on the right, #644), and the second one returns to the imports for a set imported file by file (#253) #}
+  <button class="visually-hidden" tabindex="-1" aria-hidden="true" name="after" value="score_set"></button>
   <div class="nw-actions nw-section">
-    {# Enter submits the first button and opens the score set; the second returns to the imports,
-       for a set imported file by file (#253) #}
-    <button class="btn btn-primary" name="after" value="score_set"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("Notensatz anlegen") }}</button>
     <button class="btn btn-outline-secondary" name="after" value="imports"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Anlegen und weiter importieren") }}</button>
     <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary" name="after" value="score_set"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("Notensatz anlegen") }}</button>
   </div>
 </form>
 {% endblock %}

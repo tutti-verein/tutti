@@ -29,8 +29,10 @@ from pydantic import Field, ValidationError
 
 from tutti.api.schema import build_schema
 from tutti.loans.api import ExtendInput, LoanInput, ReturnInput
+from tutti.mcp_server.feedback_tools import register_feedback_tools
 from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
 from tutti.mcp_server.organisation_tools import register_organisation_tools
+from tutti.mcp_server.shift_tools import register_shift_tools
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
 from tutti.modules.noten.api import ScoreSetInput
 
@@ -576,8 +578,38 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             ctx, group, "PATCH", f"/inventory/maintenance/{maintenance_id}", body=body
         )
 
+    async def require(ctx: Context, group: str | None, permission: str) -> None:
+        """Refuses a tool call when the member lacks a permission in the group.
+
+        For dry runs that only read: without it they would show a plan the member may not write.
+        A group the member does not belong to or with the module off is left to the API, which
+        answers 404 at the first request.
+
+        :param ctx: Context of the tool call.
+        :param group: Slug or ``None`` for the only group.
+        :param permission: Permission such as ``organisation.schichten``.
+        :raises ToolError: 403 like the API when the permission is missing or the account of the
+            group may only be read.
+        """
+        user = user_of(ctx)
+        slug = await resolve_group(user, group)
+        module = permission.split(".", 1)[0]
+        for found in await my_groups(user):
+            if found["slug"] != slug:
+                continue
+            if module not in [entry["key"] for entry in found["modules"]]:
+                return
+            if found["read_only"]:
+                raise ToolError("Tutti antwortet 403: Das Konto der Gruppe ist nur lesbar.")
+            if permission not in found["permissions"]:
+                raise ToolError(f"Tutti antwortet 403: Dafür fehlt das Recht {permission}.")
+
     # Projects, tasks and checklists of the organisation module (#455)
     register_organisation_tools(server, call)
+    # Shift plan and card index of helpers of the organisation module (#588)
+    register_shift_tools(server, call, require)
+    # Feedback of events: note, evaluate, carry into the template (#620)
+    register_feedback_tools(server, call, require, user_of)
 
     @server.tool(annotations=READ)
     async def get_statistics(ctx: Context, group: GroupArg = None) -> Any:

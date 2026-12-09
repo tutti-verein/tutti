@@ -26,6 +26,7 @@ from tutti.flash import take_flashes
 from tutti.groups.role_admin import log_detail
 from tutti.groups.roles import display_role_name
 from tutti.groups.service import visible_groups
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import _l, format_money
 from tutti.loans.terms import terms_blocks
 from tutti.models import (
@@ -45,6 +46,7 @@ from tutti.modules import (
     module_enabled,
     module_template_dirs,
 )
+from tutti.modules.inventar.retire_reason import missing_reason_text, shown_reason
 from tutti.modules.noten.catalog.columns import SCORE_COLUMNS, cell_text, columns_of
 from tutti.modules.noten.catalog.service import format_duration
 from tutti.modules.noten.setlists.hints import heading_text
@@ -54,7 +56,7 @@ from tutti.parts import TUNINGS
 from tutti.purchase import format_cost, has_purchase
 from tutti.stats.charts import chart_view
 from tutti.stored_text import amount_text
-from tutti.ui import accent_key, color_mode, language_choice
+from tutti.ui import accent_key, color_mode, language_choice, link_preview
 from tutti.web_links import display_url
 
 PACKAGE_DIR = Path(__file__).parent
@@ -200,6 +202,8 @@ templates.env.globals["module_enabled"] = module_enabled
 templates.env.globals["color_mode"] = color_mode
 templates.env.globals["language_choice"] = language_choice
 templates.env.globals["accent_key"] = accent_key
+# Generic Open Graph values of the head (base.html, #589)
+templates.env.globals["link_preview"] = link_preview
 templates.env.globals["user_groups"] = user_groups
 templates.env.globals["initials"] = initials
 # Tunings offered in the forms of parts, lineups and profiles (#282)
@@ -249,6 +253,12 @@ templates.env.filters["setlist_heading"] = heading_text
 templates.env.filters["breakable_address"] = breakable_address
 # Web address without scheme and "www." for reading, e.g. on the setlist print view (#530)
 templates.env.filters["display_url"] = display_url
+# Names of recipients: an anonymised one in the language of the reader (#586)
+templates.env.filters["recipient"] = shown_recipient
+# Reason of a retirement, also the one a stocktaking writes (#586)
+templates.env.filters["retired_reason"] = shown_reason
+# Reason text of a missing count in a stocktaking, in the language of the page (#586)
+templates.env.globals["count_missing_reason"] = missing_reason_text
 # Unit of an item or stock: the stored default "Stück" in the language of the page (#579)
 templates.env.filters["unit_label"] = shown_unit
 # "Stück" whatever the case or empty (#579): {% if item.unit is default_unit %}

@@ -1,0 +1,19 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of the part picker (#631, set_routes.py): the same picker as in the modal of the detail page,
+   as a page of its own for browsers without JavaScript, a link in a new tab and the answer to a
+   refused add (422 with the reason per item). #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(item_path ~ "#satz", main.number ~ " · " ~ main.name) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Aus Inventar wählen") }}</h1>
+    <p>{{ _("Teile für den Satz %(number)s · %(name)s: Einzelstücke deiner Gruppe, die noch in keinem Satz sind.", number=main.number, name=main.name) }}</p>
+  </div>
+</div>
+<div class="nw-card">
+  {% set picker_cancel_href = item_path ~ "#satz" %}
+  {% include "inventory/_part_picker.html" %}
+</div>
+{% endblock %}

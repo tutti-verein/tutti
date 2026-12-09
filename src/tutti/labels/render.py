@@ -135,6 +135,46 @@ def wrap_text(text: str, weight: str, size: float, width: float, max_lines: int)
     return lines
 
 
+def wrap_all(text: str, weight: str, size: float, width: float) -> list[str]:
+    """Breaks a text into lines of a width without shortening anything.
+
+    Lines break at spaces; a word wider than the width (a long address) is broken where it
+    reaches the edge.
+
+    :param text: The text.
+    :param weight: ``regular`` or ``bold``.
+    :param size: Font size in points.
+    :param width: Available width in points.
+    :return: The lines, every word of the text in them.
+    """
+    font = measuring_font(weight)
+    space = font.text_length(" ", fontsize=size)
+    lines: list[str] = []
+    current, current_width = "", 0.0
+    for word in text.split():
+        word_width = font.text_length(word, fontsize=size)
+        if current and current_width + space + word_width <= width:
+            current, current_width = f"{current} {word}", current_width + space + word_width
+            continue
+        if current:
+            lines.append(current)
+        current, current_width = word, word_width
+        if word_width > width:
+            # Broken letter by letter, the rest starts the next line
+            pieces, piece, piece_width = [], "", 0.0
+            for letter in word:
+                letter_width = font.text_length(letter, fontsize=size)
+                if piece and piece_width + letter_width > width:
+                    pieces.append(piece)
+                    piece, piece_width = "", 0.0
+                piece, piece_width = piece + letter, piece_width + letter_width
+            lines.extend(pieces)
+            current, current_width = piece, font.text_length(piece, fontsize=size)
+    if current:
+        lines.append(current)
+    return lines
+
+
 def render_labels(
     labels: list[Label], layout: LabelLayout, start: int = 1, *, outlines: bool = False
 ) -> bytes:

@@ -18,7 +18,6 @@
   </div>
   {% if plan.available %}
   <div class="nw-actions">
-    <a class="btn btn-primary" href="{{ base_url }}/download?format=pdf{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Ein PDF laden") }}</a>
     <div class="dropdown">
       <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Weitere Formate") }}</button>
       <div class="dropdown-menu dropdown-menu-end nw-menu">
@@ -27,6 +26,8 @@
         <a class="dropdown-item" href="{{ base_url }}/forscore.4ss?pdfs=false{{ part_q }}{{ since_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i>{{ _("forScore ohne PDFs") }}</a>
       </div>
     </div>
+    {# The main button comes last, i.e. on the right (#644) #}
+    <a class="btn btn-primary" href="{{ base_url }}/download?format=pdf{{ part_q }}{{ since_q }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Ein PDF laden") }}</a>
   </div>
   {% endif %}
 </div>
@@ -67,7 +68,7 @@
   <p class="nw-hint mb-2">{{ _("Für forScore lädst du zuerst „forScore mit PDFs“ für die neuen Stücke. Danach lädst du „forScore ohne PDFs“ für die ganze Mappe: Diese Setlist verweist auf alle PDFs, die forScore schon hat, und ist so vollständig.") }}</p>
   {% endif %}
   {# Grey outline buttons are too pale on the info background, so a primary button and the alert link #}
-  <div class="nw-actions">
+  <div class="nw-actions nw-actions-flat">
     <a class="btn btn-primary" href="{{ base_url }}/forscore.4ss?pdfs=false{{ part_q }}"><i class="bi bi-music-note-list" aria-hidden="true"></i> {{ _("forScore ohne PDFs, ganze Mappe") }}</a>
     <a class="alert-link" href="{{ base_url }}{% if choice %}?part={{ choice.key | urlencode }}{% endif %}"><i class="bi bi-list-ul" aria-hidden="true"></i> {{ _("Ganze Mappe anzeigen") }}</a>
   </div>

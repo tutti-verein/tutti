@@ -25,6 +25,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import condition_label
 from tutti.filestore import FileStore
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_, _
 from tutti.loans.service import loan_in_group
 from tutti.loans.slip import (
@@ -196,7 +197,7 @@ def build_receipt(db: Session, ctx: GroupContext, store: FileStore, loan_id: uui
         logo=logo_png(store, ctx.group),
         color=hex_to_rgb(ctx.group.print_primary_color),
         heading_font=heading_font_ttf(store, ctx.group),
-        recipient=loan.recipient_name,
+        recipient=shown_recipient(loan.recipient_name) or loan.recipient_name,
         contact=loan.recipient_contact or "",
         issued_on=loan.issued_on,
         returned_on=loan.returned_on,

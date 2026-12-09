@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 # provider, /api/v1/server names it for the apps.
 APP_REDIRECT_URI = "tutti://oauth"
 
+# Delegated Microsoft Graph permission that lets the login read the own profile photo (#611); only
+# requested with OIDC_PROVIDER=entra and OIDC_GRAPH_PHOTO.
+GRAPH_PHOTO_SCOPE = "User.Read"
+
 ProviderName = Literal["pocketid", "authentik", "authelia", "entra", "generic"]
 
 # The tenant of an Entra issuer is always its GUID: the discovery document names the issuer that

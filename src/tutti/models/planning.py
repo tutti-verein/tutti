@@ -41,8 +41,8 @@ note. A person may be linked to a membership; the pages then show the member's d
 request (``planning_requests``) records per project and person whom one asked, who asked, the
 answer and how many shifts were promised. Deleting a person anonymises their requests: the row
 stays for the figures of old projects, person, note and wishes go. ``planning_settings`` holds
-settings of the module per group, so far the number of years after which the card index
-suggests deleting people nobody asked any more.
+settings of the module per group: the number of years after which the card index suggests
+deleting people nobody asked any more, and the default texts of printed sheets (#607).
 
 Shift plan (#541): a project has days (set-up, event, tear-down) and areas ("Kasse", "Spülen");
 a shift belongs to an area on a day, starts on a quarter of an hour and ends on one, on the next
@@ -52,10 +52,24 @@ time of their own or "vorläufig". Responsible people, first and last per area a
 whole event) are roles of a day. A shift carries a version, so two people filling the plan at
 once do not overwrite each other.
 
+Info sheets (#607): an area may name its place and a hint for the sheets. A project has at most
+one ``planning_info_sheets`` row with the texts of the front, a picture (one of its photos), the
+contact with the only phone number printed, and which sections show; without a row the sheets
+use the default texts of the group in ``planning_settings.print_texts`` (by kind of sheet, so
+further printed sheets can follow). ``planning_info_sheet_prints`` keeps per person a fingerprint
+of what the last print showed, for "Seit dem letzten Druck geändert".
+
 List to bring (#544): per project and day of the shift plan categories such as "Kuchen" or "Salat"
 with the number needed, and the pledges of people (of the card index or a name in free text) with
 sort, number, a hint ("glutenfrei", "für Kinder") and the mark "unsicher" (the "?" of the old
 spreadsheet). Deleting a person of the card index anonymises their pledges: they keep counting.
+
+Slips of the list to bring (#608): a group keeps slip templates (``planning_bring_slip_templates``:
+heading, text with placeholders, a picture in the file store and the ingredients to tick, some
+with a line for the sort). A category of the list names its template, the place and the time from
+which things are handed in, and counts the numbers of its slips (``next_slip_number``). A pledge
+keeps the numbers of its pieces (``slip_numbers``, one per piece), given on the first print and
+never changed afterwards; blank slips for spontaneous gifts take numbers from the same counter.
 
 Links to other modules (#453): a reservation (``planning_reservations``) keeps an object of a
 reservable loan kind (an inventory item) for a period of a project, with the units of a stock;
@@ -63,6 +77,18 @@ the core refuses to issue it to others then (``tutti.loans.reservations``). A re
 (``planning_references``) names an object of another module the project uses, so far the
 setlists of the score archive. Both store only kind and id, no foreign key into another module:
 an object that is gone shows as such.
+
+Feedback (#620): during an event anybody who may see the project, or who works in it, notes what
+struck them as an entry of its own (``planning_feedback``): one text, captured in seconds, with
+author, moment and the phase of the event (before, during, after) taken automatically. Category,
+importance and a link to a work package, task or shift are optional and added later; photos are
+documents of the project naming the entry (``planning_attachments.feedback_id``), seen only by the
+author and the evaluators and deleted with the entry. The evaluation
+gives each entry a status, merges duplicates (``merged_into_id``) and turns an entry into a change
+of the template the project came from; the changed template entry keeps where it came from
+(``origin``, the name of the project, shown as "aus Feedback Sommerfest 2026"). ``client_id``
+makes creating an entry from the app idempotent, so an entry captured offline arrives once however
+often the app retries.
 
 Every table carries ``group_id``, so every row is loaded restricted to the group of the request.
 ``change_seq`` numbers changes for the offline sync of the app (#451, mapper events in
@@ -90,7 +116,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from tutti.models.base import Base, string_enum, utc_now
@@ -527,6 +553,12 @@ class PlanningAttachment(Base):
     task_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("planning_tasks.id", ondelete="SET NULL"), index=True
     )
+    # Feedback entry the photo belongs to (#620); such a photo is as private as the entry
+    # (``documents.visible_to``) and ``delete_feedback`` deletes it with the entry, SET NULL is
+    # only the safety net of a deletion past the service
+    feedback_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_feedback.id", ondelete="SET NULL", use_alter=True), index=True
+    )
     kind: Mapped[AttachmentKind] = mapped_column(string_enum(AttachmentKind))
     title: Mapped[str | None] = mapped_column(String(200))
     # Name of the upload, offered again on download
@@ -717,6 +749,8 @@ class PlanningTemplateTask(Base):
     priority: Mapped[TaskPriority] = mapped_column(
         string_enum(TaskPriority), default=TaskPriority.NORMAL, server_default="normal"
     )
+    # Name of the project whose feedback added or changed the entry (#620), shown as its origin
+    origin: Mapped[str | None] = mapped_column(String(300))
 
 
 class PlanningTemplateMilestone(Base):
@@ -816,6 +850,8 @@ class PlanningTemplateChecklistItem(Base):
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     assignee_role: Mapped[str | None] = mapped_column(String(200))
     at_time: Mapped[time | None] = mapped_column(Time)
+    # Name of the project whose feedback added the item (#620), shown as its origin
+    origin: Mapped[str | None] = mapped_column(String(300))
 
 
 # --- Helpers and requests (#542) --------------------------------------------------------------
@@ -933,6 +969,11 @@ class PlanningSettings(Base):
     helper_retention_years: Mapped[int] = mapped_column(
         Integer, default=3, server_default=text("3")
     )
+    # Default texts of printed sheets by kind (#607 ``info_sheet``, later #608), see
+    # ``modules/organisation/print_templates.py``; a missing kind means the built-in texts
+    print_texts: Mapped[dict[str, object]] = mapped_column(
+        JSONB, default=dict, server_default=text("'{}'::jsonb")
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
@@ -1009,6 +1050,10 @@ class PlanningShiftArea(Base):
     name: Mapped[str] = mapped_column(String(200))
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     color: Mapped[str | None] = mapped_column(String(16))
+    # Where the helpers of the area go and what they should know (#607), printed on their info
+    # sheet; without a place the sheet names the place of the project
+    location: Mapped[str | None] = mapped_column(String(200))
+    hint: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -1150,11 +1195,113 @@ class PlanningShiftRole(Base):
     change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
 
 
+class PlanningInfoSheet(Base):
+    """The info sheet of a project (#607): texts, picture, contact and sections for the helpers.
+
+    Every person of the shift plan gets a sheet with these texts and their own duties. Without a
+    row the project uses the default texts of the group (``PlanningSettings.print_texts``). The
+    phone number is the one somebody enters here as contact for questions, never one of the card
+    index; it comes along when a project is copied, never into a template. An empty text leaves
+    its section out.
+    """
+
+    __tablename__ = "planning_info_sheets"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    # Motto and thanks at the top of the front, with placeholders such as {vorname}
+    intro: Mapped[str | None] = mapped_column(Text)
+    # "Zum Einteilungsplan": find a stand-in when one cannot come, help wherever needed
+    plan_note: Mapped[str | None] = mapped_column(Text)
+    # Hints for set-up, tear-down and food
+    work_note: Mapped[str | None] = mapped_column(Text)
+    # Thanks and sender at the bottom of the front
+    closing: Mapped[str | None] = mapped_column(Text)
+    contact_name: Mapped[str | None] = mapped_column(String(200))
+    contact_phone: Mapped[str | None] = mapped_column(String(50))
+    # A photo of the project's documents (#449), e.g. the logo of the festival
+    image_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_attachments.id", ondelete="SET NULL")
+    )
+    show_setup_days: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
+    show_team: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    show_pledges: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    show_tentative: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class PlanningInfoSheetPrint(Base):
+    """What the info sheet of one person showed when it was last printed (#607).
+
+    ``person_key`` is ``p:<id>`` for a person of the card index, ``m:<id>`` for a member named
+    only as a duty; no foreign key, a row of a person deleted since is simply never asked for.
+    ``fingerprint`` is a hash of the content, so "Seit dem letzten Druck geändert" compares it
+    with the sheet as it would be printed now.
+    """
+
+    __tablename__ = "planning_info_sheet_prints"
+    __table_args__ = (UniqueConstraint("project_id", "person_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    person_key: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    printed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PlanningBringSlipTemplate(Base):
+    """A template of the slips handed out with the list to bring (#608), e.g. "Kuchen".
+
+    The front shows ``title``, the picture and ``body`` with placeholders such as ``{vorname}``
+    or ``{ort}``; the back the number, the person, the sort and ``ingredients`` to tick, a list
+    of ``{"name": str, "variety": bool}`` where ``variety`` adds a line "Sorte". The picture is a
+    PNG, JPEG or WebP in the file store below the group (``image_name``), drawn by Tutti for the
+    example or uploaded by the club. What people tick on a slip is never stored in Tutti, the
+    slip lies with the cake (decision of 08.12.2026).
+    """
+
+    __tablename__ = "planning_bring_slip_templates"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    # Name in the lists, e.g. "Kuchen"
+    name: Mapped[str] = mapped_column(String(200))
+    # Heading on the front, e.g. "Kuchenspende"
+    title: Mapped[str | None] = mapped_column(String(200))
+    body: Mapped[str | None] = mapped_column(Text)
+    # File name of the picture below ``storage.slip_template_prefix``
+    image_name: Mapped[str | None] = mapped_column(String(200))
+    ingredients: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class PlanningBringCategory(Base):
     """A category of the list to bring on a day of a project (#544), e.g. "Kuchen" or "Salat".
 
     ``needed`` is the number of pieces (cakes, bowls) the day needs; 0 means "no target", the
-    pledges still count. A day has each name at most once.
+    pledges still count. A day has each name at most once. For the slips (#608) a category names
+    its template, where and from when things are handed in, and the number the next slip gets:
+    numbers run per category, which belongs to one day.
     """
 
     __tablename__ = "planning_bring_categories"
@@ -1163,6 +1310,8 @@ class PlanningBringCategory(Base):
         Index("ix_planning_bring_categories_project_id", "project_id"),
         Index("ix_planning_bring_categories_group_id_change_seq", "group_id", "change_seq"),
         CheckConstraint("needed >= 0 AND needed <= 999", name="needed_range"),
+        CheckConstraint("next_slip_number >= 1", name="next_slip_number_positive"),
+        quarter_hour_check("drop_off_from"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -1176,6 +1325,15 @@ class PlanningBringCategory(Base):
     name: Mapped[str] = mapped_column(String(200))
     needed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     position: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Template of the slips (#608); deleting the template leaves the category without one
+    slip_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_bring_slip_templates.id", ondelete="SET NULL"), index=True
+    )
+    # Where things are handed in, e.g. "Kaffee- und Kuchenstand", and from what time
+    drop_off_place: Mapped[str | None] = mapped_column(String(200))
+    drop_off_from: Mapped[time | None] = mapped_column(Time)
+    # Number the next slip of the category gets; pledges and blank slips draw from it
+    next_slip_number: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -1216,6 +1374,10 @@ class PlanningBringPledge(Base):
     # Hint for the counter, e.g. "glutenfrei", "laktosefrei" or "für Kinder"
     hint: Mapped[str | None] = mapped_column(String(200))
     tentative: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Numbers of the slips of its pieces (#608), given on the first print and kept from then on
+    slip_numbers: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), default=list, server_default=text("'{}'::integer[]")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
@@ -1286,11 +1448,121 @@ class PlanningReference(Base):
     change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
 
 
+# --- Feedback (#620) --------------------------------------------------------------------------
+
+
+class FeedbackCategory(StrEnum):
+    """Fixed categories of a feedback entry (decision of 08.12.2026), ``other`` for the rest."""
+
+    SETUP = "setup"
+    TECHNOLOGY = "technology"
+    CATERING = "catering"
+    STAFF = "staff"
+    PROCESS = "process"
+    OTHER = "other"
+
+
+class FeedbackStatus(StrEnum):
+    """Where the evaluation of a feedback entry stands."""
+
+    NEW = "new"
+    ADOPT = "adopt"
+    LATER = "later"
+    REJECTED = "rejected"
+    DONE = "done"
+
+
+class FeedbackPhase(StrEnum):
+    """When an entry was noted, relative to the event days of its project."""
+
+    BEFORE = "before"
+    DURING = "during"
+    AFTER = "after"
+
+
+class FeedbackImportance(StrEnum):
+    """How much an entry matters, set by its author or during the evaluation."""
+
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+
+
+class PlanningFeedback(Base):
+    """A feedback entry of a project (#620): one text noted during an event, evaluated later.
+
+    The author is always stored (decision of 08.12.2026: no anonymous entries), as account and as
+    name; the name stays when the account goes. ``client_id`` is chosen by the app for an entry
+    captured offline and makes its creation idempotent within the group.
+    """
+
+    __tablename__ = "planning_feedback"
+    __table_args__ = (
+        Index("ix_planning_feedback_project_id_noted_at", "project_id", "noted_at"),
+        Index("ix_planning_feedback_group_id_change_seq", "group_id", "change_seq"),
+        Index("ix_planning_feedback_author_id", "author_id"),
+        UniqueConstraint("group_id", "client_id", name="uq_planning_feedback_group_id_client_id"),
+        CheckConstraint("merged_into_id <> id", name="merged_not_self"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("planning_projects.id", ondelete="CASCADE")
+    )
+    # Id the app chose for an entry captured offline; a second create with it returns the entry
+    client_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The entry as noted, plain text
+    body: Mapped[str] = mapped_column(Text)
+    category: Mapped[FeedbackCategory | None] = mapped_column(string_enum(FeedbackCategory))
+    importance: Mapped[FeedbackImportance | None] = mapped_column(string_enum(FeedbackImportance))
+    status: Mapped[FeedbackStatus] = mapped_column(
+        string_enum(FeedbackStatus), default=FeedbackStatus.NEW, server_default="new"
+    )
+    # Phase of the event when it was noted, empty for a project without event days
+    phase: Mapped[FeedbackPhase | None] = mapped_column(string_enum(FeedbackPhase))
+    # Optional links inside the same project; deleting the target keeps the entry
+    package_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_packages.id", ondelete="SET NULL"), index=True
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_tasks.id", ondelete="SET NULL"), index=True
+    )
+    shift_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_shifts.id", ondelete="SET NULL"), index=True
+    )
+    # Entry this one was merged into; deleting that entry shows this one again
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_feedback.id", ondelete="SET NULL"), index=True
+    )
+    # Author as account and as name; the name stays when the account goes
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    author_name: Mapped[str | None] = mapped_column(String(200))
+    # When it was noted: the moment of saving, or the moment the app captured it offline
+    noted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # The change of a template made from it, so the list shows where it went
+    applied_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("planning_templates.id", ondelete="SET NULL"), index=True
+    )
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applied_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # What changed, as raw values (kind, title, offsets, checklist), shown in the viewer's language
+    applied_change: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
+
+
 class PlanningSyncDeletion(Base):
     """A planning object deleted for the offline sync of the app (#451), with its change number.
 
     Kinds are those the sync delivers (``modules/organisation/sync.py``): ``project``, ``package``,
-    ``task``, ``milestone``, ``checklist``, ``checklist_item``, ``note`` and ``document``. Rows
+    ``task``, ``milestone``, ``checklist``, ``checklist_item``, ``note``, ``document``, the rows
+    of the shift plan and ``feedback`` (#620). Rows
     that go with the database cascade of their parent (the tasks of a deleted project, the items
     of a deleted checklist) leave no record: the app drops the contents of a deleted parent itself.
     Records expire after ``sync.CHANGES_RETENTION`` and raise ``groups.change_floor``.

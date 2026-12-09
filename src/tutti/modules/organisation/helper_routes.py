@@ -74,6 +74,7 @@ from tutti.modules.organisation.helpers import (
     members_to_add,
     people,
     people_to_ask,
+    people_total,
     person_in_group,
     person_projects,
     person_row,
@@ -89,6 +90,12 @@ from tutti.modules.organisation.helpers import (
     take_over_previous,
     update_person,
     update_request,
+)
+from tutti.modules.organisation.list_filter import (
+    FilterCheck,
+    FilterOption,
+    FilterSelect,
+    ListFilter,
 )
 from tutti.modules.organisation.routes import ProjectByPath, project_path
 from tutti.modules.organisation.service import PlanningError, member_choices
@@ -291,20 +298,39 @@ def list_helpers(
     :return: The page.
     """
     chosen = PeopleFilter(q, circle, affiliation, archived, stale)
+    rows = people(db, ctx.group, chosen)
+    base = helpers_path(ctx)
+    suggested = stale_count(db, ctx.group)
+    # The shared filter form (#609); the deletion suggestions are a mode kept by every link
+    list_filter = ListFilter(
+        key="helper",
+        action=base,
+        search_label=_("Nach Name, Zuordnung oder Telefon suchen"),
+        search_chip=_("Suche"),
+        query=q,
+        selects=(
+            _choices("circle", _("Kreis"), circles(db, ctx.group), circle),
+            _choices("affiliation", _("Zuordnung"), affiliations(db, ctx.group), affiliation),
+        ),
+        checks=(FilterCheck("archived", _("Archiv"), archived),),
+        keep={"stale": "1"} if stale else {},
+        shown=len(rows),
+        # The deletion suggestions count against all suggestions, the card index against its scope
+        total=suggested if stale else people_total(db, ctx.group, archived),
+    )
     return templates.TemplateResponse(
         request,
         "organisation/helpers.html",
         {
             "ctx": ctx,
-            "rows": people(db, ctx.group, chosen),
+            "rows": rows,
             "filter": chosen,
-            "circles": circles(db, ctx.group),
-            "affiliations": affiliations(db, ctx.group),
-            "stale_count": stale_count(db, ctx.group),
+            "list_filter": list_filter,
+            "stale_count": suggested,
             "stale_since": stale_since(db, ctx.group),
             "is_stale": is_stale,
             "years": retention_years(db, ctx.group),
-            "base": helpers_path(ctx),
+            "base": base,
         },
     )
 
@@ -884,6 +910,18 @@ def delete_helper(
 # --- Requests of a project ------------------------------------------------------------------
 
 
+def _choices(name: str, label: str, values: list[str], value: str) -> FilterSelect:
+    """Describes a select of the filter whose values are their own labels (circle, affiliation).
+
+    :param name: Query parameter.
+    :param label: Label of the field.
+    :param values: The listed values.
+    :param value: The applied value, empty for all.
+    :return: The select for the shared filter form (#609).
+    """
+    return FilterSelect(name, label, tuple(FilterOption(each, each) for each in values), value)
+
+
 def _row_context(ctx: GroupContext) -> dict[str, object]:
     """Builds what the partial of a request row needs besides the row.
 
@@ -932,6 +970,28 @@ def project_requests_page(
     )
     rows = project_requests(db, ctx.group, project, chosen)
     previous = has_previous(db, project)
+    figures = request_figures(db, project)
+    base = requests_path(ctx, project.id)
+    # The shared filter form (#609)
+    list_filter = ListFilter(
+        key="request",
+        action=base,
+        search_label=_("Nach Name suchen"),
+        search_chip=_("Name"),
+        query=q,
+        selects=(
+            FilterSelect(
+                "status",
+                _("Antwort"),
+                tuple(FilterOption(key.value, str(label)) for key, label in STATUS_LABELS.items()),
+                answer if answer in {key.value for key in RequestStatus} else "",
+            ),
+            _choices("circle", _("Kreis"), circles(db, ctx.group), circle),
+        ),
+        checks=(FilterCheck("mine", _("Von mir angefragt"), mine),),
+        shown=len(rows),
+        total=figures.total,
+    )
     return templates.TemplateResponse(
         request,
         "organisation/requests.html",
@@ -940,12 +1000,12 @@ def project_requests_page(
             "rows": rows,
             "filter": chosen,
             "mine": mine,
-            "figures": request_figures(db, project),
+            "figures": figures,
+            "list_filter": list_filter,
             "previous": previous,
-            "circles": circles(db, ctx.group),
             "may_add": bool(people_to_ask(db, ctx.group, project)),
             "project_url": project_path(ctx, project),
-            "base": requests_path(ctx, project.id),
+            "base": base,
             "formats": FORMATS,
             # People in shifts nobody asked (#541), with the way to the plan
             "not_requested": assigned_without_request(db, ctx.group, project),

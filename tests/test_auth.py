@@ -22,7 +22,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_user
-from tests.helpers import CSRF_TOKEN, log_in, sign_session
+from tests.helpers import CSRF_TOKEN, log_in, sent_to_login, sign_session
+from tests.test_profile_picture import ENTRA_GRAPH_PHOTO, PNG, serving
+from tutti.auth import routes as auth_routes
 from tutti.auth.oidc import (
     LOGIN_TIMEOUT_SECONDS,
     METADATA_TTL_SECONDS,
@@ -77,8 +79,9 @@ def test_anonymous_visitor_goes_straight_to_the_login(client: TestClient) -> Non
     """The start page sends visitors without session to the login."""
     response = client.get("/", follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"] == "/auth/login?next=%2F"
+    # The interim page (#589) forwards at once, tags for crawlers included
+    assert response.status_code == 200
+    assert 'http-equiv="refresh" content="0; url=/auth/login?next=%2F"' in response.text
 
 
 def test_login_redirects_with_pkce_and_nonce(client: TestClient, idp: Any) -> None:
@@ -146,6 +149,72 @@ def memberships_of(db: Session, subject: str) -> dict[str, Membership]:
         select(Membership).where(Membership.user_id == user_with_subject(db, subject).id)
     ).all()
     return {membership.group.slug: membership for membership in memberships}
+
+
+def graph_callback(
+    client: TestClient,
+    idp: Any,
+    app: FastAPI,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    access_token: object,
+) -> Any:
+    """Runs an Entra callback whose token answer carries the given access token.
+
+    The picture fetch of the sign-in goes to a fake that serves a PNG for every request.
+
+    :param client: Test client.
+    :param idp: Mocked OAuth client of the identity provider.
+    :param app: App under test, receives the Entra settings.
+    :param settings: Settings of the app under test.
+    :param monkeypatch: Replaces the sign-in used by the callback with one that has the fake client.
+    :param access_token: Value of ``access_token`` in the token answer.
+    :return: The fake whose ``requests`` list holds what the callback asked for.
+    """
+    fake = serving(PNG)
+    real_sign_in = auth_routes.sign_in
+    monkeypatch.setattr(
+        auth_routes,
+        "sign_in",
+        lambda db, claims, cfg, _client, token: real_sign_in(db, claims, cfg, fake.client, token),
+    )
+    app.state.settings = settings.model_copy(update={"oidc_provider": "entra"})
+    claims = {"sub": "abc", "oid": "abc", "email": "ada@example.org", "picture": ENTRA_GRAPH_PHOTO}
+    idp.authorize_access_token = AsyncMock(
+        return_value={"userinfo": {"groups": [], **claims}, "access_token": access_token}
+    )
+    response = client.get("/auth/callback", follow_redirects=False)
+    assert response.status_code == 303
+    return fake
+
+
+def test_entra_callback_fetches_the_graph_photo_with_the_access_token(
+    client: TestClient,
+    idp: Any,
+    app: FastAPI,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The access token of the token answer reaches Graph as a bearer token (#611)."""
+    fake = graph_callback(client, idp, app, settings, monkeypatch, "graph-token-value")
+
+    assert [str(request.url) for request in fake.requests] == [ENTRA_GRAPH_PHOTO]
+    assert fake.requests[0].headers["authorization"] == "Bearer graph-token-value"
+
+
+@pytest.mark.parametrize("access_token", [None, 12345, ["graph-token-value"], b"graph-token-value"])
+def test_entra_callback_ignores_an_access_token_that_is_no_string(
+    client: TestClient,
+    idp: Any,
+    app: FastAPI,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    access_token: object,
+) -> None:
+    """A token that is not a string starts no Graph request."""
+    fake = graph_callback(client, idp, app, settings, monkeypatch, access_token)
+
+    assert fake.requests == []
 
 
 def test_admin_group_grants_admin(client: TestClient, idp: Any, db_session: Session) -> None:
@@ -447,7 +516,7 @@ def test_logout_clears_session(
     response = client.post("/auth/logout", follow_redirects=False)
 
     assert response.status_code == 303
-    assert client.get("/", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/", follow_redirects=False))
 
 
 def test_logout_without_end_session_endpoint_stays_in_the_app(
@@ -498,7 +567,7 @@ def test_logout_ends_the_session_at_the_idp(client: TestClient, idp: Any) -> Non
     assert query["id_token_hint"] == ["header.payload.signature"]
     assert query["client_id"] == ["tutti"]
     assert query["post_logout_redirect_uri"] == ["http://testserver/auth/logged-out"]
-    assert client.get("/", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/", follow_redirects=False))
 
 
 def test_logout_without_id_token_names_the_client(
@@ -544,7 +613,7 @@ def test_logout_falls_back_to_the_app_when_the_idp_is_unreachable(
     response = client.post("/auth/logout", follow_redirects=False)
 
     assert response.headers["location"] == "/auth/logged-out"
-    assert client.get("/", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/", follow_redirects=False))
 
 
 def test_first_login_after_logout_asks_for_a_new_authentication(
@@ -587,8 +656,8 @@ def test_stale_login_is_renewed_so_that_groups_are_read_again(
 
     response = client.get("/g/beispiel?tab=1", follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"] == "/auth/login?next=%2Fg%2Fbeispiel%3Ftab%3D1"
+    assert response.status_code == 200
+    assert 'content="0; url=/auth/login?next=%2Fg%2Fbeispiel%3Ftab%3D1"' in response.text
 
 
 def test_stale_login_does_not_return_to_a_form_target(
@@ -617,7 +686,7 @@ def test_session_from_before_the_login_time_counts_as_stale(
         domain="testserver.local",
     )
 
-    assert client.get("/", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/", follow_redirects=False))
 
 
 def test_fresh_login_stays_signed_in(
@@ -828,7 +897,7 @@ def test_login_without_a_required_group_is_refused(
     assert response.status_code == 403
     assert "keine Anmeldung" in response.text
     assert user_with_subject(db_session, "abc") is None
-    assert client.get("/", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/", follow_redirects=False))
 
 
 def test_refused_login_asks_the_idp_for_a_new_authentication(

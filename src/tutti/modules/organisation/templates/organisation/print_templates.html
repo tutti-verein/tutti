@@ -1,0 +1,88 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Print templates of the group (#607) in the setup of the module Organisation: the default texts of every kind of
+   printed sheet, one section per registered kind (print_templates.PRINT_KINDS), so a new kind (e.g. the cake labels,
+   #608) shows up here without a change to this file. Below, for organisation.vorlagen, the slip templates of the list to
+   bring (#608): name, heading, number of ingredients and how many categories use each, with links to change them, to
+   add one and to create the example "Kuchen". The info sheet sections show only with organisation.schichten.
+   Context: ctx, sections (kind, texts; empty without organisation.schichten), placeholders, max_text, error (kind key,
+   message) or none, base, can_templates, slip_templates (row, ingredients), slip_usage (categories by template id). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Druckvorlagen") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Druckvorlagen") }}</h1>
+    <p>{{ _("Hier legst du fest, wie die gedruckten Zettel aussehen.") }}</p>
+  </div>
+</div>
+{% for section in sections %}
+{% set kind = section.kind %}
+<section class="nw-section" id="{{ kind.key }}">
+  <h2>{{ kind.label }}</h2>
+  <p class="nw-muted">{{ kind.description }}</p>
+  {% if error and error[0] == kind.key %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error[1] }}</p>{% endif %}
+  <form method="post" action="{{ base }}/{{ kind.key }}" class="nw-form">
+    {% include "_csrf.html" %}
+    {% for field in kind.fields %}
+    <div class="nw-card">
+      <label class="form-label" for="{{ kind.key }}-{{ field.key }}">{{ field.label }}</label>
+      <textarea class="form-control" id="{{ kind.key }}-{{ field.key }}" name="{{ field.key }}" rows="4" maxlength="{{ max_text }}"{% if field.help %} aria-describedby="{{ kind.key }}-{{ field.key }}-help"{% endif %}>{{ section.texts.get(field.key) or "" }}</textarea>
+      {% if field.help %}<p class="form-text mb-0" id="{{ kind.key }}-{{ field.key }}-help">{{ field.help }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    <div class="nw-card">
+      <h3 class="h6">{{ _("Platzhalter") }}</h3>
+      <ul class="mb-2">
+        {% for name, label in placeholders.items() %}
+        <li><code>{{ '{' ~ name ~ '}' }}</code> – {{ label }}</li>
+        {% endfor %}
+      </ul>
+      <p class="form-text mb-0">{{ _("Ein leerer Text lässt den Abschnitt weg.") }}</p>
+    </div>
+    <div class="nw-actions">
+      <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+    </div>
+  </form>
+  <form method="post" action="{{ base }}/{{ kind.key }}/reset" class="mt-2" data-confirm="{{ _("Die Standardtexte „%(name)s“ wiederherstellen? Eigene Texte gehen verloren.", name=kind.label) }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Standardtexte wiederherstellen") }}</button>
+  </form>
+</section>
+{% endfor %}
+{% if can_templates %}
+<section class="nw-section" id="zettel" aria-labelledby="slips-heading">
+  <div class="nw-section-head">
+    <h2 id="slips-heading">{{ _("Zettel für die Mitbringliste") }}</h2>
+    <div class="nw-actions">
+      <a class="btn btn-primary" href="{{ base }}/slips/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Zettelvorlage") }}</a>
+    </div>
+  </div>
+  <p class="nw-muted">{{ _("Wer etwas für die Mitbringliste zusagt, bekommt einen Zettel: vorn Dank und wo und ab wann abgeben, hinten eine Zutatenliste zum Ankreuzen, die mit dem Kuchen zurückkommt. In der Mitbringliste wählst du je Kategorie eine Vorlage.") }}</p>
+  {% if slip_templates %}
+  <ul class="nw-list mb-3">
+    {% for each in slip_templates %}
+    {% set row = each.row %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <a href="{{ base }}/slips/{{ row.id }}"><strong>{{ row.name }}</strong></a>
+        <small class="d-block nw-muted">{% if row.title %}{{ row.title }} · {% endif %}{{ ngettext("%(num)s Zutat", "%(num)s Zutaten", each.ingredients) }} · {{ ngettext("in %(num)s Kategorie", "in %(num)s Kategorien", slip_usage.get(row.id, 0)) }}</small>
+      </div>
+      {% if row.image_name %}<span class="nw-badge nw-badge-muted"><i class="bi bi-image" aria-hidden="true"></i> {{ _("Bild") }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-card-text" aria-hidden="true"></i>
+    <strong>{{ _("Noch keine Zettelvorlage.") }}</strong>
+    <p>{{ _("Am schnellsten geht es mit dem Beispiel: Texte, gezeichnetes Bild und die Zutaten eines Kuchenzettels.") }}</p>
+  </div>
+  {% endif %}
+  <form method="post" action="{{ base }}/slips/example">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Beispiel Kuchen anlegen") }}</button>
+  </form>
+  <p class="form-text mt-2 mb-0">{{ _("Das Beispiel fragt neben den üblichen Zutaten die Hauptallergene ab, die in Kuchen vorkommen können. Ob und wie ihr am Stand kennzeichnen müsst, klärt ihr mit eurer Lebensmittelüberwachung.") }}</p>
+</section>
+{% endif %}
+{% endblock %}

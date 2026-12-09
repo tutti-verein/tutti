@@ -10,6 +10,10 @@ another installation; ids of this database never leave it as keys of meaning.
 Reading a document checks it twice, as a form would: Pydantic checks types and lengths, then
 ``blueprint.check_blueprint`` the rules (offsets, quarter hours, references, cycles). Both
 problems come back as ``PlanningError`` with a German message.
+
+Tasks and checklist items may carry ``origin``, the name of the project whose feedback added or
+changed them (#620); it travels with the file so a template moved to another installation keeps
+it, and is left out of the file when empty.
 """
 
 import json
@@ -44,6 +48,13 @@ ROLE_FIELD = Field(
     None, max_length=MAX_NAME, description="Function of the responsible person, e.g. `Kassier`"
 )
 OFFSET_DOC = "Days from the anchor day, negative before it"
+# Length of ``origin`` as the template tables store it (#620)
+ORIGIN_LENGTH = 300
+ORIGIN_FIELD = Field(
+    None,
+    max_length=ORIGIN_LENGTH,
+    description="Name of the project whose feedback added or changed it (#620)",
+)
 
 
 class _Strict(BaseModel):
@@ -79,6 +90,7 @@ class TaskDoc(_Strict):
     depends_on: list[str] = Field(
         default_factory=list, max_length=100, description="Keys of tasks and milestones"
     )
+    origin: str | None = ORIGIN_FIELD
 
 
 class MilestoneDoc(_Strict):
@@ -100,6 +112,7 @@ class ItemDoc(_Strict):
     title: str = Field(min_length=1, max_length=MAX_NAME)
     role: str | None = ROLE_FIELD
     at_time: str | None = Field(None, pattern=TIME_PATTERN, description="`HH:MM`")
+    origin: str | None = ORIGIN_FIELD
 
 
 class ChecklistDoc(_Strict):
@@ -197,6 +210,7 @@ def to_blueprint(document: TemplateDocument) -> Blueprint:
                 due_time=_time(each.due_time),
                 priority=each.priority,
                 depends_on=list(each.depends_on),
+                origin=each.origin or None,
             )
             for each in document.tasks
         ],
@@ -217,7 +231,12 @@ def to_blueprint(document: TemplateDocument) -> Blueprint:
                 name=each.name,
                 package=each.package,
                 items=[
-                    ItemPlan(title=item.title, role=item.role, at_time=_time(item.at_time))
+                    ItemPlan(
+                        title=item.title,
+                        role=item.role,
+                        at_time=_time(item.at_time),
+                        origin=item.origin or None,
+                    )
                     for item in each.items
                 ],
             )
@@ -228,11 +247,14 @@ def to_blueprint(document: TemplateDocument) -> Blueprint:
     return check_blueprint(plan)
 
 
-def to_document(plan: Blueprint) -> TemplateDocument:
-    """Writes a blueprint as document, with short keys instead of ids and without persons.
+def document_keys(plan: Blueprint) -> dict[str, str]:
+    """Maps the keys of a blueprint (row ids of a template) to the short keys of its document.
+
+    The short keys count per kind in the order of the blueprint: ``p1`` for the first work
+    package, ``t1`` for the first task, ``m1`` for a milestone, ``c1`` for a checklist.
 
     :param plan: The blueprint, e.g. read from a template.
-    :return: The document.
+    :return: Key of the blueprint to short key.
     """
     keys: dict[str, str] = {}
     for prefix, entries in (
@@ -243,6 +265,16 @@ def to_document(plan: Blueprint) -> TemplateDocument:
     ):
         for number, entry in enumerate(entries, start=1):
             keys[entry.key] = f"{prefix}{number}"
+    return keys
+
+
+def to_document(plan: Blueprint) -> TemplateDocument:
+    """Writes a blueprint as document, with short keys instead of ids and without persons.
+
+    :param plan: The blueprint, e.g. read from a template.
+    :return: The document.
+    """
+    keys = document_keys(plan)
 
     def key(value: str | None) -> str | None:
         """Maps a key of the blueprint to the short key of the document.
@@ -285,6 +317,7 @@ def to_document(plan: Blueprint) -> TemplateDocument:
                 due_time=_text(each.due_time),
                 priority=each.priority,
                 depends_on=[keys[item] for item in each.depends_on if item in keys],
+                origin=each.origin,
             )
             for each in plan.tasks
         ],
@@ -305,7 +338,12 @@ def to_document(plan: Blueprint) -> TemplateDocument:
                 name=each.name,
                 package=key(each.package),
                 items=[
-                    ItemDoc(title=item.title, role=item.role, at_time=_text(item.at_time))
+                    ItemDoc(
+                        title=item.title,
+                        role=item.role,
+                        at_time=_text(item.at_time),
+                        origin=item.origin,
+                    )
                     for item in each.items
                 ],
             )
@@ -366,6 +404,9 @@ def write_file(plan: Blueprint) -> bytes:
     :return: UTF-8 JSON, indented for people who read it.
     """
     document = to_document(plan)
-    return (
-        json.dumps(document.model_dump(mode="json"), ensure_ascii=False, indent=2) + "\n"
-    ).encode("utf-8")
+    data = document.model_dump(mode="json")
+    # Files of templates without feedback look as before #620
+    for entry in [*data["tasks"], *(item for each in data["checklists"] for item in each["items"])]:
+        if entry.get("origin") is None:
+            entry.pop("origin", None)
+    return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")

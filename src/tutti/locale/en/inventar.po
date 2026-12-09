@@ -1346,6 +1346,9 @@ msgstr "Available"
 msgid "In Reparatur"
 msgstr "In repair"
 
+msgid "Reparatur offen"
+msgstr "Repair open"
+
 msgid "Die Kategorie gehört zu einem anderen Bereich."
 msgstr "The category belongs to another area."
 
@@ -2537,3 +2540,6 @@ msgstr "item"
 msgctxt "in a sentence"
 msgid "Gegenstände"
 msgstr "items"
+
+msgid "Bei der Inventur am {day} nicht gefunden"
+msgstr "Not found at stocktaking on {day}"

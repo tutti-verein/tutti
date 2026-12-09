@@ -889,9 +889,6 @@ msgstr "People without a request since %(date)s. Delete them one by one on their
 msgid "Suche"
 msgstr "Search"
 
-msgid "Name, Zuordnung oder Telefon"
-msgstr "Name, affiliation or phone"
-
 msgid "Alle"
 msgstr "All"
 
@@ -1305,3 +1302,325 @@ msgstr "Last:"
 
 msgid "Verantwortlich:"
 msgstr "In charge:"
+
+msgid "{day} passt nicht auf A4, drucke A3"
+msgstr "{day} does not fit on A4, print on A3"
+
+msgid "{day} passt nicht auf eine Seite"
+msgstr "{day} does not fit on one page"
+
+# Info sheets for the people of a shift plan and print templates (#607)
+msgid "Druckvorlagen"
+msgstr "Print templates"
+
+msgid "Druckvorlage"
+msgstr "Print template"
+
+msgid "Infozettel {project}"
+msgstr "Info sheet {project}"
+
+msgid "Zum Einteilungsplan"
+msgstr "About the rota"
+
+msgid "Auf- und Abbau"
+msgstr "Setting up and clearing away"
+
+msgid "ab 00:00"
+msgstr "from 00:00"
+
+msgid "ab {time}"
+msgstr "from {time}"
+
+msgid "Deine Einsätze"
+msgstr "Your shifts"
+
+msgid "Wo?"
+msgstr "Where?"
+
+msgid "Wann?"
+msgstr "When?"
+
+msgid "Verantwortlich: {names}"
+msgstr "In charge: {names}"
+
+msgid "Was?"
+msgstr "What?"
+
+msgid "Wer ist dabei?"
+msgstr "Who else is there?"
+
+msgid "Nur du"
+msgstr "Only you"
+
+msgid "Dabei: {names}"
+msgstr "With: {names}"
+
+msgid "Mitbringen"
+msgstr "Bring along"
+
+msgid "Fragen?"
+msgstr "Questions?"
+
+msgid "Druckvorlage gespeichert."
+msgstr "Print template saved."
+
+msgid "Standardtexte wiederhergestellt."
+msgstr "Default texts restored."
+
+msgid "Infozettel gespeichert."
+msgstr "Info sheet saved."
+
+msgid "Der Infozettel nutzt wieder die Druckvorlage der Gruppe."
+msgstr "The info sheet uses the group's print template again."
+
+msgid "Maxi Beispiel"
+msgstr "Sam Example"
+
+msgid "Für diese Auswahl gibt es keinen Infozettel."
+msgstr "There is no info sheet for this selection."
+
+msgid "Höchstens {limit} Zeichen."
+msgstr "At most {limit} characters."
+
+msgid "Die Telefonnummer darf nur Ziffern, Leerzeichen und + ( ) / . - enthalten."
+msgstr "The phone number may only contain digits, spaces and + ( ) / . -"
+
+msgid "Bitte auch den Namen des Ansprechpartners angeben."
+msgstr "Please also give the name of the contact."
+
+msgid "Dieses Bild gehört nicht zum Projekt."
+msgstr "This picture does not belong to the project."
+
+msgid "{what} am {day}"
+msgstr "{what} on {day}"
+
+msgid "Der Infozettel der Vorlage ist kein Objekt."
+msgstr "The info sheet of the template is not an object."
+
+msgid "„{name}“ ist kein Text."
+msgstr "“{name}” is not a text."
+
+msgid "Bitte bring zum Auf- und Abbau Arbeitshandschuhe und festes Schuhwerk mit, Helme werden gestellt. Für Essen und Getränke während der Schicht ist gesorgt."
+msgstr "Please bring work gloves and sturdy shoes for setting up and clearing away, helmets are provided. Food and drinks during your shift are taken care of."
+
+msgid "Dank und Absender"
+msgstr "Thanks and sender"
+
+msgid "Vielen Dank für deine Hilfe!\n{verein}"
+msgstr "Thank you for your help!\n{verein}"
+
+msgid "unten auf der Vorderseite"
+msgstr "at the bottom of the front"
+
+msgid "Ein Text darf höchstens {limit} Zeichen lang sein."
+msgstr "A text may be at most {limit} characters long."
+
+msgid "Vorname der Person"
+msgstr "first name of the person"
+
+msgid "ganzer Name der Person"
+msgstr "full name of the person"
+
+msgid "erster Tag der Veranstaltung"
+msgstr "first day of the event"
+
+msgid "Infozettel für Helfer"
+msgstr "Info sheets for helpers"
+
+msgid "Jede Person im Schichtplan bekommt einen Zettel mit ihren Einsätzen. Diese Texte stehen auf der Vorderseite, jedes neue Projekt beginnt mit ihnen."
+msgstr "Everybody in the shift plan gets a sheet with their shifts. These texts are on the front, every new project starts with them."
+
+msgid "Begrüßung"
+msgstr "Greeting"
+
+msgid "Liebe(r) {vorname},\nschön, dass du beim {fest} mithilfst! Ohne euch Helfer gäbe es kein Fest."
+msgstr "Dear {vorname},\nthank you for helping at the {fest}! Without our helpers there would be no fair."
+
+msgid "Motto und Dank, oben auf der Vorderseite"
+msgstr "Motto and thanks, at the top of the front"
+
+msgid "Wenn du verhindert bist, such bitte selbst einen Ersatz und gib uns Bescheid. Wer Zeit hat, hilft gern auch außerhalb der eigenen Schicht mit."
+msgstr "If you cannot make it, please find someone to take your place and let us know. If you have time, you are welcome to help outside your own shift too."
+
+msgid "Auf- und Abbau, Verpflegung"
+msgstr "Setting up, clearing away, food"
+
+msgid "Mein Infozettel: %(project)s"
+msgstr "My info sheet: %(project)s"
+
+msgid "Vorläufige Einsätze"
+msgstr "Tentative shifts"
+
+msgid "Vorschau mit der ersten eingeteilten Person. Sie zeigt den gespeicherten Stand, speichere zuerst. Ein Klick öffnet die Seite in voller Größe."
+msgstr "Preview with the first person in the plan. It shows what is saved, so save first. Click to open the page at full size."
+
+msgid "Vorschau der Vorderseite des Infozettels"
+msgstr "Preview of the front of the info sheet"
+
+msgid "Vorderseite"
+msgstr "Front"
+
+msgid "Vorschau der Rückseite des Infozettels"
+msgstr "Preview of the back of the info sheet"
+
+msgid "Rückseite"
+msgstr "Back"
+
+msgid "Infozettel"
+msgstr "Info sheets"
+
+msgid "Die eigenen Texte dieses Projekts verwerfen und die Druckvorlage der Gruppe übernehmen?"
+msgstr "Discard this project's own texts and use the group's print template?"
+
+msgid "Druckvorlage der Gruppe übernehmen"
+msgstr "Use the group's print template"
+
+msgid "Die Texte kommen aus den Druckvorlagen der Gruppe. Sobald du speicherst, bekommt das Projekt eigene Texte."
+msgstr "The texts come from the group's print templates. Once you save, the project gets its own texts."
+
+msgid "Texte der Vorderseite"
+msgstr "Texts on the front"
+
+msgid "Ein leerer Text lässt den Abschnitt weg."
+msgstr "An empty text leaves the section out."
+
+msgid "Bild"
+msgstr "Picture"
+
+msgid "Kein Bild"
+msgstr "No picture"
+
+msgid "Du kannst ein Foto aus den Dokumenten und Fotos des Projekts wählen. Lade es dort zuerst hoch."
+msgstr "You can pick a photo from the project's documents and photos. Upload it there first."
+
+msgid "Ansprechpartner"
+msgstr "Contact"
+
+msgid "Telefonnummer"
+msgstr "Phone number"
+
+msgid "Die einzige Telefonnummer auf dem Zettel. Nummern aus der Helferkartei erscheinen nie."
+msgstr "The only phone number on the sheet. Numbers from the card index never appear."
+
+msgid "Abschnitte"
+msgstr "Sections"
+
+msgid "Tage für Auf- und Abbau"
+msgstr "Days for setting up and clearing away"
+
+msgid "PDF erstellen"
+msgstr "Create PDF"
+
+msgid "Infozettel drucken"
+msgstr "Print info sheets"
+
+msgid "Einrichten"
+msgstr "Set up"
+
+msgid "Wer"
+msgstr "Who"
+
+msgid "Alle (%(count)s)"
+msgstr "Everybody (%(count)s)"
+
+msgid "Seit dem letzten Druck geändert (%(count)s)"
+msgstr "Changed since the last print (%(count)s)"
+
+msgid "Auswahl unten"
+msgstr "Selection below"
+
+msgid "Personen eines Tages"
+msgstr "People of a day"
+
+msgid "Personen eines Bereichs"
+msgstr "People of an area"
+
+msgid "Beidseitig"
+msgstr "Double-sided"
+
+msgid "Einseitig"
+msgstr "Single-sided"
+
+msgid "%(num)s Einsatz"
+msgid_plural "%(num)s Einsätze"
+msgstr[0] "%(num)s shift"
+msgstr[1] "%(num)s shifts"
+
+msgid "Die Standardtexte „%(name)s“ wiederherstellen? Eigene Texte gehen verloren."
+msgstr "Restore the default texts “%(name)s”? Your own texts will be lost."
+
+msgid "Standardtexte wiederherstellen"
+msgstr "Restore default texts"
+
+msgid "Ort des Projekts"
+msgstr "Place of the project"
+
+msgid "Hinweis für den Infozettel"
+msgstr "Hint for the info sheet"
+
+msgid "z. B. Eingang über den Hof"
+msgstr "e.g. entrance through the yard"
+
+msgid "Ort und Hinweis stehen auf dem Infozettel jeder Person, die dort eingeteilt ist. Ohne Ort steht dort der Ort des Projekts."
+msgstr "Place and hint appear on the info sheet of everybody working there. Without a place, the sheet shows the place of the project."
+
+msgid "{prefix} Infozettel"
+msgstr "{prefix} info sheet"
+
+msgid "Beidseitig drucken mit „Wenden an der kurzen Kante“, Querformat, Größe 100 % („Tatsächliche Größe“). Danach in der Mitte an den Schnittmarken schneiden."
+msgstr "Print double-sided with “flip on short edge”, landscape, size 100 % (“actual size”). Then cut in the middle at the cut marks."
+
+msgid "A5, zwei auf A4 quer"
+msgstr "A5, two on A4 landscape"
+
+msgid "A4 einzeln"
+msgstr "A4, one per page"
+
+msgid "So viele Zettel passen nicht in ein PDF (höchstens {limit}). Bitte nach Tag oder Bereich drucken."
+msgstr "That many sheets do not fit into one PDF (at most {limit}). Please print by day or area."
+
+msgid "Nach Name, Zuordnung oder Telefon suchen"
+msgstr "Search by name, affiliation or phone"
+
+msgid "Nach Name suchen"
+msgstr "Search by name"
+
+msgid "{field}: {value}"
+msgstr "{field}: {value}"
+
+msgid "Filter anwenden"
+msgstr "Apply filter"
+
+msgid "%(shown)s von %(num)s Person"
+msgid_plural "%(shown)s von %(num)s Personen"
+msgstr[0] "%(shown)s of %(num)s person"
+msgstr[1] "%(shown)s of %(num)s people"
+
+msgid "Angewendete Filter"
+msgstr "Applied filters"
+
+msgid "(Filter entfernen)"
+msgstr "(remove filter)"
+
+msgid "{count} fehlt"
+msgid_plural "{count} fehlen"
+msgstr[0] "{count} missing"
+msgstr[1] "{count} missing"
+
+msgid "Schicht mit fehlenden Plätzen"
+msgstr "Shift with places missing"
+
+msgid "noch nicht gefragt"
+msgstr "not asked yet"
+
+msgid "Lücken und ungefragte Personen markieren"
+msgstr "Mark gaps and people not asked yet"
+
+msgid "Lücken markieren"
+msgstr "Mark gaps"
+
+msgid "Aus"
+msgstr "Off"
+
+msgid "An"
+msgstr "On"

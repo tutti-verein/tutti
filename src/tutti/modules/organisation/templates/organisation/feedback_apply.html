@@ -1,0 +1,159 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Turns a feedback entry into a change of a template (#620, feedback_routes.apply_form): kind of the change (new task,
+   new checklist item, task moved to other days), the template (the one the project came from by default) and the fields
+   of the kind; days count from the event day like in the template forms. "Vorschau" shows what changes and writes
+   nothing; "Übernehmen" writes it and needs organisation.vorlagen, without it a note says who has to confirm. The
+   fieldsets of the other kinds hide with static/js/organisation-feedback.js; without JavaScript all stay visible and only
+   the chosen kind counts. Choices of work packages, checklists and tasks come from the chosen template: after changing
+   the template "Vorschau" loads them. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block scripts %}<script src="{{ url_for('static', path='js/organisation-feedback.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% macro invalid(name) %}{% if errors.get(name) %} is-invalid" aria-describedby="{{ name }}-error{% endif %}{% endmacro %}
+{% macro feedback(name) %}{% if errors.get(name) %}<div class="invalid-feedback d-block" id="{{ name }}-error">{{ errors[name] }}</div>{% endif %}{% endmacro %}
+{% macro text(name, label, placeholder="", type="text") %}
+<label class="form-label" for="{{ name }}">{{ label }}</label>
+<input class="form-control{{ invalid(name) }}" type="{{ type }}"{% if type == "number" %} step="1"{% elif type == "time" %} step="900"{% endif %} id="{{ name }}" name="{{ name }}" value="{{ values[name] }}" placeholder="{{ placeholder }}">
+{{ feedback(name) }}
+{% endmacro %}
+{{ back_link(back, _("Feedback")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("In Vorlage übernehmen") }}</h1>
+    <p>{{ project.name }} · {{ entry.author_name or _("(gelöschtes Konto)") }} · {{ entry.noted_at|datetime_de }}</p>
+  </div>
+</div>
+
+<div class="nw-card mb-3"><div class="nw-terms-text">{{ entry.body }}</div></div>
+
+{% if applied %}
+<p class="nw-feedback-applied"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("In Vorlage übernommen: %(change)s", change=applied) }}</p>
+{% endif %}
+
+{% if not ready %}
+<div class="alert alert-info">{{ _("Nur Einträge mit dem Status „Übernehmen“ lassen sich in die Vorlage übernehmen. Setze den Status in der Liste.") }}</div>
+{% elif not template_choices %}
+<div class="alert alert-info">{{ _("Es gibt noch keine Vorlage. Lege zuerst eine Vorlage an, etwa aus diesem Projekt.") }}</div>
+{% else %}
+<form method="post" class="nw-form" action="{{ org_base }}/feedback/{{ entry.id }}/apply" data-feedback-apply>
+  {% include "_csrf.html" %}
+  <fieldset class="nw-card">
+    <legend>{{ _("Änderung") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <span class="form-label d-block">{{ _("Art") }}</span>
+        {% for value, label in change_kinds.items() %}
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="kind" id="kind-{{ value }}" value="{{ value }}"{% if value == values.kind %} checked{% endif %} data-feedback-kind>
+          <label class="form-check-label" for="kind-{{ value }}">{{ label }}</label>
+        </div>
+        {% endfor %}
+        {{ feedback("kind") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="template_id">{{ _("Vorlage") }}</label>
+        <select class="form-select{{ invalid('template_id') }}" id="template_id" name="template_id" aria-describedby="template_id_help">
+          {% if not template %}<option value="">{{ _("– bitte wählen –") }}</option>{% endif %}
+          {% for value, name in template_choices %}<option value="{{ value }}"{% if template and value == template.id %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <div class="form-text" id="template_id_help">{{ _("Nach dem Wechsel der Vorlage „Vorschau“ wählen, dann passen Arbeitspakete, Checklisten und Aufgaben.") }}</div>
+        {{ feedback("template_id") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card" data-feedback-kind-fields="task checklist_item">
+    <legend>{{ _("Neue Aufgabe oder neuer Checklistenpunkt") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">{{ text("title", _("Titel"), _("leer: erste Zeile des Feedbacks")) }}</div>
+      <div class="col-12 col-md-6">{{ text("role", _("Funktion"), _("z. B. Kassier")) }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card" data-feedback-kind-fields="task">
+    <legend>{{ _("Neue Aufgabe") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="description">{{ _("Beschreibung") }}</label>
+        <textarea class="form-control{{ invalid('description') }}" id="description" name="description" rows="3" placeholder="{{ _("leer: der ganze Text des Feedbacks") }}">{{ values.description }}</textarea>
+        {{ feedback("description") }}
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="package">{{ _("Arbeitspaket") }}</label>
+        <select class="form-select{{ invalid('package') }}" id="package" name="package">
+          <option value="">{{ _("– ohne Arbeitspaket –") }}</option>
+          {% for each in (plan.packages if plan else []) %}<option value="{{ each.key }}"{% if each.key == values.package %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+        </select>
+        {{ feedback("package") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card" data-feedback-kind-fields="checklist_item">
+    <legend>{{ _("Neuer Checklistenpunkt") }}</legend>
+    <div class="row g-3">
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="checklist">{{ _("Checkliste") }}</label>
+        <select class="form-select{{ invalid('checklist') }}" id="checklist" name="checklist">
+          <option value="">{{ _("– neue Checkliste –") }}</option>
+          {% for each in (plan.checklists if plan else []) %}<option value="{{ each.key }}"{% if each.key == values.checklist %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+        </select>
+        {{ feedback("checklist") }}
+      </div>
+      <div class="col-12 col-md-6">{{ text("checklist_name", _("Name der neuen Checkliste"), _("z. B. Aufbau Festzelt")) }}</div>
+      <div class="col-6 col-md-3">{{ text("at_time", _("Uhrzeit"), "", "time") }}</div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card" data-feedback-kind-fields="reschedule">
+    <legend>{{ _("Aufgabe verschieben") }}</legend>
+    <div class="row g-3">
+      <div class="col-12">
+        <label class="form-label" for="task">{{ _("Aufgabe der Vorlage") }}</label>
+        <select class="form-select{{ invalid('task') }}" id="task" name="task">
+          <option value="">{{ _("– bitte wählen –") }}</option>
+          {% for each in (plan.tasks if plan else []) %}<option value="{{ each.key }}"{% if each.key == values.task %} selected{% endif %}>{{ each.title }}{% if each.due is not none %} ({{ describe(each.due) }}){% endif %}</option>{% endfor %}
+        </select>
+        {{ feedback("task") }}
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card" data-feedback-kind-fields="task reschedule">
+    <legend>{{ _("Tage") }}</legend>
+    <p class="form-text mt-0">{{ offset_hint }}</p>
+    <div class="row g-3">
+      <div class="col-6">{{ text("starts", _("Beginn (Tage)"), _("z. B. -70"), "number") }}</div>
+      <div class="col-6">{{ text("due", _("Fällig (Tage)"), _("z. B. -42"), "number") }}</div>
+    </div>
+  </fieldset>
+
+  {% if preview %}
+  <section class="nw-card nw-feedback-preview" aria-labelledby="preview-heading">
+    <h2 id="preview-heading">{{ _("Vorschau") }}</h2>
+    <p class="mb-1"><strong>{{ preview.summary }}</strong></p>
+    <dl class="nw-facts">
+      <div><dt>{{ _("Vorlage") }}</dt><dd>{{ preview.template.name }}</dd></div>
+      {% if preview.target %}<div><dt>{{ _("In") }}</dt><dd>{{ preview.target }}</dd></div>{% endif %}
+      {% if preview.before %}<div><dt>{{ _("Vorher") }}</dt><dd>{{ preview.before }}</dd></div>{% endif %}
+      {% if preview.after %}<div><dt>{{ _("Nachher") if preview.before else _("Termin") }}</dt><dd>{{ preview.after }}</dd></div>{% endif %}
+      <div><dt>{{ _("Herkunft") }}</dt><dd><span class="nw-badge nw-badge-muted nw-badge-wrap"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("aus Feedback %(name)s", name=preview.origin) }}</span></dd></div>
+    </dl>
+    <p class="nw-muted mb-0">{{ _("Ein neues Projekt aus dieser Vorlage enthält die Änderung. Bestehende Projekte bleiben, wie sie sind.") }}</p>
+  </section>
+  {% endif %}
+
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back }}">{{ _("Abbrechen") }}</a>
+    <button class="btn {{ 'btn-outline-secondary' if preview else 'btn-primary' }}" name="action" value="preview"><i class="bi bi-eye" aria-hidden="true"></i> {{ _("Vorschau") }}</button>
+    {% if preview and can_templates %}
+    <button class="btn btn-primary" name="action" value="confirm"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Übernehmen") }}</button>
+    {% endif %}
+  </div>
+  {% if preview and not can_templates %}
+  <p class="nw-muted mt-2">{{ _("Die Vorlage ändern darf nur, wer Vorlagen pflegt. Bitte jemanden mit diesem Recht, die Änderung zu bestätigen.") }}</p>
+  {% endif %}
+</form>
+{% endif %}
+{% endblock %}

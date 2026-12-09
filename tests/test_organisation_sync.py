@@ -4,8 +4,8 @@
 Covers the full sync with pages, deltas after new, changed and deleted objects, the change numbers
 the mapper events of ``tutti.modules.organisation.events`` give to waiting tasks and to the contents
 of a deleted work package, expired and damaged cursors, the purge of old deletion records, the
-history entry of a tick and the rights of callers. Changes go through the services, as the routes
-make them.
+history entry of a tick and the rights of callers. Feedback entries (#620) reach only their author,
+in the full sync and in deltas. Changes go through the services, as the routes make them.
 """
 
 import json
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
 from tests.factories import add_member, make_group, make_project, make_task, make_user
+from tests.test_inventar_attachments_routes import jpeg_bytes
 from tests.test_inventar_pages import member_with
 from tests.test_organisation_notes import pdf_bytes
 from tutti.config import Settings
@@ -940,3 +941,36 @@ def test_a_new_display_name_of_a_linked_member_brings_the_places_again(
         (str(world["place"].id), "Erika Neu")
     ]
     assert [e["name"] for e in body["shift_roles"]] == ["Erika Neu"]
+
+
+def test_feedback_reaches_only_its_author_in_full_sync_and_delta(
+    client, db_session, settings, group, idp
+):
+    """Member A syncs only their own entries and the photo naming one; B's entries never come."""
+    from tutti.modules.organisation import feedback
+
+    anna = member_with(db_session, group, ["organisation.lesen"], "Anna")
+    bert = member_with(db_session, group, ["organisation.lesen"], "Bert")
+    headers = bearer(idp.token(sub=anna.oidc_subject))
+    project = make_project(db_session, group, event_starts_on=DAY)
+    own, _new = feedback.create_feedback(db_session, group, project, "Strom fehlte", anna)
+    feedback.create_feedback(db_session, group, project, "Von Bert", bert)
+    photo = feedback.add_feedback_photo(
+        db_session, settings, project, own, jpeg_bytes(), "zelt.jpg", anna
+    )
+    db_session.commit()
+
+    listed = pull(client, headers, limit=500)
+    assert not listed["has_more"]
+    full = listed["cursor"]
+    assert [entry["id"] for entry in listed["feedback"]] == [str(own.id)]
+    assert listed["feedback"][0]["text"] == "Strom fehlte"
+    documents = {entry["id"]: entry for entry in listed["documents"]}
+    assert documents[str(photo.id)]["feedback_id"] == str(own.id)
+
+    later, _new = feedback.create_feedback(db_session, group, project, "Noch was", anna)
+    feedback.create_feedback(db_session, group, project, "Bert wieder", bert)
+    db_session.commit()
+
+    delta = pull(client, headers, full)
+    assert [entry["id"] for entry in delta["feedback"]] == [str(later.id)]

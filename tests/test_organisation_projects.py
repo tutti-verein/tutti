@@ -354,6 +354,25 @@ def test_list_hides_closed_projects_by_default(
 
 
 @pytest.mark.usefixtures("member")
+@pytest.mark.parametrize("status", ["draft", "planning", "running", "done", "cancelled"])
+def test_status_class_on_card_badge_and_page_head(
+    db_session: Session, group: Group, client: TestClient, status: str
+):
+    """Card, badge and page head carry the class ``nw-status-<status>`` (#645)."""
+    project = make_project(db_session, group, "Dorffest", status=status)
+
+    listing = client.get(BASE, params={"show": "all"}).text
+    page = client.get(f"{BASE}/{project.id}").text
+
+    assert f'<a class="nw-card nw-status-{status}"' in listing
+    assert f'<span class="nw-badge nw-status-{status}">' in listing
+    assert f'<div class="nw-page-head nw-status-{status}">' in page
+    assert f'<span class="nw-badge nw-status-{status}">' in page
+    for other in {"draft", "planning", "running", "done", "cancelled"} - {status}:
+        assert f"nw-status-{other}" not in page
+
+
+@pytest.mark.usefixtures("member")
 def test_list_search_matches_location_ignoring_case(
     db_session: Session, group: Group, client: TestClient
 ):

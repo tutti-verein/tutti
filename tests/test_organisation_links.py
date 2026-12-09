@@ -250,7 +250,7 @@ def test_rows_hint_when_the_item_is_out_in_repair_or_reserved_twice(
     assert "Herbstkonzert" in tent_hints[0].text
     assert rows[tent.id].problem is False
     drum_texts = [hint.text for hint in rows[drum.id].hints]
-    assert "in Reparatur" in drum_texts
+    assert "Reparatur offen" in drum_texts
     assert rows[drum.id].problem is True
 
 
@@ -655,3 +655,36 @@ def test_reservation_form_writes_the_object_inside_the_sentence(
     assert f'for="q">{search}</label>' in found.text
     assert f'aria-label="{choose}"' in found.text
     assert none in empty.text
+
+
+def test_rows_tell_a_reported_repair_from_one_under_way(
+    db_session: Session, group: Group, ctx: GroupContext, project: PlanningProject
+) -> None:
+    """A repair only reported says "Reparatur offen", one at the workshop "in Reparatur" (#654)."""
+    reported = make_inventory_item(db_session, group, "Posaune")
+    running = make_inventory_item(db_session, group, "Euphonium")
+    both = make_inventory_item(db_session, group, "Bariton")
+    for item, statuses in (
+        (reported, [MaintenanceStatus.OPEN]),
+        (running, [MaintenanceStatus.IN_PROGRESS]),
+        (both, [MaintenanceStatus.OPEN, MaintenanceStatus.IN_PROGRESS]),
+    ):
+        create_reservation(db_session, ctx, project, values(item))
+        for status in statuses:
+            db_session.add(
+                InventoryMaintenance(
+                    group_id=group.id,
+                    item_id=item.id,
+                    kind=MaintenanceKind.REPAIR,
+                    status=status,
+                    description="Defekt",
+                    reported_on=today(),
+                )
+            )
+    db_session.commit()
+
+    rows = {row.reservation.object_id: row for row in reservation_rows(db_session, ctx, project)}
+
+    assert [hint.text for hint in rows[reported.id].hints] == ["Reparatur offen"]
+    assert [hint.text for hint in rows[running.id].hints] == ["in Reparatur"]
+    assert [hint.text for hint in rows[both.id].hints] == ["in Reparatur"]

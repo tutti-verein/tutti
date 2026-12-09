@@ -1438,6 +1438,21 @@ msgstr "The picture comes from your sign-in service. If it has none, Tutti uses 
 msgid "Das Bild kommt von Gravatar zu deiner E-Mail-Adresse. Änderungen übernimmt Tutti beim nächsten Login."
 msgstr "The picture comes from Gravatar for your email address. Tutti takes over changes at your next login."
 
+msgid "Vom Anmeldedienst übermittelt (Claim „%(claim)s“)."
+msgstr "Sent by your sign-in service (claim “%(claim)s”)."
+
+msgid "Aus dem Anmeldenamen übernommen (Claim „%(claim)s“)."
+msgstr "Taken from your sign-in name (claim “%(claim)s”)."
+
+msgid "Vom Anmeldedienst übermittelt."
+msgstr "Sent by your sign-in service."
+
+msgid "Keine E-Mail-Adresse vom Anmeldedienst übermittelt."
+msgstr "No email address sent by your sign-in service."
+
+msgid "Ohne Adresse kann Tutti kein Gravatar abrufen."
+msgstr "Without an address, Tutti cannot fetch a Gravatar."
+
 msgid "Profilbilder sind in dieser Installation abgeschaltet, es erscheinen deine Initialen."
 msgstr "Profile pictures are turned off in this installation, your initials are shown."
 
@@ -1626,3 +1641,52 @@ msgstr "Please enter a complete web address with http:// or https://."
 
 msgid "Die Webadresse darf höchstens {max} Zeichen lang sein."
 msgstr "The web address may be at most {max} characters long."
+
+# Own profile picture (#611)
+msgid "Das Bild hast du selbst hochgeladen. Es geht dem Bild deines Anmeldedienstes vor und bleibt, bis du es entfernst."
+msgstr "You uploaded this picture yourself. It takes precedence over the picture of your sign-in service and stays until you remove it."
+
+msgid "Du hast noch kein Bild. Lade eins hoch, sonst erscheinen deine Initialen."
+msgstr "You have no picture yet. Upload one, otherwise your initials are shown."
+
+msgid "Eigenes Bild hochladen"
+msgstr "Upload your own picture"
+
+msgid "Hochladen"
+msgstr "Upload"
+
+msgid "PNG, JPEG oder WebP, höchstens 1 MB. Tutti verkleinert das Bild auf höchstens 256 Pixel und speichert es nur auf diesem Server."
+msgstr "PNG, JPEG or WebP, at most 1 MB. Tutti shrinks the picture to at most 256 pixels and stores it only on this server."
+
+msgid "Bild entfernen"
+msgstr "Remove picture"
+
+msgid "Profilbild gespeichert."
+msgstr "Profile picture saved."
+
+msgid "Profilbild entfernt."
+msgstr "Profile picture removed."
+
+msgid "Das Bild ist zu groß, erlaubt ist 1 MB."
+msgstr "The picture is too large, 1 MB is allowed."
+
+msgid "Bitte eine PNG-, JPEG- oder WebP-Datei hochladen."
+msgstr "Please upload a PNG, JPEG or WebP file."
+
+msgid "Das Bild hat zu viele Pixel."
+msgstr "The picture has too many pixels."
+
+msgid "Das Bild lässt sich nicht lesen."
+msgstr "The picture cannot be read."
+
+msgid "Tutti: Vereinsverwaltung für Musikvereine. Noten, Inventar und mehr in einer modernen Oberfläche."
+msgstr "Tutti: club management for music groups. Scores, inventory and more in a modern interface."
+
+msgid "Anmelden"
+msgstr "Sign in"
+
+msgid "Weiter zur Anmeldung"
+msgstr "On to the sign-in"
+
+msgid "Du wirst zur Anmeldung weitergeleitet."
+msgstr "You are being forwarded to the sign-in."

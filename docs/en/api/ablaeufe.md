@@ -188,6 +188,9 @@ A set is a main item with parts (for example a drum kit with cymbals and stands)
 
 1. **Recognize a set:** `ItemOut.part_ids` on the main item names the parts (as far as the group sees them); `ItemOut.parent_id` on the part names the main item.
 2. **Form or dissolve a set:** `PATCH …/inventory/items/{item_id}` with `parent_id` on the part puts it into the set, `null` removes it. Only the primary group may do this (`403` otherwise). On `409` the part is already in another set; on `422` the app shows the `detail`.
+   - **Search candidates:** `GET …/inventory/items/{item_id}/part-candidates?q=…` on the main item lists the items that can become a part (filters `area`, `category_id`, pages as in the item list). The list is empty if the item itself cannot be a main item.
+   - **Add several:** The app lets the user tick hits and sends `POST …/inventory/items/{item_id}/parts` with `item_ids`. All or nothing: on `422` with `detail.problems` it shows the `label` and `error` per `item_id`, nothing changes, and the selection stays for correction. On success the response is the main item with the new `part_ids`.
+   - **Assign when creating:** `POST …/inventory/items` with `parent_id` creates the new item directly as a part. If the set refuses it, the answer is `422` and nothing is created.
 3. **Issue:** `POST …/inventory/items/{item_id}/loans` with `with_parts: true` on the main item. The response `ItemLoanOut` contains in `parts` the loans of the parts issued with it. What could not be issued is listed with the reason in `skipped`; the app shows it, and the remaining parts are out anyway.
 4. **Take back:** `POST …/inventory/loans/{item_loan_id}/return` with `with_parts: true` on the main piece also takes back the open parts that went to the same recipient. A part can also be taken back individually via its own loan.
 
@@ -278,6 +281,16 @@ The app keeps the group's planning for the event day available offline (#451): p
 
 Writing stays online with the existing routes. What the app changes without a network (above all checks in checklists and the state of tasks), it sends later via these routes, changes to a shift with its `version` (stale: `409`); the most recently sent state applies, and the history of the project or task records every change (see [Checking off a checklist on the event day](#checking-off-a-checklist-on-the-event-day)).
 
+## Noting feedback, also without a network
+
+Participants note during the event what went well or badly (#620), also where there is no network. Whoever has `organisation.lesen`, or is assigned in the project with `organisation.eigene`, may note it, module `organisation`.
+
+1. **Noting:** The app gives every entry its own `client_id` (UUID) and remembers the moment of capture as `noted_at`. Online it sends `POST …/projects/{project_id}/feedback` at once, without a network it puts the entry in a queue.
+2. **Sending:** As soon as a network is back, the app sends each queued entry with `client_id` and `noted_at`. `201` means created. `200` means the entry was already there (for example because the first response got lost), the app takes the response and removes it from the queue. On `409` with `client_id_taken` the `client_id` belongs to another project or author: the app picks a new `client_id` and sends the entry again.
+3. **Photos:** The app attaches photos only once the entry exists: `POST …/feedback/{feedback_id}/photo`. On `409` with `quota_exceeded` the account's storage is full, on an error it retries later. The files of a photo come from `file_url` and `preview_url` in `photos` of the entry (`GET …/feedback/{feedback_id}/photos/{photo_id}/file` and `…/preview`); they work with `organisation.eigene` alone.
+4. **Sync:** `GET …/organisation/changes` brings the account its own entries in `feedback`, their photos in `documents` (with `feedback_id`, only for accounts with `organisation.lesen`; the photos of other people's entries come only for those who evaluate) and deleted entries in `deleted` with `kind` = `feedback`. Entries of other members never come, not even for those who evaluate. Evaluation (status, merging, change of a template) stays online. After the lead of a project changes, the feedback photos are correct only after a full sync (without `cursor`): the new lead does not get the photos of other people's entries before, the former lead keeps those already loaded.
+5. **Evaluating:** Whoever has `organisation.feedback` or leads the project reads all entries with `GET …/projects/{project_id}/feedback`, sets `status`, merges duplicates with `POST …/feedback/merge` and prepares the change of a template with `POST …/feedback/{feedback_id}/apply-to-template` (`confirm: false` only shows the preview). Only whoever also has `organisation.vorlagen` may confirm (`confirm: true`).
+
 ## Uploading a document to a project
 
 For photos and documents in the Organization module (#449, `organisation.schreiben`):
@@ -304,6 +317,22 @@ For suppliers, authorities, and helpers (#449):
 3. **Link to a project:** `POST …/projects/{project_id}/contacts` with `contact_id` and `role` (`organisation.schreiben`), `PATCH|DELETE …/contact-links/{contact_link_id}` changes the role or removes the link.
 4. **Deleted contact:** The link remains with `role`; `contact_id` and `contact` are `null`. The app shows “Contact deleted”.
 
+## Printing info sheets for helpers
+
+For events with a shift plan (#607). Setting up and printing for others requires `organisation.schichten`, the own sheet `organisation.eigene`.
+
+1. **Set up:** `GET …/projects/{project_id}/info-sheet` reads texts and switches (`own: false` means the group's texts), `PUT` stores them. Place and hint per area are set at `…/shift-areas`.
+2. **Print for everybody:** `GET …/projects/{project_id}/info-sheets.pdf` returns the sheets by last name, with `person_id`, `day`, or `area_id` only a part. `format=a5` (default) puts two on A4 landscape, `a4` one per page. `duplex` is on by default. The app downloads the file and hands it to the share dialog.
+3. **Own sheet:** `GET …/mine/info-sheet.pdf` (optionally `project_id`), `404` when the member has nothing to do.
+
+## Printing slips of the bring list
+
+For cakes and the like with a slip to hand in (#608). Setting up templates needs `organisation.vorlagen`, printing `organisation.helfer`.
+
+1. **Template:** `GET …/bring-slip-templates` lists them, `POST …/bring-slip-templates/example` creates the template "Kuchen", `POST` a custom one. The picture comes with `PUT …/{slip_template_id}/image`.
+2. **Link a category:** `PATCH …/bring-categories/{bring_category_id}` with `slip_template_id`, `drop_off_place` and `drop_off_from`.
+3. **Print:** `GET …/projects/{project_id}/bring-slips.pdf` with `day`, `category_id` or `pledge_id` and optionally `blank`, `format`, `duplex`. On the first print every commitment gets its `slip_numbers`, which stay the same afterwards. The app downloads the file and hands it to the share dialog.
+
 ## Templates and recurring events
 
 For events that return every year (#448). The routes need `organisation.vorlagen`, creating a project additionally `organisation.schreiben`; the app hides the buttons without the permission.
@@ -311,8 +340,20 @@ For events that return every year (#448). The routes need `organisation.vorlagen
 1. **Save as a template:** `GET …/projects/{project_id}/people` returns the people with `person_key`. The app lets the user enter a function per person and sends them in `roles` to `POST …/projects/{project_id}/template`. With `template_id` it replaces an existing template. States, checks, and done days stay behind in the project.
 2. **Preview:** `GET …/templates/{template_id}/preview?anchor=2027-06-12` shows the entries with their new days and per function the person who most often held it last. Nothing is written.
 3. **Create a project:** `POST …/templates/{template_id}/projects` with `name`, `anchor`, and optionally `people` and `lead`. What is missing takes the suggestion. The app sends along the people changed in the preview. The project carries `origin_template_id` and, as `origin_project_id`, the template's last project.
-4. **Plan next time without a template:** `POST …/projects/{project_id}/copy` with `name` and a new `anchor` copies the project to the new day; contacts come along, states and checks do not.
+4. **Plan next time without a template:** `POST …/projects/{project_id}/copy` with `name` and a new `anchor` copies the project to the new day; contacts and the info sheet (texts, switches, contact, places of the areas) come along, states and checks do not. A template takes over texts and switches, never the contact.
 5. **Shift:** `POST …/projects/{project_id}/shift` with `anchor` (new day) or `days` (number, not 0). All days of the project move along; the history names the event `shifted`.
+
+## Subscribing to the calendar
+
+Tasks, shifts and event days in the calendar of the phone (#604). The app offers it when `GET /server` lists the key `calendar_feed` in `features`.
+
+1. **Read the state:** `GET /me/calendar` shows whether a link exists (`exists`), when a calendar last fetched it, and the selectable `kinds`. If `kinds` is empty there is nothing to subscribe to for the user, and the app hides the subscription.
+2. **Subscribe:** `POST /me/calendar` (optionally with `kinds`) creates the link. The app hands `webcal_url` to the system; iOS and macOS open their calendar app with it and set up the subscription. Google Calendar cannot do `webcal://`: there the user copies `url` (https) and pastes it in the browser under "Other calendars" > "From URL"; the app offers "Copy link" for this.
+3. **Link only now:** The server stores only a hash, later responses never contain the link. The app does not store it and shows it only in this session. If the user needs it again, it calls `POST` again: that makes the old link invalid at once, and the subscription must be set up anew. The app warns beforehand.
+4. **Change the choice:** `PUT /me/calendar/kinds` with `kinds`. The link stays; the calendar picks up the choice at its next refresh (Google often only after hours).
+5. **Stop:** `DELETE /me/calendar` deletes the link. The user removes the subscription in the calendar themselves; until then the calendar fetches into the void (`404`).
+
+The calendar is read only: ticking off and changing still happen in Tutti only.
 
 ## Exporting an account
 

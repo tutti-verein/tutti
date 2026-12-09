@@ -41,6 +41,7 @@ from tutti.modules.organisation.blueprint import (
     check_package,
     check_task,
     describe_offset,
+    keep_origin,
     package_names,
     read_template,
 )
@@ -750,7 +751,8 @@ def _save_entry(
         entry = _entry_of(kind, form, plan, new_key)
         for index, existing in enumerate(entries):
             if existing.key == new_key:
-                entries[index] = entry
+                # Where feedback put the entry (#620) is not part of the form, it stays
+                entries[index] = keep_origin(existing, entry)
                 break
         else:
             entries.append(entry)

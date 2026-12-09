@@ -44,6 +44,8 @@ x-tutti: &tutti
     OIDC_ADMIN_GROUPS: ${OIDC_ADMIN_GROUPS}
     # Groups of which a user needs one to log in at all; empty lets in whom the provider admits
     OIDC_REQUIRED_GROUPS: ${OIDC_REQUIRED_GROUPS:-}
+    # Email address from preferred_username/upn when the email claim is missing, off by default
+    OIDC_EMAIL_FROM_USERNAME: ${OIDC_EMAIL_FROM_USERNAME:-false}
     # aud of the native app's tokens; empty switches the API off
     OIDC_API_AUDIENCE: ${OIDC_API_AUDIENCE:-}
     # Client id of the native app, published at /api/v1/server (empty takes the audience)
@@ -70,8 +72,12 @@ x-tutti: &tutti
     DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-de}
     # Fetch the profile picture of the IdP at login (claim "picture")
     OIDC_FETCH_PICTURE: ${OIDC_FETCH_PICTURE:-true}
+    # Entra only: request User.Read and fetch the photo from Microsoft Graph at login (#611)
+    OIDC_GRAPH_PHOTO: ${OIDC_GRAPH_PHOTO:-true}
     # Gravatar of the email address when the IdP has no picture, off by default (see docs/profilbilder.md)
     GRAVATAR_FALLBACK: ${GRAVATAR_FALLBACK:-false}
+    # Members may upload their own profile picture (#611)
+    PROFILE_PICTURE_UPLOAD: ${PROFILE_PICTURE_UPLOAD:-true}
     # Email over an external SMTP relay (#547); empty SMTP_HOST switches email off, port 0 takes the
     # usual port of SMTP_SECURITY. SMTP_PASSWORD comes from .env.local or a secret, never from .env
     SMTP_HOST: ${SMTP_HOST:-}
@@ -85,6 +91,8 @@ x-tutti: &tutti
     # false accepts a self-signed certificate of the relay
     SMTP_VERIFY_TLS: ${SMTP_VERIFY_TLS:-true}
     MAX_UPLOAD_MB: ${MAX_UPLOAD_MB}
+    # Calendar subscription with a secret link (#604), false switches it off
+    CALENDAR_FEEDS_ENABLED: ${CALENDAR_FEEDS_ENABLED:-true}
     # Limits of the quota profiles apply only when true, the counters always run
     QUOTAS_ENABLED: ${QUOTAS_ENABLED:-false}
     # Prometheus metrics at /metrics, keep the route inside the internal network

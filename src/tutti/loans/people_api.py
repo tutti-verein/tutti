@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
+from tutti.history.anonymous import api_recipient
 from tutti.loans.api import LoanOut, row_out
 from tutti.loans.people import (
     MAX_PERSON_LOANS,
@@ -125,7 +126,7 @@ def recipient_out(person: Recipient) -> RecipientOut:
     return RecipientOut(
         kind=person.kind,
         membership_id=person.membership_id,
-        name=person.name,
+        name=api_recipient(person.name) or person.name,
         contact=person.contact,
         member_left=person.member_left,
     )

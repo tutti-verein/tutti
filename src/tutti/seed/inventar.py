@@ -318,6 +318,7 @@ EN = {
     "Elektroprüfung": "Electrical safety test",
     "Bestanden": "Passed",
     "Ventil klemmt": "Valve sticking",
+    "Wasserklappe undicht": "Water key leaks",
     "Polster erneuert": "Pads replaced",
     "Inventur vor dem Jahreskonzert": "Stocktaking before the annual concert",
     "Leihinstrument für die Ausbildung": "Loan instrument for training",
@@ -513,6 +514,18 @@ def seed_inventory(db: Session, group: Group, without: frozenset[str] = frozense
             reported_on=now - timedelta(days=10),
             provider=text(group, "Musikhaus Muster"),
             cost=Decimal("180.00"),
+        ),
+    )
+    # Only reported, not yet at the workshop: shows the badge "Reparatur offen" next to the Tuba's
+    # "In Reparatur" (#654)
+    create_record(
+        db,
+        created[text(group, "Tenorhorn")],
+        MaintenanceValues(
+            kind=MaintenanceKind.REPAIR,
+            status=MaintenanceStatus.OPEN,
+            description=text(group, "Wasserklappe undicht"),
+            reported_on=now - timedelta(days=3),
         ),
     )
     # Within this year, also early in January

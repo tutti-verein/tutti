@@ -1,9 +1,19 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Print view of the shift plan (#541, shift_routes.print_shift_plan): a sheet per day in A4 landscape (print.css,
-   @page shiftplan) in the design of the group, like the old spreadsheet: the times on the left, a column per area
-   with responsible people, first and last, in the cells the people ("?" for vorläufig, own time), placeholders and
-   a "?" per open place. Phone numbers never appear. The toolbar never prints. Context: project, group, grids,
-   back, pdf_url, design_url, logo_url, drawn_on and the labels. #}
+{# Print view of the shift plan (#541, #606, shift_routes.print_shift_plan): a sheet per day in A4 or A3 landscape
+   (print.css, @page shiftplan and shiftplan-a3) that looks like the PDF (shift_pdf.py): the letterhead of the group
+   (logo at the top right, never an SVG like in the PDF; group name and title in the heading font, the title in the
+   primary colour), the day, then the times on the left and a column per area under a bar in the colour of the area,
+   with responsible people, first and last; in the cells the people ("?" for vorläufig, own time), placeholders and a
+   "?" per open place. Names wrap and stand in two columns where a cell is wide enough. print.js shrinks each day to
+   one page down to the smallest readable size and shows the note "<Tag> passt nicht auf A4, drucke A3" when that is
+   not enough. Phone numbers never appear. The switch "Lücken und ungefragte Personen markieren" (#614, off for the
+   sheet to hang up) marks like the PDF: a red striped bar at a shift with places missing and its "?" line white on dark red with the number ("2 fehlen"),
+   a yellow highlight behind the name of a person not asked yet (only with organisation.helfer), a legend at the foot of each sheet,
+   outside the fitted block, which is measured shorter by its height. Unlike the PDF the view always writes the number
+   missing; print.js shrinks the day instead.
+   The toolbar never prints. Context: project, group, grids, back, pdf_url, paper, papers (label and link per paper),
+   marks (PlanMarks), marks_on, marks_urls, can_helpers, gap_text, logo, day_title, overflow_note, design_url,
+   logo_url, drawn_on and the labels. #}
 <!doctype html>
 <html lang="{{ current_language() }}">
 <head>
@@ -19,64 +29,92 @@
 <body>
   <div class="toolbar">
     <a href="{{ back }}">{{ _("Zurück") }}</a>
+    <nav class="variants" aria-label="{{ _("Papierformat") }}">
+      {% for key, (label, url) in papers.items() %}
+      <a href="{{ url }}"{% if key == paper %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% set marks_label = _("Lücken und ungefragte Personen markieren") if can_helpers else _("Lücken markieren") %}
+    <nav class="variants" aria-label="{{ marks_label }}">
+      <span>{{ marks_label }}</span>
+      <a href="{{ marks_urls[false] }}"{% if not marks_on %} aria-current="page"{% endif %}>{{ _("Aus") }}</a>
+      <a href="{{ marks_urls[true] }}"{% if marks_on %} aria-current="page"{% endif %}>{{ _("An") }}</a>
+    </nav>
     <a href="{{ pdf_url }}">{{ _("PDF") }}</a>
     <button type="button" data-print>{{ _("Drucken") }}</button>
   </div>
   {% macro roles(label, entries) %}{% if entries %}<small>{{ label }}: {% for entry in entries %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}{% endmacro %}
   {% for grid in grids %}
-  <main class="sheet shift-sheet">
-    <header class="sheet-header">
-      {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _('Logo %(name)s', name=group.name) }}">{% endif %}
-      <div>
-        <p class="group-name">{{ group.name }} · {{ _("Stand %(date)s", date=drawn_on|date_de) }}</p>
-        <h1>{{ _("Schichtplan %(project)s", project=project.name) }}</h1>
-        <p class="event">{{ grid.day.day|date_de }} · {{ day_kind_labels[grid.day.kind.value] }}{% if grid.day.title %} · {{ grid.day.title }}{% endif %}</p>
-      </div>
-    </header>
-    {% if grid.firsts.get(none) or grid.lasts.get(none) %}
-    <p class="event-roles">{{ roles(_("Erster"), grid.firsts.get(none)) }} {{ roles(_("Letzter"), grid.lasts.get(none)) }}</p>
-    {% endif %}
-    {% if grid.rows %}
-    <table class="shift-plan">
-      <thead>
-        <tr>
-          <th class="slot">{{ _("Zeit") }}</th>
-          {% for area in grid.areas %}
-          <th>{{ area.name }}
-            {{ roles(_("Verantw."), grid.leads.get(area.id)) }}
-            {{ roles(_("Erster"), grid.firsts.get(area.id)) }}
-            {{ roles(_("Letzter"), grid.lasts.get(area.id)) }}
-          </th>
-          {% endfor %}
-        </tr>
-      </thead>
-      <tbody>
-        {% for slot, cells in grid.rows %}
-        <tr>
-          <th class="slot" scope="row">{{ slot.text }}</th>
-          {% for area in grid.areas %}
-          <td>
-            {% for view in cells.get(area.id, []) %}
-            {% if view.shift.label or cells.get(area.id)|length > 1 %}<span class="label">{{ view.shift.label or view.time_text }}</span>{% endif %}
-            <ul>
-              {% for entry in view.entries %}
-              <li>{{ entry.name }}{% if entry.kind == "placeholder" %} ({{ entry.assignment.places }}){% endif %}{% if entry.assignment.tentative %} ?{% endif %}{% if entry.own_time %} ({{ entry.own_time }}){% endif %}</li>
-              {% endfor %}
-            </ul>
-            {% if view.figures.open %}<span class="open">{% for n in range(view.figures.open) %}? {% endfor %}</span>{% endif %}
+  <main class="sheet shift-sheet shift-{{ paper }}">
+    {# With marks the legend below takes 5 mm (7 mm on A3) of the page, the table is fitted to the rest #}
+    {% if marks.active %}{% set fit_height = '262mm' if paper == 'a3' else '185mm' %}{% else %}{% set fit_height = '269mm' if paper == 'a3' else '190mm' %}{% endif %}
+    <div class="sheet-body" data-fit data-fit-height="{{ fit_height }}" data-fit-min="0.65">
+      <header class="letterhead">
+        {% if logo %}<img src="{{ logo_url }}" alt="{{ _('Logo %(name)s', name=group.name) }}">{% endif %}
+        <div>
+          <p class="group-name">{{ group.name }}</p>
+          <h1>{{ _("Schichtplan %(project)s", project=project.name) }}</h1>
+        </div>
+      </header>
+      <p class="shift-day">
+        <span class="day-title">{{ day_title(grid) }}</span>
+        <span class="stand">{{ _("Stand %(date)s", date=drawn_on|date_de) }}</span>
+      </p>
+      {% if grid.firsts.get(none) or grid.lasts.get(none) %}
+      <p class="event-roles">{{ roles(_("Erster"), grid.firsts.get(none)) }} {{ roles(_("Letzter"), grid.lasts.get(none)) }}</p>
+      {% endif %}
+      <p class="fit-note" data-fit-note hidden>{{ overflow_note(grid) }}</p>
+      {% if grid.rows %}
+      <table class="shift-plan">
+        <thead>
+          <tr>
+            <th class="slot">{{ _("Zeit") }}</th>
+            {% for area in grid.areas %}
+            <th class="area-{{ area.color or 'gruppe' }}">{{ area.name }}
+              {{ roles(_("Verantw."), grid.leads.get(area.id)) }}
+              {{ roles(_("Erster"), grid.firsts.get(area.id)) }}
+              {{ roles(_("Letzter"), grid.lasts.get(area.id)) }}
+            </th>
             {% endfor %}
-          </td>
+          </tr>
+        </thead>
+        <tbody>
+          {% for slot, cells in grid.rows %}
+          <tr>
+            <th class="slot" scope="row">{{ slot.text }}</th>
+            {% for area in grid.areas %}
+            <td>
+              {% for view in cells.get(area.id, []) %}
+              {% set gap = marks.gap(view) %}
+              {% if gap %}<div class="gap">{% endif %}
+              {% if view.shift.label or cells.get(area.id)|length > 1 %}<span class="label">{{ view.shift.label or view.time_text }}</span>{% endif %}
+              <ul{% if view.entries|length >= 3 %} class="names"{% endif %}>
+                {% for entry in view.entries %}
+                <li>{% if marks.unasked(entry) %}<span class="unasked">{% endif %}{{ entry.name }}{% if entry.kind == "placeholder" %} ({{ entry.assignment.places }}){% endif %}{% if entry.assignment.tentative %}&nbsp;?{% endif %}{% if entry.own_time %} ({{ entry.own_time }}){% endif %}{% if marks.unasked(entry) %}</span>{% endif %}</li>
+                {% endfor %}
+              </ul>
+              {% if view.figures.open %}<span class="open">{% for n in range(view.figures.open) %}? {% endfor %}{% if gap %}{{ gap_text(view.figures.open) }}{% endif %}</span>{% endif %}
+              {% if gap %}</div>{% endif %}
+              {% endfor %}
+            </td>
+            {% endfor %}
+          </tr>
           {% endfor %}
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}
-    <p>{{ _("An diesem Tag gibt es keine Schichten.") }}</p>
+        </tbody>
+      </table>
+      {% else %}
+      <p>{{ _("An diesem Tag gibt es keine Schichten.") }}</p>
+      {% endif %}
+    </div>
+    {% if marks.active %}
+    <footer class="shift-legend">
+      {% if marks.gaps %}<span class="legend-gap">{{ _("Schicht mit fehlenden Plätzen") }}</span>{% endif %}
+      {% if marks.asked is not none %}<span class="legend-unasked">{{ _("noch nicht gefragt") }}</span>{% endif %}
+    </footer>
     {% endif %}
   </main>
   {% else %}
-  <main class="sheet"><p>{{ _("Der Schichtplan hat noch keine Tage.") }}</p></main>
+  <main class="sheet shift-sheet shift-{{ paper }}"><p>{{ _("Der Schichtplan hat noch keine Tage.") }}</p></main>
   {% endfor %}
 </body>
 </html>

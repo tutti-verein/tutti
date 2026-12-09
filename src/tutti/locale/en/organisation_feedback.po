@@ -1,0 +1,330 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the feedback of events in the organisation module (#620): service, pages, PDF.
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Feedback zu Projekten auswerten, zusammenführen und in Vorlagen übernehmen"
+msgstr "Evaluate the feedback of projects, merge it and take it into templates"
+
+msgid "Verpflegung"
+msgstr "Catering"
+
+msgid "Personal"
+msgstr "Staff"
+
+msgid "Ablauf"
+msgstr "Process"
+
+msgid "Verworfen"
+msgstr "Rejected"
+
+msgid "Vor der Veranstaltung"
+msgstr "Before the event"
+
+msgid "Während der Veranstaltung"
+msgstr "During the event"
+
+msgid "Nach der Veranstaltung"
+msgstr "After the event"
+
+msgid "Gering"
+msgstr "Low"
+
+msgid "Wichtig"
+msgstr "Important"
+
+msgid "Bitte einen Text eingeben."
+msgstr "Please enter a text."
+
+msgid "Diese Auswahl gehört nicht zum Projekt."
+msgstr "This choice does not belong to the project."
+
+msgid "Diese Kennung gehört schon zu einem anderen Eintrag."
+msgstr "This id already belongs to another entry."
+
+msgid "Ein Projekt hat höchstens {limit} Feedback-Einträge."
+msgstr "A project has at most {limit} feedback entries."
+
+msgid "Der Zeitpunkt braucht eine Zeitzone."
+msgstr "The moment needs a time zone."
+
+msgid "Den Status setzt, wer das Feedback auswertet."
+msgstr "The status is set by whoever evaluates the feedback."
+
+msgid "Foto zu Feedback"
+msgstr "Feedback photo"
+
+msgid "Dieser Eintrag ist schon mit einem anderen zusammengeführt."
+msgstr "This entry is already merged into another one."
+
+msgid "Bitte mindestens zwei Einträge wählen."
+msgstr "Please choose at least two entries."
+
+msgid "Arbeitspaket: {name}"
+msgstr "Work package: {name}"
+
+msgid "Aufgabe: {name}"
+msgstr "Task: {name}"
+
+msgid "Schicht: {name}"
+msgstr "Shift: {name}"
+
+msgid "{change} (Vorlage {template})"
+msgstr "{change} (template {template})"
+
+msgid "Neuer Checklistenpunkt"
+msgstr "New checklist item"
+
+msgid "Aufgabe auf einen anderen Tag legen"
+msgstr "Move a task to another day"
+
+msgid "Neue Aufgabe „{title}“ ({days})"
+msgstr "New task “{title}” ({days})"
+
+msgid "Neuer Punkt „{title}“ in der Checkliste „{name}“"
+msgstr "New item “{title}” in the checklist “{name}”"
+
+msgid "Aufgabe „{title}“ verschoben: {before} → {after}"
+msgstr "Task “{title}” moved: {before} → {after}"
+
+msgid "Das Projekt stammt aus keiner Vorlage. Bitte eine Vorlage wählen."
+msgstr "The project was not made from a template. Please choose a template."
+
+msgid "Bitte eine Checkliste der Liste wählen."
+msgstr "Please choose a checklist from the list."
+
+msgid "Bitte eine Checkliste wählen oder einen Namen für eine neue eingeben."
+msgstr "Please choose a checklist or enter a name for a new one."
+
+msgid "Bitte eine Aufgabe der Vorlage wählen."
+msgstr "Please choose a task of the template."
+
+msgid "Bitte einen neuen Tag eingeben."
+msgstr "Please enter a new day."
+
+msgid "Dieser Eintrag ist mit einem anderen zusammengeführt."
+msgstr "This entry is merged into another one."
+
+msgid "Nur Einträge mit dem Status „Übernehmen“ lassen sich in die Vorlage übernehmen."
+msgstr "Only entries with the status “Adopt” can be taken into the template."
+
+msgid "Feedback: {name}"
+msgstr "Feedback: {name}"
+
+msgid "{num} Eintrag"
+msgid_plural "{num} Einträge"
+msgstr[0] "{num} entry"
+msgstr[1] "{num} entries"
+
+msgid "Noch kein Feedback."
+msgstr "No feedback yet."
+
+msgid "Seite {page} von {pages}"
+msgstr "Page {page} of {pages}"
+
+msgid "Neueste zuerst"
+msgstr "Newest first"
+
+msgid "Älteste zuerst"
+msgstr "Oldest first"
+
+msgid "Nach Kategorie"
+msgstr "By category"
+
+msgid "Nach Status"
+msgstr "By status"
+
+msgid "Nach Wichtigkeit"
+msgstr "By importance"
+
+msgid "Vorlage „{template}“ geändert: {change}"
+msgstr "Template “{template}” changed: {change}"
+
+msgid "Im Text suchen"
+msgstr "Search the text"
+
+msgid "ohne Kategorie"
+msgstr "without category"
+
+msgid "Verfasser"
+msgstr "Author"
+
+msgid "Feedback gespeichert."
+msgstr "Feedback saved."
+
+msgid "Bitte einen Wert der Liste wählen."
+msgstr "Please choose a value from the list."
+
+msgid "Feedback gelöscht."
+msgstr "Feedback deleted."
+
+msgid "Foto gespeichert."
+msgstr "Photo saved."
+
+msgid "Einträge zusammengeführt."
+msgstr "Entries merged."
+
+msgid "Eintrag getrennt."
+msgstr "Entry split off."
+
+msgid "Feedback {name}"
+msgstr "Feedback {name}"
+
+msgid "Was ist dir aufgefallen?"
+msgstr "What did you notice?"
+
+msgid "z. B. Am Zelt fehlt eine Steckdose für die Kasse"
+msgstr "e.g. The tent lacks a socket for the till"
+
+msgid "Enter speichert, Umschalt+Enter beginnt eine neue Zeile. Kategorie, Foto und Verknüpfung kannst du später ergänzen."
+msgstr "Enter saves, Shift+Enter starts a new line. You can add category, photo and link later."
+
+msgid "Zum Zusammenführen auswählen"
+msgstr "Select for merging"
+
+msgid "(gelöschtes Konto)"
+msgstr "(deleted account)"
+
+msgid "In Vorlage übernommen: %(change)s"
+msgstr "Taken into the template: %(change)s"
+
+msgid "%(num)s zusammengeführter Eintrag"
+msgid_plural "%(num)s zusammengeführte Einträge"
+msgstr[0] "%(num)s merged entry"
+msgstr[1] "%(num)s merged entries"
+
+msgid "Trennen"
+msgstr "Split off"
+
+msgid "Ergänzen"
+msgstr "Add details"
+
+msgid "In Vorlage übernehmen"
+msgstr "Take into template"
+
+msgid "Feedback"
+msgstr "Feedback"
+
+msgid "Alle Einträge"
+msgstr "All entries"
+
+msgid "Deine Einträge"
+msgstr "Your entries"
+
+msgid "%(shown)s von %(num)s Eintrag"
+msgid_plural "%(shown)s von %(num)s Einträgen"
+msgstr[0] "%(shown)s of %(num)s entry"
+msgstr[1] "%(shown)s of %(num)s entries"
+
+msgid "Einträge ankreuzen, die dasselbe sagen. Der oberste bleibt, die anderen hängen darunter."
+msgstr "Tick entries that say the same. The top one stays, the others hang below it."
+
+msgid "Zusammenführen"
+msgstr "Merge"
+
+msgid "Keine Einträge zu diesem Filter."
+msgstr "No entries for this filter."
+
+msgid "Noch kein Feedback. Was dir auffällt, gleich oben eintragen."
+msgstr "No feedback yet. Note what you notice right above."
+
+msgid "Name der neuen Checkliste"
+msgstr "Name of the new checklist"
+
+msgid "z. B. Aufbau Festzelt"
+msgstr "e.g. Setting up the marquee"
+
+msgid "Aufgabe verschieben"
+msgstr "Move task"
+
+msgid "Aufgabe der Vorlage"
+msgstr "Task of the template"
+
+msgid "In"
+msgstr "In"
+
+msgid "Vorher"
+msgstr "Before"
+
+msgid "Nachher"
+msgstr "After"
+
+msgid "aus Feedback %(name)s"
+msgstr "from feedback %(name)s"
+
+msgid "Ein neues Projekt aus dieser Vorlage enthält die Änderung. Bestehende Projekte bleiben, wie sie sind."
+msgstr "A new project from this template contains the change. Existing projects stay as they are."
+
+msgid "Die Vorlage ändern darf nur, wer Vorlagen pflegt. Bitte jemanden mit diesem Recht, die Änderung zu bestätigen."
+msgstr "Only those who maintain templates may change the template. Ask someone with this permission to confirm the change."
+
+msgid "Nur Einträge mit dem Status „Übernehmen“ lassen sich in die Vorlage übernehmen. Setze den Status in der Liste."
+msgstr "Only entries with the status “Adopt” can be taken into the template. Set the status in the list."
+
+msgid "Es gibt noch keine Vorlage. Lege zuerst eine Vorlage an, etwa aus diesem Projekt."
+msgstr "There is no template yet. Create a template first, for example from this project."
+
+msgid "Änderung"
+msgstr "Change"
+
+msgid "– bitte wählen –"
+msgstr "– please choose –"
+
+msgid "Nach dem Wechsel der Vorlage „Vorschau“ wählen, dann passen Arbeitspakete, Checklisten und Aufgaben."
+msgstr "After changing the template choose “Preview”, then work packages, checklists and tasks match."
+
+msgid "Neue Aufgabe oder neuer Checklistenpunkt"
+msgstr "New task or new checklist item"
+
+msgid "leer: erste Zeile des Feedbacks"
+msgstr "empty: first line of the feedback"
+
+msgid "z. B. Kassier"
+msgstr "e.g. Treasurer"
+
+msgid "leer: der ganze Text des Feedbacks"
+msgstr "empty: the whole text of the feedback"
+
+msgid "– neue Checkliste –"
+msgstr "– new checklist –"
+
+msgid "Feedback ergänzen"
+msgstr "Add details to feedback"
+
+msgid "– ohne Kategorie –"
+msgstr "– no category –"
+
+msgid "Wichtigkeit"
+msgstr "Importance"
+
+msgid "Gehört zu"
+msgstr "Belongs to"
+
+msgid "– ohne Aufgabe –"
+msgstr "– no task –"
+
+msgid "– ohne Schicht –"
+msgstr "– no shift –"
+
+msgid "Foto hinzufügen"
+msgstr "Add photo"
+
+msgid "Feedback löschen"
+msgstr "Delete feedback"
+
+msgid "Diesen Eintrag wirklich löschen?"
+msgstr "Really delete this entry?"
+
+msgid "Feedback geben"
+msgstr "Give feedback"
+
+msgid "Was dir bei einer Veranstaltung auffällt, gleich notieren, damit es beim nächsten Mal besser läuft."
+msgstr "Note right away what you notice at an event, so it goes better next time."
+
+msgid "Der Schlüssel {key} im Feld {field} gehört nicht zur Vorlage."
+msgstr "The key {key} in the field {field} does not belong to the template."

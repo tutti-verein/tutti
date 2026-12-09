@@ -63,6 +63,32 @@ def accent_key(request: Request) -> str:
     return accent_by_key(chosen or request.app.state.settings.accent).key
 
 
+def link_preview(request: Request) -> dict[str, str]:
+    """Returns the values of the Open Graph and Twitter tags in the head of every page (#589).
+
+    Messengers fetch a link without a login, so the values are the same generic ones for every
+    page and every viewer: name of the installation, a fixed description and the app icon. Page
+    titles, group names and the query string (it may hold tokens) never get in.
+
+    :param request: Current request; only its path and the settings are used.
+    :return: ``site_name``, ``description`` (translated), ``image`` (the 512 px icon in the
+        accent of the installation) and ``url``, all absolute through ``BASE_URL``.
+    """
+    settings = request.app.state.settings
+    base_url = settings.base_url.rstrip("/")
+    accent = accent_by_key(settings.accent).key
+    icon = request.app.url_path_for("static", path=f"icons/{accent}/icon-512.png")
+    return {
+        "site_name": settings.instance_name,
+        "description": _(
+            "Tutti: Vereinsverwaltung für Musikvereine. Noten, Inventar und mehr in einer "
+            "modernen Oberfläche."
+        ),
+        "image": f"{base_url}{icon}",
+        "url": f"{base_url}{request.url.path}",
+    }
+
+
 # Registered first: "swatches" would otherwise be taken for the key of the next route
 @router.get("/theme/swatches.css")
 def swatch_stylesheet(request: Request) -> Response:

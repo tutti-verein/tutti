@@ -13,6 +13,7 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from tutti.auth.providers import (
+    GRAPH_PHOTO_SCOPE,
     ProviderName,
     check_api,
     check_api_issuer,
@@ -68,6 +69,10 @@ class Settings(BaseSettings):
     # everybody the provider lets through. OIDC_ADMIN_GROUPS always count, so no admin is locked
     # out. Checked before the user is created.
     oidc_required_groups: Annotated[list[str], NoDecode] = []
+    # Without an "email" claim, take the address from "preferred_username", else "upn", when it
+    # looks like an address (#612). Off by default: only right when the login name (UPN) is the
+    # real mail address, as often with Entra ID.
+    oidc_email_from_username: bool = False
     # Audience (``aud``) the access tokens of the native app must carry to use /api/v1. Empty
     # switches the API off, its routes then answer 404.
     oidc_api_audience: str = ""
@@ -113,8 +118,19 @@ class Settings(BaseSettings):
     # Fetch the profile picture (claim "picture") of the IdP at login and serve it itself. Off keeps
     # the initials and deletes stored pictures at the next login.
     oidc_fetch_picture: bool = True
-    # Without a picture from the IdP (Entra has none), fetch the Gravatar of the email address on
-    # the server side. Off by default: Gravatar learns the hash of the address at every login.
+    # Only with OIDC_PROVIDER=entra and OIDC_FETCH_PICTURE (#611): the web login asks for the
+    # delegated Graph permission User.Read as well, and the server fetches the photo of the member
+    # from Microsoft Graph with the access token of that login. The permission needs admin consent
+    # before the update: without it Entra shows a consent page, or fails the login when user consent
+    # is blocked in the tenant. An OIDC_SCOPES set by the operator wins and is used as given.
+    oidc_graph_photo: bool = True
+    # Members may upload their own profile picture on the profile page and over the API (#611).
+    # Off: uploading answers 404 and the page has no controls, pictures already uploaded stay and
+    # can still be removed. For clubs that want only the pictures of the identity provider.
+    profile_picture_upload: bool = True
+    # Without a usable picture from the IdP (none, or a claim on another host like the Graph
+    # photo of Entra, #610), fetch the Gravatar of the email address on the server side. Off by
+    # default: Gravatar learns the hash of the address at every login.
     gravatar_fallback: bool = False
 
     # Outgoing email over an external SMTP relay (#547), see tutti.mail. Empty SMTP_HOST switches
@@ -141,6 +157,9 @@ class Settings(BaseSettings):
     accent: str = "petrol"
 
     max_upload_mb: int = 100
+    # Personal calendar subscription with a secret link (#604): false hides the page and answers
+    # 404 on the feed and its API, the links stay stored and work again when switched back on
+    calendar_feeds_enabled: bool = True
     # Counters of the quotas (storage, members, groups, import pages) always run, the limits of
     # the quota profiles only apply with this switch (see tutti.quotas)
     quotas_enabled: bool = False
@@ -317,12 +336,24 @@ class Settings(BaseSettings):
         check_scopes(self.oidc_provider, self.oidc_scopes)
         check_api(self.oidc_provider, self.oidc_api_audience, self.oidc_api_scopes)
         preset = preset_for(self.oidc_provider)
-        if not self.oidc_scopes:
+        scopes_defaulted = not self.oidc_scopes
+        if scopes_defaulted:
             self.oidc_scopes = list(preset.scopes)
         self.oidc_groups_claim = self.oidc_groups_claim.strip() or preset.groups_claim
         if not self.oidc_api_scopes:
             self.oidc_api_scopes = list(self.oidc_scopes)
+        if scopes_defaulted and self.graph_photo_enabled:
+            # Only the web login needs it, so after the copy for the API scopes (#611)
+            self.oidc_scopes.append(GRAPH_PHOTO_SCOPE)
         return self
+
+    @property
+    def graph_photo_enabled(self) -> bool:
+        """Tells whether the Entra photo is fetched from Microsoft Graph at login (#611).
+
+        :return: True with ``OIDC_PROVIDER=entra``, ``OIDC_GRAPH_PHOTO`` and ``OIDC_FETCH_PICTURE``
+        """
+        return self.oidc_provider == "entra" and self.oidc_graph_photo and self.oidc_fetch_picture
 
     @property
     def api_userinfo(self) -> bool:

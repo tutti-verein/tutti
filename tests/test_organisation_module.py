@@ -23,6 +23,7 @@ MODULE_PERMISSIONS = {
     "organisation.eigene",
     "organisation.helfer",
     "organisation.schichten",
+    "organisation.feedback",
 }
 MEMBER_PERMISSIONS = {"organisation.lesen", "organisation.eigene"}
 

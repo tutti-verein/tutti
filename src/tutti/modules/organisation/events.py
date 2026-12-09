@@ -4,8 +4,9 @@
 A new or changed project, work package, task, milestone, checklist or checklist item (#447),
 note, document, contact or contact link (#449), helper or helper request (#542), day, area,
 shift, assignment or role of the shift plan (#541), category or pledge of the list to bring
-(#544), reservation or reference to another module (#453) gets the next change number of its
-group in ``change_seq`` (``tutti.change_seq``), the base of the sync of the app (#451).
+(#544), reservation or reference to another module (#453) or feedback entry (#620) gets the next
+change number of its group in ``change_seq`` (``tutti.change_seq``), the base of the sync of the
+app (#451).
 
 For the kinds the sync delivers (``SYNC_KINDS``) a deletion through the session leaves a
 ``PlanningSyncDeletion`` with a number of its own. Rows the database removes or changes along
@@ -13,8 +14,9 @@ with their parent fire no event, so the events number what the app has to learn 
 
 - a dependency travels with its waiting task or milestone (``depends_on``), so adding or removing
   one renumbers that end; deleting a task or milestone renumbers what waited for it;
-- deleting a work package renumbers its tasks, milestones, checklists and notes (the database sets
-  their package to empty), deleting a task the documents that named it;
+- deleting a work package renumbers its tasks, milestones, checklists, notes and feedback entries
+  (the database sets their package to empty), deleting a task the documents and feedback entries
+  that named it, deleting a shift the feedback entries that named it;
 - the contents of a deleted project or checklist leave no record: the app drops them with it;
   the shift plan is the exception: deleting a project, a day, an area or a shift records the rows
   of the shift plan the database removes with it, since an assignment does not name its project;
@@ -41,6 +43,7 @@ from tutti.models import (
     PlanningContact,
     PlanningContactLink,
     PlanningDependency,
+    PlanningFeedback,
     PlanningMilestone,
     PlanningNote,
     PlanningPackage,
@@ -74,6 +77,7 @@ SHIFT_AREA = "shift_area"
 SHIFT = "shift"
 SHIFT_ASSIGNMENT = "shift_assignment"
 SHIFT_ROLE = "shift_role"
+FEEDBACK = "feedback"
 SYNC_KINDS: dict[str, type] = {
     PROJECT: PlanningProject,
     PACKAGE: PlanningPackage,
@@ -89,6 +93,9 @@ SYNC_KINDS: dict[str, type] = {
     SHIFT: PlanningShift,
     SHIFT_ASSIGNMENT: PlanningShiftAssignment,
     SHIFT_ROLE: PlanningShiftRole,
+    # Feedback entries (#620), so the app keeps the entries it captured; each member gets their
+    # own only (``OWN_KINDS``), the evaluation stays online
+    FEEDBACK: PlanningFeedback,
 }
 KIND_OF = {table: kind for kind, table in SYNC_KINDS.items()}
 
@@ -115,6 +122,7 @@ NUMBERED = (
     PlanningBringPledge,
     PlanningReservation,
     PlanningReference,
+    PlanningFeedback,
 )
 
 
@@ -234,6 +242,8 @@ def _shifts_of(connection: Connection, column: object, value: object) -> None:
         _record_deleted(
             connection, PlanningShiftAssignment, PlanningShiftAssignment.shift_id, shift_id
         )
+        # Feedback entries naming the shift lose it (#620); within a deleted project they go anyway
+        _mark_all(connection, PlanningFeedback, PlanningFeedback.shift_id, shift_id)
     _record_deleted(connection, PlanningShift, column, value)
 
 
@@ -264,6 +274,8 @@ def _shift_deleted(mapper, connection, target: PlanningShift) -> None:  # noqa: 
     _record_deleted(
         connection, PlanningShiftAssignment, PlanningShiftAssignment.shift_id, target.id
     )
+    # The database empties the shift of the feedback entries that named it (#620)
+    _mark_all(connection, PlanningFeedback, PlanningFeedback.shift_id, target.id)
 
 
 def _project_deleted(mapper, connection, target: PlanningProject) -> None:  # noqa: ANN001
@@ -391,6 +403,7 @@ def _predecessor_deleted(mapper, connection, target) -> None:  # noqa: ANN001
             mark_changed(connection, PlanningMilestone, milestone_id)
     if isinstance(target, PlanningTask):
         _mark_all(connection, PlanningAttachment, PlanningAttachment.task_id, target.id)
+        _mark_all(connection, PlanningFeedback, PlanningFeedback.task_id, target.id)
 
 
 def _package_deleted(mapper, connection, target: PlanningPackage) -> None:  # noqa: ANN001
@@ -400,7 +413,13 @@ def _package_deleted(mapper, connection, target: PlanningPackage) -> None:  # no
     :param connection: Connection of the flush.
     :param target: The package being deleted; the database empties the package of its rows.
     """
-    for table in (PlanningTask, PlanningMilestone, PlanningChecklist, PlanningNote):
+    for table in (
+        PlanningTask,
+        PlanningMilestone,
+        PlanningChecklist,
+        PlanningNote,
+        PlanningFeedback,
+    ):
         _mark_all(connection, table, table.package_id, target.id)
 
 

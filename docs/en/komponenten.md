@@ -19,6 +19,7 @@ This page shows at a glance what Tutti needs to run and what can be added when n
 | Metrics | Prometheus endpoint `/metrics` | `/metrics` responds `404` | `METRICS_ENABLED=true` |
 | AI image recognition during import | suggestions for pages the text recognition cannot assign | such pages stay "uncertain" and are assigned by hand | `IMPORT_VISION_ENDPOINT` and `IMPORT_VISION_MODEL` |
 | Gravatar fallback | profile picture when the provider supplies none | initials | `GRAVATAR_FALLBACK=true` |
+| Calendar subscription | tasks, shifts and event days in the calendar through a secret link | on by default, can be switched off | `CALENDAR_FEEDS_ENABLED=false` switches it off |
 | Email delivery (SMTP relay) | email through a relay of your choice, basis for notifications | no email, *Administration → General* explains the variables | `SMTP_HOST` and `SMTP_FROM_ADDRESS` |
 
 ## Valkey
@@ -158,3 +159,18 @@ GRAVATAR_FALLBACK=true
 ```
 
 More: [Profile pictures from Gravatar](profilbilder.md#profile-pictures-from-gravatar).
+
+## Calendar subscription
+
+**When:** when members want to see their tasks, shifts and event days in their phone's calendar.
+
+**Without:** The menu entry and the page *For me → Calendar subscription* disappear, the feed `/calendar/<token>.ics` and the API `/api/v1/me/calendar` answer `404`. Saved links stay and work again once the feature is switched on.
+
+**Note:** The token appears in the reverse proxy's access log, see [Calendar subscription](betrieb.md#calendar-subscription).
+
+**Switch off:**
+
+```bash
+# .env
+CALENDAR_FEEDS_ENABLED=false
+```

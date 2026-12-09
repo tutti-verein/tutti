@@ -27,13 +27,10 @@ combined slip of a person (#434, ``loans.statement``) uses them too, with the lo
 and the sentence to sign (``confirmation_sentence``).
 """
 
-import io
-import logging
 import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from PIL import Image, UnidentifiedImageError
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
@@ -41,28 +38,23 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.conditions import condition_label
 from tutti.filestore import FileStore
+from tutti.history.anonymous import shown_recipient
 from tutti.i18n import N_, _
 from tutti.loans.kinds import LoanKind, counted_label
 from tutti.loans.service import loan_in_group
 from tutti.loans.slip_settings import slip_settings
 from tutti.loans.terms import slip_terms
-from tutti.models import Group, Loan, User
+from tutti.models import Loan, User
 from tutti.print_design import BLACK, heading_font_ttf, hex_to_rgb
 
-logger = logging.getLogger(__name__)
+# The logo moved to the print design of the core (#606); the loan sheets keep importing it here
+from tutti.print_design import LOGO_MAX_PIXELS as LOGO_MAX_PIXELS
+from tutti.print_design import logo_png as logo_png
 
 # Most lines on one slip; a handover is a few items, this only bounds a misuse
 MAX_LINES = 500
 # Page that takes a handover back, below the group; the QR code of the slip leads there
 RETURN_PATH = "/loans/{loan_id}/handover"
-# Logos are drawn at most this many pixels on the long edge, enough for 25 mm at 300 dpi
-LOGO_EDGE = 600
-# Formats of a logo that end up on the slip; SVG is uploaded unchecked and is not rendered here
-LOGO_FORMATS = ("png", "jpg", "webp")
-# Pillow parsers allowed to read a logo, matching the formats above
-LOGO_PARSERS = ("PNG", "JPEG", "WEBP")
-# Most pixels of a logo before it is left out, an upload of 2 MB can still unpack to far more
-LOGO_MAX_PIXELS = 25_000_000
 # Plural of the objects for the sentence above the signature lines when a kind has no
 # ``LoanKind.plural``
 DEFAULT_PLURAL = N_("Sachen")
@@ -339,39 +331,6 @@ def return_url(base_url: str, ctx: GroupContext, loan: Loan) -> str:
     return f"{base_url.rstrip('/')}/g/{ctx.group.slug}{path}"
 
 
-def logo_png(store: FileStore, group: Group) -> bytes | None:
-    """Reads the logo of a group and converts it to a small PNG for the slip.
-
-    :param store: Storage of the instance.
-    :param group: The group.
-    :return: The PNG, ``None`` without logo, for an SVG logo or when the file cannot be read or
-        has too many pixels; a slip without logo is still a valid slip.
-    """
-    if group.logo_path is None or group.logo_path.rsplit(".", 1)[-1] not in LOGO_FORMATS:
-        return None
-    # Imported here, groups.routes pulls in the web layer
-    from tutti.groups.routes import group_asset_key
-
-    try:
-        # Only the parsers of the allowed formats read the file, the size is checked before the
-        # pixels are decoded: the upload only checks the first bytes
-        with (
-            store.local_path(group_asset_key(group, group.logo_path)) as path,
-            Image.open(path, formats=LOGO_PARSERS) as opened,
-        ):
-            if opened.width * opened.height > LOGO_MAX_PIXELS:
-                logger.warning("Logo of group %s too large for a loan slip", group.id)
-                return None
-            opened.thumbnail((LOGO_EDGE, LOGO_EDGE))
-            image = opened.convert("RGBA")
-    except (OSError, SyntaxError, UnidentifiedImageError, Image.DecompressionBombError):
-        logger.warning("Logo of group %s not readable for a loan slip", group.id)
-        return None
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
 def build_slip(
     db: Session, ctx: GroupContext, store: FileStore, loan_id: uuid.UUID, base_url: str
 ) -> Slip:
@@ -404,7 +363,7 @@ def build_slip(
         logo=logo_png(store, ctx.group),
         color=hex_to_rgb(ctx.group.print_primary_color),
         heading_font=heading_font_ttf(store, ctx.group),
-        recipient=loan.recipient_name,
+        recipient=shown_recipient(loan.recipient_name) or loan.recipient_name,
         contact=loan.recipient_contact or "",
         issued_on=loan.issued_on,
         issued_by=user_name(db, loan.issued_by_id),

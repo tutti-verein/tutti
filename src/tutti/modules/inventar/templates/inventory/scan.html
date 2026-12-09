@@ -80,7 +80,7 @@
               {%- if item.details and item.details.get("size") %}{% if item.category %} · {% endif %}{{ _("Größe %(size)s", size=item.details["size"]) }}{% endif %}
               {%- if row.visible.shared %}{% if item.category or (item.details and item.details.get("size")) %} · {% endif %}{{ _("von %(name)s", name=row.visible.owner_name) }}{% endif %}
             </small>
-            {% if not is_issue and row.loan %}<small>{{ _("bei %(name)s seit %(day)s", name=row.loan.recipient_name, day=row.loan.issued_on|date_de) }}{% if row.loan.stock %} · {{ row.loan.quantity }} {{ item.unit|unit_label }}{% endif %}</small>{% endif %}
+            {% if not is_issue and row.loan %}<small>{{ _("bei %(name)s seit %(day)s", name=row.loan.recipient_name|recipient, day=row.loan.issued_on|date_de) }}{% if row.loan.stock %} · {{ row.loan.quantity }} {{ item.unit|unit_label }}{% endif %}</small>{% endif %}
           </span>
           <button class="btn btn-sm btn-outline-secondary" name="drop" value="{{ item.id }}" aria-label="{{ _("%(label)s entfernen", label=row.label) }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
         </div>

@@ -1,0 +1,18 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Quick entry of the feedback page (#620): one text field with the focus, Enter saves (static/js/organisation-feedback.js,
+   Shift+Enter starts a new line), the button "Hinzufügen" for everybody else. htmx replaces the form with an empty one
+   and puts the new row on top of the list (_feedback_created.html); after an error the form comes back with the text
+   and the message at the field. Without JavaScript it is a plain POST with a redirect back. ``client_id`` is new with
+   every empty form, so a form sent twice saves one entry. Expects ``base``, ``text``, ``error``, ``client_id``,
+   ``max_text``. #}
+<form id="feedback-capture" class="nw-card nw-feedback-capture" method="post" action="{{ base }}" hx-post="{{ base }}" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="client_id" value="{{ client_id }}">
+  <label class="form-label" for="feedback-text">{{ _("Was ist dir aufgefallen?") }}</label>
+  <textarea class="form-control{% if error %} is-invalid{% endif %}" id="feedback-text" name="text" rows="3" maxlength="{{ max_text }}" enterkeyhint="send" autofocus required data-feedback-input aria-describedby="feedback-text-help{% if error %} feedback-text-error{% endif %}" placeholder="{{ _("z. B. Am Zelt fehlt eine Steckdose für die Kasse") }}">{{ text }}</textarea>
+  {% if error %}<div class="invalid-feedback" id="feedback-text-error">{{ error }}</div>{% endif %}
+  <div class="nw-feedback-capture-foot">
+    <small class="nw-muted" id="feedback-text-help">{{ _("Enter speichert, Umschalt+Enter beginnt eine neue Zeile. Kategorie, Foto und Verknüpfung kannst du später ergänzen.") }}</small>
+    <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+  </div>
+</form>

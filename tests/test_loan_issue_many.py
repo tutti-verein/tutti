@@ -517,6 +517,33 @@ def test_page_from_a_person_without_account_takes_name_and_contact_of_the_anchor
     assert 'value="0171 000"' in response.text
 
 
+@pytest.mark.parametrize("stored", ["anonymised", "Anonymisiert"])
+def test_page_from_an_anonymised_anchor_leaves_name_and_contact_empty(
+    client: TestClient,
+    db_session: Session,
+    settings: Settings,
+    group: Group,
+    keeper: User,
+    stored: str,
+) -> None:
+    """An anonymised recipient (new key or old German text) is no name to fill in (#586)."""
+    ctx = load_group_context(group.slug, keeper, db_session)
+    tuba = make_inventory_item(db_session, group, "Tuba")
+    loan = issue_many(
+        db_session, ctx, loan_kind_for(ctx, ITEM), lines(tuba), recipient="Paul Gast"
+    ).loans[0]
+    loan.recipient_name = stored
+    loan.recipient_contact = None
+    db_session.commit()
+    log_in(client, keeper, settings)
+
+    response = client.get(f"{WEB}?kind={SCORES}&anchor={loan.id}")
+
+    assert response.status_code == 200
+    assert f'value="{stored}"' not in response.text
+    assert re.search(r'name="recipient" value=""', response.text)
+
+
 def test_page_answers_404_for_a_membership_or_anchor_of_another_group(
     client: TestClient,
     db_session: Session,

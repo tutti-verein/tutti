@@ -129,11 +129,11 @@
       </select>
     </div>
   </div>
+  {# Only needed without JavaScript, htmx filters while typing. Outside the button row so it never counts there #}
+  <noscript><button class="btn btn-outline-secondary mt-2">{{ _("Filtern") }}</button></noscript>
+  <input type="hidden" name="area" value="{{ area.key }}">
   <div class="nw-actions mt-2">
-    {# Only needed without JavaScript, htmx filters while typing #}
-    <noscript><button class="btn btn-outline-secondary">{{ _("Filtern") }}</button></noscript>
     {# Same form, other targets: checked rows (name=id, form attribute) or the current filters go to the label page or the export #}
-    <input type="hidden" name="area" value="{{ area.key }}">
     {% if can_write %}
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> {{ _("Etiketten drucken") }}</button>
     {% endif %}

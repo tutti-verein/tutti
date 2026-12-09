@@ -27,6 +27,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from tutti.errors import is_api_request
 from tutti.i18n import N_, _
+from tutti.observability import mask_calendar_token
 from tutti.templating import templates
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,8 @@ async def database_unavailable(request: Request, error: Exception) -> Response:
     logger.warning(
         "Database unavailable during %s %s: %s (SQLSTATE %s)",
         request.method,
-        request.url.path,
+        # The token of a calendar link stays out of the log (#604)
+        mask_calendar_token(request.url.path),
         type(error.orig).__name__,
         getattr(error.orig, "sqlstate", None) or "-",
     )
@@ -139,7 +141,12 @@ class RetryReadsMiddleware:
             outage = await self._attempt(scope, receive, send, discard_outage=not last)
             if not outage:
                 return
-            logger.info("Repeating %s %s after a database outage", scope["method"], scope["path"])
+            logger.info(
+                "Repeating %s %s after a database outage",
+                scope["method"],
+                # The token of a calendar link stays out of the log (#604)
+                mask_calendar_token(scope["path"]),
+            )
             await asyncio.sleep(READ_RETRY_DELAY_SECONDS * random.uniform(0.5, 1.5))
 
     async def _attempt(

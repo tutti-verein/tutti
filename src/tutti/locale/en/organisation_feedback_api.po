@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the feedback of events (#620) outside the pages: API and account import. The
+# texts of the service and the pages live in organisation_feedback.po.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "{prefix} Feedback {name}"
+msgstr "{prefix} feedback {name}"

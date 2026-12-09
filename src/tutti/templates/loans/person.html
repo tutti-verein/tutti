@@ -28,8 +28,8 @@
 
 {% macro actions(row) -%}
 <div class="nw-actions">
-  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
   <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Verlängern") }}</a>
+  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
 </div>
 {%- endmacro %}
 
@@ -39,7 +39,7 @@
 {% for section in sections %}{% for row in section.rows %}{% if row.overdue %}{% set counts.overdue = counts.overdue + 1 %}{% endif %}{% endfor %}{% endfor %}
 <div class="nw-page-head">
   <div>
-    <h1>{{ person.name }}</h1>
+    <h1>{{ person.name|recipient }}</h1>
     <p>
       {% if person.membership_id %}{{ _("Mitglied") }}{% elif person.member_left %}<span class="nw-badge nw-badge-warn">{{ _("nicht mehr in der Gruppe") }}</span>{% else %}{{ _("ohne Konto") }}{% if person.contact %} · {{ person.contact }}{% endif %}{% endif %}
       · {% if counts.overdue %}{{ _("%(total)s offen, davon %(overdue)s überfällig", total=total, overdue=counts.overdue) }}{% else %}{{ _("%(total)s offen", total=total) }}{% endif %}
@@ -124,7 +124,7 @@
 <div class="nw-empty">
   <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
   <strong>{{ _("Nichts ausgeliehen.") }}</strong>
-  <p>{{ _("Gerade ist nichts an %(name)s verliehen.", name=person.name) }}</p>
+  <p>{{ _("Gerade ist nichts an %(name)s verliehen.", name=person.name|recipient) }}</p>
 </div>
 {% endfor %}
 {% endblock %}

@@ -3,14 +3,15 @@
    and the open tasks leading to them (#445, the event day as a fixed one), the tasks by work package (#444).
    The checklists with their progress (#447); notes, documents and contacts (#449, _project_records.html) and the review
    once the project is over; a link to the schedule as Gantt chart (#446, timeline.html); the figures of the requests of
-   helpers with a link to their list (#542, requests.html), only with organisation.helfer. #}
+   helpers with a link to their list (#542, requests.html), only with organisation.helfer. The button "Feedback" (#620,
+   feedback.html) is always in the head, with the number of new entries for whoever evaluates them. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% block content %}
 {% set closed = project.status in closed_statuses %}
-{% set status_class = {"done": "nw-badge-ok", "cancelled": "nw-badge-danger", "running": "nw-badge-accent", "planning": "nw-badge-warn", "draft": "nw-badge-muted"}.get(project.status, "") %}
+{% set status_class = "nw-status-" ~ project.status.value %}
 {{ back_link(list_path, _("Projekte")) }}
-<div class="nw-page-head">
+<div class="nw-page-head {{ status_class }}">
   <div>
     <h1>{{ project.name }}</h1>
     <p>
@@ -18,10 +19,10 @@
       <span class="nw-badge {{ status_class }}">{{ status_labels.get(project.status, project.status) }}</span>
     </p>
   </div>
-  {% if can_write or can_templates %}
   <div class="nw-actions">
+    {# Feedback (#620) first, so it is one tap away on a phone during the event; evaluators see the new entries #}
+    <a class="btn btn-outline-primary" href="{{ base }}/feedback"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("Feedback") }}{% if feedback_new %} <span class="nw-badge nw-badge-accent">{{ feedback_new }}<span class="visually-hidden"> {{ _("neu") }}</span></span>{% endif %}</a>
     {% if can_write %}
-    <a class="btn btn-primary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
     {# Reuse (#448): next time from this project, shift every day, keep it as template #}
     <a class="btn btn-outline-secondary" href="{{ base }}/copy"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Nächstes Mal planen") if closed else _("Kopieren") }}</a>
     {% if not closed %}<a class="btn btn-outline-secondary" href="{{ base }}/shift"><i class="bi bi-calendar-range" aria-hidden="true"></i> {{ _("Verschieben") }}</a>{% endif %}
@@ -29,8 +30,11 @@
     {% if can_templates %}
     <a class="btn btn-outline-secondary" href="{{ base }}/template"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Als Vorlage speichern") }}</a>
     {% endif %}
+    {# The main button comes last, i.e. on the right (#644) #}
+    {% if can_write %}
+    <a class="btn btn-primary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 
 <dl class="nw-facts">
@@ -142,8 +146,8 @@
     <h2 id="tasks-heading">{{ _("Aufgaben") }}</h2>
     {% if can_write %}
     <div class="nw-actions">
-      <a class="btn btn-primary" href="{{ base }}/tasks/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufgabe") }}</a>
       <a class="btn btn-outline-secondary" href="{{ base }}/packages/new"><i class="bi bi-folder-plus" aria-hidden="true"></i> {{ _("Arbeitspaket") }}</a>
+      <a class="btn btn-primary" href="{{ base }}/tasks/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufgabe") }}</a>
     </div>
     {% endif %}
   </div>

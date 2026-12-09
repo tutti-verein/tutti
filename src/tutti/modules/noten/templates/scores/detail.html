@@ -18,7 +18,6 @@
   </div>
   {% if ctx.can("noten.schreiben") %}
   <div class="nw-actions">
-    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
     <div class="dropdown">
       <button class="btn btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ _("Weitere Aktionen") }}" title="{{ _("Weitere Aktionen") }}">
         <i class="bi bi-three-dots" aria-hidden="true"></i>
@@ -36,6 +35,8 @@
         </form>
       </div>
     </div>
+    {# The main button comes last, i.e. on the right (#644) #}
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
   </div>
   {% endif %}
 </div>

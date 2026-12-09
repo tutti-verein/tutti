@@ -3,8 +3,11 @@
    surplus), the pledges with name, sort, number, hint and "?" for unsure ones, then last year's pledges of the
    category with the same name on the same day (#448) as orientation. Everybody who reads the project sees names
    and sorts; phone numbers of the card index and the forms to add a pledge and to change or delete the category
-   need organisation.helfer. Context: project, view (CategoryView), plan_days, last_year, last_view, phones,
-   can_helpers, choices, pledge_values, category_values, errors, list_url, base, org_base and the labels. #}
+   need organisation.helfer. The slips of the category (#608): its slip template, where and from when to hand in, the
+   numbers of the slips of each pledge (given on the first print) and, with organisation.helfer, a link to print them.
+   Context: project, view (CategoryView), plan_days, last_year, last_view, phones, can_helpers, choices, pledge_values,
+   category_values, errors, list_url, base, org_base, slip_templates, slip_template, numbers_of, can_templates,
+   slips_url, templates_url and the labels. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% from "organisation/_bring_macros.html" import balance %}
@@ -21,6 +24,7 @@
   </div>
   <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="{{ list_url }}/print?day={{ view.day.day.isoformat() }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Liste für die Theke") }}</a>
+    {% if can_helpers %}<a class="btn btn-outline-secondary" href="{{ slips_url }}?day={{ view.day.day.isoformat() }}&amp;category={{ category.id }}"><i class="bi bi-card-text" aria-hidden="true"></i> {{ _("Zettel drucken") }}</a>{% endif %}
   </div>
 </div>
 
@@ -30,6 +34,8 @@
   <div><dt>{{ _("Unsicher") }}</dt><dd>{{ figures.tentative }}</dd></div>
   <div><dt>{{ _("Stand") }}</dt><dd>{{ balance(figures) }}</dd></div>
   {% if last_view %}<div><dt>{{ _("Vorjahr") }}</dt><dd>{{ last_view.figures.firm }} / {{ last_view.figures.needed or "–" }}</dd></div>{% endif %}
+  <div><dt>{{ _("Zettel") }}</dt><dd>{{ slip_template.name if slip_template else "–" }}</dd></div>
+  {% if category.drop_off_place or category.drop_off_from %}<div><dt>{{ _("Abgabe") }}</dt><dd>{{ category.drop_off_place or "" }}{% if category.drop_off_place and category.drop_off_from %} · {% endif %}{% if category.drop_off_from %}{{ _("ab %(time)s", time=category.drop_off_from.strftime("%H:%M")) }}{% endif %}</dd></div>{% endif %}
 </dl>
 
 <section class="nw-section" id="zusagen" aria-labelledby="pledges-heading">
@@ -39,6 +45,7 @@
     <table class="table mb-0 nw-bring-pledges">
       <thead>
         <tr>
+          <th scope="col">{{ _("Nr.") }}</th>
           <th scope="col">{{ _("Name") }}</th>
           <th scope="col">{{ _("Sorte") }}</th>
           <th scope="col">{{ _("Anzahl") }}</th>
@@ -51,6 +58,7 @@
         {% for entry in view.entries %}
         {% set pledge = entry.pledge %}
         <tr{% if pledge.tentative %} class="nw-muted"{% endif %}>
+          <td class="nw-num">{{ numbers_of(pledge)|join(", ") or "–" }}</td>
           <td>{% if entry.kind == "deleted" %}<em>{{ entry.name }}</em>{% else %}{{ entry.name }}{% endif %}{% if pledge.tentative %} <span class="nw-badge nw-badge-muted" title="{{ _('unsicher') }}">?</span>{% endif %}</td>
           <td>{{ pledge.variety or "" }}</td>
           <td class="nw-num">{{ pledge.quantity }}</td>
@@ -128,6 +136,32 @@
         <input class="form-control{{ invalid('category_position') }}" type="number" min="0" max="999" id="category-position" name="position" value="{{ category_values.position }}">
         {{ feedback("category_position") }}
       </div>
+    </div>
+    <fieldset class="mt-3">
+      <legend class="fs-6 fw-semibold">{{ _("Zettel für die Mitbringliste") }}</legend>
+      <div class="nw-shift-setup-row">
+      <div>
+        <label class="form-label" for="category-slip-template">{{ _("Zettelvorlage") }}</label>
+        <select class="form-select{{ invalid('category_slip_template_id') }}" id="category-slip-template" name="slip_template_id">
+          <option value="">{{ _("Keine") }}</option>
+          {% for each in slip_templates %}<option value="{{ each.id }}"{% if category_values.slip_template_id == each.id|string %} selected{% endif %}>{{ each.name }}</option>{% endfor %}
+        </select>
+        {{ feedback("category_slip_template_id") }}
+      </div>
+      <div>
+        <label class="form-label" for="category-drop-off-place">{{ _("Abgabeort") }}</label>
+        <input class="form-control{{ invalid('category_drop_off_place') }}" id="category-drop-off-place" name="drop_off_place" value="{{ category_values.drop_off_place }}" maxlength="200" placeholder="{{ _('z. B. Kuchenstand im Festzelt') }}">
+        {{ feedback("category_drop_off_place") }}
+      </div>
+      <div>
+        <label class="form-label" for="category-drop-off-from">{{ _("Abgabe ab") }}</label>
+        <input class="form-control{{ invalid('category_drop_off_from') }}" type="time" step="900" id="category-drop-off-from" name="drop_off_from" value="{{ category_values.drop_off_from }}">
+        {{ feedback("category_drop_off_from") }}
+      </div>
+      </div>
+      {% if not slip_templates %}<p class="form-text mb-0">{{ _("Noch keine Zettelvorlage.") }}{% if can_templates %} <a href="{{ templates_url }}">{{ _("Zettelvorlage anlegen") }}</a>{% endif %}</p>{% endif %}
+    </fieldset>
+    <div class="nw-shift-setup-row mt-2">
       <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Speichern") }}</button></div>
     </div>
   </form>

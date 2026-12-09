@@ -3,7 +3,10 @@
 
 The app keeps projects, work packages, tasks, milestones, checklists with their items, notes, the
 list of documents and the shift plan (days, areas, shifts, places, duties) of a group offline, for
-the day of the event, and asks only for what changed since its cursor (``sync.py``). The shift
+the day of the event, and asks only for what changed since its cursor (``sync.py``). Feedback
+entries (#620) come along so the app keeps what it captured: each account gets only the entries it
+wrote, the evaluation of all entries stays online; their photos come as ``documents`` naming the
+entry in ``feedback_id``, entries merged into another name it in ``merged_into_id``. The shift
 plan comes as every reader of the plan sees it: names of people and placeholders, never phone,
 email or notes of the card index (#541, #542); figures and overlaps the app counts itself.
 Objects come as plain rows: figures the pages compute (progress,
@@ -27,11 +30,16 @@ from tutti.access import ApiGroupAccess
 from tutti.db import DbSession
 from tutti.i18n import _
 from tutti.models import (
+    FeedbackCategory,
+    FeedbackImportance,
+    FeedbackPhase,
+    FeedbackStatus,
     Group,
     PlanningAttachment,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningDependency,
+    PlanningFeedback,
     PlanningMilestone,
     PlanningNote,
     PlanningPackage,
@@ -56,6 +64,7 @@ from tutti.modules.organisation.events import (
     CHECKLIST,
     CHECKLIST_ITEM,
     DOCUMENT,
+    FEEDBACK,
     MILESTONE,
     NOTE,
     PACKAGE,
@@ -68,6 +77,7 @@ from tutti.modules.organisation.events import (
     SYNC_KINDS,
     TASK,
 )
+from tutti.modules.organisation.feedback import change_summary
 from tutti.modules.organisation.note_api import ProjectNoteOut, project_note_out
 from tutti.modules.organisation.service import DependencyKind
 from tutti.modules.organisation.shifts import DELETED, RoleEntry, person_names, role_entries
@@ -98,6 +108,7 @@ SyncKind = Literal[
     "shift",
     "shift_assignment",
     "shift_role",
+    "feedback",
 ]
 
 
@@ -207,6 +218,10 @@ class SyncShiftAreaOut(BaseModel):
     name: str
     position: int = Field(description="Place in the order of the columns")
     color: str | None = Field(description="`blau`, `orange`, `gruen`, `akzent` or `null`")
+    location: str | None = Field(
+        None, description="Place for the info sheets (#607); `null`: the project's place"
+    )
+    hint: str | None = Field(None, description="Hint for the info sheets (#607)")
 
 
 class SyncShiftOut(BaseModel):
@@ -262,6 +277,35 @@ class SyncShiftRoleOut(BaseModel):
     role: str | None = Field(description="Function, e.g. `Thekenchef`")
 
 
+class SyncFeedbackOut(BaseModel):
+    """A feedback entry of the account syncing (#620), as the app keeps it offline.
+
+    Without photos and merged entries: photos come as ``documents`` with ``feedback_id``, merged
+    entries name their target in ``merged_into_id``.
+    """
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    client_id: uuid.UUID | None = Field(description="Id the app chose when it captured the entry")
+    text: str = Field(description="The entry as noted, plain text")
+    category: FeedbackCategory | None
+    importance: FeedbackImportance | None
+    status: FeedbackStatus
+    phase: FeedbackPhase | None = Field(description="`before`, `during` or `after` the event days")
+    package_id: uuid.UUID | None
+    task_id: uuid.UUID | None
+    shift_id: uuid.UUID | None
+    merged_into_id: uuid.UUID | None = Field(description="Entry this one was merged into")
+    author_name: str | None
+    noted_at: datetime
+    applied_template_id: uuid.UUID | None = Field(description="Template changed from the entry")
+    applied_at: datetime | None
+    applied_change_summary: str | None = Field(
+        description="What changed in the template, one line in the language of the caller"
+    )
+    updated_at: datetime
+
+
 class OrganisationDeletedOut(BaseModel):
     """An object of the planning that was deleted, or that the group no longer has."""
 
@@ -293,6 +337,9 @@ class OrganisationChangesOut(BaseModel):
         description="Places of shifts, people by name only"
     )
     shift_roles: list[SyncShiftRoleOut] = Field(description="Duties of days, by name only")
+    feedback: list[SyncFeedbackOut] = Field(
+        description="Feedback entries the caller wrote (#620), never those of other members"
+    )
     deleted: list[OrganisationDeletedOut] = Field(
         description="Gone since the cursor; a deleted project takes everything in it along, a "
         "deleted checklist its items; rows of the shift plan are always listed one by one"
@@ -403,6 +450,36 @@ def _role_out(entry: RoleEntry) -> SyncShiftRoleOut:
     )
 
 
+def _feedback_out(entry: PlanningFeedback) -> SyncFeedbackOut:
+    """Writes a feedback entry for the app.
+
+    :param entry: The entry, one of the caller's own (``sync.OWN_KINDS``).
+    :return: The entry.
+    """
+    return SyncFeedbackOut(
+        id=entry.id,
+        project_id=entry.project_id,
+        client_id=entry.client_id,
+        text=entry.body,
+        category=entry.category,
+        importance=entry.importance,
+        status=entry.status,
+        phase=entry.phase,
+        package_id=entry.package_id,
+        task_id=entry.task_id,
+        shift_id=entry.shift_id,
+        merged_into_id=entry.merged_into_id,
+        author_name=entry.author_name,
+        noted_at=entry.noted_at,
+        applied_template_id=entry.applied_template_id,
+        applied_at=entry.applied_at,
+        applied_change_summary=change_summary(entry.applied_change)
+        if entry.applied_change
+        else None,
+        updated_at=entry.updated_at,
+    )
+
+
 @router.get("/changes")
 def list_organisation_changes(
     ctx: ApiGroupAccess,
@@ -423,7 +500,7 @@ def list_organisation_changes(
     purge_deleted(db, ctx.group)
     db.commit()
     try:
-        page = changes_since(db, ctx.group, since, limit)
+        page = changes_since(db, ctx.group, since, limit, ctx)
     except CursorExpiredError as error:
         raise HTTPException(
             status.HTTP_410_GONE,
@@ -467,6 +544,7 @@ def list_organisation_changes(
     shift_rows: list[PlanningShift] = ordered(SHIFT)
     assignment_rows: list[PlanningShiftAssignment] = ordered(SHIFT_ASSIGNMENT)
     role_rows: list[PlanningShiftRole] = ordered(SHIFT_ROLE)
+    feedback_rows: list[PlanningFeedback] = ordered(FEEDBACK)
     shown = person_names(db, ctx.group, (r.person_id for r in assignment_rows if r.person_id))
     return OrganisationChangesOut(
         cursor=page.cursor.encode(),
@@ -506,6 +584,7 @@ def list_organisation_changes(
             for row in assignment_rows
         ],
         shift_roles=[_role_out(entry) for entry in role_entries(db, ctx.group, role_rows)],
+        feedback=[_feedback_out(entry) for entry in feedback_rows],
         deleted=[
             OrganisationDeletedOut(kind=kind, id=object_id)
             for kind, object_id in [*page.deleted, *gone]

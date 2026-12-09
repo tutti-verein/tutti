@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Days and areas of a shift plan (#541, shift_routes.render_setup), with organisation.schichten: each day (date, set-up,
-   event or tear-down, title) and each area (name, place in the order, colour from the tokens of the app) is a row
+   event or tear-down, title) and each area (name, place in the order, colour from the tokens of the app, place and hint
+   for the info sheets of #607) is a row
    to change or delete; deleting takes the shifts and duties along. A form below each list adds one. Errors of the
    forms to add come back at their field (keys ``day_*`` and ``area_*``). Context: project, plan, day_values,
    area_values, errors, base, org_base and the labels. #}
@@ -82,6 +83,7 @@
 <section class="nw-section" id="bereiche" aria-labelledby="areas-heading">
   <h2 id="areas-heading">{{ _("Bereiche") }}</h2>
   <p class="nw-muted">{{ _("Ein Bereich gilt an allen Tagen, an denen er Schichten hat. Sonderdienste ohne festen Ort wie Spülen oder Nachtwache sind ebenfalls Bereiche.") }}</p>
+  <p class="nw-muted">{{ _("Ort und Hinweis stehen auf dem Infozettel jeder Person, die dort eingeteilt ist. Ohne Ort steht dort der Ort des Projekts.") }}</p>
   {% if plan.areas %}
   <ul class="nw-list">
     {% for area in plan.areas %}
@@ -103,6 +105,14 @@
               <option value="">{{ _("keine") }}</option>
               {% for value, label in area_colors.items() %}<option value="{{ value }}"{% if value == area.color %} selected{% endif %}>{{ label }}</option>{% endfor %}
             </select>
+          </div>
+          <div>
+            <label class="form-label" for="location-{{ area.id }}">{{ _("Ort") }}</label>
+            <input class="form-control" id="location-{{ area.id }}" name="location" value="{{ area.location or '' }}" maxlength="200" placeholder="{{ project.location or _('Ort des Projekts') }}">
+          </div>
+          <div class="nw-shift-setup-wide">
+            <label class="form-label" for="hint-{{ area.id }}">{{ _("Hinweis für den Infozettel") }}</label>
+            <input class="form-control" id="hint-{{ area.id }}" name="hint" value="{{ area.hint or '' }}" maxlength="{{ max_hint }}">
           </div>
           <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Speichern") }}</button></div>
         </form>
@@ -132,6 +142,16 @@
             {% for value, label in area_colors.items() %}<option value="{{ value }}"{% if value == area_values.color %} selected{% endif %}>{{ label }}</option>{% endfor %}
           </select>
           {{ feedback("area_color") }}
+        </div>
+        <div>
+          <label class="form-label" for="new-location">{{ _("Ort") }}</label>
+          <input class="form-control{{ invalid('area_location') }}" id="new-location" name="location" value="{{ area_values.location }}" maxlength="200" placeholder="{{ project.location or _('Ort des Projekts') }}">
+          {{ feedback("area_location") }}
+        </div>
+        <div class="nw-shift-setup-wide">
+          <label class="form-label" for="new-hint">{{ _("Hinweis für den Infozettel") }}</label>
+          <input class="form-control{{ invalid('area_hint') }}" id="new-hint" name="hint" value="{{ area_values.hint }}" maxlength="{{ max_hint }}" placeholder="{{ _('z. B. Eingang über den Hof') }}">
+          {{ feedback("area_hint") }}
         </div>
         <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Bereich") }}</button></div>
       </div>

@@ -61,6 +61,9 @@ class _CommonFields(BaseModel):
 
     number: str = ""
     name: str = ""
+    # Id of the main item when the item is created as part of its set (#631); only the form of
+    # a new item carries it, as a hidden field
+    parent: str = ""
     category_id: str = ""
     manufacturer: str = ""
     model: str = ""

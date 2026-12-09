@@ -10,6 +10,8 @@
 {% macro add(kind, label) %}<a class="btn btn-outline-secondary" href="{{ base }}/{{ kind }}/new"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ label }}</a>{% endmacro %}
 {% macro edit(kind, key, name) %}<a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ kind }}/{{ key }}" aria-label="{{ _("„%(name)s“ bearbeiten", name=name) }}" title="{{ _('Bearbeiten') }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>{% endmacro %}
 {% macro role(value) %}{% if value %}<span class="nw-badge nw-badge-accent"><i class="bi bi-person-badge" aria-hidden="true"></i> {{ value }}</span>{% endif %}{% endmacro %}
+{# Entries added or moved from the feedback of an event (#620) name the project it came from #}
+{% macro origin(value) %}{% if value %}<span class="nw-badge nw-badge-muted nw-badge-wrap"><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("aus Feedback %(name)s", name=value) }}</span>{% endif %}{% endmacro %}
 {% macro at(value) %}{% if value %}, {{ _("%(time)s Uhr", time=value.strftime("%H:%M")) }}{% endif %}{% endmacro %}
 {{ back_link(list_path, _("Vorlagen")) }}
 <div class="nw-page-head">
@@ -18,8 +20,8 @@
     <p><span class="nw-badge nw-badge-muted">{{ kind_labels[template.kind.value] }}</span></p>
   </div>
   <div class="nw-actions">
-    {% if can_write %}<a class="btn btn-primary" href="{{ base }}/use"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Projekt anlegen") }}</a>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ base }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    {% if can_write %}<a class="btn btn-primary" href="{{ base }}/use"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Projekt anlegen") }}</a>{% endif %}
   </div>
 </div>
 
@@ -75,6 +77,7 @@
         <span class="nw-task-badges">
           {{ role(entry.role) }}
           {% if entry.priority.value != "normal" %}<span class="nw-badge nw-badge-muted">{{ priority_labels[entry.priority.value] }}</span>{% endif %}
+          {{ origin(entry.origin) }}
         </span>
         {% if view.waits_for %}<small class="nw-task-waits"><i class="bi bi-arrow-return-right" aria-hidden="true"></i> {{ _("wartet auf %(names)s", names=view.waits_for|join(", ")) }}</small>{% endif %}
       </div>
@@ -124,7 +127,7 @@
           <summary>{{ _("Punkte anzeigen") }}</summary>
           <ul class="nw-milestone-tasks">
             {% for item in entry.items %}
-            <li>{% if item.at_time %}{{ item.at_time.strftime("%H:%M") }} {% endif %}{{ item.title }}{% if item.role %} <small class="nw-muted">· {{ item.role }}</small>{% endif %}</li>
+            <li>{% if item.at_time %}{{ item.at_time.strftime("%H:%M") }} {% endif %}{{ item.title }}{% if item.role %} <small class="nw-muted">· {{ item.role }}</small>{% endif %} {{ origin(item.origin) }}</li>
             {% endfor %}
           </ul>
         </details>

@@ -17,7 +17,7 @@
 {# Name of the recipient as a link to their page (#433): a member by membership, anyone else
    (free text, a member who left) through this very loan as the anchor #}
 {% macro person_link(row) -%}
-<a href="/g/{{ ctx.group.slug }}/loans/people/{% if row.loan.recipient_membership_id %}members/{{ row.loan.recipient_membership_id }}{% else %}loans/{{ row.loan.id }}{% endif %}">{{ row.loan.recipient_name }}</a>
+<a href="/g/{{ ctx.group.slug }}/loans/people/{% if row.loan.recipient_membership_id %}members/{{ row.loan.recipient_membership_id }}{% else %}loans/{{ row.loan.id }}{% endif %}">{{ row.loan.recipient_name|recipient }}</a>
 {%- endmacro %}
 
 {% macro recipient_cell(row) -%}
@@ -28,9 +28,9 @@
 
 {% macro actions(row) -%}
 <div class="nw-actions">
-  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
   <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/extend"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Verlängern") }}</a>
   <a class="btn btn-outline-secondary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/slip.pdf" target="_blank" rel="noopener" aria-label="{{ _("Schein drucken") }}" title="{{ _("Schein drucken") }}"><i class="bi bi-printer" aria-hidden="true"></i></a>
+  <a class="btn btn-primary btn-sm" href="/g/{{ ctx.group.slug }}/loans/{{ row.loan.id }}/return"><i class="bi bi-box-arrow-in-down-left" aria-hidden="true"></i> {{ _("Zurücknehmen") }}</a>
 </div>
 {%- endmacro %}
 

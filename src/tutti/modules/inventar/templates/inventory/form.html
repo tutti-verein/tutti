@@ -36,6 +36,7 @@
 
 <form method="post" class="nw-form" data-warn-unsaved action="{{ action }}"{% if not editing and not errors %} data-lock-until-category{% endif %}>
   {% include "_csrf.html" %}
+  {% if not editing and values.parent %}<input type="hidden" name="parent" value="{{ values.parent }}">{% endif %}
 
   <fieldset class="nw-card">
     <legend>{{ _("Gegenstand") }}</legend>
@@ -153,8 +154,8 @@
   </fieldset>
 
   <div class="nw-actions">
-    <button class="btn btn-primary">{{ _("Speichern") }}</button>
     <a class="btn btn-outline-secondary" href="{{ list_path ~ ('/' ~ visible.item.id if editing else '') }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
   </div>
 </form>
 {% endblock %}

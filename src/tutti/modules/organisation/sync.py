@@ -6,7 +6,20 @@ network: projects, work packages, tasks, milestones, checklists with their items
 list of documents and the shift plan (``events.SYNC_KINDS``). The shift plan comes with names only,
 as every reader of the plan sees it, never with fields of the card index (decision of 06.12.2026).
 The card index, contacts and the list to bring stay online; they hold personal data of people
-without an account.
+without an account. Feedback entries (#620) travel so the app keeps what it captured offline, but
+each account gets only the entries it wrote (``OWN_KINDS``): the evaluation of all entries stays
+online. The same holds for the photos of an entry, which are documents naming it
+(``documents.visible_to``): the list of documents keeps them from everybody but the people who may
+see the entry. A deletion record of an entry or photo reaches everybody, for an id the app never
+had it is moot.
+
+Known gap: ``visible_to`` applies to a photo in a delta only when its own ``change_seq`` moves.
+A change of the lead of a project does not move it (it changes the project, not its photos) and
+does not expire cursors. After the change the new lead lacks the photos of other people's
+entries and the former lead keeps those already synced until a full sync. The lead gets
+the photos of foreign entries (they are documents of the project they may see), the entries
+themselves never, they stay online. The change is not rebuilt here, the app syncs in full after
+it (``docs/api/ablaeufe.md``).
 
 Without a cursor the app gets a full sync: every object of these kinds, ordered by kind (in the
 order of ``SYNC_KINDS``) and id, page by page. The cursor remembers the change number the full sync
@@ -31,9 +44,11 @@ from datetime import timedelta
 from sqlalchemy import delete, func, literal, select, union_all, update
 from sqlalchemy.orm import Session
 
+from tutti.access import GroupContext
 from tutti.models import Group, PlanningSyncDeletion
 from tutti.models.base import utc_now
-from tutti.modules.organisation.events import SYNC_KINDS
+from tutti.modules.organisation.documents import visible_to
+from tutti.modules.organisation.events import DOCUMENT, FEEDBACK, SYNC_KINDS
 
 # Deletion records are kept this long; a cursor older than that needs a full sync (as for the
 # scores and the inventory)
@@ -44,6 +59,26 @@ FULL = "full"
 DELTA = "delta"
 # Kinds in the order of a full sync: parents before their contents
 KIND_ORDER = list(SYNC_KINDS)
+# Kinds an account only gets its own rows of, by the column naming the account (#620)
+OWN_KINDS = {FEEDBACK: "author_id"}
+
+
+def _restricted(query, table: type, kind: str, viewer: GroupContext):  # noqa: ANN001, ANN202
+    """Limits a query of one kind to the rows the member syncing may keep offline.
+
+    :param query: Select statement on the table of the kind.
+    :param table: Model of the kind.
+    :param kind: Kind of the rows.
+    :param viewer: Group context of the member syncing.
+    :return: The query, restricted to own rows for a kind in ``OWN_KINDS`` and without the photos
+        of feedback entries the member may not see for the documents.
+    """
+    if kind == DOCUMENT:
+        return query.where(visible_to(viewer))
+    column = OWN_KINDS.get(kind)
+    if column is None:
+        return query
+    return query.where(getattr(table, column) == viewer.user.id)
 
 
 class CursorExpiredError(Exception):
@@ -149,12 +184,14 @@ def purge_deleted(db: Session, group: Group) -> None:
 
 
 def _full_page(
-    db: Session, group: Group, cursor: Cursor, limit: int
+    db: Session, group: Group, cursor: Cursor, limit: int, viewer: GroupContext
 ) -> list[tuple[str, uuid.UUID]]:
     """Reads the next entries of a full sync: kind after kind, each by id.
 
     :param db: Database session.
     :param group: The group syncing.
+    :param viewer: Group context of the member syncing, for the kinds in ``OWN_KINDS`` and the
+        documents.
     :param cursor: Where the full sync stands.
     :param limit: Entries to read, one more tells whether another page follows.
     :return: Pairs of kind and id.
@@ -166,7 +203,7 @@ def _full_page(
         if len(entries) >= limit:
             break
         table = SYNC_KINDS[kind]
-        query = select(table.id).where(table.group_id == group.id)
+        query = _restricted(select(table.id).where(table.group_id == group.id), table, kind, viewer)
         if after is not None:
             query = query.where(table.id > after)
         ids = db.scalars(query.order_by(table.id).limit(limit - len(entries))).all()
@@ -176,23 +213,30 @@ def _full_page(
 
 
 def _delta_page(
-    db: Session, group: Group, seq: int, limit: int
+    db: Session, group: Group, seq: int, limit: int, viewer: GroupContext
 ) -> list[tuple[int, str, uuid.UUID, bool]]:
     """Reads the next changes and deletion records of a group after a change number.
 
     :param db: Database session.
     :param group: The group syncing.
+    :param viewer: Group context of the member syncing, for the kinds in ``OWN_KINDS`` and the
+        documents.
     :param seq: Change number of the last entry delivered.
     :param limit: Entries to read.
     :return: Change number, kind, id and whether it is a deletion, in change order.
     """
     parts = [
-        select(
-            table.change_seq.label("seq"),
-            literal(kind).label("kind"),
-            table.id.label("object_id"),
-            literal(False).label("deleted"),
-        ).where(table.group_id == group.id, table.change_seq > seq)
+        _restricted(
+            select(
+                table.change_seq.label("seq"),
+                literal(kind).label("kind"),
+                table.id.label("object_id"),
+                literal(False).label("deleted"),
+            ).where(table.group_id == group.id, table.change_seq > seq),
+            table,
+            kind,
+            viewer,
+        )
         for kind, table in SYNC_KINDS.items()
     ]
     parts.append(
@@ -212,11 +256,15 @@ def _delta_page(
     return [(row[0], row[1], row[2], row[3]) for row in rows]
 
 
-def changes_since(db: Session, group: Group, cursor_text: str | None, limit: int) -> ChangePage:
+def changes_since(
+    db: Session, group: Group, cursor_text: str | None, limit: int, viewer: GroupContext
+) -> ChangePage:
     """Lists what changed in the planning of a group after a cursor, at most ``limit`` entries.
 
     :param db: Database session.
     :param group: The group, its counters are read fresh.
+    :param viewer: Group context of the member syncing; of the kinds in ``OWN_KINDS`` it gets its
+        own rows only, of the documents not the photos of feedback it may not see.
     :param cursor_text: Cursor of the previous call, ``None`` for a full sync.
     :param limit: Entries per page.
     :return: The page.
@@ -241,7 +289,7 @@ def changes_since(db: Session, group: Group, cursor_text: str | None, limit: int
 
     page = ChangePage(cursor=cursor, has_more=False, full=cursor.mode == FULL)
     if cursor.mode == FULL:
-        entries = _full_page(db, group, cursor, limit + 1)
+        entries = _full_page(db, group, cursor, limit + 1, viewer)
         page.has_more = len(entries) > limit
         entries = entries[:limit]
         for kind, object_id in entries:
@@ -253,7 +301,7 @@ def changes_since(db: Session, group: Group, cursor_text: str | None, limit: int
             # The listing is complete: continue with everything since it started
             page.cursor = Cursor(DELTA, 0, cursor.start, rights)
     else:
-        rows = _delta_page(db, group, cursor.seq, limit + 1)
+        rows = _delta_page(db, group, cursor.seq, limit + 1, viewer)
         page.has_more = len(rows) > limit
         rows = rows[:limit]
         for _seq, kind, object_id, deleted in rows:

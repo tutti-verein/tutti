@@ -70,10 +70,13 @@ class Motif:
 
     :param name: First part of the file name and the name for ``--only``.
     :param path: Page path, ``{setlist}`` is replaced by the id of the demo setlist, ``{project}``
-        by the id of the demo festival (#446).
+        by the id of the demo festival (#446), ``{project_prev}`` by the id of last year's festival
+        with its feedback (#620).
     :param device: Device key from ``DEVICES``.
     :param schemes: Color schemes, file name suffix ``hell`` or ``dunkel``.
     :param wait_for: CSS selector that must be visible before the shot, empty for none.
+    :param scroll_to: CSS selector of an element scrolled to the top of the viewport before the
+        shot, empty to stay at the top of the page.
     """
 
     name: str
@@ -81,6 +84,7 @@ class Motif:
     device: str
     schemes: tuple[str, ...] = ("hell", "dunkel")
     wait_for: str = "main"
+    scroll_to: str = ""
 
 
 DEVICES = {
@@ -90,6 +94,10 @@ DEVICES = {
 
 # Color scheme of the file name -> value of the cookie and of prefers-color-scheme
 SCHEMES = {"hell": "light", "dunkel": "dark"}
+
+# Heading of the entry list on the feedback page, scrolled to so the entries (not only the quick
+# entry form) are visible
+FEEDBACK_LIST = "#feedback-list-heading"
 
 # Every file in docs/screenshots/ belongs to exactly one entry (tests/test_screenshots.py).
 # The website shows them through its screenshots.yaml, the README shows noten-desktop-*.
@@ -105,12 +113,27 @@ MOTIFS = (
     # Schedule of the summer festival as Gantt chart (#446), on a phone with the fixed name column
     Motif("zeitplan", f"/g/{GROUP}/organisation/projects/{{project}}/timeline", "desktop"),
     Motif("zeitplan", f"/g/{GROUP}/organisation/projects/{{project}}/timeline", "handy"),
+    # Feedback list of last year's festival with entries of every category and status (#620)
+    Motif(
+        "feedback",
+        f"/g/{GROUP}/organisation/projects/{{project_prev}}/feedback",
+        "desktop",
+        scroll_to=FEEDBACK_LIST,
+    ),
+    Motif(
+        "feedback",
+        f"/g/{GROUP}/organisation/projects/{{project_prev}}/feedback",
+        "handy",
+        scroll_to=FEEDBACK_LIST,
+    ),
 )
 
 # Demo setlist shown by the setlist motifs (see src/tutti/seed/noten.py)
 SETLIST_NAME = "Jahreskonzert"
 # Demo project shown by the schedule motifs (see src/tutti/seed/organisation.py)
 PROJECT_NAME = "Sommerfest Beispielstadt"
+# Last year's festival, holds the demo feedback (see _feedback in src/tutti/seed/organisation.py)
+PREV_PROJECT_NAME = "Sommerfest (Vorjahr)"
 
 # Turns off transitions, toasts and the focus ring so two runs look alike
 STABILIZE_CSS = """
@@ -260,13 +283,14 @@ def run_step(command: list[str], env: dict[str, str], cwd: Path) -> str:
     return result.stdout
 
 
-def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str]:
+def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str]:
     """Migrates and seeds the database and creates the signed-in board member.
 
     :param env: Environment from ``app_environment``.
     :param run_dir: Empty working directory, so ``Settings`` finds no ``.env``.
     :raise SystemExit: When a step fails, with the end of its stderr.
-    :return: Value of the session cookie and ids (UUID text) of the demo setlist and festival.
+    :return: Value of the session cookie and ids (UUID text) of the demo setlist, this year's
+        festival and last year's festival.
     """
     # Alembic finds its scripts relative to the repository; the URL comes from DATABASE_URL
     run_step([sys.executable, "-m", "alembic", "upgrade", "head"], env, ROOT)
@@ -293,10 +317,14 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str]:
         "        PlanningProject.group_id == group.id,\n"
         f"        PlanningProject.name == {PROJECT_NAME!r}))\n"
         "    print(project.id)\n"
+        "    previous = db.scalar(select(PlanningProject).where(\n"
+        "        PlanningProject.group_id == group.id,\n"
+        f"        PlanningProject.name == {PREV_PROJECT_NAME!r}))\n"
+        "    print(previous.id)\n"
     )
     output = run_step([sys.executable, "-c", code], env, run_dir)
-    cookie, setlist_id, project_id = output.split()[-3:]
-    return cookie, setlist_id, project_id
+    cookie, setlist_id, project_id, previous_id = output.split()[-4:]
+    return cookie, setlist_id, project_id, previous_id
 
 
 @contextlib.contextmanager
@@ -399,7 +427,14 @@ def take_shot(browser, base: str, cookie: str, motif: Motif, scheme: str, out: P
         theme = page.evaluate("document.documentElement.getAttribute('data-bs-theme')")
         if theme is not None and theme != mode:
             raise RuntimeError(f"{path}: expected theme {mode}, page has {theme}")
-        page.evaluate("window.scrollTo(0, 0)")
+        if motif.scroll_to:
+            page.locator(motif.scroll_to).scroll_into_view_if_needed()
+            page.evaluate(
+                "selector => document.querySelector(selector).scrollIntoView({block: 'start'})",
+                motif.scroll_to,
+            )
+        else:
+            page.evaluate("window.scrollTo(0, 0)")
         page.screenshot(path=str(out / file_name(motif, scheme)), full_page=False)
     finally:
         context.close()
@@ -473,14 +508,16 @@ def main(argv: list[str] | None = None) -> int:
         tempfile.TemporaryDirectory(prefix="tutti-shots-") as tmp,
     ):
         env = app_environment(database_url, Path(tmp), port)
-        cookie, setlist_id, project_id = prepare_data(env, Path(tmp))
+        cookie, setlist_id, project_id, previous_id = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
             browser = pw.chromium.launch(
                 executable_path=chromium, ignore_default_args=["--hide-scrollbars"]
             )
             try:
                 for motif in motifs:
-                    path = motif.path.format(setlist=setlist_id, project=project_id)
+                    path = motif.path.format(
+                        setlist=setlist_id, project=project_id, project_prev=previous_id
+                    )
                     for scheme in motif.schemes:
                         take_shot(
                             browser,

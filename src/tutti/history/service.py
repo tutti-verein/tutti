@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.history.actor import ACTOR_KEY
+from tutti.history.anonymous import ANONYMOUS
 from tutti.history.kinds import HistoryKind
 from tutti.models import ObjectEvent
 from tutti.models.base import utc_now
@@ -35,9 +36,6 @@ SUSPENDED_KEY = "tutti.history.suspended"
 PAGE_SIZE = 25
 # Sizes the page of an object offers for its history (#252)
 PAGE_SIZES = (10, 25, 50, 100)
-
-# What an anonymised recipient is called from then on
-ANONYMOUS = "Anonymisiert"
 
 
 @dataclass(frozen=True)

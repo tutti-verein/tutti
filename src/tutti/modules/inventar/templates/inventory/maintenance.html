@@ -8,7 +8,7 @@
 {% macro entry_badges(entry) -%}
 {% if entry.urgency == "overdue" %}<span class="nw-badge nw-badge-warn">{{ _("überfällig") }}</span>
 {% elif entry.urgency == "due" %}<span class="nw-badge nw-badge-accent">{{ _("fällig") }}</span>{% endif %}
-{% if entry.state.in_repair %}<span class="nw-badge nw-badge-danger">{{ _("in Reparatur") }}</span>{% endif %}
+{% if entry.state.in_repair %}<span class="nw-badge nw-badge-danger">{{ _("in Reparatur") if entry.state.repair.value == "in_progress" else _("Reparatur offen") }}</span>{% endif %}
 {%- endmacro %}
 {# Short text of the open repair of an item #}
 {% macro repair_text(repair) -%}

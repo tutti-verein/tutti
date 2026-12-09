@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session, object_session, selectinload
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
 from tutti.filestore import file_store
+from tutti.history.anonymous import api_recipient
 from tutti.i18n import N_, _
 from tutti.links.service import link_for, may_create_links
 from tutti.loans.service import is_overdue, open_loan, open_loans_for
@@ -641,7 +642,7 @@ def loan_of(loan: Loan | None, ctx: GroupContext) -> ScoreSetLoanOut | None:
     may_see = ctx.can(LEND)
     return ScoreSetLoanOut(
         loan_id=loan.id if may_see else None,
-        recipient_name=loan.recipient_name if may_see else None,
+        recipient_name=api_recipient(loan.recipient_name) if may_see else None,
         issued_on=loan.issued_on,
         due_on=loan.due_on,
         overdue=is_overdue(loan),

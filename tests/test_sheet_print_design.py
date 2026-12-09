@@ -20,11 +20,11 @@ from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.test_loan_slip import make_slip, put_loan
 from tests.test_loan_statement import StatementLine, StatementSection
 from tests.test_return_receipt import make_receipt
+from tutti import print_design
 from tutti.access import load_group_context
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.labels.render import font_buffer
-from tutti.loans import slip_render
 from tutti.loans.receipt_render import render_receipt
 from tutti.loans.slip import SlipLine, SlipTerms, build_slip
 from tutti.loans.slip_render import LOGO_MAX_WIDTH, MARGIN, PAGE_WIDTH, render_slip
@@ -177,7 +177,7 @@ def test_slip_renders_with_the_title_when_embedding_the_heading_font_always_fail
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """If the heading font cannot be embedded the PDF still exists, without ``nw-heading``."""
-    monkeypatch.setattr(slip_render, "embed_heading_font", lambda page, buffer: False)
+    monkeypatch.setattr(print_design, "embed_heading_font", lambda page, buffer: False)
     slip = replace(make_slip(one_line()), heading_font=font_buffer("bold"), color=WINE_RGB)
 
     data = render_slip(slip)
@@ -193,7 +193,7 @@ def test_multi_page_slip_survives_embedding_the_heading_font_failing_after_page_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Embedding works on page 1 and fails later: no exception, page 1 keeps the title font."""
-    real = slip_render.embed_heading_font
+    real = print_design.embed_heading_font
     calls: list[int] = []
 
     def first_time_only(page: pymupdf.Page, buffer: bytes) -> bool:
@@ -201,7 +201,7 @@ def test_multi_page_slip_survives_embedding_the_heading_font_failing_after_page_
         calls.append(1)
         return real(page, buffer) if len(calls) == 1 else False
 
-    monkeypatch.setattr(slip_render, "embed_heading_font", first_time_only)
+    monkeypatch.setattr(print_design, "embed_heading_font", first_time_only)
     terms = (SlipTerms("Instrumente", "Nach dem Spielen trocknen und sauber halten. " * 400),)
     slip = replace(
         make_slip(one_line()), heading_font=font_buffer("bold"), color=WINE_RGB, terms=terms

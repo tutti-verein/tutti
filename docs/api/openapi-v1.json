@@ -100,6 +100,167 @@
         "title": "AccountStatsOut",
         "type": "object"
       },
+      "ApplyToTemplateInput": {
+        "description": "A change of a template made from an entry.\n\n``package_id``, ``checklist_id`` and ``task_id`` take the short keys of the template document\n(``p1``, ``c1``, ``t1`` as ``GET …/templates/{id}`` returns them). Row ids are not accepted.",
+        "properties": {
+          "at_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New item: time of day on a quarter hour",
+            "title": "At Time"
+          },
+          "checklist_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New item: checklist of the template (key such as `c1`)",
+            "title": "Checklist Id"
+          },
+          "checklist_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New item: name of a new checklist without one",
+            "title": "Checklist Name"
+          },
+          "confirm": {
+            "default": false,
+            "description": "`false` only previews, `true` writes (needs `organisation.vorlagen`)",
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New task: empty takes the whole entry",
+            "title": "Description"
+          },
+          "due_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Due day, days from the event day, negative before it",
+            "title": "Due Offset"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind",
+            "description": "`task` (new task), `checklist_item` (new item) or `reschedule` (move a task)"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New task: work package of the template (key such as `p1`)",
+            "title": "Package Id"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Function responsible for the new task or item",
+            "title": "Role"
+          },
+          "starts_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day, days from the event day, negative before it",
+            "title": "Starts Offset"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reschedule: task of the template (key such as `t1`)",
+            "title": "Task Id"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Template to change; empty takes the one the project was made from",
+            "title": "Template Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty takes the first line of the entry",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ApplyToTemplateInput",
+        "type": "object"
+      },
       "AreaOut": {
         "description": "An area of the inventory with its extra fields.",
         "properties": {
@@ -332,6 +493,28 @@
         "title": "AttachmentPatch",
         "type": "object"
       },
+      "AvatarOut": {
+        "description": "The own profile picture after an upload (#611).",
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Path of the new picture (`/api/v1/me/avatar?v=<checksum>`), needs the token",
+            "title": "Avatar Url"
+          }
+        },
+        "required": [
+          "avatar_url"
+        ],
+        "title": "AvatarOut",
+        "type": "object"
+      },
       "BatchLineInput": {
         "description": "One item of a batch.",
         "properties": {
@@ -382,6 +565,20 @@
           "item_id"
         ],
         "title": "BatchLineInput",
+        "type": "object"
+      },
+      "Body_add_feedback_photo_api_api_v1_g__slug__organisation_feedback__feedback_id__photo_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_add_feedback_photo_api_api_v1_g__slug__organisation_feedback__feedback_id__photo_post",
         "type": "object"
       },
       "Body_analyze_import_api_v1_g__slug__inventory_import_analyze_post": {
@@ -581,6 +778,20 @@
         "title": "Body_upload_document_api_v1_g__slug__organisation_projects__project_id__documents_post",
         "type": "object"
       },
+      "Body_upload_image_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__image_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_image_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__image_put",
+        "type": "object"
+      },
       "Body_upload_imports_api_v1_g__slug__imports_post": {
         "properties": {
           "files": {
@@ -608,6 +819,21 @@
           "files"
         ],
         "title": "Body_upload_imports_api_v1_g__slug__imports_post",
+        "type": "object"
+      },
+      "Body_upload_own_avatar_api_v1_me_avatar_put": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "Picture as PNG, JPEG or WebP, at most 1 MB",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_own_avatar_api_v1_me_avatar_put",
         "type": "object"
       },
       "Body_upload_receipt_api_v1_g__slug__scores__score_set_id__receipt_put": {
@@ -697,6 +923,31 @@
             "title": "Day Id",
             "type": "string"
           },
+          "drop_off_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a quarter of an hour",
+            "title": "Drop Off From"
+          },
+          "drop_off_place": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drop Off Place"
+          },
           "name": {
             "maxLength": 200,
             "title": "Name",
@@ -722,6 +973,18 @@
             ],
             "description": "Empty puts it last",
             "title": "Position"
+          },
+          "slip_template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slip Template Id"
           }
         },
         "required": [
@@ -744,6 +1007,31 @@
             "format": "uuid",
             "title": "Day Id",
             "type": "string"
+          },
+          "drop_off_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "From what time, for `{uhrzeit}`",
+            "title": "Drop Off From"
+          },
+          "drop_off_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where things are handed in, for `{ort}`",
+            "title": "Drop Off Place"
           },
           "figures": {
             "$ref": "#/components/schemas/BringFiguresOut"
@@ -772,6 +1060,11 @@
             "title": "Needed",
             "type": "integer"
           },
+          "next_slip_number": {
+            "description": "Number the next slip of the category gets",
+            "title": "Next Slip Number",
+            "type": "integer"
+          },
           "pledges": {
             "items": {
               "$ref": "#/components/schemas/BringPledgeOut"
@@ -782,6 +1075,19 @@
           "position": {
             "title": "Position",
             "type": "integer"
+          },
+          "slip_template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Slip template of the group, if any",
+            "title": "Slip Template Id"
           }
         },
         "required": [
@@ -791,6 +1097,10 @@
           "name",
           "needed",
           "position",
+          "slip_template_id",
+          "drop_off_place",
+          "drop_off_from",
+          "next_slip_number",
           "figures",
           "pledges",
           "last_year"
@@ -812,6 +1122,31 @@
               }
             ],
             "title": "Day Id"
+          },
+          "drop_off_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a quarter of an hour",
+            "title": "Drop Off From"
+          },
+          "drop_off_place": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drop Off Place"
           },
           "name": {
             "anyOf": [
@@ -851,6 +1186,19 @@
             ],
             "description": "Left out or `null` keeps the place; on a new day it puts the category last",
             "title": "Position"
+          },
+          "slip_template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` removes the template",
+            "title": "Slip Template Id"
           }
         },
         "title": "BringCategoryPatch",
@@ -1109,6 +1457,14 @@
             "title": "Quantity",
             "type": "integer"
           },
+          "slip_numbers": {
+            "description": "Numbers of its slips, one per piece, given on the first print and kept; empty before",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Slip Numbers",
+            "type": "array"
+          },
           "tentative": {
             "description": "„unsicher“, the „?“ behind a name",
             "title": "Tentative",
@@ -1135,7 +1491,8 @@
           "variety",
           "quantity",
           "hint",
-          "tentative"
+          "tentative",
+          "slip_numbers"
         ],
         "title": "BringPledgeOut",
         "type": "object"
@@ -1217,6 +1574,189 @@
           }
         },
         "title": "BringPledgePatch",
+        "type": "object"
+      },
+      "CalendarInfo": {
+        "description": "State of the user's calendar subscription; never the link itself.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the current link was made",
+            "title": "Created At"
+          },
+          "exists": {
+            "description": "Whether the user has a link",
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "Kinds the user can choose",
+            "items": {
+              "$ref": "#/components/schemas/CalendarKindInfo"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "last_fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last fetch by a calendar, written at most every 15 minutes",
+            "title": "Last Fetched At"
+          }
+        },
+        "required": [
+          "exists",
+          "created_at",
+          "last_fetched_at",
+          "kinds"
+        ],
+        "title": "CalendarInfo",
+        "type": "object"
+      },
+      "CalendarKindInfo": {
+        "description": "One kind of entries the user can choose.",
+        "properties": {
+          "key": {
+            "description": "Key of the kind, e.g. organisation.tasks",
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "description": "Name in the language of the request",
+            "title": "Label",
+            "type": "string"
+          },
+          "selected": {
+            "description": "Whether the feed shows it",
+            "title": "Selected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "selected"
+        ],
+        "title": "CalendarKindInfo",
+        "type": "object"
+      },
+      "CalendarKindsInput": {
+        "description": "A choice of kinds.",
+        "properties": {
+          "kinds": {
+            "description": "Keys of the chosen kinds, empty for none",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "title": "CalendarKindsInput",
+        "type": "object"
+      },
+      "CalendarLink": {
+        "description": "The state together with the new link, only in the answer that made it.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the current link was made",
+            "title": "Created At"
+          },
+          "exists": {
+            "description": "Whether the user has a link",
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "Kinds the user can choose",
+            "items": {
+              "$ref": "#/components/schemas/CalendarKindInfo"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "last_fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last fetch by a calendar, written at most every 15 minutes",
+            "title": "Last Fetched At"
+          },
+          "url": {
+            "description": "Address of the feed (https), for Google Calendar",
+            "title": "Url",
+            "type": "string"
+          },
+          "webcal_url": {
+            "description": "The same address as webcal://, opens the calendar app",
+            "title": "Webcal Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exists",
+          "created_at",
+          "last_fetched_at",
+          "kinds",
+          "url",
+          "webcal_url"
+        ],
+        "title": "CalendarLink",
+        "type": "object"
+      },
+      "CalendarLinkInput": {
+        "description": "Optional choice when making the link.",
+        "properties": {
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keys of the kinds; left out: keep the choice, or tasks only for a new link",
+            "title": "Kinds"
+          }
+        },
+        "title": "CalendarLinkInput",
         "type": "object"
       },
       "CandidateOut": {
@@ -1622,6 +2162,16 @@
         },
         "title": "CategoryPatch",
         "type": "object"
+      },
+      "ChangeKind": {
+        "description": "What an entry changes in its template.",
+        "enum": [
+          "task",
+          "checklist_item",
+          "reschedule"
+        ],
+        "title": "ChangeKind",
+        "type": "string"
       },
       "ChangeOut": {
         "description": "A field forScore has a value for.",
@@ -3558,6 +4108,19 @@
             "title": "Created At",
             "type": "string"
           },
+          "feedback_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Feedback entry the photo belongs to (#620), `null` for none; such a photo is seen only by the author and those who evaluate the entry",
+            "title": "Feedback Id"
+          },
           "file_url": {
             "description": "Path of the file, answers Range",
             "title": "File Url",
@@ -3637,6 +4200,7 @@
           "id",
           "project_id",
           "task_id",
+          "feedback_id",
           "kind",
           "title",
           "filename",
@@ -4006,6 +4570,558 @@
         ],
         "title": "ExtendInput",
         "type": "object"
+      },
+      "FeedbackCategory": {
+        "description": "Fixed categories of a feedback entry (decision of 08.12.2026), ``other`` for the rest.",
+        "enum": [
+          "setup",
+          "technology",
+          "catering",
+          "staff",
+          "process",
+          "other"
+        ],
+        "title": "FeedbackCategory",
+        "type": "string"
+      },
+      "FeedbackImportance": {
+        "description": "How much an entry matters, set by its author or during the evaluation.",
+        "enum": [
+          "low",
+          "normal",
+          "high"
+        ],
+        "title": "FeedbackImportance",
+        "type": "string"
+      },
+      "FeedbackInput": {
+        "description": "A new feedback entry; only the text is needed.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id chosen by the app; sending it again returns the entry made first",
+            "title": "Client Id"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackImportance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "noted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the app captured it, with a zone; later than now counts as now",
+            "title": "Noted At"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Work package of the same project",
+            "title": "Package Id"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shift of the same project",
+            "title": "Shift Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Task of the same project",
+            "title": "Task Id"
+          },
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "FeedbackInput",
+        "type": "object"
+      },
+      "FeedbackMergeInput": {
+        "description": "Entries of the same project merged into one.",
+        "properties": {
+          "ids": {
+            "description": "Entries merged into the target",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "target_id": {
+            "description": "Entry that stays in the list",
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id",
+          "ids"
+        ],
+        "title": "FeedbackMergeInput",
+        "type": "object"
+      },
+      "FeedbackMergedOut": {
+        "description": "An entry merged into another, shown at it with its author.",
+        "properties": {
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who noted it, kept when the account goes",
+            "title": "Author Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "noted_at": {
+            "format": "date-time",
+            "title": "Noted At",
+            "type": "string"
+          },
+          "own": {
+            "description": "Noted by the caller",
+            "title": "Own",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "author_name",
+          "own",
+          "noted_at"
+        ],
+        "title": "FeedbackMergedOut",
+        "type": "object"
+      },
+      "FeedbackOut": {
+        "description": "A feedback entry of a project.",
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the template was changed",
+            "title": "Applied At"
+          },
+          "applied_change_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What changed in the template, one line in the language of the caller",
+            "title": "Applied Change Summary"
+          },
+          "applied_template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Template changed from this entry, `null` when none or when it is gone",
+            "title": "Applied Template Id"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who noted it, kept when the account goes",
+            "title": "Author Name"
+          },
+          "can_evaluate": {
+            "description": "The caller evaluates the feedback of the project (`organisation.feedback` or its lead): sees all entries and sets the status; the same for every entry",
+            "title": "Can Evaluate",
+            "type": "boolean"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`setup`, `technology`, `catering`, `staff`, `process`, `other` or `null`"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id the app chose when it captured the entry",
+            "title": "Client Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackImportance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`low`, `normal`, `high` or `null`"
+          },
+          "merged": {
+            "description": "Entries merged into this one that the caller may see, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/FeedbackMergedOut"
+            },
+            "title": "Merged",
+            "type": "array"
+          },
+          "merged_into_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Entry this one was merged into, `null` while it is listed on its own",
+            "title": "Merged Into Id"
+          },
+          "noted_at": {
+            "description": "When it was noted, also offline in the app",
+            "format": "date-time",
+            "title": "Noted At",
+            "type": "string"
+          },
+          "own": {
+            "description": "Noted by the caller",
+            "title": "Own",
+            "type": "boolean"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Work package of the same project",
+            "title": "Package Id"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackPhase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`before`, `during` or `after` the event days, `null` without event days"
+          },
+          "photos": {
+            "description": "Photos of the entry, documents of the project",
+            "items": {
+              "$ref": "#/components/schemas/DocumentOut"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shift of the same project",
+            "title": "Shift Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus",
+            "description": "`new`, `adopt`, `later`, `rejected` or `done`"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Task of the same project",
+            "title": "Task Id"
+          },
+          "text": {
+            "description": "The entry as noted, plain text",
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "client_id",
+          "text",
+          "category",
+          "importance",
+          "status",
+          "phase",
+          "package_id",
+          "task_id",
+          "shift_id",
+          "merged_into_id",
+          "merged",
+          "author_name",
+          "own",
+          "noted_at",
+          "can_evaluate",
+          "photos",
+          "applied_template_id",
+          "applied_at",
+          "applied_change_summary",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "FeedbackOut",
+        "type": "object"
+      },
+      "FeedbackPatch": {
+        "description": "Changes to an entry; only the fields sent change, author and moment stay.",
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackCategory"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` removes it"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackImportance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` removes it"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` removes the link",
+            "title": "Package Id"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` removes the link",
+            "title": "Shift Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only with the right to evaluate the project, else 403"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` removes the link",
+            "title": "Task Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "FeedbackPatch",
+        "type": "object"
+      },
+      "FeedbackPhase": {
+        "description": "When an entry was noted, relative to the event days of its project.",
+        "enum": [
+          "before",
+          "during",
+          "after"
+        ],
+        "title": "FeedbackPhase",
+        "type": "string"
+      },
+      "FeedbackStatus": {
+        "description": "Where the evaluation of a feedback entry stands.",
+        "enum": [
+          "new",
+          "adopt",
+          "later",
+          "rejected",
+          "done"
+        ],
+        "title": "FeedbackStatus",
+        "type": "string"
       },
       "Folder": {
         "description": "The folder of the member for a setlist.",
@@ -5879,6 +6995,252 @@
         "title": "ImportRow",
         "type": "object"
       },
+      "InfoSheetFields": {
+        "description": "Texts, picture, contact and switches of an info sheet.",
+        "properties": {
+          "closing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thanks and sender; placeholders",
+            "title": "Closing"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whom to ask, under „Fragen?“",
+            "title": "Contact Name"
+          },
+          "contact_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Phone number of the contact, the only one on the sheet",
+            "title": "Contact Phone"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A photo of the project's documents",
+            "title": "Image Id"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Greeting at the top of the front; placeholders",
+            "title": "Intro"
+          },
+          "plan_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "„Zum Einteilungsplan“; placeholders",
+            "title": "Plan Note"
+          },
+          "show_pledges": {
+            "default": true,
+            "description": "Pledges of the list to bring",
+            "title": "Show Pledges",
+            "type": "boolean"
+          },
+          "show_setup_days": {
+            "default": true,
+            "description": "Table of the days of set-up and tear-down",
+            "title": "Show Setup Days",
+            "type": "boolean"
+          },
+          "show_team": {
+            "default": true,
+            "description": "„Wer ist dabei?“ on each shift",
+            "title": "Show Team",
+            "type": "boolean"
+          },
+          "show_tentative": {
+            "default": true,
+            "description": "Shifts marked „vorläufig“; else left out",
+            "title": "Show Tentative",
+            "type": "boolean"
+          },
+          "work_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set-up, tear-down and food; placeholders",
+            "title": "Work Note"
+          }
+        },
+        "title": "InfoSheetFields",
+        "type": "object"
+      },
+      "InfoSheetOut": {
+        "description": "The info sheet of a project.",
+        "properties": {
+          "closing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thanks and sender; placeholders",
+            "title": "Closing"
+          },
+          "contact_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whom to ask, under „Fragen?“",
+            "title": "Contact Name"
+          },
+          "contact_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Phone number of the contact, the only one on the sheet",
+            "title": "Contact Phone"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A photo of the project's documents",
+            "title": "Image Id"
+          },
+          "intro": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Greeting at the top of the front; placeholders",
+            "title": "Intro"
+          },
+          "own": {
+            "description": "`false` while the project uses the default texts of the group",
+            "title": "Own",
+            "type": "boolean"
+          },
+          "plan_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "„Zum Einteilungsplan“; placeholders",
+            "title": "Plan Note"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "show_pledges": {
+            "default": true,
+            "description": "Pledges of the list to bring",
+            "title": "Show Pledges",
+            "type": "boolean"
+          },
+          "show_setup_days": {
+            "default": true,
+            "description": "Table of the days of set-up and tear-down",
+            "title": "Show Setup Days",
+            "type": "boolean"
+          },
+          "show_team": {
+            "default": true,
+            "description": "„Wer ist dabei?“ on each shift",
+            "title": "Show Team",
+            "type": "boolean"
+          },
+          "show_tentative": {
+            "default": true,
+            "description": "Shifts marked „vorläufig“; else left out",
+            "title": "Show Tentative",
+            "type": "boolean"
+          },
+          "work_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set-up, tear-down and food; placeholders",
+            "title": "Work Note"
+          }
+        },
+        "required": [
+          "project_id",
+          "own"
+        ],
+        "title": "InfoSheetOut",
+        "type": "object"
+      },
       "InventoryChangesOut": {
         "description": "One page of changes of the inventory since a cursor.",
         "properties": {
@@ -6186,6 +7548,19 @@
             "description": "`HH:MM`",
             "title": "At Time"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the project whose feedback added or changed it (#620)",
+            "title": "Origin"
+          },
           "role": {
             "anyOf": [
               {
@@ -6418,6 +7793,19 @@
             ],
             "description": "Empty takes the next number of the category's prefix",
             "title": "Number"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Makes the new item a part of the set of this main item of the group (#631), with the rules of `parent_id` in `ItemPatch`; if the set refuses it, nothing is created (422)",
+            "title": "Parent Id"
           },
           "purchase": {
             "anyOf": [
@@ -11815,6 +13203,14 @@
             "title": "Documents",
             "type": "array"
           },
+          "feedback": {
+            "description": "Feedback entries the caller wrote (#620), never those of other members",
+            "items": {
+              "$ref": "#/components/schemas/SyncFeedbackOut"
+            },
+            "title": "Feedback",
+            "type": "array"
+          },
           "full": {
             "description": "This answer belongs to a full sync: after the last page drop every object the full sync did not list",
             "title": "Full",
@@ -11915,6 +13311,7 @@
           "shifts",
           "shift_assignments",
           "shift_roles",
+          "feedback",
           "deleted"
         ],
         "title": "OrganisationChangesOut",
@@ -11942,7 +13339,8 @@
               "shift_area",
               "shift",
               "shift_assignment",
-              "shift_role"
+              "shift_role",
+              "feedback"
             ],
             "title": "Kind",
             "type": "string"
@@ -12304,6 +13702,15 @@
         "title": "PackagePatch",
         "type": "object"
       },
+      "Paper": {
+        "description": "Paper size of the print, always landscape.",
+        "enum": [
+          "a4",
+          "a3"
+        ],
+        "title": "Paper",
+        "type": "string"
+      },
       "PartBody": {
         "description": "A part as the client leaves it after the review.",
         "properties": {
@@ -12386,6 +13793,27 @@
           "pages"
         ],
         "title": "PartBody",
+        "type": "object"
+      },
+      "PartsInput": {
+        "description": "Items to add to a set.",
+        "properties": {
+          "item_ids": {
+            "description": "Ids of the items that become parts, all or none; see `GET …/items/{id}/part-candidates` for the items that can",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Item Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "item_ids"
+        ],
+        "title": "PartsInput",
         "type": "object"
       },
       "PermissionOut": {
@@ -16686,6 +18114,15 @@
         "title": "SharesOut",
         "type": "object"
       },
+      "SheetFormat": {
+        "description": "How A5 notes are laid out on paper.",
+        "enum": [
+          "a5",
+          "a4"
+        ],
+        "title": "SheetFormat",
+        "type": "string"
+      },
       "SheetOut": {
         "description": "One sheet with the plan that was used.",
         "properties": {
@@ -16756,6 +18193,30 @@
             "description": "`blau`, `orange`, `gruen`, `akzent`",
             "title": "Color"
           },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hint for the info sheets, at most 500 characters",
+            "title": "Hint"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place for the info sheets (#607)",
+            "title": "Location"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -16796,10 +18257,34 @@
             "description": "`blau`, `orange`, `gruen`, `akzent` or `null`",
             "title": "Color"
           },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hint for the info sheets, e.g. „Eingang über den Hof“",
+            "title": "Hint"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place for the info sheets (#607), `null` for the place of the project",
+            "title": "Location"
           },
           "name": {
             "title": "Name",
@@ -16815,7 +18300,9 @@
           "id",
           "name",
           "position",
-          "color"
+          "color",
+          "location",
+          "hint"
         ],
         "title": "ShiftAreaOut",
         "type": "object"
@@ -16833,6 +18320,28 @@
               }
             ],
             "title": "Color"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
           },
           "name": {
             "anyOf": [
@@ -17444,6 +18953,17 @@
         },
         "title": "ShiftInput",
         "type": "object"
+      },
+      "ShiftMarks": {
+        "description": "What the print of the shift plan marks (#614), the parameter ``marks`` of page and API.",
+        "enum": [
+          "none",
+          "gaps",
+          "unasked",
+          "both"
+        ],
+        "title": "ShiftMarks",
+        "type": "string"
       },
       "ShiftOut": {
         "description": "A shift of an area on a day, with its places.",
@@ -18126,6 +19646,28 @@
         "title": "SizesOut",
         "type": "object"
       },
+      "SlipIngredient": {
+        "description": "An ingredient to tick on the back of a slip.",
+        "properties": {
+          "name": {
+            "description": "E.g. „Mehl“",
+            "maxLength": 60,
+            "title": "Name",
+            "type": "string"
+          },
+          "variety": {
+            "default": false,
+            "description": "Followed by a line „Sorte“, e.g. the kind of flour",
+            "title": "Variety",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SlipIngredient",
+        "type": "object"
+      },
       "SlipSettingsIn": {
         "description": "New switches of the lines to sign; both are sent.",
         "properties": {
@@ -18178,6 +19720,172 @@
           "editable"
         ],
         "title": "SlipSettingsOut",
+        "type": "object"
+      },
+      "SlipTemplateInput": {
+        "description": "A new slip template.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/SlipIngredient"
+            },
+            "maxItems": 40,
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SlipTemplateInput",
+        "type": "object"
+      },
+      "SlipTemplateOut": {
+        "description": "A slip template of the group.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text of the front; placeholders {vorname}, {fest}, {tag}, {ort}, {uhrzeit}, {verein}",
+            "title": "Body"
+          },
+          "has_image": {
+            "description": "Whether a picture is set, see `…/image`",
+            "title": "Has Image",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ingredients": {
+            "items": {
+              "$ref": "#/components/schemas/SlipIngredient"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          },
+          "name": {
+            "description": "Name in the lists, e.g. „Kuchen“",
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Heading on the front",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "title",
+          "body",
+          "ingredients",
+          "has_image"
+        ],
+        "title": "SlipTemplateOut",
+        "type": "object"
+      },
+      "SlipTemplatePatch": {
+        "description": "Changes of a slip template; only the fields sent change.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "ingredients": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SlipIngredient"
+                },
+                "maxItems": 40,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredients"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "SlipTemplatePatch",
         "type": "object"
       },
       "SourceRead": {
@@ -18413,6 +20121,202 @@
           "id"
         ],
         "title": "SyncDependencyOut",
+        "type": "object"
+      },
+      "SyncFeedbackOut": {
+        "description": "A feedback entry of the account syncing (#620), as the app keeps it offline.\n\nWithout photos and merged entries: photos come as ``documents`` with ``feedback_id``, merged\nentries name their target in ``merged_into_id``.",
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "applied_change_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What changed in the template, one line in the language of the caller",
+            "title": "Applied Change Summary"
+          },
+          "applied_template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Template changed from the entry",
+            "title": "Applied Template Id"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Id the app chose when it captured the entry",
+            "title": "Client Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "importance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackImportance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "merged_into_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Entry this one was merged into",
+            "title": "Merged Into Id"
+          },
+          "noted_at": {
+            "format": "date-time",
+            "title": "Noted At",
+            "type": "string"
+          },
+          "package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Id"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackPhase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`before`, `during` or `after` the event days"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "text": {
+            "description": "The entry as noted, plain text",
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "client_id",
+          "text",
+          "category",
+          "importance",
+          "status",
+          "phase",
+          "package_id",
+          "task_id",
+          "shift_id",
+          "merged_into_id",
+          "author_name",
+          "noted_at",
+          "applied_template_id",
+          "applied_at",
+          "applied_change_summary",
+          "updated_at"
+        ],
+        "title": "SyncFeedbackOut",
         "type": "object"
       },
       "SyncFile": {
@@ -19100,10 +21004,34 @@
             "description": "`blau`, `orange`, `gruen`, `akzent` or `null`",
             "title": "Color"
           },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hint for the info sheets (#607)",
+            "title": "Hint"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place for the info sheets (#607); `null`: the project's place",
+            "title": "Location"
           },
           "name": {
             "title": "Name",
@@ -19909,6 +21837,19 @@
             "title": "Key",
             "type": "string"
           },
+          "origin": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the project whose feedback added or changed it (#620)",
+            "title": "Origin"
+          },
           "package": {
             "anyOf": [
               {
@@ -20294,6 +22235,72 @@
         ],
         "title": "TaskStatus",
         "type": "string"
+      },
+      "TemplateChangeOut": {
+        "description": "What a change of a template does or did.",
+        "properties": {
+          "after": {
+            "description": "Days of the new or moved task, or the time of the item",
+            "title": "After",
+            "type": "string"
+          },
+          "applied": {
+            "description": "`true` when written, `false` for a preview",
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "before": {
+            "description": "Days of a moved task before, empty otherwise",
+            "title": "Before",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChangeKind"
+          },
+          "origin": {
+            "description": "Name of the project the template entry names as origin",
+            "title": "Origin",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line naming the change, in the language of the caller",
+            "title": "Summary",
+            "type": "string"
+          },
+          "target": {
+            "description": "Checklist or work package it goes into, empty for none",
+            "title": "Target",
+            "type": "string"
+          },
+          "template_id": {
+            "format": "uuid",
+            "title": "Template Id",
+            "type": "string"
+          },
+          "template_name": {
+            "title": "Template Name",
+            "type": "string"
+          },
+          "title": {
+            "description": "Title of the new or moved task, or of the new item",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "template_name",
+          "kind",
+          "summary",
+          "title",
+          "before",
+          "after",
+          "target",
+          "origin",
+          "applied"
+        ],
+        "title": "TemplateChangeOut",
+        "type": "object"
       },
       "TemplateDocument": {
         "additionalProperties": false,
@@ -23870,7 +25877,7 @@
         ]
       },
       "post": {
-        "description": "Creates an item in the group.\n\n:param data: Values of the item.\n:param ctx: Group context with ``inventar.schreiben``.\n:param db: Database session of the request.\n:return: The new item.\n:raises HTTPException: 409 for an inventory number in use, 422 for an unknown area or a\n    value the inventory cannot take.",
+        "description": "Creates an item in the group.\n\n:param data: Values of the item.\n:param ctx: Group context with ``inventar.schreiben``.\n:param db: Database session of the request.\n:return: The new item.\n:raises HTTPException: 409 for an inventory number in use, 422 for an unknown area or a value\n    the inventory cannot take, ``parent_id`` included (a set that refuses the item).",
         "operationId": "post_item_api_v1_g__slug__inventory_items_post",
         "parameters": [
           {
@@ -24819,6 +26826,189 @@
           }
         },
         "summary": "Post Record",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/items/{item_id}/part-candidates": {
+      "get": {
+        "description": "Lists the items that can become parts of the set of this item (#631).\n\nThese are the items of the group that `POST …/items/{id}/parts` accepts: single items, not\nretired, in no set yet, no main item of parts and not the item itself. Search and filters\nwork like those of `GET …/items`.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param visible: The main item from the path.\n:param area: Only this area (`AreaOut.key`), all areas when empty.\n:param q: Text searched in inventory number, name, serial number, maker and model.\n:param category_id: Only items of this category.\n:param page: Page, starting at 1.\n:param per_page: 10, 25, 50 or 100.\n:return: One page of items, empty when the item cannot be a main item (itself a part,\n    retired or a stock).\n:raises HTTPException: 403 for a shared item, 422 for an unknown area or page size.",
+        "operationId": "list_part_candidates_api_v1_g__slug__inventory_items__item_id__part_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "area",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Area"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Part Candidates",
+        "tags": [
+          "inventar"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/inventory/items/{item_id}/parts": {
+      "post": {
+        "description": "Adds several items to the set of this item, all or none (#631).\n\n:param data: Ids of the new parts.\n:param ctx: Group context with ``inventar.schreiben``.\n:param db: Database session of the request.\n:param visible: The main item from the path.\n:return: The main item with its new `part_ids`.\n:raises HTTPException: 403 for a shared item, 422 when the main item cannot have parts or an\n    item cannot join: `detail` has `message` and `problems`, one entry per refused id\n    (`item_id`, `label`, `error`); nothing is added then.",
+        "operationId": "post_parts_api_v1_g__slug__inventory_items__item_id__parts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Parts",
         "tags": [
           "inventar"
         ]
@@ -27519,6 +29709,466 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/organisation/bring-slip-templates": {
+      "get": {
+        "description": "Lists the slip templates of the group by name.\n\n:param ctx: Group context; the registry checked the read permission.\n:param db: Database session.\n:return: The templates.",
+        "operationId": "list_templates_api_api_v1_g__slug__organisation_bring_slip_templates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SlipTemplateOut"
+                  },
+                  "title": "Response List Templates Api Api V1 G  Slug  Organisation Bring Slip Templates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Templates Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "post": {
+        "description": "Adds a slip template without picture.\n\n:param body: The template.\n:param ctx: Group context with ``organisation.vorlagen``.\n:param db: Database session.\n:return: The new template.\n:raises HTTPException: 422 for a name the group has, too many ingredients or templates.",
+        "operationId": "create_template_api_api_v1_g__slug__organisation_bring_slip_templates_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlipTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Template Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/bring-slip-templates/example": {
+      "post": {
+        "description": "Creates the example \"Kuchen\" with texts, ingredients and the drawing of a cake.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.vorlagen``.\n:param db: Database session.\n:return: The new template; its name gets a number when \"Kuchen\" is taken.\n:raises HTTPException: 422 for too many templates, 409 (code ``quota_exceeded``) when the\n    storage of the account is full.",
+        "operationId": "create_example_api_api_v1_g__slug__organisation_bring_slip_templates_example_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Example Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}": {
+      "delete": {
+        "description": "Deletes a slip template with its picture; categories using it are left without one.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.vorlagen``.\n:param db: Database session.\n:param template: Template from the path.\n:return: 204.",
+        "operationId": "delete_template_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slip_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slip Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Template Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "get": {
+        "description": "Reads a slip template.\n\n:param ctx: Group context; the registry checked the read permission.\n:param template: Template from the path.\n:return: The template.",
+        "operationId": "get_template_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slip_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slip Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Template Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "patch": {
+        "description": "Changes a slip template; only the fields sent change.\n\n:param body: The changes.\n:param ctx: Group context with ``organisation.vorlagen``.\n:param db: Database session.\n:param template: Template from the path.\n:return: The template.\n:raises HTTPException: 422 for a value that breaks a rule or ``null`` for ``name``.",
+        "operationId": "update_template_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slip_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slip Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlipTemplatePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Template Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image": {
+      "delete": {
+        "description": "Removes the picture of a slip template.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.vorlagen``.\n:param db: Database session.\n:param template: Template from the path.\n:return: The template.",
+        "operationId": "delete_image_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__image_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slip_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slip Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Image Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "get": {
+        "description": "Sends the picture of a slip template.\n\n:param request: Current request.\n:param ctx: Group context; the registry checked the read permission.\n:param template: Template from the path.\n:return: The PNG.\n:raises HTTPException: 404 without a picture.",
+        "operationId": "template_image_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slip_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slip Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {}
+            },
+            "description": "The picture as PNG"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Template Image Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "put": {
+        "description": "Replaces the picture of a slip template.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.vorlagen``.\n:param db: Database session.\n:param template: Template from the path.\n:param file: PNG, JPEG or WebP, at most 2 MB; stored as PNG of at most 1200 pixels.\n:return: The template.\n:raises HTTPException: 422 for another type, a file too large or not readable, 409 (code\n    ``quota_exceeded``) when the storage of the account is full.",
+        "operationId": "upload_image_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__image_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slip_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Slip Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_image_api_api_v1_g__slug__organisation_bring_slip_templates__slip_template_id__image_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlipTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Image Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/organisation/changes": {
       "get": {
         "description": "Lists objects of the planning changed, new or gone since the cursor, oldest change first.\n\n:param ctx: Group context with ``organisation.lesen``.\n:param db: Database session of the request.\n:param since: Cursor from the previous answer; left out starts a full sync.\n:param limit: Entries per page (objects of all kinds and deletions together).\n:return: The page with the cursor for the next call.\n:raises HTTPException: 410 with code ``cursor_expired`` when the cursor is too old, damaged or\n    from before a change of rights.",
@@ -28727,6 +31377,412 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/organisation/feedback/{feedback_id}": {
+      "delete": {
+        "description": "Deletes an entry with its photos; merged entries are listed again.\n\n:param request: Current request.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path (the caller's own or one they evaluate).\n:return: Empty answer.",
+        "operationId": "delete_feedback_api_api_v1_g__slug__organisation_feedback__feedback_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Feedback Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "get": {
+        "description": "Reads one entry with the entries merged into it and its photos.\n\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path and its project.\n:return: The entry.",
+        "operationId": "get_feedback_api_api_v1_g__slug__organisation_feedback__feedback_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Feedback Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "patch": {
+        "description": "Changes an entry; only the fields sent change, author and moment stay.\n\nThe author changes text, category, importance and links of their own entries. A changed\n``status`` needs the right to evaluate the project and answers 403 without it (sending the\nstatus it already has is accepted), like merging and the change of a template.\n\n:param body: Fields to change.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path and its project.\n:return: The changed entry.\n:raises HTTPException: 403 for a changed status without the right to evaluate, 422 for an\n    emptied text or status or a value that breaks a rule.",
+        "operationId": "update_feedback_api_api_v1_g__slug__organisation_feedback__feedback_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Feedback Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/feedback/{feedback_id}/apply-to-template": {
+      "post": {
+        "description": "Previews or writes the change of a template made from an entry marked ``adopt``.\n\nWith ``confirm: false`` nothing is written: the answer says what would change, so a client can\nshow it first. With ``confirm: true`` the change is written into the template, the template\nentry names the project as its origin, and the entry turns ``done`` with what changed.\n\n:param body: The change and whether to write it.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path and its project.\n:return: What changes or changed.\n:raises HTTPException: 403 without the right to evaluate the project, or for ``confirm``\n    without ``organisation.vorlagen``; 422 when the entry is not ``adopt``, was merged, no\n    template fits or the change breaks a rule of templates.",
+        "operationId": "apply_to_template_api_api_v1_g__slug__organisation_feedback__feedback_id__apply_to_template_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyToTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply To Template Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/feedback/{feedback_id}/photo": {
+      "post": {
+        "description": "Adds a photo to an entry, stored as a photo of the project naming it.\n\nThe photo is turned upright and written again without metadata (HEIC becomes JPEG).\n\n:param request: Current request.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path (the caller's own or one they evaluate).\n:param file: The upload, at most ``MAX_UPLOAD_MB``.\n:return: The new photo.\n:raises HTTPException: 404 when the project was deleted in the meantime, 422 for a file that\n    is no picture or too many documents, 409 (code ``quota_exceeded``) when the storage of the\n    account is full.",
+        "operationId": "add_feedback_photo_api_api_v1_g__slug__organisation_feedback__feedback_id__photo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_feedback_photo_api_api_v1_g__slug__organisation_feedback__feedback_id__photo_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Feedback Photo Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/file": {
+      "get": {
+        "description": "Sends the file of a photo of an entry, answering ``Range`` with ``206``.\n\n:param request: Current request.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path, one the caller may see.\n:param photo_id: Id of the photo.\n:return: The file with its name.\n:raises HTTPException: 404 for a document that is no photo of this entry.",
+        "operationId": "feedback_photo_file_api_v1_g__slug__organisation_feedback__feedback_id__photos__photo_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Feedback Photo File",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/feedback/{feedback_id}/photos/{photo_id}/preview": {
+      "get": {
+        "description": "Sends the JPEG preview of a photo of an entry.\n\n:param request: Current request.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param found: Entry from the path, one the caller may see.\n:param photo_id: Id of the photo.\n:return: The preview, 404 without one.\n:raises HTTPException: 404 for a document that is no photo of this entry.",
+        "operationId": "feedback_photo_preview_api_v1_g__slug__organisation_feedback__feedback_id__photos__photo_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Feedback Photo Preview",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/organisation/helper-requests/{helper_request_id}": {
       "delete": {
         "description": "Takes a request off the list; the person stays in the card index.\n\n:param ctx: Group context with ``organisation.helfer``.\n:param db: Database session of the request.\n:param item: Request from the path.\n:return: Empty answer.",
@@ -29817,6 +32873,87 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/organisation/mine/info-sheet.pdf": {
+      "get": {
+        "description": "Draws the info sheet of the member asking (#607), like the organisers print it.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.eigene``.\n:param db: Database session of the request.\n:param project_id: The project, ``None`` for every project not over with a shift or duty of\n    the member from today on.\n:param format: ``a5`` (default: front and back side by side on A4 landscape) or ``a4``.\n:param duplex: Double-sided; single-sided by default, a member prints one sheet.\n:return: The PDF.\n:raises HTTPException: 404 without membership or when the member has no sheet there, 429\n    above the limit ``shifts``.",
+        "operationId": "my_info_sheet_api_api_v1_g__slug__organisation_mine_info_sheet_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this project; every open one with duties without",
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this project; every open one with duties without",
+              "title": "Project Id"
+            }
+          },
+          {
+            "description": "`a5`: on A4 landscape, `a4`: one per page",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SheetFormat",
+              "default": "a5",
+              "description": "`a5`: on A4 landscape, `a4`: one per page"
+            }
+          },
+          {
+            "description": "Printed on both sides",
+            "in": "query",
+            "name": "duplex",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Printed on both sides",
+              "title": "Duplex",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The own info sheet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Info Sheet Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/organisation/mine/{task_id}/notes": {
       "post": {
         "description": "Adds a note of the member to their own task.\n\n:param body: The note.\n:param ctx: Group context with ``organisation.eigene``.\n:param db: Database session of the request.\n:param entry: The member's task from the path.\n:return: The task with its notes.\n:raises HTTPException: 422 for an empty note, a dropped task or one of a closed project.",
@@ -30510,7 +33647,7 @@
     },
     "/api/v1/g/{slug}/organisation/projects/{project_id}/bring-categories": {
       "post": {
-        "description": "Adds a category to a day of the shift plan.\n\n:param body: The category.\n:param ctx: Group context with ``organisation.helfer``.\n:param db: Database session.\n:param project: Project from the path.\n:return: The new category.\n:raises HTTPException: 422 for a day of another project, a name the day has or the limit.",
+        "description": "Adds a category to a day of the shift plan.\n\n:param body: The category.\n:param ctx: Group context with ``organisation.helfer``.\n:param db: Database session.\n:param project: Project from the path.\n:return: The new category.\n:raises HTTPException: 422 for a day of another project, a name the day has, the limit, a\n    slip template of another group or a time off the quarter-hour grid.",
         "operationId": "create_category_api_api_v1_g__slug__organisation_projects__project_id__bring_categories_post",
         "parameters": [
           {
@@ -30619,6 +33756,177 @@
           }
         },
         "summary": "Bring List Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/projects/{project_id}/bring-slips.pdf": {
+      "get": {
+        "description": "Gives the numbers of the chosen slips and draws them as PDF.\n\nNumbers run per category; a pledge gets one per piece on its first print and keeps it, blank\nslips draw from the same counter. Categories without a slip template are left out.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.helfer``.\n:param db: Database session.\n:param project: Project from the path.\n:param day: Only categories of this day.\n:param category_id: Only this category.\n:param pledge_id: Only these pledges.\n:param tentative: Print unsure pledges too.\n:param blank: Blank slips per category.\n:param blank_only: Only blank slips.\n:param format: ``a5`` (default) or ``a4``.\n:param duplex: Double-sided (default), the backs of A5 swapped for turning over the short edge.\n:return: The PDF.\n:raises HTTPException: 422 for a category or pledge not of the choice, without any slip or\n    for more slips than one PDF takes (nothing is numbered then), 429 above the limit\n    ``shifts``.",
+        "operationId": "bring_slips_pdf_api_api_v1_g__slug__organisation_projects__project_id__bring_slips_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only categories of this day",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only categories of this day",
+              "title": "Day"
+            }
+          },
+          {
+            "description": "Only this category",
+            "in": "query",
+            "name": "category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this category",
+              "title": "Category Id"
+            }
+          },
+          {
+            "description": "Only these pledges, also unsure ones",
+            "in": "query",
+            "name": "pledge_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these pledges, also unsure ones",
+              "title": "Pledge Id"
+            }
+          },
+          {
+            "description": "Print unsure pledges too (without `pledge_id`)",
+            "in": "query",
+            "name": "tentative",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Print unsure pledges too (without `pledge_id`)",
+              "title": "Tentative",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Blank slips per category, numbers go on",
+            "in": "query",
+            "name": "blank",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Blank slips per category, numbers go on",
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Blank",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only blank slips, no pledges",
+            "in": "query",
+            "name": "blank_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only blank slips, no pledges",
+              "title": "Blank Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`a5`: two on A4 landscape, `a4`: one per page",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SheetFormat",
+              "default": "a5",
+              "description": "`a5`: two on A4 landscape, `a4`: one per page"
+            }
+          },
+          {
+            "description": "Printed on both sides",
+            "in": "query",
+            "name": "duplex",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Printed on both sides",
+              "title": "Duplex",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The slips as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring Slips Pdf Api",
         "tags": [
           "organisation"
         ]
@@ -31036,6 +34344,546 @@
           }
         },
         "summary": "Upload Document",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/projects/{project_id}/feedback": {
+      "get": {
+        "description": "Lists the entries of a project: all for whoever evaluates it, else the caller's own.\n\nEntries merged into another are not listed on their own, they come in ``merged`` of the\nentry they were merged into.\n\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param project: Project from the path, one the caller may note feedback in.\n:param category: Only this category, ``none`` for entries without one.\n:param author: Only entries of this account.\n:param status_: Only this status.\n:param q: Words the text must contain, case does not matter.\n:param sort: ``newest``, ``oldest``, ``category``, ``status`` or ``importance``.\n:return: The entries.",
+        "operationId": "list_feedback_api_v1_g__slug__organisation_projects__project_id__feedback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this category, `none` for entries without one",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeedbackCategory"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this category, `none` for entries without one",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "Only entries of this account",
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only entries of this account",
+              "title": "Author"
+            }
+          },
+          {
+            "description": "Only this status",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeedbackStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this status",
+              "title": "Status"
+            }
+          },
+          {
+            "description": "Words the text must contain",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Words the text must contain",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Order of the list",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "description": "Order of the list",
+              "enum": [
+                "newest",
+                "oldest",
+                "category",
+                "status",
+                "importance"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FeedbackOut"
+                  },
+                  "title": "Response List Feedback Api V1 G  Slug  Organisation Projects  Project Id  Feedback Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Feedback",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "post": {
+        "description": "Notes a feedback entry, written by the caller; idempotent with ``client_id``.\n\n:param body: Text and optional details, id and moment of the app.\n:param response: Answer, 200 instead of 201 for a repeated ``client_id``.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param project: Project from the path, one the caller may note feedback in.\n:return: The new entry, or the entry made first with the same ``client_id``.\n:raises HTTPException: 409 with code ``client_id_taken`` when the ``client_id`` names an entry\n    of another project or author, 422 for a value that breaks a rule.",
+        "operationId": "create_feedback_api_api_v1_g__slug__organisation_projects__project_id__feedback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Feedback Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/projects/{project_id}/feedback/merge": {
+      "post": {
+        "description": "Merges entries that say the same into one; their authors and texts stay at it.\n\n:param body: The entry that stays and the entries merged into it.\n:param ctx: Group context with the read permission or the own tasks.\n:param db: Database session of the request.\n:param project: Project from the path, one the caller may note feedback in.\n:return: The target with the entries merged into it.\n:raises HTTPException: 403 without the right to evaluate the project, 404 for an entry of\n    another group or project, 422 when the target was merged itself or nothing is left.",
+        "operationId": "merge_feedback_api_api_v1_g__slug__organisation_projects__project_id__feedback_merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackMergeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Feedback Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/projects/{project_id}/info-sheet": {
+      "get": {
+        "description": "Reads texts, picture, contact and switches of the info sheet of a project.\n\n:param ctx: Group context with ``organisation.schichten``.\n:param db: Database session.\n:param project: Project from the path.\n:return: The info sheet.",
+        "operationId": "get_info_sheet_api_api_v1_g__slug__organisation_projects__project_id__info_sheet_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoSheetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Info Sheet Api",
+        "tags": [
+          "organisation"
+        ]
+      },
+      "put": {
+        "description": "Stores the info sheet of a project; fields left out are stored empty or switched on.\n\n:param body: The info sheet.\n:param ctx: Group context with ``organisation.schichten``.\n:param db: Database session.\n:param project: Project from the path.\n:return: The info sheet.\n:raises HTTPException: 422 for a text that is too long, a phone number with letters or\n    without a name, or a picture that is not a photo of the project.",
+        "operationId": "put_info_sheet_api_api_v1_g__slug__organisation_projects__project_id__info_sheet_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfoSheetFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoSheetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Info Sheet Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/projects/{project_id}/info-sheets.pdf": {
+      "get": {
+        "description": "Draws the info sheets of the people of the shift plan as PDF, by last name.\n\n:param request: Current request.\n:param ctx: Group context with ``organisation.schichten``.\n:param db: Database session.\n:param project: Project from the path.\n:param person_id: Only this person of the card index (with the member it is linked to).\n:param membership_id: Only this member (with the card index entry linked to them).\n:param day: Only people with a duty on this day.\n:param area_id: Only people with a duty in this area.\n:param format: ``a5`` (default) or ``a4``.\n:param duplex: Double-sided (default), the backs of A5 swapped for turning over the short edge.\n:return: The PDF. Every print remembers what the sheets showed, so they no longer count as\n    changed since the last print.\n:raises HTTPException: 404 when nobody of the choice has a sheet (a person, day or area\n    without duties of people), 422 for an unknown format or more notes than one PDF takes\n    (``print_sheets.MAX_LEAVES``), 429 above the limit ``shifts``.",
+        "operationId": "info_sheets_pdf_api_api_v1_g__slug__organisation_projects__project_id__info_sheets_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this person of the card index",
+            "in": "query",
+            "name": "person_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this person of the card index",
+              "title": "Person Id"
+            }
+          },
+          {
+            "description": "Only this member, also when entered only through a duty",
+            "in": "query",
+            "name": "membership_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this member, also when entered only through a duty",
+              "title": "Membership Id"
+            }
+          },
+          {
+            "description": "Only people with a duty on this day",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only people with a duty on this day",
+              "title": "Day"
+            }
+          },
+          {
+            "description": "Only people with a duty in this area",
+            "in": "query",
+            "name": "area_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only people with a duty in this area",
+              "title": "Area Id"
+            }
+          },
+          {
+            "description": "`a5`: two on A4 landscape, `a4`: one per page",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SheetFormat",
+              "default": "a5",
+              "description": "`a5`: two on A4 landscape, `a4`: one per page"
+            }
+          },
+          {
+            "description": "Printed on both sides",
+            "in": "query",
+            "name": "duplex",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Printed on both sides",
+              "title": "Duplex",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The info sheets as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Info Sheets Pdf Api",
         "tags": [
           "organisation"
         ]
@@ -32386,6 +36234,96 @@
           }
         },
         "summary": "Shift Plan Api",
+        "tags": [
+          "organisation"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan.pdf": {
+      "get": {
+        "description": "Draws the shift plan as PDF in the print design of the group, like the page (#606).\n\nA page per day when the day fits on one, else the day runs on with a note. The apps share and\nprint this file; the rights are those of the page: the read permission of the module. With\n``marks`` shifts with places missing get a red bar and people not asked yet a yellow highlight\n(#614); yellow only for readers with ``organisation.helfer``, else ``unasked`` marks nothing.\n\n:param request: Current request.\n:param ctx: Group context; the registry checked the read permission.\n:param db: Database session.\n:param project: Project from the path.\n:param day: Only this day, ``None`` for every day.\n:param paper: ``a4`` (default) or ``a3``.\n:param marks: ``none`` (default), ``gaps``, ``unasked`` or ``both``.\n:return: The PDF.\n:raises HTTPException: 404 for a day that is not in the plan, 422 for an unknown paper or\n    marks, 429 above the limit ``shifts``.",
+        "operationId": "shift_plan_pdf_api_api_v1_g__slug__organisation_projects__project_id__shift_plan_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this day; every day without",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this day; every day without",
+              "title": "Day"
+            }
+          },
+          {
+            "description": "Paper, always landscape",
+            "in": "query",
+            "name": "paper",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Paper",
+              "default": "a4",
+              "description": "Paper, always landscape"
+            }
+          },
+          {
+            "description": "Marks of the working copy: gaps red, people not asked yet yellow (needs organisation.helfer), both, or none",
+            "in": "query",
+            "name": "marks",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ShiftMarks",
+              "default": "none",
+              "description": "Marks of the working copy: gaps red, people not asked yet yellow (needs organisation.helfer), both, or none"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The shift plan as PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shift Plan Pdf Api",
         "tags": [
           "organisation"
         ]
@@ -37023,6 +40961,19 @@
       }
     },
     "/api/v1/me/avatar": {
+      "delete": {
+        "description": "Removes the own uploaded profile picture; the next login fetches the other sources again.\n\nWorks with uploading switched off, too.\n\n:param request: Current request.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:return: Empty answer.\n:raises HTTPException: 404 without an own uploaded picture.",
+        "operationId": "delete_own_avatar_api_v1_me_avatar_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Own Avatar",
+        "tags": [
+          "api"
+        ]
+      },
       "get": {
         "description": "Sends the own profile picture through the delivery path of the web.\n\n:param request: Current request.\n:param user: User of the Bearer token.\n:return: The picture, or 304 when the app has it already.\n:raises HTTPException: 404 when the user has no picture.",
         "operationId": "own_avatar_api_v1_me_avatar_get",
@@ -37039,6 +40990,170 @@
         "summary": "Own Avatar",
         "tags": [
           "api"
+        ]
+      },
+      "put": {
+        "description": "Stores a picture as the own profile picture, replacing an earlier one (#611).\n\nThe picture is checked by its content and shrunk to at most 256 px; it goes before the\npicture of the identity provider and Gravatar and no login replaces it.\n\n:param request: Current request.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:param file: The picture.\n:return: The path of the new picture.\n:raises HTTPException: 404 when uploading is switched off, 422 for a file that is too large\n    or no usable picture, 429 over the upload limit.",
+        "operationId": "upload_own_avatar_api_v1_me_avatar_put",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_own_avatar_api_v1_me_avatar_put"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvatarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Own Avatar",
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/v1/me/calendar": {
+      "delete": {
+        "description": "Deletes the link and the choice; also fine without a link.\n\n:param request: Current request.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:return: Empty answer.\n:raises HTTPException: 404 while the feature is off.",
+        "operationId": "delete_calendar_link_api_v1_me_calendar_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Calendar Link",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "get": {
+        "description": "Tells whether the user has a calendar link and what it shows.\n\n:param request: Current request.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:return: The state, without the link.",
+        "operationId": "read_calendar_api_v1_me_calendar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Calendar",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "post": {
+        "description": "Makes the calendar link, or makes it anew; the old link stops working at once.\n\n:param request: Current request.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:param body: Optional choice of kinds.\n:return: The state with the link, shown only in this answer.\n:raises HTTPException: 404 while the feature is off, 422 for a kind that is not offered.",
+        "operationId": "create_calendar_link_api_v1_me_calendar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CalendarLinkInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarLink"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Calendar Link",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/v1/me/calendar/kinds": {
+      "put": {
+        "description": "Changes what the calendar shows; the link stays the same.\n\n:param request: Current request.\n:param body: The chosen kinds.\n:param user: User of the Bearer token.\n:param db: Database session of the request.\n:return: The state after the change.\n:raises HTTPException: 404 while the feature is off or without a link, 422 for a kind that\n    is not offered.",
+        "operationId": "set_calendar_kinds_api_v1_me_calendar_kinds_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarKindsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Calendar Kinds",
+        "tags": [
+          "calendar"
         ]
       }
     },

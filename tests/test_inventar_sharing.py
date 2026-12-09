@@ -136,7 +136,9 @@ def test_set_grant_creates_a_grant_and_logs_it(db_session, group, youth):
     logged = events(db_session, group)
     assert [(e.event, e.object_id) for e in logged] == [("created", share.id)]
     assert logged[0].data["recipient"] == "Jugendkapelle Beispielstadt"
-    assert logged[0].data["category"] == "Gesamter Bestand"
+    # Keys and no category for the whole inventory, the page names them (#586)
+    assert logged[0].data["category"] is None
+    assert logged[0].data["level"] == "read"
 
 
 def test_set_grant_again_changes_only_the_level(db_session, group, youth):
@@ -151,10 +153,7 @@ def test_set_grant_again_changes_only_the_level(db_session, group, youth):
     stored = db_session.scalars(select(InventoryShare)).all()
     assert [s.level for s in stored] == [ShareLevel.WRITE]
     assert [e.event for e in events(db_session, group)] == ["created", "updated"]
-    assert events(db_session, group)[1].data["level"] == [
-        "Ansehen",
-        "Ansehen, ausgeben und bearbeiten",
-    ]
+    assert events(db_session, group)[1].data["level"] == ["read", "write"]
 
 
 def test_set_grant_with_the_same_level_logs_nothing_new(db_session, group, youth):

@@ -80,9 +80,9 @@
       </select>
     </div>
   </div>
+  {# Only needed without JavaScript, htmx filters while typing. Outside the button row so it never counts there #}
+  <noscript><button class="btn btn-outline-secondary mt-2">{{ _("Filtern") }}</button></noscript>
   <div class="nw-actions mt-2">
-    {# Only needed without JavaScript, htmx filters while typing #}
-    <noscript><button class="btn btn-outline-secondary">{{ _("Filtern") }}</button></noscript>
     {% if ctx.can("noten.schreiben") %}
     {# Submits the current field values (also after htmx reloads) to the label page, no script needed #}
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> {{ _("Etiketten drucken") }}</button>

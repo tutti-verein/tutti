@@ -1,0 +1,108 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Print the info sheets of a shift plan (#607, info_sheet_routes.info_sheets_print_page): one GET form to
+   ``base + ".pdf"`` with who (scope all, changed, selected, day, area, plus the ticked people), the format (A5 two on
+   A4 or A4) and one- or double-sided, the hint for the printer and the people with their number of duties, a badge
+   for sheets changed since the last print and a link to the single PDF. Works without JavaScript. Context: project,
+   people (PersonSheet), changed (keys), days, areas, formats, printer_hint, base, single_url, setup_url, people_url. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(people_url, _("Personen im Schichtplan")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Infozettel drucken") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ setup_url }}"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Einrichten") }}</a>
+  </div>
+</div>
+{% if people %}
+<form method="get" action="{{ base }}.pdf">
+  <fieldset class="nw-card mb-3">
+    <legend class="fs-6 fw-semibold">{{ _("Wer") }}</legend>
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="scope" id="scope-all" value="all" checked>
+      <label class="form-check-label" for="scope-all">{{ _("Alle (%(count)s)", count=people|length) }}</label>
+    </div>
+    {% if changed %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="scope" id="scope-changed" value="changed">
+      <label class="form-check-label" for="scope-changed">{{ _("Seit dem letzten Druck geändert (%(count)s)", count=changed|length) }}</label>
+    </div>
+    {% endif %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="scope" id="scope-selected" value="selected">
+      <label class="form-check-label" for="scope-selected">{{ _("Auswahl unten") }}</label>
+    </div>
+    {% if days %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="scope" id="scope-day" value="day">
+      <label class="form-check-label" for="scope-day">{{ _("Personen eines Tages") }}</label>
+      <select class="form-select mt-1 mw-100" name="day" aria-label="{{ _('Tag') }}">
+        {% for each in days %}
+        <option value="{{ each.day.isoformat() }}">{{ each.day|date_de }}{% if each.title %} · {{ each.title }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% if areas %}
+    <div class="form-check mb-0">
+      <input class="form-check-input" type="radio" name="scope" id="scope-area" value="area">
+      <label class="form-check-label" for="scope-area">{{ _("Personen eines Bereichs") }}</label>
+      <select class="form-select mt-1 mw-100" name="area" aria-label="{{ _('Bereich') }}">
+        {% for each in areas %}
+        <option value="{{ each.id }}">{{ each.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+  </fieldset>
+
+  <fieldset class="nw-card mb-3">
+    <legend class="fs-6 fw-semibold">{{ _("Format") }}</legend>
+    {% for value, label in formats.items() %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="format" id="format-{{ value }}" value="{{ value }}"{% if loop.first %} checked{% endif %}>
+      <label class="form-check-label" for="format-{{ value }}">{{ label }}</label>
+    </div>
+    {% endfor %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="sides" id="sides-both" value="both" checked>
+      <label class="form-check-label" for="sides-both">{{ _("Beidseitig") }}</label>
+    </div>
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="radio" name="sides" id="sides-one" value="one">
+      <label class="form-check-label" for="sides-one">{{ _("Einseitig") }}</label>
+    </div>
+    <div class="alert alert-info mb-0" role="note">
+      <i class="bi bi-printer" aria-hidden="true"></i> {{ printer_hint }}
+    </div>
+  </fieldset>
+
+  <h2 class="fs-6 fw-semibold">{{ _("Personen") }}</h2>
+  <ul class="nw-list mb-3">
+    {% for person in people %}
+    <li class="nw-row">
+      <div class="form-check nw-grow mb-0">
+        <input class="form-check-input" type="checkbox" name="person" id="person-{{ loop.index }}" value="{{ person.key }}">
+        <label class="form-check-label" for="person-{{ loop.index }}">
+          {{ person.name }}
+          <small class="d-block nw-muted">{{ ngettext("%(num)s Einsatz", "%(num)s Einsätze", person.duties|length) }}</small>
+        </label>
+      </div>
+      {% if person.key in changed %}<span class="nw-badge nw-badge-warn">{{ _("geändert") }}</span>{% endif %}
+      <a class="btn btn-outline-secondary btn-sm" href="{{ single_url(person.key) }}"><span class="visually-hidden">{{ person.name }}: </span>{{ _("PDF") }}</a>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <button class="btn btn-primary" type="submit"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF erstellen") }}</button>
+</form>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{{ _("Noch niemand eingeteilt.") }}</strong>
+</div>
+{% endif %}
+{% endblock %}

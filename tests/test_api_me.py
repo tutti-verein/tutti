@@ -131,7 +131,7 @@ def test_avatar_is_served_through_the_token(
     client: TestClient, idp: FakeIdp, db_session: Session, settings: Settings
 ) -> None:
     user = make_user(db_session, "Max")
-    store_picture(settings, user, PNG, "png")
+    store_picture(settings, user, PNG, "png", "idp")
     db_session.commit()
     headers = bearer(idp.token(sub=user.oidc_subject))
 

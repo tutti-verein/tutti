@@ -342,6 +342,11 @@ def test_api_roles_lifecycle(client: TestClient, idp: FakeIdp, db_session: Sessi
     assert changed.json()["permissions"] == ["noten.lesen", "noten.schreiben"]
     assert [r["standard"] for r in roles] == [True, True, True, True, True, False]
     assert {entry["action"] for entry in log} == {"role.create", "role.update"}
+    # The API keeps writing the German text, whatever the log stores (#586)
+    assert {entry["action"]: entry["detail"] for entry in log} == {
+        "role.create": "noten.lesen",
+        "role.update": "umbenannt von „Kasse“; hinzu: noten.schreiben",
+    }
     assert deleted.status_code == 204
 
 

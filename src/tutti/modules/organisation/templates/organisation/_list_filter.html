@@ -1,0 +1,63 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Filter form of the people lists (#609): request list of a project (requests.html) and card index (helpers.html).
+   Context: list_filter (tutti.modules.organisation.list_filter.ListFilter). Search field with magnifier and the
+   "Suchen" key of the on-screen keyboard, selects with "Alle", check boxes, the button "Filtern" and "Zurücksetzen";
+   below the line "3 von 244 Personen" with one chip per applied filter, the anchor the form and every chip jump to.
+   static/js/list-filter.js colors the button and names it "Filter anwenden" while a field differs from the applied
+   filter; without JavaScript the form works as a plain GET form. Ids carry the prefix list_filter.key. #}
+{% set lf = list_filter %}
+{% set prefix = lf.key %}
+<form class="mb-3" method="get" action="{{ lf.results_url }}" role="search" aria-label="{{ _('Filter') }}" data-list-filter>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md nw-list-filter-search">
+      <label class="form-label" for="{{ prefix }}-search">{{ lf.search_label }}</label>
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input class="form-control" type="search" id="{{ prefix }}-search" name="q" value="{{ lf.query }}" maxlength="200" enterkeyhint="search" autocomplete="off">
+      </div>
+    </div>
+    {% for select in lf.selects %}
+    <div class="col-6 col-md-2">
+      <label class="form-label" for="{{ prefix }}-{{ select.name }}">{{ select.label }}</label>
+      <select class="form-select" id="{{ prefix }}-{{ select.name }}" name="{{ select.name }}">
+        <option value="">{{ _("Alle") }}</option>
+        {% set listed = namespace(found=false) %}
+        {% for option in select.options %}
+        {% if option.value == select.value %}{% set listed.found = true %}{% endif %}
+        <option value="{{ option.value }}"{% if option.value == select.value %} selected{% endif %}>{{ option.label }}</option>
+        {% endfor %}
+        {# An applied value that is no longer listed (a removed circle) stays chosen, so the form shows what applies #}
+        {% if select.value and not listed.found %}<option value="{{ select.value }}" selected>{{ select.value }}</option>{% endif %}
+      </select>
+    </div>
+    {% endfor %}
+    {% for check in lf.checks %}
+    <div class="col-auto">
+      <div class="form-check nw-list-filter-check">
+        <input class="form-check-input" type="checkbox" id="{{ prefix }}-{{ check.name }}" name="{{ check.name }}" value="true"{% if check.checked %} checked{% endif %}>
+        <label class="form-check-label" for="{{ prefix }}-{{ check.name }}">{{ check.label }}</label>
+      </div>
+    </div>
+    {% endfor %}
+    {% for name, value in lf.keep.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    <div class="col-12 col-md-auto nw-list-filter-buttons">
+      <button class="btn btn-outline-secondary" type="submit" data-list-filter-button>
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        <span data-list-filter-clean>{{ _("Filtern") }}</span>
+        <span data-list-filter-dirty hidden>{{ _("Filter anwenden") }}</span>
+      </button>
+      {% if lf.active %}<a class="btn btn-outline-secondary" href="{{ lf.reset_url }}"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</a>{% endif %}
+    </div>
+  </div>
+</form>
+
+<div class="nw-list-filter-summary" id="treffer" tabindex="-1">
+  <p class="nw-list-filter-count">{% if lf.active %}{{ ngettext("%(shown)s von %(num)s Person", "%(shown)s von %(num)s Personen", lf.total, shown=lf.shown) }}{% else %}{{ ngettext("%(num)s Person", "%(num)s Personen", lf.shown) }}{% endif %}</p>
+  {% if lf.active %}
+  <ul class="nw-filter-chips" aria-label="{{ _('Angewendete Filter') }}">
+    {% for chip in lf.chips %}
+    <li><a class="nw-filter-chip" href="{{ chip.url }}"><span>{{ chip.label }}</span><i class="bi bi-x" aria-hidden="true"></i><span class="visually-hidden"> {{ _("(Filter entfernen)") }}</span></a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>

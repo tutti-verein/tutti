@@ -2,9 +2,10 @@
 {# Card index of helpers of the group (#542, helper_routes.list_helpers), only with organisation.helfer: everybody
    who helps or is asked at events, members and people without an account. Search and filters (circle, affiliation,
    archived), a notice of people nobody asked for the retention years (stale) with the filter to delete them one by
-   one, phone and the latest request per person. Context: rows (PersonRow), filter, circles, affiliations,
-   stale_count, stale_since, is_stale, years, base. #}
+   one, phone and the latest request per person. Context: rows (PersonRow), filter,
+   stale_count, stale_since, is_stale, years, base, list_filter (the shared filter form _list_filter.html, #609). #}
 {% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/list-filter.js') }}" defer></script>{% endblock %}
 {% block content %}
 <div class="nw-page-head">
   <div>
@@ -12,10 +13,10 @@
     <p>{{ _("Die Kartei aller Personen, die bei Festen helfen oder gefragt werden, auch ohne Konto. Telefonnummern und Notizen sehen nur Personen mit dem Recht, die Kartei zu pflegen.") }}</p>
   </div>
   <div class="nw-actions">
-    <a class="btn btn-primary" href="{{ base }}/new"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Person") }}</a>
     <a class="btn btn-outline-secondary" href="{{ base }}/members"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Mitglieder übernehmen") }}</a>
     <a class="btn btn-outline-secondary" href="{{ base }}/import"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Import") }}</a>
     <a class="btn btn-outline-secondary" href="{{ base }}/settings"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Einstellungen") }}</a>
+    <a class="btn btn-primary" href="{{ base }}/new"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Person") }}</a>
   </div>
 </div>
 
@@ -30,39 +31,8 @@
 <p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {% trans date=stale_since|date_de, url=base %}Personen ohne Anfrage seit dem {{ date }}. Lösche sie einzeln auf ihrer Seite, wenn sie nicht mehr gefragt werden sollen; ihre alten Anfragen bleiben ohne Namen in den Projekten. <a href="{{ url }}">Zurück zur Kartei</a>{% endtrans %}</p>
 {% endif %}
 
-<form class="row g-2 align-items-end mb-3" method="get" action="{{ base }}" role="search">
-  <div class="col-12 col-md-4">
-    <label class="form-label" for="helper-search">{{ _("Suche") }}</label>
-    <input class="form-control" type="search" id="helper-search" name="q" value="{{ filter.query }}" maxlength="200" placeholder="{{ _('Name, Zuordnung oder Telefon') }}">
-  </div>
-  <div class="col-6 col-md-2">
-    <label class="form-label" for="helper-circle">{{ _("Kreis") }}</label>
-    <select class="form-select" id="helper-circle" name="circle">
-      <option value="">{{ _("Alle") }}</option>
-      {% for value in circles %}<option{% if value == filter.circle %} selected{% endif %}>{{ value }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="col-6 col-md-2">
-    <label class="form-label" for="helper-affiliation">{{ _("Zuordnung") }}</label>
-    <select class="form-select" id="helper-affiliation" name="affiliation">
-      <option value="">{{ _("Alle") }}</option>
-      {% for value in affiliations %}<option{% if value == filter.affiliation %} selected{% endif %}>{{ value }}</option>{% endfor %}
-    </select>
-  </div>
-  <div class="col-auto">
-    <div class="form-check mb-2">
-      <input class="form-check-input" type="checkbox" id="helper-archived" name="archived" value="true"{% if filter.archived %} checked{% endif %}>
-      <label class="form-check-label" for="helper-archived">{{ _("Archiv") }}</label>
-    </div>
-  </div>
-  {% if filter.stale %}<input type="hidden" name="stale" value="1">{% endif %}
-  <div class="col-auto">
-    <button class="btn btn-outline-secondary">{{ _("Filtern") }}</button>
-    {% if filter.query or filter.circle or filter.affiliation or filter.archived %}<a class="btn btn-link" href="{{ base }}">{{ _("Zurücksetzen") }}</a>{% endif %}
-  </div>
-</form>
+{% include "organisation/_list_filter.html" %}
 
-<p class="nw-muted"><small>{{ ngettext("%(num)s Person", "%(num)s Personen", rows|length) }}</small></p>
 {% if rows %}
 <ul class="nw-list">
   {% for row in rows %}

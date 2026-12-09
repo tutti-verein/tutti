@@ -13,7 +13,7 @@
 <div class="nw-page-head">
   <div>
     <h1>{{ _("Rücknahme") }}</h1>
-    <p>{{ _("%(slip)s vom %(date)s", slip=kind.slip_title, date=loan.issued_on|date_de) }} · {{ loan.recipient_name }}</p>
+    <p>{{ _("%(slip)s vom %(date)s", slip=kind.slip_title, date=loan.issued_on|date_de) }} · {{ loan.recipient_name|recipient }}</p>
   </div>
 </div>
 {% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
@@ -72,8 +72,8 @@
   </div>
 
   <div class="nw-actions">
-    <button class="btn btn-primary">{{ _("Ausgewählte zurücknehmen") }}</button>
     <a class="btn btn-outline-secondary" href="/g/{{ slug }}/loans">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Ausgewählte zurücknehmen") }}</button>
   </div>
   {% else %}
   <div class="nw-card"><p class="mb-0">{{ _("Alles von diesem Schein ist schon zurück.") }}</p></div>

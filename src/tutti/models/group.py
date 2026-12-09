@@ -4,6 +4,7 @@
 import uuid
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -17,7 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tutti.models.account import Account
@@ -141,7 +142,11 @@ class RoleAuditEntry(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     action: Mapped[str] = mapped_column(String(32))
     subject: Mapped[str]
+    # German text of entries written before #586; read by ``role_admin.log_detail``
     detail: Mapped[str | None]
+    # What changed as language-neutral values (role names, permission keys), so the page can
+    # show it in the language of the reader without parsing a text (#586)
+    detail_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 # Roles a membership holds; the permissions of all of them add up

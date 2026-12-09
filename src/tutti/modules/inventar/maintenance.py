@@ -197,12 +197,18 @@ class CheckState:
 
     :param next_check_on: Day of the next inspection, ``None`` without an interval or date.
     :param never_checked: Whether it has an interval but no inspection yet.
-    :param in_repair: Whether a repair is open or in progress.
+    :param repair: Status of the repair that keeps the item out, ``None`` without one;
+        ``in_progress`` wins over ``open`` when an item has both (#654).
     """
 
     next_check_on: date | None = None
     never_checked: bool = False
-    in_repair: bool = False
+    repair: MaintenanceStatus | None = None
+
+    @property
+    def in_repair(self) -> bool:
+        """Tells whether a repair is open or in progress (the filter and the API ``in_repair``)."""
+        return self.repair is not None
 
     def due(self, day: date | None = None) -> str | None:
         """Tells how urgent the next inspection is.
@@ -600,7 +606,7 @@ def check_states(db: Session, items: Iterable[InventoryItem]) -> dict[uuid.UUID,
     }
     states: dict[uuid.UUID, CheckState] = {}
     for item in items:
-        states[item.id] = _state(item, latest.get(item.id), item.id in in_repair)
+        states[item.id] = _state(item, latest.get(item.id), in_repair.get(item.id))
     del categories
     return states
 
@@ -618,16 +624,18 @@ def _categories_for_intervals(db: Session, items: list[InventoryItem]) -> list[I
     return list(db.scalars(select(InventoryCategory).where(InventoryCategory.id.in_(ids))))
 
 
-def _state(item: InventoryItem, latest: InventoryMaintenance | None, in_repair: bool) -> CheckState:
+def _state(
+    item: InventoryItem, latest: InventoryMaintenance | None, repair: MaintenanceStatus | None
+) -> CheckState:
     """Works out the state of one item.
 
     :param item: The item.
     :param latest: Its latest finished service or inspection, if any.
-    :param in_repair: Whether a repair of it is open.
+    :param repair: Status of its open repair, ``None`` without one.
     :return: The state; only the repair for an item whose category does not inspect (#488).
     """
     if not checks_enabled(item.category):
-        return CheckState(in_repair=in_repair)
+        return CheckState(repair=repair)
     agreed = None
     # An inspection entered by hand after the record makes the agreed date stale
     if (
@@ -638,33 +646,41 @@ def _state(item: InventoryItem, latest: InventoryMaintenance | None, in_repair: 
     ):
         agreed = latest.next_due_on
     if agreed is not None:
-        return CheckState(next_check_on=agreed, in_repair=in_repair)
+        return CheckState(next_check_on=agreed, repair=repair)
     months = interval_of(item)
     if months is None:
-        return CheckState(in_repair=in_repair)
+        return CheckState(repair=repair)
     if item.last_checked_on is None:
-        return CheckState(never_checked=True, in_repair=in_repair)
-    return CheckState(next_check_on=add_months(item.last_checked_on, months), in_repair=in_repair)
+        return CheckState(never_checked=True, repair=repair)
+    return CheckState(next_check_on=add_months(item.last_checked_on, months), repair=repair)
 
 
-def repair_items(db: Session, item_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
-    """Tells which of several items are in repair.
+def repair_items(
+    db: Session, item_ids: Collection[uuid.UUID]
+) -> dict[uuid.UUID, MaintenanceStatus]:
+    """Tells which of several items are in repair and how far the repair is.
+
+    A dict works like the set of ids it replaces (``in``, iteration), and says on top whether the
+    repair is only reported (``open``) or under way (``in_progress``, which wins) (#654).
 
     :param db: Database session.
     :param item_ids: Ids of items already loaded through ``visible_items``.
-    :return: The ids with an open repair.
+    :return: Status by id for the items with an open or running repair.
     """
     if not item_ids:
-        return set()
-    return set(
-        db.scalars(
-            select(InventoryMaintenance.item_id).where(
-                InventoryMaintenance.item_id.in_(list(item_ids)),
-                InventoryMaintenance.kind == MaintenanceKind.REPAIR,
-                InventoryMaintenance.status.in_(OPEN_STATUSES),
-            )
-        ).all()
+        return {}
+    found: dict[uuid.UUID, MaintenanceStatus] = {}
+    rows = db.execute(
+        select(InventoryMaintenance.item_id, InventoryMaintenance.status).where(
+            InventoryMaintenance.item_id.in_(list(item_ids)),
+            InventoryMaintenance.kind == MaintenanceKind.REPAIR,
+            InventoryMaintenance.status.in_(OPEN_STATUSES),
+        )
     )
+    for item_id, status in rows:
+        if found.get(item_id) != MaintenanceStatus.IN_PROGRESS:
+            found[item_id] = MaintenanceStatus(status)
+    return found
 
 
 @dataclass(frozen=True)

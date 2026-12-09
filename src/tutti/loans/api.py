@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.conditions import Condition, ConditionInput
 from tutti.db import DbSession
+from tutti.history.anonymous import api_recipient
 from tutti.loans.reservations import ReservedError
 from tutti.loans.routes import receipt_response, require_some_kind, slip_response
 from tutti.loans.service import (
@@ -184,7 +185,7 @@ def loan_out(loan: Loan, label: str | None) -> LoanOut:
         kind=loan.kind,
         object_id=loan.object_id,
         object_label=label,
-        recipient_name=loan.recipient_name,
+        recipient_name=api_recipient(loan.recipient_name) or loan.recipient_name,
         recipient_kind=loan.recipient_kind,
         recipient_membership_id=loan.recipient_membership_id,
         member_left=(

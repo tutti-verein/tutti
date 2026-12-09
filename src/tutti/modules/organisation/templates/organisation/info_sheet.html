@@ -1,0 +1,126 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Info sheet of a project (#607, info_sheet_routes.render_sheet): the A5 note for every person in the shift plan.
+   Texts of the front, picture, contact with the one phone number, sections on or off, and a preview of front and back
+   (PNG from info_sheet_routes.info_sheet_preview). A project without own texts shows those of the group's print
+   templates; saving gives it its own, "reset" drops them again.
+   Context: ctx, project, values (SheetValues), own, fields (key, label, help), placeholders, images (photos of the
+   project), max_text, max_name, error (PlanningError with .field, or none), base, project_url, plan_url, print_url,
+   templates_url, preview_stamp (cache busting of the preview). #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(plan_url, _("Schichtplan")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Infozettel") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ print_url }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Drucken") }}</a>
+  </div>
+</div>
+
+{% if error %}<p class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</p>{% endif %}
+
+{% if own %}
+<form method="post" action="{{ base }}/reset" class="mb-3" data-confirm="{{ _("Die eigenen Texte dieses Projekts verwerfen und die Druckvorlage der Gruppe übernehmen?") }}">
+  {% include "_csrf.html" %}
+  <button class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Druckvorlage der Gruppe übernehmen") }}</button>
+</form>
+{% else %}
+<p class="alert alert-info" role="status"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Die Texte kommen aus den Druckvorlagen der Gruppe. Sobald du speicherst, bekommt das Projekt eigene Texte.") }} <a href="{{ templates_url }}">{{ _("Druckvorlagen") }}</a></p>
+{% endif %}
+
+<form method="post" action="{{ base }}" class="nw-form">
+  {% include "_csrf.html" %}
+
+  <section class="nw-card">
+    <h2 class="fs-5">{{ _("Texte der Vorderseite") }}</h2>
+    {% for field in fields %}
+    <div class="mb-3">
+      <label class="form-label" for="sheet-{{ field.key }}">{{ field.label }}</label>
+      <textarea class="form-control{% if error and error.field == field.key %} is-invalid{% endif %}" id="sheet-{{ field.key }}" name="{{ field.key }}" rows="4" maxlength="{{ max_text }}"{% if field.help %} aria-describedby="sheet-{{ field.key }}-help"{% endif %}>{{ values[field.key] or "" }}</textarea>
+      {% if error and error.field == field.key %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+      {% if field.help %}<p class="form-text mb-0" id="sheet-{{ field.key }}-help">{{ field.help }}</p>{% endif %}
+    </div>
+    {% endfor %}
+    <h3 class="h6">{{ _("Platzhalter") }}</h3>
+    <ul class="mb-2">
+      {% for name, label in placeholders.items() %}
+      <li><code>{{ '{' ~ name ~ '}' }}</code> – {{ label }}</li>
+      {% endfor %}
+    </ul>
+    <p class="form-text mb-0">{{ _("Ein leerer Text lässt den Abschnitt weg.") }}</p>
+  </section>
+
+  <fieldset class="nw-card">
+    <legend class="h2 fs-5">{{ _("Bild") }}</legend>
+    <div class="form-check">
+      <input class="form-check-input{% if error and error.field == 'image_id' %} is-invalid{% endif %}" type="radio" name="image_id" id="sheet-image-none" value=""{% if not values.image_id %} checked{% endif %}>
+      <label class="form-check-label" for="sheet-image-none">{{ _("Kein Bild") }}</label>
+    </div>
+    {% for image in images %}
+    <div class="form-check">
+      <input class="form-check-input{% if error and error.field == 'image_id' %} is-invalid{% endif %}" type="radio" name="image_id" id="sheet-image-{{ image.id }}" value="{{ image.id }}"{% if values.image_id == image.id %} checked{% endif %}>
+      <label class="form-check-label" for="sheet-image-{{ image.id }}">{{ image.title or image.filename }}</label>
+    </div>
+    {% endfor %}
+    {% if error and error.field == 'image_id' %}<div class="invalid-feedback d-block">{{ error }}</div>{% endif %}
+    {% if not images %}<p class="form-text mb-0">{{ _("Du kannst ein Foto aus den Dokumenten und Fotos des Projekts wählen. Lade es dort zuerst hoch.") }}</p>{% endif %}
+  </fieldset>
+
+  <section class="nw-card">
+    <h2 class="fs-5">{{ _("Ansprechpartner") }}</h2>
+    <div class="mb-3">
+      <label class="form-label" for="sheet-contact-name">{{ _("Name") }}</label>
+      <input class="form-control{% if error and error.field == 'contact_name' %} is-invalid{% endif %}" type="text" id="sheet-contact-name" name="contact_name" value="{{ values.contact_name or '' }}" maxlength="{{ max_name }}">
+      {% if error and error.field == 'contact_name' %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+    </div>
+    <div>
+      <label class="form-label" for="sheet-contact-phone">{{ _("Telefonnummer") }}</label>
+      <input class="form-control{% if error and error.field == 'contact_phone' %} is-invalid{% endif %}" type="tel" id="sheet-contact-phone" name="contact_phone" value="{{ values.contact_phone or '' }}" maxlength="50" aria-describedby="sheet-contact-phone-help">
+      {% if error and error.field == 'contact_phone' %}<div class="invalid-feedback">{{ error }}</div>{% endif %}
+      <p class="form-text mb-0" id="sheet-contact-phone-help">{{ _("Die einzige Telefonnummer auf dem Zettel. Nummern aus der Helferkartei erscheinen nie.") }}</p>
+    </div>
+  </section>
+
+  <fieldset class="nw-card">
+    <legend class="h2 fs-5">{{ _("Abschnitte") }}</legend>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="show_setup_days" id="sheet-show-setup-days" value="1"{% if values.show_setup_days %} checked{% endif %}>
+      <label class="form-check-label" for="sheet-show-setup-days">{{ _("Tage für Auf- und Abbau") }}</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="show_team" id="sheet-show-team" value="1"{% if values.show_team %} checked{% endif %}>
+      <label class="form-check-label" for="sheet-show-team">{{ _("Wer ist dabei?") }}</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="show_pledges" id="sheet-show-pledges" value="1"{% if values.show_pledges %} checked{% endif %}>
+      <label class="form-check-label" for="sheet-show-pledges">{{ _("Mitbringliste") }}</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" name="show_tentative" id="sheet-show-tentative" value="1"{% if values.show_tentative %} checked{% endif %}>
+      <label class="form-check-label" for="sheet-show-tentative">{{ _("Vorläufige Einsätze") }}</label>
+    </div>
+  </fieldset>
+
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  </div>
+</form>
+
+<section class="nw-section" aria-labelledby="sheet-preview-title">
+  <h2 id="sheet-preview-title">{{ _("Vorschau") }}</h2>
+  <p class="nw-muted">{{ _("Vorschau mit der ersten eingeteilten Person. Sie zeigt den gespeicherten Stand, speichere zuerst. Ein Klick öffnet die Seite in voller Größe.") }}</p>
+  <div class="nw-sheet-preview">
+    <figure>
+      <a href="{{ base }}/front.png?v={{ preview_stamp }}"><img src="{{ base }}/front.png?v={{ preview_stamp }}" alt="{{ _('Vorschau der Vorderseite des Infozettels') }}" loading="lazy"></a>
+      <figcaption>{{ _("Vorderseite") }}</figcaption>
+    </figure>
+    <figure>
+      <a href="{{ base }}/back.png?v={{ preview_stamp }}"><img src="{{ base }}/back.png?v={{ preview_stamp }}" alt="{{ _('Vorschau der Rückseite des Infozettels') }}" loading="lazy"></a>
+      <figcaption>{{ _("Rückseite") }}</figcaption>
+    </figure>
+  </div>
+</section>
+{% endblock %}

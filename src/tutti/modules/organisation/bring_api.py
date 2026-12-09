@@ -11,13 +11,16 @@ Below ``/api/v1/g/{slug}/organisation``:
   …/bring-categories/{bring_category_id}/pledges`` and ``PATCH|DELETE
   …/bring-pledges/{bring_pledge_id}`` pledges.
 
+Slips (#608): a category carries its slip template, place and time of handing in, a pledge the
+numbers of its slips (read only, given on the first print, ``bring_slip_api``).
+
 Reading needs only the read permission of the module (checked by the registry): the list holds
 names, never phone numbers. Every change needs ``organisation.helfer``. A row of another group
 answers 404, a value that breaks a rule 422. The same services as the web pages (``bring.py``).
 """
 
 import uuid
-from datetime import date
+from datetime import date, time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -51,6 +54,7 @@ from tutti.modules.organisation.bring import (
     update_category,
     update_pledge,
 )
+from tutti.modules.organisation.bring_slips import numbers_of
 from tutti.modules.organisation.service import PlanningError
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
@@ -81,6 +85,10 @@ class BringPledgeOut(BaseModel):
     quantity: int
     hint: str | None = Field(description="Hint, e.g. „glutenfrei“ or „für Kinder“")
     tentative: bool = Field(description="„unsicher“, the „?“ behind a name")
+    slip_numbers: list[int] = Field(
+        description="Numbers of its slips, one per piece, given on the first print and kept; "
+        "empty before"
+    )
 
 
 class BringCategoryOut(BaseModel):
@@ -92,6 +100,10 @@ class BringCategoryOut(BaseModel):
     name: str
     needed: int
     position: int
+    slip_template_id: uuid.UUID | None = Field(description="Slip template of the group, if any")
+    drop_off_place: str | None = Field(description="Where things are handed in, for `{ort}`")
+    drop_off_from: time | None = Field(description="From what time, for `{uhrzeit}`")
+    next_slip_number: int = Field(description="Number the next slip of the category gets")
     figures: BringFiguresOut
     pledges: list[BringPledgeOut]
     last_year: BringFiguresOut | None = Field(
@@ -129,6 +141,9 @@ class BringCategoryInput(BaseModel):
     name: str = Field(max_length=200)
     needed: int = Field(0, ge=0, le=MAX_NEEDED)
     position: int | None = Field(None, ge=0, le=999, description="Empty puts it last")
+    slip_template_id: uuid.UUID | None = None
+    drop_off_place: str | None = Field(None, max_length=200)
+    drop_off_from: time | None = Field(None, description="On a quarter of an hour")
 
 
 class BringCategoryPatch(BaseModel):
@@ -143,6 +158,9 @@ class BringCategoryPatch(BaseModel):
         le=999,
         description="Left out or `null` keeps the place; on a new day it puts the category last",
     )
+    slip_template_id: uuid.UUID | None = Field(None, description="`null` removes the template")
+    drop_off_place: str | None = Field(None, max_length=200)
+    drop_off_from: time | None = Field(None, description="On a quarter of an hour")
 
 
 class BringPledgeInput(BaseModel):
@@ -202,6 +220,7 @@ def pledge_out(entry: Entry) -> BringPledgeOut:
         quantity=pledge.quantity,
         hint=pledge.hint,
         tentative=pledge.tentative,
+        slip_numbers=numbers_of(pledge),
     )
 
 
@@ -220,6 +239,10 @@ def category_out(view: CategoryView, before: CategoryView | None = None) -> Brin
         name=category.name,
         needed=category.needed,
         position=category.position,
+        slip_template_id=category.slip_template_id,
+        drop_off_place=category.drop_off_place,
+        drop_off_from=category.drop_off_from,
+        next_slip_number=category.next_slip_number,
         figures=figures_out(view.figures),
         pledges=[pledge_out(entry) for entry in view.entries],
         last_year=figures_out(before.figures) if before else None,
@@ -353,9 +376,18 @@ def create_category_api(
     :param db: Database session.
     :param project: Project from the path.
     :return: The new category.
-    :raises HTTPException: 422 for a day of another project, a name the day has or the limit.
+    :raises HTTPException: 422 for a day of another project, a name the day has, the limit, a
+        slip template of another group or a time off the quarter-hour grid.
     """
-    values = CategoryValues(body.day_id, body.name, body.needed, body.position)
+    values = CategoryValues(
+        body.day_id,
+        body.name,
+        body.needed,
+        body.position,
+        body.slip_template_id,
+        body.drop_off_place,
+        body.drop_off_from,
+    )
     try:
         category = create_category(db, ctx.group, project, values)
     except PlanningError as error:
@@ -399,7 +431,14 @@ def update_category_api(
     """
     _required(body, ("day_id", "name", "needed"))
     values = _merged(
-        {"day_id": category.day_id, "name": category.name, "needed": category.needed},
+        {
+            "day_id": category.day_id,
+            "name": category.name,
+            "needed": category.needed,
+            "slip_template_id": category.slip_template_id,
+            "drop_off_place": category.drop_off_place,
+            "drop_off_from": category.drop_off_from,
+        },
         body,
     )
     if values.get("position") is None and values["day_id"] == category.day_id:

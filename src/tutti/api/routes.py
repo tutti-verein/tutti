@@ -4,7 +4,9 @@
 Modules bring their own endpoints; the core only has what the app needs before any module data.
 """
 
-from fastapi import APIRouter, HTTPException, Request, status
+from typing import Annotated
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -12,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from tutti import i18n
 from tutti.access import ApiGroupAccess, ApiUser, all_permission_keys
 from tutti.api.schemas import (
+    AvatarOut,
     GroupInfo,
     McpAssistantInfo,
     McpInfo,
@@ -27,7 +30,7 @@ from tutti.config import Settings
 from tutti.db import DbSession
 from tutti.display_text import shown
 from tutti.groups.roles import held_role_names
-from tutti.groups.routes import avatar_response
+from tutti.groups.routes import avatar_response, remove_own_picture, save_own_picture
 from tutti.groups.service import visible_groups
 from tutti.links.service import link_url
 from tutti.mcp_setup import (
@@ -42,6 +45,7 @@ from tutti.modules import enabled_modules
 from tutti.onboarding import choose_state, onboarding_status
 from tutti.palette import accent_by_key
 from tutti.quotas.entitlements import limits_enforced
+from tutti.storage import RejectedUploadError
 
 router = APIRouter(prefix="/api/v1", tags=["api"])
 
@@ -63,6 +67,9 @@ def server_features(settings: Settings) -> list[str]:
     # Demo installation: the app offers the demo users (POST /api/v1/demo/token) instead of the IdP
     if settings.demo_mode:
         features.add("demo")
+    # Calendar subscription with a secret link (/api/v1/me/calendar, #604), on unless switched off
+    if settings.calendar_feeds_enabled:
+        features.add("calendar_feed")
     # "app_membership" (invitation links and join requests) is gone: members are taken in by
     # the board from the web, clients without the key show no way to join
     return sorted(features)
@@ -196,9 +203,7 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
         email=user.email,
         is_admin=user.is_admin,
         accent=accent_by_key(user.accent or default_accent).key,
-        avatar_url=(
-            f"/api/v1/me/avatar?v={user.picture_sha256[:12]}" if user.picture_sha256 else None
-        ),
+        avatar_url=own_avatar_url(user),
         score_columns=user.score_columns,
         onboarding=onboarding_info(db, user),
         show_recordings=user.show_recordings,
@@ -251,3 +256,59 @@ def own_avatar(request: Request, user: ApiUser) -> Response:
     :raises HTTPException: 404 when the user has no picture.
     """
     return avatar_response(request, user)
+
+
+@router.put("/me/avatar")
+def upload_own_avatar(
+    request: Request,
+    user: ApiUser,
+    db: DbSession,
+    file: Annotated[UploadFile, File(description="Picture as PNG, JPEG or WebP, at most 1 MB")],
+) -> AvatarOut:
+    """Stores a picture as the own profile picture, replacing an earlier one (#611).
+
+    The picture is checked by its content and shrunk to at most 256 px; it goes before the
+    picture of the identity provider and Gravatar and no login replaces it.
+
+    :param request: Current request.
+    :param user: User of the Bearer token.
+    :param db: Database session of the request.
+    :param file: The picture.
+    :return: The path of the new picture.
+    :raises HTTPException: 404 when uploading is switched off, 422 for a file that is too large
+        or no usable picture, 429 over the upload limit.
+    """
+    try:
+        save_own_picture(request, user, file)
+    except RejectedUploadError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    db.commit()
+    return AvatarOut(avatar_url=own_avatar_url(user))
+
+
+@router.delete("/me/avatar", status_code=status.HTTP_204_NO_CONTENT)
+def delete_own_avatar(request: Request, user: ApiUser, db: DbSession) -> Response:
+    """Removes the own uploaded profile picture; the next login fetches the other sources again.
+
+    Works with uploading switched off, too.
+
+    :param request: Current request.
+    :param user: User of the Bearer token.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    :raises HTTPException: 404 without an own uploaded picture.
+    """
+    remove_own_picture(request, user)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def own_avatar_url(user: User) -> str | None:
+    """Builds the API path of the own picture, with the checksum that changes with the picture.
+
+    :param user: The user.
+    :return: The path, ``None`` without a picture.
+    """
+    if user.picture_sha256 is None:
+        return None
+    return f"/api/v1/me/avatar?v={user.picture_sha256[:12]}"

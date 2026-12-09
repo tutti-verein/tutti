@@ -91,7 +91,8 @@
       {% include "_csrf.html" %}
       <div class="nw-grow">
         <label class="form-label" for="logo">{{ _("Bilddatei (SVG, PNG, JPEG oder WebP, max. 2 MB)") }}</label>
-        <input class="form-control" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" required>
+        <input class="form-control" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" required aria-describedby="logo-print-hint">
+        <div class="form-text" id="logo-print-hint">{{ _("Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo drucken sie nicht.") }}</div>
       </div>
       <button class="btn btn-outline-secondary align-self-end">{{ _("Hochladen") }}</button>
     </form>

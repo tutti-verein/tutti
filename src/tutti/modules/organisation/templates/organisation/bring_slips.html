@@ -1,0 +1,127 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Print the slips of the list to bring (#608, bring_slip_routes.slips_print_page): a day of the list (links to the other
+   days), then one GET form to ``base + ".pdf"``: every category of the day or one, all pledges or the ticked ones,
+   unsure pledges on request, blank slips per category (numbers go on), format and sides with the hint for the
+   printer. Each pledge shows the numbers of its slips once printed, and a link to its single PDF. Categories without
+   slip template are listed but cannot be printed. Works without JavaScript.
+   Context: ctx, project, days (DayList with categories), shown (the day shown or none), selected_category, numbers_of,
+   formats, printer_hint, max_blank, base, list_url, org_base, templates_url, can_templates. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(list_url, _("Mitbringliste")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Zettel drucken") }}</h1>
+    <p>{{ project.name }}</p>
+  </div>
+  {% if can_templates %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ templates_url }}"><i class="bi bi-gear" aria-hidden="true"></i> {{ _("Zettelvorlagen") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if not shown %}
+<div class="nw-empty">
+  <i class="bi bi-basket" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Kategorie in der Mitbringliste.") }}</strong>
+</div>
+{% else %}
+{% if days|length > 1 %}
+<nav class="mb-3" aria-label="{{ _('Tage') }}">
+  <ul class="nav nav-pills">
+    {% for each in days %}
+    <li class="nav-item"><a class="nav-link{% if each.day.id == shown.day.id %} active" aria-current="page{% endif %}" href="{{ base }}?day={{ each.day.day.isoformat() }}">{{ each.day.day|date_de }}</a></li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endif %}
+
+<form method="get" action="{{ base }}.pdf">
+  <input type="hidden" name="day" value="{{ shown.day.day.isoformat() }}">
+  <fieldset class="nw-card mb-3">
+    <legend class="fs-6 fw-semibold">{{ _("Kategorie") }} · {{ shown.day.day|date_de }}</legend>
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="category_id" id="category-all" value=""{% if not selected_category %} checked{% endif %}>
+      <label class="form-check-label" for="category-all">{{ _("Alle Kategorien des Tages") }}</label>
+    </div>
+    {% for view in shown.views %}
+    {% set category = view.category %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="category_id" id="category-{{ category.id }}" value="{{ category.id }}"{% if selected_category == category.id %} checked{% endif %}{% if not category.slip_template_id %} disabled{% endif %}>
+      <label class="form-check-label" for="category-{{ category.id }}">
+        {{ category.name }}
+        <small class="d-block nw-muted">{% if category.slip_template_id %}{{ ngettext("%(num)s Zusage", "%(num)s Zusagen", view.figures.pledges) }}{% if category.next_slip_number > 1 %} · {{ _("nächste Nummer %(num)s", num=category.next_slip_number) }}{% endif %}{% else %}{{ _("ohne Zettelvorlage, in der Kategorie wählen") }}{% endif %}</small>
+      </label>
+    </div>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset class="nw-card mb-3">
+    <legend class="fs-6 fw-semibold">{{ _("Zusagen") }}</legend>
+    <p class="form-text mt-0">{{ _("Ohne Haken druckst du alle Zusagen der Auswahl oben. Eine Nummer bekommt jeder Zettel beim ersten Druck, danach bleibt sie.") }}</p>
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="checkbox" name="tentative" id="slips-tentative" value="1">
+      <label class="form-check-label" for="slips-tentative">{{ _("Unsichere Zusagen mitdrucken") }}</label>
+    </div>
+    {% for view in shown.views if view.category.slip_template_id and view.entries %}
+    <h2 class="fs-6 fw-semibold mt-2">{{ view.category.name }}</h2>
+    <ul class="nw-list mb-2">
+      {% for entry in view.entries %}
+      {% set pledge = entry.pledge %}
+      {% set numbers = numbers_of(pledge) %}
+      <li class="nw-row">
+        <div class="form-check nw-grow mb-0">
+          <input class="form-check-input" type="checkbox" name="pledge_id" id="pledge-{{ pledge.id }}" value="{{ pledge.id }}">
+          <label class="form-check-label" for="pledge-{{ pledge.id }}">
+            {{ entry.name }}{% if pledge.tentative %} <span class="nw-badge nw-badge-muted" title="{{ _('unsicher') }}">?</span>{% endif %}
+            <small class="d-block nw-muted">{{ pledge.quantity }} × {{ pledge.variety or view.category.name }}{% if pledge.hint %} · {{ pledge.hint }}{% endif %}</small>
+            <span class="d-block mt-1">{% if numbers %}<span class="nw-badge nw-badge-accent" title="{{ _('Nummern der Zettel') }}">{{ _("Nr. %(numbers)s", numbers=numbers|join(", ")) }}</span>{% else %}<span class="nw-badge nw-badge-muted">{{ _("noch nicht gedruckt") }}</span>{% endif %}</span>
+          </label>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" href="{{ base }}.pdf?day={{ shown.day.day.isoformat() }}&amp;pledge_id={{ pledge.id }}"><span class="visually-hidden">{{ entry.name }}: </span>{{ _("PDF") }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Noch keine Zusagen in Kategorien mit Zettelvorlage.") }}</p>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset class="nw-card mb-3">
+    <legend class="fs-6 fw-semibold">{{ _("Leere Zettel") }}</legend>
+    <label class="form-label" for="slips-blank">{{ _("Leere Zettel je Kategorie für spontane Spenden") }}</label>
+    <input class="form-control" type="number" inputmode="numeric" min="0" max="{{ max_blank }}" id="slips-blank" name="blank" value="0" aria-describedby="slips-blank-help">
+    <p class="form-text" id="slips-blank-help">{{ _("Ohne Namen, mit eigener Nummer; die Nummern laufen danach weiter.") }}</p>
+    <div class="form-check mb-0">
+      <input class="form-check-input" type="checkbox" name="blank_only" id="slips-blank-only" value="1">
+      <label class="form-check-label" for="slips-blank-only">{{ _("Nur leere Zettel") }}</label>
+    </div>
+  </fieldset>
+
+  <fieldset class="nw-card mb-3">
+    <legend class="fs-6 fw-semibold">{{ _("Format") }}</legend>
+    {% for value, label in formats.items() %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="format" id="format-{{ value }}" value="{{ value }}"{% if loop.first %} checked{% endif %}>
+      <label class="form-check-label" for="format-{{ value }}">{{ label }}</label>
+    </div>
+    {% endfor %}
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="sides" id="sides-both" value="both" checked>
+      <label class="form-check-label" for="sides-both">{{ _("Beidseitig") }}</label>
+    </div>
+    <div class="form-check mb-3">
+      <input class="form-check-input" type="radio" name="sides" id="sides-one" value="one">
+      <label class="form-check-label" for="sides-one">{{ _("Einseitig") }}</label>
+    </div>
+    <div class="alert alert-info mb-0" role="note">
+      <i class="bi bi-printer" aria-hidden="true"></i> {{ printer_hint }}
+    </div>
+  </fieldset>
+
+  <button class="btn btn-primary" type="submit"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF erstellen") }}</button>
+</form>
+{% endif %}
+{% endblock %}

@@ -6,7 +6,10 @@ Below ``/api/v1/g/{slug}/organisation``:
 - ``GET …/projects/{project_id}/shift-plan`` the whole plan: days, areas, shifts with the people
   and placeholders assigned, duties (responsible people, first, last) and the figures in total,
   per day and per area. ``GET …/projects/{project_id}/shift-plan/people`` every person of the plan
-  with their shifts and duties and the overlaps.
+  with their shifts and duties and the overlaps. ``GET …/projects/{project_id}/shift-plan.pdf``
+  the plan as PDF in the print design of the group (#606, ``day`` and ``paper`` like the page), for
+  the apps to share and print; ``marks`` (``gaps``, ``unasked``, ``both``) marks shifts with places
+  missing and people not asked yet like the working copy of the page (#614).
 - ``POST …/projects/{project_id}/shift-days``, ``PATCH|DELETE …/shift-days/{shift_day_id}`` days,
   ``POST …/projects/{project_id}/shift-areas``, ``PATCH|DELETE …/shift-areas/{shift_area_id}``
   areas, ``POST …/projects/{project_id}/shift-plan/shifts``, ``GET|PATCH|DELETE
@@ -25,13 +28,15 @@ import uuid
 from collections.abc import Callable
 from datetime import date, time
 from typing import Annotated, Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from tutti.access import ApiGroupAccess, GroupContext
 from tutti.db import DbSession
+from tutti.filestore import file_store
 from tutti.i18n import _
 from tutti.models import (
     Group,
@@ -47,6 +52,12 @@ from tutti.models import (
 from tutti.modules.organisation.access import ApiOrganisationShiftsAccess
 from tutti.modules.organisation.api import ProjectByPath, unprocessable
 from tutti.modules.organisation.service import PlanningError
+from tutti.modules.organisation.shift_pdf import (
+    ShiftMarks,
+    pdf_file_name,
+    plan_marks,
+    shift_plan_document,
+)
 from tutti.modules.organisation.shifts import (
     MAX_NEEDED,
     MAX_PLACES,
@@ -83,6 +94,8 @@ from tutti.modules.organisation.shifts import (
     update_day,
     update_shift,
 )
+from tutti.modules.organisation.timeline_pdf import Paper
+from tutti.ratelimit import enforce
 
 router = APIRouter(prefix="/api/v1/g/{slug}/organisation", tags=["organisation"])
 
@@ -118,6 +131,10 @@ class ShiftAreaOut(BaseModel):
     name: str
     position: int = Field(description="Place in the order of the columns")
     color: str | None = Field(description="`blau`, `orange`, `gruen`, `akzent` or `null`")
+    location: str | None = Field(
+        description="Place for the info sheets (#607), `null` for the place of the project"
+    )
+    hint: str | None = Field(description="Hint for the info sheets, e.g. „Eingang über den Hof“")
 
 
 class ShiftAssignmentOut(BaseModel):
@@ -229,6 +246,8 @@ class ShiftAreaInput(BaseModel):
     name: str
     position: int | None = Field(None, ge=0, le=999, description="Place, last when left out")
     color: str | None = Field(None, description="`blau`, `orange`, `gruen`, `akzent`")
+    location: str | None = Field(None, description="Place for the info sheets (#607)")
+    hint: str | None = Field(None, description="Hint for the info sheets, at most 500 characters")
 
 
 class ShiftAreaPatch(BaseModel):
@@ -237,6 +256,8 @@ class ShiftAreaPatch(BaseModel):
     name: str | None = None
     position: int | None = Field(None, ge=0, le=999)
     color: str | None = None
+    location: str | None = None
+    hint: str | None = None
 
 
 class ShiftCreateInput(BaseModel):
@@ -333,7 +354,14 @@ def area_out(area: PlanningShiftArea) -> ShiftAreaOut:
     :param area: The area.
     :return: The response model.
     """
-    return ShiftAreaOut(id=area.id, name=area.name, position=area.position, color=area.color)
+    return ShiftAreaOut(
+        id=area.id,
+        name=area.name,
+        position=area.position,
+        color=area.color,
+        location=area.location,
+        hint=area.hint,
+    )
 
 
 def shift_out(view: ShiftView) -> ShiftOut:
@@ -558,6 +586,70 @@ def shift_plan_api(ctx: ApiGroupAccess, db: DbSession, project: ProjectByPath) -
     )
 
 
+@router.get(
+    "/projects/{project_id}/shift-plan.pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "The shift plan as PDF"}},
+)
+def shift_plan_pdf_api(
+    request: Request,
+    ctx: ApiGroupAccess,
+    db: DbSession,
+    project: ProjectByPath,
+    day: Annotated[date | None, Query(description="Only this day; every day without")] = None,
+    paper: Annotated[Paper, Query(description="Paper, always landscape")] = Paper.A4,
+    marks: Annotated[
+        ShiftMarks,
+        Query(
+            description="Marks of the working copy: gaps red, people not asked yet yellow "
+            "(needs organisation.helfer), both, or none"
+        ),
+    ] = ShiftMarks.NONE,
+) -> Response:
+    """Draws the shift plan as PDF in the print design of the group, like the page (#606).
+
+    A page per day when the day fits on one, else the day runs on with a note. The apps share and
+    print this file; the rights are those of the page: the read permission of the module. With
+    ``marks`` shifts with places missing get a red bar and people not asked yet a yellow highlight
+    (#614); yellow only for readers with ``organisation.helfer``, else ``unasked`` marks nothing.
+
+    :param request: Current request.
+    :param ctx: Group context; the registry checked the read permission.
+    :param db: Database session.
+    :param project: Project from the path.
+    :param day: Only this day, ``None`` for every day.
+    :param paper: ``a4`` (default) or ``a3``.
+    :param marks: ``none`` (default), ``gaps``, ``unasked`` or ``both``.
+    :return: The PDF.
+    :raises HTTPException: 404 for a day that is not in the plan, 422 for an unknown paper or
+        marks, 429 above the limit ``shifts``.
+    """
+    enforce(request, "shifts", str(ctx.user.id))
+    plan = shift_plan(db, ctx.group, project)
+    days = [each for each in plan.days if day is None or each.day == day]
+    if day is not None and not days:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    grids = [plan.grid(each) for each in days]
+    pdf = shift_plan_document(
+        file_store(request.app.state.settings),
+        ctx.group,
+        project.name,
+        grids,
+        paper,
+        plan_marks(db, ctx, project, marks),
+    )
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=utf-8''{quote(pdf_file_name(project.name, grids))}"
+            ),
+            "Cache-Control": "private, no-store",
+        },
+    )
+
+
 @router.get("/projects/{project_id}/shift-plan/people")
 def shift_people_api(
     ctx: ApiGroupAccess,
@@ -692,7 +784,12 @@ def create_area_api(
     :raises HTTPException: 422 for a name the plan has already, an unknown colour or the limit.
     """
     try:
-        area = create_area(db, ctx.group, project, AreaValues(body.name, body.position, body.color))
+        area = create_area(
+            db,
+            ctx.group,
+            project,
+            AreaValues(body.name, body.position, body.color, body.location, body.hint),
+        )
     except PlanningError as error:
         db.rollback()
         raise unprocessable(error) from error
@@ -714,9 +811,15 @@ def update_area_api(
     :raises HTTPException: 422 for a value that breaks a rule.
     """
     values = _merged(
-        {"name": area.name, "position": area.position, "color": area.color},
+        {
+            "name": area.name,
+            "position": area.position,
+            "color": area.color,
+            "location": area.location,
+            "hint": area.hint,
+        },
         body,
-        frozenset({"color"}),
+        frozenset({"color", "location", "hint"}),
     )
     try:
         update_area(db, _project_of(db, ctx, area.project_id), area, AreaValues(**values))

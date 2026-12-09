@@ -17,6 +17,9 @@ unsure pledges.
   Members do not pledge themselves for now (as with the shift plan): the people maintaining the
   list enter what they were told. Reading needs the read permission and shows names, sorts and
   figures, never phone numbers or notes of the card index.
+- Slips (#608, ``bring_slips``): a category names its slip template, where and from when things
+  are handed in; copies and templates take these along, never the numbers of the slips. A pledge
+  whose quantity goes down drops the numbers of the pieces it no longer has.
 - Deleting a person of the card index anonymises their pledges (``anonymise_person``): the pledge
   keeps counting as "Person gelöscht".
 - The previous project ("Vorjahr", ``plan_templates.previous_project``, #448) gives each category
@@ -30,7 +33,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, time
 from typing import Any
 
 from sqlalchemy import func, select
@@ -55,8 +58,15 @@ from tutti.modules.organisation.blueprint import (
     day_of,
     offset_of,
 )
+from tutti.modules.organisation.bring_slips import (
+    apply_copy_fields,
+    check_copy_fields,
+    copy_fields,
+    template_in_group,
+    trim_numbers,
+)
 from tutti.modules.organisation.helpers import PersonRow, member_names
-from tutti.modules.organisation.service import MAX_NAME, PlanningError
+from tutti.modules.organisation.service import MAX_NAME, PlanningError, check_time
 from tutti.modules.organisation.shifts import DELETED, days
 
 # Most categories of one project and pledges of one category; a festival of three days has a
@@ -88,12 +98,18 @@ class CategoryValues:
     :param needed: Pieces needed, 0 (no target) to ``MAX_NEEDED``.
     :param position: Place in the order, ``None`` puts a new category last and keeps the place of
         an existing one.
+    :param slip_template_id: Slip template of the group (#608), ``None`` for none.
+    :param drop_off_place: Where things are handed in, e.g. "Kuchenstand".
+    :param drop_off_from: From what time, on a quarter of an hour.
     """
 
     day_id: uuid.UUID | None
     name: str
     needed: int = 0
     position: int | None = None
+    slip_template_id: uuid.UUID | None = None
+    drop_off_place: str | None = None
+    drop_off_from: time | None = None
 
 
 @dataclass(frozen=True)
@@ -235,7 +251,8 @@ def _apply_category(
     :param category: The category to fill.
     :param values: Entered values.
     :raises PlanningError: without a day of the project, without a name, for a name the day has
-        already or a number outside the range.
+        already, a number outside the range, a slip template of another group or a time off the
+        quarter-hour grid.
     """
     if values.day_id is None:
         raise PlanningError(_("Bitte einen Tag wählen."), "day_id")
@@ -267,9 +284,21 @@ def _apply_category(
             )
         )
         category.position = (last if last is not None else -1) + 1
+    if values.slip_template_id is not None:
+        try:
+            template_in_group(db, group, values.slip_template_id)
+        except LookupError:
+            raise PlanningError(
+                _("Diese Zettelvorlage gibt es in der Gruppe nicht."), "slip_template_id"
+            ) from None
+    place = _text(values.drop_off_place, "drop_off_place", _("Der Abgabeort"))
+    drop_off_from = check_time(values.drop_off_from, "drop_off_from")
     category.day_id = day.id
     category.name = name
     category.needed = values.needed
+    category.slip_template_id = values.slip_template_id
+    category.drop_off_place = place
+    category.drop_off_from = drop_off_from
 
 
 def _flush_category(db: Session) -> None:
@@ -380,6 +409,7 @@ def _apply_pledge(
     pledge.quantity = values.quantity
     pledge.hint = _text(values.hint, "hint", _("Der Hinweis"))
     pledge.tentative = values.tentative
+    trim_numbers(pledge)
 
 
 def add_pledge(
@@ -899,7 +929,7 @@ BRING_PART_KEY = "bring"
 
 
 def _read_part(db: Session, project: PlanningProject, anchor: date | None) -> dict[str, Any]:
-    """Reads the categories of a project with their need, days relative to the anchor day.
+    """Reads the categories with need and slip fields (#608), days relative to the anchor day.
 
     :param db: Database session.
     :param project: The project.
@@ -917,6 +947,7 @@ def _read_part(db: Session, project: PlanningProject, anchor: date | None) -> di
                 "offset": offset_of(day_by_id[row.day_id], anchor),
                 "name": row.name,
                 "needed": row.needed,
+                **copy_fields(row),
             }
             for row in rows
         ]
@@ -964,7 +995,9 @@ def _check_part(data: Any) -> dict[str, Any]:
                 _("Bedarf: eine Zahl von 0 bis {max}.").format(max=MAX_NEEDED), path
             )
         seen.add((offset, name.casefold()))
-        result.append({"offset": offset, "name": name, "needed": needed})
+        result.append(
+            {"offset": offset, "name": name, "needed": needed, **check_copy_fields(entry, path)}
+        )
     return {"categories": result} if result else {}
 
 
@@ -977,6 +1010,8 @@ def _write_part(
     keep_people: bool,
 ) -> None:
     """Creates the categories in a new project, each on the day of the shift plan at its offset.
+
+    Slip template, place and time come along (#608), numbers start at 1 again.
 
     The shift plan (written before) brings the days; a category whose day it does not have gets
     a new event day.
@@ -1007,17 +1042,17 @@ def _write_part(
             db.add(day)
             db.flush()
             by_date[when] = day
-        db.add(
-            PlanningBringCategory(
-                id=uuid.uuid4(),
-                group_id=group.id,
-                project_id=project.id,
-                day_id=day.id,
-                name=entry["name"],
-                needed=entry.get("needed") or 0,
-                position=positions[day.id],
-            )
+        category = PlanningBringCategory(
+            id=uuid.uuid4(),
+            group_id=group.id,
+            project_id=project.id,
+            day_id=day.id,
+            name=entry["name"],
+            needed=entry.get("needed") or 0,
+            position=positions[day.id],
         )
+        apply_copy_fields(db, group, category, entry)
+        db.add(category)
         positions[day.id] += 1
     db.flush()
 

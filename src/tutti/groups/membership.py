@@ -16,8 +16,6 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.groups.role_admin import (
-    LIST_SEPARATOR,
-    ROLES_DETAIL,
     Actor,
     check_member_removal,
     lock_group,
@@ -135,10 +133,9 @@ def add_member(
     ensure_member_room(db, settings, group, user.id)
     membership = Membership(user_id=user.id, group_id=group.id, roles=roles)
     db.add(membership)
-    names = LIST_SEPARATOR.join(sorted(role.name for role in roles))
-    # German like every detail of the log, the page translates it (role_admin.log_detail, #581)
-    detail = ROLES_DETAIL.format(names=names)
-    log_membership_event(db, group, actor, "member.add", user.display_name, detail)
+    # Role names as values; the page writes the text in the language of the reader (#586)
+    names = sorted(role.name for role in roles)
+    log_membership_event(db, group, actor, "member.add", user.display_name, {"roles": names})
     db.flush()
     return membership
 

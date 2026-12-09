@@ -595,3 +595,26 @@ def test_last_return_leaves_the_object_page_once_it_is_lent_again(
     assert "Zuletzt bei" not in again
     assert "receipt.pdf" not in again
     assert "Rücknahmebeleg drucken" not in again
+
+
+@pytest.mark.parametrize(
+    ("language", "recipient"), [("de", "Empfänger Anonymisiert"), ("en", "Recipient Anonymized")]
+)
+def test_receipt_of_an_anonymised_loan_names_the_recipient_in_the_language(
+    client: TestClient,
+    db_session: Session,
+    group: Group,
+    keeper: User,
+    language: str,
+    recipient: str,
+) -> None:
+    """An anonymised recipient is stored as a key and the receipt writes it as a word (#586)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    loan = put_loan(db_session, group, item.id, kind=ITEM_KIND, name="anonymised", returned=True)
+
+    response = client.get(receipt_url(loan), headers={"Accept-Language": language})
+
+    assert response.status_code == 200
+    text = flat(pdf_text(response.content))
+    assert recipient in text
+    assert "anonymised" not in text

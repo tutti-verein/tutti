@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import httpx2
 from fastapi import APIRouter
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -36,6 +37,20 @@ def iter_routes(router: APIRouter) -> Iterator[APIRoute]:
             yield from iter_routes(inner)
         else:
             yield route
+
+
+def sent_to_login(response: httpx2.Response) -> bool:
+    """Tells whether an anonymous call of a page was sent to the login.
+
+    Anonymous GETs get the interim page (#589): status 200 with a ``meta refresh`` to
+    ``/auth/login``; htmx requests and other methods still get a redirect.
+
+    :param response: Response of the test client, redirects not followed.
+    :return: ``True`` for the interim page or a redirect to ``/auth/login``.
+    """
+    if response.status_code == 200:
+        return 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text
+    return response.status_code == 303 and response.headers["location"].startswith("/auth/login")
 
 
 def sign_session(data: dict[str, str | int], settings: Settings) -> str:

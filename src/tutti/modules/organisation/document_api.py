@@ -63,6 +63,10 @@ class DocumentOut(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     task_id: uuid.UUID | None = Field(description="Task of the same project, `null` for none")
+    feedback_id: uuid.UUID | None = Field(
+        description="Feedback entry the photo belongs to (#620), `null` for none; such a photo "
+        "is seen only by the author and those who evaluate the entry"
+    )
     kind: AttachmentKind = Field(description="`photo` or `document`")
     title: str | None
     filename: str = Field(description="Name offered on download")
@@ -94,6 +98,7 @@ def document_out(ctx: GroupContext, document: PlanningAttachment) -> DocumentOut
         id=document.id,
         project_id=document.project_id,
         task_id=document.task_id,
+        feedback_id=document.feedback_id,
         kind=document.kind,
         title=document.title,
         filename=document.filename,
@@ -114,10 +119,11 @@ def get_document(document_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> 
     :param ctx: Group context of the request.
     :param db: Database session of the request.
     :return: The document.
-    :raises HTTPException: 404 for a document of another group.
+    :raises HTTPException: 404 for a document of another group or a feedback photo the member
+        may not see.
     """
     try:
-        return document_in_group(db, ctx.group, document_id)
+        return document_in_group(db, ctx, document_id)
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND) from None
 
@@ -143,7 +149,7 @@ def list_documents(ctx: ApiGroupAccess, db: DbSession, project: ProjectByPath) -
     :param project: Project from the path.
     :return: The documents.
     """
-    return [document_out(ctx, document) for document in documents(db, project)]
+    return [document_out(ctx, document) for document in documents(db, project, ctx)]
 
 
 @router.post("/projects/{project_id}/documents", status_code=status.HTTP_201_CREATED)

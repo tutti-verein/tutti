@@ -86,6 +86,24 @@ wie möglich auffallen:
   `/health` antwortet ebenfalls mit `503` und JSON. `/health/live` bleibt grün, der Ausfall startet keine Instanz
   neu.
 
+## Kalender-Abo
+
+Mitglieder abonnieren ihre Aufgaben, Schichten und Veranstaltungstage per geheimem Link `<BASE_URL>/calendar/<token>.ics` in ihrem Kalender (siehe [Funktionen](funktionen.md)). Für den Betrieb gilt:
+
+- **Token im Zugriffslog des Reverse-Proxys.** Die App schreibt das Token nie in Logs und Metriken, im Zugriffslog von uvicorn steht der Pfad als `/calendar/***.ics`. Das Zugriffslog des Reverse-Proxys (Caddy, Traefik, nginx) enthält dagegen den vollen Pfad mit Token. Wer das Log lesen kann, kann den Feed abrufen. Begrenze die Aufbewahrung des Logs und maskiere den Pfad `/calendar/` im Proxy-Log oder nimm ihn aus.
+- **Erreichbar aus dem Internet.** Google Kalender ruft den Link von seinen Servern ab. Die Instanz muss dafür aus dem Internet erreichbar sein, und kein Login vor dem Proxy (Forward-Auth o. Ä.) darf den Pfad `/calendar/` sperren. Der Pfad braucht keine Anmeldung, das Token ist die Zugangsberechtigung.
+- **Abrufgrenze.** Der Feed ist je Link auf 120 Abrufe je Stunde begrenzt (`RATE_LIMITS`, Name `calendar`), dazu zählen Fehlversuche je Adresse.
+- **Widerruf.** Ein Mitglied ersetzt oder löscht seinen Link selbst unter *Für mich → Kalender-Abo*. Ein Token, das in einem Log gelandet ist, wird so ungültig.
+- **Abschalten.** `CALENDAR_FEEDS_ENABLED=false` blendet Menüeintrag und Seite aus, Feed und API antworten `404`. Die gespeicherten Links bleiben und gehen wieder, wenn die Variable eingeschaltet wird.
+
+## Link-Vorschau
+
+Jede Seite trägt im `<head>` Open-Graph- und Twitter-Tags sowie `<meta name="description">` (#589). Sie sind auf allen Seiten gleich und enthalten nie Seiteninhalte: Titel und `og:site_name` kommen aus `INSTANCE_NAME`, die Beschreibung ist ein fester, übersetzter Text, das Bild ist das App-Icon (`icon-512.png`) in der Farbe von `ACCENT`, `og:url` die Adresse der Seite ohne Query-String. Alle Adressen bauen auf `BASE_URL` auf, die deshalb die öffentliche `https://`-Adresse sein muss.
+
+- Die Vorschau-Crawler (WhatsApp, Telegram, Signal, Slack) rufen Links ohne Anmeldung ab. Das Bild unter `/static/icons/` muss für sie erreichbar sein: kein Bot-Schutz, keine Firewall-Regel und kein Login des Proxys davor.
+- Anonyme Aufrufe geschützter Seiten bekommen eine zwischengeschaltete Seite (Status `200`, `Cache-Control: no-store`) mit denselben generischen Tags. Sie leitet Browser sofort per `<meta http-equiv="refresh">` zur Anmeldung beim Anbieter weiter (mit dem bisherigen `next`-Ziel, Link „Anmelden“ als Rückfall), Crawler lesen die Tags und folgen nicht. Das gilt für jeden Aufruf, es gibt keine Erkennung des Browsers, und die Seite zeigt nichts vom Ziel außer dem Pfad in `og:url`. htmx-Aufrufe, Formulare und die API verhalten sich wie vorher.
+- Messenger speichern Vorschauen. Nach einer Änderung an Name, Farbe oder Bild hilft ein neuer Link (etwa mit `?v=2`) oder bei Telegram der Bot `@WebpageBot`, der die Vorschau neu lädt.
+
 ## Demo-Installation
 
 Eine Demo dient der Prüfung der nativen App durch Apple und Google und zum Ausprobieren, auch beim Entwickeln. Mit `DEMO_MODE=true`:

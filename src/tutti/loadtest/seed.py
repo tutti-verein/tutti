@@ -16,7 +16,8 @@ so "Meine Ausrüstung" shows both states and Locust has something to confirm. Me
 damage or loss of part of the issued items (#425), open, so the page "Wartung" lists reports and
 "Meine Ausrüstung" shows their status; Locust adds more through the API. A few handovers of two
 items each are back already, one item of each with a state at return, so Locust can print the
-receipt of a return (#423).
+receipt of a return (#423). Every project holds feedback of its members in every category and
+status (#620), part of it linked and merged, so the feedback page lists a busy event.
 
 Score files are inserted with one Core statement per group instead of one ORM object per file:
 for 300 groups with 100 score sets of 8 parts that saves 240,000 flushes. That bypasses the mapper
@@ -47,6 +48,7 @@ from pathlib import Path
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
+from tutti.calendar_feed.service import hash_token
 from tutti.clock import today
 from tutti.config import Settings, get_settings
 from tutti.db import make_engine
@@ -59,6 +61,7 @@ from tutti.loans.service import record_confirmation, record_loan
 from tutti.loans.slip_settings import store_slip_settings
 from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
+    CalendarFeed,
     Group,
     Instrument,
     InventoryItem,
@@ -74,11 +77,14 @@ from tutti.models import (
     PlanningAttachment,
     PlanningBringCategory,
     PlanningBringPledge,
+    PlanningBringSlipTemplate,
     PlanningChecklist,
     PlanningChecklistItem,
     PlanningContact,
     PlanningContactLink,
     PlanningDependency,
+    PlanningFeedback,
+    PlanningInfoSheet,
     PlanningMilestone,
     PlanningNote,
     PlanningPackage,
@@ -280,12 +286,24 @@ class SeedSize:
     :ivar shifts: Shifts per project in the shift plan (#541), spread over ``SHIFT_DAYS`` days
         and ``SHIFT_AREAS`` areas, filled from the card index (every fourth place "vorläufig",
         some placeholders, some open); 0 for none. Needs ``helpers``.
+    :ivar full_day: Helpers on the full festival day the first project of each group gets on top
+        (#606): ``FULL_DAY_AREAS`` areas and ``FULL_DAY_BLOCKS`` shift blocks on an extra event day,
+        the size the PDF of the shift plan must still put on one A3 sheet; 0 for none. Needs
+        ``shifts``.
     :ivar pledges: Pledges per event day of each shift plan in the list to bring (#544), spread
         over the categories of ``BRING_CATEGORIES``; 0 for none. Needs ``shifts``.
+    :ivar slip_templates: Slip templates per group (#608), without picture; the first ones go to
+        the categories of ``BRING_CATEGORIES`` that have one, whose firm pledges of the first half
+        carry numbers as if printed once; 0 for none.
     :ivar reservations: Items each open project reserves for its event day and the day before
         (#453), different items per project, so issuing them in that period is refused; 0 for
         none. Needs ``items``.
     :ivar linked_setlists: Setlists of the group linked to each project (#453); 0 for none.
+    :ivar feedback: Feedback entries per project (#620), round the members, categories, statuses
+        and importances, part of them linked to a package, task or shift and every
+        ``FEEDBACK_MERGE_EVERY``-th merged into the one before; 0 for none.
+    :ivar calendar_feeds: Members per group with a calendar subscription of every kind (#604),
+        fetched by Locust with ``loadtest_calendar_token``; 0 for none.
     """
 
     groups: int = 300
@@ -308,9 +326,13 @@ class SeedSize:
     templates: int = 2
     helpers: int = 300
     shifts: int = 120
+    full_day: int = 60
     pledges: int = 60
+    slip_templates: int = 2
     reservations: int = 6
     linked_setlists: int = 2
+    feedback: int = 60
+    calendar_feeds: int = 10
 
 
 class SeedError(Exception):
@@ -364,6 +386,7 @@ def ensure_user(db: Session, person: Identity) -> User:
         user = User(
             oidc_subject=person.subject,
             email=person.email,
+            email_claim="email",
             display_name=person.name,
             # Every second person shows the recording links in "Meine Mappe" (#530)
             show_recordings=person.index % 2 == 0,
@@ -631,17 +654,54 @@ def seed_group(
         seed_helpers(db, group, size.helpers, members)
     # After the card index and without random numbers, for the same reason (#541)
     if size.projects and size.helpers and size.shifts:
-        seed_shifts(db, group, size.shifts)
+        seed_shifts(db, group, size.shifts, size.full_day)
     # After the shift plan, whose days it uses, and without random numbers (#544)
     if size.projects and size.helpers and size.shifts and size.pledges:
-        seed_bring(db, group, size.pledges)
+        seed_bring(db, group, size.pledges, size.slip_templates)
     # After the projects and without random numbers, so no other data changes (#453)
     if size.projects and (size.reservations or size.linked_setlists):
         seed_project_links(db, group, size.reservations, size.linked_setlists)
+    # After the shift plan, whose shifts it links, and without random numbers (#620)
+    if size.projects and size.feedback:
+        seed_feedback(db, group, size.feedback, members)
     # After the projects, through the service and without random numbers (#448)
     if size.projects and size.templates:
         seed_templates(db, group, size.templates)
+    # Last and without random numbers, so no other data changes (#604)
+    if size.calendar_feeds:
+        seed_calendar_feeds(db, users[: size.calendar_feeds])
     db.commit()
+
+
+def loadtest_calendar_token(user_id: uuid.UUID) -> str:
+    """Derives the token of a load-test user's calendar link, so Locust can fetch it (#604).
+
+    The app keeps only the hash; a load test needs the link itself, so the token follows from the
+    user id. Only for the load-test database, which never holds real users.
+
+    :param user_id: Id of the user.
+    :return: The token.
+    """
+    return f"lt-{user_id.hex}"
+
+
+def seed_calendar_feeds(db: Session, users: list[User]) -> None:
+    """Gives users a calendar subscription with every kind of every module (#604).
+
+    :param db: Database session.
+    :param users: The users, a user with a feed already (two groups) keeps it.
+    """
+    kinds = [kind.key for module in MODULES for kind in module.calendar_kinds]
+    for user in users:
+        if db.scalar(select(CalendarFeed.id).where(CalendarFeed.user_id == user.id)):
+            continue
+        db.add(
+            CalendarFeed(
+                user_id=user.id,
+                token_hash=hash_token(loadtest_calendar_token(user.id)),
+                kinds=kinds,
+            )
+        )
 
 
 def seed_damage_reports(db: Session, group: Group, rng: random.Random) -> None:
@@ -1002,6 +1062,28 @@ PROJECT_REVIEW = "# Was gut lief\nAufbau.\n\n# Was wir ändern\nFrüher bestelle
 TASK_NOTE_EVERY = 4
 
 
+def _project_status(number: int, count: int) -> str:
+    """Picks the status of a load-test project so several groups of statuses show up (#645).
+
+    The last of several is done, the first of three or more runs, and with four or more the
+    second to last is a draft. The draft is a later project, not the second, so the calendar feed
+    (``EVENT_STATUSES`` leaves drafts out) still gets most of the events.
+
+    :param number: Position of the project in its group, from 0.
+    :param count: Projects of the group.
+    :return: The status value.
+    """
+    if count < 2:
+        return "planning"
+    if number == count - 1:
+        return "done"
+    if count > 2 and number == 0:
+        return "running"
+    if count > 3 and number == count - 2:
+        return "draft"
+    return "planning"
+
+
 def seed_projects(
     db: Session,
     group: Group,
@@ -1040,13 +1122,15 @@ def seed_projects(
                 "group_id": group.id,
                 "name": f"Veranstaltung {number + 1}",
                 "kind": "event",
-                # The last one of several is over, so the status filter has something to show
-                "status": "done" if closed else "planning",
+                # Mixed statuses for the status filter and colors (#645), see _project_status
+                "status": _project_status(number, count),
                 "closed_on": start - timedelta(days=1) if closed else None,
                 # The closed one has a review (#449), the page of a closed project shows it
                 "review": PROJECT_REVIEW if closed else None,
                 "starts_on": event_day - timedelta(days=90),
                 "event_starts_on": event_day,
+                # Three festival days, like the shift plan (#541, #623)
+                "event_ends_on": event_day + timedelta(days=2),
                 "lead_membership_id": members[0][0].id if members else None,
                 "lead_name": members[0][1].display_name if members else None,
             }
@@ -1379,20 +1463,29 @@ SHIFT_DAYS = (
 )
 # Areas of each shift plan, as columns
 SHIFT_AREAS = ("Kasse", "Ausschank", "Grill", "Kuchen", "Spülen", "Parkplatz")
+# The full festival day of the first project (#606): an extra event day two days before the first
+# one (the event period starts there), twelve areas (those above and six more) and six blocks of
+# two hours from noon, the last until closing; each area has a shift in every other block
+FULL_DAY_OFFSET = -2
+FULL_DAY_AREAS = (*SHIFT_AREAS, "Einlass", "Bühne", "Garderobe", "Weinlaube", "Info", "Pommes")
+FULL_DAY_BLOCKS = 6
 
 
-def seed_shifts(db: Session, group: Group, count: int) -> None:
+def seed_shifts(db: Session, group: Group, count: int, full_day: int = 0) -> None:
     """Writes the shift plans of the projects in bulk (#541).
 
     Each project gets ``SHIFT_DAYS`` days from its event day (or today), ``SHIFT_AREAS`` areas and
     ``count`` shifts in blocks of three hours from 9:00, the last of a day "bis Schluss". Places
     are filled from the card index in turn, so people have several shifts and some overlap; every
     fourth person is "vorläufig", every seventh shift has a placeholder and every fifth keeps a
-    place open. Each area has a responsible person per day, each day a first and a last.
+    place open. Each area has a responsible person per day, each day a first and a last. Areas
+    name a place, every other one a hint, and every project gets an info sheet with own texts and
+    a contact (#607). The first project gets the full day of ``full_day_rows`` on top.
 
     :param db: Database session, the caller commits.
     :param group: The group, after its card index.
     :param count: Shifts per project.
+    :param full_day: Helpers on the full day of the first project, 0 for none.
     """
     people = list(
         db.scalars(
@@ -1411,6 +1504,7 @@ def seed_shifts(db: Session, group: Group, count: int) -> None:
     if not people:
         return
     rows: dict[type, list[dict]] = {
+        PlanningInfoSheet: [],
         PlanningShiftDay: [],
         PlanningShiftArea: [],
         PlanningShift: [],
@@ -1425,10 +1519,28 @@ def seed_shifts(db: Session, group: Group, count: int) -> None:
             {**base, "id": uuid.uuid4(), "day": first + timedelta(days=offset), "kind": kind}
             for kind, offset in SHIFT_DAYS
         ]
+        # Every area names its place and every other one a hint, for the info sheets (#607)
         areas = [
-            {**base, "id": uuid.uuid4(), "name": name, "position": index}
+            {
+                **base,
+                "id": uuid.uuid4(),
+                "name": name,
+                "position": index,
+                "location": f"Stand {index + 1}",
+                "hint": "Bitte zehn Minuten vorher da sein." if index % 2 == 0 else None,
+            }
             for index, name in enumerate(SHIFT_AREAS)
         ]
+        # Own texts and a contact, so the sheets read the project and not the defaults (#607)
+        rows[PlanningInfoSheet].append(
+            {
+                **base,
+                "intro": "Liebe(r) {vorname},\ndanke, dass du beim {fest} hilfst!",
+                "closing": "Vielen Dank!\n{verein}",
+                "contact_name": "Festleitung",
+                "contact_phone": "0123 4567890",
+            }
+        )
         rows[PlanningShiftDay] += days
         rows[PlanningShiftArea] += areas
         per_day = max(count // len(days), 1)
@@ -1503,27 +1615,133 @@ def seed_shifts(db: Session, group: Group, count: int) -> None:
                         "role": "Schlüssel",
                     }
                 )
+    if full_day and projects:
+        full_day_rows(rows, group, projects[0], people, full_day)
     for table, values in rows.items():
         if values:
             db.execute(insert(table), values)
 
 
+def full_day_rows(
+    rows: dict[type, list[dict]],
+    group: Group,
+    project: PlanningProject,
+    people: list[uuid.UUID],
+    helpers: int,
+) -> None:
+    """Adds the full festival day of a project (#606) to the rows of the shift plans.
+
+    ``FULL_DAY_AREAS`` areas (those of the project and the ones it lacks), ``FULL_DAY_BLOCKS``
+    blocks; each area has a shift in every other block, and the places add up to ``helpers``,
+    each filled by another person of the card index while there are enough.
+
+    :param rows: Rows by table, extended in place.
+    :param group: The group.
+    :param project: The project.
+    :param people: Ids of the card index.
+    :param helpers: Places on the day.
+    """
+    base = {"group_id": group.id, "project_id": project.id}
+    first = project.event_starts_on or today()
+    day_id = uuid.uuid4()
+    rows[PlanningShiftDay].append(
+        {
+            **base,
+            "id": day_id,
+            "day": first + timedelta(days=FULL_DAY_OFFSET),
+            "kind": "event",
+            "title": "Volles Haus",
+        }
+    )
+    # The festival now starts on the full day, so every shift day stays in the event period (#623)
+    project.event_starts_on = first + timedelta(days=FULL_DAY_OFFSET)
+    known = {
+        each["name"]: each["id"]
+        for each in rows[PlanningShiftArea]
+        if each["project_id"] == project.id
+    }
+    areas = []
+    for index, name in enumerate(FULL_DAY_AREAS):
+        if name not in known:
+            known[name] = uuid.uuid4()
+            rows[PlanningShiftArea].append(
+                # The same keys as the areas of seed_shifts, one bulk insert takes them all
+                {
+                    **base,
+                    "id": known[name],
+                    "name": name,
+                    "position": index,
+                    "location": f"Stand {index + 1}",
+                    "hint": None,
+                }
+            )
+        areas.append(known[name])
+    cells = [
+        (area, block)
+        for block in range(FULL_DAY_BLOCKS)
+        for index, area in enumerate(areas)
+        if (index + block) % 2 == 0
+    ]
+    turn = 0
+    for number, (area, block) in enumerate(cells):
+        places = helpers // len(cells) + (1 if number < helpers % len(cells) else 0)
+        last = block == FULL_DAY_BLOCKS - 1
+        shift_id = uuid.uuid4()
+        rows[PlanningShift].append(
+            {
+                **base,
+                "id": shift_id,
+                "day_id": day_id,
+                "area_id": area,
+                "starts_at": time(12 + 2 * block),
+                "ends_at": None if last else time(14 + 2 * block),
+                "until_close": last,
+                "needed": max(places, 1),
+                "version": 0,
+            }
+        )
+        # Distinct people per shift; a card index smaller than the shift leaves places open
+        for person_id in dict.fromkeys(people[(turn + n) % len(people)] for n in range(places)):
+            rows[PlanningShiftAssignment].append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "shift_id": shift_id,
+                    "person_id": person_id,
+                    "places": 1,
+                    "tentative": turn % 6 == 0,
+                }
+            )
+        turn += places
+
+
 # Categories of the list to bring on each event day (#544): name and need; finger food has none
 BRING_CATEGORIES = (("Kuchen", 40), ("Salat", 15), ("Fingerfood", 0))
+# Slip of each category (#608): index of the slip template, place and time to hand in; finger
+# food has none
+BRING_SLIPS = ((0, "Kuchenstand", time(13)), (1, "Küche", time(11)), None)
+# Ingredients of the slip templates in bulk, the sort asked for flour and nuts
+SLIP_INGREDIENTS = [
+    {"name": name, "variety": name in ("Mehl", "Nüsse")}
+    for name in ("Eier", "Butter", "Zucker", "Mehl", "Nüsse", "Milch", "Sahne", "Soja", "Sesam")
+]
 # Hints given round the pledges, ``None`` for none
 BRING_HINTS = (None, "glutenfrei", None, "für Kinder", None, "laktosefrei")
 
 
-def seed_bring(db: Session, group: Group, count: int) -> None:
-    """Writes the lists to bring of the projects in bulk (#544).
+def seed_bring(db: Session, group: Group, count: int, slip_templates: int = 0) -> None:
+    """Writes the lists to bring of the projects in bulk (#544) with their slips (#608).
 
     Every event day of a shift plan gets the categories of ``BRING_CATEGORIES`` and ``count``
     pledges round them, from the card index in turn; every fifth pledge is "unsicher", every
-    ninth names somebody not in the card index, hints go round ``BRING_HINTS``.
+    ninth names somebody not in the card index, hints go round ``BRING_HINTS``. With slip
+    templates the categories get theirs after ``BRING_SLIPS``, and the firm pledges of the first
+    half carry numbers, one per piece, as if printed once.
 
     :param db: Database session, the caller commits.
     :param group: The group, after its shift plans.
     :param count: Pledges per event day.
+    :param slip_templates: Slip templates of the group, 0 for none.
     """
     people = list(
         db.scalars(
@@ -1537,6 +1755,19 @@ def seed_bring(db: Session, group: Group, count: int) -> None:
         .where(PlanningShiftDay.group_id == group.id, PlanningShiftDay.kind == "event")
         .order_by(PlanningShiftDay.project_id, PlanningShiftDay.day)
     ).all()
+    templates = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "name": f"Zettel {number + 1}",
+            "title": "Danke!",
+            "body": "Hallo {vorname}, bitte ab {uhrzeit} am {ort} abgeben.\n{verein}",
+            "ingredients": SLIP_INGREDIENTS,
+        }
+        for number in range(slip_templates)
+    ]
+    if templates:
+        db.execute(insert(PlanningBringSlipTemplate), templates)
     if not people or not days:
         return
     categories: list[dict] = []
@@ -1547,6 +1778,8 @@ def seed_bring(db: Session, group: Group, count: int) -> None:
         for position, (name, needed) in enumerate(BRING_CATEGORIES):
             category_id = uuid.uuid4()
             ids.append(category_id)
+            slip = BRING_SLIPS[position]
+            template = templates[slip[0]] if slip and slip[0] < len(templates) else None
             categories.append(
                 {
                     "id": category_id,
@@ -1556,10 +1789,21 @@ def seed_bring(db: Session, group: Group, count: int) -> None:
                     "name": name,
                     "needed": needed,
                     "position": position,
+                    "slip_template_id": template["id"] if template else None,
+                    "drop_off_place": slip[1] if template else None,
+                    "drop_off_from": slip[2] if template else None,
+                    "next_slip_number": 1,
                 }
             )
         for number in range(count):
             free = number % 9 == 8
+            quantity = 1 + number % 2
+            category = categories[-len(ids) + number % len(ids)]
+            numbers: list[int] = []
+            if category["slip_template_id"] and number < count // 2 and number % 5 != 4:
+                start = category["next_slip_number"]
+                numbers = list(range(start, start + quantity))
+                category["next_slip_number"] = start + quantity
             pledges.append(
                 {
                     "id": uuid.uuid4(),
@@ -1568,9 +1812,10 @@ def seed_bring(db: Session, group: Group, count: int) -> None:
                     "person_id": None if free else people[turn % len(people)],
                     "name": "Nachbarin" if free else None,
                     "variety": f"Sorte {number + 1}",
-                    "quantity": 1 + number % 2,
+                    "quantity": quantity,
                     "hint": BRING_HINTS[number % len(BRING_HINTS)],
                     "tentative": number % 5 == 4,
+                    "slip_numbers": numbers,
                 }
             )
             turn += 1
@@ -1644,6 +1889,105 @@ def seed_project_links(db: Session, group: Group, reservations: int, setlists: i
         db.execute(insert(PlanningReservation), reserved)
     if references:
         db.execute(insert(PlanningReference), references)
+
+
+# Feedback (#620): texts round the entries, categories with an empty one, statuses, importances
+FEEDBACK_TEXTS = (
+    "Getränkeausgabe war zu eng.",
+    "Strom am Zelt hat gefehlt.",
+    "Aufbau hat 30 Minuten länger gedauert.",
+    "Zu wenige Leute an der Kasse.",
+    "Kuchen waren früh aus.",
+    "Schilder zum Parkplatz fehlten.",
+)
+FEEDBACK_CATEGORIES = ("setup", "technology", "catering", "staff", "process", "other", None)
+FEEDBACK_STATUSES = ("new", "new", "adopt", "later", "rejected", "done")
+FEEDBACK_IMPORTANCES = (None, "low", "normal", "high")
+# Every so many entries one is merged into the entry before it
+FEEDBACK_MERGE_EVERY = 10
+
+
+def seed_feedback(
+    db: Session, group: Group, count: int, members: list[tuple[Membership, User]]
+) -> None:
+    """Writes the feedback of the projects in bulk (#620).
+
+    Entries go round the members as authors, ``FEEDBACK_CATEGORIES``, ``FEEDBACK_STATUSES`` and
+    ``FEEDBACK_IMPORTANCES``; every fourth links a task, every fifth a work package and every
+    sixth a shift of the project, when it has some. They were noted over the last 30 days, the
+    phase follows from the event days as the service derives it; every other one carries a
+    ``client_id`` as if captured offline. Bulk inserts keep change number 0, as the other planning
+    rows of the seed.
+
+    :param db: Database session, the caller commits.
+    :param group: The group, after its projects and shift plans.
+    :param count: Entries per project.
+    :param members: Memberships and users of the group, the authors.
+    """
+    if not members:
+        return
+    projects = list(
+        db.scalars(
+            select(PlanningProject)
+            .where(PlanningProject.group_id == group.id)
+            .order_by(PlanningProject.name)
+        )
+    )
+    rows: list[dict] = []
+    moment = utc_now()
+    for project in projects:
+
+        def ids(model: type, project_id: uuid.UUID = project.id) -> list[uuid.UUID]:
+            """Lists the ids of a kind of row of the project.
+
+            :param model: ``PlanningTask``, ``PlanningPackage`` or ``PlanningShift``.
+            :param project_id: The project.
+            :return: The ids, in a stable order.
+            """
+            return list(
+                db.scalars(
+                    select(model.id).where(model.project_id == project_id).order_by(model.id)
+                )
+            )
+
+        tasks, packages, shifts = ids(PlanningTask), ids(PlanningPackage), ids(PlanningShift)
+        first = project.event_starts_on
+        last = project.event_ends_on or first
+        previous: uuid.UUID | None = None
+        for index in range(count):
+            _membership, user = members[index % len(members)]
+            noted = moment - timedelta(hours=(7 * index) % (24 * 30))
+            day = noted.astimezone().date()
+            phase = None
+            if first is not None:
+                phase = "before" if day < first else "after" if day > last else "during"
+            entry_id = uuid.uuid4()
+            merged = index % FEEDBACK_MERGE_EVERY == FEEDBACK_MERGE_EVERY - 1
+            rows.append(
+                {
+                    "id": entry_id,
+                    "group_id": group.id,
+                    "project_id": project.id,
+                    "client_id": uuid.uuid4() if index % 2 else None,
+                    "body": f"{FEEDBACK_TEXTS[index % len(FEEDBACK_TEXTS)]} (Eintrag {index + 1})",
+                    "category": FEEDBACK_CATEGORIES[index % len(FEEDBACK_CATEGORIES)],
+                    "importance": FEEDBACK_IMPORTANCES[index % len(FEEDBACK_IMPORTANCES)],
+                    "status": FEEDBACK_STATUSES[index % len(FEEDBACK_STATUSES)],
+                    "phase": phase,
+                    "task_id": tasks[index % len(tasks)] if tasks and index % 4 == 0 else None,
+                    "package_id": packages[index % len(packages)]
+                    if packages and index % 5 == 0
+                    else None,
+                    "shift_id": shifts[index % len(shifts)] if shifts and index % 6 == 0 else None,
+                    "merged_into_id": previous if merged else None,
+                    "author_id": user.id,
+                    "author_name": user.display_name,
+                    "noted_at": noted,
+                }
+            )
+            previous = entry_id
+    if rows:
+        db.execute(insert(PlanningFeedback), rows)
 
 
 def _checklist_rows(
@@ -1788,6 +2132,16 @@ def describe_data(db: Session, size: SeedSize) -> dict:
                     .order_by(PlanningContact.name)
                 )
             ],
+            # Calendar links of members (#604), fetched as a calendar app would
+            "calendar_tokens": [
+                loadtest_calendar_token(user_id)
+                for user_id in db.scalars(
+                    select(CalendarFeed.user_id)
+                    .join(Membership, Membership.user_id == CalendarFeed.user_id)
+                    .where(Membership.group_id == group.id)
+                    .order_by(CalendarFeed.user_id)
+                )
+            ],
             # Card index of helpers (#542), opened and asked by the board
             "helpers": [
                 str(person_id)
@@ -1816,6 +2170,15 @@ def describe_data(db: Session, size: SeedSize) -> dict:
                     .where(PlanningBringCategory.group_id == group.id)
                     .order_by(PlanningBringCategory.project_id, PlanningBringCategory.id)
                     .limit(30)
+                )
+            ],
+            # Slip templates of the list to bring (#608), opened with their preview by the board
+            "slip_templates": [
+                str(template_id)
+                for template_id in db.scalars(
+                    select(PlanningBringSlipTemplate.id)
+                    .where(PlanningBringSlipTemplate.group_id == group.id)
+                    .order_by(PlanningBringSlipTemplate.name)
                 )
             ],
             # Projects with reserved items (#453), whose material and setlists the board opens

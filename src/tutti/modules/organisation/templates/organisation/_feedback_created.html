@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Answer to a new entry sent by htmx (#620): the empty quick entry form replaces the sent one, the new row goes on top
+   of the list out of band. Expects what _feedback_form.html and _feedback_row.html need. #}
+{% include "organisation/_feedback_form.html" %}
+<div hx-swap-oob="afterbegin:#feedback-list">{% include "organisation/_feedback_row.html" %}</div>

@@ -60,6 +60,13 @@ th {
   color: #fff;
 }
 
+/* Name of a switch in front of its links, e.g. "Lücken und ungefragte Personen markieren" (#614) */
+.variants > span {
+  align-self: center;
+  margin-right: 0.25rem;
+  color: #1c1917;
+}
+
 .custom summary {
   list-style: none;
 }
@@ -312,42 +319,145 @@ tr {
   }
 }
 
-/* Shift plan (#541): a landscape sheet per day, a column per area, "?" for open places, "?" behind unsure names */
+/* Shift plan (#541, #606): a landscape sheet per day in A4 or A3 that looks like the PDF (shift_pdf.py): the
+   letterhead of the group, a column per area under a bar in the colour of the area (the chart colours of the app;
+   "akzent" and areas without colour take the primary colour of the group) over a light tint, so the head reads on a
+   black-and-white printer too. Names wrap, never "…", and stand in two columns where the cell is wide enough. print.js
+   shrinks each day to one page (data-fit) and shows the note when that is not enough. */
 @page shiftplan {
   size: A4 landscape;
   margin: 10mm;
 }
 
+@page shiftplan-a3 {
+  size: A3 landscape;
+  margin: 14mm;
+}
+
 .shift-sheet {
+  --shift-area: var(--print-primary);
   page: shiftplan;
   width: 297mm;
   min-height: 210mm;
   padding: 10mm;
   break-after: page;
+  font-size: 10pt;
+}
+
+.shift-sheet.shift-a3 {
+  page: shiftplan-a3;
+  width: 420mm;
+  min-height: 297mm;
+  padding: 14mm;
+  font-size: 14pt;
 }
 
 .shift-sheet:last-child {
   break-after: auto;
 }
 
+/* Letterhead like the loan slip and the PDF: logo at the top right, name in black, title in the primary colour with
+   a line under it */
+.shift-sheet .letterhead {
+  display: flex;
+  gap: 6mm;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.shift-sheet .letterhead img {
+  width: auto;
+  max-width: 36mm;
+  height: auto;
+  max-height: 13mm;
+  order: 2;
+}
+
+.shift-sheet .group-name {
+  color: #1c1917;
+  font-size: 1.04em;
+}
+
+.shift-sheet h1 {
+  display: inline-block;
+  margin: 2mm 0 0;
+  border-bottom: 0.35mm solid var(--print-primary);
+  color: var(--print-primary);
+  font-size: 1.6em;
+}
+
+.shift-sheet .shift-day {
+  display: flex;
+  gap: 4mm;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 5mm 0 0;
+}
+
+.shift-sheet .day-title {
+  font-family: var(--print-heading-font, var(--print-font));
+  font-size: 1.3em;
+  font-weight: 700;
+}
+
+.shift-sheet .stand {
+  color: #57534e;
+}
+
 .shift-sheet .event-roles {
-  margin: 3mm 0 0;
-  font-size: 10pt;
+  margin: 1mm 0 0;
+}
+
+.shift-sheet .fit-note {
+  margin: 1mm 0 0;
+  color: var(--print-primary);
+  font-weight: 700;
+}
+
+.shift-sheet .fit-note[hidden] {
+  display: none;
+}
+
+.shift-plan {
+  margin-top: 3mm;
 }
 
 .shift-plan th,
 .shift-plan td {
+  padding: 0.45em;
   border: 0.2mm solid #d6d3d1;
-  font-size: 9pt;
+  font-size: 1em;
+  line-height: 1.22;
+  vertical-align: top;
+  /* Breaks only a word wider than its column; "anywhere" would let phones squeeze the columns to single letters */
+  overflow-wrap: break-word;
 }
+
+.shift-plan thead th {
+  border-top: 0.35em solid var(--shift-area);
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--shift-area) 14%, #fff);
+  color: #1c1917;
+  print-color-adjust: exact;
+}
+
+.shift-plan thead th.slot {
+  border-top-color: #ededed;
+  background: #ededed;
+}
+
+.shift-plan .area-blau { --shift-area: #257de0; }
+.shift-plan .area-orange { --shift-area: #f47230; }
+.shift-plan .area-gruen { --shift-area: #00b894; }
 
 .shift-plan th small {
   display: block;
+  color: #57534e;
   font-weight: 400;
 }
 
 .shift-plan .slot {
-  width: 22mm;
+  width: 1%;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -359,18 +469,171 @@ tr {
   list-style: none;
 }
 
+/* Two columns of names only where the cell has room for two names side by side */
+.shift-plan ul.names {
+  columns: 2 9em;
+  column-gap: 1.2em;
+}
+
+.shift-plan li {
+  break-inside: avoid;
+}
+
 .shift-plan .label {
   font-weight: 700;
 }
 
 .shift-plan .open {
-  color: #78716c;
+  color: #57534e;
   font-weight: 700;
-  letter-spacing: 1mm;
+}
+
+/* Marks of the working copy (#614), like the PDF: a red striped bar over the left edge of a shift with places
+   missing and its "?" line in white on dark red with the number; a yellow highlight behind the name of a person not
+   asked yet. The striped bar and the dark red against the light yellow tell them apart on a black-and-white printer;
+   the legend at the foot names both. */
+.shift-plan td {
+  padding: 0.45em;
+  border: 0.2mm solid #d6d3d1;
+  font-size: 1em;
+  line-height: 1.22;
+  vertical-align: top;
+  /* Breaks only a word wider than its column; "anywhere" would let phones squeeze the columns to single letters */
+  overflow-wrap: break-word;
+}
+
+.shift-plan thead th {
+  border-top: 0.35em solid var(--shift-area);
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--shift-area) 14%, #fff);
+  color: #1c1917;
+  print-color-adjust: exact;
+}
+
+.shift-plan thead th.slot {
+  border-top-color: #ededed;
+  background: #ededed;
+}
+
+.shift-plan .area-blau { --shift-area: #257de0; }
+.shift-plan .area-orange { --shift-area: #f47230; }
+.shift-plan .area-gruen { --shift-area: #00b894; }
+
+.shift-plan th small {
+  display: block;
+  color: #57534e;
+  font-weight: 400;
+}
+
+.shift-plan .slot {
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.shift-plan ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Two columns of names only where the cell has room for two names side by side */
+.shift-plan ul.names {
+  columns: 2 9em;
+  column-gap: 1.2em;
+}
+
+.shift-plan li {
+  break-inside: avoid;
+}
+
+.shift-plan .label {
+  font-weight: 700;
+}
+
+.shift-plan .open {
+  color: #57534e;
+  font-weight: 700;
+}
+
+/* Marks of the working copy (#614), like the PDF: a red striped bar over the left edge of a shift with places
+   missing, its "?" line in red with the number; a yellow highlight behind the name of a person not
+   asked yet. Striped dark and solid light tell them apart on a black-and-white printer; the legend at the foot names both. */
+.shift-plan td {
+  position: relative;
+}
+
+.shift-plan .gap {
+  position: relative;
+}
+
+.shift-plan .gap::before,
+.shift-legend .legend-gap::before {
+  content: "";
+  position: absolute;
+  top: 0.1em;
+  bottom: 0;
+  left: -0.55em;
+  width: 0.26em;
+  background: repeating-linear-gradient(to bottom, #d61f1f 0 0.5em, transparent 0.5em 0.8em);
+  print-color-adjust: exact;
+}
+
+/* White on dark red like the PDF, so it stays far darker than the yellow on a grey print */
+.shift-plan .gap .open,
+.shift-legend .legend-gap {
+  padding: 0 0.15em 0 0.12em;
+  background: #b81414;
+  color: #fff;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  print-color-adjust: exact;
+}
+
+/* The highlight sits on the name itself and follows each wrapped line (box-decoration-break), a thin dark outline keeps
+   it visible on a grey print */
+.shift-plan .unasked,
+.shift-legend .legend-unasked {
+  padding: 0 0.15em 0 0.12em;
+  border: 0.3pt solid #735a00;
+  background: #fac70d;
+  color: #000;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  print-color-adjust: exact;
+}
+
+.shift-legend {
+  display: flex;
+  gap: 2.5em;
+  margin-top: 2mm;
+  font-size: 0.7em;
+}
+
+.shift-legend span {
+  position: relative;
+  padding-left: 0.8em;
+}
+
+.shift-legend .legend-gap::before {
+  top: 0.05em;
+  bottom: 0.1em;
+  left: -1.2em;
+  width: 0.35em;
+}
+
+.shift-legend .legend-gap {
+  margin-left: 0.8em;
+}
+
+.shift-legend .legend-unasked {
+  padding-left: 0.15em;
 }
 
 @media screen and (max-width: 800px) {
-  .shift-sheet {
+  .shift-sheet,
+  .shift-sheet.shift-a3 {
     width: auto;
     min-height: 0;
     padding: 16px;
@@ -379,7 +642,8 @@ tr {
 }
 
 @media print {
-  .shift-sheet {
+  .shift-sheet,
+  .shift-sheet.shift-a3 {
     width: auto;
     min-height: 0;
     margin: 0;
@@ -415,4 +679,86 @@ tr {
 
 .bring-list .hint {
   width: 35mm;
+}
+
+/* List to bring on a phone (#622): the six columns do not fit 360 px, so each pledge becomes a stacked row (box on the
+   left, name, sort, then number and hint) with the count at the right. The head row stays for screen readers only
+   and the label "Nr." appears in the row, where the column head is gone. Print and wide screens keep the table. */
+.bring-list .bring-label {
+  display: none;
+}
+
+@media screen and (max-width: 575.98px) {
+  .bring-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .bring-list,
+  .bring-list tbody {
+    display: block;
+  }
+
+  .bring-list tr {
+    display: grid;
+    grid-template-columns: 9mm minmax(0, 1fr) auto;
+    column-gap: 3mm;
+    padding: 2mm 0;
+    border-bottom: 0.2mm solid #d6d3d1;
+  }
+
+  .bring-list td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .bring-list .box {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    width: auto;
+  }
+
+  .bring-list .person,
+  .bring-list .title,
+  .bring-list td.count.nr,
+  .bring-list td.hint {
+    grid-column: 2;
+    width: auto;
+    text-align: left;
+  }
+
+  .bring-list .person {
+    font-weight: 700;
+  }
+
+  .bring-list td.count.nr,
+  .bring-list td.hint {
+    font-size: 9pt;
+  }
+
+  .bring-list td.count.nr:empty,
+  .bring-list td.hint:empty,
+  .bring-list td.title:empty {
+    display: none;
+  }
+
+  .bring-list td.count.qty {
+    grid-column: 3;
+    grid-row: 1;
+    width: auto;
+    font-weight: 700;
+  }
+
+  .bring-list .bring-label {
+    display: inline;
+  }
+
+  .bring-list .qty::before {
+    content: "× ";
+  }
 }

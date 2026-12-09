@@ -193,6 +193,21 @@ def test_locustfile_syncs_every_offline_part_of_the_app() -> None:
         assert f'"/api/v1/g/[slug]{path}"' in text, path
 
 
+def test_locustfile_notes_feedback_in_the_browser_and_the_app() -> None:
+    """The board opens the feedback page, notes an entry there and one through the API with a
+    ``client_id`` (#620).
+    """
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    for name in (
+        '"/g/[slug]/organisation/projects/[id]/feedback"',
+        '"POST /g/[slug]/organisation/projects/[id]/feedback"',
+        '"/api/v1/g/[slug]/organisation/projects/[id]/feedback"',
+    ):
+        assert name in text, name
+    assert '"client_id": str(uuid.uuid4())' in text
+
+
 def test_report_summarises_the_rounds(tmp_path: Path) -> None:
     """The summary lists each instance count and the slowest requests of every round."""
     header = "Type,Name,Request Count,Failure Count,Requests/s,50%,95%,99%\n"
@@ -808,6 +823,7 @@ def test_seed_writes_shift_plans(db_session: Session, settings: Settings) -> Non
         checklist_items=0,
         helpers=30,
         shifts=40,
+        full_day=0,
         templates=0,
     )
     data = seed(db_session, settings, size)
@@ -822,6 +838,73 @@ def test_seed_writes_shift_plans(db_session: Session, settings: Settings) -> Non
     group = db_session.get(Group, project.group_id)
     figures = shift_plan(db_session, group, project).figures
     assert figures.open and figures.firm
+
+
+def test_seed_writes_a_full_day_that_fits_one_a3_page(
+    db_session: Session, settings: Settings
+) -> None:
+    """The first project gets a day of 12 areas, 6 blocks and 60 helpers on one A3 page (#606)."""
+    import pymupdf
+
+    from tutti.models import Group, PlanningProject
+    from tutti.modules.organisation.shift_pdf import MIN_SIZE, render_shift_plan
+    from tutti.modules.organisation.shifts import shift_plan
+    from tutti.modules.organisation.timeline_pdf import Paper
+
+    size = SeedSize(
+        groups=1,
+        members=2,
+        score_sets=0,
+        parts=1,
+        items=0,
+        repertoire=0,
+        projects=2,
+        tasks=3,
+        checklist_items=0,
+        helpers=80,
+        shifts=10,
+        pledges=0,
+        templates=0,
+    )
+    data = seed(db_session, settings, size)
+
+    # The export orders the projects by id, so the full day is looked for in all of them
+    projects = [
+        db_session.get(PlanningProject, uuid.UUID(each))
+        for each in data["groups"]["lastgruppe-000"]["shift_projects"]
+    ]
+    group = db_session.get(Group, projects[0].group_id)
+    project, grid = max(
+        (
+            (each, plan.grid(day))
+            for each in projects
+            for plan in [shift_plan(db_session, group, each)]
+            for day in plan.days
+        ),
+        key=lambda pair: len(pair[1].areas),
+    )
+    assert len(grid.areas) == 12 and len(grid.rows) == 6
+    assert (
+        sum(
+            len(view.entries)
+            for _slot, cells in grid.rows
+            for views in cells.values()
+            for view in views
+        )
+        == 60
+    )
+    document = pymupdf.open(
+        stream=render_shift_plan([grid], project.name, group.name, today(), paper=Paper.A3),
+        filetype="pdf",
+    )
+    assert document.page_count == 1
+    sizes = [
+        span["size"]
+        for block in document[0].get_text("dict")["blocks"]
+        for line in block.get("lines", [])
+        for span in line["spans"]
+    ]
+    assert min(sizes) >= MIN_SIZE - 0.01
 
 
 def test_seed_writes_lists_to_bring(db_session: Session, settings: Settings) -> None:
@@ -841,6 +924,7 @@ def test_seed_writes_lists_to_bring(db_session: Session, settings: Settings) -> 
         checklist_items=0,
         helpers=30,
         shifts=10,
+        full_day=0,
         pledges=45,
         templates=0,
     )

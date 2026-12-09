@@ -4,7 +4,7 @@
 Bookings follow the rows that cause them, but a crash between file and row, a delete done by the
 database (a whole group removed) or a bug can let a counter drift. This job recomputes the storage
 counter (score files, inventory attachments, project documents, running imports, logos and fonts
-of the groups) from what really exists and
+of the groups, pictures of the slip templates of the list to bring) from what really exists and
 books the difference. Members and groups are counted from the tables whenever they are asked for,
 the monthly counters are only ever booked. A difference is logged, so drift gets noticed instead
 of hidden.
@@ -27,6 +27,7 @@ from tutti.models import (
     ImportJob,
     InventoryAttachment,
     PlanningAttachment,
+    PlanningBringSlipTemplate,
     QuotaMetric,
     ScoreFile,
     ScoreSet,
@@ -53,6 +54,26 @@ def asset_bytes(store: FileStore, group: Group) -> int:
     return total
 
 
+def slip_picture_bytes(db: Session, store: FileStore, group: Group) -> int:
+    """Sums the sizes of the pictures of the slip templates of a group (#608) in the file store.
+
+    :param db: Database session.
+    :param store: The file store.
+    :param group: The group.
+    :return: Size in bytes, missing files count as zero.
+    """
+    names = db.scalars(
+        select(PlanningBringSlipTemplate.image_name).where(
+            PlanningBringSlipTemplate.group_id == group.id,
+            PlanningBringSlipTemplate.image_name.is_not(None),
+        )
+    )
+    # The prefix of ``bring_slips.slip_template_prefix``, written out: the core imports no
+    # module code
+    prefix = f"{group.id}/organisation/slip-templates"
+    return sum(store.size(f"{prefix}/{name}") or 0 for name in names)
+
+
 def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
     """Computes the storage an account really uses.
 
@@ -60,7 +81,7 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
     :param store: The file store with the logos and fonts.
     :param account_id: The account.
     :return: Bytes of score files, receipts, inventory attachments, project documents (#449),
-        running imports, logos and fonts.
+        running imports, logos, fonts and pictures of slip templates (#608).
     """
     files = db.scalar(
         select(func.coalesce(func.sum(ScoreFile.size_bytes), 0))
@@ -104,6 +125,7 @@ def storage_total(db: Session, store: FileStore, account_id: uuid.UUID) -> int:
         + int(attachments)
         + int(documents)
         + sum(asset_bytes(store, group) for group in groups)
+        + sum(slip_picture_bytes(db, store, group) for group in groups)
     )
 
 

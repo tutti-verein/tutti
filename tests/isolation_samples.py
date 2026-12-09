@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One object per path parameter, owned by the foreign group of the isolation sweep."""
 
+import uuid
 from datetime import date, time
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.factories import add_member, make_group, make_project, make_task, make_user
+from tutti.config import Settings
+from tutti.filestore import file_store
 from tutti.models import (
     AttachmentKind,
     FolderExport,
@@ -60,9 +63,12 @@ from tutti.modules.organisation.bring import (
     add_pledge,
     create_category,
 )
+from tutti.modules.organisation.bring_slips import SlipTemplateValues, create_slip_template
 from tutti.modules.organisation.checklists import ChecklistValues, ItemValues, create_checklist
 from tutti.modules.organisation.checklists import items as checklist_items
 from tutti.modules.organisation.contacts import ContactValues, create_contact, link_contact
+from tutti.modules.organisation.documents import file_key, preview_key
+from tutti.modules.organisation.feedback import create_feedback
 from tutti.modules.organisation.helpers import PersonValues, add_requests, create_person
 from tutti.modules.organisation.notes import NoteValues, create_note
 from tutti.modules.organisation.plan_templates import create_template
@@ -89,8 +95,39 @@ from tutti.modules.organisation.shifts import (
 # These objects are shared by all groups, so there is no foreign copy to reach for
 # "field" names a field with suggestions, the values come from the group of the path; "type_path"
 # names a fixed object type of the inventory; "scope" a scope of loan terms that every group with
-# the module has (#419); "kind" a kind of list of makers, models or locations (#490)
-GLOBAL_PARAMETERS = {"instrument_id", "synonym_id", "page", "field", "type_path", "scope", "kind"}
+# the module has (#419); "kind" a kind of list of makers, models or locations (#490); "print_kind"
+# a kind of printed sheet and "side" a side of its preview (#607)
+GLOBAL_PARAMETERS = {
+    "instrument_id",
+    "synonym_id",
+    "page",
+    "field",
+    "type_path",
+    "scope",
+    "kind",
+    "print_kind",
+    "side",
+}
+
+# Bytes of the stored files of the sample photo; the routes send them as they are
+SAMPLE_FILE = b"sample"
+
+
+def store_sample_files(db: Session, settings: Settings, objects: dict[str, str]) -> None:
+    """Writes the files of the sample photo into the file store of the running test.
+
+    The world is built once per module, but every test has a file store of its own, so the files
+    cannot be created with the rows. Without them the photo routes would answer 404 for the sample
+    and the sweep could not tell that from a refused request (#620).
+
+    :param db: Database session of the test.
+    :param settings: Settings of the test, they name the file store.
+    :param objects: Result of ``build_foreign_objects``.
+    """
+    photo = db.get_one(PlanningAttachment, uuid.UUID(objects["photo_id"]))
+    store = file_store(settings)
+    store.write_bytes(file_key(photo), SAMPLE_FILE)
+    store.write_bytes(str(preview_key(photo)), SAMPLE_FILE)
 
 
 def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
@@ -275,8 +312,13 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         RoleValues(shift_day.id, ShiftRoleKind.FIRST, person_id=helper.id),
     )
     # A category of the list to bring with a pledge of the helper (#544)
+    # A slip template of the group, used by the category (#608)
+    slip_template = create_slip_template(db, foreign, SlipTemplateValues(name="Fremder Zettel"))
     bring_category = create_category(
-        db, foreign, project, CategoryValues(shift_day.id, "Fremder Kuchen", 10)
+        db,
+        foreign,
+        project,
+        CategoryValues(shift_day.id, "Fremder Kuchen", 10, slip_template_id=slip_template.id),
     )
     bring_pledge = add_pledge(db, foreign, bring_category, PledgeValues(person_id=helper.id))
     # The item reserved for the project and the setlist linked to it (#453)
@@ -293,6 +335,24 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         group_id=foreign.id, project_id=project.id, kind="noten.setlist", object_id=setlist.id
     )
     db.add_all([reservation, reference])
+    db.commit()
+    # A feedback entry of the foreign member about the shift (#620)
+    feedback, _created = create_feedback(db, foreign, project, "Fremdes Feedback", foreign_user)
+    # A photo of that entry with a file and a preview; ``store_sample_files`` writes them (#620)
+    feedback_photo = PlanningAttachment(
+        group_id=foreign.id,
+        project_id=project.id,
+        feedback_id=feedback.id,
+        kind=AttachmentKind.PHOTO,
+        filename="fremd.jpg",
+        stored_name="fremd-foto.jpg",
+        preview_stored_name="fremd-foto-vorschau.jpg",
+        content_type="image/jpeg",
+        size_bytes=len(SAMPLE_FILE),
+        preview_size_bytes=len(SAMPLE_FILE),
+        sha256="1" * 64,
+    )
+    db.add(feedback_photo)
     db.commit()
     checklist_item = checklist_items(db, checklist)[0]
     # A template made from the project, with one entry of every kind (#448)
@@ -323,6 +383,8 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "type_path": "instruments",
         "scope": "noten",
         "kind": "location",
+        "print_kind": "info_sheet",
+        "side": "front",
         "member_instrument_id": str(own_instrument.id),
         "membership_id": str(membership.id),
         "role_id": str(role.id),
@@ -358,9 +420,12 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "shift_area_id": str(shift_area.id),
         "shift_id": str(shift.id),
         "shift_assignment_id": str(shift_assignment.id),
+        "feedback_id": str(feedback.id),
+        "photo_id": str(feedback_photo.id),
         "shift_role_id": str(shift_role.id),
         "bring_category_id": str(bring_category.id),
         "bring_pledge_id": str(bring_pledge.id),
+        "slip_template_id": str(slip_template.id),
         "reservation_id": str(reservation.id),
         "reference_id": str(reference.id),
         "template_id": str(template.id),

@@ -2,6 +2,7 @@
 """Tests for the review of an import: previews, corrections, saving, synonyms, rights, API."""
 
 import io
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -899,3 +900,10 @@ def test_review_offers_both_ways_after_confirming(
 
     assert page.index('value="score_set"') < page.index('value="imports"')
     assert "Anlegen und weiter importieren" in page
+    # The first "after" button is the hidden duplicate Enter triggers, not the visible one
+    buttons = re.findall(r"<button[^>]*name=\"after\"[^>]*>", page)
+    assert 'aria-hidden="true"' in buttons[0] and 'value="score_set"' in buttons[0]
+    assert "btn-primary" not in buttons[0]
+    assert "btn-primary" in buttons[-1] and 'value="score_set"' in buttons[-1]
+    primary = page.index('btn btn-primary" name="after"')
+    assert primary > page.index("Anlegen und weiter importieren")

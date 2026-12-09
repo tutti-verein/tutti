@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from tutti.access import GroupContext
 from tutti.i18n import N_, _, _l, lazy_pgettext
 from tutti.loans.kinds import LoanKind, LoanObject, Stock, TermsScope
-from tutti.models import Group, InventoryItem, Loan, ShareLevel
+from tutti.models import Group, InventoryItem, Loan, MaintenanceStatus, ShareLevel
 from tutti.modules.inventar.access import ISSUE, OWN, WRITE
 from tutti.modules.inventar.events import mark_item_changed
 from tutti.modules.inventar.german import german
@@ -398,6 +398,7 @@ def find_items(
 
 
 IN_REPAIR = N_("in Reparatur")
+REPAIR_OPEN = N_("Reparatur offen")
 RETIRED_HINT = N_("ausgesondert")
 
 
@@ -409,7 +410,8 @@ def unavailable_items(
     :param db: Database session.
     :param group_id: The group looking; items it does not see are left out.
     :param ids: Ids of the items.
-    :return: ``in Reparatur`` or ``ausgesondert`` by id, only for such items.
+    :return: ``in Reparatur`` (running repair, wins), ``Reparatur offen`` (only reported) or
+        ``ausgesondert`` by id, only for such items (#654).
     """
     # Imported here: maintenance builds on the service, like this file
     from tutti.modules.inventar.maintenance import repair_items
@@ -419,8 +421,10 @@ def unavailable_items(
         return {}
     visible = items_by_id(db, group, ids)
     found = {item_id: _(RETIRED_HINT) for item_id, seen in visible.items() if seen.item.retired_on}
-    for item_id in repair_items(db, list(visible)):
-        found.setdefault(item_id, _(IN_REPAIR))
+    for item_id, status in repair_items(db, list(visible)).items():
+        found.setdefault(
+            item_id, _(IN_REPAIR) if status is MaintenanceStatus.IN_PROGRESS else _(REPAIR_OPEN)
+        )
     return found
 
 

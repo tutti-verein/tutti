@@ -18,8 +18,8 @@
   {% include "_csrf.html" %}
   {% with prefix="" %}{% include "organisation/_bring_pledge_fields.html" %}{% endwith %}
   <div class="nw-actions mt-3">
-    <button class="btn btn-primary">{{ _("Speichern") }}</button>
     <a class="btn btn-outline-secondary" href="{{ category_url }}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
   </div>
 </form>
 {% endblock %}

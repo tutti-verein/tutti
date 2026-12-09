@@ -179,7 +179,15 @@ async def callback(request: Request, db: DbSession) -> Response:
     count_idp_call("web", "callback", "ok")
 
     try:
-        user = await run_in_threadpool(sign_in, db, claims, request.app.state.settings)
+        access_token = token.get("access_token")
+        user = await run_in_threadpool(
+            sign_in,
+            db,
+            claims,
+            request.app.state.settings,
+            None,
+            access_token if isinstance(access_token, str) else None,
+        )
     except LoginNotAllowedError as error:
         # The next login asks the IdP again (prompt=login), so another account can be chosen
         request.session.clear()

@@ -11,7 +11,7 @@ from itsdangerous import TimestampSigner
 from sqlalchemy.orm import Session
 
 from tests.factories import make_user
-from tests.helpers import sign_session
+from tests.helpers import sent_to_login, sign_session
 from tutti.config import Settings
 from tutti.db import get_db
 from tutti.main import SESSION_COOKIE_NAME, create_app
@@ -111,7 +111,7 @@ def test_cookie_signed_with_an_unknown_key_is_rejected(
 
     response = rotated_client.get("/", follow_redirects=False)
 
-    assert response.status_code == 303
+    assert sent_to_login(response)
 
 
 def test_without_previous_key_an_old_cookie_logs_out(
@@ -126,4 +126,4 @@ def test_without_previous_key_an_old_cookie_logs_out(
         domain="testserver.local",
     )
 
-    assert client.get("/", follow_redirects=False).status_code == 303
+    assert sent_to_login(client.get("/", follow_redirects=False))

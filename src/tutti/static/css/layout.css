@@ -54,6 +54,25 @@ body.nw-body {
   outline-offset: 2px;
 }
 
+/* Checkboxes, radios and switches (#624): Bootstrap hardcodes its blue for the checked, indeterminate
+   and focused states instead of reading --bs-primary, so they are pointed at the accent here. The tick
+   stays white like the label of .btn-primary, which has the same accent surface behind it. */
+.form-check-input:checked, .form-check-input[type=checkbox]:indeterminate {
+  background-color: var(--nw-accent);
+  border-color: var(--nw-accent);
+}
+/* The focus ring is the outline of :focus-visible above, not Bootstrap's translucent blue shadow */
+.form-check-input:focus { border-color: var(--nw-accent-text); box-shadow: none; }
+.form-check-input:focus:not(:checked):not(:indeterminate) { border-color: var(--bs-border-color); }
+.form-check-input:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; }
+/* An unchecked switch shows a blue knob while focused; keep the resting grey knob instead */
+.form-switch .form-check-input:not(:checked):focus {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%280, 0, 0, 0.25%29'/%3e%3c/svg%3e");
+}
+[data-bs-theme=dark] .form-switch .form-check-input:not(:checked):focus {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='rgba%28255, 255, 255, 0.25%29'/%3e%3c/svg%3e");
+}
+
 /* Primary buttons use the accent surface with white text in both modes */
 .btn-primary {
   --bs-btn-bg: var(--nw-accent);
@@ -185,7 +204,10 @@ img.nw-avatar { object-fit: cover; background: var(--nw-bg-3); }
 .nw-swatch-input:focus-visible + label { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; }
 
 /* Profile head: picture, name and the note where the picture comes from */
-.nw-profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.nw-profile-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+/* Upload of an own picture (#611): file field and button in a row, stacked on a phone */
+.nw-avatar-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-avatar-controls .form-control { flex: 1 1 220px; min-width: 0; }
 .nw-profile-head .nw-grow strong { font-size: 1.15rem; }
 /* Addresses break at <wbr> after @ and dots (breakable_address); this catches a part that is too long on its own (#81) */
 .nw-profile-head .nw-grow small { overflow-wrap: anywhere; }
@@ -269,6 +291,40 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
 .nw-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .nw-actions form { margin: 0; }
 
+/* Button rows on a phone (#644): from two visible buttons on, a row becomes a grid of two equal columns, so the buttons
+   fill the width symmetrically instead of wrapping by text length. With an odd count the first button takes a full row,
+   so the last row is a pair; the templates put the main (primary) button last, i.e. on the right. Forms and dropdowns in
+   a cell stretch like plain buttons. Rows beside a heading, in a table cell or in a member/setup row, and rows marked
+   `nw-actions-flat` (a button next to a plain link or badge) keep their flex layout: they hold small or icon-only
+   buttons and share a line with other content.
+   Children that draw nothing (`noscript`, hidden inputs, `template`) are not counted: `of :not(...)` limits the
+   position to the visible ones (Chrome 111, Safari 16.4). The rules are nested so the exclusion list stands once
+   (Chrome 120, Safari 17.2). */
+@media (max-width: 575.98px) {
+  .nw-actions:not(.nw-actions-flat, .nw-member .nw-actions, .nw-section-head > .nw-actions, .nw-shift-setup-row > .nw-actions, td .nw-actions):has(> :nth-child(2 of :not(noscript, input[type="hidden"], template))) {
+    /* Full width even as a flex child of a page head, equal row heights */
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    width: 100%;
+
+    /* Odd count: the first visible button takes a whole row */
+    &:has(> :nth-child(odd of :not(noscript, input[type="hidden"], template)):nth-last-child(1 of :not(noscript, input[type="hidden"], template))) > :nth-child(1 of :not(noscript, input[type="hidden"], template)) {
+      grid-column: 1 / -1;
+    }
+    /* Forms, dropdowns and the disabled retire button with its hint stretch like buttons; icon and label stay one centred text flow, also when a long label
+       wraps (align-content centres it vertically) */
+    > .btn,
+    > :is(form, .dropdown, .nw-retire-blocked) > .btn {
+      display: block;
+      align-content: center;
+      width: 100%;
+      height: 100%;
+      text-align: center;
+    }
+  }
+}
+
 .nw-crumbs {
   --bs-breadcrumb-divider: "›";
   --bs-breadcrumb-item-active-color: var(--nw-text);
@@ -282,8 +338,13 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
 .nw-count { color: var(--nw-text-muted); font-size: 14px; margin: 16px 0 8px; }
 .nw-section { margin-top: 32px; }
 .nw-section h2 { font-size: 1.15rem; font-weight: 600; margin: 0 0 12px; }
-.nw-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.nw-section-head h2 { margin: 0; }
+/* Section head: heading on the left, buttons, filters or badges on the right (#605). The heading takes the free width
+   and wraps first, so the buttons stay beside it on a phone. Only when even its longest word does not fit beside them
+   do they move to a line of their own, and there they stay on the right instead of jumping to the left edge. */
+.nw-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+.nw-section-head h2 { margin: 0; flex: 1 1 0; min-width: min-content; }
+.nw-section-head > :not(h2) { min-width: 0; }
+.nw-section-head > .nw-actions { justify-content: flex-end; }
 
 /* Area tabs of the inventory list (#466): one link per area below the page head. On a phone the row
    scrolls inside itself, labels never wrap; the active tab looks like the active sidebar entry. */
@@ -317,6 +378,39 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
 .nw-search { position: relative; }
 .nw-search .bi { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--nw-text-muted); }
 .nw-search .form-control { padding-left: 40px; min-height: var(--nw-touch); }
+
+/* Filter form of the people lists (#609, organisation/_list_filter.html). On a phone the button spans the width below
+   the fields, "Zurücksetzen" beside it; from the tablet on both sit in the row of the fields when there is room. */
+.nw-list-filter-check { min-height: var(--nw-touch); display: flex; align-items: center; gap: 8px; margin: 0; }
+.nw-list-filter-check .form-check-input { margin-top: 0; }
+.nw-list-filter-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-list-filter-buttons .btn { min-height: var(--nw-touch); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.nw-list-filter-buttons [data-list-filter-button] { flex: 1 1 auto; }
+@media (min-width: 768px) { .nw-list-filter-buttons [data-list-filter-button] { flex: none; } }
+/* From tablet on the search field takes the rest of the row, so the button stays in the line of the fields (#625); it wraps below only when even the minimum width does not fit. */
+@media (min-width: 768px) { .nw-list-filter-search { min-width: 200px; } }
+/* Result line with the applied filters; links of the filter jump here, below the sticky top bar */
+.nw-list-filter-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; scroll-margin-top: calc(var(--nw-topbar-height) + 16px); }
+.nw-list-filter-summary:focus { outline: none; }
+.nw-list-filter-count { margin: 0; color: var(--nw-text-muted); font-size: 14px; }
+.nw-filter-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.nw-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: 100%;
+  padding: 2px 8px 2px 12px;
+  border: 1px solid var(--nw-accent-border);
+  border-radius: 999px;
+  background: var(--nw-accent-subtle);
+  color: var(--nw-accent-text);
+  font-size: 14px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.nw-filter-chip:hover { border-color: var(--nw-accent); color: var(--nw-accent-text); }
+.nw-filter-chip .bi { font-size: 1.1em; }
 .form-control, .form-select { min-height: var(--nw-touch); }
 textarea.form-control { min-height: auto; }
 /* The browser's own "Datei auswählen" button must fill the 44 px field, else a white strip
@@ -330,7 +424,10 @@ textarea.form-control { min-height: auto; }
 }
 
 /* Tables: header on a raised surface, numbers aligned */
-.nw-table { border: 1px solid var(--nw-border); border-radius: 10px; overflow-x: auto; }
+/* position: relative makes the frame the containing block of absolutely positioned cell content (the Bootstrap
+   .visually-hidden label of an actions column). Otherwise that content sits outside the scrolling frame at the far
+   end of the table and widens the whole page on a phone (#622). */
+.nw-table { position: relative; border: 1px solid var(--nw-border); border-radius: 10px; overflow-x: auto; }
 .nw-table .table {
   --bs-table-bg: var(--nw-bg);
   --bs-table-color: var(--nw-text);
@@ -364,6 +461,10 @@ textarea.form-control { min-height: auto; }
 .nw-list-pick-box { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; margin: 0; cursor: pointer; }
 .nw-list-pick-box .form-check-input { margin: 0; width: 1.25rem; height: 1.25rem; }
 .nw-row form { margin: 0; }
+/* Row of the part picker (#631): the whole row is the label of its box */
+.nw-part-pick { display: flex; align-items: flex-start; gap: .75rem; flex: 1; min-width: 0; margin: 0; cursor: pointer; overflow-wrap: anywhere; }
+.nw-part-text { flex: 1; min-width: 0; }
+.nw-part-pick .form-check-input { flex: none; margin: .15rem 0 0; width: 1.25rem; height: 1.25rem; }
 .nw-grow { flex: 1; min-width: 0; }
 /* Figures of the statistics (#331): the label keeps room for a word, a value that does not fit
    beside it moves below and stays right-aligned instead of squeezing the label to nothing */
@@ -403,6 +504,37 @@ textarea.form-control { min-height: auto; }
 .nw-badge-warn { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis); }
 .nw-badge-danger { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); }
 .nw-badge-accent { background: var(--nw-accent-subtle); color: var(--nw-accent-text); }
+
+/* Project status (#645): one class per status on card, page head and badge. The bar is the stripe on the left,
+   bg/fg the badge; text always stays in the badge, so color never carries the meaning alone. Badge pairs reach
+   at least 6:1 in both modes (WCAG AA needs 4.5:1); the finished state is deliberately dimmed. */
+:root, [data-bs-theme=light] {
+  --nw-status-draft-bar: #6c757d;
+  --nw-status-planning-bar: #1f6fd1; --nw-status-planning-bg: #dbe8fb; --nw-status-planning-fg: #124a9c;
+  --nw-status-running-bar: #198754; --nw-status-running-bg: #d4efe0; --nw-status-running-fg: #11603a;
+  --nw-status-done-bar: #adb5bd;
+  --nw-status-cancelled-bar: #dc3545; --nw-status-cancelled-bg: #fbdcdf; --nw-status-cancelled-fg: #8f1d2b;
+}
+[data-bs-theme=dark] {
+  --nw-status-draft-bar: #8b949e;
+  --nw-status-planning-bar: #5aa2f2; --nw-status-planning-bg: #1b3a63; --nw-status-planning-fg: #a9cdfa;
+  --nw-status-running-bar: #3fb27f; --nw-status-running-bg: #153d2a; --nw-status-running-fg: #9be0bc;
+  --nw-status-done-bar: #5c636a;
+  --nw-status-cancelled-bar: #e5646f; --nw-status-cancelled-bg: #4a1d24; --nw-status-cancelled-fg: #f5b5bb;
+}
+.nw-status-draft { --nw-status-bar: var(--nw-status-draft-bar); }
+.nw-status-planning { --nw-status-bar: var(--nw-status-planning-bar); --nw-status-bg: var(--nw-status-planning-bg); --nw-status-fg: var(--nw-status-planning-fg); }
+.nw-status-running { --nw-status-bar: var(--nw-status-running-bar); --nw-status-bg: var(--nw-status-running-bg); --nw-status-fg: var(--nw-status-running-fg); }
+.nw-status-done { --nw-status-bar: var(--nw-status-done-bar); }
+.nw-status-cancelled { --nw-status-bar: var(--nw-status-cancelled-bar); --nw-status-bg: var(--nw-status-cancelled-bg); --nw-status-fg: var(--nw-status-cancelled-fg); }
+.nw-badge.nw-status-planning, .nw-badge.nw-status-running, .nw-badge.nw-status-cancelled { background: var(--nw-status-bg); color: var(--nw-status-fg); }
+/* The title keeps room for a word, so the badges wrap below it instead of overlapping it on a phone */
+.nw-grow.nw-project-title { min-width: min(9rem, 100%); }
+.nw-badge.nw-status-draft, .nw-badge.nw-status-done { background: transparent; border: 1px solid var(--nw-border); color: var(--nw-text-muted); }
+.nw-card.nw-status-draft, .nw-card.nw-status-planning, .nw-card.nw-status-running,
+.nw-card.nw-status-done, .nw-card.nw-status-cancelled { border-left: 6px solid var(--nw-status-bar); }
+.nw-page-head.nw-status-draft, .nw-page-head.nw-status-planning, .nw-page-head.nw-status-running,
+.nw-page-head.nw-status-done, .nw-page-head.nw-status-cancelled { border-left: 6px solid var(--nw-status-bar); padding-left: 12px; }
 /* Badge with a long reason text (e.g. why a row is skipped): may wrap instead of widening the page */
 .nw-badge-wrap { white-space: normal; max-width: 100%; border-radius: 12px; overflow-wrap: anywhere; }
 /* Status and loan of an entry in a phone list: stacked on the right, the title keeps the width */
@@ -434,21 +566,39 @@ textarea.form-control { min-height: auto; }
 .nw-progress::-webkit-progress-value { background: var(--nw-accent); border-radius: 4px; }
 .nw-progress::-moz-progress-bar { background: var(--nw-accent); border-radius: 4px; }
 
-/* Facts of an object as label and value */
+/* Facts of an object as label and value. A line separates the rows, none sits above the first or below the last
+   row, whatever the number of columns (#609): every fact draws its line on top and is pulled up by it, the box clips
+   what sticks out above its padding edge. The inner spacing is therefore a transparent border (a padding would sit
+   inside the clip) and the frame an outline on the border edge. */
 .nw-facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 0 24px;
   margin: 0;
-  padding: 8px 16px;
-  border: 1px solid var(--nw-border);
+  padding: 0;
+  border: 9px solid transparent;
+  border-inline-width: 17px;
+  outline: 1px solid var(--nw-border);
+  outline-offset: -1px;
   border-radius: 12px;
+  /* Clip only vertically: focus rings of links at the right edge (phone, email) stay whole */
+  overflow: visible clip;
 }
-.nw-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--nw-border); }
+.nw-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; margin-top: -1px; border-top: 1px solid var(--nw-border); }
+/* Forced colors paint even transparent borders; the background color keeps the spacing invisible */
+@media (forced-colors: active) { .nw-facts { border-color: Canvas; } }
 .nw-facts dt { font-weight: 400; color: var(--nw-text-muted); }
-.nw-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.nw-facts dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 /* A fact with a long value (an address) spans every column */
 .nw-facts > .nw-facts-wide { grid-column: 1 / -1; }
+/* Key figures above a list (request list, #609): on a phone two by two, label above the figure, so the list starts
+   higher up */
+@media (max-width: 767.98px) {
+  .nw-facts-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  .nw-facts-compact > div { flex-direction: column; justify-content: flex-start; gap: 0; padding: 6px 0; }
+  .nw-facts-compact dt { font-size: 13px; }
+  .nw-facts-compact dd { text-align: left; font-size: 1.1rem; font-weight: 600; }
+}
 
 /* Empty state with a hint to the next step */
 .nw-empty {
@@ -463,9 +613,11 @@ textarea.form-control { min-height: auto; }
 .nw-empty .bi { font-size: 32px; color: var(--nw-accent-text); }
 .nw-empty p { margin: 0; max-width: 42ch; color: var(--nw-text-muted); }
 
-/* Forms in cards with a legend as heading */
+/* Forms in cards with a legend as heading. The legend floats like in Bootstrap, so it sits inside the
+   card; as a normal (non-floating) legend it would cut the top border of the fieldset. */
 .nw-form { display: grid; gap: 16px; }
-.nw-form fieldset legend { font-size: 1.05rem; font-weight: 600; float: none; margin-bottom: 12px; }
+.nw-form fieldset legend { font-size: 1.05rem; font-weight: 600; float: left; width: 100%; padding: 0; margin-bottom: 12px; }
+.nw-form fieldset legend + * { clear: left; }
 
 .nw-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; }
 .nw-pager-info { color: var(--nw-text-muted); font-size: 14px; padding: 0 8px; font-variant-numeric: tabular-nums; }
@@ -1073,6 +1225,13 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-labels-list-title { margin: 24px 0 8px; font-size: 1rem; font-weight: 600; }
 .nw-labels-list { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
 
+/* Info sheet preview (#607): front and back of the A5 note side by side, stacked on phones */
+.nw-sheet-preview { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.nw-sheet-preview figure { margin: 0; min-width: 0; }
+.nw-sheet-preview img { display: block; width: 100%; max-width: 420px; height: auto; background: var(--nw-paper); border: 1px solid var(--nw-border); border-radius: 4px; }
+.nw-sheet-preview figcaption { margin-top: 6px; font-size: .875rem; color: var(--nw-text-muted); }
+@media (min-width: 768px) { .nw-sheet-preview { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* Demo installation (#256): note band under the top bar and the page /demo with one card per user */
 .nw-demo-band {
   display: flex;
@@ -1609,6 +1768,8 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-shift-setup-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .nw-shift-setup-row > div { min-width: min(100%, 150px); flex: 1; }
 .nw-shift-setup-row > .nw-actions { flex: none; }
+/* The hint of an area for the info sheets (#607) needs room for a sentence */
+.nw-shift-setup-row > .nw-shift-setup-wide { flex: 2 1 260px; }
 /* On phones each field of the setup forms takes a line of its own */
 @media (max-width: 575.98px) { .nw-shift-setup-row > div:not(.nw-actions) { min-width: 100%; } }
 /* Figures of the shift plan on the project page: both tables share their column widths; with a
@@ -1628,3 +1789,26 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 
 /* Address field of the test email on the general page (#547): wide enough for an address, not the whole row */
 .nw-mail-test-address { flex: 1 1 16rem; max-width: 22rem; }
+
+/* Feedback of an event (#620): quick entry on top, entries as cards below; the list shows its empty text itself, so
+   the first entry htmx adds replaces it without script */
+.nw-feedback-capture { margin-bottom: 8px; }
+.nw-feedback-capture textarea { resize: vertical; }
+.nw-feedback-capture-foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
+.nw-feedback-capture-foot small { flex: 1 1 14rem; }
+.nw-feedback-list { display: flex; flex-direction: column; gap: 10px; }
+.nw-feedback-list:empty::before { content: attr(data-empty); color: var(--nw-text-muted); }
+.nw-feedback-entry { border: 1px solid var(--nw-border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--nw-bg); }
+.nw-feedback-head { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.nw-feedback-head .form-check-input { margin-top: 0; flex: none; }
+.nw-feedback-text { overflow-wrap: anywhere; }
+.nw-feedback-photos { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-feedback-merged { list-style: none; padding-left: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.nw-feedback-merged > li { border-left: 3px solid var(--nw-border); padding-left: 10px; }
+.nw-feedback-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.nw-feedback-status { margin: 0; display: flex; gap: 4px; }
+.nw-feedback-status .form-select { width: auto; }
+.nw-feedback-merge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.nw-feedback-applied { color: var(--bs-success-text-emphasis); font-size: 14px; }
+.nw-feedback-preview { margin: 12px 0; }
+.nw-feedback-preview h2 { font-size: 1.05rem; }

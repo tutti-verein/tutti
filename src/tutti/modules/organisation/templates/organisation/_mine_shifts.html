@@ -1,7 +1,8 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Shifts and duties of a section of "Meine Aufgaben" (#541): ``section.entries`` are ``shifts.MyDuty``s from today on,
    each with day, area or duty, time and project, "vorläufig" marked. Read only: the organisers decide who works
-   when, nobody enters themselves. The link leads to the day of the plan. #}
+   when, nobody enters themselves. The link leads to the day of the plan. Below the list one link per project to the
+   own info sheet as PDF (#607, mine_routes.my_info_sheet). #}
 <ul class="nw-list">
   {% for entry in section.entries %}
   {% set duty = entry.duty %}
@@ -18,3 +19,10 @@
   </li>
   {% endfor %}
 </ul>
+{% set ns = namespace(seen=[]) %}
+{% for entry in section.entries %}
+{% if entry.project.id not in ns.seen %}
+{% set ns.seen = ns.seen + [entry.project.id] %}
+<a class="btn btn-outline-secondary btn-sm mt-2 me-2" href="/g/{{ ctx.group.slug }}/organisation/mine/info-sheet.pdf?project_id={{ entry.project.id }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Mein Infozettel: %(project)s", project=entry.project.name) }}</a>
+{% endif %}
+{% endfor %}

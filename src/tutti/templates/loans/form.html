@@ -37,7 +37,7 @@
 
   <div class="nw-card">
     {% if form_mode != "issue" %}
-    <p class="fw-semibold">{% if loan.quantity > 1 %}{{ _("%(count)s %(unit)s bei %(name)s seit %(date)s", count=loan.quantity, unit=unit or pgettext("unit", "Einheiten"), name=loan.recipient_name, date=loan.issued_on|date_de) }}{% else %}{{ _("bei %(name)s seit %(date)s", name=loan.recipient_name, date=loan.issued_on|date_de) }}{% endif %}</p>
+    <p class="fw-semibold">{% if loan.quantity > 1 %}{{ _("%(count)s %(unit)s bei %(name)s seit %(date)s", count=loan.quantity, unit=unit or pgettext("unit", "Einheiten"), name=loan.recipient_name|recipient, date=loan.issued_on|date_de) }}{% else %}{{ _("bei %(name)s seit %(date)s", name=loan.recipient_name|recipient, date=loan.issued_on|date_de) }}{% endif %}</p>
     {% endif %}
     <div class="row g-3">
       {% if form_mode == "issue" and free %}
@@ -110,7 +110,7 @@
         </div>
         <div class="form-text" id="with-parts-help">
           {%- if form_mode == "issue" %}{{ _("Jedes Teil bekommt eine eigene Ausgabe und kann einzeln zurückkommen. Teile, die schon %(done)s sind, bleiben, wo sie sind.", done=kind.done) }}
-          {%- else %}{{ _("Alle Teile, die noch bei %(name)s sind.", name=loan.recipient_name) }}{% endif %}
+          {%- else %}{{ _("Alle Teile, die noch bei %(name)s sind.", name=loan.recipient_name|recipient) }}{% endif %}
           {{ _("Teile:") }} {% for part in companions %}{% if not loop.first %}, {% endif %}{{ part.label }}{% endfor %}
         </div>
       </div>
@@ -152,12 +152,12 @@
     {%- else %} {{ _("Alle %(count)s %(unit)s sind %(done)s. Erst nach einer Rückgabe lässt sich wieder etwas %(verb)s.", count=free.stock.quantity, unit=free.stock.unit|unit_label, done=kind.done, verb=kind.verb) }}{% endif %}</p>
   {% endif %}
   <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ back_url }}">{{ _("Abbrechen") }}</a>
     {% if not (form_mode == "issue" and free and not free.free) %}
     <button class="btn btn-primary">
       {%- if form_mode == "issue" %}{{ kind.verb|capitalize }}{% elif form_mode == "extend" %}{{ _("Speichern") }}{% else %}{{ _("Zurücknehmen") }}{% endif -%}
     </button>
     {% endif %}
-    <a class="btn btn-outline-secondary" href="{{ back_url }}">{{ _("Abbrechen") }}</a>
   </div>
 </form>
 

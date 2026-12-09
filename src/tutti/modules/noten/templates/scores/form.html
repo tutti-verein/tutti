@@ -139,8 +139,8 @@
   {{ purchase_fields(ctx, values, shop) }}
 
   <div class="nw-actions">
-    <button class="btn btn-primary">{{ _("Speichern") }}</button>
     <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores{% if score_set %}/{{ score_set.id }}{% endif %}">{{ _("Abbrechen") }}</a>
+    <button class="btn btn-primary">{{ _("Speichern") }}</button>
   </div>
 </form>
 {% endblock %}
