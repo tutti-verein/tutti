@@ -114,7 +114,9 @@
           </select>
           <label class="form-label mt-2" for="note-{{ entry.id }}">{{ _("Bemerkung") }}</label>
           <textarea class="form-control" id="note-{{ entry.id }}" name="note" rows="2" maxlength="5000">{{ entry.note or "" }}</textarea>
-          <button class="btn btn-primary mt-2" name="action" value="{{ 'found' if entry.single and not checked else 'save' }}">{{ _("Da und speichern") if entry.single and not checked else _("Speichern") }}</button>
+          <div class="nw-actions mt-2">
+            <button class="btn btn-primary" name="action" value="{{ 'found' if entry.single and not checked else 'save' }}">{{ _("Da und speichern") if entry.single and not checked else _("Speichern") }}</button>
+          </div>
         </form>
       </details>
       {% endif %}
@@ -139,7 +141,9 @@
         <label class="form-check-label" for="adopt-quantities">{{ _("Gezählte Mengen in den Bestand übernehmen") }}</label>
       </div>
       {% endif %}
-      <button class="btn btn-primary"><i class="bi bi-clipboard-check" aria-hidden="true"></i> {{ _("Inventur abschließen") }}</button>
+      <div class="nw-actions">
+        <button class="btn btn-primary"><i class="bi bi-clipboard-check" aria-hidden="true"></i> {{ _("Inventur abschließen") }}</button>
+      </div>
     </form>
     <form method="post" action="{{ base }}/delete" class="mt-3" data-confirm="{{ _("Inventur wirklich löschen? Alle Eingaben gehen verloren.") }}">
       {% include "_csrf.html" %}
@@ -163,7 +167,9 @@
       </li>
       {% endfor %}
     </ul>
-    <button class="btn btn-outline-danger"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Ausgewählte aussondern") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-archive" aria-hidden="true"></i> {{ _("Ausgewählte aussondern") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

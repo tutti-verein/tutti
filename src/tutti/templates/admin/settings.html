@@ -51,7 +51,7 @@
       </div>
     </div>
   </fieldset>
-  <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
 </form>
 
 <section class="nw-section" aria-labelledby="modules-heading">
@@ -73,7 +73,7 @@
         {% endfor %}
       </div>
     </fieldset>
-    <div><button class="btn btn-primary">{{ _("Module speichern") }}</button></div>
+    <div class="nw-actions"><button class="btn btn-primary">{{ _("Module speichern") }}</button></div>
   </form>
 </section>
 
@@ -84,7 +84,7 @@
     <img class="nw-logo-preview" src="/g/{{ ctx.group.slug }}/logo" alt="{{ _("Logo %(name)s", name=ctx.group.name) }}">
     <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo/delete" data-confirm="{{ _("Logo wirklich entfernen?") }}">
       {% include "_csrf.html" %}
-      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Logo entfernen") }}</button>
+      <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Logo entfernen") }}</button></div>
     </form>
     {% endif %}
     <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo" enctype="multipart/form-data" class="nw-inline">
@@ -112,7 +112,7 @@
     <iframe class="nw-font-sample" src="/g/{{ ctx.group.slug }}/admin/settings/font-sample" title="{{ _("Schriftprobe von %(name)s", name=font_name) }}"></iframe>
     <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/heading-font/delete" data-confirm="{{ _("Schmuckschrift wirklich entfernen? Die Überschriften nutzen danach wieder die Schrift im Druck.") }}">
       {% include "_csrf.html" %}
-      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Schmuckschrift entfernen") }}</button>
+      <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Schmuckschrift entfernen") }}</button></div>
     </form>
     {% endif %}
     <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/heading-font" enctype="multipart/form-data" class="nw-inline">

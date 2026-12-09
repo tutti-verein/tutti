@@ -32,6 +32,6 @@
   <label class="form-label" for="role-name">{{ _("Name") }}</label>
   <input class="form-control" id="role-name" name="name" maxlength="60" required>
   {{ permission_boxes(sections, []) }}
-  <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Rolle anlegen") }}</button>
+  <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Rolle anlegen") }}</button></div>
 </form>
 {% endblock %}

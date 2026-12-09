@@ -18,7 +18,7 @@ API, MCP-Server, Anmeldeanbieter, Verwaltung, Oberfläche, Speicher und Dateiabl
   Die Kennung des Benutzers liest `apply_claims` aus `Settings.subject_claim` (Entra `oid`, sonst `sub`), nie fest aus `sub`. Admin-Gruppen bestehen
   `OIDC_REQUIRED_GROUPS` immer.
 - **Verwaltung** (`admin/`): `group_routes.py` unter `/g/{slug}/admin/…`, `app_routes.py` unter `/admin/…`. Die
-  Seitenleiste der Verwaltung entsteht in `group_admin_sections` (`modules/__init__.py`) aus `GROUP_ADMIN_ENTRIES`, `INSTRUMENTS_ENTRY`, `LOAN_TERMS_ENTRY`, `EVALUATION_ENTRIES` und den `admin_nav` der Module. `group_sidebar` entscheidet über `in_admin`, ob die Menüs des Tagesgeschäfts oder die Abschnitte der Verwaltung stehen (kein Menüeintrag aktiv und Seite der Verwaltung oder unter `/g/{slug}/admin`). Templates `group_base.html`, `layout/_side.html` (Makros `side_link`, `side_menu`, `side_section`); kein Band über dem Inhalt, beide Verwaltungen beginnen die Seitenleiste mit dem Weg zurück (#475: die App-Verwaltung merkt sich über `/admin?from=<slug>` die Gruppe in der Sitzung, `admin/back_link.py`, `/admin/back` führt dorthin, sonst zur Startseite); die Einrichtungsseiten des Inventars erben `admin/group_base.html`, der PDF-Import (`/admin/imports`) erbt `group_base.html` und steht im Menü Noten. Unten führt „Verwaltung“ auf die erste erlaubte Seite. Erster Punkt ist „Allgemein“
+  Seitenleiste der Verwaltung entsteht in `group_admin_sections` (`modules/__init__.py`) aus `GROUP_ADMIN_ENTRIES`, `INSTRUMENTS_ENTRY`/`SCORES_INSTRUMENTS_ENTRY`, `LOAN_TERMS_ENTRY`, `STATS_ENTRY`, `USAGE_ENTRY` und den `admin_nav` der Module. `group_sidebar` entscheidet über `in_admin`, ob die Menüs des Tagesgeschäfts oder die Abschnitte der Verwaltung stehen (kein Menüeintrag aktiv und Seite der Verwaltung oder unter `/g/{slug}/admin`). Templates `group_base.html`, `layout/_side.html` (Makros `side_link`, `side_menu`, `side_section`); kein Band über dem Inhalt, beide Verwaltungen beginnen die Seitenleiste mit dem Weg zurück (#475: die App-Verwaltung merkt sich über `/admin?from=<slug>` die Gruppe in der Sitzung, `admin/back_link.py`, `/admin/back` führt dorthin, sonst zur Startseite); die Einrichtungsseiten des Inventars erben `admin/group_base.html`, der PDF-Import (`/admin/imports`) erbt `group_base.html` und steht im Menü Noten. Unten führt „Verwaltung“ auf die erste erlaubte Seite. Erster Punkt ist „Allgemein“
   (`/admin/general`, `/admin` leitet dorthin): Installation, Version, Quellcode und Lizenz. Die Version liefert
   `build_info.py` aus `build_info.json` (CI, nicht in Git), Templates nutzen `build_info`, `changelog_url`,
   `commit_url` und `license_url`. `release_stage` ist die Entwicklungsstufe aus `RELEASE_STAGE` in `build_info.py`
@@ -40,3 +40,23 @@ API, MCP-Server, Anmeldeanbieter, Verwaltung, Oberfläche, Speicher und Dateiabl
   zusammengebaute Mappen unter `DATA_DIR/<group_id>/cache/folders/`, Stimmen mit Metadaten unter `DATA_DIR/<group_id>/cache/parts/`, forScore-Exporte unter `DATA_DIR/<group_id>/cache/forscore/`, Profilbilder unter `DATA_DIR/users/<user_id>/` (nur vom Host des IdP oder mit `GRAVATAR_FALLBACK` von `www.gravatar.com`, am Inhalt geprüft), Anhänge im Inventar unter `DATA_DIR/<group_id>/inventory/<item_id>/`, Kontoexporte unter
   `DATA_DIR/accounts/<id>/exports`. Schriften werden am Inhalt geprüft und immer als WOFF2 neu geschrieben.
   Druckdesign der Gruppe (Logo, Schmuckschrift, Hauptfarbe) in gedruckten PDFs: nur über `src/tutti/print_design.py` (`hex_to_rgb`, `logo_png`, `heading_font_ttf`, `heading_measure`, `fit_heading`, `embed_heading_font`, `HEADING_FONT`). Seit #606 liegen dort auch die Bausteine für neue Drucksachen: `load_print_design(store, group)` liest `PrintDesign` (Logo als PNG, nie aus einem SVG; Hauptfarbe; Schmuckschrift) einmal je Zeichnung, `SheetFonts` bettet Inter und Schmuckschrift je Seite ein und schreibt Zeilen in der Schmuckschrift (sonst fette Inter), `draw_letterhead(page, fonts, box, group_name=…, title=…, design=…, layout=…)` zeichnet den Briefkopf in einen beliebigen Ausschnitt einer Seite (ganze Breite A4/A3, eine A5-Hälfte, eine Karte), `HeadLayout` setzt die Maße, `HeadLayout.scaled` verkleinert oder vergrößert sie. Das Inhaltsverzeichnis der Setlists (`modules/noten/setlists/toc.py`), die Scheine (`loans/slip_render.draw_head`) und der Schichtplan (`modules/organisation/shift_pdf.py`) nutzen es; Infozettel (#607), Kuchenzettel (#608) und weitere PDFs mit Druckdesign nehmen es von dort.
+
+## Buttons auf dem Handy
+
+Unter 576 px gehen Buttons einheitlich über die volle Breite des Inhalts (#644, #675). Ab 576 px ändert sich nichts. Die Regel
+steht zentral in `static/css/layout.css` (Kommentar „Button rows on a phone“), Seiten brauchen keine eigene Klasse.
+
+- **Aktionsbuttons einer Seite stehen immer in `.nw-actions`**: Seitenende, Formularende, Kopf. Ein einzelner
+  `class="btn …"` direkt im Formular oder Container bleibt auf dem Handy so breit wie sein Text.
+- **Ein Button:** volle Breite. **Ab zwei Buttons:** Raster aus zwei gleich breiten Spalten. Bei ungerader Zahl nimmt der
+  erste Button eine ganze Zeile, die letzte Zeile ist ein Paar. Der Haupt-Button (`btn-primary`) steht deshalb im
+  Template zuletzt und erscheint rechts. Formulare und Dropdowns in der Reihe strecken mit.
+- **Seitenkopf (`.nw-page-head`):** Titelblock und Aktionen stehen untereinander, die Aktionen gehen über die volle
+  Breite. Ein einzelner Button direkt im Kopf wird ebenso gestreckt.
+- **Ausnahmen:** reine Icon-Buttons (Klasse `nw-icon-btn` oder ein `aria-label` am Button; ein Button mit sichtbarem Text hat keins; die Regel kommt ohne verschachteltes `:has()` aus, das Browser still verwerfen), Reihen
+  in `.nw-member`, `.nw-section-head > .nw-actions`, `.nw-shift-setup-row > .nw-actions` und Tabellenzellen. Soll ein
+  Button neben einem Link oder Badge in einer Zeile stehen, bekommt die Reihe `nw-actions-flat`.
+- Gezählt wird nur, was sichtbar ist: `noscript`, versteckte Inputs und `template` zählen nicht mit.
+- **Eckenradius:** Alle Buttons und Felder runden gleich (`--nw-radius`, 8 px), auch `btn-sm`, `btn-lg` und kleine
+  Felder. Dafür setzt `layout.css` Bootstraps `--bs-border-radius-sm` und `-lg` auf denselben Wert. Eigene Buttons
+  nutzen `var(--nw-radius)` statt eines festen Werts; rund (`50%`) bleiben nur kreisförmige Icon-Buttons.

@@ -21,6 +21,8 @@
   <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
   {{ value_chips("location", _("Standorte"), locations, "locations", max_length, true, error is not none, _("z. B. Probenraum")) }}
   {# Outline until something changes, then primary (save-highlight.js, #521); a refused form starts highlighted #}
-  <button class="btn {{ 'btn-primary' if error is not none else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  <div class="nw-actions">
+    <button class="btn {{ 'btn-primary' if error is not none else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  </div>
 </form>
 {% endblock %}

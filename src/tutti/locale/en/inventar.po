@@ -2543,3 +2543,9 @@ msgstr "items"
 
 msgid "Bei der Inventur am {day} nicht gefunden"
 msgstr "Not found at stocktaking on {day}"
+
+msgid "Instrumente, Uniformen und Material mit Bestand und Ausleihe."
+msgstr "Instruments, uniforms and supplies with stock and loans."
+
+msgid "Was dir die Gruppe ausgegeben hat."
+msgstr "What the group has issued to you."

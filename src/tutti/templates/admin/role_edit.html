@@ -24,7 +24,7 @@
   <label class="form-label" for="role-name">{{ _("Name") }}</label>
   <input class="form-control" id="role-name" name="name" maxlength="60" value="{{ role.name }}" required {{ "readonly" if role.key }}>
   {{ permission_boxes(sections, role.permission_keys, locked=role.key is not none) }}
-  {% if not role.key %}<button class="btn btn-primary">{{ _("Speichern") }}</button>{% endif %}
+  {% if not role.key %}<div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>{% endif %}
 </form>
 
 <section class="nw-section" aria-labelledby="role-members-heading">
@@ -73,8 +73,8 @@
 {% if not role.key %}
 <form method="post" action="/g/{{ ctx.group.slug }}/admin/roles/{{ role.id }}/delete" class="nw-section" data-confirm="{{ _("Rolle „%(role)s“ wirklich löschen?", role=role_label(role)) }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Rolle löschen") }}</button>
-  <small>{{ _("Geht nur, wenn kein Mitglied sie trägt.") }}</small>
+  <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Rolle löschen") }}</button></div>
+  <small class="d-block mt-2">{{ _("Geht nur, wenn kein Mitglied sie trägt.") }}</small>
 </form>
 {% endif %}
 {% endblock %}

@@ -123,15 +123,19 @@ def stats_charts(db: Session, ctx: GroupContext) -> StatsCharts:
 
     :param db: Database session.
     :param ctx: Group context of the member looking at the page.
-    :return: The combined spending and the charts per module.
+    :return: The combined spending and the charts per module; only modules the member writes in
+        (``modules.stats_module_keys``, #666), all of them for who runs the group.
     """
     from tutti import modules
 
+    keys = modules.stats_module_keys(ctx)
     sections = []
     costs: list[OverviewChart] = []
     cost_labels: list[str] = []
     for spec in modules.MODULES:
         if spec.overview_charts is None or not modules.module_enabled(ctx.group, spec.key):
+            continue
+        if keys is not None and spec.key not in keys:
             continue
         charts = overview_charts(db, ctx, spec.key)
         if not charts:

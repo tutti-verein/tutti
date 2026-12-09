@@ -23,7 +23,7 @@ from tutti.clock import to_local, today
 from tutti.conditions import condition_choices, condition_label
 from tutti.display_text import is_default_unit, shown_unit
 from tutti.flash import take_flashes
-from tutti.groups.role_admin import log_detail
+from tutti.groups.role_admin import log_action_label, log_detail
 from tutti.groups.roles import display_role_name
 from tutti.groups.service import visible_groups
 from tutti.history.anonymous import shown_recipient
@@ -42,7 +42,6 @@ from tutti.models.base import utc_now
 from tutti.modules import (
     app_admin_nav,
     group_sidebar,
-    group_tiles,
     module_enabled,
     module_template_dirs,
 )
@@ -197,7 +196,6 @@ templates.env.globals["group_sidebar"] = group_sidebar
 templates.env.globals["onboarding_hint"] = onboarding_hint
 templates.env.globals["app_admin_nav"] = app_admin_nav
 templates.env.globals["admin_back_label"] = back_label
-templates.env.globals["group_tiles"] = group_tiles
 templates.env.globals["module_enabled"] = module_enabled
 templates.env.globals["color_mode"] = color_mode
 templates.env.globals["language_choice"] = language_choice
@@ -240,6 +238,7 @@ templates.env.globals["license_url"] = license_url
 templates.env.globals["role_label"] = display_role_name
 # Details of the audit log of roles in the language of the reader (#581)
 templates.env.globals["role_log_detail"] = log_detail
+templates.env.globals["role_log_action"] = log_action_label
 templates.env.globals["SCORE_STATUS_LABELS"] = SCORE_STATUS_LABELS
 templates.env.globals["SETLIST_KIND_LABELS"] = SETLIST_KIND_LABELS
 templates.env.globals["SETLIST_SORT_LABELS"] = SETLIST_SORT_LABELS

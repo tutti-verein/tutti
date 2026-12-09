@@ -31,6 +31,8 @@ class SeedMember:
     :param tuning: Its tuning, ``None`` for none.
     :param part: The part played, ``None`` for all.
     :param level: Mitglied or Notenwart.
+    :param overview: Personal layout of the overview page (#672) as ``overview_prefs`` stores it,
+        ``None`` for the default.
     """
 
     name: str
@@ -38,13 +40,22 @@ class SeedMember:
     tuning: str | None = None
     part: str | None = None
     level: Role = Role.MEMBER
+    overview: dict | None = None
+
+
+# A member who put the inventory before the music and hid one tile of the music area (#672)
+CUSTOM_OVERVIEW = {
+    "areas": ["inventory", "music"],
+    "tiles": {},
+    "hidden": ["incomplete-scores"],
+}
 
 
 # The first member is the Notenwart, the import of the demo runs in their name
 MEMBERS = {
     "beispielstadt": [
         SeedMember("Clara Probe", "Klarinette", "B", "1", Role.EDITOR),
-        SeedMember("Lena Beispiel", "Flöte", None, "1"),
+        SeedMember("Lena Beispiel", "Flöte", None, "1", overview=CUSTOM_OVERVIEW),
         SeedMember("Tom Muster", "Klarinette", "B", "2"),
         SeedMember("Ben Bühne", "Altsaxophon", "Es", "1"),
         SeedMember("Jana Takt", "Trompete", "B", "1"),
@@ -123,6 +134,7 @@ def seed_members(db: Session, group: Group, rng: random.Random) -> list[tuple[Me
             group_id=group.id,
             last_seen_on=today() - timedelta(days=rng.randint(0, 40)),
         )
+        membership.overview_prefs = person.overview
         set_standard_role(db, membership, person.level)
         db.add(membership)
         db.flush()

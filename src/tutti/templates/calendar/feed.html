@@ -26,7 +26,7 @@
       <code class="nw-copy-value" id="calendar-url">{{ feed_url }}</code>
       <button type="button" class="btn btn-outline-secondary nw-copy" data-copy-target="calendar-url" data-copied="{{ _("Kopiert") }}"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="nw-copy-label" aria-live="polite">{{ _("Link kopieren") }}</span></button>
     </div>
-    <div><a class="btn btn-primary" href="{{ webcal_url }}"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Abonnieren") }}</a></div>
+    <div class="nw-actions"><a class="btn btn-primary" href="{{ webcal_url }}"><i class="bi bi-calendar-plus" aria-hidden="true"></i> {{ _("Abonnieren") }}</a></div>
     <p class="nw-muted mb-0">{{ _("Wer den Link kennt, sieht deine Einträge. Gib ihn nicht weiter.") }}</p>
   </div>
 </section>
@@ -59,7 +59,7 @@
       {% if feed.last_fetched_at %}{{ _("Zuletzt abgerufen am %(when)s.", when=feed.last_fetched_at | datetime_de) }}{% else %}{{ _("Noch von keinem Kalender abgerufen.") }}{% endif %}
     </p>
     <p class="nw-muted mb-0">{{ _("Ein neuer Link macht den alten sofort ungültig, etwa wenn du ihn versehentlich weitergegeben hast. Danach musst du neu abonnieren.") }}</p>
-    <div class="d-flex flex-wrap gap-2">
+    <div class="nw-actions">
       <form method="post" action="/g/{{ ctx.group.slug }}/calendar/link" data-confirm="{{ _("Neuen Link erzeugen? Der alte funktioniert dann nicht mehr.") }}">
         {% include "_csrf.html" %}
         <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neuen Link erzeugen") }}</button>
@@ -73,7 +73,7 @@
     <p class="mb-0">{{ _("Du erzeugst einen persönlichen Link und abonnierst ihn in deinem Kalender. Er zeigt deine Einträge aus allen deinen Gruppen.") }}</p>
     <form method="post" action="/g/{{ ctx.group.slug }}/calendar/link">
       {% include "_csrf.html" %}
-      <button class="btn btn-primary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Link erzeugen") }}</button>
+      <div class="nw-actions"><button class="btn btn-primary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Link erzeugen") }}</button></div>
     </form>
     {% endif %}
   </div>
@@ -96,7 +96,7 @@
         {% endfor %}
       </div>
     </fieldset>
-    <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
+    <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
     {% else %}
     <p class="nw-muted mb-0">{{ _("In deinen Gruppen gibt es gerade nichts für den Kalender.") }}</p>
     {% endif %}

@@ -142,7 +142,7 @@
 
 <section class="nw-section" aria-labelledby="file-heading">
   <h2 id="file-heading">{{ _("Datei und Löschen") }}</h2>
-  <div class="nw-card nw-inline">
+  <div class="nw-card nw-actions">
     <a class="btn btn-outline-secondary" href="{{ base }}/export.json" download><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als Datei exportieren") }}</a>
     <form method="post" action="{{ base }}/delete" data-confirm="{{ _("Vorlage „%(name)s“ wirklich löschen? Projekte daraus bleiben.", name=template.name) }}">
       {% include "_csrf.html" %}

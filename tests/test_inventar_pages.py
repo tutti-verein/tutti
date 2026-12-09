@@ -1127,3 +1127,17 @@ def test_grant_on_the_whole_stock_offers_every_category_and_none(
     assert moved.status_code == 303
     db_session.refresh(item)
     assert item.category_id == other.id
+
+
+def test_detail_of_a_retired_item_lets_the_reason_badge_wrap(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """A long retirement reason sits in a wrapping badge, so the page stays in width (#646)."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    item.retired_on = date(2026, 12, 8)
+    item.retired_reason = "Bei der Inventur am 08.12.2026 nicht gefunden"
+    db_session.commit()
+
+    page = client.get(f"{LIST}/{item.id}").text
+
+    assert re.search(r'class="nw-badge nw-badge-warn nw-badge-wrap">[^<]*Bei der Inventur', page)

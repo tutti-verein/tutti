@@ -11,6 +11,10 @@
   --nw-header-height: 0px;
   --bs-body-font-family: var(--nw-font);
   --bs-border-radius: var(--nw-radius);
+  /* One corner radius for every button and field (#675): Bootstrap gives .btn-sm, .btn-lg and the
+     small and large fields their own radius (4 px and 16 px), so buttons next to each other differed */
+  --bs-border-radius-sm: var(--nw-radius);
+  --bs-border-radius-lg: var(--nw-radius);
   /* Paper behind QR codes and label previews, white in both themes so codes stay scannable */
   --nw-paper: #fff;
 }
@@ -245,7 +249,7 @@ img.nw-avatar { object-fit: cover; background: var(--nw-bg-3); }
   flex: 1;
   min-height: 36px;
   border: 1px solid var(--nw-border);
-  border-radius: 6px;
+  border-radius: var(--nw-radius);
   background: transparent;
   color: var(--nw-text);
   font-size: 13px;
@@ -286,22 +290,32 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
   gap: 12px;
   margin-bottom: 20px;
 }
-.nw-page-head h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; }
+.nw-page-head h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; overflow-wrap: anywhere; }
 .nw-page-head p { margin: 2px 0 0; color: var(--nw-text-muted); overflow-wrap: anywhere; }
 .nw-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .nw-actions form { margin: 0; }
 
-/* Button rows on a phone (#644): from two visible buttons on, a row becomes a grid of two equal columns, so the buttons
-   fill the width symmetrically instead of wrapping by text length. With an odd count the first button takes a full row,
-   so the last row is a pair; the templates put the main (primary) button last, i.e. on the right. Forms and dropdowns in
-   a cell stretch like plain buttons. Rows beside a heading, in a table cell or in a member/setup row, and rows marked
-   `nw-actions-flat` (a button next to a plain link or badge) keep their flex layout: they hold small or icon-only
-   buttons and share a line with other content.
+/* Button rows on a phone (#644, #675): buttons fill the width of the content, a single button as well as a row.
+   From two visible buttons on, a row becomes a grid of two equal columns, so the buttons fill the width symmetrically
+   instead of wrapping by text length. With an odd count (one included) the first button takes a full row, so the last
+   row is a pair; the templates put the main (primary) button last, i.e. on the right. Forms and dropdowns in a cell
+   stretch like plain buttons. Not covered: icon-only buttons (class `nw-icon-btn`, or any `aria-label` on the button: a
+   button with a visible text never needs one, and the test must not use `:has()`, see below), they stay as small as they are; rows beside a heading, in a table cell or in a member/setup
+   row, and rows marked `nw-actions-flat` (a button next to a plain link or badge) keep their flex layout, they hold
+   small or icon-only buttons and share a line with other content.
    Children that draw nothing (`noscript`, hidden inputs, `template`) are not counted: `of :not(...)` limits the
    position to the visible ones (Chrome 111, Safari 16.4). The rules are nested so the exclusion list stands once
-   (Chrome 120, Safari 17.2). */
+   (Chrome 120, Safari 17.2). `:has()` inside `:has()` is invalid: the browser drops that branch silently (#675), so
+   the two single-button branches repeat the position test instead of nesting. */
 @media (max-width: 575.98px) {
-  .nw-actions:not(.nw-actions-flat, .nw-member .nw-actions, .nw-section-head > .nw-actions, .nw-shift-setup-row > .nw-actions, td .nw-actions):has(> :nth-child(2 of :not(noscript, input[type="hidden"], template))) {
+  .nw-actions:not(.nw-actions-flat, .nw-member .nw-actions, .nw-section-head > .nw-actions, .nw-shift-setup-row > .nw-actions, td .nw-actions):is(
+    /* Two or more visible children */
+    :has(> :nth-child(2 of :not(noscript, input[type="hidden"], template))),
+    /* Exactly one visible child that is a button and not icon-only */
+    :has(> .btn:nth-child(1 of :not(noscript, input[type="hidden"], template)):nth-last-child(1 of :not(noscript, input[type="hidden"], template)):not(.nw-icon-btn, [aria-label])),
+    /* ... or a form, dropdown or retire hint around such a button */
+    :has(> :is(form, .dropdown, .nw-retire-blocked):nth-child(1 of :not(noscript, input[type="hidden"], template)):nth-last-child(1 of :not(noscript, input[type="hidden"], template)) > .btn:not(.nw-icon-btn, [aria-label]))
+  ) {
     /* Full width even as a flex child of a page head, equal row heights */
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -322,6 +336,25 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
       height: 100%;
       text-align: center;
     }
+  }
+
+  /* Page head (#675): the actions move below the title block and span the full width; a button placed directly in the
+     head (outside `.nw-actions`) does the same. Icon-only buttons keep their size. */
+  .nw-page-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .nw-page-head > .btn:not(.nw-icon-btn, [aria-label]),
+  .nw-page-head > :is(form, .dropdown) > .btn:not(.nw-icon-btn, [aria-label]) {
+    display: block;
+    align-content: center;
+    width: 100%;
+    text-align: center;
+  }
+  /* Direct children that are not stretched (icon-only buttons, badges) keep their size instead of being pulled wide */
+  .nw-page-head > :is(.btn, .badge):is(.nw-icon-btn, [aria-label], .badge),
+  .nw-page-head > :is(form, .dropdown):has(> .btn:is(.nw-icon-btn, [aria-label])) {
+    align-self: flex-start;
   }
 }
 
@@ -370,8 +403,26 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
 }
 .nw-area-tabs a:hover { background: var(--nw-bg-3); color: var(--nw-text); }
 .nw-area-tabs a[aria-current="page"] { background: var(--nw-accent-subtle); color: var(--nw-accent-text); font-weight: 600; }
+/* Scroll hint (#650): while content lies beyond an edge of a tab row or of a table marked nw-fade-scroll (the shift
+   grid), sidebar.js sets nw-fade-start / nw-fade-end and that edge fades
+   out via a mask, so it shows on any background in light and dark mode. Rows that fit carry no class and look as before. */
+.nw-area-tabs.nw-fade-start,
+.nw-fade-scroll.nw-fade-start {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px);
+  mask-image: linear-gradient(to right, transparent, #000 32px);
+}
+.nw-area-tabs.nw-fade-end,
+.nw-fade-scroll.nw-fade-end {
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 32px);
+  mask-image: linear-gradient(to left, transparent, #000 32px);
+}
+.nw-area-tabs.nw-fade-start.nw-fade-end,
+.nw-fade-scroll.nw-fade-start.nw-fade-end {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
 /* From tablet width the tabs wrap instead of scrolling, so no area hides beyond the edge */
-@media (min-width: 768px) { .nw-area-tabs { flex-wrap: wrap; overflow-x: visible; } }
+@media (min-width: 768px) { .nw-area-tabs { flex-wrap: wrap; overflow-x: visible; } .nw-area-tabs.nw-fade-start, .nw-area-tabs.nw-fade-end { -webkit-mask-image: none; mask-image: none; } }
 
 /* Search with filters */
 .nw-filters { display: grid; gap: 12px; }
@@ -814,6 +865,43 @@ textarea.form-control { min-height: auto; }
 .nw-tile-desc { color: var(--nw-text-muted); font-weight: 400; font-size: 0.9rem; }
 @media (min-width: 768px) {
   .nw-tiles { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Overview of a group (#668): head with greeting, logo and roles, then one section per area with a grid of tiles
+   (icon, title, short description). One column on a phone, two from a tablet, three on a wide screen. The whole tile
+   is the link; its icon takes the accent, everything else stays neutral. */
+.nw-overview-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 24px; }
+.nw-overview-logo { flex: none; width: 64px; height: 64px; object-fit: contain; border-radius: 12px; }
+.nw-overview-title { flex: 1 1 16rem; min-width: 0; }
+.nw-overview-title h1 { margin: 0; font-size: 1.6rem; font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; overflow-wrap: anywhere; }
+.nw-overview-title p { margin: 2px 0 0; color: var(--nw-text-muted); overflow-wrap: anywhere; }
+.nw-overview-title .nw-overview-greeting { margin: 0 0 2px; }
+.nw-overview-area { margin-bottom: 28px; }
+.nw-overview-area-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 1.05rem; font-weight: 600; color: var(--nw-text); }
+.nw-overview-area-title .bi { color: var(--nw-accent-text); }
+.nw-overview-tiles { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; list-style: none; padding: 0; margin: 0; }
+.nw-overview-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  height: 100%;
+  min-height: 56px;
+  padding: 14px 16px;
+  border: 1px solid var(--nw-border);
+  border-radius: 12px;
+  background: var(--nw-bg);
+  color: var(--nw-text);
+  text-decoration: none;
+}
+.nw-overview-tile:hover { background: var(--nw-bg-3); color: var(--nw-text); }
+.nw-overview-tile:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; }
+.nw-overview-tile > .bi { flex: none; font-size: 1.5rem; line-height: 1.2; color: var(--nw-accent-text); }
+.nw-overview-tile-title { font-weight: 600; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .nw-overview-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .nw-overview-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* Figures on a module start page: big value with its label, two columns on a phone, as many as fit above */
@@ -1808,7 +1896,84 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-feedback-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .nw-feedback-status { margin: 0; display: flex; gap: 4px; }
 .nw-feedback-status .form-select { width: auto; }
+/* On a phone the status field fills its cell of the action row like the buttons beside it (#675) */
+@media (max-width: 575.98px) {
+  .nw-feedback-actions .nw-feedback-status, .nw-feedback-actions .nw-feedback-status .form-select { width: 100%; }
+}
 .nw-feedback-merge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .nw-feedback-applied { color: var(--bs-success-text-emphasis); font-size: 14px; }
 .nw-feedback-preview { margin: 12px 0; }
 .nw-feedback-preview h2 { font-size: 1.05rem; }
+
+/* Bottom row of the overview (#672): an action row like everywhere (#675), right-aligned from 576 px */
+.nw-overview-foot { margin-top: 8px; }
+.nw-overview-hint { margin: 0 0 24px; color: var(--nw-text-muted); }
+.nw-overview-hint a { color: var(--nw-accent-text); }
+
+/* Edit mode of the overview (#672): one card per tile with its controls on the right, below the text on a phone */
+.nw-edit-head h1 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.015em; margin: 0 0 4px; }
+.nw-edit-head p { color: var(--nw-text-muted); max-width: 60ch; }
+.nw-edit-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+.nw-edit-area { margin-bottom: 28px; }
+.nw-edit-area-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.nw-edit-area-head .nw-overview-area-title { margin: 0; min-width: 0; }
+.nw-edit-tiles { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.nw-edit-tile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--nw-border);
+  border-radius: 12px;
+  background: var(--nw-bg);
+}
+.nw-edit-tile > .bi { flex: none; font-size: 1.5rem; color: var(--nw-accent-text); }
+.nw-edit-tile .nw-tile-body { flex: 1 1 12rem; min-width: 0; }
+.nw-edit-tile-hidden { border-style: dashed; background: var(--nw-bg-2); }
+.nw-edit-tile-hidden > .bi, .nw-edit-tile-hidden .nw-overview-tile-title { color: var(--nw-text-muted); }
+.nw-edit-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
+.nw-edit-controls form { margin: 0; }
+.nw-edit-move { min-width: var(--nw-touch); padding-left: 0; padding-right: 0; }
+/* The show/hide toggle looks like Bootstrap's .form-switch (#672): a track with a knob and the label beside it. It is a
+   <button role="switch">, so it stays a form submit without JS. Off: outlined track, knob left. On: accent track, knob
+   right. Colors come from the tokens only. */
+.nw-edit-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--nw-touch);
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--nw-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nw-edit-switch-track {
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 1.4rem;
+  border: 2px solid var(--nw-text-muted);
+  border-radius: 1.4rem;
+  background: var(--nw-bg);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.nw-edit-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  background: var(--nw-text-muted);
+  transform: translateY(-50%);
+  transition: left 0.15s ease, background-color 0.15s ease;
+}
+.nw-edit-switch[aria-checked="true"] .nw-edit-switch-track { background: var(--nw-accent); border-color: var(--nw-accent); }
+.nw-edit-switch[aria-checked="true"] .nw-edit-switch-track::after { left: calc(100% - 0.8rem - 3px); background: var(--nw-bg); }
+.nw-edit-switch:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { .nw-edit-switch-track, .nw-edit-switch-track::after { transition: none; } }

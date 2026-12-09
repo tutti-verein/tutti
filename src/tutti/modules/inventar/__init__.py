@@ -13,7 +13,7 @@ from fastapi import APIRouter
 
 from tutti.history.kinds import HistoryKind
 from tutti.i18n import _l
-from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.modules.inventar.access import ISSUE, OWN, READ, SHARE, WRITE
 from tutti.modules.inventar.history import HISTORY_KIND as ITEM_HISTORY_KIND
 from tutti.modules.inventar.links import LINK_KIND
@@ -150,7 +150,11 @@ MODULE = ModuleSpec(
         Permission(WRITE, _l("Inventar anlegen, ändern und aussondern")),
         Permission(ISSUE, _l("Inventar ausgeben und zurücknehmen")),
         Permission(SHARE, _l("Inventar für andere Gruppen des Kontos freigeben")),
-        Permission(OWN, _l("Eigene ausgegebene Gegenstände sehen (Meine Ausrüstung)")),
+        Permission(
+            OWN,
+            _l("Eigene ausgegebene Gegenstände sehen (Meine Ausrüstung)"),
+            personal=True,
+        ),
     ),
     # Items (#225, written by history.py) and grants to other groups (#227, the key is
     # sharing.SHARE_HISTORY_KIND)
@@ -247,7 +251,17 @@ MODULE = ModuleSpec(
             permission=WRITE,
         ),
     ),
-    tiles=(OverviewTile(_l("Inventar"), "/inventory"),),
+    overview_areas=(OverviewArea("inventory", _l("Inventar"), "box-seam", 200),),
+    tiles=(
+        OverviewTile(
+            _l("Inventar"),
+            "/inventory",
+            icon="box-seam",
+            description=_l("Instrumente, Uniformen und Material mit Bestand und Ausleihe."),
+            area="inventory",
+            key="inventory",
+        ),
+    ),
     template_dir=Path(__file__).parent / "templates",
     overview_figures=overview_figures,
     overview_charts=overview_charts,

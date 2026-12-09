@@ -13353,6 +13353,129 @@
         "title": "OrganisationDeletedOut",
         "type": "object"
       },
+      "OverviewAreaOut": {
+        "description": "A heading of the overview page with the tiles the user may see in it (#668).",
+        "properties": {
+          "icon": {
+            "description": "Name of a Bootstrap Icons icon, see `OverviewTileOut.icon`",
+            "title": "Icon",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable identifier of the area, e.g. `music` or `mine`",
+            "title": "Key",
+            "type": "string"
+          },
+          "order": {
+            "description": "Position among the areas, lower first (the list is sorted); the order of the list is what counts, `order` rises along it (#672: it is the position in the member's own order, no longer a fixed value of the area)",
+            "title": "Order",
+            "type": "integer"
+          },
+          "tiles": {
+            "description": "Tiles in the member's order (#672), never empty; hidden ones only with `include_hidden=true`, marked with `hidden`",
+            "items": {
+              "$ref": "#/components/schemas/OverviewTileOut"
+            },
+            "title": "Tiles",
+            "type": "array"
+          },
+          "title": {
+            "description": "Heading in the language of the request",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "icon",
+          "order",
+          "tiles"
+        ],
+        "title": "OverviewAreaOut",
+        "type": "object"
+      },
+      "OverviewPreferencesIn": {
+        "description": "The personal layout of the overview of one group, set as a whole (#672).",
+        "properties": {
+          "areas": {
+            "description": "Area keys in the wanted order; areas not named follow in their default order",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Areas",
+            "type": "array"
+          },
+          "hidden": {
+            "description": "Keys of the tiles to hide; an empty list shows everything",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Hidden",
+            "type": "array"
+          },
+          "tiles": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Tile keys in the wanted order, by area key; tiles not named follow behind their default predecessor",
+            "title": "Tiles",
+            "type": "object"
+          }
+        },
+        "title": "OverviewPreferencesIn",
+        "type": "object"
+      },
+      "OverviewTileOut": {
+        "description": "A tile of the overview page of a group (#668).",
+        "properties": {
+          "description": {
+            "description": "One short sentence in the language of the request, may be empty",
+            "title": "Description",
+            "type": "string"
+          },
+          "hidden": {
+            "default": false,
+            "description": "The member hid the tile on their overview (#672); only set with `include_hidden=true`, an app shows it in its edit mode, dimmed, so it can be shown again",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "icon": {
+            "description": "Name of a Bootstrap Icons icon without prefix, e.g. `file-music`; the app maps it to its own symbol set (SF Symbols, Material)",
+            "title": "Icon",
+            "type": "string"
+          },
+          "key": {
+            "description": "Stable identifier of the tile, e.g. `scores`; stays the same across releases",
+            "title": "Key",
+            "type": "string"
+          },
+          "path": {
+            "description": "Web path below the group, e.g. `/music` or `/scores?status=incomplete`; no `/g/{slug}` in front",
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "description": "Title in the language of the request",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "icon",
+          "path"
+        ],
+        "title": "OverviewTileOut",
+        "type": "object"
+      },
       "PackageDoc": {
         "additionalProperties": false,
         "description": "A work package of a template.",
@@ -38329,6 +38452,167 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/overview": {
+      "get": {
+        "description": "Lists the tiles of the overview page of the group, sorted into areas (#668, #672).\n\nThe same list the web edits: only modules the group has on, only tiles the user may open,\nareas without a tile left out, the member's own things under \"mine\". Areas and tiles come in\nthe order the member chose. Tiles they hid are left out (``hidden`` is then always false), so\nclients that know nothing of the layout keep working; with ``include_hidden=true`` they come\nwith ``hidden`` set, for the edit mode of an app. Titles follow the language of the request\n(`Accept-Language`).\n\n:param context: Group context of the Bearer token's user.\n:param db: Database session of the request, for the personal tiles.\n:param include_hidden: Also list the hidden tiles, marked ``hidden``.\n:return: Areas in display order with their tiles; paths are relative to the group.",
+        "operationId": "group_overview_api_v1_g__slug__overview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include the tiles the member hid, marked `hidden: true`",
+            "in": "query",
+            "name": "include_hidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Include the tiles the member hid, marked `hidden: true`",
+              "title": "Include Hidden",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OverviewAreaOut"
+                  },
+                  "title": "Response Group Overview Api V1 G  Slug  Overview Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Group Overview",
+        "tags": [
+          "api"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/overview/preferences": {
+      "delete": {
+        "description": "Resets the member's layout of the overview of this group to the default (#672).\n\nRegistry order, nothing hidden. Works without a stored layout, too.\n\n:param context: Group context of the Bearer token's user, a member.\n:param db: Database session of the request.\n:return: The default overview, like ``GET /g/{slug}/overview?include_hidden=true``.",
+        "operationId": "reset_overview_preferences_api_v1_g__slug__overview_preferences_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OverviewAreaOut"
+                  },
+                  "title": "Response Reset Overview Preferences Api V1 G  Slug  Overview Preferences Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Overview Preferences",
+        "tags": [
+          "api"
+        ]
+      },
+      "put": {
+        "description": "Sets the member's own layout of the overview of this group as a whole (#672).\n\nKeys the member does not have right now (module off, no right) are kept and work again when\nthey come back; rights are never touched. The layout belongs to the membership, so it is\nseparate for every group.\n\n:param body: Areas, tiles per area and hidden tiles, by key.\n:param context: Group context of the Bearer token's user, a member.\n:param db: Database session of the request.\n:return: The overview after the change, like ``GET /g/{slug}/overview?include_hidden=true``\n    (the app is in its edit mode and needs the hidden tiles).\n:raises HTTPException: 422 for malformed keys or lists that are too long.",
+        "operationId": "set_overview_preferences_api_v1_g__slug__overview_preferences_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverviewPreferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OverviewAreaOut"
+                  },
+                  "title": "Response Set Overview Preferences Api V1 G  Slug  Overview Preferences Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Overview Preferences",
+        "tags": [
+          "api"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/permissions": {
       "get": {
         "description": "Lists the permissions a role of this group can grant.\n\n:param ctx: Group context of an owner.\n:return: Core permissions and those of the modules the group has switched on.",
@@ -40544,7 +40828,7 @@
         ]
       },
       "put": {
-        "description": "Sets both switches of the lines to sign.\n\n:param ctx: Group context of the API request; the caller runs the group.\n:param db: Database session of the request.\n:param body: The new switches.\n:return: The stored switches.",
+        "description": "Sets both switches of the lines to sign.\n\n:param ctx: Group context of the API request; the caller runs the group or may write in a\n    lending module.\n:param db: Database session of the request.\n:param body: The new switches.\n:return: The stored switches.",
         "operationId": "put_slip_settings_api_v1_g__slug__slip_settings_put",
         "parameters": [
           {
@@ -40597,7 +40881,7 @@
     },
     "/api/v1/g/{slug}/stats": {
       "get": {
-        "description": "Returns the statistics of the group: stock, use, downloads and imports.\n\n:param ctx: Group context of a group admin.\n:param db: Database session of the request.\n:return: The figures; they come from the nightly table, so they are at most a day old.",
+        "description": "Returns the statistics of the group: stock, use, downloads and imports.\n\n:param ctx: Group context of a member who may write in a module or runs the group (#666).\n:param db: Database session of the request.\n:return: The figures; they come from the nightly table, so they are at most a day old. Who\n    does not run the group gets only the figures of the modules they write in.",
         "operationId": "get_stats_api_v1_g__slug__stats_get",
         "parameters": [
           {

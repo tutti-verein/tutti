@@ -33,6 +33,7 @@ from tutti.groups.role_admin import (
     Actor,
     create_role,
     list_roles,
+    log_action_label,
     recent_log,
     set_member_roles,
     update_role,
@@ -173,6 +174,33 @@ def test_role_log_is_stored_german_and_read_in_english(
     assert entry.detail is None
     assert entry.detail_data == {"roles": ["Mitglied", "Vorstand"]}
     assert "Roles: Member, Board" in page
+
+
+def test_role_log_shows_action_labels_instead_of_keys(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The log page names ``role.create`` and ``member.roles`` in the reader's language (#647)."""
+    erika = make_user(db_session, "Erika")
+    membership = add_member(db_session, group, erika, Role.MEMBER)
+    roles = {role.key: role.id for role in list_roles(db_session, group)}
+    create_role(db_session, group, "Dirigent", ["noten.lesen"], Actor.of(keeper))
+    set_member_roles(db_session, group, membership, [roles["board"]], Actor.of(keeper))
+    db_session.commit()
+
+    german = client.get("/g/stadt/admin/roles/log", headers=GERMAN).text
+    english = client.get("/g/stadt/admin/roles/log", headers=ENGLISH).text
+
+    assert "Rolle angelegt" in german and "Rollen geändert" in german
+    assert "Role created" in english and "Roles changed" in english
+    for page in (german, english):
+        assert "role.create" not in page
+        assert "member.roles" not in page
+
+
+def test_unknown_role_log_action_falls_back_to_the_key() -> None:
+    """An action without a label (old or future entry) is shown as stored (#647)."""
+    assert log_action_label("role.archive") == "role.archive"
+    assert log_action_label("member.remove") == "Mitglied entfernt"
 
 
 def test_role_names_with_separators_stay_whole_in_the_log(

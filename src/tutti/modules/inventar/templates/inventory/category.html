@@ -119,9 +119,13 @@
   {{ check_section(checks, prefix, existing, invalid, existing) }}
   {% if existing %}
   {# Outline until something changes, save-highlight.js turns it into the primary button (#510); a refused form still holds unsaved changes and starts highlighted #}
-  <button class="btn {{ 'btn-primary' if form else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  <div class="nw-actions">
+    <button class="btn {{ 'btn-primary' if form else 'btn-outline-secondary' }}" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+  </div>
   {% else %}
-  <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kategorie anlegen") }}</button>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kategorie anlegen") }}</button>
+  </div>
   {# Hint on its own line below the fields, so the fields stay in line #}
   {% if listed %}
   <div class="form-text nw-cat-hint">{{ _("Werte durch Komma getrennt, in dieser Reihenfolge. Werte außerhalb der Listen gibt es nur mit dem Schalter „Andere … erlauben“ des Felds. Das Standardintervall wählst du nach dem Anlegen.") }}</div>
@@ -137,7 +141,9 @@
   {% if count == 0 %}
   <form method="post" action="{{ action }}/delete" data-confirm="{{ _("Kategorie „%(name)s“ löschen?", name=category.name) }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kategorie löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kategorie löschen") }}</button>
+    </div>
   </form>
   {% else %}
   <p class="nw-muted">{{ _("Löschen erst möglich, wenn keine Gegenstände mehr darin sind.") }}</p>

@@ -83,7 +83,9 @@
     <input class="form-check-input" type="checkbox" id="create_categories" name="create_categories" value="1"{% if create_categories %} checked{% endif %}>
     <label class="form-check-label" for="create_categories">{{ _("Unbekannte Kategorien anlegen") }}</label>
   </div>
-  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+  <div class="nw-actions nw-section">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+  </div>
 </form>
 
 <section class="nw-section" aria-labelledby="report-heading">
@@ -208,7 +210,9 @@
     {% for c, key in result.plan.columns.items() %}<input type="hidden" name="map_{{ i }}_{{ c }}" value="{{ key }}">{% endfor %}
     {% endfor %}
     {% if create_categories %}<input type="hidden" name="create_categories" value="1">{% endif %}
-    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Eintrag übernehmen", "%(num)s Einträge übernehmen", report.importable) }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Eintrag übernehmen", "%(num)s Einträge übernehmen", report.importable) }}</button>
+    </div>
     {% if report.errors %}<p class="form-text">{{ _("Einträge mit Fehlern werden nicht übernommen.") }}</p>{% endif %}
   </form>
   {% else %}

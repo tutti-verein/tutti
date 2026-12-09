@@ -100,7 +100,9 @@
     {% include "_csrf.html" %}
     <label class="form-label" for="body">{{ _("Neue Notiz") }}</label>
     <textarea class="form-control" id="body" name="body" rows="2" maxlength="2000" placeholder="{{ _("z. B. Tenorhorn 2 fehlt") }}" required></textarea>
-    <button class="btn btn-primary mt-3">{{ _("Notiz speichern") }}</button>
+    <div class="nw-actions mt-3">
+      <button class="btn btn-primary">{{ _("Notiz speichern") }}</button>
+    </div>
   </form>
 </section>
 

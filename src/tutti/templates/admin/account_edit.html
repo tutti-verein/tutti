@@ -79,7 +79,7 @@
     <input class="form-control" id="override-{{ metric.value }}" name="override_{{ metric.value }}" inputmode="decimal" value="{{ display_limit((account.quota_overrides or {}).get(metric.value), metric) }}">
   </div>
   {% endfor %}
-  <div><button class="btn btn-outline-secondary">{{ _("Kontingent speichern") }}</button></div>
+  <div class="nw-actions"><button class="btn btn-outline-secondary">{{ _("Kontingent speichern") }}</button></div>
 </form>
 
 {% include "_account_exports.html" %}
@@ -94,7 +94,7 @@
     <label class="form-label" for="confirm-name">{% trans name=account.name %}Zum Bestätigen den Namen des Kontos eingeben: <strong>{{ name }}</strong>{% endtrans %}</label>
     <input class="form-control" id="confirm-name" name="confirm_name" autocomplete="off" required>
   </div>
-  <div><button class="btn btn-danger">{{ _("Endgültig löschen") }}</button></div>
+  <div class="nw-actions"><button class="btn btn-danger">{{ _("Endgültig löschen") }}</button></div>
 </form>
 {% endif %}
 {% endblock %}

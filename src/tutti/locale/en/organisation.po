@@ -1606,3 +1606,9 @@ msgstr "Apply"
 msgctxt "action"
 msgid "Absagen"
 msgstr "Call off"
+
+msgid "Projekte, Aufgaben und Dienste für Feste und Auftritte."
+msgstr "Projects, tasks and shifts for events and concerts."
+
+msgid "Aufgaben, die dir zugeteilt sind."
+msgstr "Tasks assigned to you."

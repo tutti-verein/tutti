@@ -15,7 +15,7 @@ Rolle in einer Gruppe.
 | `member` | Mitglied |
 | `editor` | Notenwart |
 
-`Role` fasst nur zusammen, welche Stufe jemand hat. Die Standardrollen `board` (Vorstand), `inventar` (Inventarwart) und `organisation` (Organisation) gehören nicht dazu: Wer nur sie trägt, hat `role` `member`. Was jemand darf, steht in `permissions`. Ein App-Admin ohne Mitgliedschaft in einer Gruppe erscheint dort mit `editor`.
+`Role` fasst nur zusammen, welche Stufe jemand hat. Die Standardrollen `board` (Vorstand), `committee` (Ausschuss), `inventar` (Inventarwart) und `organisation` (Organisation) gehören nicht dazu: Wer nur sie trägt, hat `role` `member`. Was jemand darf, steht in `permissions`. Ein App-Admin ohne Mitgliedschaft in einer Gruppe erscheint dort mit `editor`.
 
 ### AccountState
 
@@ -402,7 +402,7 @@ Eine Berechtigung, die eine Rolle vergeben kann.
 |---|---|---|
 | `id` | UUID | |
 | `name` | Text | |
-| `standard` | Bool | Standardrolle (`member`, `board`, `editor`, `inventar`, `organisation`): Die App verwaltet sie, sie ist schreibgeschützt |
+| `standard` | Bool | Standardrolle (`member`, `board`, `committee`, `editor`, `inventar`, `organisation`): Die App verwaltet sie, sie ist schreibgeschützt |
 | `permissions` | Liste von Text | Schlüssel der Berechtigungen, sortiert |
 | `member_count` | Zahl | Anzahl der Mitglieder, die die Rolle tragen |
 
@@ -445,6 +445,41 @@ Eine Berechtigung, die eine Rolle vergeben kann.
 |---|---|---|
 | `key` | Text | stabile Kennung: `noten`, `import`, `inventar`, `organisation` |
 | `label` | Text | Name des Moduls für die Oberfläche |
+
+### OverviewAreaOut
+
+Ein Bereich der Übersicht (#668), siehe `GET /g/{slug}/overview`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | stabile Kennung, z. B. `music`, `inventory`, `organisation`, `mine` (Eigenes) |
+| `title` | Text | Überschrift in der Sprache der Anfrage |
+| `icon` | Text | Name eines Bootstrap-Icons ohne Präfix |
+| `order` | Zahl | Position unter den Bereichen, kleiner zuerst (die Liste ist schon sortiert); maßgeblich ist die Reihenfolge der Liste, `order` steigt in Listenreihenfolge (#672: Position in der eigenen Reihenfolge des Mitglieds, kein fester Wert des Bereichs mehr) |
+| `tiles` | Liste von [OverviewTileOut](#overviewtileout) | Kacheln in der Reihenfolge des Mitglieds (#672), nie leer; ausgeblendete nur mit `include_hidden=true`, dann mit `hidden` markiert |
+
+### OverviewTileOut
+
+Eine Kachel der Übersicht (#668).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `key` | Text | stabile Kennung, z. B. `scores`, `setlists`, `inventory` |
+| `title` | Text | Titel in der Sprache der Anfrage |
+| `description` | Text | ein kurzer Satz in der Sprache der Anfrage, kann leer sein |
+| `icon` | Text | Name eines Bootstrap-Icons ohne Präfix, z. B. `file-music`; die App ordnet ihn einem eigenen Symbol zu |
+| `path` | Text | Web-Pfad unterhalb der Gruppe, z. B. `/music` oder `/scores?status=incomplete` |
+| `hidden` | Wahrheitswert | das Mitglied hat die Kachel ausgeblendet (#672); gesetzt nur mit `include_hidden=true`, die App zeigt sie im Bearbeitungsmodus |
+
+### OverviewPreferencesIn
+
+Eigene Anordnung der Übersicht einer Gruppe (#672), Body von `PUT /g/{slug}/overview/preferences`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `areas` | Liste von Text | Schlüssel der Bereiche in der gewünschten Reihenfolge; nicht genannte folgen in Standardreihenfolge (höchstens 50) |
+| `tiles` | Objekt: Bereichsschlüssel zu Liste von Text | Schlüssel der Kacheln je Bereich in der gewünschten Reihenfolge; nicht genannte folgen hinter ihrem Standard-Vorgänger (höchstens 100 je Bereich) |
+| `hidden` | Liste von Text | Schlüssel der auszublendenden Kacheln; leer blendet alles ein (höchstens 500) |
 
 ### SuggestionOut
 

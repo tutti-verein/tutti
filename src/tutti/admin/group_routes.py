@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Group administration below ``/g/{slug}/admin`` for the editors of a group (U4).
 
-Sections: settings with print design, logo and the switch for modules, members, and the instrument
-list as far as editors may change it. Every route depends on ``GroupAdminAccess``; objects named in
-the path are loaded through dependencies that filter by the group. Removing a member who still has
+Sections: settings with print design, logo and the switch for modules, members, the instrument
+list as far as editors may change it, usage and statistics. Settings, members and usage depend on
+``GroupAdminAccess``; the instruments on ``InstrumentsAccess`` (whoever writes in the score archive)
+and the statistics on ``GroupStatsAccess`` (whoever writes in a module, #666); objects named in the
+path are loaded through dependencies that filter by the group. Removing a member who still has
 objects of the group asks first and lists them (#424).
 """
 
@@ -42,14 +44,14 @@ from tutti.loans.service import (
     summarise_open_loans,
 )
 from tutti.models import GroupRole, MemberInstrument, Membership, QuotaMetric, Role, User
-from tutti.modules import MODULES
+from tutti.modules import MODULES, GroupStatsAccess, InstrumentsAccess, stats_module_keys
 from tutti.permissions import ROLES_ADMIN
 from tutti.quotas.entitlements import entitlements_for
 from tutti.quotas.reconcile import refresh_storage
 from tutti.quotas.usage import QuotaExceededError, ensure_room, usage_of
 from tutti.stats.labels import label_for
 from tutti.stats.overview import stats_charts
-from tutti.stats.read import export_rows, group_stats
+from tutti.stats.read import export_rows, group_stats, metric_visible, restrict_stats
 from tutti.storage import RejectedUploadError
 from tutti.templating import templates
 
@@ -365,37 +367,42 @@ def usage_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLRe
 
 
 @router.get("/stats", response_class=HTMLResponse)
-def stats_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
+def stats_page(request: Request, ctx: GroupStatsAccess, db: DbSession) -> HTMLResponse:
     """Shows the statistics of the group: stock, use, downloads and imports.
 
     :param request: Current request.
-    :param ctx: Group context, group admin.
+    :param ctx: Group context of a member who may write in a module or runs the group (#666).
     :param db: Database session of the request.
     :return: Rendered page; the figures come from the daily table, the charts of spending and
-        due dates live from the modules (``stats_charts``).
+        due dates live from the modules (``stats_charts``). Both show only the modules the
+        member writes in, everything for who runs the group.
     """
+    keys = stats_module_keys(ctx)
     return templates.TemplateResponse(
         request,
         "admin/stats.html",
         {
             "ctx": ctx,
-            "stats": group_stats(db, ctx.group, charts=True),
+            "stats": restrict_stats(group_stats(db, ctx.group, charts=True), keys),
             "charts": stats_charts(db, ctx),
         },
     )
 
 
 @router.get("/stats.csv")
-def stats_csv(ctx: GroupAdminAccess, db: DbSession) -> Response:
+def stats_csv(ctx: GroupStatsAccess, db: DbSession) -> Response:
     """Exports the stored figures of the group as CSV (UTF-8 with BOM, semicolon).
 
-    :param ctx: Group context, group admin.
+    :param ctx: Group context of a member who may write in a module or runs the group (#666).
     :param db: Database session of the request.
-    :return: The CSV file.
+    :return: The CSV file, with the figures of the modules the member writes in (all of them for
+        who runs the group).
     """
+    keys = stats_module_keys(ctx)
     rows = [
         [day.isoformat(), label_for(metric), value]
         for _group, day, metric, value in export_rows(db, [ctx.group.id])
+        if metric_visible(metric, keys)
     ]
     return Response(
         csv_bytes(rows, ["Tag", "Kennzahl", "Wert"]),
@@ -635,11 +642,12 @@ def remove_member(
 
 
 @router.get("/instruments", response_class=HTMLResponse)
-def instruments_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> HTMLResponse:
-    """Shows the shared instrument list; editors may add instruments and synonyms.
+def instruments_page(request: Request, ctx: InstrumentsAccess, db: DbSession) -> HTMLResponse:
+    """Shows the shared instrument list; whoever may maintain it adds instruments and synonyms.
 
     :param request: Current request.
-    :param ctx: Group context, editor role.
+    :param ctx: Group context of a member who writes in the score archive, or who runs the group
+        while the archive is off (#666).
     :param db: Database session of the request.
     :return: Rendered instrument page.
     """
@@ -659,12 +667,15 @@ def instruments_page(request: Request, ctx: GroupAdminAccess, db: DbSession) -> 
 
 @router.post("/instruments")
 def add_instrument(
-    request: Request, ctx: GroupAdminAccess, db: DbSession, name: Annotated[str, Form(min_length=1)]
+    request: Request,
+    ctx: InstrumentsAccess,
+    db: DbSession,
+    name: Annotated[str, Form(min_length=1)],
 ) -> Response:
     """Adds an instrument at the end of the list.
 
     :param request: Current request, the message is queued in its session.
-    :param ctx: Group context, editor role.
+    :param ctx: Group context, see ``instruments_page``.
     :param db: Database session of the request.
     :param name: Name of the instrument.
     :return: Redirect to the instrument page.
@@ -680,12 +691,12 @@ def add_instrument(
 
 @router.post("/instruments/{instrument_id}/synonyms/{synonym_id}/delete")
 def delete_own_synonym(
-    request: Request, ctx: GroupAdminAccess, synonym: instruments.SynonymByPath, db: DbSession
+    request: Request, ctx: InstrumentsAccess, synonym: instruments.SynonymByPath, db: DbSession
 ) -> Response:
     """Deletes a synonym of the account of the group; standard synonyms stay.
 
     :param request: Current request, the message is queued in its session.
-    :param ctx: Group context, editor role.
+    :param ctx: Group context, see ``instruments_page``.
     :param synonym: Synonym from the path.
     :param db: Database session of the request.
     :return: Redirect to the instrument page.
@@ -701,7 +712,7 @@ def delete_own_synonym(
 @router.post("/instruments/{instrument_id}/synonyms")
 def add_synonym(
     request: Request,
-    ctx: GroupAdminAccess,
+    ctx: InstrumentsAccess,
     instrument: instruments.InstrumentByPath,
     db: DbSession,
     synonym: Annotated[str, Form(min_length=1)],
@@ -709,7 +720,7 @@ def add_synonym(
     """Adds a synonym to an instrument.
 
     :param request: Current request, the message is queued in its session.
-    :param ctx: Group context, editor role.
+    :param ctx: Group context, see ``instruments_page``.
     :param instrument: Instrument from the path.
     :param db: Database session of the request.
     :param synonym: New spelling.

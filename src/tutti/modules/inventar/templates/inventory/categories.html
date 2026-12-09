@@ -75,7 +75,9 @@
     <input type="hidden" name="area" value="{{ item_type.key }}">
     <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
     {{ value_chips("manufacturer", _("Hersteller"), makers, "makers", max_length, true, error_at == "makers", _("z. B. Yamaha")) }}
-    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+    </div>
     {{ error_box("makers") }}
   </form>
   {% for maker in makers %}
@@ -86,7 +88,9 @@
     <input type="hidden" name="manufacturer" value="{{ maker }}">
     <button class="visually-hidden" tabindex="-1" aria-hidden="true">{{ _("Speichern") }}</button>
     {{ value_chips("model", _("Modelle von %(maker)s", maker=maker), models[maker], at, max_length, true, error_at == at, _("z. B. YTR-2330")) }}
-    <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-secondary" data-save-button><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+    </div>
     {{ error_box(at) }}
   </form>
   {% endfor %}

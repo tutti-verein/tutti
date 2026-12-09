@@ -42,7 +42,9 @@
       <p class="form-text" id="project_help">{{ _("Mit einem Projekt kommt jede Zeile mit ihrer Antwort (Offen, Angefragt, Ja, Nein) auf dessen Anfrageliste, auch wer schon in der Kartei steht.") }}</p>
     </div>
   </div>
-  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+  <div class="nw-actions nw-section">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+  </div>
 </form>
 
 <section class="nw-section" aria-labelledby="preview-heading">
@@ -89,7 +91,9 @@
     <input type="hidden" name="table" value="{{ table_json }}">
     <input type="hidden" name="project_id" value="{{ project.id if project else '' }}">
     {% for key, index in mapping.items() %}<input type="hidden" name="map_{{ key }}" value="{{ index }}">{% endfor %}
-    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if project %}{{ ngettext("%(num)s Person anlegen und Anfragen eintragen", "%(num)s Personen anlegen und Anfragen eintragen", report.count("create")) }}{% else %}{{ ngettext("%(num)s Person anlegen", "%(num)s Personen anlegen", report.count("create")) }}{% endif %}</button>
+    <div class="nw-actions">
+      <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {% if project %}{{ ngettext("%(num)s Person anlegen und Anfragen eintragen", "%(num)s Personen anlegen und Anfragen eintragen", report.count("create")) }}{% else %}{{ ngettext("%(num)s Person anlegen", "%(num)s Personen anlegen", report.count("create")) }}{% endif %}</button>
+    </div>
   </form>
   {% else %}
   <p class="alert alert-warning">{{ _("Aus dieser Zuordnung entsteht nichts. Prüfe die Spalten und die Hinweise oben.") }}</p>

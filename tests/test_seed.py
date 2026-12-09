@@ -293,6 +293,25 @@ def test_seeded_members_have_one_instrument_and_the_first_is_notenwart(
         assert all(m.role == Role.MEMBER for m in memberships if m.id != first.id)
 
 
+def test_one_demo_member_has_a_personal_overview_layout(
+    db_session: Session, settings: Settings
+) -> None:
+    """Lena Beispiel put the inventory first and hid one tile (#672), nobody else customized."""
+
+    group = group_named(db_session, "beispielstadt")
+    prefs = {
+        membership.user.display_name: membership.overview_prefs
+        for membership in db_session.scalars(
+            select(Membership).where(Membership.group_id == group.id)
+        )
+        if membership.overview_prefs is not None
+    }
+
+    assert list(prefs) == ["Lena Beispiel"]
+    assert prefs["Lena Beispiel"]["areas"][0] == "inventory"
+    assert prefs["Lena Beispiel"]["hidden"] == ["incomplete-scores"]
+
+
 def test_seed_records_overdue_returned_and_issued_loans(
     db_session: Session, settings: Settings
 ) -> None:

@@ -19,6 +19,8 @@
   <p class="form-text">{{ _("Tempo, Taktart, Tonart, Genre, Stichwörter, Dauer, Schwierigkeit und Arrangeur ergänzen die Stücke. Gewählte Setlists entstehen als Entwürfe. Im nächsten Schritt siehst du, was passieren würde, übernommen wird erst nach deiner Bestätigung.") }}</p>
   <p class="form-text">{{ _("Es entstehen keine neuen Notensätze.") }}{% if module_enabled(ctx.group, "import") and ctx.can("import.verwenden") %} {% trans url="/g/" ~ ctx.group.slug ~ "/admin/imports" %}Wenn du PDFs übernehmen willst, nimm den <a href="{{ url }}">Import-Assistenten</a>.{% endtrans %}{% else %} {{ _("PDFs übernimmt der Import-Assistent.") }}{% endif %}</p>
   <p class="form-text">{{ _("Persönliches aus forScore (Bewertung, Zeichnungen) wird nicht übernommen. Die Datei wird nicht gespeichert.") }}</p>
-  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
+  </div>
 </form>
 {% endblock %}

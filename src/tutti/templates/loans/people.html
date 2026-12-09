@@ -94,7 +94,7 @@
   <strong>{{ _("Niemand gefunden.") }}</strong>
   {% if q or overdue %}
   <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
-  <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Filter zurücksetzen") }}</a>
+  <div class="nw-actions"><a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Filter zurücksetzen") }}</a></div>
   {% else %}
   <p>{{ _("Gerade ist nichts verliehen. Sobald jemand etwas hat, erscheint die Person hier.") }}</p>
   {% endif %}

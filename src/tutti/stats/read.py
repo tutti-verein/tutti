@@ -23,6 +23,7 @@ from tutti.models import (
     ScoreSet,
     UsageDaily,
 )
+from tutti.modules import SCORES_MODULE
 from tutti.stats.charts import ChartSeries, OverviewChart, month_labels, month_starts
 from tutti.stats.daily import (
     ACCOUNT_ROW,
@@ -36,6 +37,12 @@ from tutti.stats.daily import (
 
 WINDOW_DAYS = 30
 TOP_LIMIT = 10
+# Figures of the group itself, visible to everybody who sees the statistics at all
+GROUP_FIGURES = frozenset({"members", "active_7", "active_30"})
+# Figures of the score archive among those of the core: stock, downloads (#666)
+SCORE_METRICS = (frozenset(GROUP_SNAPSHOT) - GROUP_FIGURES) | {"downloads"}
+# Key of the module of the PDF import, its figures start with ``import_``
+IMPORT_MODULE = "import"
 
 
 @dataclass(frozen=True)
@@ -104,6 +111,9 @@ class StatsData:
         ``group_stats`` was asked for charts (pages, not the API).
     :param sets_chart: Score sets by status, the last snapshot of each of the last 12 months,
         only when asked for charts.
+    :param scores_visible: Whether the figures of the score archive are shown; ``False`` after
+        ``restrict_stats`` for who does not write in it (the page leaves the block out).
+    :param import_visible: The same for the figures of the PDF import.
     """
 
     snapshot_day: date | None = None
@@ -114,6 +124,8 @@ class StatsData:
     modules: list[ModuleFigures] = field(default_factory=list)
     downloads_chart: OverviewChart | None = None
     sets_chart: OverviewChart | None = None
+    scores_visible: bool = True
+    import_visible: bool = True
 
     @property
     def import_unchanged_percent(self) -> int | None:
@@ -225,6 +237,54 @@ def group_stats(
             .limit(TOP_LIMIT)
         )
     ]
+    return data
+
+
+def metric_visible(metric: str, module_keys: frozenset[str] | None) -> bool:
+    """Tells whether a stored figure belongs to what a user sees on the statistics (#666).
+
+    :param metric: Name of the figure.
+    :param module_keys: Modules the user writes in, ``None`` for everything.
+    :return: ``True`` for the figures of the group itself (members, activity), for those of the
+        score archive and the import when their module is in the set, and for a module figure
+        (``<module>.<name>``) of a module in the set; an unknown figure only with full access.
+    """
+    if module_keys is None:
+        return True
+    if metric in SCORE_METRICS:
+        return SCORES_MODULE in module_keys
+    if metric.startswith("import_"):
+        return IMPORT_MODULE in module_keys
+    if "." in metric:
+        return metric.split(".", 1)[0] in module_keys
+    return metric in GROUP_FIGURES
+
+
+def restrict_stats(data: StatsData, module_keys: frozenset[str] | None) -> StatsData:
+    """Cuts the figures down to the modules a user writes in (#666).
+
+    Stock, loans and money of a module go only to those who work in it; the members and their
+    activity stay for everybody who sees the statistics.
+
+    :param data: Figures of a group as ``group_stats`` read them; changed in place.
+    :param module_keys: Keys of the modules the user writes in, ``None`` keeps everything.
+    :return: The same data without the figures of the other modules; ``scores_visible`` and
+        ``import_visible`` tell the page which blocks to leave out.
+    """
+    if module_keys is None:
+        return data
+    data.modules = [section for section in data.modules if section.key in module_keys]
+    data.current = {k: v for k, v in data.current.items() if metric_visible(k, module_keys)}
+    data.last_30_days = {
+        k: v for k, v in data.last_30_days.items() if metric_visible(k, module_keys)
+    }
+    data.scores_visible = SCORES_MODULE in module_keys
+    data.import_visible = IMPORT_MODULE in module_keys
+    if not data.scores_visible:
+        data.downloads_per_day = []
+        data.top_score_sets = []
+        data.downloads_chart = None
+        data.sets_chart = None
     return data
 
 

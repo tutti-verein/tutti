@@ -7,6 +7,6 @@
   <i class="bi bi-check-circle" aria-hidden="true"></i>
   <h1>{{ _("Tutti wurde zurückgesetzt") }}</h1>
   <p>{% if variant.value == "everything" %}{{ _("Alle Daten, Benutzer und Einstellungen sind gelöscht.") }}{% else %}{{ _("Alle Gruppen und Konten mit ihren Daten sind gelöscht.") }}{% endif %} {{ _("Alle Sitzungen sind beendet.") }}</p>
-  <a href="/auth/login" class="btn btn-primary">{{ _("Neu anmelden") }}</a>
+  <div class="nw-actions"><a href="/auth/login" class="btn btn-primary">{{ _("Neu anmelden") }}</a></div>
 </div>
 {% endblock %}

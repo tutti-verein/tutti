@@ -40,7 +40,7 @@ def context_of(db: Session, group: Group, role: Role):
 
 
 def test_new_groups_have_every_standard_role(db_session: Session) -> None:
-    """Every group starts with "Mitglied", "Vorstand" and one role per module, named in German."""
+    """Every group starts with the base roles and one role per module, named in German."""
     group = make_group(db_session)
 
     roles = db_session.scalars(select(GroupRole).where(GroupRole.group_id == group.id)).all()
@@ -48,6 +48,7 @@ def test_new_groups_have_every_standard_role(db_session: Session) -> None:
     assert {(role.key, role.name) for role in roles} == {
         ("member", "Mitglied"),
         ("board", "Vorstand"),
+        ("committee", "Ausschuss"),
         ("editor", "Notenwart"),
         ("inventar", "Inventarwart"),
         ("organisation", "Organisation"),
@@ -285,7 +286,7 @@ def test_create_standard_roles_gives_the_derived_permissions(db_session: Session
 
     roles = create_standard_roles(db_session, group)
 
-    assert set(roles) == {"member", "board", "editor", "inventar", "organisation"}
+    assert set(roles) == {"member", "board", "committee", "editor", "inventar", "organisation"}
     for key, role in roles.items():
         assert role.permission_keys == standard_permissions(key)
 

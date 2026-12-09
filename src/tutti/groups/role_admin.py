@@ -43,6 +43,15 @@ UNCHANGED = N_("unverändert")
 RENAMED = N_("umbenannt von „{name}“")
 ADDED = N_("hinzu: {keys}")
 REMOVED = N_("entfernt: {keys}")
+# Labels of the actions written to the log (#647). The keys are stored; the page shows the label.
+ACTION_LABELS = {
+    "role.create": N_("Rolle angelegt"),
+    "role.update": N_("Rolle geändert"),
+    "role.delete": N_("Rolle gelöscht"),
+    "member.add": N_("Mitglied hinzugefügt"),
+    "member.roles": N_("Rollen geändert"),
+    "member.remove": N_("Mitglied entfernt"),
+}
 # Between the changes of one entry of ``role.update``, and between names and keys in a list
 CHANGE_SEPARATOR = "; "
 LIST_SEPARATOR = ", "
@@ -645,6 +654,16 @@ def log_detail(entry: RoleAuditEntry) -> str:
             _change_text(change) for change in detail.split(CHANGE_SEPARATOR)
         )
     return detail
+
+
+def log_action_label(action: str) -> str:
+    """Names the action of an audit log entry in the language of the request (#647).
+
+    :param action: Stored action key such as ``member.roles``.
+    :return: The translated label; an unknown key (old or future entry) unchanged.
+    """
+    label = ACTION_LABELS.get(action)
+    return shown(label) if label is not None else action
 
 
 def german_log_detail(entry: RoleAuditEntry) -> str:

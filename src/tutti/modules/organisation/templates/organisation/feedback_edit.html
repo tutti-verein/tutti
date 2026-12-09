@@ -85,7 +85,9 @@
   <h2 id="delete-heading">{{ _("Feedback löschen") }}</h2>
   <form method="post" action="{{ org_base }}/feedback/{{ entry.id }}/delete" class="nw-card" data-confirm="{{ _('Diesen Eintrag wirklich löschen?') }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Feedback löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Feedback löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endblock %}

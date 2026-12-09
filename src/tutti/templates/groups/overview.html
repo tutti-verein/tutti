@@ -1,11 +1,16 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Overview of a group (U6): name, own roles as badges ("Mitglied" only without another role, #535)
-   and the tiles the modules register, followed by the
-   personal tiles of the member (`personal_tiles`, e.g. issued equipment, #210). #}
+{# Overview of a group (U6, #668): greeting with the group name (and logo, if it has one), own roles as
+   badges ("Mitglied" only without another role, #535), then the tiles the modules register, sorted into
+   areas with a heading each (`sections`, built by `overview_sections` from the registry; nothing about
+   the areas lives here). The member's own tiles (e.g. issued equipment, #210) are the area "Für mich".
+   Members can open the edit mode (`overview_edit.html`, #672; `can_customize`, not in a read-only account) with a button at the very
+   bottom, below the areas, the hint how many tiles they hid and the block `overview_extra` (place for later additions). #}
 {% extends "group_base.html" %}
 {% block content %}
-<div class="nw-page-head">
-  <div>
+<header class="nw-overview-head">
+  {% if ctx.group.logo_path %}<img class="nw-overview-logo" src="/g/{{ ctx.group.slug }}/logo" alt="">{% endif %}
+  <div class="nw-overview-title">
+    {% if ctx.is_member and ctx.user.display_name %}<p class="nw-overview-greeting">{{ _("Hallo %(name)s.", name=ctx.user.display_name) }}</p>{% endif %}
     <h1>{{ ctx.group.name }}</h1>
     {% if ctx.is_member %}
     {# A membership always holds a role; should it hold none, it still is a member #}
@@ -15,7 +20,7 @@
     <p>{{ _("Du bist kein Mitglied, als App-Admin hast du alle Rechte.") }}</p>
     {% endif %}
   </div>
-</div>
+</header>
 {% if usage_warnings %}
 <div class="alert alert-warning" role="alert">
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
@@ -24,14 +29,33 @@
   <a href="/g/{{ ctx.group.slug }}/admin/usage">{{ _("Verbrauch ansehen") }}</a>
 </div>
 {% endif %}
-{% set tiles = group_tiles(ctx) + personal_tiles %}
-{% if tiles %}
-{% include "groups/_tiles.html" %}
-{% else %}
+{% if sections %}
+{% for section in sections %}
+<section class="nw-overview-area" aria-labelledby="area-{{ section.area.key }}">
+  <h2 id="area-{{ section.area.key }}" class="nw-overview-area-title"><i class="bi bi-{{ section.area.icon }}" aria-hidden="true"></i><span>{{ section.title }}</span></h2>
+  <ul class="nw-overview-tiles">
+    {% for tile in section.tiles %}
+    <li><a class="nw-overview-tile" href="{{ tile.url }}"><i class="bi bi-{{ tile.icon }}" aria-hidden="true"></i><span class="nw-tile-body"><span class="nw-overview-tile-title">{{ tile.title }}</span>{% if tile.description %}<span class="nw-tile-desc">{{ tile.description }}</span>{% endif %}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% elif not hidden_count %}
 <div class="nw-empty">
   <i class="bi bi-grid" aria-hidden="true"></i>
   <strong>{{ _("Hier gibt es noch nichts zu tun.") }}</strong>
   <p>{{ _("Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier.") }}</p>
+</div>
+{% endif %}
+{% if hidden_count %}
+<p class="nw-overview-hint"><i class="bi bi-eye-slash" aria-hidden="true"></i> {{ ngettext("%(num)s Kachel ausgeblendet", "%(num)s Kacheln ausgeblendet", hidden_count) }} {% if can_customize %}– <a href="/g/{{ ctx.group.slug }}/overview/edit">{{ _("anpassen") }}</a>{% endif %}</p>
+{% endif %}
+{# Empty on purpose: place for later additions below the areas (#668), blocks of child templates fill it. #}
+{% block overview_extra %}{% endblock %}
+{# Last thing on the page: the way into the edit mode (#672), full width on a phone, bottom right from 576 px #}
+{% if can_customize %}
+<div class="nw-actions justify-content-end nw-overview-foot">
+  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/overview/edit"><i class="bi bi-sliders" aria-hidden="true"></i> <span>{{ _("Startseite anpassen") }}</span></a>
 </div>
 {% endif %}
 {% endblock %}

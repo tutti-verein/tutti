@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Guards for rules of ``layout.css`` that a browser test showed to be needed."""
 
+import re
 from pathlib import Path
 
 from tutti.theme import NEUTRAL_DARK, contrast
@@ -32,6 +33,49 @@ def test_button_rows_count_only_visible_children_and_state_the_exclusions_once()
     assert f":nth-child(odd of {visible}):nth-last-child(1 of {visible})" in css
     assert css.count(".nw-actions:not(.nw-actions-flat,") == 1
     assert "> :is(form, .dropdown, .nw-retire-blocked) > .btn" in css
+
+
+def test_single_button_row_and_page_head_span_the_full_width_on_phones() -> None:
+    """A lone button fills the width too, icon-only ones stay small, the page head stacks (#675)."""
+    css = LAYOUT_CSS.read_text()
+    visible = ':not(noscript, input[type="hidden"], template)'
+    phone = css.split("@media (max-width: 575.98px) {", 1)[1].split(".nw-crumbs {", 1)[0]
+
+    # One visible child that is a button (or wraps one) joins the grid, in two flat branches ...
+    single = ":not(.nw-icon-btn, [aria-label])"
+    assert f":has(> .btn:nth-child(1 of {visible}):nth-last-child(1 of {visible}){single})" in phone
+    assert f":nth-last-child(1 of {visible}) > .btn:not(.nw-icon-btn, [aria-label]))" in phone
+    # ... and an icon-only button (marker class or aria-label) is left out, without a nested :has()
+    assert ".nw-icon-btn, .btn[aria-label]:has(" not in phone
+    # The exclusions of #644 stay a single list
+    assert css.count(".nw-actions:not(.nw-actions-flat,") == 1
+    # Page head: title block above, actions below at full width
+    assert ".nw-page-head {\n    flex-direction: column;\n    align-items: stretch;" in phone
+    assert ".nw-page-head > .btn:not(.nw-icon-btn," in phone
+    # Nothing of this applies from 576 px on
+    assert ".nw-page-head {\n    flex-direction: column" not in css.split(".nw-crumbs {", 1)[1]
+
+
+def has_arguments(css: str) -> list[str]:
+    """Return the text between the parentheses of every ``:has(`` in a stylesheet.
+
+    @param css stylesheet text
+    @return one string per ``:has(`` occurrence, parentheses balanced
+    """
+    found = []
+    for match in re.finditer(r":has\(", css):
+        depth, end = 1, match.end()
+        while depth and end < len(css):
+            depth += {"(": 1, ")": -1}.get(css[end], 0)
+            end += 1
+        found.append(css[match.end() : end - 1])
+    return found
+
+
+def test_has_is_never_nested_in_has() -> None:
+    """A browser drops a selector branch with ``:has()`` inside ``:has()`` silently (#675)."""
+    nested = [argument for argument in has_arguments(LAYOUT_CSS.read_text()) if ":has(" in argument]
+    assert nested == []
 
 
 BOOTSTRAP_CSS = Path(__file__).parent.parent / "src/tutti/static/vendor/bootstrap/bootstrap.min.css"
@@ -80,3 +124,36 @@ def test_file_selector_button_fills_the_height_of_the_file_field() -> None:
 def test_table_frame_contains_absolutely_positioned_cell_content() -> None:
     """Without ``position: relative`` a hidden label widens the shift day view to 1430 px (#639)."""
     assert ".nw-table { position: relative; " in LAYOUT_CSS.read_text()
+
+
+def test_overflowing_tab_rows_fade_their_edges_and_the_script_sets_the_hooks() -> None:
+    """The day strip shows by a fade that it scrolls; sidebar.js toggles the classes (#650)."""
+    css = LAYOUT_CSS.read_text()
+    script = (LAYOUT_CSS.parent.parent / "js/sidebar.js").read_text()
+
+    assert ".nw-area-tabs.nw-fade-start" in css
+    assert ".nw-area-tabs.nw-fade-end" in css
+    assert '"nw-fade-start"' in script
+    assert '"nw-fade-end"' in script
+    assert "htmx:afterSwap" in script
+
+
+def test_shift_grid_fades_like_the_day_strip() -> None:
+    """The sideways scrolling shift grid carries the fade marker (#650)."""
+    css = LAYOUT_CSS.read_text()
+    script = (LAYOUT_CSS.parent.parent / "js/sidebar.js").read_text()
+    template = (
+        LAYOUT_CSS.parents[2] / "modules/organisation/templates/organisation/shifts.html"
+    ).read_text()
+
+    assert ".nw-fade-scroll.nw-fade-start" in css
+    assert ".nw-fade-scroll.nw-fade-end" in css
+    assert ".nw-fade-scroll" in script
+    assert 'class="nw-table nw-shift-grid nw-fade-scroll"' in template
+
+
+def test_every_button_size_uses_the_same_corner_radius() -> None:
+    """Small and large buttons and fields round their corners like normal ones (#675)."""
+    css = LAYOUT_CSS.read_text()
+    assert "--bs-border-radius-sm: var(--nw-radius);" in css
+    assert "--bs-border-radius-lg: var(--nw-radius);" in css

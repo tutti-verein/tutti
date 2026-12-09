@@ -145,7 +145,7 @@
   <strong>{{ _("Keine zurückgegebenen Ausleihen.") if returned else _("Nichts ausgeliehen.") }}</strong>
   {% if q or module or overdue %}
   <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
-  <a class="btn btn-outline-secondary" href="{{ base }}{{ '?returned=1' if returned }}">{{ _("Filter zurücksetzen") }}</a>
+  <div class="nw-actions"><a class="btn btn-outline-secondary" href="{{ base }}{{ '?returned=1' if returned }}">{{ _("Filter zurücksetzen") }}</a></div>
   {% elif returned %}
   <p>{{ _("Sobald etwas zurückgegeben wird, erscheint es hier.") }}</p>
   {% else %}

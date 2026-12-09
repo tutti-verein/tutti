@@ -25,12 +25,15 @@ Overview:
 | `PUT /me/calendar/kinds` | signed in | Core |
 | `DELETE /me/calendar` | signed in | Core |
 | `GET /g/{slug}/ping` | Member | Core |
+| `GET /g/{slug}/overview` | Member | Core |
+| `PUT /g/{slug}/overview/preferences` | Member | Core |
+| `DELETE /g/{slug}/overview/preferences` | Member | Core |
 | `GET /accounts` | Account owner | Core |
 | `GET /accounts/{account_id}/exports` | Account owner | Core |
 | `POST /accounts/{account_id}/exports` | Account owner | Core |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Account owner | Core |
 | `GET /g/{slug}/usage` | Group administrator | Core |
-| `GET /g/{slug}/stats` | Group administrator | Core |
+| `GET /g/{slug}/stats` | Group administrator or member with a write permission in a module | Core |
 | `GET /accounts/{account_id}/stats` | Account owner | Core |
 | `GET /g/{slug}/loans` | Member with lending right | Core |
 | `POST /g/{slug}/loans` | Member with lending right | Core |
@@ -51,7 +54,7 @@ Overview:
 | `GET /g/{slug}/shops` | Member | Core |
 | `PUT /g/{slug}/shops` | Member with write right for a module with purchase data | Core |
 | `GET /g/{slug}/slip-settings` | Member | Core |
-| `PUT /g/{slug}/slip-settings` | Group administrator | Core |
+| `PUT /g/{slug}/slip-settings` | Group administrator or member with the write permission of a lending module | Core |
 | `GET /g/{slug}/permissions` | Owner | Core |
 | `GET /g/{slug}/roles` | Owner | Core |
 | `POST /g/{slug}/roles` | Owner | Core |
@@ -471,6 +474,36 @@ Checks whether the user has access to the group and names their role.
 - **Response `200`:** `{"slug": "<slug>", "role": "member" | "editor"}`
 - **Errors:** `404` (no membership and not an app admin). An app admin without membership gets `200` with `role` `editor`, as in `GET /me`. For permissions, `permissions` from `GET /me` counts.
 
+### GET /api/v1/g/{slug}/overview
+
+Lists the tiles of the overview of the group, sorted into areas, as the start page on the web shows them (#668).
+
+- **Role:** member. **Module:** Core.
+- **Query:** `include_hidden` (boolean, default `false`): include hidden tiles.
+- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the member's own order (#672, default: order of the modules). Only tiles of enabled modules that the user may open appear; areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `order` of the areas rises along the list and is the position in the member's layout, no longer a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`.
+- **Paths:** `path` is relative to the group (`/music`); the web path has `/g/{slug}` in front.
+- **Icons:** `icon` is the name of a Bootstrap Icons icon without prefix (`file-music`). The apps map it to a symbol of their own (SF Symbols, Material); an unknown name gets a neutral symbol.
+- **Keys:** `key` of area and tile is stable and never reused for another meaning; title and path may change.
+- **Errors:** `404` (no membership and not an app admin).
+
+### PUT /api/v1/g/{slug}/overview/preferences
+
+Sets the member's own layout of the overview in this group as a whole (#672): order the areas, order the tiles of each area, hide tiles. The layout belongs to the membership and applies to this group only; the web and the apps share it.
+
+- **Role:** member. **Module:** Core.
+- **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin)
+- **Response `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), like `GET /g/{slug}/overview?include_hidden=true`, with the new layout; hidden tiles are included because the app is in its edit mode and needs them. Keys that are not named (new modules too) follow behind their default predecessor.
+- **Permissions:** keys the member does not have right now (module off, no permission) are stored and ignored until they come back. A layout never grants a permission.
+- **Errors:** `401`, `404` (no membership, also for the app admin without membership, who has no layout of their own), `422` for a key of the wrong shape (lower case, digits, `-`, `_`, at most 40 characters) or lists that are too long (50 areas, 100 tiles per area, 500 hidden); nothing is stored then.
+
+### DELETE /api/v1/g/{slug}/overview/preferences
+
+Resets the member's layout of the overview of this group to the default (#672): order of the modules, nothing hidden.
+
+- **Role:** member. **Module:** Core.
+- **Response `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), like `GET /g/{slug}/overview?include_hidden=true`. Without a stored layout nothing changes.
+- **Errors:** `401`, `404` as for `PUT`.
+
 ### Accounts
 
 An **account** is the customer, usually a club, and owns one or more groups. Accounts are created by the app admin in the web app (not through the API). The endpoints in this section are for the **owners** of an account: anyone who is not an owner gets `404`, as if the account did not exist. In an account in the `read_only` state, every write request in its groups answers with `403` (`GET /me` shows this per group as `read_only`); reading and export continue to work. An account in the `deletion` state hides its groups (`404`).
@@ -706,7 +739,7 @@ Reads whether the group's slip prints signature lines.
 
 Sets both switches. `guardian_line` is stored as sent, even if `signatures` is off; the line is printed only when `signatures` is also on (`guardian_line_printed`). A read-only account rejects with `403`.
 
-- **Role:** group administrator (permission `gruppe.verwalten`, Board). **Module:** Core.
+- **Role:** group administrator (permission `gruppe.verwalten`, Board) or whoever has the write permission of a switched-on module with loan terms (`noten.schreiben`, `inventar.schreiben`, #666; the setting applies to the whole group). **Module:** Core.
 - **Body:** [`SlipSettingsIn`](modelle.md#slipsettingsin)
 - **Response `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout) with the saved values
 - **Errors:** `404` if the caller is not a member, `403` without the permission or in a read-only account, `422` if a field is missing or not a boolean
@@ -731,9 +764,9 @@ The statistics only count: stock, usage, downloads, and imports per group. Tutti
 
 The group's statistics.
 
-- **Role:** group administrator (permission `gruppe.verwalten`). **Module:** Core.
-- **Response `200`:** [`StatsOut`](modelle.md#statsout). Before the first night, `snapshot_day` is `null` and the values are empty. `modules` contains metrics of the switched-on modules that report any (currently `noten`, `inventar`, and `organisation` report some, see [Metrics of the noten module](#metrics-of-the-noten-module), [Metrics of the inventar module](#metrics-of-the-inventar-module), and [Metrics of the organisation module](#metrics-of-the-organisation-module)); `current` and `last_30_days` remain the core metrics.
-- **Errors:** `403` without the permission
+- **Role:** group administrator (permission `gruppe.verwalten`) or whoever has a write permission in at least one switched-on module (any permission of the module except its read permission, the permissions of the standard role Member, and purely personal permissions such as `inventar.eigene`, #666). **Module:** Core.
+- **Response `200`:** [`StatsOut`](modelle.md#statsout). Before the first night, `snapshot_day` is `null` and the values are empty. `modules` contains metrics of the switched-on modules that report any (currently `noten`, `inventar`, and `organisation` report some, see [Metrics of the noten module](#metrics-of-the-noten-module), [Metrics of the inventar module](#metrics-of-the-inventar-module), and [Metrics of the organisation module](#metrics-of-the-organisation-module)); `current` and `last_30_days` remain the core metrics. Whoever does not manage the group gets only the figures of the modules they may write in: `modules` without the others, stock and downloads of the scores (`sets_*`, `parts`, `storage_bytes`, `setlists`, `downloads`, `top_score_sets`) only with a write permission in the `noten` module, the `import_*` figures only with one in the `import` module; member and activity figures go to everyone.
+- **Errors:** `403` without the permission (members and pure readers)
 
 #### Metrics of the noten module
 
@@ -804,7 +837,7 @@ The statistics of all groups of an account and the trend of the last 90 days aga
 
 ### Group roles and permissions
 
-The endpoints in this section are needed by whoever maintains the group's roles: they require the permission `gruppe.rollen` ("Owners"). Anyone without it gets `403`. The user's permissions are in `GET /me` (`groups[].permissions`). The default roles `member`, `board`, `editor`, and `inventar` are managed by the app; they can be neither changed nor deleted (`409`). The group always keeps at least one owner: a change after which nobody would have `gruppe.rollen` is rejected by the server with `409`. Every change appears in the change log.
+The endpoints in this section are needed by whoever maintains the group's roles: they require the permission `gruppe.rollen` ("Owners"). Anyone without it gets `403`. The user's permissions are in `GET /me` (`groups[].permissions`). The default roles `member`, `board`, `committee`, `editor`, `inventar`, and `organisation` are managed by the app; they can be neither changed nor deleted (`409`). The group always keeps at least one owner: a change after which nobody would have `gruppe.rollen` is rejected by the server with `409`. Every change appears in the change log.
 
 ### GET /api/v1/g/{slug}/permissions
 

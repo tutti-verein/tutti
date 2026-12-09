@@ -104,6 +104,9 @@ msgstr "Just joined: Tutti leads her to the profile, where she chooses her instr
 msgid "Vorstand"
 msgstr "Board"
 
+msgid "Ausschuss"
+msgstr "Committee"
+
 msgid "Darf alles in der Gruppe: Mitglieder, Rollen, Einstellungen, Noten und Inventar."
 msgstr "May do everything in the group: members, roles, settings, sheet music and inventory."
 
@@ -323,8 +326,8 @@ msgstr "The group needs at least one owner (permission “Manage roles and permi
 msgid "Grundrollen"
 msgstr "Basic roles"
 
-msgid "Mitglied liest, Vorstand verwaltet die Gruppe und darf alles."
-msgstr "Member reads, board manages the group and may do everything."
+msgid "Mitglied liest, Vorstand verwaltet die Gruppe und darf alles, Ausschuss darf alles in den Modulen."
+msgstr "Member reads, board manages the group and may do everything, committee may do everything in the modules."
 
 msgid "Module"
 msgstr "Modules"
@@ -506,8 +509,8 @@ msgstr "The tuning may be at most {max} characters long."
 msgid "Die Stimme darf höchstens {max} Zeichen lang sein."
 msgstr "The part may be at most {max} characters long."
 
-msgid "Gruppe verwalten (Einstellungen, Mitglieder, Instrumente)"
-msgstr "Manage group (settings, members, instruments)"
+msgid "Gruppe verwalten (Einstellungen, Mitglieder, Verbrauch)"
+msgstr "Manage group (settings, members, usage)"
 
 msgid "Rollen und Rechte verwalten (Besitzer der Gruppe)"
 msgstr "Manage roles and permissions (group owner)"
@@ -1690,3 +1693,7 @@ msgstr "On to the sign-in"
 
 msgid "Du wirst zur Anmeldung weitergeleitet."
 msgstr "You are being forwarded to the sign-in."
+
+#: modules/__init__.py (overview area)
+msgid "Weiteres"
+msgstr "More"

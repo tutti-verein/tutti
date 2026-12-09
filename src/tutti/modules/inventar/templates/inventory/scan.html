@@ -23,7 +23,9 @@
 {% if slip_loan_id %}
 <div class="alert alert-success" role="status">
   <p class="mb-2"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Ausgabe gespeichert. Den Ausgabeschein für alle Gegenstände dieser Ausgabe kannst du jetzt drucken.") }}</p>
-  <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan_id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Ausgabeschein drucken") }}</a>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="/g/{{ slug }}/loans/{{ slip_loan_id }}/slip.pdf" target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Ausgabeschein drucken") }}</a>
+  </div>
 </div>
 {% endif %}
 

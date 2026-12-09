@@ -42,12 +42,13 @@ Aussteller, Client-ID und Audience sind je Installation verschieden. Die App lie
 
 ## Rechte
 
-Innerhalb einer Gruppe entscheiden **Berechtigungen** (zum Beispiel `noten.schreiben`). Eine Gruppe bündelt sie in Rollen, die Berechtigungen aller Rollen eines Mitglieds addieren sich. Jede Gruppe hat die Standardrollen Mitglied (`member`), Vorstand (`board`), Notenwart (`editor`), Inventarwart (`inventar`) und Organisation (`organisation`), dazu eigene Rollen, die die Besitzer der Gruppe pflegen. Welche Berechtigungen der Benutzer hat, steht in `GET /api/v1/me` (je Gruppe `permissions`, dazu `role` als Zusammenfassung und `is_admin`). Die folgende Tabelle zeigt die Standardrollen und den App-Admin.
+Innerhalb einer Gruppe entscheiden **Berechtigungen** (zum Beispiel `noten.schreiben`). Eine Gruppe bündelt sie in Rollen, die Berechtigungen aller Rollen eines Mitglieds addieren sich. Jede Gruppe hat die Standardrollen Mitglied (`member`), Vorstand (`board`), Ausschuss (`committee`), Notenwart (`editor`), Inventarwart (`inventar`) und Organisation (`organisation`), dazu eigene Rollen, die die Besitzer der Gruppe pflegen. Welche Berechtigungen der Benutzer hat, steht in `GET /api/v1/me` (je Gruppe `permissions`, dazu `role` als Zusammenfassung und `is_admin`). Die folgende Tabelle zeigt die Standardrollen und den App-Admin.
 
 | Stufe | Bedeutung |
 |---|---|
 | Mitglied (`member`) | Liest alles in seiner Gruppe, schreibt Kommentare, lädt seine Mappe, hakt eigene Aufgaben im Modul Organisation ab (`organisation.eigene`) |
 | Vorstand (`board`) | Führt die Gruppe und darf alles: alle Berechtigungen des Kerns (Einstellungen, Mitglieder, Rollen) und aller Module |
+| Ausschuss (`committee`) | Alle Berechtigungen aller Module, auch künftiger, aber keine des Kerns (`gruppe.*`): Einstellungen samt Gruppendesign, Mitglieder, Rollen, „Instrumente & Stimmen“, Statistik, Verbrauch und die Unterschriftszeilen der Leihbedingungen antworten mit `403` |
 | Notenwart (`editor`) | Alle Berechtigungen der Module `noten` und `import`: Notensätze, Stimmen, Setlists, Importe verwalten, Noten ausleihen (`noten.ausleihen`), Protokoll und Kaufdaten sehen |
 | Inventarwart (`inventar`) | Alle Berechtigungen des Moduls `inventar` |
 | Organisation (`organisation`) | Alle Berechtigungen des Moduls `organisation` |

@@ -42,7 +42,7 @@
   <i class="bi bi-calendar3-week" aria-hidden="true"></i>
   <strong>{{ _("Noch kein Schichtplan.") }}</strong>
   <p>{% if can_shifts %}{{ _("Lege die Tage (Aufbau, Veranstaltung, Abbau) und die Bereiche an, etwa Kasse, Getränke oder Spülen.") }}{% else %}{{ _("Die Organisatoren haben noch keine Tage angelegt.") }}{% endif %}</p>
-  {% if can_shifts %}<a class="btn btn-primary" href="{{ base }}/setup">{{ _("Tage und Bereiche anlegen") }}</a>{% endif %}
+  {% if can_shifts %}<div class="nw-actions justify-content-center"><a class="btn btn-primary" href="{{ base }}/setup">{{ _("Tage und Bereiche anlegen") }}</a></div>{% endif %}
 </div>
 {% else %}
 <nav aria-label="{{ _('Tage') }}">
@@ -81,7 +81,7 @@
 {% endif %}
 
 {% if grid.rows %}
-<div class="nw-table nw-shift-grid">
+<div class="nw-table nw-shift-grid nw-fade-scroll">
   <table class="table">
     <thead>
       <tr>

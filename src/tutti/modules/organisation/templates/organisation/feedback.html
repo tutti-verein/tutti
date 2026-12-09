@@ -78,7 +78,7 @@
   <form id="feedback-merge" class="nw-feedback-merge" method="post" action="{{ base }}/merge">
     {% include "_csrf.html" %}
     <small class="nw-muted">{{ _("Einträge ankreuzen, die dasselbe sagen. Der oberste bleibt, die anderen hängen darunter.") }}</small>
-    <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-union" aria-hidden="true"></i> {{ _("Zusammenführen") }}</button>
+    <div class="nw-actions"><button class="btn btn-sm btn-outline-secondary"><i class="bi bi-union" aria-hidden="true"></i> {{ _("Zusammenführen") }}</button></div>
   </form>
   {% endif %}
   <div id="feedback-list" class="nw-feedback-list" data-empty="{{ _('Keine Einträge zu diesem Filter.') if list_filter and list_filter.active else _('Noch kein Feedback. Was dir auffällt, gleich oben eintragen.') }}">{% for row in rows %}{% include "organisation/_feedback_row.html" %}{% endfor %}</div>

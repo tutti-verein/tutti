@@ -60,7 +60,9 @@
   <form method="post" action="/g/{{ ctx.group.slug }}/organisation/contacts/{{ contact.id }}/delete" class="nw-card" data-confirm="{{ _("Kontakt „%(contact_name)s“ löschen? Die Rollen in den Projekten bleiben ohne Namen stehen.", contact_name=contact.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Die Projekte behalten die Rolle, etwa „Liefert Getränke“, aber nicht mehr, wer es war.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kontakt löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kontakt löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

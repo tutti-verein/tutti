@@ -51,7 +51,7 @@ def test_roles_are_grouped_into_base_modules_and_own_roles(db_session: Session) 
     groups = role_groups(group, roles)
 
     assert labels(groups) == ["Grundrollen", "Module", "Eigene Rollen"]
-    assert names(groups, "Grundrollen") == ["Mitglied", "Vorstand"]
+    assert names(groups, "Grundrollen") == ["Mitglied", "Vorstand", "Ausschuss"]
     expected = [name for name, _held in module_roles().values()]
     assert names(groups, "Module") == expected
     assert names(groups, "Eigene Rollen") == ["Anker", "zebra"]
@@ -86,7 +86,7 @@ def test_summary_lists_labels_of_up_to_two_permissions(db_session: Session) -> N
 
     assert one == "Noten, Setlists und Mappe ansehen"
     assert two == (
-        "Gruppe verwalten (Einstellungen, Mitglieder, Instrumente)"
+        "Gruppe verwalten (Einstellungen, Mitglieder, Verbrauch)"
         " · Noten und Setlists anlegen, ändern und löschen"
     )
 

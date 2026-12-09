@@ -5,7 +5,7 @@
   <li>
     <strong>{{ _("App installieren.") }}</strong>
     {% if app_store_url or play_store_url %}
-    <div class="d-flex flex-wrap gap-2 mt-2">
+    <div class="nw-actions mt-2">
       {% if app_store_url %}<a class="btn btn-primary" href="{{ app_store_url }}" rel="noopener"><i class="bi bi-apple" aria-hidden="true"></i> App Store</a>{% endif %}
       {% if play_store_url %}<a class="btn btn-primary" href="{{ play_store_url }}" rel="noopener"><i class="bi bi-google-play" aria-hidden="true"></i> Google Play</a>{% endif %}
     </div>

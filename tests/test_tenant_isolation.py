@@ -467,6 +467,8 @@ MEMBERSHIP_ROUTES = (
     "/g/{slug}/organisation/mine",
     # The calendar subscription (#604): the link of the own user, shown under "Für mich"
     "/g/{slug}/calendar",
+    # The personal layout of the overview (#672) lives on the own membership
+    "/g/{slug}/overview/edit",
 )
 
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no

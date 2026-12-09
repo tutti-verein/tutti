@@ -47,7 +47,7 @@
 {% if checklist %}
 <section class="nw-section" aria-labelledby="order-heading">
   <h2 id="order-heading">{{ _("Reihenfolge im Projekt") }}</h2>
-  <div class="nw-card nw-inline">
+  <div class="nw-card nw-actions">
     {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
     <form method="post" action="/g/{{ ctx.group.slug }}/organisation/checklists/{{ checklist.id }}/move">
       {% include "_csrf.html" %}
@@ -63,7 +63,9 @@
   <form method="post" action="/g/{{ ctx.group.slug }}/organisation/checklists/{{ checklist.id }}/delete" class="nw-card" data-confirm="{{ _("Checkliste „%(name)s“ mit allen Punkten wirklich löschen?", name=checklist.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Löscht die Liste mit allen Punkten und Haken.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Checkliste löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Checkliste löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

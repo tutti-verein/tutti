@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Audit log of role changes: who changed what and when, newest first. Details are stored in German
-   and shown in the language of the reader through role_log_detail (#581). #}
+   and shown in the language of the reader through role_log_detail (#581),
+   the stored action keys as translated labels through role_log_action (#647). #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ _("Änderungsprotokoll") }}{% endblock %}
 {% block admin_content %}
@@ -17,7 +18,7 @@
     <span class="nw-grow">
       <strong>{{ entry.subject }}</strong>
       <small>{{ role_log_detail(entry) }}</small>
-      <small>{{ entry.actor_name }} · {{ entry.at | datetime_de }} · {{ entry.action }}</small>
+      <small>{{ entry.actor_name }} · {{ entry.at | datetime_de }} · {{ role_log_action(entry.action) }}</small>
     </span>
   </li>
   {% endfor %}

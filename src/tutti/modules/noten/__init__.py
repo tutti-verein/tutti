@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.i18n import _l
-from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 
 # Numbers every change of score sets and setlists for the offline sync, whatever writes them
 from tutti.modules.noten import sync  # noqa: F401
@@ -168,13 +168,49 @@ MODULE = ModuleSpec(
         NavEntry("folder", _l("Meine Mappe"), "folder2-open", "/folder", mine=True),
     ),
     nav_icon="file-music",
+    overview_areas=(OverviewArea("music", _l("Noten und Musik"), "file-music", 100),),
     tiles=(
         # Like the inventory: the tile of the module leads to its start page
-        OverviewTile(_l("Noten"), "/music"),
-        OverviewTile(_l("Setlists"), "/setlists"),
-        OverviewTile(_l("Repertoire"), "/repertoire"),
-        OverviewTile(_l("Meine Mappe"), "/folder"),
-        OverviewTile(_l("Unvollständige Notensätze"), "/scores?status=incomplete"),
+        OverviewTile(
+            _l("Noten"),
+            "/music",
+            icon="file-music",
+            description=_l("Notensätze suchen, ansehen und herunterladen."),
+            area="music",
+            key="scores",
+        ),
+        OverviewTile(
+            _l("Setlists"),
+            "/setlists",
+            icon="list-ol",
+            description=_l("Programme für Auftritte und Proben."),
+            area="music",
+            key="setlists",
+        ),
+        OverviewTile(
+            _l("Repertoire"),
+            "/repertoire",
+            icon="journal-bookmark",
+            description=_l("Die Mappen mit den Stücken, die gerade gespielt werden."),
+            area="music",
+            key="repertoire",
+        ),
+        OverviewTile(
+            _l("Meine Mappe"),
+            "/folder",
+            icon="folder2-open",
+            description=_l("Deine Stimmen für die aktuelle Setlist."),
+            area="music",
+            key="folder",
+        ),
+        OverviewTile(
+            _l("Unvollständige Notensätze"),
+            "/scores?status=incomplete",
+            icon="puzzle",
+            description=_l("Notensätze, denen noch Stimmen oder Angaben fehlen."),
+            area="music",
+            key="incomplete-scores",
+        ),
     ),
     # Set up in the administration of the group (#466), next to the instruments of the core
     admin_nav=(

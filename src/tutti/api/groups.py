@@ -45,9 +45,9 @@ from tutti.groups.role_admin import (
     update_role,
 )
 from tutti.models import GroupRole, Membership, User
-from tutti.modules import MODULES, permission_sections
+from tutti.modules import MODULES, ApiGroupStatsAccess, permission_sections, stats_module_keys
 from tutti.quotas.usage import usage_of
-from tutti.stats.read import StatsData, group_stats
+from tutti.stats.read import StatsData, group_stats, restrict_stats
 
 router = APIRouter(prefix="/api/v1/g/{slug}", tags=["groups"])
 
@@ -226,14 +226,15 @@ def stats_out(data: StatsData) -> StatsOut:
 
 
 @router.get("/stats")
-def get_stats(ctx: ApiGroupAdminAccess, db: DbSession) -> StatsOut:
+def get_stats(ctx: ApiGroupStatsAccess, db: DbSession) -> StatsOut:
     """Returns the statistics of the group: stock, use, downloads and imports.
 
-    :param ctx: Group context of a group admin.
+    :param ctx: Group context of a member who may write in a module or runs the group (#666).
     :param db: Database session of the request.
-    :return: The figures; they come from the nightly table, so they are at most a day old.
+    :return: The figures; they come from the nightly table, so they are at most a day old. Who
+        does not run the group gets only the figures of the modules they write in.
     """
-    return stats_out(group_stats(db, ctx.group))
+    return stats_out(restrict_stats(group_stats(db, ctx.group), stats_module_keys(ctx)))
 
 
 @router.get("/roles/log")

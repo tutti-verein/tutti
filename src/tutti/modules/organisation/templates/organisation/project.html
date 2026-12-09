@@ -496,7 +496,9 @@
     <form method="post" action="{{ base }}/status">
       {% include "_csrf.html" %}
       <input type="hidden" name="status" value="planning">
-      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button>
+      <div class="nw-actions">
+        <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button>
+      </div>
     </form>
     {% else %}
     <form method="post" action="{{ base }}/status" class="d-flex flex-wrap align-items-end gap-2 mb-4">
@@ -532,7 +534,9 @@
   <form method="post" action="{{ base }}/delete" class="nw-card" data-confirm="{{ _("Projekt „%(project_name)s“ mit allen Aufgaben, Meilensteinen und dem Verlauf wirklich löschen? Das lässt sich nicht rückgängig machen.", project_name=project.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Nur für Projekte, die versehentlich angelegt wurden. Abgeschlossene Projekte bleiben besser erhalten.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Projekt löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Projekt löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

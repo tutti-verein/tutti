@@ -62,10 +62,14 @@
   <strong>{{ _("Keine Notensätze gefunden.") }}</strong>
   {% if filters.query or filters.composer or filters.genre or filters.status or filters.loan %}
   <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
-  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores">{{ _("Filter zurücksetzen") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores">{{ _("Filter zurücksetzen") }}</a>
+  </div>
   {% elif ctx.can("noten.schreiben") %}
   <p>{{ _("Lege den ersten Notensatz eurer Gruppe an.") }}</p>
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/new">{{ _("Notensatz anlegen") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/scores/new">{{ _("Notensatz anlegen") }}</a>
+  </div>
   {% else %}
   <p>{{ _("Sobald euer Notenwart Notensätze anlegt, erscheinen sie hier.") }}</p>
   {% endif %}

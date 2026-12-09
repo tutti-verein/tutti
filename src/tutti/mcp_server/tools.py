@@ -614,7 +614,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     @server.tool(annotations=READ)
     async def get_statistics(ctx: Context, group: GroupArg = None) -> Any:
         """Get the statistics of a group: stock, usage, downloads, imports and the figures of
-        each module (needs the permission gruppe.verwalten)."""
+        each module (needs gruppe.verwalten or a right to write in a module; only the figures of
+        the modules one writes in)."""
         return await call(ctx, group, "GET", "/stats")
 
     @server.tool(annotations=READ)

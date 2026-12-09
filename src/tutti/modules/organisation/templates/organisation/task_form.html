@@ -140,7 +140,9 @@
     {% include "_csrf.html" %}
     <label class="form-label" for="note">{{ _("Neue Notiz") }}</label>
     <textarea class="form-control" id="note" name="note" rows="2" maxlength="{{ max_note }}" required></textarea>
-    <button class="btn btn-outline-secondary mt-2">{{ _("Notiz speichern") }}</button>
+    <div class="nw-actions mt-2">
+      <button class="btn btn-outline-secondary">{{ _("Notiz speichern") }}</button>
+    </div>
   </form>
 </section>
 
@@ -149,7 +151,9 @@
   <form method="post" action="/g/{{ ctx.group.slug }}/organisation/tasks/{{ task.id }}/delete" class="nw-card" data-confirm="{{ _("Aufgabe „%(title)s“ wirklich löschen?", title=task.title) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Nicht mehr nötige Aufgaben besser auf „Entfällt“ setzen, dann bleiben sie im Plan sichtbar.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Aufgabe löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Aufgabe löschen") }}</button>
+    </div>
   </form>
 </section>
 

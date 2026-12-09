@@ -61,7 +61,9 @@
   <i class="bi bi-search" aria-hidden="true"></i>
   <strong>{{ _("Keine Treffer.") }}</strong>
   <p>{{ _("Mit diesen Filtern gibt es keine Projekte. Ändere die Suche oder zeige alle an.") }}</p>
-  <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/organisation/projects">{{ _("Filter zurücksetzen") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/organisation/projects">{{ _("Filter zurücksetzen") }}</a>
+  </div>
 </div>
 {% else %}
 <div class="nw-empty">
@@ -69,7 +71,9 @@
   <strong>{{ _("Noch keine Projekte.") }}</strong>
   {% if can_write %}
   <p>{{ _("Lege ein Projekt oder eine Veranstaltung an und plane Aufgaben, Meilensteine und Checklisten.") }}</p>
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/organisation/projects/new">{{ _("Neues Projekt") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/organisation/projects/new">{{ _("Neues Projekt") }}</a>
+  </div>
   {% else %}
   <p>{{ _("Hier erscheinen Projekte und Veranstaltungen, sobald jemand sie anlegt.") }}</p>
   {% endif %}

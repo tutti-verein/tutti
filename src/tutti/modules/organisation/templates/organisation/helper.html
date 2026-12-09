@@ -75,7 +75,9 @@
   <form method="post" action="{{ base }}/{{ person.id }}/delete" class="nw-card" data-confirm="{{ _('„%(name)s“ aus der Kartei löschen? Die Anfragen in alten Projekten bleiben ohne Namen und Notizen stehen.', name=row.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Telefon, E-Mail und Notizen sind danach weg. Alte Projekte zählen die Anfrage weiter, zeigen aber nicht mehr, wer es war.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Person löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Person löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endblock %}

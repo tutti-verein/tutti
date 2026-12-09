@@ -34,7 +34,9 @@
   <strong>{{ _("Noch keine Mappen.") }}</strong>
   <p>{{ _("Eine Mappe ist das aktuelle Repertoire, zum Beispiel für eine Saison: ohne Datum, in Kategorien wie „Marschbuch“ oder „Kirchennoten“.") }}</p>
   {% if ctx.can("noten.schreiben") %}
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/repertoire/new">{{ _("Mappe anlegen") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/repertoire/new">{{ _("Mappe anlegen") }}</a>
+  </div>
   {% endif %}
 </div>
 {% endif %}

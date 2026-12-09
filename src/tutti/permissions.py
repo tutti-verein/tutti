@@ -5,9 +5,9 @@ A permission is a key of the form ``<area>.<action>``. The core owns ``gruppe.ve
 module announces its own through ``ModuleSpec.permissions`` and the core knows nothing about what
 they protect. The standard roles every group starts with are derived from the catalog, see
 ``tutti.groups.roles``: "Mitglied" holds the permissions marked ``for_members``, "Vorstand" holds
-every permission, and each module brings one role with every permission of that module
-(``ModuleSpec.role``, e.g. "Notenwart" for the score archive, "Inventarwart" for the inventory,
-"Organisation" for projects and events).
+every permission, "Ausschuss" every permission except the core ones (``gruppe.*``), and each module
+brings one role with every permission of that module (``ModuleSpec.role``, e.g. "Notenwart" for
+the score archive, "Inventarwart" for the inventory, "Organisation" for projects and events).
 
 ``access.py`` is the only place that asks ``GroupContext.can``; routes and templates name the
 permission they need and never a role.
@@ -31,14 +31,17 @@ class Permission:
     :param label: short text for the role administration
     :param for_members: whether the standard member role holds it: read access, never write, except
         ticking off one's own tasks (``organisation.eigene``, #441)
+    :param personal: whether it only concerns the member's own things (seeing the own issued
+        equipment, ticking off the own tasks), so it is no right to write in the module (#666)
     """
 
     key: str
     label: str
     for_members: bool = False
+    personal: bool = False
 
 
 CORE_PERMISSIONS = (
-    Permission(GROUP_ADMIN, _l("Gruppe verwalten (Einstellungen, Mitglieder, Instrumente)")),
+    Permission(GROUP_ADMIN, _l("Gruppe verwalten (Einstellungen, Mitglieder, Verbrauch)")),
     Permission(ROLES_ADMIN, _l("Rollen und Rechte verwalten (Besitzer der Gruppe)")),
 )

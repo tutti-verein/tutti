@@ -29,6 +29,8 @@ Danach antwortet die App auf <http://127.0.0.1:8001/health>.
 
 Entwickelt wird in einem privaten Repository nach Git Flow (`feature/*` von `develop`, Squash-PR, ein Merge nach `main` ist ein Release). Auf GitHub erscheinen nur `main` und die Releases, jedes als ein Commit.
 
+Die Release-Notes gruppiert `scripts/release_notes.sh` nach den Labels des Pull Requests (ersatzweise des verknüpften Issues): `Compat/Breaking`, `Kind/Security`, `Kind/Feature`, `Kind/Enhancement`, `Kind/Bug`, `Kind/Documentation`, `Kind/Testing`. Ohne Label landet eine Änderung unter „Other“. Setze deshalb `Kind/*` und bei nicht rückwärtskompatiblen Änderungen `Compat/Breaking`; bei Letzterem nennen die Release-Notes des privaten Repositorys zusätzlich den ersten Absatz der PR-Beschreibung (unter „Warum“), auf GitHub steht nur der Titel.
+
 Echte Noten gehören nicht in dieses Repository, sie sind urheberrechtlich geschützt. Tests arbeiten mit synthetischen PDFs, Beispiele mit erfundenen Vereinen. Neue Abhängigkeiten müssen AGPL-kompatibel sein, `make lint` prüft das gegen [scripts/lint.sh](../scripts/lint.sh).
 
 ## Trefferquote der Stimmenerkennung messen
@@ -79,6 +81,18 @@ Englisch: amerikanische Schreibweise, kurz und sachlich wie die deutsche Oberfl�
 | Verwaltung, Allgemein, Einstellungen | administration, general, settings |
 | Protokoll (Verlauf) | history |
 | Kontingent | quota |
+
+## Startseite: Kacheln eines Moduls
+
+Die Übersicht einer Gruppe zeigt Kacheln, nach Bereichen geordnet. Ein Modul trägt sich in seiner `ModuleSpec` ein (`src/tutti/modules/`):
+
+- `overview_areas`: die Überschriften des Moduls als `OverviewArea(key, title, icon, order)`. `key` ist stabil und eindeutig, `icon` der Name eines Bootstrap-Icons ohne Präfix, `order` die Position (kleiner zuerst). Der Kern bringt die Bereiche „Für mich“ und „Weiteres“ mit.
+- `tiles`: die Kacheln als `OverviewTile(label, path, permission, icon, description, area, key)`. `path` liegt unter `/g/<slug>`, `area` nennt den `key` des Bereichs, `key` ist die stabile Kennung der Kachel (die Apps erkennen Kacheln daran, sie ändert sich nie). Ohne `permission` sieht jedes Mitglied die Kachel, solange es das Modul lesen darf.
+- `personal_tiles`: Kacheln, die von den Daten des Mitglieds abhängen (zum Beispiel ausgegebene Ausrüstung). Ohne `area` erscheinen sie unter „Für mich“.
+
+Angezeigt werden nur Kacheln eingeschalteter Module, für die das Mitglied das Recht hat. Bereiche ohne sichtbare Kachel entfallen. Die API liefert dieselbe Liste mit `GET /api/v1/g/{slug}/overview` (Titel in der Sprache der Anfrage, Icons als Namen, die die Apps auf eigene Symbole abbilden), siehe [API](api/endpunkte.md). Texte der Kacheln stehen auf Deutsch im Code und werden über die `.po`-Dateien übersetzt.
+
+**Einstellung je Person (#672).** Jedes Mitglied kann Bereiche und Kacheln umordnen und Kacheln ausblenden. Die Anordnung steht als Listen der stabilen Schlüssel in `Membership.overview_prefs` (JSONB, `NULL` ist der Standard, Format und Prüfung in `src/tutti/overview_prefs.py`), geändert wird sie nur über `src/tutti/overview_edit.py` (`save_layout`, `reset_layout`, einzelne Schritte der Weboberfläche); `overview_sections(db, ctx, include_hidden=False)` wendet sie an, mit `include_hidden=True` (Bearbeitungsmodus, API) bleiben ausgeblendete Kacheln als `OverviewLink.hidden`. Einfügeregel (`merge_order`): Schlüssel der gespeicherten Liste stehen zuerst in ihrer Reihenfolge, unbekannte fallen weg; jeder fehlende Schlüssel (neues Modul, neue Kachel) kommt direkt hinter seinen Vorgänger in der Standardreihenfolge, oder ganz nach vorn, wenn er dort der erste ist. Deshalb ist das Schlüsselversprechen der Kacheln wichtig: Wer einen `key` ändert, verliert die Anordnung. Rechte sind nie Teil der Anordnung, geprüft wird vor dem Ordnen. Die API schreibt mit `PUT` und `DELETE /api/v1/g/{slug}/overview/preferences` (404 ohne Mitgliedschaft, 422 bei fehlerhaften Schlüsseln).
 
 ## Lasttest
 
@@ -138,3 +152,37 @@ Jeder Test hat ein Zeitlimit von 120 Sekunden (`pytest-timeout`, `addopts` in `p
 Test endet so als Fehlschlag mit seinem Namen und Stacktrace, statt dass die CI den ganzen Job abbricht (#564).
 Braucht ein Test zu Recht länger, bekommt er `@pytest.mark.timeout(<sekunden>)` mit dem Grund im Kommentar
 darüber; zuerst lohnt aber der Blick, warum er so lange braucht (so #567).
+
+## Laufzeit der Testsuite
+
+Die Suite wächst mit jedem Modul, und die CI wartet auf sie (der CI-Job `test`). Damit die Laufzeit nicht unbemerkt aus dem Ruder läuft, gilt eine feste Schwelle (#663).
+
+**Auslöser.** Eine Analyse ist fällig, wenn eines von beidem eintritt, je nachdem, was zuerst kommt:
+
+- seit der letzten Analyse sind 250 oder mehr Testfunktionen dazugekommen, oder
+- der pytest-Schritt im Job `test` läuft länger als 10 Minuten (die CI gibt dann die Warnung `pytest took … s` aus, der Lauf bleibt grün).
+
+**Zählen.** Die Zahl der Testfunktionen ermittelt dieser Befehl im Repo-Stamm, er zählt synchrone und asynchrone Funktionen:
+
+```bash
+grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
+```
+
+**Wer löst aus.** Die Sitzung vergleicht die Zahl mit dem Wert „Stand der letzten Analyse“ in der Tabelle unten, wenn sie einen PR anlegt. Ist die Schwelle erreicht, legt sie das Issue „Testsuite: Laufzeit analysieren“ an (`Kind/Testing`, `Priority/Medium`). Das Issue wird wie jedes andere erst nach Freigabe durch den Menschen bearbeitet. Wer die Analyse abschließt, trägt die neuen Werte in die Tabelle ein.
+
+| Wert | Stand der letzten Analyse |
+|---|---|
+| Datum | 09.12.2026 (Ausgangswerte, noch keine Analyse) |
+| Testfunktionen | 4.607 in 216 Dateien unter `tests/` |
+| Gesammelte Tests (mit Parametrisierung) | rund 11.977 |
+| Laufzeit des Jobs `test` | rund 8,5 bis 9,5 Minuten allein, rund 10:45 Minuten bei drei parallelen PR-Läufen |
+| Langsamste Tests | offen: Die Suite ist für den Sitzungs-Container zu groß, die CI gibt die 25 langsamsten Tests ab jetzt mit `--durations=25` aus, die erste Analyse hält sie hier fest |
+
+**Inhalt der Analyse.**
+
+- `pytest --durations=50` auswerten (in der CI-Ausgabe oder mit einer eigenen Datenbank lokal für einzelne Dateien).
+- Fixtures mit großem Aufbau prüfen: Seeds, die Datenbank-Welt des Routen-Sweeps, Fabriken, die viele Objekte anlegen.
+- Doppelte Tests und teure Wege finden (PDF-Erzeugung, Seed, Passwort-Hashes, viele Anfragen pro Test).
+- Die Verteilung auf die Worker ansehen (`-n "${PYTEST_WORKERS:-8}"`): Ein sehr langes Modul bremst einen Worker, während die anderen warten.
+
+**Verbessern.** Fixture-Scope vergrößern (wie bei `module_data`), Tests mit gleichem Aufbau zusammenfassen, günstigere Wege nehmen (etwa direkt über die Datenbank statt über die Oberfläche aufbauen). Die Abdeckung bleibt gleich: Kein Test wird ohne gleichwertigen Ersatz gelöscht.

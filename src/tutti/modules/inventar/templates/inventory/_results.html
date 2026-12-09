@@ -113,12 +113,16 @@
   {% if filters.query or filters.category_id or filters.condition or filters.location or filters.size or filters.cut or filters.name or filters.origin or filters.status %}
   <strong>{{ _("Keine Treffer.") }}</strong>
   <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
-  <a class="btn btn-outline-secondary" href="{{ list_path }}">{{ _("Filter zurücksetzen") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-outline-secondary" href="{{ list_path }}">{{ _("Filter zurücksetzen") }}</a>
+  </div>
   {% else %}
   <strong>{{ _("Noch keine Gegenstände in %(area)s.", area=area.label) }}</strong>
   {% if can_write %}
   <p>{{ _("Lege den ersten Gegenstand mit „Neu“ an.") }}</p>
-  <a class="btn btn-primary" href="{{ list_path }}/new">{{ _("Neu") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-primary" href="{{ list_path }}/new">{{ _("Neu") }}</a>
+  </div>
   {% endif %}
   {% endif %}
 </div>

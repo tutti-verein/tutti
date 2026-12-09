@@ -29,6 +29,8 @@ Afterwards the app responds at <http://127.0.0.1:8001/health>.
 
 Development takes place in a private repository following Git Flow (`feature/*` from `develop`, squash PR, a merge to `main` is a release). Only `main` and the releases appear on GitHub, each as a single commit.
 
+The release notes are grouped by `scripts/release_notes.sh` by the labels of the pull request (or else of the linked issue): `Compat/Breaking`, `Kind/Security`, `Kind/Feature`, `Kind/Enhancement`, `Kind/Bug`, `Kind/Documentation`, `Kind/Testing`. A change without such a label goes under "Other". So set `Kind/*`, and `Compat/Breaking` for changes that are not backwards compatible; for those the release notes of the private repository also quote the first paragraph of the PR description (under "Warum"), on GitHub only the title appears.
+
 Real sheet music does not belong in this repository; it is protected by copyright. Tests use synthetic PDFs, examples use fictitious clubs. New dependencies must be AGPL-compatible; `make lint` checks this against [scripts/lint.sh](../../scripts/lint.sh).
 
 ## Measuring the hit rate of part recognition
@@ -79,6 +81,18 @@ English: American spelling, short and matter-of-fact like the German interface, 
 | Verwaltung, Allgemein, Einstellungen | administration, general, settings |
 | Protokoll (Verlauf) | history |
 | Kontingent | quota |
+
+## Start page: tiles of a module
+
+The overview of a group shows tiles sorted by area. A module registers them in its `ModuleSpec` (`src/tutti/modules/`):
+
+- `overview_areas`: the headings of the module as `OverviewArea(key, title, icon, order)`. `key` is stable and unique, `icon` is the name of a Bootstrap Icons icon without prefix, `order` the position (lower first). The core brings the areas "For me" and "More".
+- `tiles`: the tiles as `OverviewTile(label, path, permission, icon, description, area, key)`. `path` lies below `/g/<slug>`, `area` names the `key` of the area, `key` is the stable identifier of the tile (the apps recognize tiles by it, it never changes). Without `permission` every member sees the tile as long as they may read the module.
+- `personal_tiles`: tiles that depend on the member's own data (for example issued equipment). Without `area` they appear under "For me".
+
+Only tiles of enabled modules for which the member has the right are shown. Areas without a visible tile are left out. The API returns the same list with `GET /api/v1/g/{slug}/overview` (titles in the language of the request, icons as names that the apps map to symbols of their own), see the [API](api/endpunkte.md). The texts of the tiles are German in the code and translated through the `.po` files.
+
+**Setting per person (#672).** Every member can reorder areas and tiles and hide tiles. The layout is stored as lists of the stable keys in `Membership.overview_prefs` (JSONB, `NULL` is the default; format and validation in `src/tutti/overview_prefs.py`) and changed only through `src/tutti/overview_edit.py` (`save_layout`, `reset_layout`, single steps of the web UI); `overview_sections(db, ctx, include_hidden=False)` applies it, with `include_hidden=True` (edit mode, API) hidden tiles stay as `OverviewLink.hidden`. Insertion rule (`merge_order`): keys of the saved list come first in their order, unknown ones drop out; every missing key (new module, new tile) goes directly behind its predecessor in the default order, or to the very front if it is the first there. That is why the key promise of tiles matters: whoever changes a `key` loses the layout. Permissions are never part of the layout, they are checked before ordering. The API writes with `PUT` and `DELETE /api/v1/g/{slug}/overview/preferences` (404 without membership, 422 for malformed keys).
 
 ## Load test
 
@@ -138,3 +152,37 @@ Every test has a time limit of 120 seconds (`pytest-timeout`, `addopts` in `pypr
 test thus ends as a failure with its name and stack trace, instead of CI aborting the whole job (#564).
 If a test legitimately needs longer, it gets `@pytest.mark.timeout(<seconds>)` with the reason in a comment
 above it; first, though, it is worth looking at why it takes so long (as in #567).
+
+## Test suite runtime
+
+The suite grows with every module, and CI waits for it (the CI job `test`). To keep the runtime from getting out of hand unnoticed, a fixed threshold applies (#663).
+
+**Trigger.** An analysis is due when either of these happens, whichever comes first:
+
+- 250 or more test functions have been added since the last analysis, or
+- the pytest step in the `test` job runs longer than 10 minutes (CI then prints the warning `pytest took … s`; the run stays green).
+
+**Counting.** This command at the repo root gives the number of test functions, counting synchronous and asynchronous ones:
+
+```bash
+grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
+```
+
+**Who triggers it.** When creating a PR, the session compares the number with the "state of the last analysis" in the table below. If the threshold is reached, it creates the issue "Testsuite: Laufzeit analysieren" (`Kind/Testing`, `Priority/Medium`). Like any other issue, it is only worked on once the human has approved it. Whoever finishes the analysis enters the new values in the table.
+
+| Value | State of the last analysis |
+|---|---|
+| Date | 09.12.2026 (baseline, no analysis yet) |
+| Test functions | 4,607 in 216 files under `tests/` |
+| Collected tests (with parametrization) | about 11,977 |
+| Runtime of the `test` job | about 8.5 to 9.5 minutes alone, about 10:45 minutes with three parallel PR runs |
+| Slowest tests | open: the suite is too large for the session container; from now on CI prints the 25 slowest tests with `--durations=25`, and the first analysis records them here |
+
+**Content of the analysis.**
+
+- Evaluate `pytest --durations=50` (in the CI output, or locally with a database of your own for single files).
+- Check fixtures with a large setup: seeds, the database world of the route sweep, factories that create many objects.
+- Find duplicate tests and expensive paths (PDF generation, seed, password hashes, many requests per test).
+- Look at the distribution across workers (`-n "${PYTEST_WORKERS:-8}"`): one very long module holds back a worker while the others wait.
+
+**Improving.** Widen the fixture scope (as with `module_data`), merge tests with the same setup, take cheaper paths (for example build via the database instead of the UI). Coverage stays the same: no test is deleted without an equivalent replacement.

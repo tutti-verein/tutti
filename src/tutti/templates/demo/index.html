@@ -30,7 +30,7 @@
       <p class="nw-demo-role">{{ demo.label }}</p>
       <h3 class="nw-demo-name">{{ demo.name }}</h3>
       <p class="nw-muted nw-demo-text">{{ demo.description }}</p>
-      <button type="submit" class="btn btn-primary">{{ _("Als %(label)s anmelden", label=demo.label) }}</button>
+      <div class="nw-actions"><button type="submit" class="btn btn-primary">{{ _("Als %(label)s anmelden", label=demo.label) }}</button></div>
     </form>
     {% endfor %}
   </div>

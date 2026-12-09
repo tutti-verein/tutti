@@ -27,7 +27,7 @@
     <p class="nw-inv-badges">
       {% if item.category %}<span class="nw-badge">{{ item.category.name }}</span>{% endif %}
       {% if item.condition %}<span class="nw-badge nw-badge-accent">{{ condition_labels[item.condition] }}</span>{% endif %}
-      {% if retired %}<span class="nw-badge nw-badge-warn">{{ _("Ausgesondert seit %(day)s", day=item.retired_on|date_de) }}{% if item.retired_reason %}: {{ item.retired_reason|retired_reason }}{% endif %}</span>{% endif %}
+      {% if retired %}<span class="nw-badge nw-badge-warn nw-badge-wrap">{{ _("Ausgesondert seit %(day)s", day=item.retired_on|date_de) }}{% if item.retired_reason %}: {{ item.retired_reason|retired_reason }}{% endif %}</span>{% endif %}
       {% if visible.shared %}<span class="nw-badge nw-badge-accent">{{ _("Von %(name)s", name=visible.owner_name) }}</span>{% endif %}
       {% if is_stock %}{{ stock_badge(item, stock_loans|map(attribute="loan")|list) }}{% elif loan %}{{ loan_badge(loan, show_name=can_lend, word=_("ausgegeben")) }}{% endif %}
       {% if check.in_repair %}<span class="nw-badge nw-badge-warn">{{ _("In Reparatur") if check.repair == "in_progress" else _("Reparatur offen") }}</span>{% endif %}
@@ -248,7 +248,9 @@
       {% endfor %}
     </select>
     {% endif %}
-    <button class="btn btn-primary mt-3">{{ _("Speichern") }}</button>
+    <div class="nw-actions mt-3">
+      <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    </div>
   </form>
   <div class="nw-att-actions">
     {% if a.kind.value == "photo" and not a.is_cover and a.maintenance_id not in report_records %}
@@ -336,7 +338,9 @@
         <div class="form-text" id="photo_files_help">{{ _("JPEG, PNG, WebP oder HEIC. Auf dem Handy kannst du direkt ein Foto aufnehmen.") }}</div>
         <label class="form-label mt-3" for="photo_title">{{ _("Titel (optional, nur bei einer Datei)") }}</label>
         <input class="form-control" id="photo_title" name="title" maxlength="200">
-        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-camera" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+        <div class="nw-actions mt-3">
+          <button class="btn btn-outline-secondary"><i class="bi bi-camera" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+        </div>
       </form>
     </div>
     <div class="col-12 col-lg-6">
@@ -352,7 +356,9 @@
           <input class="form-check-input" type="checkbox" id="document_receipt" name="purchase_receipt" value="true">
           <label class="form-check-label" for="document_receipt">{{ _("Rechnung des Kaufs") }}</label>
         </div>
-        <button class="btn btn-outline-secondary mt-3"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+        <div class="nw-actions mt-3">
+          <button class="btn btn-outline-secondary"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+        </div>
       </form>
     </div>
   </div>

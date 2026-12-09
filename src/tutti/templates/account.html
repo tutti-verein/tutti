@@ -18,7 +18,7 @@
 <h2 class="nw-section">{{ _("Verbrauch") }}</h2>
 {% include "_usage.html" %}
 <h2 class="nw-section">{{ _("Statistik") }}</h2>
-<p><a class="btn btn-outline-secondary" href="/accounts/{{ account.id }}/stats.csv"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als CSV") }}</a></p>
+<div class="nw-actions mb-3"><a class="btn btn-outline-secondary" href="/accounts/{{ account.id }}/stats.csv"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als CSV") }}</a></div>
 {% if history %}
 <div class="table-responsive">
 <table class="table nw-usage">

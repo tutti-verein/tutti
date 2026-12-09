@@ -25,12 +25,15 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `PUT /me/calendar/kinds` | angemeldet | Kern |
 | `DELETE /me/calendar` | angemeldet | Kern |
 | `GET /g/{slug}/ping` | Mitglied | Kern |
+| `GET /g/{slug}/overview` | Mitglied | Kern |
+| `PUT /g/{slug}/overview/preferences` | Mitglied | Kern |
+| `DELETE /g/{slug}/overview/preferences` | Mitglied | Kern |
 | `GET /accounts` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `POST /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Konto-Besitzer | Kern |
 | `GET /g/{slug}/usage` | Gruppenverwalter | Kern |
-| `GET /g/{slug}/stats` | Gruppenverwalter | Kern |
+| `GET /g/{slug}/stats` | Gruppenverwalter oder Mitglied mit Schreibrecht in einem Modul | Kern |
 | `GET /accounts/{account_id}/stats` | Konto-Besitzer | Kern |
 | `GET /g/{slug}/loans` | Mitglied mit Ausleihrecht | Kern |
 | `POST /g/{slug}/loans` | Mitglied mit Ausleihrecht | Kern |
@@ -51,7 +54,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/shops` | Mitglied | Kern |
 | `PUT /g/{slug}/shops` | Mitglied mit Schreibrecht eines Moduls mit Kaufdaten | Kern |
 | `GET /g/{slug}/slip-settings` | Mitglied | Kern |
-| `PUT /g/{slug}/slip-settings` | Gruppenverwalter | Kern |
+| `PUT /g/{slug}/slip-settings` | Gruppenverwalter oder Mitglied mit Schreibrecht eines Leihmoduls | Kern |
 | `GET /g/{slug}/permissions` | Besitzer | Kern |
 | `GET /g/{slug}/roles` | Besitzer | Kern |
 | `POST /g/{slug}/roles` | Besitzer | Kern |
@@ -471,6 +474,36 @@ Prüft, ob der Benutzer Zugriff auf die Gruppe hat, und nennt seine Rolle.
 - **Antwort `200`:** `{"slug": "<slug>", "role": "member" | "editor"}`
 - **Fehler:** `404` (keine Mitgliedschaft und kein App-Admin). Ein App-Admin ohne Mitgliedschaft bekommt `200` mit `role` `editor`, wie in `GET /me`. Für Rechte zählt `permissions` aus `GET /me`.
 
+### GET /api/v1/g/{slug}/overview
+
+Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die Startseite im Web sie zeigt (#668).
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Abfrage:** `include_hidden` (Wahrheitswert, Standard `false`): ausgeblendete Kacheln einschließen.
+- **Antwort `200`:** Liste von [`OverviewAreaOut`](modelle.md#overviewareaout) in der persönlichen Reihenfolge des Mitglieds (#672, Standard: Reihenfolge der Module). Es erscheinen nur Kacheln eingeschalteter Module, die der Benutzer öffnen darf; Bereiche ohne Kachel fehlen. Kacheln, die das Mitglied ausgeblendet hat, fehlen standardmäßig (`hidden` ist dann immer `false`, ältere Apps bleiben unverändert lauffähig; ein Bereich, dessen Kacheln alle ausgeblendet sind, fehlt auch). Mit `include_hidden=true` stehen sie mit `hidden: true` in der Liste, für den Bearbeitungsmodus der App (etwa abgeblendet), damit man sie wieder einblenden kann. Maßgeblich ist die Reihenfolge der Liste; `order` der Bereiche steigt in Listenreihenfolge und ist die Position in der Anordnung des Mitglieds, kein fester Wert des Bereichs. Eigene Dinge des Mitglieds (ausgegebene Ausrüstung, eigene Aufgaben) stehen im Bereich `mine`, solange es etwas gibt. Titel und Beschreibungen folgen `Accept-Language`.
+- **Pfade:** `path` ist relativ zur Gruppe (`/music`); der Web-Pfad ist `/g/{slug}` davor.
+- **Icons:** `icon` ist der Name eines Bootstrap-Icons ohne Präfix (`file-music`). Die Apps ordnen ihn selbst einem Symbol zu (SF Symbols, Material); ein unbekannter Name bekommt ein neutrales Symbol.
+- **Schlüssel:** `key` von Bereich und Kachel ist stabil und erscheint nie in einer anderen Bedeutung; Titel und Pfad können sich ändern.
+- **Fehler:** `404` (keine Mitgliedschaft und kein App-Admin).
+
+### PUT /api/v1/g/{slug}/overview/preferences
+
+Setzt die eigene Anordnung der Übersicht in dieser Gruppe als Ganzes (#672): Bereiche ordnen, Kacheln je Bereich ordnen, Kacheln ausblenden. Die Anordnung hängt an der Mitgliedschaft und gilt nur für diese Gruppe; Web und Apps teilen sie.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin)
+- **Antwort `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), wie `GET /g/{slug}/overview?include_hidden=true`, mit der neuen Anordnung; die ausgeblendeten Kacheln sind dabei, weil die App im Bearbeitungsmodus ist und sie braucht. Schlüssel, die nicht genannt sind (auch neue Module), stehen hinter ihrem Standard-Vorgänger.
+- **Rechte:** Schlüssel, die das Mitglied gerade nicht hat (Modul aus, kein Recht), werden gespeichert und ignoriert, bis sie wieder erscheinen. Die Anordnung verleiht nie ein Recht.
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, auch für den App-Admin ohne Mitgliedschaft, der keine eigene Anordnung hat), `422` bei einem Schlüssel in falscher Form (Kleinbuchstaben, Ziffern, `-`, `_`, höchstens 40 Zeichen) oder zu langen Listen (50 Bereiche, 100 Kacheln je Bereich, 500 ausgeblendete); gespeichert wird dann nichts.
+
+### DELETE /api/v1/g/{slug}/overview/preferences
+
+Setzt die eigene Anordnung der Übersicht dieser Gruppe auf den Standard zurück (#672): Reihenfolge der Module, nichts ausgeblendet.
+
+- **Rolle:** Mitglied. **Modul:** Kern.
+- **Antwort `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), wie `GET /g/{slug}/overview?include_hidden=true`. Ohne gespeicherte Anordnung ändert sich nichts.
+- **Fehler:** `401`, `404` wie bei `PUT`.
+
 ### Konten
 
 Ein **Konto** ist der Kunde, meist ein Verein, und besitzt eine oder mehrere Gruppen. Konten legt der App-Admin im Web an (nicht über die API). Die Endpunkte dieses Abschnitts sind für die **Besitzer** eines Kontos: Wer kein Besitzer ist, bekommt `404`, als gäbe es das Konto nicht. In einem Konto mit dem Zustand `read_only` antwortet jede schreibende Anfrage in seinen Gruppen mit `403` (`GET /me` zeigt es je Gruppe als `read_only`), Lesen und Export gehen weiter. Ein Konto im Zustand `deletion` blendet seine Gruppen aus (`404`).
@@ -706,7 +739,7 @@ Liest, ob der Schein der Gruppe Unterschriftszeilen druckt.
 
 Setzt beide Schalter. `guardian_line` wird gespeichert wie gesendet, auch wenn `signatures` aus ist; gedruckt wird die Zeile erst, wenn auch `signatures` an ist (`guardian_line_printed`). Ein schreibgeschütztes Konto lehnt mit `403` ab.
 
-- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`, Vorstand). **Modul:** Kern.
+- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`, Vorstand) oder wer das Schreibrecht eines eingeschalteten Moduls mit Leihbedingungen hat (`noten.schreiben`, `inventar.schreiben`, #666; die Einstellung gilt für die ganze Gruppe). **Modul:** Kern.
 - **Body:** [`SlipSettingsIn`](modelle.md#slipsettingsin)
 - **Antwort `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout) mit den gespeicherten Werten
 - **Fehler:** `404`, wenn der Aufrufer kein Mitglied ist, `403` ohne die Berechtigung oder im schreibgeschützten Konto, `422`, wenn ein Feld fehlt oder kein Wahrheitswert ist
@@ -731,9 +764,9 @@ Die Statistik zählt nur: Bestand, Nutzung, Downloads und Importe je Gruppe. Wer
 
 Die Statistik der Gruppe.
 
-- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`). **Modul:** Kern.
-- **Antwort `200`:** [`StatsOut`](modelle.md#statsout). Vor der ersten Nacht ist `snapshot_day` `null` und die Werte sind leer. `modules` enthält Kennzahlen der eingeschalteten Module, die welche anmelden (derzeit melden `noten`, `inventar` und `organisation` welche an, siehe [Kennzahlen des Moduls noten](#kennzahlen-des-moduls-noten), [Kennzahlen des Moduls inventar](#kennzahlen-des-moduls-inventar) und [Kennzahlen des Moduls organisation](#kennzahlen-des-moduls-organisation)); `current` und `last_30_days` bleiben die Kernkennzahlen.
-- **Fehler:** `403` ohne die Berechtigung
+- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`) oder wer in mindestens einem eingeschalteten Modul ein Schreibrecht hat (jedes Recht des Moduls außer Leserecht, Rechten der Standardrolle Mitglied und rein persönlichen Rechten wie `inventar.eigene`, #666). **Modul:** Kern.
+- **Antwort `200`:** [`StatsOut`](modelle.md#statsout). Vor der ersten Nacht ist `snapshot_day` `null` und die Werte sind leer. `modules` enthält Kennzahlen der eingeschalteten Module, die welche anmelden (derzeit melden `noten`, `inventar` und `organisation` welche an, siehe [Kennzahlen des Moduls noten](#kennzahlen-des-moduls-noten), [Kennzahlen des Moduls inventar](#kennzahlen-des-moduls-inventar) und [Kennzahlen des Moduls organisation](#kennzahlen-des-moduls-organisation)); `current` und `last_30_days` bleiben die Kernkennzahlen. Wer die Gruppe nicht verwaltet, bekommt nur die Zahlen der Module, in denen er schreiben darf: `modules` ohne die anderen, Bestand und Downloads der Noten (`sets_*`, `parts`, `storage_bytes`, `setlists`, `downloads`, `top_score_sets`) nur mit einem Schreibrecht im Modul `noten`, die `import_*`-Zahlen nur mit einem im Modul `import`; Mitglieder- und Aktivitätszahlen bekommen alle.
+- **Fehler:** `403` ohne die Berechtigung (Mitglieder und reine Leser)
 
 #### Kennzahlen des Moduls noten
 
@@ -804,7 +837,7 @@ Die Statistik aller Gruppen eines Kontos und der Verlauf der letzten 90 Tage geg
 
 ### Rollen und Rechte der Gruppe
 
-Die Endpunkte dieses Abschnitts braucht, wer die Rollen der Gruppe pflegt: Sie verlangen die Berechtigung `gruppe.rollen` („Besitzer“). Wer sie nicht hat, bekommt `403`. Die Berechtigungen des Benutzers stehen in `GET /me` (`groups[].permissions`). Die Standardrollen `member`, `board`, `editor` und `inventar` verwaltet die App, sie lassen sich weder ändern noch löschen (`409`). Die Gruppe behält immer mindestens einen Besitzer: Eine Änderung, nach der niemand mehr `gruppe.rollen` hätte, lehnt der Server mit `409` ab. Jede Änderung steht im Änderungsprotokoll.
+Die Endpunkte dieses Abschnitts braucht, wer die Rollen der Gruppe pflegt: Sie verlangen die Berechtigung `gruppe.rollen` („Besitzer“). Wer sie nicht hat, bekommt `403`. Die Berechtigungen des Benutzers stehen in `GET /me` (`groups[].permissions`). Die Standardrollen `member`, `board`, `committee`, `editor`, `inventar` und `organisation` verwaltet die App, sie lassen sich weder ändern noch löschen (`409`). Die Gruppe behält immer mindestens einen Besitzer: Eine Änderung, nach der niemand mehr `gruppe.rollen` hätte, lehnt der Server mit `409` ab. Jede Änderung steht im Änderungsprotokoll.
 
 ### GET /api/v1/g/{slug}/permissions
 

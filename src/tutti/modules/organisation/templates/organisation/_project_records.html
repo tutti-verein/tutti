@@ -21,7 +21,9 @@
       {% for task_id, title in task_names.items() %}<option value="{{ task_id }}"{% if task_id == a.task_id %} selected{% endif %}>{{ title }}</option>{% endfor %}
     </select>
     {% endif %}
-    <button class="btn btn-primary mt-3">{{ _("Speichern") }}</button>
+    <div class="nw-actions mt-3">
+      <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    </div>
   </form>
   <div class="nw-att-actions">
     <form method="post" action="{{ org_base }}/documents/{{ a.id }}/delete" data-confirm="{{ _("„%(v)s“ löschen?", v=a.title or a.filename) }}">
@@ -145,7 +147,9 @@
       </div>
       {% endif %}
     </div>
-    <button class="btn btn-outline-secondary mt-3"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+    <div class="nw-actions mt-3">
+      <button class="btn btn-outline-secondary"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+    </div>
   </form>
   {% endif %}
 </section>
@@ -179,7 +183,9 @@
           {% include "_csrf.html" %}
           <label class="form-label" for="link_role_{{ row.link.id }}">{{ _("Rolle im Projekt") }}</label>
           <input class="form-control" id="link_role_{{ row.link.id }}" name="role" maxlength="200" value="{{ row.link.role or '' }}">
-          <button class="btn btn-primary mt-3">{{ _("Speichern") }}</button>
+          <div class="nw-actions mt-3">
+            <button class="btn btn-primary">{{ _("Speichern") }}</button>
+          </div>
         </form>
         <div class="nw-att-actions">
           <form method="post" action="{{ org_base }}/contact-links/{{ row.link.id }}/delete">

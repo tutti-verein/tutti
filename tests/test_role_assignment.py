@@ -581,3 +581,44 @@ def test_group_admin_without_roles_right_is_led_back_to_the_list(
     assert response.status_code == 303
     assert response.headers["location"] == f"{BASE}/members"
     assert role_keys(db_session, created) == {"member"}
+
+
+def test_role_pages_show_no_none_for_members_without_email(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """A member without an email address leaves the line under the heading out (#649)."""
+    group = make_group(db_session, "beispiel")
+    user, _ = owner(db_session, group)
+    member = add_member(db_session, group, make_user(db_session, "Ohne Mail"))
+    member.user.email = None
+    role = create_role(db_session, group, "Kasse", [], Actor.of(user))
+    set_member_roles(
+        db_session, group, member, [*(r.id for r in member.roles), role.id], Actor.of(user)
+    )
+    db_session.commit()
+    log_in(client, user, settings)
+
+    roles_page = client.get(f"{BASE}/members/{member.id}/roles").text
+    role_page = client.get(f"{BASE}/roles/{role.id}").text
+
+    assert "Ohne Mail" in roles_page
+    assert "nw-role-mail" not in roles_page
+    assert "Ohne Mail" in role_page
+    for text in (roles_page, role_page):
+        assert not re.search(r">\s*None\s*<", text)
+
+
+def test_member_roles_page_shows_the_email_under_the_heading(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """With an email address the line under the heading stays."""
+    group = make_group(db_session, "beispiel")
+    user, _ = owner(db_session, group)
+    member = add_member(db_session, group, make_user(db_session, "Mit Mail"))
+    member.user.email = "mit.mail@example.org"
+    db_session.commit()
+    log_in(client, user, settings)
+
+    text = client.get(f"{BASE}/members/{member.id}/roles").text
+
+    assert 'class="nw-role-mail">mit.mail@example.org<' in text

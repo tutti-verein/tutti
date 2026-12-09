@@ -2,8 +2,8 @@
 {# Loan terms of the group (#419): per module a section, per scope a form with one text that the
    slip prints below the list. Scopes the user may not change stay visible as plain text. ``failed``
    brings back the scope, text and message of a form that was not saved. At the end the switches
-   for the lines to sign on the slip (#420, ``slip``), a form only for who runs the group
-   (``may_change_slip``), plain text for the others. #}
+   for the lines to sign on the slip (#420, ``slip``), a form for who runs the group or
+   writes in a lending module (``may_change_slip``, #666), plain text for the others. #}
 {% extends "admin/group_base.html" %}
 {% from "_terms.html" import terms_text %}
 {% block admin_title %}{{ _("Leihbedingungen & Unterschriften") }}{% endblock %}
@@ -103,15 +103,6 @@
     </fieldset>
     <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
   </form>
-  {% else %}
-  <div class="nw-card">
-    <p class="mb-2">
-      {% if not slip.signatures %}{{ _("Der Schein druckt keine Unterschriftszeilen.") }}
-      {% elif slip.effective_guardian_line %}{{ _("Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen, auch für Erziehungsberechtigte.") }}
-      {% else %}{{ _("Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen.") }}{% endif %}
-    </p>
-    <div class="form-text">{{ _("Nur lesbar: Ändern darf, wer die Gruppe verwaltet.") }}</div>
-  </div>
   {% endif %}
 </section>
 {% endblock %}

@@ -53,7 +53,7 @@
     </ul>
   </details>
   {% endif %}
-  <div class="nw-feedback-actions">
+  <div class="nw-actions nw-feedback-actions">
     <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/feedback/{{ e.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Ergänzen") }}</a>
     {% if can_evaluate %}
     <form method="post" action="{{ org_base }}/feedback/{{ e.id }}/status" hx-post="{{ org_base }}/feedback/{{ e.id }}/status" hx-trigger="change" hx-target="#feedback-{{ e.id }}" hx-swap="outerHTML" class="nw-feedback-status">

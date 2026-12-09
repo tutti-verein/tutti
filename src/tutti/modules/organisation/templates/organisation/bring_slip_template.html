@@ -101,7 +101,9 @@
 
 <form method="post" action="{{ base }}/delete" data-confirm="{{ _("Zettelvorlage „%(name)s“ löschen? Kategorien, die sie nutzen, haben danach keine Vorlage mehr.", name=template.name) }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Zettelvorlage löschen") }}</button>
+  <div class="nw-actions">
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Zettelvorlage löschen") }}</button>
+  </div>
 </form>
 {% endif %}
 {% endblock %}

@@ -345,24 +345,22 @@ def test_board_switches_the_lines_on_and_off(
     assert switches(db_session, group) == (False, False)
 
 
-def test_inventory_keeper_reads_the_setting_and_gets_403_on_saving(
+def test_inventory_keeper_may_change_the_setting_with_the_right_of_a_scope(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """The Inventarwart reaches the page for his areas, the switches are text for him."""
+    """The Inventarwart writes in a lending module, so the switches are a form for him (#666)."""
     group.slip_signatures = True
     db_session.commit()
     keeper = member_with(db_session, group, "Ina Inventar", ("inventar",))
     log_in(client, keeper, settings)
 
     page = client.get(PAGE)
-    saved = client.post(FORM, data={})
+    saved = client.post(FORM, data={}, follow_redirects=False)
 
     assert page.status_code == 200
-    assert 'name="signatures"' not in page.text
-    assert "Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen." in page.text
-    assert "Ändern darf, wer die Gruppe verwaltet." in page.text
-    assert saved.status_code == 403
-    assert switches(db_session, group) == (True, False)
+    assert 'name="signatures"' in page.text
+    assert saved.status_code == 303
+    assert switches(db_session, group) == (False, False)
 
 
 def test_administrator_without_module_rights_reaches_page_and_menu(

@@ -6,13 +6,19 @@ Modules bring their own endpoints; the core only has what the app needs before a
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from tutti import i18n
-from tutti.access import ApiGroupAccess, ApiUser, all_permission_keys
+from tutti.access import (
+    ApiGroupAccess,
+    ApiMemberAccess,
+    ApiUser,
+    GroupContext,
+    all_permission_keys,
+)
 from tutti.api.schemas import (
     AvatarOut,
     GroupInfo,
@@ -23,6 +29,9 @@ from tutti.api.schemas import (
     OnboardingInfo,
     OnboardingInput,
     OnboardingStepInfo,
+    OverviewAreaOut,
+    OverviewPreferencesIn,
+    OverviewTileOut,
     ServerInfo,
 )
 from tutti.auth.providers import APP_REDIRECT_URI
@@ -41,8 +50,10 @@ from tutti.mcp_setup import (
     member_client_id,
 )
 from tutti.models import AccountState, Membership, OnboardingState, Role, User
-from tutti.modules import enabled_modules
+from tutti.modules import enabled_modules, overview_sections
 from tutti.onboarding import choose_state, onboarding_status
+from tutti.overview_edit import OverviewNotCustomizable, reset_layout, save_layout
+from tutti.overview_prefs import InvalidOverviewPrefs
 from tutti.palette import accent_by_key
 from tutti.quotas.entitlements import limits_enforced
 from tutti.storage import RejectedUploadError
@@ -149,6 +160,111 @@ def group_ping(context: ApiGroupAccess) -> dict[str, str]:
     :return: The slug of the group and the role of the user in it.
     """
     return {"slug": context.group.slug, "role": context.role.value}
+
+
+def overview_areas(
+    context: GroupContext, db: DbSession, *, include_hidden: bool
+) -> list[OverviewAreaOut]:
+    """Builds the overview of the member in their own order (#672).
+
+    :param context: Group context of the Bearer token's user.
+    :param db: Database session of the request, for the personal tiles.
+    :param include_hidden: ``True`` keeps the tiles the member hid, marked ``hidden``; otherwise
+        they are left out and ``hidden`` is always false.
+    :return: Areas in the member's order with their tiles; paths are relative to the group.
+        ``order`` is the position in the list (rising in list order).
+    """
+    base = f"/g/{context.group.slug}"
+    return [
+        OverviewAreaOut(
+            key=section.area.key,
+            title=section.title,
+            icon=section.area.icon,
+            order=position,
+            tiles=[
+                OverviewTileOut(
+                    key=tile.key,
+                    title=tile.title,
+                    description=tile.description,
+                    icon=tile.icon,
+                    path=tile.url.removeprefix(base),
+                    hidden=tile.hidden,
+                )
+                for tile in section.tiles
+            ],
+        )
+        for position, section in enumerate(
+            overview_sections(db, context, include_hidden=include_hidden)
+        )
+    ]
+
+
+@router.get("/g/{slug}/overview")
+def group_overview(
+    context: ApiGroupAccess,
+    db: DbSession,
+    include_hidden: Annotated[
+        bool, Query(description="Include the tiles the member hid, marked `hidden: true`")
+    ] = False,
+) -> list[OverviewAreaOut]:
+    """Lists the tiles of the overview page of the group, sorted into areas (#668, #672).
+
+    The same list the web edits: only modules the group has on, only tiles the user may open,
+    areas without a tile left out, the member's own things under "mine". Areas and tiles come in
+    the order the member chose. Tiles they hid are left out (``hidden`` is then always false), so
+    clients that know nothing of the layout keep working; with ``include_hidden=true`` they come
+    with ``hidden`` set, for the edit mode of an app. Titles follow the language of the request
+    (`Accept-Language`).
+
+    :param context: Group context of the Bearer token's user.
+    :param db: Database session of the request, for the personal tiles.
+    :param include_hidden: Also list the hidden tiles, marked ``hidden``.
+    :return: Areas in display order with their tiles; paths are relative to the group.
+    """
+    return overview_areas(context, db, include_hidden=include_hidden)
+
+
+@router.put("/g/{slug}/overview/preferences")
+def set_overview_preferences(
+    body: OverviewPreferencesIn, context: ApiMemberAccess, db: DbSession
+) -> list[OverviewAreaOut]:
+    """Sets the member's own layout of the overview of this group as a whole (#672).
+
+    Keys the member does not have right now (module off, no right) are kept and work again when
+    they come back; rights are never touched. The layout belongs to the membership, so it is
+    separate for every group.
+
+    :param body: Areas, tiles per area and hidden tiles, by key.
+    :param context: Group context of the Bearer token's user, a member.
+    :param db: Database session of the request.
+    :return: The overview after the change, like ``GET /g/{slug}/overview?include_hidden=true``
+        (the app is in its edit mode and needs the hidden tiles).
+    :raises HTTPException: 422 for malformed keys or lists that are too long.
+    """
+    try:
+        save_layout(db, context, body.areas, body.tiles, body.hidden)
+    except InvalidOverviewPrefs as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except OverviewNotCustomizable as error:  # pragma: no cover - guarded by the dependency
+        raise HTTPException(status.HTTP_404_NOT_FOUND) from error
+    db.commit()
+    return overview_areas(context, db, include_hidden=True)
+
+
+@router.delete("/g/{slug}/overview/preferences")
+def reset_overview_preferences(context: ApiMemberAccess, db: DbSession) -> list[OverviewAreaOut]:
+    """Resets the member's layout of the overview of this group to the default (#672).
+
+    Registry order, nothing hidden. Works without a stored layout, too.
+
+    :param context: Group context of the Bearer token's user, a member.
+    :param db: Database session of the request.
+    :return: The default overview, like ``GET /g/{slug}/overview?include_hidden=true``.
+    """
+    reset_layout(db, context)
+    db.commit()
+    return overview_areas(context, db, include_hidden=True)
 
 
 @router.get("/me")

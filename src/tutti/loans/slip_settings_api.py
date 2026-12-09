@@ -3,15 +3,19 @@
 
 Every member reads the two switches (``loans.slip_settings``), so an app can tell before printing
 whether the slip asks for signatures. Changing them is a setting of the whole group and needs
-``gruppe.verwalten``: a member without it gets 403, a non-member 404, a read-only account 403 from
-``load_group_context``. ``guardian_line`` is stored as sent; the slip prints that line only while
-``signatures`` is on, which ``guardian_line_printed`` says.
+``gruppe.verwalten`` or the write right of a lending module
+(``slip_settings.may_change_slip_settings``, #666): a member without either gets 403, a
+non-member 404, a read-only account 403 from ``load_group_context``. ``guardian_line`` is
+stored as sent; the slip prints that line only while ``signatures`` is on, which
+``guardian_line_printed`` says.
 """
 
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from tutti.access import ApiGroupAccess, ApiGroupAdminAccess
+from tutti.access import ApiGroupAccess, GroupContext, RequireApiRight
 from tutti.db import DbSession
 from tutti.loans.slip_settings import (
     SlipSettings,
@@ -19,8 +23,13 @@ from tutti.loans.slip_settings import (
     slip_settings,
     store_slip_settings,
 )
+from tutti.permissions import GROUP_ADMIN
 
 router = APIRouter(prefix="/api/v1/g/{slug}/slip-settings", tags=["loans"])
+# Known to the route sweep of the tests by ``gruppe.verwalten``, the rule decides
+SlipSettingsAccess = Annotated[
+    GroupContext, Depends(RequireApiRight(GROUP_ADMIN, may_change_slip_settings))
+]
 
 
 class SlipSettingsOut(BaseModel):
@@ -77,11 +86,12 @@ def read_slip_settings(ctx: ApiGroupAccess) -> SlipSettingsOut:
 
 @router.put("", response_model=SlipSettingsOut)
 def put_slip_settings(
-    ctx: ApiGroupAdminAccess, db: DbSession, body: SlipSettingsIn
+    ctx: SlipSettingsAccess, db: DbSession, body: SlipSettingsIn
 ) -> SlipSettingsOut:
     """Sets both switches of the lines to sign.
 
-    :param ctx: Group context of the API request; the caller runs the group.
+    :param ctx: Group context of the API request; the caller runs the group or may write in a
+        lending module.
     :param db: Database session of the request.
     :param body: The new switches.
     :return: The stored switches.

@@ -7,9 +7,9 @@
   <div>
     <h1>{{ _("Rollen von %(name)s", name=member.user.display_name) }}</h1>
     <p><a href="/g/{{ ctx.group.slug }}/admin/members"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Alle Mitglieder") }}</a></p>
-    <p><small class="nw-role-mail">{{ member.user.email }}</small></p>
+    {% if member.user.email %}<p><small class="nw-role-mail">{{ member.user.email }}</small></p>{% endif %}
   </div>
-  <div>
+  <div class="nw-actions">
     <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/roles"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("Rollen verwalten") }}</a>
   </div>
 </div>

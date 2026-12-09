@@ -172,6 +172,12 @@ class Membership(Base):
     group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
     # Last day the member used the group, to the day; only this date is kept, not what they did
     last_seen_on: Mapped[date | None] = mapped_column(Date)
+    # Personal layout of the overview page (#672): ``{"areas": [area key…], "tiles": {area key:
+    # [tile key…]}, "hidden": [tile key…]}``, ``NULL`` for the default order of the registry.
+    # JSONB on the membership because the setting belongs to one person in one group and only ever
+    # travels as a whole (page, API); lists of stable keys, never labels or paths, so a renamed or
+    # removed tile does no harm. Format and merge rule: ``tutti.overview_prefs``.
+    overview_prefs: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     user: Mapped[User] = relationship()
     group: Mapped[Group] = relationship()

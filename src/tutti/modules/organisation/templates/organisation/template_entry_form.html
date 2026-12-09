@@ -136,7 +136,9 @@
   <form method="post" action="{{ action }}/delete" class="nw-card" data-confirm="{{ _("„%(name)s“ aus der Vorlage löschen?", name=values.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{% if kind == "packages" %}{{ _("Aufgaben, Meilensteine und Checklisten des Pakets bleiben in der Vorlage.") }}{% else %}{{ _("Was darauf wartet, wartet danach nicht mehr.") }}{% endif %}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("%(label)s löschen", label=label) }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("%(label)s löschen", label=label) }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

@@ -188,7 +188,7 @@ Wo ein Tool ein `group` erwartet, darf es fehlen, wenn das Mitglied genau eine G
 | `add_feedback` | Einen oder mehrere Punkte als Feedback zu einem Projekt erfassen, mit Kategorie und Wichtigkeit, etwa nach dem Fest diktiert. Standardmäßig ein Trockenlauf; ein Punkt, den das Mitglied mit demselben Text schon erfasst hat, steht unter `existing` und wird nicht doppelt angelegt |
 | `evaluate_feedback` | Feedback auswerten: Status (`adopt` = in die Vorlage übernehmen, `later`, `rejected`, `done`), Kategorie und Wichtigkeit mehrerer Einträge setzen und Einträge zusammenführen, die dasselbe sagen. Standardmäßig ein Trockenlauf (braucht `organisation.feedback` oder die Projektleitung) |
 | `apply_feedback_to_template` | Einen Eintrag mit Status `adopt` in eine Vorlage übernehmen: neue Aufgabe, neuer Checklistenpunkt oder Aufgabe auf andere Tage legen. Standardmäßig nur die Vorschau (braucht `organisation.feedback` oder die Projektleitung), mit `dry_run=false` wird die Vorlage geändert und der Eintrag `done` (braucht zusätzlich `organisation.vorlagen`) |
-| `get_statistics` | Statistik einer Gruppe (braucht `gruppe.verwalten`) |
+| `get_statistics` | Statistik einer Gruppe (braucht `gruppe.verwalten` oder ein Schreibrecht in einem eingeschalteten Modul, liefert dann nur die Zahlen dieser Module) |
 | `describe_api` | Routen der API unterhalb einer Gruppe mit Methode, Pfad, Parametern und JSON-Schema |
 | `call_api` | Jede JSON-Route unterhalb einer Gruppe aufrufen, der Weg zu allem, was kein eigenes Tool hat |
 

@@ -105,7 +105,7 @@
     <form method="post" action="/me/avatar/delete" class="mt-2">
       {% include "_csrf.html" %}
       <input type="hidden" name="next" value="{{ request.url.path }}">
-      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Bild entfernen") }}</button>
+      <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Bild entfernen") }}</button></div>
     </form>
     {% endif %}
   </div>
@@ -128,7 +128,7 @@
         {% endfor %}
       </div>
     </fieldset>
-    <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
+    <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
   </form>
 </section>
 
@@ -140,10 +140,10 @@
     {% include "_csrf.html" %}
     {% if is_start %}
     <p class="mb-0">{{ _("%(name)s öffnet sich, wenn du Tutti startest.", name=ctx.group.name) }}</p>
-    <div><button class="btn btn-outline-secondary" name="start" value="false">{{ _("Beim Start die Übersicht zeigen") }}</button></div>
+    <div class="nw-actions"><button class="btn btn-outline-secondary" name="start" value="false">{{ _("Beim Start die Übersicht zeigen") }}</button></div>
     {% else %}
     <p class="nw-muted mb-0">{{ _("Öffnet diese Gruppe direkt, wenn du Tutti startest, statt der Übersicht deiner Gruppen. Mit nur einer Gruppe geschieht das ohnehin.") }}</p>
-    <div><button class="btn btn-primary" name="start" value="true">{{ _("%(name)s beim Start öffnen", name=ctx.group.name) }}</button></div>
+    <div class="nw-actions"><button class="btn btn-primary" name="start" value="true">{{ _("%(name)s beim Start öffnen", name=ctx.group.name) }}</button></div>
     {% endif %}
   </form>
 </section>
@@ -243,13 +243,13 @@
   {{ member_loans(open_loans, own=True) }}
   <form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="{{ _("Du hast noch %(phrase)s von %(group)s. Die Gruppe trotzdem verlassen?", phrase=open_loans.phrase, group=ctx.group.name) }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ _("Trotzdem verlassen") }}</button>
+    <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ _("Trotzdem verlassen") }}</button></div>
   </form>
 </section>
 {% else %}
 <form method="post" action="/g/{{ ctx.group.slug }}/leave" class="nw-section" data-confirm="{{ _("Die Gruppe %(name)s wirklich verlassen?", name=ctx.group.name) }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ _("Gruppe verlassen") }}</button>
+  <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-box-arrow-left" aria-hidden="true"></i> {{ _("Gruppe verlassen") }}</button></div>
 </form>
 {% endif %}
 

@@ -88,18 +88,51 @@
   document.addEventListener("DOMContentLoaded", showActiveEntry);
 
   /**
-   * Scrolls the active tab of a tab row (the areas of the inventory, #466) into view. On phones
-   * the row scrolls sideways and a tab further right would otherwise be cut off.
+   * Centres the active tab of a tab row (areas of the inventory #466, days of a shift plan #650) inside the row.
+   * Only the row scrolls sideways: the scroll position is set directly, so the page never moves vertically.
    */
   function showActiveTab() {
     var active = document.querySelector(".nw-area-tabs [aria-current='page']");
-    if (active && active.scrollIntoView) {
-      active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    var row = active && active.closest(".nw-area-tabs");
+    if (row && row.scrollWidth > row.clientWidth) {
+      // Measured against the row itself, independent of which ancestor is positioned
+      var offset = active.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
+      var target = offset - (row.clientWidth - active.offsetWidth) / 2;
+      row.scrollLeft = Math.max(0, target);
     }
   }
-  document.addEventListener("DOMContentLoaded", showActiveTab);
+
+  /** Scroll containers that fade at an edge with more content: the day strip and tables marked nw-fade-scroll. */
+  var FADE_SELECTOR = ".nw-area-tabs, .nw-fade-scroll";
+
+  /**
+   * Marks every overflowing scroll container (FADE_SELECTOR) with nw-fade-start / nw-fade-end while more
+   * content lies beyond the left / right edge, so the CSS can fade that edge and hint that it scrolls (#650). Containers that fit get no class.
+   */
+  function updateTabFades() {
+    var rows = document.querySelectorAll(FADE_SELECTOR);
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var max = row.scrollWidth - row.clientWidth;
+      row.classList.toggle("nw-fade-start", max > 1 && row.scrollLeft > 1);
+      row.classList.toggle("nw-fade-end", max > 1 && row.scrollLeft < max - 1);
+      if (!row.hasAttribute("data-nw-fade-bound")) {
+        row.setAttribute("data-nw-fade-bound", "");
+        row.addEventListener("scroll", updateTabFades, { passive: true });
+      }
+    }
+  }
+
+  /** Places the active tab and refreshes the fades; runs on load and after htmx swapped new content in. */
+  function initTabs() {
+    showActiveTab();
+    updateTabFades();
+  }
+  document.addEventListener("DOMContentLoaded", initTabs);
   // Fonts and icons widen the tabs after DOMContentLoaded, so the tab is placed again once loaded.
-  window.addEventListener("load", showActiveTab);
+  window.addEventListener("load", initTabs);
+  window.addEventListener("resize", updateTabFades);
+  document.addEventListener("htmx:afterSwap", initTabs);
 
   apply();
   drawer(false);

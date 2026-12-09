@@ -74,7 +74,8 @@ def test_group_overview_tile_of_noten_points_to_the_module_start_page(
 
     overview = client.get("/g/beispiel").text
 
-    assert '<a class="nw-tile" href="/g/beispiel/music"><span>Noten</span>' in overview
+    assert '<a class="nw-overview-tile" href="/g/beispiel/music">' in overview
+    assert '<span class="nw-overview-tile-title">Noten</span>' in overview
 
 
 def test_group_created_in_the_app_starts_with_the_default_modules(

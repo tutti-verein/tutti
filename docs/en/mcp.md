@@ -188,7 +188,7 @@ Where a tool expects a `group`, it may be omitted if the member has exactly one 
 | `add_feedback` | Note one or several points as feedback on a project, with category and importance, e.g. dictated after the fête. A dry run by default; a point the member already noted with the same text is listed under `existing` and not created twice |
 | `evaluate_feedback` | Evaluate feedback: set status (`adopt` = carry into the template, `later`, `rejected`, `done`), category and importance of several entries and merge entries that say the same. A dry run by default (needs `organisation.feedback` or the project lead) |
 | `apply_feedback_to_template` | Carry an entry with status `adopt` into a template: a new task, a new checklist item or a task moved to other days. Only the preview by default (needs `organisation.feedback` or the project lead); with `dry_run=false` the template changes and the entry turns `done` (additionally needs `organisation.vorlagen`) |
-| `get_statistics` | Statistics of a group (needs `gruppe.verwalten`) |
+| `get_statistics` | Statistics of a group (needs `gruppe.verwalten` or a write right in a module that is switched on, then returns only the figures of those modules) |
 | `describe_api` | Routes of the API below a group with method, path, parameters, and JSON schema |
 | `call_api` | Call any JSON route below a group, the way to everything that has no tool of its own |
 

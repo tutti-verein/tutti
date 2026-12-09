@@ -63,7 +63,9 @@
   <form method="post" action="/g/{{ ctx.group.slug }}/organisation/milestones/{{ milestone.id }}/delete" class="nw-card" data-confirm="{{ _("Meilenstein „%(milestone_name)s“ wirklich löschen? Aufgaben, die darauf warten, warten danach nicht mehr.", milestone_name=milestone.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Aufgaben und Meilensteine, die darauf warten, verlieren diese Abhängigkeit.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Meilenstein löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Meilenstein löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

@@ -167,7 +167,9 @@
   </form>
   <form class="mt-2" method="post" action="{{ base }}/delete" data-confirm="{{ _("Kategorie „%(name)s“ mit allen Zusagen löschen?", name=category.name) }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kategorie löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Kategorie löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

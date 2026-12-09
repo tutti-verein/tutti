@@ -15,7 +15,7 @@ Role in a group.
 | `member` | Member |
 | `editor` | Music librarian |
 
-`Role` only summarizes which level someone has. The standard roles `board` (Board), `inventar` (Inventory manager) and `organisation` (Organization) are not part of it: someone who only holds those has `role` `member`. What someone may do is listed in `permissions`. An app admin without membership in a group appears there with `editor`.
+`Role` only summarizes which level someone has. The standard roles `board` (Board), `committee` (Committee), `inventar` (Inventory manager) and `organisation` (Organization) are not part of it: someone who only holds those has `role` `member`. What someone may do is listed in `permissions`. An app admin without membership in a group appears there with `editor`.
 
 ### AccountState
 
@@ -402,7 +402,7 @@ A permission a role can grant.
 |---|---|---|
 | `id` | UUID | |
 | `name` | text | |
-| `standard` | bool | Standard role (`member`, `board`, `editor`, `inventar`, `organisation`): the app manages it, it is read-only |
+| `standard` | bool | Standard role (`member`, `board`, `committee`, `editor`, `inventar`, `organisation`): the app manages it, it is read-only |
 | `permissions` | list of text | Keys of the permissions, sorted |
 | `member_count` | number | Number of members who hold the role |
 
@@ -445,6 +445,41 @@ A permission a role can grant.
 |---|---|---|
 | `key` | text | stable identifier: `noten`, `import`, `inventar`, `organisation` |
 | `label` | text | Name of the module for the interface |
+
+### OverviewAreaOut
+
+An area of the overview (#668), see `GET /g/{slug}/overview`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | stable identifier, e.g. `music`, `inventory`, `organisation`, `mine` (own things) |
+| `title` | text | heading in the language of the request |
+| `icon` | text | name of a Bootstrap Icons icon without prefix |
+| `order` | number | position among the areas, lower first (the list is already sorted); the order of the list is what counts, `order` rises along it (#672: position in the member's own order, no longer a fixed value of the area) |
+| `tiles` | list of [OverviewTileOut](#overviewtileout) | tiles in the member's order (#672), never empty; hidden ones only with `include_hidden=true`, then marked with `hidden` |
+
+### OverviewTileOut
+
+A tile of the overview (#668).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | text | stable identifier, e.g. `scores`, `setlists`, `inventory` |
+| `title` | text | title in the language of the request |
+| `description` | text | one short sentence in the language of the request, may be empty |
+| `icon` | text | name of a Bootstrap Icons icon without prefix, e.g. `file-music`; the app maps it to a symbol of its own |
+| `path` | text | web path below the group, e.g. `/music` or `/scores?status=incomplete` |
+| `hidden` | boolean | the member hid the tile (#672); only set with `include_hidden=true`, the app shows it in its edit mode |
+
+### OverviewPreferencesIn
+
+Own layout of the overview of a group (#672), body of `PUT /g/{slug}/overview/preferences`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `areas` | list of text | keys of the areas in the wanted order; those not named follow in default order (at most 50) |
+| `tiles` | object: area key to list of text | keys of the tiles per area in the wanted order; those not named follow behind their default predecessor (at most 100 per area) |
+| `hidden` | list of text | keys of the tiles to hide; empty shows everything (at most 500) |
 
 ### SuggestionOut
 

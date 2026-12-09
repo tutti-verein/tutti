@@ -34,7 +34,7 @@
   <i class="bi bi-basket" aria-hidden="true"></i>
   <strong>{{ _("Noch keine Tage.") }}</strong>
   <p>{{ _("Die Mitbringliste nutzt die Tage des Schichtplans.") }} {% if can_shifts %}{{ _("Lege dort zuerst die Tage an.") }}{% else %}{{ _("Sobald die Organisatoren Tage im Schichtplan anlegen, kannst du hier Kuchen und Salate planen.") }}{% endif %}</p>
-  {% if can_shifts %}<a class="btn btn-primary" href="{{ project_url }}/shifts/setup">{{ _("Tage anlegen") }}</a>{% endif %}
+  {% if can_shifts %}<div class="nw-actions justify-content-center"><a class="btn btn-primary" href="{{ project_url }}/shifts/setup">{{ _("Tage anlegen") }}</a></div>{% endif %}
 </div>
 {% else %}
 {% for day_list in bring.days %}

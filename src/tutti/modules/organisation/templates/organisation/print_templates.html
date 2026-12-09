@@ -80,7 +80,9 @@
   {% endif %}
   <form method="post" action="{{ base }}/slips/example">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Beispiel Kuchen anlegen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Beispiel Kuchen anlegen") }}</button>
+    </div>
   </form>
   <p class="form-text mt-2 mb-0">{{ _("Das Beispiel fragt neben den üblichen Zutaten die Hauptallergene ab, die in Kuchen vorkommen können. Ob und wie ihr am Stand kennzeichnen müsst, klärt ihr mit eurer Lebensmittelüberwachung.") }}</p>
 </section>

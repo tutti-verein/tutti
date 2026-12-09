@@ -273,5 +273,12 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
     if not count:
         return []
     return [
-        OverviewTile(_("Meine Ausrüstung ({count})").format(count=count), MINE_PATH, permission=OWN)
+        OverviewTile(
+            _("Meine Ausrüstung ({count})").format(count=count),
+            MINE_PATH,
+            permission=OWN,
+            icon="backpack",
+            description=_("Was dir die Gruppe ausgegeben hat."),
+            key="my-equipment",
+        )
     ]

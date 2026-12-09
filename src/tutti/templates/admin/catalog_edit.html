@@ -13,10 +13,10 @@
 <form method="post" action="/admin/catalog/{{ piece.id }}" class="nw-card nw-form">
   {% include "_csrf.html" %}
   {% include "admin/_catalog_fields.html" %}
-  <div><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
+  <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
 </form>
 <form method="post" action="/admin/catalog/{{ piece.id }}/delete" class="nw-section" data-confirm="{{ _("Das Referenzstück „%(title)s“ wirklich löschen?", title=piece.title) }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+  <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button></div>
 </form>
 {% endblock %}

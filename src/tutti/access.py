@@ -22,6 +22,7 @@ context, so a foreign id fails with 404 before the route body runs.
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -343,6 +344,36 @@ def require_admin(user: CurrentUser) -> User:
     return user
 
 
+class RequireRight(RequirePermission):
+    """Lets a route through for members for whom a check on the group context holds.
+
+    For pages whose right is no single permission but a rule over several (#666: the statistics
+    open for whoever may write in a module, the instruments follow the score archive). The
+    permission handed over is the one a route sweep of the tests treats as the demand of the
+    route; the check decides.
+    """
+
+    def __init__(self, permission: str, check: Callable[[GroupContext], bool]) -> None:
+        """Stores the representative permission and the rule.
+
+        :param permission: Key the route is known by, e.g. ``gruppe.verwalten``.
+        :param check: Rule over the group context, ``True`` lets the request through.
+        """
+        super().__init__(permission)
+        self.check = check
+
+    def __call__(self, context: GroupAccess) -> GroupContext:
+        """Applies the rule to the group context.
+
+        :param context: Group context of the request.
+        :return: The same context when the rule holds.
+        :raises HTTPException: 403 when it does not.
+        """
+        if not self.check(context):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
 GroupAdminAccess = Annotated[GroupContext, Depends(RequirePermission(GROUP_ADMIN))]
 RolesAdminAccess = Annotated[GroupContext, Depends(RequirePermission(ROLES_ADMIN))]
 AdminUser = Annotated[User, Depends(require_admin)]
@@ -468,6 +499,24 @@ def get_api_group_context(
 ApiGroupAccess = Annotated[GroupContext, Depends(get_api_group_context)]
 
 
+def get_api_member_context(context: ApiGroupAccess) -> GroupContext:
+    """Group context of a real member for API routes that change the own membership (#672).
+
+    Runs before the body is read. An app admin looking into a group has no membership and so no
+    layout of their own; like ``get_member_context`` this answers 404.
+
+    :param context: Group context of the Bearer token's user.
+    :return: The same context when the user is a member.
+    :raises HTTPException: 404 for the app admin without membership.
+    """
+    if not context.is_member:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return context
+
+
+ApiMemberAccess = Annotated[GroupContext, Depends(get_api_member_context)]
+
+
 class RequireApiPermission(RequirePermission):
     """Like ``RequirePermission`` for API routes, the group context comes from the token."""
 
@@ -479,6 +528,30 @@ class RequireApiPermission(RequirePermission):
         :raises HTTPException: 403 when it is not.
         """
         if not context.can(self.permission):
+            raise HTTPException(status.HTTP_403_FORBIDDEN)
+        return context
+
+
+class RequireApiRight(RequireApiPermission):
+    """Like ``RequireRight`` for API routes, the group context comes from the token."""
+
+    def __init__(self, permission: str, check: Callable[[GroupContext], bool]) -> None:
+        """Stores the representative permission and the rule.
+
+        :param permission: Key the route is known by, e.g. ``gruppe.verwalten``.
+        :param check: Rule over the group context, ``True`` lets the request through.
+        """
+        super().__init__(permission)
+        self.check = check
+
+    def __call__(self, context: ApiGroupAccess) -> GroupContext:  # type: ignore[override]
+        """Applies the rule to the group context.
+
+        :param context: Group context of the API request.
+        :return: The same context when the rule holds.
+        :raises HTTPException: 403 when it does not.
+        """
+        if not self.check(context):
             raise HTTPException(status.HTTP_403_FORBIDDEN)
         return context
 

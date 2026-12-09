@@ -17,6 +17,69 @@ class ModuleInfo(BaseModel):
     label: str = Field(description="Name of the module in the interface")
 
 
+class OverviewTileOut(BaseModel):
+    """A tile of the overview page of a group (#668)."""
+
+    key: str = Field(
+        description="Stable identifier of the tile, e.g. `scores`; stays the same across releases"
+    )
+    title: str = Field(description="Title in the language of the request")
+    description: str = Field(
+        description="One short sentence in the language of the request, may be empty"
+    )
+    icon: str = Field(
+        description="Name of a Bootstrap Icons icon without prefix, e.g. `file-music`; the app "
+        "maps it to its own symbol set (SF Symbols, Material)"
+    )
+    path: str = Field(
+        description="Web path below the group, e.g. `/music` or `/scores?status=incomplete`; "
+        "no `/g/{slug}` in front"
+    )
+    hidden: bool = Field(
+        default=False,
+        description="The member hid the tile on their overview (#672); only set with "
+        "`include_hidden=true`, an app shows it in its edit mode, dimmed, so it can be shown "
+        "again",
+    )
+
+
+class OverviewAreaOut(BaseModel):
+    """A heading of the overview page with the tiles the user may see in it (#668)."""
+
+    key: str = Field(description="Stable identifier of the area, e.g. `music` or `mine`")
+    title: str = Field(description="Heading in the language of the request")
+    icon: str = Field(description="Name of a Bootstrap Icons icon, see `OverviewTileOut.icon`")
+    order: int = Field(
+        description="Position among the areas, lower first (the list is sorted); the order of "
+        "the list is what counts, `order` rises along it (#672: it is the position in the "
+        "member's own order, no longer a fixed value of the area)"
+    )
+    tiles: list[OverviewTileOut] = Field(
+        description="Tiles in the member's order (#672), never empty; hidden ones only with "
+        "`include_hidden=true`, marked with `hidden`"
+    )
+
+
+class OverviewPreferencesIn(BaseModel):
+    """The personal layout of the overview of one group, set as a whole (#672)."""
+
+    areas: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Area keys in the wanted order; areas not named follow in their default order",
+    )
+    tiles: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Tile keys in the wanted order, by area key; tiles not named follow behind "
+        "their default predecessor",
+    )
+    hidden: list[str] = Field(
+        default_factory=list,
+        max_length=500,
+        description="Keys of the tiles to hide; an empty list shows everything",
+    )
+
+
 class GroupInfo(BaseModel):
     """A group of the user with their role and the modules the group uses."""
 

@@ -224,7 +224,8 @@ def test_owner_manages_roles_in_the_web(
     assert created.status_code == saved.status_code == deleted.status_code == 303
     assert role.name == "Kassenwart" and role.permission_keys == {"noten.lesen", "noten.schreiben"}
     assert "Kassenwart" in page and "Standard" in page
-    assert "role.create" in log and "role.update" in log and "Besitzerin" in log
+    assert "Rolle angelegt" in log and "Rolle geändert" in log and "Besitzerin" in log
+    assert "role.create" not in log
     assert db_session.get(GroupRole, role.id) is None
 
 
@@ -340,7 +341,7 @@ def test_api_roles_lifecycle(client: TestClient, idp: FakeIdp, db_session: Sessi
     assert {"gruppe.rollen", "noten.schreiben"} <= {p["key"] for p in permissions}
     assert created.status_code == 201 and created.json()["standard"] is False
     assert changed.json()["permissions"] == ["noten.lesen", "noten.schreiben"]
-    assert [r["standard"] for r in roles] == [True, True, True, True, True, False]
+    assert [r["standard"] for r in roles] == [True, True, True, True, True, True, False]
     assert {entry["action"] for entry in log} == {"role.create", "role.update"}
     # The API keeps writing the German text, whatever the log stores (#586)
     assert {entry["action"]: entry["detail"] for entry in log} == {

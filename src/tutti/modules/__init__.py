@@ -13,13 +13,20 @@ exist. Public routes of a module (share links) are not under a group path and ch
 """
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
 from sqlalchemy.orm import Session
 
-from tutti.access import ApiGroupAccess, GroupAccess, GroupContext
+from tutti.access import (
+    ApiGroupAccess,
+    GroupAccess,
+    GroupContext,
+    RequireApiRight,
+    RequireRight,
+)
 from tutti.calendar_feed.kinds import CalendarEntry, CalendarKind
 from tutti.config import Settings
 from tutti.display_text import shown
@@ -29,6 +36,7 @@ from tutti.i18n import N_, _
 from tutti.links.kinds import LinkKind
 from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
 from tutti.models import Group
+from tutti.overview_prefs import merge_order, read_prefs
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
 from tutti.references.kinds import ReferenceKind
 from tutti.stats.charts import OverviewChart
@@ -99,17 +107,99 @@ class ModuleRole:
 
 
 @dataclass(frozen=True)
+class OverviewArea:
+    """A heading of the overview page of a group that gathers related tiles (#668).
+
+    The core knows the areas "Für mich" and "Weiteres"; modules bring their own through
+    ``ModuleSpec.overview_areas`` and name them in their tiles. An area without a visible tile
+    is not shown.
+
+    :param key: stable identifier that ``OverviewTile.area`` refers to
+    :param title: heading of the area, marked with ``N_`` or ``_l``
+    :param icon: name of the icon in the icon set of the interface
+    :param order: position among the areas, lower first; equal values keep registry order
+    """
+
+    key: str
+    title: str
+    icon: str
+    order: int = 100
+
+
+# Key of the area for the member's own things, where tiles of ``personal_tiles`` land by default
+MINE_AREA_KEY = "mine"
+# Key of the area that catches tiles naming an area nobody registered
+OTHER_AREA_KEY = "other"
+# Areas of the core: "Für mich" comes last of the regular ones, "Weiteres" at the very end
+CORE_OVERVIEW_AREAS = (
+    OverviewArea(MINE_AREA_KEY, N_("Für mich"), "person", 900),
+    OverviewArea(OTHER_AREA_KEY, N_("Weiteres"), "three-dots", 1000),
+)
+
+
+@dataclass(frozen=True)
 class OverviewTile:
     """One tile of a module on the overview page of a group.
 
     :param label: title of the tile
     :param path: path below ``/g/{slug}``, may carry a query string
     :param permission: permission that shows the tile, ``None`` for every member of the group
+    :param icon: name of the icon in the icon set of the interface
+    :param description: one short sentence under the title, marked with ``N_`` or ``_l``
+    :param area: key of the ``OverviewArea`` the tile is listed under. Empty: a personal tile
+        (``personal_tiles``, the member's own things) goes under "Für mich", else "Weiteres".
+    :param key: stable identifier of the tile, unique among all tiles; the native apps (#668)
+        recognise a tile by it across releases, so it never changes once published
     """
 
     label: str
     path: str
     permission: str | None = None
+    icon: str = "grid"
+    description: str = ""
+    area: str = ""
+    key: str = ""
+
+
+@dataclass(frozen=True)
+class OverviewLink:
+    """A tile as the overview page shows it: translated, with the full path.
+
+    :param title: translated title
+    :param url: full path including ``/g/{slug}``
+    :param icon: name of the icon
+    :param description: translated short sentence, may be empty
+    :param key: stable identifier of the tile
+    :param hidden: the member hid the tile on their overview page (#672); only set when the
+        overview is built with ``include_hidden``
+    """
+
+    title: str
+    url: str
+    icon: str
+    description: str
+    key: str = ""
+    hidden: bool = False
+
+
+@dataclass(frozen=True)
+class OverviewSection:
+    """One area of the overview page with the tiles the member sees in it.
+
+    :param area: the area (heading and icon)
+    :param tiles: tiles in registry order, never empty
+    """
+
+    area: OverviewArea
+    tiles: tuple[OverviewLink, ...]
+
+    @property
+    def title(self) -> str:
+        """Gives the heading of the area in the language of the current request.
+
+        :return: Translated title.
+        """
+        return shown(self.area.title)
 
 
 @dataclass(frozen=True)
@@ -180,6 +270,8 @@ class ModuleSpec:
     :param shop_permission: permission that lets a member maintain the shop list of the group
         (``/g/{slug}/admin/shops``, #490) because the module records purchases; ``None`` for a
         module without purchase data. The list is shared by all modules.
+    :param overview_areas: headings the module adds to the overview page; its ``tiles`` name them
+        through ``OverviewTile.area`` (#668). Areas of several modules share one list.
     :param personal_tiles: tiles for the overview page that depend on the member's own data
         (e.g. "Meine Ausrüstung" only while something is issued), called when that page is
         opened; shown whether or not the member may read the module.
@@ -210,6 +302,7 @@ class ModuleSpec:
     nav_icon: str = "grid"
     nav_menu: str | None = None
     tiles: tuple[OverviewTile, ...] = ()
+    overview_areas: tuple[OverviewArea, ...] = ()
     admin_nav: tuple[NavEntry, ...] = ()
     template_dir: Path | None = field(default=None)
     stat_figures: tuple[StatFigure, ...] = ()
@@ -705,36 +798,69 @@ def group_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
     return [link for section in group_nav_sections(ctx, current_path) for link in section.links]
 
 
-def group_tiles(ctx: GroupContext) -> list[tuple[str, str]]:
-    """Builds the overview tiles from the tiles of all modules.
+def overview_sections(
+    db: Session | None, ctx: GroupContext, *, include_hidden: bool = False
+) -> list[OverviewSection]:
+    """Builds the overview page of a group: the tiles of all modules sorted into their areas (#668).
 
+    The member's own layout (``Membership.overview_prefs``, #672) orders areas and tiles and hides
+    tiles; see ``tutti.overview_prefs.merge_order`` for where areas and tiles missing from the
+    saved lists land. Rights come first: a tile the user may not see is never part of the result,
+    hidden or not. An app admin who is no member has no layout and gets the default.
+
+    :param db: Database session of the request, for the personal tiles; ``None`` leaves them out.
     :param ctx: Group, user and permissions of the request.
-    :return: Pairs of label and full path the user may see, in registry order.
+    :param include_hidden: ``True`` keeps the tiles the member hid, marked ``hidden=True`` (edit
+        mode, API); otherwise they are left out and an area with nothing left disappears.
+    :return: Areas ordered by the member's layout, by default ``OverviewArea.order`` (then registry
+        order), with the tiles the user may see, in the member's order, by default registry order;
+        areas without a visible tile are left out, and so are the tiles of modules that are off.
+        Tiles naming an unknown area land in "Weiteres".
     """
     base = f"/g/{ctx.group.slug}"
-    return [
-        (shown(tile.label), base + tile.path)
-        for module in usable_modules(ctx)
-        for tile in module.tiles
-        if not tile.permission or ctx.can(tile.permission)
-    ]
-
-
-def personal_group_tiles(db: Session, ctx: GroupContext) -> list[tuple[str, str]]:
-    """Builds the overview tiles that depend on the member's own data (``personal_tiles``).
-
-    :param db: Database session of the request.
-    :param ctx: Group, user and permissions of the request.
-    :return: Pairs of label and full path, in registry order; switched-off modules give none.
-    """
-    base = f"/g/{ctx.group.slug}"
-    return [
-        (shown(tile.label), base + tile.path)
-        for module in enabled_modules(ctx.group)
-        if module.personal_tiles is not None
-        for tile in module.personal_tiles(db, ctx)
-        if not tile.permission or ctx.can(tile.permission)
-    ]
+    modules = enabled_modules(ctx.group)
+    areas: dict[str, OverviewArea] = {}
+    for area in (*(a for m in modules for a in m.overview_areas), *CORE_OVERVIEW_AREAS):
+        areas.setdefault(area.key, area)
+    tiles: list[OverviewTile] = []
+    for module in modules:
+        if module.read_permission is None or ctx.can(module.read_permission):
+            tiles.extend(module.tiles)
+        if db is not None and module.personal_tiles is not None:
+            tiles.extend(
+                replace(tile, area=tile.area or MINE_AREA_KEY)
+                for tile in module.personal_tiles(db, ctx)
+            )
+    prefs = read_prefs(getattr(ctx.membership, "overview_prefs", None) if ctx.is_member else None)
+    grouped: dict[str, list[OverviewLink]] = {}
+    for tile in tiles:
+        if tile.permission and not ctx.can(tile.permission):
+            continue
+        hidden = bool(tile.key) and tile.key in prefs.hidden
+        if hidden and not include_hidden:
+            continue
+        key = tile.area if tile.area in areas else OTHER_AREA_KEY
+        grouped.setdefault(key, []).append(
+            OverviewLink(
+                shown(tile.label),
+                base + tile.path,
+                tile.icon,
+                shown(tile.description) if tile.description else "",
+                tile.key,
+                hidden,
+            )
+        )
+    position = {key: index for index, key in enumerate(areas)}
+    default_order = sorted(grouped, key=lambda key: (areas[key].order, position[key]))
+    sections = []
+    for key in merge_order(default_order, prefs.areas):
+        links = grouped[key]
+        # Tiles without a key cannot be named in a layout: they stay behind the keyed ones
+        keyed = {link.key: link for link in links if link.key}
+        ordered = [keyed[k] for k in merge_order(list(keyed), prefs.tiles.get(key, ()))]
+        ordered.extend(link for link in links if not link.key)
+        sections.append(OverviewSection(areas[key], tuple(ordered)))
+    return sections
 
 
 def terms_scope_sections(group: Group) -> list[tuple[str, str, tuple[TermsScope, ...]]]:
@@ -774,13 +900,22 @@ GROUP_ADMIN_ENTRIES = (
     NavEntry("roles", N_("Rollen"), "shield-check", "/admin/roles", ROLES_ADMIN),
 )
 # Instruments and their names on parts: set up for the score archive, so shown in its section while
-# the group has it on, else under "Gruppe" (members still name their instruments)
+# the group has it on, for whoever writes in the archive (``noten.schreiben``, #666). Without the
+# score archive they stay a task of who runs the group, under "Gruppe" (members still name their
+# instruments). ``may_manage_instruments`` is the rule the routes apply, the two entries follow it.
 INSTRUMENTS_ENTRY = NavEntry(
     "instruments",
     N_("Instrumente & Stimmen"),
     "music-note-beamed",
     "/admin/instruments",
     GROUP_ADMIN,
+)
+SCORES_INSTRUMENTS_ENTRY = NavEntry(
+    "instruments",
+    N_("Instrumente & Stimmen"),
+    "music-note-beamed",
+    "/admin/instruments",
+    "noten.schreiben",
 )
 # Loan terms per scope (#419) and the lines to sign on the slip (#420): shown to whoever may change
 # the text of at least one scope or runs the group, so it has no single permission and is added by
@@ -796,11 +931,11 @@ SHOPS_ENTRY = NavEntry("shops", N_("Shops & Händler"), "shop", "/admin/shops")
 # Its section "Einkauf", after the loan terms, so the first page of the administration stays the
 # one of the modules
 PURCHASES_SECTION = ("purchases", N_("Einkauf"), "cart")
-# "Auswertung": figures about the group
-EVALUATION_ENTRIES = (
-    NavEntry("stats", N_("Statistik"), "bar-chart", "/admin/stats", GROUP_ADMIN),
-    NavEntry("usage", N_("Verbrauch"), "speedometer2", "/admin/usage", GROUP_ADMIN),
-)
+# "Auswertung": figures about the group. The statistics open for whoever may write in a module or
+# runs the group (``may_see_stats``, #666), so that entry has no single permission and is added by
+# ``group_admin_sections`` itself; the usage of the account stays with who runs the group.
+STATS_ENTRY = NavEntry("stats", N_("Statistik"), "bar-chart", "/admin/stats")
+USAGE_ENTRY = NavEntry("usage", N_("Verbrauch"), "speedometer2", "/admin/usage", GROUP_ADMIN)
 # Key of the module whose section takes the instruments
 SCORES_MODULE = "noten"
 
@@ -853,6 +988,88 @@ def may_manage_shops(ctx: GroupContext) -> bool:
     )
 
 
+def write_permissions(module: ModuleSpec) -> frozenset[str]:
+    """Names the permissions of a module that are a right to write in it (#666).
+
+    Every permission of the module except its read right (``read_permission``), those the
+    standard member role holds (``for_members``) and the personal ones that only concern the
+    member's own things (``Permission.personal``). Lending, sharing, templates, helpers and the
+    import wizard count: whoever holds one of them works in the module and is no mere reader.
+
+    :param module: The module.
+    :return: Permission keys, empty for a module with nothing but reading.
+    """
+    return frozenset(
+        permission.key
+        for permission in module.permissions
+        if not permission.for_members
+        and not permission.personal
+        and permission.key != module.read_permission
+    )
+
+
+def writable_modules(ctx: GroupContext) -> tuple[ModuleSpec, ...]:
+    """Lists the modules of the group in which the user holds a right to write.
+
+    :param ctx: Group context of the request.
+    :return: Specs of the switched-on modules, in registry order, with at least one of their
+        ``write_permissions`` held. The board holds all of them.
+    """
+    return tuple(
+        module
+        for module in enabled_modules(ctx.group)
+        if any(ctx.can(key) for key in write_permissions(module))
+    )
+
+
+def may_see_stats(ctx: GroupContext) -> bool:
+    """Tells whether the statistics of the group open for the user (#666).
+
+    :param ctx: Group context of the request.
+    :return: ``True`` for who runs the group (``gruppe.verwalten``) and for whoever may write in
+        at least one switched-on module; plain members and pure readers do not see them.
+    """
+    return ctx.can(GROUP_ADMIN) or bool(writable_modules(ctx))
+
+
+def stats_module_keys(ctx: GroupContext) -> frozenset[str] | None:
+    """Names the modules whose figures the user sees on the statistics (#666).
+
+    Figures about stock, loans and money of a module go only to those who work in it, so a
+    Notenwart sees no inventory purchase prices.
+
+    :param ctx: Group context of the request.
+    :return: Keys of the modules the user writes in, ``None`` for who runs the group (everything).
+    """
+    if ctx.can(GROUP_ADMIN):
+        return None
+    return frozenset(module.key for module in writable_modules(ctx))
+
+
+def may_manage_instruments(ctx: GroupContext) -> bool:
+    """Tells whether the user may maintain the instruments and their names on parts (#666).
+
+    The list belongs to the score archive: while the group has it on, whoever writes in it
+    (``noten.schreiben``) maintains it; without the archive it stays with who runs the group.
+
+    :param ctx: Group context of the request.
+    :return: ``True`` when the matching right is held; the board holds both.
+    """
+    if module_enabled(ctx.group, SCORES_MODULE):
+        return ctx.can("noten.schreiben")
+    return ctx.can(GROUP_ADMIN)
+
+
+# Dependencies of the routes that follow these rules, for the web pages and the API; they name
+# ``gruppe.verwalten`` and ``noten.schreiben`` as the permission the route sweep of the tests knows
+# them by, the rule above decides
+InstrumentsAccess = Annotated[
+    GroupContext, Depends(RequireRight("noten.schreiben", may_manage_instruments))
+]
+GroupStatsAccess = Annotated[GroupContext, Depends(RequireRight(GROUP_ADMIN, may_see_stats))]
+ApiGroupStatsAccess = Annotated[GroupContext, Depends(RequireApiRight(GROUP_ADMIN, may_see_stats))]
+
+
 def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSection]:
     """Builds the sections of the group administration (#466).
 
@@ -861,8 +1078,9 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
     :return: "Gruppe", one section per module with pages that set it up (``admin_nav``, the
         score archive with the instruments), "Ausleihe" with the loan terms (when the group has
         scopes of them and the page opens for the user, ``slip_settings.may_open_terms_page``),
-        "Einkauf" with the shop list (#490, ``may_manage_shops``) and "Auswertung"; only pages
-        the role allows, sections without one are left out.
+        "Einkauf" with the shop list (#490, ``may_manage_shops``) and "Auswertung" (statistics for
+        ``may_see_stats``, usage for who runs the group); only pages the role allows, sections
+        without one are left out.
     """
     # Imported here: loans.terms reads the scopes from this registry
     from tutti.loans.slip_settings import may_open_terms_page
@@ -871,6 +1089,7 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
     modules = enabled_modules(ctx.group)
     scores_on = any(module.key == SCORES_MODULE for module in modules)
     group_entries = (*GROUP_ADMIN_ENTRIES, *(() if scores_on else (INSTRUMENTS_ENTRY,)))
+    evaluation = ((STATS_ENTRY,) if may_see_stats(ctx) else ()) + (USAGE_ENTRY,)
     has_scopes = any(scopes for _key, _label, scopes in terms_scope_sections(ctx.group))
     candidates = [
         ("group", N_("Gruppe"), "people", group_entries),
@@ -879,13 +1098,13 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
                 module.key,
                 module.label,
                 module.nav_icon,
-                (INSTRUMENTS_ENTRY,) * (module.key == SCORES_MODULE) + module.admin_nav,
+                (SCORES_INSTRUMENTS_ENTRY,) * (module.key == SCORES_MODULE) + module.admin_nav,
             )
             for module in modules
         ),
         (*LOANS_SECTION, (LOAN_TERMS_ENTRY,) if has_scopes and may_open_terms_page(ctx) else ()),
         (*PURCHASES_SECTION, (SHOPS_ENTRY,) if may_manage_shops(ctx) else ()),
-        ("evaluation", N_("Auswertung"), "bar-chart", EVALUATION_ENTRIES),
+        ("evaluation", N_("Auswertung"), "bar-chart", evaluation),
     ]
     sections = []
     for key, label, icon, entries in candidates:

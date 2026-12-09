@@ -34,6 +34,9 @@ from tutti.loadtest.identities import (
     identity,
 )
 from tutti.loadtest.seed import (
+    CUSTOM_LAYOUT_AREAS,
+    CUSTOM_LAYOUT_HIDDEN,
+    CUSTOM_LAYOUT_TILES,
     FORSCORE_PARTS,
     LOAN_TERMS,
     ONBOARDING_EVERY,
@@ -64,6 +67,7 @@ from tutti.models import (
     User,
 )
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
+from tutti.overview_prefs import normalize_prefs, read_prefs
 
 from .factories import make_group
 
@@ -617,6 +621,28 @@ def test_seed_leaves_the_onboarding_open_for_part_of_the_members(
     assert {state for state, _ in rows} == {OnboardingState.OPEN, OnboardingState.DONE}
 
 
+@pytest.mark.parametrize(("share", "expected"), [(0.0, 0), (1.0, 4)])
+def test_seed_gives_a_share_of_the_members_their_own_start_page(
+    db_session: Session, settings: Settings, share: float, expected: int
+) -> None:
+    """``custom_layouts`` decides how many memberships store a layout, in the stored form (#672)."""
+    size = SeedSize(
+        groups=1, members=4, score_sets=0, parts=1, items=0, repertoire=0, custom_layouts=share
+    )
+    seed(db_session, settings, size)
+
+    stored = db_session.scalars(
+        select(Membership.overview_prefs).where(Membership.overview_prefs.is_not(None))
+    ).all()
+
+    assert len(stored) == expected
+    for prefs in stored:
+        assert prefs == normalize_prefs(
+            CUSTOM_LAYOUT_AREAS, CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN
+        )
+        assert read_prefs(prefs).hidden == frozenset(CUSTOM_LAYOUT_HIDDEN)
+
+
 def test_seed_plans_projects_with_packages_tasks_and_milestones(
     db_session: Session, settings: Settings
 ) -> None:
@@ -1032,3 +1058,10 @@ def test_seed_spreads_finished_tasks_over_the_months(
     assert all(task.completed_at is None for task in tasks if task.status != TaskStatus.DONE)
     months = {to_local(task.completed_at).strftime("%Y-%m") for task in done}
     assert len(months) >= 3
+
+
+def test_locustfile_app_user_reads_the_overview_tiles() -> None:
+    """The app user calls the overview of its group after ``/api/v1/me`` (#668)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert '"/api/v1/g/[slug]/overview"' in text

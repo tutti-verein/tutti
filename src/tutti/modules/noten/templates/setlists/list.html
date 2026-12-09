@@ -32,7 +32,9 @@
   <strong>{{ _("Noch keine Setlists.") }}</strong>
   {% if ctx.can("noten.schreiben") %}
   <p>{{ _("Lege eine Setlist für euren nächsten Auftritt an und füge Stücke aus den Noten hinzu.") }}</p>
-  <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/setlists/new">{{ _("Setlist anlegen") }}</a>
+  <div class="nw-actions justify-content-center">
+    <a class="btn btn-primary" href="/g/{{ ctx.group.slug }}/setlists/new">{{ _("Setlist anlegen") }}</a>
+  </div>
   {% else %}
   <p>{{ _("Dein Notenwart legt die Setlists für eure Auftritte an.") }}</p>
   {% endif %}

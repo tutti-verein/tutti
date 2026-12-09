@@ -79,7 +79,9 @@
   <form method="post" action="{{ action }}/delete" class="nw-card" data-confirm="{{ _('Anfrage von der Liste nehmen?') }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Die Person bleibt in der Kartei.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Von der Liste nehmen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Von der Liste nehmen") }}</button>
+    </div>
   </form>
 </section>
 

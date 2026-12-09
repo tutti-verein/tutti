@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the personal overview layout (#672): button, hint and edit mode.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Startseite anpassen"
+msgstr "Customize home page"
+
+msgid "%(num)s Kachel ausgeblendet"
+msgid_plural "%(num)s Kacheln ausgeblendet"
+msgstr[0] "%(num)s tile hidden"
+msgstr[1] "%(num)s tiles hidden"
+
+msgid "anpassen"
+msgstr "customize"
+
+msgid "Ordne Bereiche und Kacheln neu an oder blende Kacheln aus, die du nicht brauchst. Das gilt nur für dich. Die Rechte ändern sich dadurch nicht."
+msgstr "Rearrange areas and tiles or hide tiles you do not need. This only applies to you. Your permissions do not change."
+
+msgid "Reihenfolge und ausgeblendete Kacheln zurücksetzen?"
+msgstr "Reset the order and show all hidden tiles?"
+
+msgid "%(name)s nach oben"
+msgstr "Move %(name)s up"
+
+msgid "%(name)s nach unten"
+msgstr "Move %(name)s down"
+
+msgid "ausgeblendet"
+msgstr "hidden"
+
+msgid "%(name)s anzeigen"
+msgstr "Show %(name)s"

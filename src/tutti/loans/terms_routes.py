@@ -7,11 +7,13 @@ the texts of the club can be compared. The permission is the one of the scope
 (``noten.schreiben``, ``inventar.schreiben``), the board holds all.
 
 Below the terms the page switches the lines to sign on the slip (#420, ``loans.slip_settings``),
-a setting of the whole group: only who runs the group (``gruppe.verwalten``) changes it, everyone
-else on the page sees it read only. So the page opens for whoever may change at least one scope
-or runs the group. Non-members get 404 from ``GroupAccess``, a member with neither 403, a group
-without a module with loan terms 404 (it lends nothing that a slip could print). A read-only
-account refuses both forms in ``load_group_context``.
+a setting of the whole group. The page opens for whoever runs the group
+(``gruppe.verwalten``) or may change the terms of at least one scope (the write right of a lending
+module, #666), and each of them may both switch the signature lines and change the terms of
+their own scopes.
+Non-members get 404 from ``GroupAccess``, a member with neither 403, a group without a module
+with loan terms 404 (it lends nothing that a slip could print). A read-only account refuses both
+forms in ``load_group_context``.
 """
 
 from typing import Annotated
@@ -183,7 +185,7 @@ def save_signatures(
     :param signatures: Whether the slip prints the confirmation and the lines to sign.
     :param guardian_line: Whether it adds the line for a parent or guardian.
     :return: Redirect to the section on the page.
-    :raises HTTPException: 403 for whoever does not run the group.
+    :raises HTTPException: 403 for whoever neither runs the group nor writes in a lending module.
     """
     if not may_change_slip_settings(ctx):
         raise HTTPException(status.HTTP_403_FORBIDDEN)

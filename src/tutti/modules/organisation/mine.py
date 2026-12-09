@@ -412,5 +412,12 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
     if not count:
         return []
     return [
-        OverviewTile(_("Meine Aufgaben ({count})").format(count=count), MINE_PATH, permission=OWN)
+        OverviewTile(
+            _("Meine Aufgaben ({count})").format(count=count),
+            MINE_PATH,
+            permission=OWN,
+            icon="clipboard-check",
+            description=_("Aufgaben, die dir zugeteilt sind."),
+            key="my-tasks",
+        )
     ]

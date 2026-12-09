@@ -33,7 +33,9 @@
     </div>
     {% endfor %}
   </div>
-  <button class="btn btn-outline-secondary nw-section"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+  <div class="nw-actions nw-section">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Neu prüfen") }}</button>
+  </div>
 </form>
 
 <section class="nw-section" aria-labelledby="preview-heading">
@@ -78,7 +80,9 @@
     {% include "_csrf.html" %}
     <input type="hidden" name="table" value="{{ table_json }}">
     {% for key, index in mapping.items() %}<input type="hidden" name="map_{{ key }}" value="{{ index }}">{% endfor %}
-    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Notensatz anlegen", "%(num)s Notensätze anlegen", report.importable) }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ ngettext("%(num)s Notensatz anlegen", "%(num)s Notensätze anlegen", report.importable) }}</button>
+    </div>
     {% if report.count("error") or report.count("skip") %}<p class="form-text">{{ _("Zeilen mit Fehlern und übersprungene Zeilen werden nicht angelegt. Die Notensätze haben noch keine Stimmen und stehen auf „fehlt“.") }}</p>{% endif %}
   </form>
   {% else %}

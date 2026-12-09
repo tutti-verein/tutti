@@ -937,18 +937,6 @@ msgstr "Line for parents or guardians"
 msgid "Gilt nur zusammen mit den Unterschriftszeilen. Tutti kennt kein Geburtsdatum, die Zeile „Unterschrift Erziehungsberechtigte/r (bei Minderjährigen)“ steht deshalb auf jedem Schein."
 msgstr "Only applies together with the signature lines. Tutti does not know dates of birth, so the line “Parent or guardian signature (for minors)” is printed on every slip."
 
-msgid "Der Schein druckt keine Unterschriftszeilen."
-msgstr "The slip prints no signature lines."
-
-msgid "Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen, auch für Erziehungsberechtigte."
-msgstr "The slip prints a confirmation of receipt with signature lines, including one for parents or guardians."
-
-msgid "Der Schein druckt eine Empfangsbestätigung mit Unterschriftszeilen."
-msgstr "The slip prints a confirmation of receipt with signature lines."
-
-msgid "Nur lesbar: Ändern darf, wer die Gruppe verwaltet."
-msgstr "Read only: Only those who manage the group can change this."
-
 msgid "%(shown)s von %(num)s Mitglied"
 msgid_plural "%(shown)s von %(num)s Mitgliedern"
 msgstr[0] "%(shown)s of %(num)s member"
@@ -1016,3 +1004,21 @@ msgstr "removed: {keys}"
 
 msgid "Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo drucken sie nicht."
 msgstr "PDF printouts like the loan slip and the shift plan need the logo as PNG or JPEG, WebP works too. They do not print an SVG logo."
+
+msgid "Rolle angelegt"
+msgstr "Role created"
+
+msgid "Rolle geändert"
+msgstr "Role changed"
+
+msgid "Rolle gelöscht"
+msgstr "Role deleted"
+
+msgid "Mitglied hinzugefügt"
+msgstr "Member added"
+
+msgid "Rollen geändert"
+msgstr "Roles changed"
+
+msgid "Mitglied entfernt"
+msgstr "Member removed"

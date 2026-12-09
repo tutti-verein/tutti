@@ -1,0 +1,84 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Edit mode of the overview (#672): every area and tile of the member, the hidden ones dimmed. Each action is
+   a small POST form; with JS htmx swaps `#overview-edit` after the redirect, without JS the browser follows the
+   redirect to the same page and jumps to the changed element (its id is the fragment). Edge buttons are
+   disabled. Tiles without a key cannot be named in a layout and get no controls. `overview-edit.js` puts the
+   focus back on a working button after a swap. #}
+{% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/overview-edit.js') }}" defer></script>{% endblock %}
+{% block content %}
+{% set base = "/g/" ~ ctx.group.slug ~ "/overview/edit" %}
+<header class="nw-edit-head">
+  <h1>{{ _("Startseite anpassen") }}</h1>
+  <p>{{ _("Ordne Bereiche und Kacheln neu an oder blende Kacheln aus, die du nicht brauchst. Das gilt nur für dich. Die Rechte ändern sich dadurch nicht.") }}</p>
+</header>
+<div id="overview-edit" hx-target="this" hx-select="#overview-edit" hx-swap="outerHTML">
+  <div class="nw-edit-toolbar nw-actions">
+    <form method="post" action="{{ base }}/reset" hx-post="{{ base }}/reset" hx-confirm="{{ _("Reihenfolge und ausgeblendete Kacheln zurücksetzen?") }}">
+      {% include "_csrf.html" %}
+      <button id="overview-reset" class="btn btn-outline-secondary" type="submit"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</button>
+    </form>
+    <a id="overview-done" class="btn btn-primary" href="/g/{{ ctx.group.slug }}"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Fertig") }}</a>
+  </div>
+  {% for section in sections %}
+  {% set area_loop = loop %}
+  {% set area_name = section.title %}
+  <section class="nw-edit-area" aria-labelledby="edit-area-{{ section.area.key }}">
+    <div class="nw-edit-area-head" id="area-{{ section.area.key }}">
+      <h2 id="edit-area-{{ section.area.key }}" class="nw-overview-area-title"><i class="bi bi-{{ section.area.icon }}" aria-hidden="true"></i><span>{{ area_name }}</span></h2>
+      <div class="nw-edit-controls">
+        {% for direction, icon, label, at_edge in [
+          ("up", "arrow-up", _("%(name)s nach oben", name=area_name), area_loop.first),
+          ("down", "arrow-down", _("%(name)s nach unten", name=area_name), area_loop.last)] %}
+        <form method="post" action="{{ base }}/area/move" hx-post="{{ base }}/area/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="area" value="{{ section.area.key }}">
+          <input type="hidden" name="direction" value="{{ direction }}">
+          <button id="area-{{ section.area.key }}-{{ direction }}" class="btn btn-outline-secondary nw-edit-move" type="submit" aria-label="{{ label }}" title="{{ label }}" data-fallback="area-{{ section.area.key }}-{{ 'down' if direction == 'up' else 'up' }}"{% if at_edge %} disabled{% endif %}><i class="bi bi-{{ icon }}" aria-hidden="true"></i></button>
+        </form>
+        {% endfor %}
+      </div>
+    </div>
+    <ul class="nw-edit-tiles">
+      {% for tile in section.tiles %}
+      {% set tile_loop = loop %}
+      <li id="tile-{{ tile.key }}" class="nw-edit-tile{% if tile.hidden %} nw-edit-tile-hidden{% endif %}">
+        <i class="bi bi-{{ tile.icon }}" aria-hidden="true"></i>
+        <span class="nw-tile-body">
+          <span class="nw-overview-tile-title">{{ tile.title }}{% if tile.hidden %} <span class="nw-badge">{{ _("ausgeblendet") }}</span>{% endif %}</span>
+          {% if tile.description %}<span class="nw-tile-desc">{{ tile.description }}</span>{% endif %}
+        </span>
+        {% if tile.key %}
+        <div class="nw-edit-controls">
+          <form method="post" action="{{ base }}/tile/visibility" hx-post="{{ base }}/tile/visibility">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="tile" value="{{ tile.key }}">
+            <input type="hidden" name="hidden" value="{{ 'false' if tile.hidden else 'true' }}">
+            {% set show_label = _("%(name)s anzeigen", name=tile.title) %}
+            <button id="tile-{{ tile.key }}-visible" class="nw-edit-switch" type="submit" role="switch" aria-checked="{{ 'false' if tile.hidden else 'true' }}" aria-label="{{ show_label }}" title="{{ show_label }}"><span class="nw-edit-switch-track" aria-hidden="true"></span><span>{{ _("Anzeigen") }}</span></button>
+          </form>
+          {% for direction, icon, label, at_edge in [
+            ("up", "arrow-up", _("%(name)s nach oben", name=tile.title), tile_loop.first),
+            ("down", "arrow-down", _("%(name)s nach unten", name=tile.title), tile_loop.last)] %}
+          <form method="post" action="{{ base }}/tile/move" hx-post="{{ base }}/tile/move">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="tile" value="{{ tile.key }}">
+            <input type="hidden" name="direction" value="{{ direction }}">
+            <button id="tile-{{ tile.key }}-{{ direction }}" class="btn btn-outline-secondary nw-edit-move" type="submit" aria-label="{{ label }}" title="{{ label }}" data-fallback="tile-{{ tile.key }}-{{ 'down' if direction == 'up' else 'up' }}"{% if at_edge %} disabled{% endif %}><i class="bi bi-{{ icon }}" aria-hidden="true"></i></button>
+          </form>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-grid" aria-hidden="true"></i>
+    <strong>{{ _("Hier gibt es noch nichts zu tun.") }}</strong>
+    <p>{{ _("Sobald ein Bereich für deine Rolle freigeschaltet ist, erscheint er hier.") }}</p>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

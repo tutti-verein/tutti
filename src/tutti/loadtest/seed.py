@@ -133,6 +133,7 @@ from tutti.modules.organisation.blueprint import read_project
 from tutti.modules.organisation.plan_templates import people_of, save_as_template
 from tutti.modules.organisation.service import TASK_KIND
 from tutti.musical_keys import KEY_CHOICES, MusicalKey
+from tutti.overview_prefs import normalize_prefs
 from tutti.purchase import PurchaseValues
 from tutti.quotas.reconcile import reconcile_all
 from tutti.seed.loans import CLOTHING_TERMS, INSTRUMENT_TERMS
@@ -232,6 +233,12 @@ LOSS_SHARE = 0.2
 # Every how many members one still has the onboarding open (#534, after "Später"), so the pages of
 # the group check its steps; they keep their instrument, so no note shows and "Meine Mappe" works
 ONBOARDING_EVERY = 10
+# Layouts of the start page of members who arranged it themselves (#672): areas in reverse
+# order, two tiles of the first area swapped and one tile hidden, so the overview of the seed
+# carries a stored layout and not only the default
+CUSTOM_LAYOUT_AREAS = ["organisation", "inventory", "music"]
+CUSTOM_LAYOUT_TILES = {"music": ["setlists", "scores"]}
+CUSTOM_LAYOUT_HIDDEN = ["incomplete-scores"]
 REPORT_TEXTS = [
     "Delle im Schallbecher nach dem Umzug",
     "Ventil geht schwer",
@@ -304,6 +311,8 @@ class SeedSize:
         ``FEEDBACK_MERGE_EVERY``-th merged into the one before; 0 for none.
     :ivar calendar_feeds: Members per group with a calendar subscription of every kind (#604),
         fetched by Locust with ``loadtest_calendar_token``; 0 for none.
+    :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the start page
+        (#672), see ``CUSTOM_LAYOUT_AREAS``; 0 for none.
     """
 
     groups: int = 300
@@ -333,6 +342,7 @@ class SeedSize:
     linked_setlists: int = 2
     feedback: int = 60
     calendar_feeds: int = 10
+    custom_layouts: float = 0.3
 
 
 class SeedError(Exception):
@@ -527,6 +537,11 @@ def seed_group(
     members = []
     for index, (person, user) in enumerate(zip(people, users, strict=True)):
         membership = Membership(user_id=user.id, group_id=group.id)
+        # Own random source: drawing from ``rng`` would shift every other value of the group
+        if random.Random(f"layout-{number}-{index}").random() < size.custom_layouts:
+            membership.overview_prefs = normalize_prefs(
+                CUSTOM_LAYOUT_AREAS, CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN
+            )
         set_standard_role(db, membership, Role.EDITOR if person.editor else Role.MEMBER)
         if person.editor:
             # The Notenwart also runs the group, so Locust can open the statistics page (#373)

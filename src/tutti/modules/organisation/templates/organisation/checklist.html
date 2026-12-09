@@ -90,7 +90,9 @@
   <form method="post" action="{{ base }}/reset" class="nw-card" data-confirm="{{ _("Alle Haken von „%(name)s“ entfernen?", name=checklist.name) }}">
     {% include "_csrf.html" %}
     <p class="nw-muted">{{ _("Entfernt alle Haken, etwa für den zweiten Festtag. Die Punkte bleiben.") }}</p>
-    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Alle Haken entfernen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Alle Haken entfernen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

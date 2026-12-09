@@ -42,12 +42,13 @@ Issuer, client ID, and audience differ per installation. The app reads them with
 
 ## Permissions
 
-Within a group, **permissions** (for example `noten.schreiben`) decide. A group bundles them into roles, and the permissions of all of a member's roles add up. Every group has the default roles Member (`member`), Board (`board`), Music librarian (`editor`), Inventory manager (`inventar`), and Organization (`organisation`), plus custom roles maintained by the group's owners. Which permissions the user has is shown in `GET /api/v1/me` (per group `permissions`, plus `role` as a summary and `is_admin`). The following table shows the default roles and the app admin.
+Within a group, **permissions** (for example `noten.schreiben`) decide. A group bundles them into roles, and the permissions of all of a member's roles add up. Every group has the default roles Member (`member`), Board (`board`), Committee (`committee`), Music librarian (`editor`), Inventory manager (`inventar`), and Organization (`organisation`), plus custom roles maintained by the group's owners. Which permissions the user has is shown in `GET /api/v1/me` (per group `permissions`, plus `role` as a summary and `is_admin`). The following table shows the default roles and the app admin.
 
 | Level | Meaning |
 |---|---|
 | Member (`member`) | Reads everything in their group, writes comments, downloads their folder, checks off their own tasks in the Organization module (`organisation.eigene`) |
 | Board (`board`) | Runs the group and may do everything: all permissions of the core (settings, members, roles) and of all modules |
+| Committee (`committee`) | All permissions of all modules, including future ones, but none of the core (`gruppe.*`): settings including group design, members, roles, "Instruments & parts", statistics, usage, and the signature lines of the loan terms answer `403` |
 | Music librarian (`editor`) | All permissions of the modules `noten` and `import`: manage score sets, parts, setlists, imports, lend sheet music (`noten.ausleihen`), see history and purchase data |
 | Inventory manager (`inventar`) | All permissions of the module `inventar` |
 | Organization (`organisation`) | All permissions of the module `organisation` |

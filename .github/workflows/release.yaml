@@ -206,7 +206,12 @@ jobs:
             fi
             echo "## Changes"
             echo
-            git log -1 --format=%b "${VERSION}" | grep '^\* ' || echo "* No changes listed"
+            # The body of the release commit: the changes grouped by category, as in the private repo
+            if git log -1 --format=%b "${VERSION}" | grep -q '^\* '; then
+              git log -1 --format=%b "${VERSION}" | sed -e :a -e '/^[[:space:]]*$/{$d;N;ba' -e '}'
+            else
+              echo "* No changes listed"
+            fi
             echo
             echo "**Image**: \`${image}:${VERSION}\` (linux/amd64, linux/arm64)"
             if [ -n "${previous_tag}" ]; then

@@ -52,7 +52,9 @@
     <input class="form-control{% if import_error %} is-invalid{% endif %}" type="file" id="import-file" name="file" accept="application/json,.json" required{% if import_error %} aria-describedby="import-error"{% endif %}>
     {% if import_error %}<div class="invalid-feedback" id="import-error">{{ import_error }}</div>{% endif %}
     <p class="form-text">{{ _("Die Datei wird geprüft wie ein Formular. Sie enthält nur Funktionen, keine Personen.") }}</p>
-    <button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Importieren") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-secondary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Importieren") }}</button>
+    </div>
   </form>
 </section>
 {% endblock %}

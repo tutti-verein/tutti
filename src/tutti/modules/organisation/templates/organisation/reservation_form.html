@@ -93,7 +93,9 @@
   <h2 id="delete-heading">{{ _("Vormerkung aufheben") }}</h2>
   <form method="post" action="/g/{{ ctx.group.slug }}/organisation/reservations/{{ reservation.id }}/delete" class="nw-card" data-confirm="{{ _("Vormerkung wirklich aufheben?") }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Vormerkung aufheben") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Vormerkung aufheben") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

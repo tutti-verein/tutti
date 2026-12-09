@@ -56,7 +56,7 @@
 
 <section class="nw-section" aria-labelledby="order-heading">
   <h2 id="order-heading">{{ _("Reihenfolge") }}</h2>
-  <div class="nw-card nw-inline">
+  <div class="nw-card nw-actions">
     {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
     <form method="post" action="{{ org_base }}/checklist-items/{{ item.id }}/move">
       {% include "_csrf.html" %}
@@ -71,7 +71,9 @@
   <h2 id="delete-heading">{{ _("Punkt löschen") }}</h2>
   <form method="post" action="{{ org_base }}/checklist-items/{{ item.id }}/delete" class="nw-card" data-confirm="{{ _("Punkt „%(title)s“ löschen?", title=item.title) }}">
     {% include "_csrf.html" %}
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Punkt löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Punkt löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endblock %}

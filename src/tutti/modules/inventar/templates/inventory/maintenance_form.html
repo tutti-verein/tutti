@@ -134,7 +134,9 @@
 {% if editing %}
 <form method="post" class="mt-4" action="{{ item_path }}/maintenance/{{ record.id }}/delete" data-confirm="{{ _("Eintrag wirklich löschen?") }}">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Eintrag löschen") }}</button>
+  <div class="nw-actions">
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Eintrag löschen") }}</button>
+  </div>
   <p class="form-text">{{ _("Nur für Fehleingaben, der Verlauf behält den Eintrag.") }}</p>
 </form>
 {% endif %}

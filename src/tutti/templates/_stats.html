@@ -7,6 +7,8 @@
 {% else %}
 {% set c = stats.current %}
 <p class="text-muted">{{ _("Stand %(date)s", date=stats.snapshot_day.strftime("%d.%m.%Y")) }}</p>
+{# Blocks of the score archive and the import are left out for who does not write in them (#666) #}
+{% if stats.scores_visible %}
 <h3>{{ _("Bestand") }}</h3>
 <ul class="nw-list">
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Notensätze") }}</span><span>{{ _("%(complete)s vollständig · %(incomplete)s unvollständig · %(missing)s ohne Stimmen", complete=c.get("sets_complete", 0), incomplete=c.get("sets_incomplete", 0), missing=c.get("sets_missing", 0)) }}</span></li>
@@ -17,12 +19,15 @@
 {% if stats.sets_chart %}
 <div class="nw-charts">{{ chart(stats.sets_chart, "") }}</div>
 {% endif %}
+{% endif %}
 <h3>{{ _("Nutzung") }}</h3>
 <ul class="nw-list">
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Mitglieder") }}</span><span>{{ c.get("members", 0) }}</span></li>
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Aktiv in 7 Tagen") }}</span><span>{{ c.get("active_7", 0) }}</span></li>
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Aktiv in 30 Tagen") }}</span><span>{{ c.get("active_30", 0) }}</span></li>
+  {% if stats.scores_visible %}
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Downloads (30 Tage)") }}</span><span>{{ stats.last_30_days.get("downloads", 0) }}</span></li>
+  {% endif %}
 </ul>
 {% if stats.downloads_chart %}
 <div class="nw-charts">{{ chart(stats.downloads_chart, "") }}</div>
@@ -31,12 +36,14 @@
 <h3>{{ _("Meistgeladene Notensätze (30 Tage)") }}</h3>
 <ol>{% for title, count in stats.top_score_sets %}<li>{{ title }} ({{ count }})</li>{% endfor %}</ol>
 {% endif %}
+{% if stats.import_visible %}
 <h3>{{ _("Importe (30 Tage)") }}</h3>
 <ul class="nw-list">
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Aufträge, Seiten") }}</span><span>{{ _("%(jobs)s Aufträge, %(pages)s Seiten", jobs=stats.last_30_days.get("import_jobs", 0), pages=stats.last_30_days.get("import_pages", 0)) }}</span></li>
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Mittlere Wartezeit, Dauer") }}</span><span>{{ stats.import_average_wait_seconds if stats.import_average_wait_seconds is not none else "–" }} s, {{ stats.import_average_run_seconds if stats.import_average_run_seconds is not none else "–" }} s</span></li>
   <li class="nw-row nw-stat-row"><span class="nw-grow">{{ _("Unverändert bestätigte Stimmen") }}</span><span>{{ (stats.import_unchanged_percent ~ " %") if stats.import_unchanged_percent is not none else "–" }}</span></li>
 </ul>
+{% endif %}
 {# Figures the modules announce (ModuleSpec.stat_figures), one section per switched-on module #}
 {% for section in stats.modules %}
 <h3>{{ section.label }}</h3>

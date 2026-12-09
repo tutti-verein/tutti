@@ -84,7 +84,9 @@
     {% include "_csrf.html" %}
     <input type="hidden" name="version" value="{{ values.version }}">
     <p class="nw-muted">{{ _("Die Einteilungen dieser Schicht werden mit gelöscht.") }}</p>
-    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Schicht löschen") }}</button>
+    <div class="nw-actions">
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Schicht löschen") }}</button>
+    </div>
   </form>
 </section>
 {% endif %}

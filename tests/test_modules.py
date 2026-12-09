@@ -6,12 +6,17 @@ from types import SimpleNamespace
 from tests.helpers import iter_routes
 from tutti.access import GroupContext, all_permission_keys
 from tutti.groups.roles import standard_permissions
+from tutti.i18n import reset_language, set_language
 from tutti.main import ALL_ROUTERS
 from tutti.models import Role
 from tutti.modules import (
+    CORE_OVERVIEW_AREAS,
+    MINE_AREA_KEY,
     MODULES,
+    OTHER_AREA_KEY,
     ModuleSpec,
     NavEntry,
+    OverviewArea,
     OverviewTile,
     app_admin_nav,
     group_admin_nav,
@@ -19,9 +24,9 @@ from tutti.modules import (
     group_nav,
     group_nav_sections,
     group_sidebar,
-    group_tiles,
     module_routers,
     module_template_dirs,
+    overview_sections,
 )
 from tutti.permissions import GROUP_ADMIN
 
@@ -218,6 +223,15 @@ def test_the_inventory_menu_has_one_entry_for_all_areas() -> None:
     ]
 
 
+def titles(sections: list) -> list[tuple[str, list[str]]]:
+    """Flattens the overview sections to area title and tile titles for comparison.
+
+    :param sections: Result of ``overview_sections``.
+    :return: One pair per area.
+    """
+    return [(section.title, [tile.title for tile in section.tiles]) for section in sections]
+
+
 def test_entries_respect_the_permission(monkeypatch) -> None:
     """Entries and tiles that need a permission stay hidden from members without it."""
     module = ModuleSpec(
@@ -231,21 +245,66 @@ def test_entries_respect_the_permission(monkeypatch) -> None:
     monkeypatch.setattr("tutti.modules.MODULES", (module,))
 
     assert group_nav(context(Role.MEMBER, ("test",)), "/") == []
-    assert group_tiles(context(Role.MEMBER, ("test",))) == []
+    assert overview_sections(None, context(Role.MEMBER, ("test",))) == []
     board = context(Role.MEMBER, ("test",), ("board",))
     assert [link.label for link in group_nav(board, "/")] == ["Nur Notenwart"]
-    assert group_tiles(board) == [("Nur Notenwart", "/g/beispiel/x")]
+    sections = overview_sections(None, board)
+    # No area named: the tile lands in "Weiteres"
+    assert titles(sections) == [("Weiteres", ["Nur Notenwart"])]
+    assert sections[0].tiles[0].url == "/g/beispiel/x"
 
 
 def test_overview_tiles_come_from_the_module() -> None:
-    """The overview shows the tiles of Noten with the path of the group."""
-    assert group_tiles(context(Role.MEMBER)) == [
-        ("Noten", "/g/beispiel/music"),
-        ("Setlists", "/g/beispiel/setlists"),
-        ("Repertoire", "/g/beispiel/repertoire"),
-        ("Meine Mappe", "/g/beispiel/folder"),
-        ("Unvollständige Notensätze", "/g/beispiel/scores?status=incomplete"),
+    """A member of a group with only Noten sees its five tiles in one area, with the group path."""
+    sections = overview_sections(None, context(Role.MEMBER))
+
+    assert titles(sections) == [
+        (
+            "Noten und Musik",
+            ["Noten", "Setlists", "Repertoire", "Meine Mappe", "Unvollständige Notensätze"],
+        )
     ]
+    assert [tile.url for tile in sections[0].tiles] == [
+        "/g/beispiel/music",
+        "/g/beispiel/setlists",
+        "/g/beispiel/repertoire",
+        "/g/beispiel/folder",
+        "/g/beispiel/scores?status=incomplete",
+    ]
+    assert all(tile.icon and tile.description for tile in sections[0].tiles)
+
+
+def test_areas_follow_the_registry_and_drop_out_without_tiles() -> None:
+    """Areas come in their fixed order, one with no visible tile or module off is missing."""
+    both = overview_sections(None, context(Role.MEMBER, ("noten", "inventar"), ("board",)))
+    assert [section.area.key for section in both] == ["music", "inventory"]
+    # Inventar is off in this group: its area is missing, as is any area of a module not listed
+    only_music = overview_sections(None, context(Role.MEMBER, ("noten",), ("board",)))
+    assert [section.area.key for section in only_music] == ["music"]
+    assert overview_sections(None, context(Role.MEMBER, ())) == []
+
+
+def test_a_new_module_appears_without_touching_the_template(monkeypatch) -> None:
+    """A module with its own area and tile shows up in order; the page needs no change."""
+    module = ModuleSpec(
+        key="test",
+        label="Test",
+        description="Test module",
+        load_routers=list,
+        overview_areas=(OverviewArea("fun", "Spaß", "emoji-smile", 50),),
+        tiles=(
+            OverviewTile(
+                "Witze", "/jokes", icon="emoji-laugh", description="Zum Lachen.", area="fun"
+            ),
+        ),
+    )
+    monkeypatch.setattr("tutti.modules.MODULES", (*MODULES, module))
+
+    sections = overview_sections(None, context(Role.MEMBER, ("noten", "test")))
+
+    assert [section.area.key for section in sections] == ["fun", "music"]
+    assert sections[0].tiles[0].description == "Zum Lachen."
+    assert sections[0].tiles[0].url == "/g/beispiel/jokes"
 
 
 def test_module_templates_are_found() -> None:
@@ -297,9 +356,10 @@ def test_tutti_sees_only_the_sections_of_the_score_archive() -> None:
     sections = group_admin_sections(context(Role.EDITOR), "/g/beispiel/admin")
 
     assert admin_outline(sections) == [
-        ("Noten", ["Bestandsimport", "forScore-Abgleich"]),
+        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich"]),
         ("Ausleihe", ["Leihbedingungen"]),
         ("Einkauf", ["Shops & Händler"]),
+        ("Auswertung", ["Statistik"]),
     ]
 
 
@@ -369,7 +429,7 @@ def test_the_sidebar_switches_to_the_administration_on_its_pages() -> None:
     assert sidebar.admin_url == "/g/beispiel/admin/settings"
     # The Notenwart enters the administration at the first page they may open
     editor = group_sidebar(context(Role.EDITOR), "/g/beispiel", "/g/beispiel")
-    assert editor.admin_url == "/g/beispiel/admin/stock-import"
+    assert editor.admin_url == "/g/beispiel/admin/instruments"
     assert group_sidebar(context(Role.MEMBER), "/g/beispiel", "/g/beispiel").admin_url is None
 
 
@@ -385,6 +445,7 @@ def test_the_inventory_keeper_enters_the_administration_at_the_categories() -> N
         "Inventar",
         "Ausleihe",
         "Einkauf",
+        "Auswertung",
     ]
     assert shares.in_admin
 
@@ -432,3 +493,66 @@ def test_app_administration_lists_its_sections() -> None:
         ("Statistik", "/admin/stats", False),
         ("Zurücksetzen", "/admin/reset", False),
     ]
+
+
+def test_every_tile_has_a_unique_stable_key() -> None:
+    """The native apps recognise tiles by their key (#668), so each tile names one."""
+    tiles = [tile for module in MODULES for tile in module.tiles]
+    keys = [tile.key for tile in tiles]
+
+    assert all(keys)
+    assert len(keys) == len(set(keys))
+
+
+def test_tile_without_description_stays_empty_in_english(monkeypatch) -> None:
+    """An empty description is not translated: gettext("") would return the PO header."""
+    module = ModuleSpec(
+        key="test",
+        label="Test",
+        description="Test module",
+        load_routers=list,
+        tiles=(OverviewTile("Ohne Text", "/x"),),
+    )
+    monkeypatch.setattr("tutti.modules.MODULES", (module,))
+    token = set_language("en")
+    try:
+        sections = overview_sections(None, context(Role.MEMBER, ("test",)))
+    finally:
+        reset_language(token)
+
+    assert sections[0].tiles[0].description == ""
+
+
+def test_areas_with_equal_order_keep_registry_order(monkeypatch) -> None:
+    """Areas with the same ``order`` follow the registry, not the order the tiles are met in."""
+    module = ModuleSpec(
+        key="test",
+        label="Test",
+        description="Test module",
+        load_routers=list,
+        overview_areas=(
+            OverviewArea("first", "Erstens", "1-circle", 50),
+            OverviewArea("second", "Zweitens", "2-circle", 50),
+        ),
+        # The tile of the later area comes first on purpose
+        tiles=(
+            OverviewTile("B", "/b", area="second"),
+            OverviewTile("A", "/a", area="first"),
+        ),
+    )
+    monkeypatch.setattr("tutti.modules.MODULES", (module,))
+
+    sections = overview_sections(None, context(Role.MEMBER, ("test",)))
+
+    assert [section.area.key for section in sections] == ["first", "second"]
+
+
+def test_area_keys_are_unique_across_modules_and_core() -> None:
+    """The native apps recognise areas by key (#668): no two areas share one, core included."""
+    keys = [
+        area.key for area in (*(a for m in MODULES for a in m.overview_areas), *CORE_OVERVIEW_AREAS)
+    ]
+
+    assert all(keys)
+    assert {MINE_AREA_KEY, OTHER_AREA_KEY} <= set(keys)
+    assert len(keys) == len(set(keys))

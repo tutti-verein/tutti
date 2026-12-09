@@ -29,14 +29,14 @@
   <i class="bi bi-phone" aria-hidden="true"></i>
   <h1>{{ _("App einrichten") }}</h1>
   <p>{{ _("Die Apps unterstützen den Anmeldedienst dieser Installation nicht. Nutze %(name)s im Browser.", name=instance_name) }}</p>
-  <a href="/" class="btn btn-primary">{{ _("Im Browser anmelden") }}</a>
+  <div class="nw-actions"><a href="/" class="btn btn-primary">{{ _("Im Browser anmelden") }}</a></div>
 </div>
 {% else %}
 <div class="nw-empty nw-notice">
   <i class="bi bi-phone" aria-hidden="true"></i>
   <h1>{{ _("App einrichten") }}</h1>
   <p>{{ _("Die App ist auf diesem Server nicht eingeschaltet. Frag den Betreiber.") }}</p>
-  <a href="/" class="btn btn-primary">{{ _("Im Browser anmelden") }}</a>
+  <div class="nw-actions"><a href="/" class="btn btn-primary">{{ _("Im Browser anmelden") }}</a></div>
 </div>
 {% endif %}
 {% endblock %}

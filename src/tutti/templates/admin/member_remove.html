@@ -32,7 +32,7 @@
 <form method="post" action="/g/{{ ctx.group.slug }}/admin/members/{{ member.id }}/remove" class="nw-section nw-actions">
   {% include "_csrf.html" %}
   <input type="hidden" name="confirm" value="1">
-  <button class="btn btn-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Trotzdem entfernen") if summary.total else _("Entfernen") }}</button>
   <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/members">{{ _("Abbrechen") }}</a>
+  <button class="btn btn-danger"><i class="bi bi-person-dash" aria-hidden="true"></i> {{ _("Trotzdem entfernen") if summary.total else _("Entfernen") }}</button>
 </form>
 {% endblock %}

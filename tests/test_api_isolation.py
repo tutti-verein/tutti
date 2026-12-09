@@ -59,6 +59,8 @@ MEMBERSHIP_ROUTES = (
     "/api/v1/g/{slug}/inventory/mine/statement",
     # "Meine Aufgaben" (#444): the tasks assigned to the own membership
     "/api/v1/g/{slug}/organisation/mine",
+    # Own layout of the overview (#672): the layout hangs on the membership
+    "/api/v1/g/{slug}/overview/preferences",
 )
 API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/ping",

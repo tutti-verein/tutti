@@ -8,7 +8,7 @@ pages stay here as redirects.
 
 import uuid
 from collections.abc import Sequence
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -25,7 +25,14 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from tutti.access import AdminUser, GroupAccess, GroupAccessForLeaving, GroupContext, MemberAccess
+from tutti.access import (
+    READ_ONLY_MESSAGE,
+    AdminUser,
+    GroupAccess,
+    GroupAccessForLeaving,
+    GroupContext,
+    MemberAccess,
+)
 from tutti.app_setup import setup_context
 from tutti.auth.session import CurrentUser, safe_next_path
 from tutti.avatars import (
@@ -56,9 +63,26 @@ from tutti.groups.service import visible_groups
 from tutti.i18n import N_, _
 from tutti.loans.service import OpenLoansSummary, open_loans_of_member, summarise_open_loans
 from tutti.mcp_setup import mcp_setup_context
-from tutti.models import Group, Instrument, MemberInstrument, Membership, OnboardingState, User
-from tutti.modules import personal_group_tiles
+from tutti.models import (
+    AccountState,
+    Group,
+    Instrument,
+    MemberInstrument,
+    Membership,
+    OnboardingState,
+    User,
+)
+from tutti.modules import OverviewSection, overview_sections
 from tutti.onboarding import choose_state, finish_if_complete, onboarding_status
+from tutti.overview_edit import (
+    OverviewNotCustomizable,
+    UnknownOverviewKey,
+    move_area,
+    move_tile,
+    reset_layout,
+    set_tile_hidden,
+)
+from tutti.overview_prefs import KEY_PATTERN
 from tutti.parts import MAX_PART_LENGTH, MAX_TUNING_LENGTH, clean_part, clean_tuning
 from tutti.permissions import GROUP_ADMIN
 from tutti.quotas.usage import usage_of
@@ -167,16 +191,182 @@ def group_overview(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRes
         # Admins hear about a counter at 80 percent, before an upload is refused
         lines = usage_of(db, request.app.state.settings, ctx.group.account_id)
         warnings = [line for line in lines if line.level != "ok"]
+    sections = overview_sections(db, ctx, include_hidden=ctx.is_member)
+    hidden_count = sum(link.hidden for section in sections for link in section.tiles)
     return templates.TemplateResponse(
         request,
         "groups/overview.html",
         {
             "ctx": ctx,
             "usage_warnings": warnings,
-            # Tiles about the member's own things, e.g. issued equipment (#210)
-            "personal_tiles": personal_group_tiles(db, ctx),
+            # Tiles of the modules by area, with the member's own things (#210); tiles the member
+            # hid (#672) are left out here and only counted for the hint below the areas
+            "sections": without_hidden_tiles(sections) if hidden_count else sections,
+            "hidden_count": hidden_count,
+            # The edit mode saves the layout; a read-only account cannot, so no way leads there
+            "can_customize": ctx.is_member and not read_only(ctx),
         },
     )
+
+
+def read_only(ctx: GroupContext) -> bool:
+    """Tells whether the account of the group is read-only, so nothing may be saved (#672).
+
+    :param ctx: Group context of the request.
+    :return: ``True`` for an account in the state ``read_only``.
+    """
+    return ctx.group.account.state == AccountState.READ_ONLY
+
+
+def without_hidden_tiles(sections: Sequence[OverviewSection]) -> list[OverviewSection]:
+    """Drops the tiles the member hid and the areas that have nothing left (#672).
+
+    :param sections: Result of ``overview_sections`` with hidden tiles included.
+    :return: The sections as the normal overview shows them.
+    """
+    shown = []
+    for section in sections:
+        tiles = tuple(link for link in section.tiles if not link.hidden)
+        if tiles:
+            shown.append(OverviewSection(section.area, tiles))
+    return shown
+
+
+def edit_path(ctx: GroupContext, anchor: str = "") -> str:
+    """Builds the address of the edit mode of the overview.
+
+    :param ctx: Group context of the request.
+    :param anchor: Id of the element the browser scrolls to, without ``#``.
+    :return: Path, with a fragment when an anchor is given.
+    """
+    return f"/g/{ctx.group.slug}/overview/edit" + (f"#{anchor}" if anchor else "")
+
+
+@group_router.get("/overview/edit", response_class=HTMLResponse)
+def overview_edit(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLResponse:
+    """Shows the edit mode of the overview (#672); only members have a layout to edit.
+
+    :param request: Current request.
+    :param ctx: Group context of a member; an app admin without membership gets 404.
+    :param db: Database session of the request.
+    :return: The edit page.
+    :raises HTTPException: 403 in a read-only account, where the layout cannot be saved.
+    """
+    if read_only(ctx):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, READ_ONLY_MESSAGE)
+    return templates.TemplateResponse(
+        request,
+        "groups/overview_edit.html",
+        {"ctx": ctx, "sections": overview_sections(db, ctx, include_hidden=True)},
+    )
+
+
+def overview_key(value: str) -> str:
+    """Checks the shape of an area or tile key sent by a form.
+
+    :param value: Submitted key.
+    :return: The key.
+    :raises HTTPException: 404 for a malformed key, like for an unknown one.
+    """
+    if not KEY_PATTERN.fullmatch(value):
+        raise not_found()
+    return value
+
+
+def after_overview_edit(db: DbSession, ctx: GroupContext, anchor: str = "") -> RedirectResponse:
+    """Saves the change and sends the browser back to the edit mode (htmx follows and swaps it).
+
+    :param db: Database session of the request, committed here.
+    :param ctx: Group context of the request.
+    :param anchor: Id of the element the browser scrolls to.
+    :return: Redirect to the edit mode.
+    """
+    db.commit()
+    return redirect_to(edit_path(ctx, anchor))
+
+
+@group_router.post("/overview/edit/area/move")
+def overview_move_area(
+    ctx: MemberAccess,
+    db: DbSession,
+    area: Annotated[str, Form(max_length=40)],
+    direction: Annotated[Literal["up", "down"], Form()],
+) -> RedirectResponse:
+    """Moves an area of the overview one step.
+
+    :param ctx: Group context of a member.
+    :param db: Database session of the request.
+    :param area: Key of the area.
+    :param direction: ``up`` or ``down``.
+    :return: Redirect to the edit mode.
+    :raises HTTPException: 404 for an unknown area.
+    """
+    try:
+        move_area(db, ctx, overview_key(area), direction)
+    except UnknownOverviewKey:
+        raise not_found() from None
+    return after_overview_edit(db, ctx, f"area-{area}")
+
+
+@group_router.post("/overview/edit/tile/move")
+def overview_move_tile(
+    ctx: MemberAccess,
+    db: DbSession,
+    tile: Annotated[str, Form(max_length=40)],
+    direction: Annotated[Literal["up", "down"], Form()],
+) -> RedirectResponse:
+    """Moves a tile one step inside its area.
+
+    :param ctx: Group context of a member.
+    :param db: Database session of the request.
+    :param tile: Key of the tile.
+    :param direction: ``up`` or ``down``.
+    :return: Redirect to the edit mode.
+    :raises HTTPException: 404 for an unknown tile.
+    """
+    try:
+        move_tile(db, ctx, overview_key(tile), direction)
+    except UnknownOverviewKey:
+        raise not_found() from None
+    return after_overview_edit(db, ctx, f"tile-{tile}")
+
+
+@group_router.post("/overview/edit/tile/visibility")
+def overview_tile_visibility(
+    ctx: MemberAccess,
+    db: DbSession,
+    tile: Annotated[str, Form(max_length=40)],
+    hidden: Annotated[bool, Form()] = False,
+) -> RedirectResponse:
+    """Hides a tile or shows it again.
+
+    :param ctx: Group context of a member.
+    :param db: Database session of the request.
+    :param tile: Key of the tile.
+    :param hidden: ``true`` to hide the tile, anything else shows it.
+    :return: Redirect to the edit mode.
+    :raises HTTPException: 404 for an unknown tile.
+    """
+    try:
+        set_tile_hidden(db, ctx, overview_key(tile), hidden)
+    except UnknownOverviewKey:
+        raise not_found() from None
+    return after_overview_edit(db, ctx, f"tile-{tile}")
+
+
+@group_router.post("/overview/edit/reset")
+def overview_reset(ctx: MemberAccess, db: DbSession) -> RedirectResponse:
+    """Restores the default layout: registry order, nothing hidden.
+
+    :param ctx: Group context of a member.
+    :param db: Database session of the request.
+    :return: Redirect to the edit mode.
+    """
+    try:
+        reset_layout(db, ctx)
+    except OverviewNotCustomizable:
+        raise not_found() from None
+    return after_overview_edit(db, ctx, "overview-reset")
 
 
 def group_asset_key(group: Group, name: str) -> str:

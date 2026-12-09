@@ -26,6 +26,8 @@
     <li>{{ _("Höchstens %(rows)s Zeilen in allen Blättern", rows=MAX_ROWS) }}{% if MAX_SHEETS %}{{ _(", höchstens %(sheets)s Blätter", sheets=MAX_SHEETS) }}{% endif %}.</li>
     <li>{{ _("Im nächsten Schritt prüfst du die Zuordnung. Übernommen wird erst nach deiner Bestätigung, die Datei wird nicht gespeichert.") }}</li>
   </ul>
-  <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
+  <div class="nw-actions">
+    <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
+  </div>
 </form>
 {% endblock %}

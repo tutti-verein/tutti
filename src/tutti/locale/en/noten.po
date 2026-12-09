@@ -1653,3 +1653,21 @@ msgstr "score set"
 msgctxt "in a sentence"
 msgid "Notensätze"
 msgstr "score sets"
+
+msgid "Noten und Musik"
+msgstr "Music and scores"
+
+msgid "Notensätze suchen, ansehen und herunterladen."
+msgstr "Find, view and download score sets."
+
+msgid "Programme für Auftritte und Proben."
+msgstr "Programmes for concerts and rehearsals."
+
+msgid "Die Mappen mit den Stücken, die gerade gespielt werden."
+msgstr "The folders with the pieces being played right now."
+
+msgid "Deine Stimmen für die aktuelle Setlist."
+msgstr "Your parts for the current setlist."
+
+msgid "Notensätze, denen noch Stimmen oder Angaben fehlen."
+msgstr "Score sets that still miss parts or details."

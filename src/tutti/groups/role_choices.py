@@ -11,13 +11,13 @@ catalog as the role administration (``tutti.modules.permission_sections``).
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from tutti.groups.roles import BOARD_KEY
+from tutti.groups.roles import BOARD_KEY, COMMITTEE_KEY
 from tutti.i18n import _
 from tutti.models import Group, GroupRole, Role
 from tutti.modules import module_roles, permission_sections
 
-# Keys of the base roles of the core: everybody's role and the board
-BASE_KEYS = (Role.MEMBER.value, BOARD_KEY)
+# Keys of the base roles of the core: everybody's role, the board and the committee
+BASE_KEYS = (Role.MEMBER.value, BOARD_KEY, COMMITTEE_KEY)
 # A role with at most this many permissions is described by their labels, else by its areas
 MAX_LISTED = 2
 
@@ -83,8 +83,8 @@ def role_groups(group: Group, roles: Sequence[GroupRole]) -> list[RoleGroup]:
 
     :param group: The group.
     :param roles: Its roles, e.g. from ``role_admin.list_roles``.
-    :return: "Grundrollen" (Mitglied, Vorstand), "Module" (ready-made roles of the modules, in
-        registry order) and "Eigene Rollen" (by name); empty kinds are left out.
+    :return: "Grundrollen" (Mitglied, Vorstand, Ausschuss), "Module" (ready-made roles of the
+        modules, in registry order) and "Eigene Rollen" (by name); empty kinds are left out.
     """
     module_keys = list(module_roles())
 
@@ -108,7 +108,10 @@ def role_groups(group: Group, roles: Sequence[GroupRole]) -> list[RoleGroup]:
     candidates = [
         (
             _("Grundrollen"),
-            _("Mitglied liest, Vorstand verwaltet die Gruppe und darf alles."),
+            _(
+                "Mitglied liest, Vorstand verwaltet die Gruppe und darf alles,"
+                " Ausschuss darf alles in den Modulen."
+            ),
             base,
         ),
         (

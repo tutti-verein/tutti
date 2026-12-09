@@ -8,8 +8,10 @@ printed for every recipient once it is on; it only adds to the other lines and i
 they are off (``effective_guardian_line``). The signed paper stays with the club, no scan of it is
 stored (decision of 01.12.2026).
 
-Both switches belong to the whole group, not to a module, so only who runs the group
-(``gruppe.verwalten``) changes them; every member may read them. The page of the loan terms
+Both switches belong to the whole group, not to a module, so they are changed by who runs the
+group (``gruppe.verwalten``) and by whoever may write in a module that lends, the one whose slip it
+is (the right of its scope of loan terms, e.g. ``noten.schreiben``, #666); every member may read
+them. The page of the loan terms
 (``terms_routes``) and the API (``slip_settings_api``) use the functions here.
 """
 
@@ -57,22 +59,28 @@ def slip_settings(group: Group) -> SlipSettings:
 def may_change_slip_settings(ctx: GroupContext) -> bool:
     """Tells whether the user may switch the lines to sign of the group.
 
+    The slip of a loan belongs to the module that lends, and its lines to sign are one setting of
+    the group, so whoever may change the loan terms of a scope (the write right of a switched-on
+    lending module) may change them, like those terms (#666).
+
     :param ctx: Group context of the request.
-    :return: ``True`` for who runs the group (``gruppe.verwalten``), the board and the app admin.
+    :return: ``True`` for who runs the group (``gruppe.verwalten``, the board, the app admin) and
+        for whoever holds the right of at least one scope of loan terms.
     """
-    return ctx.can(GROUP_ADMIN)
+    return ctx.can(GROUP_ADMIN) or bool(editable_scopes(ctx))
 
 
 def may_open_terms_page(ctx: GroupContext) -> bool:
     """Tells whether the page of the loan terms opens for the user.
 
-    The page holds the terms of every scope and the lines to sign, so it opens for whoever may
-    change one of them.
+    The page holds the terms of every scope and the lines to sign; both rules lead to the same
+    people (``editable_scopes`` is part of ``may_change_slip_settings``), so it opens for whoever
+    may change one of them.
 
     :param ctx: Group context of the request.
     :return: ``True`` when the user may change the terms of a scope or runs the group.
     """
-    return bool(editable_scopes(ctx)) or may_change_slip_settings(ctx)
+    return may_change_slip_settings(ctx)
 
 
 def store_slip_settings(group: Group, *, signatures: bool, guardian_line: bool) -> SlipSettings:

@@ -21,6 +21,6 @@
   <p>{{ _("Legt aus einem Export einer anderen Installation ein neues Konto mit seinen Gruppen, Notensätzen, Dateien und Setlists an. Mitglieder gehören nicht zum Export, die Gruppen beginnen ohne Mitglieder.") }}</p>
   <div><label class="form-label" for="file">{{ _("Export (ZIP)") }}</label><input class="form-control" id="file" name="file" type="file" accept=".zip,application/zip" required></div>
   <div><label class="form-label" for="owner-email">{{ _("E-Mail des Besitzers (leer: du selbst)") }}</label><input class="form-control" id="owner-email" name="owner_email" type="email"></div>
-  <div><button class="btn btn-primary">{{ _("Importieren") }}</button></div>
+  <div class="nw-actions"><button class="btn btn-primary">{{ _("Importieren") }}</button></div>
 </form>
 {% endblock %}

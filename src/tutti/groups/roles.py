@@ -7,6 +7,8 @@ Every group has these ready-made roles:
   tasks (``organisation.eigene``, #441),
 - "Vorstand" runs the group (settings, members, roles: the permissions of the core) and holds
   every permission of every module as well, so it sees and changes everything,
+- "Ausschuss" (#658) holds every permission of every module like the board, but none of the
+  group administration (``gruppe.*``): no settings, design, members or roles,
 - one role per module with every permission of that module, e.g. "Notenwart" for the score
   archive and its import, "Inventarwart" for the inventory, "Organisation" for projects and
   events
@@ -36,6 +38,8 @@ SYNC_LOCK_KEY = 133_001
 
 # Key of the role that runs the group
 BOARD_KEY = "board"
+# Key of the committee role: every module permission, no group administration (#658)
+COMMITTEE_KEY = "committee"
 # The two levels a member holds exactly one of (``set_standard_role``), also the summary of
 # ``Membership.role`` for the OIDC sync and the API
 LEVEL_KEYS = frozenset({Role.MEMBER.value, Role.EDITOR.value})
@@ -44,10 +48,12 @@ LEVEL_KEYS = frozenset({Role.MEMBER.value, Role.EDITOR.value})
 def standard_roles() -> dict[str, tuple[str, frozenset[str]]]:
     """Lists the standard roles with the permissions they hold, in display order.
 
-    :return: Name and permission keys by role key: member, board, then the roles of the modules.
+    :return: Name and permission keys by role key: member, board, committee,
+        then the roles of the modules.
     """
     # Imported here: the module registry imports ``access``, which imports this package
     from tutti.modules import all_permissions, module_roles
+    from tutti.permissions import CORE_PERMISSIONS
 
     members = frozenset(
         permission.key for permission in all_permissions() if permission.for_members
@@ -57,6 +63,13 @@ def standard_roles() -> dict[str, tuple[str, frozenset[str]]]:
     roles = {
         Role.MEMBER.value: (N_("Mitglied"), members),
         BOARD_KEY: (N_("Vorstand"), frozenset(permission.key for permission in all_permissions())),
+        # The committee does everything in the modules, also in one added later, but never runs
+        # the group: whatever is not a core permission is a module permission (#658)
+        COMMITTEE_KEY: (
+            N_("Ausschuss"),
+            frozenset(permission.key for permission in all_permissions())
+            - frozenset(permission.key for permission in CORE_PERMISSIONS),
+        ),
     }
     roles.update(module_roles())
     return roles
@@ -143,8 +156,8 @@ def held_role_names(roles: list[GroupRole]) -> list[str]:
 
     "Mitglied" only describes someone without any other role: a member of the board or a
     Notenwart reads anyway, so listing it next to them says nothing (decision on #535). The
-    standard roles come in the order of ``standard_roles()`` (board, then the modules), the group's
-    own roles after them by name.
+    standard roles come in the order of ``standard_roles()`` (board, committee, then the
+    modules), the group's own roles after them by name.
 
     :param roles: Roles of a membership.
     :return: Names to show; the member role alone when nothing else is held, empty only for a
@@ -178,9 +191,9 @@ def free_role_name(name: str, taken: set[str]) -> str:
 def sync_standard_roles(db: Session) -> None:
     """Brings the standard roles of every group in line with the catalog.
 
-    Missing roles are created, permissions the catalog no longer knows or a role no longer holds
-    are removed and new ones added. Run at every start, so a module update needs no data
-    migration.
+    Missing roles are created, permissions a role no longer derives from the catalog are
+    removed and missing ones added, so the standard roles always match the catalog (they are
+    read-only in the role editor). Run at every start, so a module update needs no data migration.
 
     :param db: Open database session, the caller commits. Concurrent starts of several processes
         wait for each other through a transaction-bound advisory lock.

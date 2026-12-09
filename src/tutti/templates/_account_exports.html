@@ -4,7 +4,7 @@
 <p>{{ _("Ein ZIP mit allen PDFs unter lesbaren Namen und den Daten als CSV und JSON. Er liegt 7 Tage zum Download bereit.") }}</p>
 <form method="post" action="{{ export_base }}/exports">
   {% include "_csrf.html" %}
-  <button class="btn btn-outline-secondary"><i class="bi bi-box-arrow-down" aria-hidden="true"></i> {{ _("Export starten") }}</button>
+  <div class="nw-actions"><button class="btn btn-outline-secondary"><i class="bi bi-box-arrow-down" aria-hidden="true"></i> {{ _("Export starten") }}</button></div>
 </form>
 {% if exports %}
 <ul class="nw-list nw-section">

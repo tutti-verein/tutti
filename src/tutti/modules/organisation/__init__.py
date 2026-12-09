@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import APIRouter
 
 from tutti.i18n import _l
-from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewTile
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.modules.organisation import (
     bring,  # noqa: F401  (registers the list to bring after the shift plan, whose days it uses, #544)
     events,  # noqa: F401  (registers the mapper events, #451)
@@ -194,6 +194,7 @@ MODULE = ModuleSpec(
             OWN,
             _l("Eigene Aufgaben und Checklistenpunkte sehen und abhaken (Meine Aufgaben)"),
             for_members=True,
+            personal=True,
         ),
         # Personal data of third parties (#449, #542, decision of 05.12.2026): only for the role
         # Organisation and the board, never for plain members
@@ -277,7 +278,17 @@ MODULE = ModuleSpec(
         ),
     ),
     nav_icon="kanban",
-    tiles=(OverviewTile(_l("Organisation"), "/organisation"),),
+    overview_areas=(OverviewArea("organisation", _l("Organisation"), "kanban", 300),),
+    tiles=(
+        OverviewTile(
+            _l("Organisation"),
+            "/organisation",
+            icon="kanban",
+            description=_l("Projekte, Aufgaben und Dienste für Feste und Auftritte."),
+            area="organisation",
+            key="organisation",
+        ),
+    ),
     # Figures and charts of the start page and the statistics (#450): counts only, never people
     stat_figures=STAT_FIGURES,
     stat_snapshot=stat_snapshot,

@@ -12,9 +12,9 @@ Four kinds of users, chosen on the command line by class name:
   of the group, without phone numbers (#449), the page "Kalender-Abo" and, as a calendar app
   would, the feed behind a secret link with ``If-None-Match`` (#604).
 - ``AppClient`` is the native app: a token from the password grant at Dex, then ``/api/v1/me``,
-  the offline sync with its cursor, the score list, downloads, the loan terms (#419) and the
-  lines to sign on the slip (#420), the tasks of a project with its schedule (#446) and "Meine
-  Aufgaben" with a tick (#444),
+  the overview tiles (#668), the offline sync with its cursor, the score list, downloads, the
+  loan terms (#419) and the lines to sign on the slip (#420), the tasks of a project with its
+  schedule (#446) and "Meine Aufgaben" with a tick (#444),
   the checklists of a project and a tick on an own checklist item (#447), the notes, review,
   documents (with a download) and contacts of a project (#449), and the offline sync of the
   planning with a cursor of its own (#451).
@@ -1054,6 +1054,25 @@ class AppClient(HttpUser):
     def me(self) -> None:
         """Reads the own user and groups, as the app does on start."""
         self.api("/api/v1/me", "/api/v1/me")
+
+    @task(1)
+    def overview(self) -> None:
+        """Reads the overview tiles of the own group, as the app does after the start (#668)."""
+        self.api(f"/api/v1/g/{self.slug}/overview", "/api/v1/g/[slug]/overview")
+
+    @task(1)
+    def overview_preferences(self) -> None:
+        """Saves the own layout of the overview, as the app does in its edit mode (#672).
+
+        Hides the same tile and puts the areas in their usual order, so the call leaves the page
+        as it is for the next request; it measures the write and the rebuild of the page.
+        """
+        self.client.put(
+            f"/api/v1/g/{self.slug}/overview/preferences",
+            json={"areas": ["music", "inventory", "organisation"], "hidden": ["incomplete-scores"]},
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/overview/preferences",
+        )
 
     @task(1)
     def onboarding(self) -> None:
