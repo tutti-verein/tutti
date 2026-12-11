@@ -849,26 +849,8 @@ msgstr "A forScore backup (.4sb) or a setlist without PDFs (.4ss) is compared wi
 msgid "Notensätze, Setlists und deine Mappe von %(name)s"
 msgstr "Score sets, setlists and your folder of %(name)s"
 
-msgid "Stücke mit Stimmen und Dateien suchen und verwalten"
-msgstr "Search and manage pieces with their parts and files"
-
-msgid "Programme für Auftritte und Proben zusammenstellen"
-msgstr "Put together programs for performances and rehearsals"
-
-msgid "Deine Stimmen zu den Setlists"
-msgstr "Your parts for the setlists"
-
 msgid "Etiketten drucken"
 msgstr "Print labels"
-
-msgid "QR-Etiketten für Notensätze und Mappen"
-msgstr "QR labels for score sets and folders"
-
-msgid "Vorhandene Notensätze aus einer Tabelle übernehmen"
-msgstr "Import existing score sets from a spreadsheet"
-
-msgid "Angaben und Setlists aus forScore übernehmen"
-msgstr "Import data and setlists from forScore"
 
 msgid "Noch keine Notensätze."
 msgstr "No score sets yet."
@@ -936,32 +918,17 @@ msgstr "No files uploaded yet."
 msgid "Alle Stimmen anzeigen (%(num)s)"
 msgstr "Show all parts (%(num)s)"
 
-msgid "Besetzung"
-msgstr "Instrumentation"
-
 msgid "Aus vorhandenen Stimmen übernehmen"
 msgstr "Take from existing parts"
 
 msgid "Der Status wird aus der Besetzung berechnet: vollständig, sobald jede Stimme da ist."
 msgstr "The status is calculated from the instrumentation: complete as soon as every part is there."
 
-msgid "%(instrument)s in %(tuning)s"
-msgstr "%(instrument)s in %(tuning)s"
-
 msgid "Stimmen %(parts)s"
 msgstr "Parts %(parts)s"
 
 msgid "1 Stimme"
 msgstr "1 part"
-
-msgid "da"
-msgstr "there"
-
-msgid "%(instrument)s in %(tuning)s aus der Besetzung entfernen"
-msgstr "Remove %(instrument)s in %(tuning)s from the instrumentation"
-
-msgid "%(instrument)s aus der Besetzung entfernen"
-msgstr "Remove %(instrument)s from the instrumentation"
 
 msgid "Noch keine Besetzung. Mit einer Besetzung erkennt Tutti selbst, ob der Notensatz vollständig ist. Bis dahin stellst du den Status von Hand ein."
 msgstr "No instrumentation yet. With an instrumentation, Tutti recognizes by itself whether the score set is complete. Until then, you set the status by hand."
@@ -1189,11 +1156,17 @@ msgstr "Purchase date, newest first"
 msgid "Einträge pro Seite"
 msgstr "Entries per page"
 
-msgid "Mit Auswahl nehmen Etiketten und Ausleihen nur die gewählten Zeilen. Ohne Auswahl nehmen die Etiketten die Filter."
-msgstr "With a selection, labels and lending only use the selected rows. Without a selection, labels use the filters."
+msgid "Ohne Auswahl druckt der Knopf die gefilterten Notensätze."
+msgstr "Without a selection, the button prints the filtered score sets."
 
-msgid "Ausleihen nimmt die gewählten Zeilen."
-msgstr "Lending uses the selected rows."
+msgid "Alle auf dieser Seite auswählen"
+msgstr "Select all on this page"
+
+msgid "%(num)s ausgewählt"
+msgstr "%(num)s selected"
+
+msgid "Auswahl aufheben"
+msgstr "Clear selection"
 
 msgid "Nr. %(number)s"
 msgstr "No. %(number)s"
@@ -1654,9 +1627,6 @@ msgctxt "in a sentence"
 msgid "Notensätze"
 msgstr "score sets"
 
-msgid "Noten und Musik"
-msgstr "Music and scores"
-
 msgid "Notensätze suchen, ansehen und herunterladen."
 msgstr "Find, view and download score sets."
 
@@ -1671,3 +1641,58 @@ msgstr "Your parts for the current setlist."
 
 msgid "Notensätze, denen noch Stimmen oder Angaben fehlen."
 msgstr "Score sets that still miss parts or details."
+
+msgid "Überfällige Ausleihen"
+msgstr "Overdue loans"
+
+msgid "Notensätze mit Lücken"
+msgstr "Score sets with gaps"
+
+msgid "Nächste Setlists"
+msgstr "Next setlists"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Stimmen und Besetzung"
+msgstr "Parts and instrumentation"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Noch keine Datei für diese Zeile."
+msgstr "No file for this line yet."
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Aus der Besetzung entfernen"
+msgstr "Remove from instrumentation"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Stimme hochladen"
+msgstr "Upload part"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Instrument hinzufügen"
+msgstr "Add instrument"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Instrument zur Besetzung hinzufügen"
+msgstr "Add instrument to the instrumentation"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "%(num)s Instrument"
+msgid_plural "%(num)s Instrumente"
+msgstr[0] "%(num)s instrument"
+msgstr[1] "%(num)s instruments"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "%(num)s Stimme"
+msgid_plural "%(num)s Stimmen"
+msgstr[0] "%(num)s part"
+msgstr[1] "%(num)s parts"
+
+#: modules/noten/templates/scores/_parts.html
+msgid "Abgedeckt durch:"
+msgstr "Covered by:"
+
+msgid "Lücken"
+msgstr "Gaps"
+
+msgid "Angaben"
+msgstr "Details"

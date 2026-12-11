@@ -1,5 +1,5 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# One score set of the group: facts of the piece, parts as PDF (scores/_files.html) and notes.
+{# One score set of the group: facts of the piece, parts and lineup in one overview (scores/_parts.html) as the work area with the history below it, loan, notes, link and purchase in the side column (#732).
    Like the setlists: a back link to the list (#254), one main action, the rest in "Weitere Aktionen". #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
@@ -41,6 +41,13 @@
   {% endif %}
 </div>
 
+{# Two columns from 1200px (#732): the work area (facts, parts and lineup) left, the compact side column (loan, notes,
+   link, purchase) right, history below the work area; below that one column, work area first, history last #}
+<div class="nw-score-layout">
+<div class="nw-score-main">
+{# Own heading so the work area starts like the side column (#732) #}
+<section class="nw-section" aria-labelledby="facts-heading">
+<h2 id="facts-heading">{{ _("Angaben") }}</h2>
 <dl class="nw-facts">
   <div><dt>{{ _("Status") }}</dt><dd>{% include "scores/_status.html" %}</dd></div>
   {% for label, value in [
@@ -67,12 +74,13 @@
   <div class="nw-facts-wide"><dt>{{ _("Aufnahme") }}</dt><dd>{{ web_link(score_set.recording_url, score_set.recording_url|display_url|truncate(60, true, "…", 0), icon="play-circle") }}</dd></div>
   {% endif %}
 </dl>
+</section>
 
+{% include "scores/_parts.html" %}
+</div>
+
+<aside class="nw-score-side">
 {{ loan_section(ctx, loan, loan_kind, score_set.id, can_lend, _("Ausleihe"), last_return=last_return) }}
-
-{% include "scores/_files.html" %}
-
-{% include "scores/_lineup.html" %}
 
 <section class="nw-section" aria-labelledby="notes-heading">
   <h2 id="notes-heading">{{ _("Notizen") }}</h2>
@@ -96,24 +104,46 @@
   {% else %}
   <p class="nw-muted">{{ _("Noch keine Notizen.") }}</p>
   {% endif %}
-  <form method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments" class="nw-card mt-3">
-    {% include "_csrf.html" %}
-    <label class="form-label" for="body">{{ _("Neue Notiz") }}</label>
-    <textarea class="form-control" id="body" name="body" rows="2" maxlength="2000" placeholder="{{ _("z. B. Tenorhorn 2 fehlt") }}" required></textarea>
-    <div class="nw-actions mt-3">
-      <button class="btn btn-primary">{{ _("Notiz speichern") }}</button>
+  {# The note form is a modal (#760): the narrow column stays short and the button keeps its place #}
+  <div class="nw-actions mt-3">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#note-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Notiz") }}</button>
+  </div>
+  <div class="modal fade" id="note-modal" tabindex="-1" aria-labelledby="note-title" aria-hidden="true">
+    <div class="modal-dialog">
+      <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/comments">
+        {% include "_csrf.html" %}
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="note-title">{{ _("Neue Notiz") }}</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label" for="body">{{ _("Notiz") }}</label>
+          <textarea class="form-control" id="body" name="body" autofocus rows="3" maxlength="2000" placeholder="{{ _("z. B. Tenorhorn 2 fehlt") }}" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+          <button type="submit" class="btn btn-primary">{{ _("Notiz speichern") }}</button>
+        </div>
+      </form>
     </div>
-  </form>
+  </div>
 </section>
 
 {% if short_code %}{{ link_section(ctx, short_code, short_url, ("/g/" ~ ctx.group.slug ~ "/scores/labels?id=" ~ score_set.id) if ctx.can("noten.schreiben") else None) }}{% endif %}
 
 {% if ctx.can("noten.schreiben") %}
 {{ purchase_section(ctx, score_set, "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id ~ "/receipt") }}
+{% endif %}
+</aside>
 
+{% if ctx.can("noten.schreiben") %}
+{# History: below the parts in the wide column on desktop, last section on smaller screens #}
+<div class="nw-score-history">
 {# Placeholder, replaced completely by templates/_history.html #}
 <div id="verlauf" hx-get="/g/{{ ctx.group.slug }}/scores/{{ score_set.id }}/history" hx-trigger="load" hx-swap="outerHTML">
   <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
 </div>
+</div>
 {% endif %}
+</div>
 {% endblock %}

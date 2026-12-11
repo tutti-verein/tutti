@@ -273,7 +273,7 @@ Antwort nach dem Hochladen des eigenen Profilbilds (#611).
 | `name` | Text | Name der Gruppe |
 | `role` | [Role](#role) | Stufe des Benutzers in dieser Gruppe (Zusammenfassung: `editor` mit der Rolle Notenwart, sonst `member`). Kennt weder Vorstand noch Modulrollen, zum Anzeigen dient `role_names`. Für den App-Admin ohne Mitgliedschaft `editor` |
 | `role_names` | Liste von Text | Namen der Rollen des Benutzers in dieser Gruppe zum Anzeigen: zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen der Gruppe nach Name. „Mitglied“ nur, wenn er sonst keine Rolle hat. Für den App-Admin ohne Mitgliedschaft leer |
-| `modules` | Liste von [ModuleInfo](#moduleinfo) | eingeschaltete Module in Reihenfolge der Navigation |
+| `modules` | Liste von [ModuleInfo](#moduleinfo) | eingeschaltete Module in Anzeigereihenfolge: die Reihenfolge, die die Gruppenverwalter gesetzt haben (#738, `PUT /g/{slug}/modules/order`), sonst die Standardreihenfolge |
 | `read_only` | Bool | Das Konto der Gruppe ist nur lesbar: jede schreibende Anfrage antwortet `403`. Die App sperrt dann ihre Bedienelemente |
 | `permissions` | Liste von Text | Berechtigungen des Benutzers in dieser Gruppe, alle seine Rollen zusammen (zum Beispiel `noten.schreiben`). Für den App-Admin alle Berechtigungen des Katalogs, auch ohne Mitgliedschaft. Die App blendet damit Bedienelemente aus, durchgesetzt wird immer auf dem Server |
 
@@ -446,6 +446,22 @@ Eine Berechtigung, die eine Rolle vergeben kann.
 | `key` | Text | stabile Kennung: `noten`, `import`, `inventar`, `organisation` |
 | `label` | Text | Name des Moduls für die Oberfläche |
 
+### ModuleOrderIn
+
+Body von `PUT /g/{slug}/modules/order` (#738).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `modules` | Liste von Text | Modulschlüssel, erstes zuerst; Schlüssel ausgeschalteter Module sind erlaubt, nicht genannte Module folgen in der Standardreihenfolge |
+
+### ModuleOrderOut
+
+Antwort von `PUT` und `DELETE /g/{slug}/modules/order` (#738).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `modules` | Liste von [ModuleInfo](#moduleinfo) | eingeschaltete Module in Anzeigereihenfolge (Seitenleiste, Startseite) |
+
 ### OverviewAreaOut
 
 Ein Bereich der Übersicht (#668), siehe `GET /g/{slug}/overview`.
@@ -455,7 +471,7 @@ Ein Bereich der Übersicht (#668), siehe `GET /g/{slug}/overview`.
 | `key` | Text | stabile Kennung, z. B. `music`, `inventory`, `organisation`, `mine` (Eigenes) |
 | `title` | Text | Überschrift in der Sprache der Anfrage |
 | `icon` | Text | Name eines Bootstrap-Icons ohne Präfix |
-| `order` | Zahl | Position unter den Bereichen, kleiner zuerst (die Liste ist schon sortiert); maßgeblich ist die Reihenfolge der Liste, `order` steigt in Listenreihenfolge (#672: Position in der eigenen Reihenfolge des Mitglieds, kein fester Wert des Bereichs mehr) |
+| `order` | Zahl | Position unter den Bereichen, kleiner zuerst (die Liste ist schon sortiert); maßgeblich ist die Reihenfolge der Liste, `order` steigt in Listenreihenfolge (#735: Position in der Reihenfolge der Seitenleiste, kein fester Wert des Bereichs) |
 | `tiles` | Liste von [OverviewTileOut](#overviewtileout) | Kacheln in der Reihenfolge des Mitglieds (#672), nie leer; ausgeblendete nur mit `include_hidden=true`, dann mit `hidden` markiert |
 
 ### OverviewTileOut
@@ -473,11 +489,10 @@ Eine Kachel der Übersicht (#668).
 
 ### OverviewPreferencesIn
 
-Eigene Anordnung der Übersicht einer Gruppe (#672), Body von `PUT /g/{slug}/overview/preferences`.
+Eigene Anordnung der Übersicht einer Gruppe (#672), Body von `PUT /g/{slug}/overview/preferences`. Die Reihenfolge der Bereiche ist nicht Teil davon, sie folgt der Seitenleiste (#735); ein gesendetes Feld `areas` wird ignoriert.
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `areas` | Liste von Text | Schlüssel der Bereiche in der gewünschten Reihenfolge; nicht genannte folgen in Standardreihenfolge (höchstens 50) |
 | `tiles` | Objekt: Bereichsschlüssel zu Liste von Text | Schlüssel der Kacheln je Bereich in der gewünschten Reihenfolge; nicht genannte folgen hinter ihrem Standard-Vorgänger (höchstens 100 je Bereich) |
 | `hidden` | Liste von Text | Schlüssel der auszublendenden Kacheln; leer blendet alles ein (höchstens 500) |
 
@@ -4584,3 +4599,14 @@ Body von `POST …/projects/{project_id}/setlists`.
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `setlist_id` | UUID | ja | Setlist der Gruppe, sonst `422` |
+
+## Ausschuss
+
+### CommitteeInfoOut
+
+Antwort von `GET /api/v1/g/{slug}/committee`.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `module` | Text | Schlüssel des Moduls, immer `ausschuss` |
+| `enabled` | Boolean | immer `true`, eine Gruppe ohne das Modul antwortet mit `404` |

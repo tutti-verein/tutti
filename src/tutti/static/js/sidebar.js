@@ -40,10 +40,24 @@
    * @param {boolean} open Whether the drawer is open afterwards.
    */
   function drawer(open) {
+    var side = document.getElementById("nw-sidebar");
+    var wasInside = !open && side && side.contains(document.activeElement);
     root.setAttribute("data-nw-drawer", open ? "open" : "closed");
     document.querySelectorAll("[data-nw-drawer-open]").forEach(function (button) {
       button.setAttribute("aria-expanded", open ? "true" : "false");
     });
+    // The closed drawer is visibility: hidden (CSS, #741): move focus in on open, back to the menu button on close
+    if (open) {
+      var close = side && side.querySelector("[data-nw-drawer-close]");
+      if (close && close.offsetParent !== null) {
+        close.focus();
+      }
+    } else if (wasInside) {
+      var opener = document.querySelector("[data-nw-drawer-open]");
+      if (opener) {
+        opener.focus();
+      }
+    }
   }
 
   /**

@@ -99,9 +99,9 @@ def test_groups_in_fixed_order_and_omits_empty_sections(tmp_path: Path) -> None:
         },
     )
     assert result.stdout == (
-        "### Security\n\n* Harden login (#4) (a4)\n\n"
-        "### Features\n\n* Add export (#2) (a2)\n\n"
-        "### Bug fixes\n\n* Fix crash (#1) (a1)\n* Fix typo (#3) (a3)\n"
+        "### 🔒 Security\n\n* Harden login (#4) (a4)\n\n"
+        "### 🚀 Features\n\n* Add export (#2) (a2)\n\n"
+        "### 🐛 Bug fixes\n\n* Fix crash (#1) (a1)\n* Fix typo (#3) (a3)\n"
     )
     assert result.stderr == ""
 
@@ -124,9 +124,9 @@ def test_issue_labels_are_the_fallback_and_breaking_wins(tmp_path: Path) -> None
         issues={5: {"labels": labels("Kind/Feature"), "body": "x"}, 6: {"labels": [], "body": ""}},
     )
     assert result.stdout == (
-        "### Breaking changes\n\n* Rename setting (#11) (b2)\n"
+        "### 🚨 Breaking changes\n\n* Rename setting (#11) (b2)\n"
         "  The variable is renamed. Set NEW now.\n\n"
-        "### Features\n\n* Add thing (#10) (b1)\n"
+        "### 🚀 Features\n\n* Add thing (#10) (b1)\n"
     )
 
 
@@ -153,8 +153,8 @@ def test_unlabeled_and_pr_less_changes_go_to_other(tmp_path: Path) -> None:
         prs={30: {"labels": [], "body": ""}, 31: {"labels": labels("Kind/Feature"), "body": ""}},
     )
     assert result.stdout == (
-        "### Features\n\n* Add x (#31) (d3)\n\n"
-        "### Other\n\n* Mystery change (#30) (d1)\n* Direct commit (d2)\n"
+        "### 🚀 Features\n\n* Add x (#31) (d3)\n\n"
+        "### 🔧 Other\n\n* Mystery change (#30) (d1)\n* Direct commit (d2)\n"
     )
     assert result.stderr.startswith("::warning::release notes: 1 changes without category label")
     assert "\n  #30 Mystery change (#30)" in result.stderr
@@ -180,9 +180,9 @@ def test_both_lists_come_from_one_run(tmp_path: Path) -> None:
     )
     assert (
         result.stdout
-        == "### Features\n\n* Add z (#70) (h1)\n\n### Bug fixes\n\n* Fix w (#71) (h2)\n"
+        == "### 🚀 Features\n\n* Add z (#70) (h1)\n\n### 🐛 Bug fixes\n\n* Fix w (#71) (h2)\n"
     )
-    assert result.github == "### Features\n\n* Add z\n\n### Bug fixes\n\n* Fix w\n"
+    assert result.github == "### 🚀 Features\n\n* Add z\n\n### 🐛 Bug fixes\n\n* Fix w\n"
     assert result.lookups == ["pr-70", "pr-71"]
 
 
@@ -233,7 +233,7 @@ def test_failed_lookups_are_not_reported_as_unlabeled(tmp_path: Path) -> None:
     unlabeled = result.stderr.split("without category label")[1]
     assert "#97" in unlabeled
     assert "#96" not in unlabeled
-    assert "### Other\n\n* Lost (#96) (k2)\n* Plain (#97) (k3)\n" in result.stdout
+    assert "### 🔧 Other\n\n* Lost (#96) (k2)\n* Plain (#97) (k3)\n" in result.stdout
 
 
 def test_github_style_drops_hash_and_pr_number(tmp_path: Path) -> None:
@@ -244,7 +244,7 @@ def test_github_style_drops_hash_and_pr_number(tmp_path: Path) -> None:
         prs={50: {"labels": labels("Kind/Feature"), "body": ""}},
         style="github",
     )
-    assert result.stdout == "### Features\n\n* Add y\n"
+    assert result.stdout == "### 🚀 Features\n\n* Add y\n"
 
 
 def test_wrong_call_exits_with_usage() -> None:
@@ -264,4 +264,50 @@ def test_github_style_keeps_breaking_changes_to_titles(tmp_path: Path) -> None:
         },
         style="github",
     )
-    assert result.stdout == "### Breaking changes\n\n* Drop old field\n"
+    assert result.stdout == "### 🚨 Breaking changes\n\n* Drop old field\n"
+
+
+def test_categories_file_has_stable_keys_and_hashes(tmp_path: Path) -> None:
+    """The optional seventh argument writes ``key, hash, subject`` per change (#682)."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "pr-1.json").write_text(json.dumps({"labels": [{"name": "Kind/Bug"}], "body": ""}))
+    changes_file = tmp_path / "changes.txt"
+    (cache / "pr-2.json").write_text(
+        json.dumps({"labels": [{"name": "Compat/Breaking"}], "body": "Why\n\nBecause."})
+    )
+    changes_file.write_text(f"abc{SEP}Fix a (#1)\nghi{SEP}Drop b (#2)\ndef{SEP}No pr\n")
+    cats = tmp_path / "cats.txt"
+
+    subprocess.run(
+        ["sh", str(SCRIPT), str(changes_file), "https://forge.invalid", "o/r", "NO_TOKEN"]
+        + [str(tmp_path / "f.md"), str(tmp_path / "g.md"), str(cats)],
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "RELEASE_NOTES_CACHE": str(cache)},
+        check=True,
+    )
+
+    assert cats.read_text().splitlines() == [
+        f"bug{SEP}abc{SEP}Fix a (#1)",
+        f"breaking{SEP}ghi{SEP}Drop b (#2)",
+        f"other{SEP}def{SEP}No pr",
+    ]
+
+
+def test_flat_fallback_writes_no_categories_file(tmp_path: Path) -> None:
+    """When no pull request can be fetched, no categories file is created."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    changes_file = tmp_path / "changes.txt"
+    changes_file.write_text(f"abc{SEP}Fix a (#1)\n")
+    cats = tmp_path / "cats.txt"
+
+    subprocess.run(
+        ["sh", str(SCRIPT), str(changes_file), "https://forge.invalid", "o/r", "NO_TOKEN"]
+        + [str(tmp_path / "f.md"), str(tmp_path / "g.md"), str(cats)],
+        capture_output=True,
+        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "RELEASE_NOTES_CACHE": str(cache)},
+        check=True,
+    )
+
+    assert not cats.exists()

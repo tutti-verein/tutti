@@ -32,6 +32,8 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `POST /accounts/{account_id}/exports` | Konto-Besitzer | Kern |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Konto-Besitzer | Kern |
+| `PUT /g/{slug}/modules/order` | Gruppenverwalter | Kern |
+| `DELETE /g/{slug}/modules/order` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/usage` | Gruppenverwalter | Kern |
 | `GET /g/{slug}/stats` | Gruppenverwalter oder Mitglied mit Schreibrecht in einem Modul | Kern |
 | `GET /accounts/{account_id}/stats` | Konto-Besitzer | Kern |
@@ -289,6 +291,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check` | Mitglied mit `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/mine/info-sheet.pdf` | Mitglied mit `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/changes` | Mitglied mit `organisation.lesen` | organisation |
+| `GET /g/{slug}/committee` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/organisation/projects/{project_id}/feedback` | Mitglied mit `organisation.lesen` oder `organisation.eigene` und im Projekt eingeteilt; ohne `organisation.feedback` und Projektleitung nur eigene Einträge | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/feedback` | wie `GET` | organisation |
 | `GET /g/{slug}/organisation/feedback/{feedback_id}` | wie `GET` | organisation |
@@ -480,7 +483,7 @@ Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die S
 
 - **Rolle:** Mitglied. **Modul:** Kern.
 - **Abfrage:** `include_hidden` (Wahrheitswert, Standard `false`): ausgeblendete Kacheln einschließen.
-- **Antwort `200`:** Liste von [`OverviewAreaOut`](modelle.md#overviewareaout) in der persönlichen Reihenfolge des Mitglieds (#672, Standard: Reihenfolge der Module). Es erscheinen nur Kacheln eingeschalteter Module, die der Benutzer öffnen darf; Bereiche ohne Kachel fehlen. Kacheln, die das Mitglied ausgeblendet hat, fehlen standardmäßig (`hidden` ist dann immer `false`, ältere Apps bleiben unverändert lauffähig; ein Bereich, dessen Kacheln alle ausgeblendet sind, fehlt auch). Mit `include_hidden=true` stehen sie mit `hidden: true` in der Liste, für den Bearbeitungsmodus der App (etwa abgeblendet), damit man sie wieder einblenden kann. Maßgeblich ist die Reihenfolge der Liste; `order` der Bereiche steigt in Listenreihenfolge und ist die Position in der Anordnung des Mitglieds, kein fester Wert des Bereichs. Eigene Dinge des Mitglieds (ausgegebene Ausrüstung, eigene Aufgaben) stehen im Bereich `mine`, solange es etwas gibt. Titel und Beschreibungen folgen `Accept-Language`.
+- **Antwort `200`:** Liste von [`OverviewAreaOut`](modelle.md#overviewareaout) in der Reihenfolge der Seitenleiste (#735: „Für mich“, Module, „Ausleihe“, „Weiteres“), die Kacheln eines Bereichs in der persönlichen Reihenfolge des Mitglieds (#672). Es erscheinen nur Kacheln eingeschalteter Module, die der Benutzer öffnen darf; Bereiche ohne Kachel fehlen. Kacheln, die das Mitglied ausgeblendet hat, fehlen standardmäßig (`hidden` ist dann immer `false`, ältere Apps bleiben unverändert lauffähig; ein Bereich, dessen Kacheln alle ausgeblendet sind, fehlt auch). Mit `include_hidden=true` stehen sie mit `hidden: true` in der Liste, für den Bearbeitungsmodus der App (etwa abgeblendet), damit man sie wieder einblenden kann. Maßgeblich ist die Reihenfolge der Liste; `order` der Bereiche steigt in Listenreihenfolge und ist die Position in dieser Reihenfolge, kein fester Wert des Bereichs. Eigene Dinge des Mitglieds (ausgegebene Ausrüstung, eigene Aufgaben) stehen im Bereich `mine`, solange es etwas gibt. Titel und Beschreibungen folgen `Accept-Language`.
 - **Pfade:** `path` ist relativ zur Gruppe (`/music`); der Web-Pfad ist `/g/{slug}` davor.
 - **Icons:** `icon` ist der Name eines Bootstrap-Icons ohne Präfix (`file-music`). Die Apps ordnen ihn selbst einem Symbol zu (SF Symbols, Material); ein unbekannter Name bekommt ein neutrales Symbol.
 - **Schlüssel:** `key` von Bereich und Kachel ist stabil und erscheint nie in einer anderen Bedeutung; Titel und Pfad können sich ändern.
@@ -488,13 +491,13 @@ Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die S
 
 ### PUT /api/v1/g/{slug}/overview/preferences
 
-Setzt die eigene Anordnung der Übersicht in dieser Gruppe als Ganzes (#672): Bereiche ordnen, Kacheln je Bereich ordnen, Kacheln ausblenden. Die Anordnung hängt an der Mitgliedschaft und gilt nur für diese Gruppe; Web und Apps teilen sie.
+Setzt die eigene Anordnung der Übersicht in dieser Gruppe als Ganzes (#672): Kacheln je Bereich ordnen, Kacheln ausblenden. Die Reihenfolge der Bereiche ist fest (#735). Die Anordnung hängt an der Mitgliedschaft und gilt nur für diese Gruppe; Web und Apps teilen sie.
 
 - **Rolle:** Mitglied. **Modul:** Kern.
-- **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin)
-- **Antwort `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), wie `GET /g/{slug}/overview?include_hidden=true`, mit der neuen Anordnung; die ausgeblendeten Kacheln sind dabei, weil die App im Bearbeitungsmodus ist und sie braucht. Schlüssel, die nicht genannt sind (auch neue Module), stehen hinter ihrem Standard-Vorgänger.
+- **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin). Ein Feld `areas` älterer Apps wird ignoriert.
+- **Antwort `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), wie `GET /g/{slug}/overview?include_hidden=true`, mit der neuen Anordnung der Kacheln; die ausgeblendeten Kacheln sind dabei, weil die App im Bearbeitungsmodus ist und sie braucht. Schlüssel, die nicht genannt sind (auch neue Module), stehen hinter ihrem Standard-Vorgänger.
 - **Rechte:** Schlüssel, die das Mitglied gerade nicht hat (Modul aus, kein Recht), werden gespeichert und ignoriert, bis sie wieder erscheinen. Die Anordnung verleiht nie ein Recht.
-- **Fehler:** `401`, `404` (keine Mitgliedschaft, auch für den App-Admin ohne Mitgliedschaft, der keine eigene Anordnung hat), `422` bei einem Schlüssel in falscher Form (Kleinbuchstaben, Ziffern, `-`, `_`, höchstens 40 Zeichen) oder zu langen Listen (50 Bereiche, 100 Kacheln je Bereich, 500 ausgeblendete); gespeichert wird dann nichts.
+- **Fehler:** `401`, `404` (keine Mitgliedschaft, auch für den App-Admin ohne Mitgliedschaft, der keine eigene Anordnung hat), `422` bei einem Schlüssel in falscher Form (Kleinbuchstaben, Ziffern, `-`, `_`, höchstens 40 Zeichen) oder zu langen Listen (höchstens 50 Bereiche in `tiles`, 100 Kacheln je Bereich, 500 ausgeblendete); gespeichert wird dann nichts.
 
 ### DELETE /api/v1/g/{slug}/overview/preferences
 
@@ -743,6 +746,23 @@ Setzt beide Schalter. `guardian_line` wird gespeichert wie gesendet, auch wenn `
 - **Body:** [`SlipSettingsIn`](modelle.md#slipsettingsin)
 - **Antwort `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout) mit den gespeicherten Werten
 - **Fehler:** `404`, wenn der Aufrufer kein Mitglied ist, `403` ohne die Berechtigung oder im schreibgeschützten Konto, `422`, wenn ein Feld fehlt oder kein Wahrheitswert ist
+
+### PUT /api/v1/g/{slug}/modules/order
+
+Setzt die Reihenfolge der Module der Gruppe (#738), wie in der Verwaltung im Web. Sie gilt für Seitenleiste, Startseite, Verwaltungsmenüs und Statistik. Apps lesen sie aus `modules` in `GET /me` (Anzeigereihenfolge der eingeschalteten Module).
+
+- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`). **Modul:** Kern.
+- **Body:** [`ModuleOrderIn`](modelle.md#moduleorderin). Schlüssel ausgeschalteter Module sind erlaubt, die Reihenfolge bleibt, solange ein Modul aus ist. Nicht genannte Module folgen in der Standardreihenfolge.
+- **Antwort `200`:** [`ModuleOrderOut`](modelle.md#moduleorderout): die eingeschalteten Module in der neuen Anzeigereihenfolge.
+- **Fehler:** `401`, `403` ohne die Berechtigung oder im schreibgeschützten Konto, `404` ohne Zugang zur Gruppe, `422` bei einem unbekannten oder doppelten Schlüssel oder mehr Einträgen, als es Module gibt; gespeichert wird dann nichts.
+
+### DELETE /api/v1/g/{slug}/modules/order
+
+Setzt die Reihenfolge der Module der Gruppe auf den Standard zurück (#738).
+
+- **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`). **Modul:** Kern.
+- **Antwort `200`:** [`ModuleOrderOut`](modelle.md#moduleorderout) in der Standardreihenfolge. Ohne gespeicherte Reihenfolge ändert sich nichts.
+- **Fehler:** `401`, `403`, `404` wie bei `PUT`.
 
 ### Kontingent
 
@@ -1446,6 +1466,8 @@ Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `clothing`, `off
 **Brechende Änderung (04.12.2026, #512):** Kategorien haben kein Feld `size_label` („Größenangabe“) mehr. Es fehlt in den Antworten von `GET …/inventory/sizes` und den Kategorien unter `…/inventory/items`; in Eingaben wird es ignoriert. Größen heißen überall „Größe“. Die Migration 0067 verwirft die gespeicherten Werte, ältere Kontoexporte lassen sich weiter importieren. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`.
 
 **Brechende Änderung (05.12.2026, #527):** Die Einheit eines Gegenstands (`unit`) ist kein Freitext mehr, sondern eine geschlossene Liste je Kategorie (`value_options.unit`). „Stück“ (oder leer) ist immer erlaubt. Eine andere Einheit gibt beim Anlegen und Ändern (`POST` und `PATCH …/inventory/items`) `422` am Feld `unit`, außer die Kategorie nennt `unit` in `free_fields` („Andere Einheiten erlauben“) oder der Gegenstand hatte genau diese Einheit schon. Ohne Kategorie ist nur „Stück“ möglich. Der Server speichert die Einheit in der Schreibweise der Liste (`paar` wird `Paar`). Kontoexporte tragen die Liste mit, ältere Exporte lassen sich weiter importieren. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`.
+
+**Brechende Änderung (11.12.2026, #735):** Die Reihenfolge der Bereiche der Übersicht ist fest und folgt der Seitenleiste („Für mich“, die Module in Modulreihenfolge, „Ausleihe“, „Weiteres“); ein Mitglied kann sie nicht mehr ändern. Das Feld `areas` von `PUT /g/{slug}/overview/preferences` entfällt (`OverviewPreferencesIn`); ein weiterhin gesendetes Feld wird ignoriert (kein `422`), eine früher gespeicherte Reihenfolge der Bereiche wirkt nicht mehr. Kacheln lassen sich weiter ordnen und ausblenden. Neu ist der Bereich `loans` („Ausleihe“) mit den Kacheln `loans` und `loan-people`, sichtbar wie das Menü gleichen Namens. Tutti ist in der Alpha, die Änderung geschah ausnahmsweise innerhalb von `/api/v1`.
 
 Allgemeine Regeln für alle Endpunkte dieses Abschnitts:
 
@@ -3015,7 +3037,7 @@ Liest den ganzen Plan: Tage, Bereiche, Schichten mit Plätzen (nach Tag und Begi
 
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan.pdf
 
-Zeichnet den Schichtplan als PDF im Druckdesign der Gruppe: Logo oben rechts, Gruppenname und Titel in der Schmuckschrift, Hauptfarbe der Gruppe. Eine Seite pro Tag, solange der Tag auf eine Seite passt (Spaltenbreite nach Inhalt, kleinerer Kopf, Schrift bis 6,5 pt); sonst läuft der Tag auf weitere Seiten mit dem Hinweis „<Wochentag> passt nicht auf A4, drucke A3“. Das Logo kommt nie aus einem SVG. Telefonnummern stehen nicht darin. Es ist dieselbe Datei wie die der Webseite `…/shifts.pdf`, gedacht zum Teilen und Drucken in den Apps.
+Zeichnet den Schichtplan als PDF im Druckdesign der Gruppe: Logo oben rechts, Gruppenname und Titel in der Schmuckschrift, Hauptfarbe der Gruppe. Eine Seite pro Tag, solange der Tag auf eine Seite passt (Spaltenbreite nach Inhalt, kleinerer Kopf, Schrift bis 6,5 pt); sonst läuft der Tag auf weitere Seiten mit dem Hinweis „<Wochentag> passt nicht auf A4, drucke A3“. Ein SVG-Logo wird über sein beim Hochladen erzeugtes Druck-PNG gedruckt. Telefonnummern stehen nicht darin. Es ist dieselbe Datei wie die der Webseite `…/shifts.pdf`, gedacht zum Teilen und Drucken in den Apps.
 
 - **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation` (ausgeschaltet: `404`).
 - **Query:**
@@ -3674,3 +3696,17 @@ Was sich in der Planung der Gruppe seit dem letzten Abgleich geändert hat (#451
   - **Vollabgleich** (ohne `since`): Art für Art (Projekte, Pakete, Aufgaben, Meilensteine, Checklisten, Punkte, Notizen, Dokumente, Feedback, Schichttage, Bereiche, Schichten, Plätze, Verantwortliche), jede nach `id`, `full` ist auf allen Seiten wahr.
   - **Delta** (mit `since`): Einträge in der Reihenfolge ihrer Änderung. Ein Objekt kommt wieder, wenn es selbst geändert wird. Dazu kommt eine Aufgabe oder ein Meilenstein wieder, wenn eine Abhängigkeit dazukommt oder wegfällt oder ein Vorgänger gelöscht wird, und alles, was in einem gelöschten Arbeitspaket lag (Aufgaben, Meilensteine, Checklisten, Notizen, dann ohne Paket), sowie die Dokumente einer gelöschten Aufgabe. `deleted` nennt gelöschte Objekte mit ihrer Art. Ein gelöschtes Projekt nimmt alles mit, was darin lag, eine gelöschte Checkliste ihre Punkte; diese stehen nicht einzeln in `deleted`. Zeilen des Schichtplans stehen dagegen immer einzeln in `deleted`, auch wenn ein Tag, ein Bereich, eine Schicht oder das ganze Projekt sie mitnimmt.
 - **Fehler:** `410` mit `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}`, wenn der Cursor unlesbar ist, aus der Zukunft stammt, älter ist als der Stand, ab dem die Gruppe Löschungen noch kennt (90 Tage), oder sich die Rechte der Gruppe geändert haben (`rights_version`). Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs. `401` ohne gültiges Token, `403` ohne `organisation.lesen`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul.
+
+---
+
+## Ausschuss
+
+Sitzungen und Protokolle des Vereinsausschusses (#590). Bisher gibt es nur die Modulinfo, Sitzungen, Beschlüsse und Aufgaben folgen mit den nächsten Issues des Meilensteins „Ausschuss“.
+
+### GET /api/v1/g/{slug}/committee
+
+Meldet, dass die Gruppe das Modul nutzt, und dient Clients als Prüfung, ob das Modul eingeschaltet ist und das Token es lesen darf.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen` (Standardrolle Ausschuss und Vorstand, nicht „Mitglied“). **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeInfoOut`](modelle.md#committeeinfoout).
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404`, wenn die Gruppe das Modul ausgeschaltet hat oder das Token kein Mitglied der Gruppe ist.

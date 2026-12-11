@@ -31,6 +31,7 @@ from tutti.models import (
     Group,
     GroupRole,
     Instrument,
+    InventoryItem,
     ItemCondition,
     Loan,
     RecipientKind,
@@ -40,6 +41,9 @@ from tutti.models import (
     ScoreFileRole,
     ScoreSet,
     ScoreSetStatus,
+    Setlist,
+    SetlistKind,
+    SetlistStatus,
     User,
 )
 from tutti.modules.inventar import stats as inventar_stats
@@ -306,10 +310,10 @@ def test_member_sees_stock_figures_but_not_loans_or_money(
         assert label not in response.text, label
 
 
-def test_notenwart_sees_loan_and_money_figures_and_the_extra_tiles(
+def test_notenwart_sees_loan_and_money_figures(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """The Notenwart sees loans, spending and missing purchase data plus label and import tiles."""
+    """The Notenwart sees loans, spending and missing purchase data."""
     make_score_set(db_session, group, "Marsch")
     log_in(client, member_with(db_session, group, Role.EDITOR, extra_roles=()), settings)
 
@@ -319,21 +323,24 @@ def test_notenwart_sees_loan_and_money_figures_and_the_extra_tiles(
     for label in RESTRICTED_LABELS:
         assert label in response.text, label
     assert figure_html("ohne Kaufdaten", 1) in response.text
-    assert "Etiketten drucken" in response.text
-    assert "Bestandsimport" in response.text
 
 
-def test_member_does_not_get_the_label_and_import_tiles(
-    client: TestClient, settings: Settings, db_session: Session, group: Group
+@pytest.mark.parametrize("role", [Role.MEMBER, Role.EDITOR])
+@pytest.mark.parametrize("page", [MUSIC, INVENTORY])
+def test_module_start_pages_have_no_navigation_tiles(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, role: Role, page: str
 ) -> None:
-    """The tiles for labels and the stock import are only for those who may write."""
-    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+    """The start pages only inform, the pages are in the sidebar (#736)."""
+    make_score_set(db_session, group, "Marsch")
+    make_inventory_item(db_session, group, "Tuba")
+    log_in(client, member_with(db_session, group, role, extra_roles=("inventar",)), settings)
 
-    response = client.get(MUSIC)
+    response = client.get(page)
 
     assert response.status_code == 200
-    assert "Etiketten drucken" not in response.text
-    assert "Bestandsimport" not in response.text
+    assert "nw-tile" not in response.text
+    for text in ("Etiketten drucken", "Bestandsimport", "forScore-Abgleich", "Bestand exportieren"):
+        assert text not in response.text
 
 
 def test_music_page_shows_the_empty_state_only_without_score_sets(
@@ -506,10 +513,10 @@ def test_keeper_sees_the_team_figures(
     assert figure_html("ohne Kaufdaten", 1) in response.text
 
 
-def test_area_tile_badge_shows_the_item_count(
+def test_area_figure_shows_the_item_count(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """The badge on the tile of an area holds the number of items in use of that area."""
+    """The figure of an area holds the items in use and links to its list; empty areas stay out."""
     make_inventory_item(db_session, group, "Tuba", area="instrument")
     make_inventory_item(db_session, group, "Horn", area="instrument")
     make_inventory_item(db_session, group, "Jacke", area="clothing")
@@ -517,17 +524,15 @@ def test_area_tile_badge_shows_the_item_count(
 
     html = client.get(INVENTORY).text
 
-    def badge(path: str) -> str:
+    def count(path: str) -> str | None:
         found = re.search(
-            rf'nw-tile-lead" href="/g/beispiel/inventory/{path}"[^\n]*?nw-badge">(\d+)<',
-            html,
+            rf'href="/g/beispiel/inventory/{path}"><span class="nw-figure-value">(\d+)<', html
         )
-        assert found is not None, path
-        return found.group(1)
+        return found.group(1) if found else None
 
-    assert badge("instruments") == "2"
-    assert badge("clothing") == "1"
-    assert badge("technology") == "0"
+    assert count("instruments") == "2"
+    assert count("clothing") == "1"
+    assert count("technology") is None
 
 
 def test_inventory_page_shows_the_empty_state_only_without_items(
@@ -691,3 +696,347 @@ def test_inventory_page_of_a_reader_sends_fewer_queries_and_hides_loan_and_check
     assert figure_html("ausgegeben", 0) not in counts["reader"][1]
     assert "Prüfung überfällig" not in counts["reader"][1]
     assert figure_html("Gegenstände", 8) in counts["reader"][1]
+
+
+# --- "Braucht Aufmerksamkeit" and "Demnächst" (#736) -------------------------------------------
+
+
+def add_overdue_score_loan(db: Session, group: Group, score_set: ScoreSet, name: str) -> None:
+    """Lends a score set to a person with a due day in the past.
+
+    :param db: Database session, committed at the end.
+    :param group: The lending group.
+    :param score_set: The score set.
+    :param name: Name of the recipient.
+    """
+    db.add(
+        Loan(
+            id=uuid.uuid4(),
+            group_id=group.id,
+            kind=SCORE_SET_KIND,
+            object_id=score_set.id,
+            recipient_kind=RecipientKind.TEXT,
+            recipient_name=name,
+            issued_on=today() - timedelta(days=20),
+            due_on=today() - timedelta(days=5),
+        )
+    )
+    db.commit()
+
+
+def test_music_page_lists_score_sets_with_gaps_with_links_to_the_sets(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Incomplete sets and sets without parts are listed, complete ones are not."""
+    gap = make_score_set(db_session, group, "Lückenmarsch", status=ScoreSetStatus.INCOMPLETE)
+    make_score_set(db_session, group, "Leerpolka", status=ScoreSetStatus.MISSING)
+    make_score_set(db_session, group, "Fertigwalzer")
+    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+
+    html = client.get(MUSIC).text
+
+    assert "Notensätze mit Lücken" in html
+    assert f'href="/g/beispiel/scores/{gap.id}"' in html
+    assert "Lückenmarsch" in html and "Leerpolka" in html
+    assert "Fertigwalzer" not in html
+    assert html.index("Leerpolka") < html.index("Lückenmarsch")
+
+
+def test_music_page_caps_the_gap_list_at_five_and_links_to_the_rest(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Seven incomplete sets show five entries and a link to the filtered list for the other two."""
+    for number in range(7):
+        make_score_set(db_session, group, f"Stück {number}", status=ScoreSetStatus.INCOMPLETE)
+    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+
+    html = client.get(MUSIC).text
+
+    assert html.count("Stück ") == 5
+    assert "2 weitere Einträge" in html
+    assert 'href="/g/beispiel/scores?status=gaps"' in html
+
+
+def test_music_page_says_so_when_nothing_needs_attention(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """With complete sets only, the page shows the friendly line instead of a block."""
+    make_score_set(db_session, group, "Fertigwalzer")
+    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+
+    html = client.get(MUSIC).text
+
+    assert "Nichts braucht gerade Aufmerksamkeit." in html
+    assert "Notensätze mit Lücken" not in html
+
+
+def test_music_page_lists_overdue_loans_only_for_those_who_may_lend(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The Notenwart sees the overdue loan and recipient, a plain member neither block nor name."""
+    score_set = make_score_set(db_session, group, "Marsch")
+    add_overdue_score_loan(db_session, group, score_set, "Frieda Muster")
+    member = member_with(db_session, group, Role.MEMBER, name="Gast")
+    keeper = member_with(db_session, group, Role.EDITOR, name="Wart")
+
+    log_in(client, keeper, settings)
+    seen = client.get(MUSIC).text
+    log_in(client, member, settings)
+    hidden = client.get(MUSIC).text
+
+    assert "Überfällige Ausleihen" in seen
+    assert "Frieda Muster" in seen
+    assert f'href="/g/beispiel/scores/{score_set.id}"' in seen
+    assert "Überfällige Ausleihen" not in hidden
+    assert "Frieda Muster" not in hidden
+
+
+def test_music_page_lists_the_next_planned_setlists_by_date(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Future planned setlists appear by date; past, played, undated ones and folders do not."""
+    soon = make_setlist(db_session, group, "Frühlingsfest", event_date=today() + timedelta(days=3))
+    make_setlist(db_session, group, "Herbstkonzert", event_date=today() + timedelta(days=60))
+    make_setlist(db_session, group, "Altes Konzert", event_date=today() - timedelta(days=3))
+    make_setlist(db_session, group, "Ohne Datum")
+    make_setlist(
+        db_session,
+        group,
+        "Gespielt",
+        event_date=today() + timedelta(days=1),
+        status=SetlistStatus.PLAYED,
+    )
+    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+
+    html = client.get(MUSIC).text
+
+    assert "Nächste Setlists" in html
+    assert f'href="/g/beispiel/setlists/{soon.id}"' in html
+    assert html.index("Frühlingsfest") < html.index("Herbstkonzert")
+    for hidden in ("Altes Konzert", "Ohne Datum", "Gespielt"):
+        assert hidden not in html
+
+
+def test_music_page_sends_no_query_per_entry(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Five times as many gaps and overdue loans cost the same number of queries."""
+    log_in(client, member_with(db_session, group, Role.EDITOR), settings)
+    counts = []
+    for first in (0, 1):
+        for number in range(first * 3, first * 3 + (3 if first == 0 else 12)):
+            score_set = make_score_set(
+                db_session, group, f"Stück {number}", status=ScoreSetStatus.INCOMPLETE
+            )
+            add_overdue_score_loan(db_session, group, score_set, f"Person {number}")
+        client.get(MUSIC)
+        db_session.expire_all()
+        with count_queries(db_session.get_bind()) as statements:
+            assert client.get(MUSIC).status_code == 200
+        counts.append(len(statements))
+
+    assert counts[0] == counts[1]
+
+
+def make_overdue_check(db: Session, group: Group, name: str) -> InventoryItem:
+    """Creates an item whose yearly inspection was last done long ago.
+
+    :param db: Database session, committed at the end.
+    :param group: The group.
+    :param name: Name of the item.
+    :return: The item.
+    """
+    category = create_category(db, group, "instrument", f"Kat {name}", None, 12)
+    item = make_inventory_item(db, group, name)
+    item.category_id = category.id
+    item.last_checked_on = today() - timedelta(days=800)
+    db.commit()
+    return item
+
+
+def test_inventory_page_lists_overdue_inspections_for_the_keeper_only(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The Inventarwart sees the item with its overdue inspection, a reader sees no block."""
+    item = make_overdue_check(db_session, group, "Posaune")
+    keeper = member_with(db_session, group, Role.MEMBER, extra_roles=("inventar",), name="Wart")
+    reader = member_with_permissions(db_session, group, ["inventar.lesen"])
+
+    log_in(client, keeper, settings)
+    seen = client.get(INVENTORY).text
+    log_in(client, reader, settings)
+    hidden = client.get(INVENTORY).text
+
+    assert "Prüfungen und Reparaturen" in seen
+    assert "Posaune" in seen
+    assert f"/inventory/instruments/{item.id}" in seen
+    assert "Prüfung überfällig" in seen
+    assert "Prüfungen und Reparaturen" not in hidden
+    assert "Nichts braucht gerade Aufmerksamkeit." not in hidden
+
+
+def test_inventory_page_lists_overdue_issues_with_the_recipient_for_issuers(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Whoever may issue sees overdue loans of items; a reader does not see recipients."""
+    item = make_inventory_item(db_session, group, "Tuba")
+    db_session.add(
+        Loan(
+            id=uuid.uuid4(),
+            group_id=group.id,
+            kind="inventar.item",
+            object_id=item.id,
+            recipient_kind=RecipientKind.TEXT,
+            recipient_name="Frieda Muster",
+            issued_on=today() - timedelta(days=20),
+            due_on=today() - timedelta(days=5),
+        )
+    )
+    db_session.commit()
+    keeper = member_with(db_session, group, Role.MEMBER, extra_roles=("inventar",), name="Wart")
+    reader = member_with_permissions(db_session, group, ["inventar.lesen"])
+
+    log_in(client, keeper, settings)
+    seen = client.get(INVENTORY).text
+    log_in(client, reader, settings)
+    hidden = client.get(INVENTORY).text
+
+    assert "Überfällige Ausgaben" in seen
+    assert "Frieda Muster" in seen
+    assert "Frieda Muster" not in hidden
+    assert "Überfällige Ausgaben" not in hidden
+
+
+def test_inventory_page_says_so_when_nothing_needs_attention(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """A keeper with nothing pending gets the friendly line."""
+    make_inventory_item(db_session, group, "Tuba")
+    keeper = member_with(db_session, group, Role.MEMBER, extra_roles=("inventar",))
+    log_in(client, keeper, settings)
+
+    assert "Nichts braucht gerade Aufmerksamkeit." in client.get(INVENTORY).text
+
+
+# --- #736 follow-ups: gaps filter, rights, isolation, query counts ----------------------------
+
+
+def test_gaps_link_leads_to_a_list_with_both_kinds_of_gaps(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """``status=gaps`` lists missing and incomplete sets, but no complete one."""
+    make_score_set(db_session, group, "Lückenmarsch", status=ScoreSetStatus.INCOMPLETE)
+    make_score_set(db_session, group, "Leerpolka", status=ScoreSetStatus.MISSING)
+    make_score_set(db_session, group, "Fertigwalzer")
+    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+
+    html = client.get("/g/beispiel/scores?status=gaps").text
+
+    assert "Lückenmarsch" in html and "Leerpolka" in html
+    assert "Fertigwalzer" not in html
+
+
+def test_music_page_shows_nothing_of_another_group(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Gap sets, setlists and overdue loans of another group stay off the page."""
+    other = make_group(db_session, "andere", "Brassband Musterhausen")
+    foreign = make_score_set(db_session, other, "Fremdmarsch", status=ScoreSetStatus.MISSING)
+    add_overdue_score_loan(db_session, other, foreign, "Fremde Person")
+    make_setlist(db_session, other, "Fremdkonzert", event_date=today() + timedelta(days=2))
+    log_in(client, member_with(db_session, group, Role.EDITOR), settings)
+
+    html = client.get(MUSIC).text
+
+    for text in ("Fremdmarsch", "Fremde Person", "Fremdkonzert"):
+        assert text not in html
+
+
+def test_music_page_leaves_out_repertoire_folders_with_a_future_date(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """A repertoire folder is no event, even with a date ahead."""
+    db_session.add(
+        Setlist(
+            group_id=group.id,
+            name="Marschmappe",
+            kind=SetlistKind.REPERTOIRE,
+            event_date=today() + timedelta(days=4),
+        )
+    )
+    db_session.commit()
+    log_in(client, member_with(db_session, group, Role.MEMBER), settings)
+
+    assert "Marschmappe" not in client.get(MUSIC).text
+
+
+def test_board_without_the_lending_rights_gets_no_empty_loan_blocks(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """The board sees loan blocks only with the right to lend or issue."""
+    score_set = make_score_set(db_session, group, "Marsch")
+    add_overdue_score_loan(db_session, group, score_set, "Frieda Muster")
+    board = member_with_permissions(
+        db_session, group, [GROUP_ADMIN, "noten.lesen", "inventar.lesen"], name="Vorstand"
+    )
+    log_in(client, board, settings)
+
+    assert "Überfällige Ausleihen" not in client.get(MUSIC).text
+    assert "Überfällige Ausgaben" not in client.get(INVENTORY).text
+
+
+def test_inventory_page_shows_nothing_of_another_group(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Overdue inspections of another group stay off the page."""
+    other = make_group(db_session, "andere", "Brassband Musterhausen")
+    make_overdue_check(db_session, other, "Fremdposaune")
+    keeper = member_with(db_session, group, Role.MEMBER, extra_roles=("inventar",))
+    log_in(client, keeper, settings)
+
+    assert "Fremdposaune" not in client.get(INVENTORY).text
+
+
+def test_inventory_page_sends_no_query_per_overdue_entry(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """More overdue inspections and issues cost the same number of queries."""
+    keeper = member_with(db_session, group, Role.MEMBER, extra_roles=("inventar",))
+    log_in(client, keeper, settings)
+    counts = []
+    for start, stop in ((0, 3), (3, 15)):
+        for number in range(start, stop):
+            item = make_overdue_check(db_session, group, f"Horn {number}")
+            db_session.add(
+                Loan(
+                    id=uuid.uuid4(),
+                    group_id=group.id,
+                    kind="inventar.item",
+                    object_id=item.id,
+                    recipient_kind=RecipientKind.TEXT,
+                    recipient_name=f"Person {number}",
+                    issued_on=today() - timedelta(days=20),
+                    due_on=today() - timedelta(days=5),
+                )
+            )
+        db_session.commit()
+        client.get(INVENTORY)
+        db_session.expire_all()
+        with count_queries(db_session.get_bind()) as statements:
+            assert client.get(INVENTORY).status_code == 200
+        counts.append(len(statements))
+
+    assert counts[0] == counts[1]
+
+
+def test_import_page_offers_the_export_of_all_areas(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Whoever may import finds the all-areas export (no ``area``) next to the import."""
+    keeper = member_with(db_session, group, Role.MEMBER, extra_roles=("inventar",))
+    log_in(client, keeper, settings)
+
+    html = client.get("/g/beispiel/inventory/import").text
+
+    assert 'href="/g/beispiel/inventory/export?format=xlsx"' in html
+    assert 'href="/g/beispiel/inventory/export?format=csv"' in html

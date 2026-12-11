@@ -55,7 +55,12 @@ from tutti.db import make_engine
 from tutti.filestore import FileStore, file_store
 from tutti.forscore import encode_key
 from tutti.groups.accounts import create_account
-from tutti.groups.roles import create_standard_roles, set_standard_role, standard_role
+from tutti.groups.roles import (
+    COMMITTEE_KEY,
+    create_standard_roles,
+    set_standard_role,
+    standard_role,
+)
 from tutti.loadtest.identities import Identity, group_slug, identities, identity
 from tutti.loans.service import record_confirmation, record_loan
 from tutti.loans.slip_settings import store_slip_settings
@@ -233,10 +238,9 @@ LOSS_SHARE = 0.2
 # Every how many members one still has the onboarding open (#534, after "Später"), so the pages of
 # the group check its steps; they keep their instrument, so no note shows and "Meine Mappe" works
 ONBOARDING_EVERY = 10
-# Layouts of the start page of members who arranged it themselves (#672): areas in reverse
-# order, two tiles of the first area swapped and one tile hidden, so the overview of the seed
-# carries a stored layout and not only the default
-CUSTOM_LAYOUT_AREAS = ["organisation", "inventory", "music"]
+# Layouts of the start page of members who arranged it themselves (#672): two tiles of the first
+# area swapped and one tile hidden, so the overview of the seed carries a stored layout and not
+# only the default (the order of the areas is fixed since #735)
 CUSTOM_LAYOUT_TILES = {"music": ["setlists", "scores"]}
 CUSTOM_LAYOUT_HIDDEN = ["incomplete-scores"]
 REPORT_TEXTS = [
@@ -539,15 +543,16 @@ def seed_group(
         membership = Membership(user_id=user.id, group_id=group.id)
         # Own random source: drawing from ``rng`` would shift every other value of the group
         if random.Random(f"layout-{number}-{index}").random() < size.custom_layouts:
-            membership.overview_prefs = normalize_prefs(
-                CUSTOM_LAYOUT_AREAS, CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN
-            )
+            membership.overview_prefs = normalize_prefs(CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN)
         set_standard_role(db, membership, Role.EDITOR if person.editor else Role.MEMBER)
         if person.editor:
             # The Notenwart also runs the group, so Locust can open the statistics page (#373)
             membership.roles.append(standard_role(db, group.id, "board"))
         if person.inventory:
             membership.roles.append(standard_role(db, group.id, "inventar"))
+        if person.committee:
+            # Reads the committee module (#590); the board reads it as well, the Notenwart too
+            membership.roles.append(standard_role(db, group.id, COMMITTEE_KEY))
         db.add(membership)
         db.flush()
         instrument = instruments[index % len(instruments)]
@@ -2226,6 +2231,7 @@ def describe_data(db: Session, size: SeedSize) -> dict:
             "group": group_slug(person.group),
             "editor": person.editor,
             "inventory": person.inventory,
+            "committee": person.committee,
         }
         for person in identities(size.groups, size.members)
         if group_slug(person.group) in groups

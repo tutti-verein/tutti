@@ -87,8 +87,9 @@ def read_setlist_export(data: bytes, name: str, max_bytes: int = MAX_EXPORT_BYTE
     seen: set[str] = set()
     budget = max_bytes
     for entry in raw_files:
-        # Tutti's own exports pair the entries with the lines: empty for a separator
-        if isinstance(entry, Mapping) and not entry:
+        # Tutti's own exports pair the entries with the lines: empty for a separator. forScore
+        # itself writes title and libraries of a placeholder with an empty ``pdfData`` (#769)
+        if isinstance(entry, Mapping) and _is_placeholder(entry):
             continue
         exported = _exported_file(entry, budget)
         budget -= len(exported.pdf)
@@ -208,6 +209,18 @@ def _items(lines: list[Any]) -> tuple[SetlistItem, ...]:
             )
         )
     return tuple(items)
+
+
+def _is_placeholder(entry: Mapping[str, Any]) -> bool:
+    """Tells whether an entry of ``files`` stands for a separator, which has no PDF.
+
+    :param entry: One entry of the ``files`` of a setlist export.
+    :return: ``True`` when the entry is empty or its ``pdfData`` holds no data byte.
+    """
+    if not entry:
+        return True
+    data = entry.get("pdfData")
+    return isinstance(data, bytes) and _FIRST_DATA_BYTE.search(data) is None
 
 
 def _exported_file(entry: Any, budget: int) -> ExportedFile:

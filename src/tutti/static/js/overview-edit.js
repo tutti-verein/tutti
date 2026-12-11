@@ -2,7 +2,7 @@
 // Keeps the keyboard focus useful in the edit mode of the overview (#672). After an action htmx swaps
 // the whole list; a button that moved keeps its id and htmx restores the focus on it. A button that
 // became disabled (the tile reached the top or bottom) cannot hold the focus, so it moves to the
-// opposite button of the same tile or area (`data-fallback`), and when that is gone as well, to "Fertig".
+// opposite button of the same tile (`data-fallback`), and when that is gone as well, to "Fertig".
 (function () {
   "use strict";
   let pending = null;

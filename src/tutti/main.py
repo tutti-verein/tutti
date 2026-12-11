@@ -14,7 +14,6 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
@@ -75,9 +74,9 @@ from tutti.security_headers import SecurityHeadersMiddleware
 from tutti.shared_state import connect
 from tutti.shops_api import router as api_shops_router
 from tutti.shops_routes import router as shops_router
+from tutti.static_assets import STATIC_DIR, HtmlCacheMiddleware, VersionedStaticFiles
 from tutti.suggest.routes import api_router as api_suggest_router
 from tutti.suggest.routes import router as suggest_router
-from tutti.templating import STATIC_DIR
 from tutti.ui import router as ui_router
 from tutti.upload_limit import BodySizeLimitMiddleware
 
@@ -324,6 +323,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         https_only=app_settings.uses_https,
     )
     app.add_middleware(SecurityHeadersMiddleware, idp_origin=origin_of(app_settings.oidc_issuer))
+    # HTML is revalidated, so proxies and browsers see new asset URLs after a deploy (#679)
+    app.add_middleware(HtmlCacheMiddleware)
     # Repeats a reading request once after a database outage (#142); inside the metrics, so a
     # request counts once with the answer the client got
     app.add_middleware(RetryReadsMiddleware)
@@ -334,7 +335,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RequestValidationError, render_validation_error)
     app.add_exception_handler(DBAPIError, database_unavailable)
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", VersionedStaticFiles(directory=STATIC_DIR), name="static")
     for included_router in ALL_ROUTERS:
         app.include_router(included_router)
     return app

@@ -416,8 +416,8 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
             _("Meine Aufgaben ({count})").format(count=count),
             MINE_PATH,
             permission=OWN,
-            icon="clipboard-check",
+            icon="check2-square",
             description=_("Aufgaben, die dir zugeteilt sind."),
-            key="my-tasks",
+            key="organisation-mine",
         )
     ]

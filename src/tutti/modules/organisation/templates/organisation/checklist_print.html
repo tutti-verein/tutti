@@ -2,34 +2,12 @@
 {# Print view of a checklist (#447): an A4 sheet in the design of the group (print.css, like the setlist) with an
    empty box per item to tick off on paper, time and responsible person beside it. Ticks already set are printed
    as ticked, so a list reset before printing comes out empty. The toolbar never prints. #}
-<!doctype html>
-<html lang="{{ current_language() }}">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <title>{{ checklist.name }} · {{ group.name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
-  <link rel="stylesheet" href="{{ design_url }}">
-  <script src="{{ url_for('static', path='js/print.js') }}" defer></script>
-</head>
-<body>
-  <div class="toolbar">
-    <a href="{{ base }}">{{ _("Zurück") }}</a>
-    <button type="button" data-print>{{ _("Drucken") }}</button>
-  </div>
+{% extends "print/base.html" %}
+{% from "print/_sheet_head.html" import sheet_head with context %}
+{% block title %}{{ checklist.name }} · {{ group.name }}{% endblock %}
+{% block content %}
   <main class="sheet">
-    <header class="sheet-header">
-      {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _("Logo %(name)s", name=group.name) }}">{% endif %}
-      <div>
-        <p class="group-name">{{ group.name }}</p>
-        <h1>{{ checklist.name }}</h1>
-        <p class="event">
-          {{ project.name }}{% if package %} · {{ package.name }}{% endif %}{% if project.event_starts_on %} · {{ project.event_starts_on|date_de }}{% if project.event_ends_on and project.event_ends_on != project.event_starts_on %} – {{ project.event_ends_on|date_de }}{% endif %}{% endif %}{% if project.location %} · {{ project.location }}{% endif %}
-        </p>
-      </div>
-    </header>
+    {% call sheet_head(group, logo_url, checklist.name) %}{{ project.name }}{% if package %} · {{ package.name }}{% endif %}{% if project.event_starts_on %} · {{ project.event_starts_on|date_de }}{% if project.event_ends_on and project.event_ends_on != project.event_starts_on %} – {{ project.event_ends_on|date_de }}{% endif %}{% endif %}{% if project.location %} · {{ project.location }}{% endif %}{% endcall %}
 
     {% if items %}
     <table class="checklist">
@@ -56,5 +34,4 @@
     <p>{{ _("Diese Checkliste hat noch keine Punkte.") }}</p>
     {% endif %}
   </main>
-</body>
-</html>
+{% endblock %}

@@ -296,7 +296,7 @@ def test_seeded_members_have_one_instrument_and_the_first_is_notenwart(
 def test_one_demo_member_has_a_personal_overview_layout(
     db_session: Session, settings: Settings
 ) -> None:
-    """Lena Beispiel put the inventory first and hid one tile (#672), nobody else customized."""
+    """Lena Beispiel swapped two tiles and hid one (#672), nobody else customized."""
 
     group = group_named(db_session, "beispielstadt")
     prefs = {
@@ -308,7 +308,8 @@ def test_one_demo_member_has_a_personal_overview_layout(
     }
 
     assert list(prefs) == ["Lena Beispiel"]
-    assert prefs["Lena Beispiel"]["areas"][0] == "inventory"
+    assert prefs["Lena Beispiel"]["tiles"] == {"music": ["setlists", "scores"]}
+    assert "areas" not in prefs["Lena Beispiel"]
     assert prefs["Lena Beispiel"]["hidden"] == ["incomplete-scores"]
 
 

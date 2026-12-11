@@ -39,7 +39,11 @@ API, MCP-Server, Anmeldeanbieter, Verwaltung, Oberfläche, Speicher und Dateiabl
   und Schmuckschrift unter `DATA_DIR/<group_id>/`, Importe unter `DATA_DIR/<group_id>/imports/<job_id>/`,
   zusammengebaute Mappen unter `DATA_DIR/<group_id>/cache/folders/`, Stimmen mit Metadaten unter `DATA_DIR/<group_id>/cache/parts/`, forScore-Exporte unter `DATA_DIR/<group_id>/cache/forscore/`, Profilbilder unter `DATA_DIR/users/<user_id>/` (nur vom Host des IdP oder mit `GRAVATAR_FALLBACK` von `www.gravatar.com`, am Inhalt geprüft), Anhänge im Inventar unter `DATA_DIR/<group_id>/inventory/<item_id>/`, Kontoexporte unter
   `DATA_DIR/accounts/<id>/exports`. Schriften werden am Inhalt geprüft und immer als WOFF2 neu geschrieben.
-  Druckdesign der Gruppe (Logo, Schmuckschrift, Hauptfarbe) in gedruckten PDFs: nur über `src/tutti/print_design.py` (`hex_to_rgb`, `logo_png`, `heading_font_ttf`, `heading_measure`, `fit_heading`, `embed_heading_font`, `HEADING_FONT`). Seit #606 liegen dort auch die Bausteine für neue Drucksachen: `load_print_design(store, group)` liest `PrintDesign` (Logo als PNG, nie aus einem SVG; Hauptfarbe; Schmuckschrift) einmal je Zeichnung, `SheetFonts` bettet Inter und Schmuckschrift je Seite ein und schreibt Zeilen in der Schmuckschrift (sonst fette Inter), `draw_letterhead(page, fonts, box, group_name=…, title=…, design=…, layout=…)` zeichnet den Briefkopf in einen beliebigen Ausschnitt einer Seite (ganze Breite A4/A3, eine A5-Hälfte, eine Karte), `HeadLayout` setzt die Maße, `HeadLayout.scaled` verkleinert oder vergrößert sie. Das Inhaltsverzeichnis der Setlists (`modules/noten/setlists/toc.py`), die Scheine (`loans/slip_render.draw_head`) und der Schichtplan (`modules/organisation/shift_pdf.py`) nutzen es; Infozettel (#607), Kuchenzettel (#608) und weitere PDFs mit Druckdesign nehmen es von dort.
+  Druckdesign der Gruppe (Logo, Schmuckschrift, Hauptfarbe) in gedruckten PDFs: nur über `src/tutti/print_design.py` (`hex_to_rgb`, `logo_png`, `heading_font_ttf`, `heading_measure`, `fit_heading`, `embed_heading_font`, `HEADING_FONT`). Seit #606 liegen dort auch die Bausteine für neue Drucksachen: `load_print_design(store, group)` liest `PrintDesign` (Logo als PNG; ein SVG-Logo wird über sein Druck-PNG gedruckt (`ensure_print_logo`, `print_logo_name`, Umwandlung und Prüfung in `src/tutti/svg_logo.py`, #681), nie ungeprüft an MuPDF übergeben (eingebettete Rasterbilder `data:` werden für den Druck weggelassen, Elemente, `<use>` und verschachtelte Verweise sind begrenzt; scheitert die Umwandlung, merkt die Marker-Datei `<Logo>.print.failed` das); Hauptfarbe; Schmuckschrift) einmal je Zeichnung, `SheetFonts` bettet Inter und Schmuckschrift je Seite ein und schreibt Zeilen in der Schmuckschrift (sonst fette Inter), `draw_letterhead(page, fonts, box, group_name=…, title=…, design=…, layout=…)` zeichnet den Briefkopf in einen beliebigen Ausschnitt einer Seite (ganze Breite A4/A3, eine A5-Hälfte, eine Karte), `HeadLayout` setzt die Maße, `HeadLayout.scaled` verkleinert oder vergrößert sie. Das Inhaltsverzeichnis der Setlists (`modules/noten/setlists/toc.py`), die Scheine (`loans/slip_render.draw_head`) und der Schichtplan (`modules/organisation/shift_pdf.py`) nutzen es; Infozettel (#607), Kuchenzettel (#608) und weitere PDFs mit Druckdesign nehmen es von dort.
+
+## Druckansichten
+
+Jede HTML-Druckansicht (Setlist, Schichtplan, Mitbringliste, Checkliste, Vorschau des Druckkopfs) erbt von `src/tutti/templates/print/base.html` (#681). Die Basis liefert Seitenrahmen ohne App-Layout, Schriften, `print.css`, das Design der Gruppe (`design_url`), die Symbolleiste mit „Zurück“ (`back_url`, ohne Wert entfällt der Link) und „Drucken“ sowie `print.js`; der `<body>` trägt `data-print-base`. Blöcke: `title`, `head_extra`, `toolbar` (ganz überschreibbar, leer bei Vorschauen), `toolbar_before` und `toolbar_after` (Schaltflächen vor und nach „Drucken“), `content`, `scripts`. Den Kopf zeichnet das Macro `sheet_head(group, logo_url, title, kicker=…, variant=…)` aus `print/_sheet_head.html`: Logo oben rechts (ohne Logo weder Bild noch Lücke), darüber die Zeile (Standard Gruppenname), der Titel und mit `{% call %}` die Zeile darunter. Die Route übergibt `group`, `design_url`, `logo_url` und `back_url`. Ein neues druckbares Dokument erbt von der Basis und baut kein eigenes Layout; `tests/test_print_base.py` schlägt an, wenn eine Vorlage `print.css` ohne die Basis lädt. Die PDFs (`draw_letterhead`) sind davon unberührt. Seiten, die nur Einstellungen zum Drucken zeigen (Infozettel drucken, Druckvorlagen), sind normale Seiten der App.
 
 ## Buttons auf dem Handy
 
@@ -60,3 +64,29 @@ steht zentral in `static/css/layout.css` (Kommentar „Button rows on a phone“
 - **Eckenradius:** Alle Buttons und Felder runden gleich (`--nw-radius`, 8 px), auch `btn-sm`, `btn-lg` und kleine
   Felder. Dafür setzt `layout.css` Bootstraps `--bs-border-radius-sm` und `-lg` auf denselben Wert. Eigene Buttons
   nutzen `var(--nw-radius)` statt eines festen Werts; rund (`50%`) bleiben nur kreisförmige Icon-Buttons.
+
+## Formulare als Modal
+
+Formulare, die auf einer Seite eine Aktion öffnen (Hinzufügen, Hochladen, Bearbeiten), sind Bootstrap-Modals und keine
+aufklappenden `<details>` (Entscheidung vom 11.12.2026, #760). So behalten die Knöpfe ihre Position, und es ist immer nur
+ein Formular offen. Vorbild ist `#retire-modal` in `inventory/detail.html`, ein Beispiel mit mehreren Formularen ist
+`scores/_parts.html`. Ältere aufklappende Formulare im Inventar und in der Organisation werden umgestellt (#763, #764),
+bis dahin sind sie kein Vorbild.
+
+- **Auslöser:** ein `<button type="button" data-bs-toggle="modal" data-bs-target="#id">` in einer `.nw-actions`-Reihe
+  (auf dem Handy volle Breite). Ist der Auslöser ein reiner Icon-Button (etwa der Stift je Datei), behält er sein
+  `aria-label`.
+- **Aufbau:** `.modal.fade` mit `tabindex="-1"`, `aria-labelledby` und `aria-hidden="true"`, darin `.modal-dialog`
+  und das `<form class="modal-content" method="post">` mit `modal-header` (`h2.modal-title.fs-5` und `btn-close`),
+  `modal-body` und `modal-footer` („Abbrechen“ und der Haupt-Button zuletzt). Größere Formulare bekommen
+  `modal-dialog-scrollable modal-fullscreen-sm-down`. Das Modal steht außerhalb von Listen und `<details>`, sonst
+  bleibt es versteckt. Pro Datensatz ein Modal mit eindeutiger ID (`edit-file-<id>`).
+- **Fokus:** das erste Feld trägt `autofocus`, `static/js/confirm.js` setzt den Fokus beim Öffnen (`shown.bs.modal`).
+- **Ohne JavaScript** tun die Auslöser nichts, wie bei den übrigen Modals und Menüs der App (Bootstrap-JS ist
+  Voraussetzung der Oberfläche).
+- **Fehler** zeigen die Routen wie bisher als Toast nach dem Redirect oder als Fehlerseite, das Modal wird nicht
+  erneut geöffnet. Prüft eine Route ein Feld und rendert die Seite selbst neu, muss sie das Modal dafür öffnen.
+
+## Zwischenspeicher für Oberfläche und Dateien
+
+`src/tutti/static_assets.py` (#679). `url_for('static', path=…)` hängt in jedem Template automatisch `?v=<Hash>` an (kurzer SHA-256 des Inhalts, je Pfad gemerkt und bei geänderter Datei neu berechnet), Templates bauen keine `/static/`-Adressen von Hand (`tests/test_static_cache.py`). `VersionedStaticFiles` antwortet mit passendem Hash `public, max-age=31536000, immutable`, sonst `no-cache`, auch bei `304`. `HtmlCacheMiddleware` setzt auf HTML-Antworten ohne eigenes `Cache-Control` `no-cache`. Erzeugte Antworten in `ui.py` (`/theme`, `/manifest`) haben keine Version in der Adresse und nutzen deshalb `no-cache` mit `ETag` statt `max-age`. Schriften in `fonts.css` und die Bootstrap Icons werden nicht umgeschrieben und bei jeder Nutzung per `304` geprüft. Hinweise für Proxy und CDN stehen in [betrieb.md](../betrieb.md).

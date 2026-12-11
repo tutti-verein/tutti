@@ -883,6 +883,39 @@ def test_score_list_offers_the_selection_to_lend(
     assert response.text.count(f'name="id" value="{polka.id}"') == 2
 
 
+def test_score_list_has_a_selection_bar_and_no_lend_button_in_the_filter_row(
+    client: TestClient, db_session: Session, settings: Settings, group: Group, keeper: User
+) -> None:
+    """The bar lends and prints labels for the selection, the filter row only prints (#730)."""
+    make_score_set(db_session, group, "Polka im Park")
+    log_in(client, keeper, settings)
+
+    html = client.get("/g/beispiel/scores").text
+
+    bar = html[html.index('id="score-selbar"') : html.index('id="score-results"')]
+    assert html.count('formaction="/g/beispiel/loans/batch"') == 1
+    assert 'formaction="/g/beispiel/loans/batch"' in bar and 'form="score-filters"' in bar
+    assert 'formaction="/g/beispiel/scores/labels"' in bar
+    assert "nw-selbar-clear" in bar
+    assert 'data-count-text="{n} ausgewählt"' in bar
+    assert html.count('formaction="/g/beispiel/scores/labels"') == 2
+    assert "data-select-all" in html and "js/score-selection.js" in html
+
+
+def test_score_list_of_a_plain_member_has_no_selection_bar(
+    client: TestClient, db_session: Session, settings: Settings, group: Group, plain: User
+) -> None:
+    """Without the right to lend there are no boxes, no bar and no script."""
+    make_score_set(db_session, group, "Polka im Park")
+    log_in(client, plain, settings)
+
+    html = client.get("/g/beispiel/scores").text
+
+    assert "score-selbar" not in html
+    assert "data-select-all" not in html
+    assert "score-selection.js" not in html
+
+
 # API
 
 

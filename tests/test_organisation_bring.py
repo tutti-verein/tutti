@@ -465,6 +465,7 @@ def test_pages_of_the_list(
         assert page.status_code == 200, url
     printed = client.get(f"{base}/print", params={"day": FEST.isoformat()})
     assert "Mia Muster ?" in printed.text and "0123" not in printed.text
+    assert "data-print-base" in printed.text
     project_page = client.get(f"{ORG}/projects/{project.id}")
     assert "Mitbringliste" in project_page.text and "fehlt 30" in project_page.text
 

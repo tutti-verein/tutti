@@ -40,7 +40,10 @@ def test_logged_out_page_carries_the_generic_tags(client: TestClient, app: FastA
     assert found["og:title"] == found["og:site_name"] == found["twitter:title"] == "Exampleton"
     assert found["og:type"] == "website"
     assert found["twitter:card"] == "summary"
-    assert found["og:image"] == "https://tutti.example.org/static/icons/petrol/icon-512.png"
+    assert re.fullmatch(
+        r"https://tutti\.example\.org/static/icons/petrol/icon-512\.png\?v=[0-9a-f]{12}",
+        found["og:image"],
+    )
     assert found["twitter:image"] == found["og:image"]
     assert found["og:url"] == "https://tutti.example.org/auth/logged-out"
     assert found["description"] == found["og:description"] == found["twitter:description"]

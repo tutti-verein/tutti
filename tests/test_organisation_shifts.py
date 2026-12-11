@@ -732,6 +732,7 @@ def test_pages_of_the_plan(
         page = client.get(url)
         assert page.status_code == 200, url
         assert "0123" not in page.text, url
+    assert "data-print-base" in client.get(f"{base}/print").text
     pdf = client.get(f"{base}.pdf", params={"day": FEST.isoformat()})
     assert pdf.headers["content-type"] == "application/pdf"
     project_page = client.get(f"{ORG}/projects/{project.id}")

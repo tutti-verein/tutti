@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from tutti.config import Settings
 from tutti.i18n import _l
-from tutti.modules import ModuleRole, ModuleSpec, NavEntry
+from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.permissions import Permission
 
 
@@ -96,5 +96,21 @@ MODULE = ModuleSpec(
         NavEntry("imports", _l("PDF-Import"), "cloud-upload", "/admin/imports", "import.verwenden"),
     ),
     nav_menu="noten",
+    # Own area for a group without the score archive: the sidebar then shows its own menu "Import",
+    # and the start page gives it the same place instead of "Weiteres" (#735)
+    overview_areas=(OverviewArea("import", _l("Import"), "grid"),),
+    # The entry of the menu "Noten" as a tile in the area of the score archive (#735); without that
+    # area the tile moves to the area above
+    tiles=(
+        OverviewTile(
+            _l("PDF-Import"),
+            "/admin/imports",
+            "import.verwenden",
+            icon="cloud-upload",
+            description=_l("PDFs hochladen, Stimmen erkennen und als Notensatz anlegen."),
+            area="music",
+            key="pdf-import",
+        ),
+    ),
     template_dir=Path(__file__).parent / "templates",
 )

@@ -17,8 +17,8 @@ msgstr[1] "%(num)s tiles hidden"
 msgid "anpassen"
 msgstr "customize"
 
-msgid "Ordne Bereiche und Kacheln neu an oder blende Kacheln aus, die du nicht brauchst. Das gilt nur für dich. Die Rechte ändern sich dadurch nicht."
-msgstr "Rearrange areas and tiles or hide tiles you do not need. This only applies to you. Your permissions do not change."
+msgid "Ordne die Kacheln in jedem Bereich neu an oder blende Kacheln aus, die du nicht brauchst. Die Bereiche stehen in der Reihenfolge der Seitenleiste. Das gilt nur für dich. Die Rechte ändern sich dadurch nicht."
+msgstr "Rearrange the tiles in each area or hide tiles you do not need. The areas follow the order of the sidebar. This only applies to you. Your permissions do not change."
 
 msgid "Reihenfolge und ausgeblendete Kacheln zurücksetzen?"
 msgstr "Reset the order and show all hidden tiles?"
@@ -34,3 +34,39 @@ msgstr "hidden"
 
 msgid "%(name)s anzeigen"
 msgstr "Show %(name)s"
+
+msgid "Alles, was gerade ausgegeben ist, aus allen Modulen."
+msgstr "Everything that is currently lent out, from all modules."
+
+msgid "Was jede Person gerade ausgeliehen hat."
+msgstr "What each person currently has on loan."
+
+msgid "PDFs hochladen, Stimmen erkennen und als Notensatz anlegen."
+msgstr "Upload PDFs, detect parts and create a score set."
+
+msgid "Die Listen aller Bereiche mit Suche und Filtern."
+msgstr "The lists of all areas with search and filters."
+
+msgid "Mehrere Gegenstände scannen und ausgeben oder zurücknehmen."
+msgstr "Scan several items to issue or take them back."
+
+msgid "Fällige Prüfungen, Reparaturen und ihre Kosten."
+msgstr "Inspections due, repairs and their costs."
+
+msgid "Einen Bereich oder Standort zählen und abhaken."
+msgstr "Count and check off an area or location."
+
+msgid "Alle Notensätze durchsuchen und filtern."
+msgstr "Search and filter all score sets."
+
+msgid "Alle Projekte und Veranstaltungen mit ihrem Stand."
+msgstr "All projects and events with their status."
+
+msgid "Was noch zu tun ist, nach Person."
+msgstr "What is still to do, by person."
+
+msgid "Die Kartei der Helferinnen und Helfer."
+msgstr "The card index of helpers."
+
+msgid "Termine und Aufgaben im eigenen Kalender abonnieren."
+msgstr "Subscribe to dates and tasks in your own calendar."

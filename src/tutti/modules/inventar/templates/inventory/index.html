@@ -1,8 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Start page of the inventory module: page head, figures, one tile per object type with its item count, the download of all items in use (#205) and an empty state until items exist (#199). #}
+{# Start page of the inventory module: page head, figures (with the item count per object type), what needs attention, charts and an empty state until items exist (#199). No link tiles: the sidebar has the lists, labels and export are on the list pages (#736). #}
 {% extends "group_base.html" %}
 {% from "_overview_figures.html" import overview_figures %}
 {% from "_chart.html" import charts as draw_charts %}
+{% from "_attention.html" import attention %}
 {% block content %}
 <div class="nw-page-head">
   <div>
@@ -12,22 +13,11 @@
 </div>
 
 {{ overview_figures(figures, ctx.group.slug) }}
+{{ attention(blocks, ctx.group.slug) }}
 {{ draw_charts(charts, ctx.group.slug) }}
 
-<ul class="nw-tiles nw-tiles-spaced">
-  {% for t in item_types %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/{{ t.path }}"><i class="bi bi-{{ t.icon }}" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ t.label }} <span class="nw-badge">{{ area_counts[t.key] }}</span></span><span class="nw-tile-desc">{{ t.description }}</span></span></a></li>
-  {% endfor %}
-  {% if ctx.can("inventar.schreiben") %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/labels"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Etiketten drucken") }}</span><span class="nw-tile-desc">{{ _("QR-Etiketten für Gegenstände und Koffer") }}</span></span></a></li>
-  {% endif %}
-  {% if area_counts.values() | select | list %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/export?format=xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Bestand exportieren") }}</span><span class="nw-tile-desc">{{ _("Alle Gegenstände in Benutzung als Excel-Datei, einzelne Bereiche gefiltert in der Liste") }}</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ ctx.group.slug }}/inventory/export?format=csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Bestand als CSV") }}</span><span class="nw-tile-desc">{{ _("Dieselben Gegenstände als CSV-Datei mit Semikolon") }}</span></span></a></li>
-  {% endif %}
-</ul>
 
-{% if not (area_counts.values() | select | list) %}
+{% if not has_items %}
 <div class="nw-empty"><i class="bi bi-box-seam" aria-hidden="true"></i><strong>{{ _("Noch keine Gegenstände.") }}</strong><p>{{ _("Das Inventar wird gerade aufgebaut: Gegenstände, Kategorien und der Import der bisherigen Liste folgen.") }}</p></div>
 {% endif %}
 {% endblock %}

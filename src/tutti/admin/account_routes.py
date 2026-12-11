@@ -40,6 +40,7 @@ from tutti.i18n import N_, _, _l, ngettext
 from tutti.models import Account, AccountState, Group, QuotaProfile
 from tutti.quotas.entitlements import PROFILE_FIELDS
 from tutti.quotas.usage import usage_of
+from tutti.stats.page import build_account_views
 from tutti.stats.read import overview
 from tutti.templating import templates
 
@@ -210,7 +211,9 @@ def stats_overview(request: Request, user: AdminUser, db: DbSession) -> HTMLResp
     :return: Rendered overview.
     """
     return templates.TemplateResponse(
-        request, "admin/stats_overview.html", {"user": user, "rows": overview(db)}
+        request,
+        "admin/stats_overview.html",
+        {"user": user, "accounts": build_account_views(overview(db))},
     )
 
 

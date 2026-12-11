@@ -15,6 +15,8 @@ make dev
 | `make test` | Tests gegen eine eigene Test-Datenbank (`uv run pytest -n <cpus>` parallel) |
 | `make lint` | ruff und Lizenzprüfung aller Abhängigkeiten |
 | `make format` | Code formatieren |
+| `sh scripts/verify.sh` | Vollständige Prüfung: Dienste starten, `make lint`, ganze Suite parallel |
+| `sh scripts/verify.sh --quick` | Schnelle Prüfung: ruff auf den geänderten Python-Dateien und nur die dazugehörigen Tests; bei Änderungen an Test-Helfern, Modellen, Konfiguration oder Abhängigkeiten die ganze Suite (`--list` zeigt nur die Auswahl). Dienste startet das Skript nur ohne `TEST_DATABASE_URL` und mit Docker, die Worker-Zahl setzt `VERIFY_WORKERS` (Standard: bis 8, im Container höchstens 2) |
 | `make api-schema` | OpenAPI-Schema der API neu erzeugen |
 
 Die Tests legen ihre Datenbank aus `template0` an. Sie laufen deshalb auch auf einem alten lokalen Datenverzeichnis, das noch mit dem Debian-Image angelegt wurde und jetzt im Alpine-Image läuft. Die Dev-Datenbank selbst sortiert Text danach unter Umständen anders, `ALTER DATABASE … REFRESH COLLATION VERSION` beseitigt die Warnung. Ein frisches Datenverzeichnis mit `make seed` ist der sichere Weg.

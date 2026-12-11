@@ -949,7 +949,7 @@ def test_music_page_hides_the_spending_chart_from_a_plain_member(
 def test_stats_page_shows_the_charts_to_the_board(
     client: TestClient, settings: Settings, db_session: Session, group: Group
 ) -> None:
-    """The board gets the statistics with the section "Kosten und Fälligkeiten"."""
+    """The board gets the statistics with the charts inside the card of their module."""
     score_set = make_score_set(db_session, group, "Marsch")
     score_set.purchase_date = today()
     score_set.purchase_cost = Decimal("30")
@@ -963,7 +963,7 @@ def test_stats_page_shows_the_charts_to_the_board(
     response = client.get("/g/beispiel/admin/stats")
 
     assert response.status_code == 200
-    assert "Kosten und Fälligkeiten" in response.text
+    assert 'id="stats-noten"' in response.text
     assert "nw-chart" in response.text
 
 

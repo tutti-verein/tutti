@@ -37,9 +37,9 @@ OIDC_ADMIN_GROUPS=tutti-admins
 ```
 OIDC_PROVIDER=entra
 OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0
-OIDC_CLIENT_ID=<anwendungs-id>
+OIDC_CLIENT_ID=<application-id>
 OIDC_ADMIN_GROUPS=tutti-admins
-# optional: nur diese Rollen dürfen hinein (dafür eine zweite App-Rolle anlegen), die Admin-Rolle zählt immer mit
+# optional: only these roles may sign in (create a second app role for this); the admin role always counts
 OIDC_REQUIRED_GROUPS=tutti-admins,tutti-nutzer
 ```
 

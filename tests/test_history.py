@@ -403,7 +403,10 @@ def test_history_page_size_is_chosen_in_the_form(
     default = client.get(f"{WEB}/{score_set.id}/history").text
     small = client.get(f"{WEB}/{score_set.id}/history", params={"per_page": "10"}).text
 
-    assert default.count('class="nw-note"') == 25
+    assert default.count('class="nw-note"') == 5
+    assert "Seite 1 von 7" in default
+    assert "per_page=" not in default.split("page=2")[1].split('"')[0]
+    assert '<option value="5" selected>' in default
     assert small.count('class="nw-note"') == 10
     assert "Seite 1 von 4" in small
     assert "page=2&amp;per_page=10" in small or "page=2&per_page=10" in small
@@ -426,7 +429,7 @@ def test_history_ignores_other_page_sizes(
     response = client.get(f"{WEB}/{score_set.id}/history", params={"per_page": per_page[:8]})
 
     assert response.status_code == 200
-    assert response.text.count('class="nw-note"') == 25
+    assert response.text.count('class="nw-note"') == 5
 
 
 # --- API ----------------------------------------------------------------------------------------

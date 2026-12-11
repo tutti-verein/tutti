@@ -1,7 +1,11 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Statistics of a group for its admins: counted figures, no record of who did what. #}
+{# Statistics of a group for its admins: counted figures, no record of who did what (#744).
+   Layout: key-figure tiles, a jump bar and one card per area (usage, costs, each module, import);
+   the cards come ready from ``stats/page.py``. Bars are SVG, because the CSP blocks style attributes. #}
 {% extends "admin/group_base.html" %}
-{% from "_chart.html" import chart, charts as draw_charts %}
+{% from "_chart.html" import charts as draw_charts %}
+{% from "_overview_figures.html" import overview_figures %}
+{% from "admin/_stat_table.html" import stat_table %}
 {% block admin_title %}{{ _("Statistik") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -11,15 +15,37 @@
   </div>
   <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/admin/stats.csv"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als CSV") }}</a>
 </div>
-{% if charts.costs or charts.sections %}
-<h2>{{ _("Kosten und Fälligkeiten") }}</h2>
-{% if charts.costs %}
-<div class="nw-charts">{{ chart(charts.costs, ctx.group.slug) }}</div>
+{% if stats.snapshot_day is none %}
+<div class="nw-empty"><i class="bi bi-bar-chart" aria-hidden="true"></i><strong>{{ _("Noch keine Zahlen.") }}</strong><p>{{ _("Die Statistik wird täglich erneuert, die ersten Werte erscheinen morgen.") }}</p></div>
+{% else %}
+<p class="text-muted">{{ _("Stand %(date)s", date=stats.snapshot_day.strftime("%d.%m.%Y")) }}</p>
+{{ overview_figures(page.headline, ctx.group.slug, "nw-stat-tiles") }}
 {% endif %}
-{% for section in charts.sections %}
-<h3>{{ section.label }}</h3>
-{{ draw_charts(section.charts, ctx.group.slug) }}
-{% endfor %}
-{% endif %}
-{% include "_stats.html" %}
+<nav class="nw-jump" aria-label="{{ _("Bereiche") }}">
+  {% for card in page.cards %}
+  <a class="nw-jump-chip" href="#{{ card.anchor }}"><i class="bi bi-{{ card.icon }}" aria-hidden="true"></i>{{ card.label }}</a>
+  {% endfor %}
+</nav>
+<div class="nw-stat-cards">
+  {% for card in page.cards %}
+  <section class="nw-card nw-stat-card" id="{{ card.anchor }}" aria-labelledby="{{ card.anchor }}-title">
+    <h2 class="nw-card-title" id="{{ card.anchor }}-title"><i class="bi bi-{{ card.icon }}" aria-hidden="true"></i> {{ card.label }}</h2>
+    {{ overview_figures(card.tiles, ctx.group.slug) }}
+    {{ draw_charts(card.charts, ctx.group.slug) }}
+    {% if card.table %}{{ stat_table(card.table) }}{% endif %}
+    {% if card.ranking %}
+    <h3 class="nw-stat-subtitle">{{ _("Meistgeladene Notensätze (30 Tage)") }}</h3>
+    <ol class="nw-rank">
+      {% for row in card.ranking %}
+      <li class="nw-rank-row">
+        <span class="nw-rank-title">{{ row.title }}</span>
+        <span class="nw-rank-count">{{ row.shown_count }}</span>
+        <svg class="nw-rank-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="nw-rank-track" width="100" height="6" rx="3"/><rect class="nw-chart-s1" width="{{ row.percent }}" height="6" rx="3"/></svg>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
 {% endblock %}

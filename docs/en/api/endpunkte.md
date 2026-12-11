@@ -32,6 +32,8 @@ Overview:
 | `GET /accounts/{account_id}/exports` | Account owner | Core |
 | `POST /accounts/{account_id}/exports` | Account owner | Core |
 | `GET /accounts/{account_id}/exports/{export_id}/download` | Account owner | Core |
+| `PUT /g/{slug}/modules/order` | Group administrator | Core |
+| `DELETE /g/{slug}/modules/order` | Group administrator | Core |
 | `GET /g/{slug}/usage` | Group administrator | Core |
 | `GET /g/{slug}/stats` | Group administrator or member with a write permission in a module | Core |
 | `GET /accounts/{account_id}/stats` | Account owner | Core |
@@ -289,6 +291,7 @@ Overview:
 | `POST /g/{slug}/organisation/mine/checklist-items/{checklist_item_id}/check` | Member with `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/mine/info-sheet.pdf` | Member with `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/changes` | Member with `organisation.lesen` | organisation |
+| `GET /g/{slug}/committee` | Member with `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/organisation/projects/{project_id}/feedback` | Member with `organisation.lesen`, or with `organisation.eigene` and assigned in the project; without `organisation.feedback` and not the lead only own entries | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/feedback` | as `GET` | organisation |
 | `GET /g/{slug}/organisation/feedback/{feedback_id}` | as `GET` | organisation |
@@ -480,7 +483,7 @@ Lists the tiles of the overview of the group, sorted into areas, as the start pa
 
 - **Role:** member. **Module:** Core.
 - **Query:** `include_hidden` (boolean, default `false`): include hidden tiles.
-- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the member's own order (#672, default: order of the modules). Only tiles of enabled modules that the user may open appear; areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `order` of the areas rises along the list and is the position in the member's layout, no longer a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`.
+- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the order of the sidebar (#735: "Für mich", modules, "Ausleihe", "Weiteres"), the tiles of an area in the member's own order (#672). Only tiles of enabled modules that the user may open appear; areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `order` of the areas rises along the list and is the position in that order, not a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`.
 - **Paths:** `path` is relative to the group (`/music`); the web path has `/g/{slug}` in front.
 - **Icons:** `icon` is the name of a Bootstrap Icons icon without prefix (`file-music`). The apps map it to a symbol of their own (SF Symbols, Material); an unknown name gets a neutral symbol.
 - **Keys:** `key` of area and tile is stable and never reused for another meaning; title and path may change.
@@ -488,13 +491,13 @@ Lists the tiles of the overview of the group, sorted into areas, as the start pa
 
 ### PUT /api/v1/g/{slug}/overview/preferences
 
-Sets the member's own layout of the overview in this group as a whole (#672): order the areas, order the tiles of each area, hide tiles. The layout belongs to the membership and applies to this group only; the web and the apps share it.
+Sets the member's own layout of the overview in this group as a whole (#672): order the tiles of each area, hide tiles. The order of the areas is fixed (#735). The layout belongs to the membership and applies to this group only; the web and the apps share it.
 
 - **Role:** member. **Module:** Core.
-- **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin)
-- **Response `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), like `GET /g/{slug}/overview?include_hidden=true`, with the new layout; hidden tiles are included because the app is in its edit mode and needs them. Keys that are not named (new modules too) follow behind their default predecessor.
+- **Body:** [`OverviewPreferencesIn`](modelle.md#overviewpreferencesin). A field `areas` sent by older apps is ignored.
+- **Response `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), like `GET /g/{slug}/overview?include_hidden=true`, with the new tile layout; hidden tiles are included because the app is in its edit mode and needs them. Keys that are not named (new modules too) follow behind their default predecessor.
 - **Permissions:** keys the member does not have right now (module off, no permission) are stored and ignored until they come back. A layout never grants a permission.
-- **Errors:** `401`, `404` (no membership, also for the app admin without membership, who has no layout of their own), `422` for a key of the wrong shape (lower case, digits, `-`, `_`, at most 40 characters) or lists that are too long (50 areas, 100 tiles per area, 500 hidden); nothing is stored then.
+- **Errors:** `401`, `404` (no membership, also for the app admin without membership, who has no layout of their own), `422` for a key of the wrong shape (lower case, digits, `-`, `_`, at most 40 characters) or lists that are too long (at most 50 areas in `tiles`, 100 tiles per area, 500 hidden); nothing is stored then.
 
 ### DELETE /api/v1/g/{slug}/overview/preferences
 
@@ -743,6 +746,23 @@ Sets both switches. `guardian_line` is stored as sent, even if `signatures` is o
 - **Body:** [`SlipSettingsIn`](modelle.md#slipsettingsin)
 - **Response `200`:** [`SlipSettingsOut`](modelle.md#slipsettingsout) with the saved values
 - **Errors:** `404` if the caller is not a member, `403` without the permission or in a read-only account, `422` if a field is missing or not a boolean
+
+### PUT /api/v1/g/{slug}/modules/order
+
+Sets the order of the modules of the group (#738), like the administration in the web. It applies to the sidebar, the start page, the administration menus and the statistics. Apps read it from `modules` in `GET /me` (display order of the enabled modules).
+
+- **Role:** group administrator (permission `gruppe.verwalten`). **Module:** core.
+- **Body:** [`ModuleOrderIn`](modelle.md#moduleorderin). Keys of switched-off modules are allowed, the order is kept while a module is off. Modules not named follow in the default order.
+- **Response `200`:** [`ModuleOrderOut`](modelle.md#moduleorderout): the enabled modules in the new display order.
+- **Errors:** `401`, `403` without the permission or in a read-only account, `404` without access to the group, `422` for an unknown or repeated key or more entries than there are modules; nothing is stored then.
+
+### DELETE /api/v1/g/{slug}/modules/order
+
+Resets the order of the modules of the group to the default (#738).
+
+- **Role:** group administrator (permission `gruppe.verwalten`). **Module:** core.
+- **Response `200`:** [`ModuleOrderOut`](modelle.md#moduleorderout) in the default order. Without a stored order nothing changes.
+- **Errors:** `401`, `403`, `404` as for `PUT`.
 
 ### Quota
 
@@ -1446,6 +1466,8 @@ A group's inventory has fixed **areas** (`instrument`, `clothing`, `office`, `te
 **Breaking change (2026-12-04, #512):** Categories no longer have a `size_label` field ("size label"). It is missing from the responses of `GET …/inventory/sizes` and from the categories under `…/inventory/items`; in inputs it is ignored. Sizes are called "Size" everywhere. Migration 0067 discards the stored values; older account exports can still be imported. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception.
 
 **Breaking change (2026-12-05, #527):** An item's unit (`unit`) is no longer free text but a closed list per category (`value_options.unit`). "Stück" (or empty) is always allowed. Any other unit when creating and changing (`POST` and `PATCH …/inventory/items`) returns `422` on the field `unit`, unless the category lists `unit` in `free_fields` ("Allow other units") or the item already had exactly that unit. Without a category, only "Stück" is possible. The server stores the unit in the spelling of the list (`paar` becomes `Paar`). Account exports carry the list; older exports can still be imported. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception.
+
+**Breaking change (2026-12-11, #735):** The order of the areas of the overview is fixed and follows the sidebar ("Für mich", the modules in module order, "Ausleihe", "Weiteres"); a member can no longer change it. The field `areas` of `PUT /g/{slug}/overview/preferences` is gone (`OverviewPreferencesIn`); a field that is still sent is ignored (no `422`), an area order stored earlier no longer has any effect. Tiles can still be ordered and hidden. New is the area `loans` ("Ausleihe") with the tiles `loans` and `loan-people`, visible like the menu of the same name. Tutti is in the alpha, the change was made within `/api/v1` as an exception.
 
 General rules for all endpoints in this section:
 
@@ -3015,7 +3037,7 @@ Reads the whole plan: days, areas, shifts with places (by day and start), respon
 
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/shift-plan.pdf
 
-Draws the shift plan as a PDF in the print design of the group: logo at the top right, group name and title in the decorative font, primary color of the group. One page per day as long as the day fits on one page (column width by content, smaller header, font down to 6.5 pt); otherwise the day continues on further pages with the note "<weekday> does not fit on A4, print on A3". The logo never comes from an SVG. No phone numbers are included. It is the same file as that of the web page `…/shifts.pdf`, meant for sharing and printing in the apps.
+Draws the shift plan as a PDF in the print design of the group: logo at the top right, group name and title in the decorative font, primary color of the group. One page per day as long as the day fits on one page (column width by content, smaller header, font down to 6.5 pt); otherwise the day continues on further pages with the note "<weekday> does not fit on A4, print on A3". An SVG logo is printed through the print PNG made when it was uploaded. No phone numbers are included. It is the same file as that of the web page `…/shifts.pdf`, meant for sharing and printing in the apps.
 
 - **Role:** member with `organisation.lesen`. **Module:** `organisation` (switched off: `404`).
 - **Query:**
@@ -3674,3 +3696,17 @@ What has changed in the group's planning since the last sync (#451): new and cha
   - **Full sync** (without `since`): kind by kind (projects, packages, tasks, milestones, checklists, items, notes, documents, feedback, shift days, areas, shifts, places, persons in charge), each by `id`, `full` is true on all pages.
   - **Delta** (with `since`): entries in the order of their change. An object comes back when it is changed itself. In addition, a task or milestone comes back when a dependency is added or removed or a predecessor is deleted, and everything that was in a deleted work package (tasks, milestones, checklists, notes, then without a package), as well as the documents of a deleted task. `deleted` names deleted objects with their kind. A deleted project takes everything in it along, a deleted checklist its items; these do not appear individually in `deleted`. Rows of the shift plan, by contrast, always appear individually in `deleted`, even if a day, an area, a shift, or the whole project takes them along.
 - **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}` if the cursor is unreadable, comes from the future, is older than the state from which the group still knows deletions (90 days), or the group's permissions have changed (`rights_version`). The app then does a full sync without `since`. `422` for a `limit` outside the range. `401` without a valid token, `403` without `organisation.lesen`, `404` for a non-member and if the module is switched off.
+
+---
+
+## Committee
+
+Meetings and minutes of the club committee (#590). So far there is only the module info; meetings, decisions and tasks follow with the next issues of the milestone "Ausschuss".
+
+### GET /api/v1/g/{slug}/committee
+
+Reports that the group uses the module and lets clients check whether the module is on and the token may read it.
+
+- **Role:** member with `ausschuss.lesen` (standard roles Committee and Board, not "Member"). **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeInfoOut`](modelle.md#committeeinfoout).
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the group has the module off or the token is no member of the group.

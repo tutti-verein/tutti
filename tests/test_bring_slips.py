@@ -626,3 +626,24 @@ def test_pictures_are_checked_and_leave_nothing_behind(
     # The tests store files locally; no picture of a refused upload is left in the folder
     folder = store.path(bring_slips.slip_template_prefix(group.id))
     assert not folder.exists() or not any(folder.iterdir())
+
+
+def test_back_shows_the_number_as_nr_at_the_top_right(
+    db_session: Session,
+    group: Group,  # noqa: F811
+    project: PlanningProject,  # noqa: F811
+    plan: Plan,  # noqa: F811
+    settings: Settings,
+) -> None:
+    """The back of a slip reads "Nr. 1" in the top right corner, no circle is drawn (#681)."""
+    with_slips(db_session, group, project, plan)
+    pledge(db_session, group, plan, "Eins")
+
+    pdf = print_slips(db_session, settings, group, project, SlipChoice(), SheetFormat.A4, False)
+
+    with pymupdf.open(stream=pdf, filetype="pdf") as document:
+        back = document[1]
+        words = [word for word in back.get_text("words") if word[4] in ("Nr.", "1")]
+        assert "Nr. 1" in back.get_text()
+        label = next(word for word in words if word[4] == "Nr.")
+        assert label[0] > back.rect.width / 2 and label[1] < back.rect.height / 4

@@ -9,6 +9,7 @@ path are loaded through dependencies that filter by the group. Removing a member
 objects of the group asks first and lists them (#424).
 """
 
+import logging
 import uuid
 from typing import Annotated
 
@@ -24,8 +25,16 @@ from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.account_export import csv_bytes
 from tutti.groups.accounts import accounts_visible
-from tutti.groups.design import HEX_COLOR, PRINT_FONTS, store_heading_font, store_logo
+from tutti.groups.design import (
+    HEX_COLOR,
+    PRINT_FONTS,
+    clean_logo_name,
+    logo_info,
+    store_heading_font,
+    store_logo,
+)
 from tutti.groups.membership import MemberAddError, add_member, users_without_membership
+from tutti.groups.module_order import ModuleOrderError, reset_module_order, save_module_order
 from tutti.groups.role_admin import (
     Actor,
     RoleError,
@@ -44,16 +53,27 @@ from tutti.loans.service import (
     summarise_open_loans,
 )
 from tutti.models import GroupRole, MemberInstrument, Membership, QuotaMetric, Role, User
-from tutti.modules import MODULES, GroupStatsAccess, InstrumentsAccess, stats_module_keys
+from tutti.models.base import utc_now
+from tutti.modules import (
+    MODULES,
+    GroupStatsAccess,
+    InstrumentsAccess,
+    ordered_modules,
+    stats_module_keys,
+)
 from tutti.permissions import ROLES_ADMIN
+from tutti.print_design import ensure_print_logo, is_svg_logo, print_failed_name, print_logo_name
 from tutti.quotas.entitlements import entitlements_for
 from tutti.quotas.reconcile import refresh_storage
 from tutti.quotas.usage import QuotaExceededError, ensure_room, usage_of
 from tutti.stats.labels import label_for
 from tutti.stats.overview import stats_charts
+from tutti.stats.page import build_stats_page
 from tutti.stats.read import export_rows, group_stats, metric_visible, restrict_stats
 from tutti.storage import RejectedUploadError
 from tutti.templating import templates
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/g/{slug}/admin")
 
@@ -92,10 +112,21 @@ def render_settings(request: Request, ctx: GroupContext, error: str | None = Non
     :param error: Message shown above the form.
     :return: Rendered settings page.
     """
+    # An SVG logo that cannot be turned into a print PNG stays off the PDFs (#681)
+    store = file_store(request.app.state.settings)
+    logo_unprintable = is_svg_logo(ctx.group) and not ensure_print_logo(store, ctx.group)
     return templates.TemplateResponse(
         request,
         "admin/settings.html",
-        {"ctx": ctx, "error": error, "PRINT_FONTS": PRINT_FONTS, "MODULES": MODULES},
+        {
+            "ctx": ctx,
+            "error": error,
+            "PRINT_FONTS": PRINT_FONTS,
+            "MODULES": MODULES,
+            "ordered_modules": ordered_modules(ctx.group),
+            "logo_unprintable": logo_unprintable,
+            "logo_info": logo_info(store, ctx.group),
+        },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
     )
 
@@ -120,7 +151,15 @@ def print_head_preview(request: Request, ctx: GroupAdminAccess) -> HTMLResponse:
     :return: Page that always stays light, like the printout.
     """
     return templates.TemplateResponse(
-        request, "admin/print_preview.html", {"ctx": ctx}, headers=PREVIEW_HEADERS
+        request,
+        "admin/print_preview.html",
+        {
+            "ctx": ctx,
+            "group": ctx.group,
+            "design_url": f"/g/{ctx.group.slug}/design.css",
+            "logo_url": f"/g/{ctx.group.slug}/logo",
+        },
+        headers=PREVIEW_HEADERS,
     )
 
 
@@ -136,7 +175,15 @@ def heading_font_sample(request: Request, ctx: GroupAdminAccess) -> HTMLResponse
     :return: Page that always stays light, like the printout.
     """
     return templates.TemplateResponse(
-        request, "admin/font_sample.html", {"ctx": ctx}, headers=PREVIEW_HEADERS
+        request,
+        "admin/font_sample.html",
+        {
+            "ctx": ctx,
+            "group": ctx.group,
+            "design_url": f"/g/{ctx.group.slug}/design.css",
+            "logo_url": f"/g/{ctx.group.slug}/logo",
+        },
+        headers=PREVIEW_HEADERS,
     )
 
 
@@ -208,6 +255,62 @@ def update_modules(
     return redirect_to(admin_path(ctx, "/settings"))
 
 
+@router.post("/settings/modules/order/move")
+def move_module(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    module: Annotated[str, Form()],
+    direction: Annotated[str, Form()],
+) -> Response:
+    """Moves one enabled module a step up or down in the order of the group (#738).
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :param module: Key of the module to move.
+    :param direction: ``up`` or ``down``.
+    :return: Redirect to the settings page; an unknown module or direction changes nothing.
+    """
+    keys = [spec.key for spec in ordered_modules(ctx.group)]
+    step = {"up": -1, "down": 1}.get(direction)
+    if module not in keys or step is None:
+        flash(request, _("Bitte die Eingaben prüfen."))
+        return redirect_to(admin_path(ctx, "/settings"))
+    index = keys.index(module)
+    target = index + step
+    if 0 <= target < len(keys):
+        # Swap the two keys inside the full stored order, so switched-off modules keep their
+        # place (like the API PUT, which stores the list as sent)
+        full = list(ctx.group.module_order or [])
+        full += [key for key in keys if key not in full]
+        first, second = full.index(keys[index]), full.index(keys[target])
+        full[first], full[second] = full[second], full[first]
+        try:
+            save_module_order(ctx.group, full)
+        except ModuleOrderError as error:
+            flash(request, str(error))
+            return redirect_to(admin_path(ctx, "/settings"))
+        db.commit()
+        flash(request, _("Reihenfolge gespeichert."))
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/modules/order/reset")
+def reset_modules_order(request: Request, ctx: GroupAdminAccess, db: DbSession) -> Response:
+    """Returns the modules of the group to the default order (#738).
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role.
+    :param db: Database session of the request.
+    :return: Redirect to the settings page.
+    """
+    reset_module_order(ctx.group)
+    db.commit()
+    flash(request, _("Standardreihenfolge wiederhergestellt."))
+    return redirect_to(admin_path(ctx, "/settings"))
+
+
 @router.post("/settings/logo", response_model=None)
 def upload_logo(
     request: Request,
@@ -236,8 +339,20 @@ def upload_logo(
 
     previous_logo = ctx.group.logo_path
     ctx.group.logo_path = logo_name
+    ctx.group.logo_original_name = clean_logo_name(logo.filename)
+    ctx.group.logo_uploaded_at = utc_now()
+    ctx.group.logo_uploaded_by_id = ctx.user.id
     if previous_logo:
         store.delete(f"{ctx.group.id}/{previous_logo}")
+        store.delete(f"{ctx.group.id}/{print_logo_name(previous_logo)}")
+        store.delete(f"{ctx.group.id}/{print_failed_name(previous_logo)}")
+    # An SVG gets its print PNG now; when that fails (also a failing store) the upload still
+    # succeeds, sheets print without logo and the settings page says so (#681). The PNG is not
+    # part of ensure_room: it is a few KB and refresh_storage books it below.
+    try:
+        ensure_print_logo(store, ctx.group)
+    except Exception:  # never lose the upload over its print copy
+        logger.warning("Print logo of group %s not made", ctx.group.id, exc_info=True)
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
     flash(request, _("Logo gespeichert."))
@@ -256,8 +371,13 @@ def delete_logo(request: Request, ctx: GroupAdminAccess, db: DbSession) -> Respo
     store = file_store(request.app.state.settings)
     previous_logo = ctx.group.logo_path
     ctx.group.logo_path = None
+    ctx.group.logo_original_name = None
+    ctx.group.logo_uploaded_at = None
+    ctx.group.logo_uploaded_by_id = None
     if previous_logo:
         store.delete(f"{ctx.group.id}/{previous_logo}")
+        store.delete(f"{ctx.group.id}/{print_logo_name(previous_logo)}")
+        store.delete(f"{ctx.group.id}/{print_failed_name(previous_logo)}")
     refresh_storage(db, store, ctx.group.account_id)
     db.commit()
     flash(request, _("Logo entfernt."))
@@ -377,15 +497,12 @@ def stats_page(request: Request, ctx: GroupStatsAccess, db: DbSession) -> HTMLRe
         due dates live from the modules (``stats_charts``). Both show only the modules the
         member writes in, everything for who runs the group.
     """
-    keys = stats_module_keys(ctx)
+    stats = restrict_stats(group_stats(db, ctx.group, charts=True), stats_module_keys(ctx))
+    page = build_stats_page(ordered_modules(ctx.group), stats, stats_charts(db, ctx))
     return templates.TemplateResponse(
         request,
         "admin/stats.html",
-        {
-            "ctx": ctx,
-            "stats": restrict_stats(group_stats(db, ctx.group, charts=True), keys),
-            "charts": stats_charts(db, ctx),
-        },
+        {"ctx": ctx, "stats": stats, "page": page},
     )
 
 

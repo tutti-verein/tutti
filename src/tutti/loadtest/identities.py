@@ -22,10 +22,11 @@ PASSWORD_HASH = "$2b$10$vtBTpMOAKBznXQtAVCQlaOgsu1S8edxtLCWAZcN2udX2Wb7NQOQ2a"
 DEX_CONNECTOR = "local"
 # Fixed namespace, so the ids are the same on every run and in every process
 NAMESPACE = uuid.UUID("5f1d3c3e-8a51-4c8b-9a5e-1a0ad7e5c189")
-# Member 0 of each group is its Notenwart (editor), member 1 its Inventarwart, the others are
-# plain members
+# Member 0 of each group is its Notenwart (editor), member 1 its Inventarwart, member 2 sits in the
+# committee (#590, only in groups of three or more members), the others are plain members
 EDITOR_INDEX = 0
 INVENTORY_INDEX = 1
+COMMITTEE_INDEX = 2
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class Identity:
     :ivar group: Number of the group the user belongs to.
     :ivar editor: Whether the user is the group's Notenwart.
     :ivar inventory: Whether the user is the group's Inventarwart.
+    :ivar committee: Whether the user holds the standard role "committee" (#590).
     """
 
     index: int
@@ -50,6 +52,7 @@ class Identity:
     group: int
     editor: bool
     inventory: bool
+    committee: bool
 
 
 def dex_subject(user_id: str, connector: str = DEX_CONNECTOR) -> str:
@@ -103,6 +106,7 @@ def identity(index: int, members: int) -> Identity:
         group=index // members,
         editor=index % members == EDITOR_INDEX,
         inventory=index % members == INVENTORY_INDEX,
+        committee=index % members == COMMITTEE_INDEX,
     )
 
 

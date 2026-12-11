@@ -508,14 +508,75 @@ def test_read_setlist_rejects_missing_setlist():
         read_setlist_export(make_4ss({"files": []}), "x")
 
 
-@pytest.mark.parametrize("pdf_data", [b"\0\0\0hello", b"", "text", None])
+@pytest.mark.parametrize("pdf_data", [b"\0\0\0hello", "text", None])
 def test_read_setlist_rejects_pdf_data_without_pdf(pdf_data):
-    """pdfData that holds no %PDF is refused."""
+    """pdfData that holds data but no %PDF is refused; empty data is a separator (#769)."""
     entry_ = {"a.pdf|title": "A"}
     if pdf_data is not None:
         entry_["pdfData"] = pdf_data
     with pytest.raises(ForscoreFileError, match="kein PDF"):
         read_setlist_export(make_4ss({"setlist": [], "files": [entry_]}), "x")
+
+
+def separator_entry(uuid: str, pdf_data: bytes) -> dict:
+    """Builds the ``files`` entry forScore writes for a separator line (#769).
+
+    :param uuid: Invented identifier of the separator.
+    :param pdf_data: Content of ``pdfData``, empty or zero bytes only.
+    :return: The entry with title, libraries and ``pdfData``.
+    """
+    return {
+        f"{uuid}|title": "Zweiter Teil",
+        f"{uuid}|libraries": "Konzert Beispielstadt",
+        "pdfData": pdf_data,
+    }
+
+
+@pytest.mark.parametrize("pdf_data", [b"", b"\0" * 64], ids=["empty", "only-zero-bytes"])
+def test_read_setlist_skips_separator_entries_without_pdf(pdf_data):
+    """A separator's entry (title, libraries, empty or all-zero pdfData) is skipped: the heading
+    stays in the setlist, only the real PDFs are in ``files`` and nothing is raised (#769)."""
+    first, second = make_pdf("Beispielmarsch"), make_pdf("Abendlied")
+    data = make_4ss(
+        {
+            "setlist": [
+                line("Erster Teil", "", Placeholder=1),
+                line("Beispielmarsch", "marsch.pdf"),
+                line("Zweiter Teil", "", Placeholder=1),
+                line("Abendlied", "abendlied.pdf"),
+            ],
+            "files": [
+                separator_entry("0F1E2D3C-0000-4000-8000-000000000001", pdf_data),
+                {"marsch.pdf|title": "Beispielmarsch", "pdfData": b"\0" * 8 + first},
+                separator_entry("0F1E2D3C-0000-4000-8000-000000000002", pdf_data),
+                {"abendlied.pdf|title": "Abendlied", "pdfData": b"\0" * 8 + second},
+            ],
+        }
+    )
+    export = read_setlist_export(data, "Konzert")
+    assert [(i.title, i.heading) for i in export.setlist.items] == [
+        ("Erster Teil", True),
+        ("Beispielmarsch", False),
+        ("Zweiter Teil", True),
+        ("Abendlied", False),
+    ]
+    assert [(f.metadata.file_path, f.pdf) for f in export.files] == [
+        ("marsch.pdf", first),
+        ("abendlied.pdf", second),
+    ]
+
+
+def test_read_setlist_still_rejects_piece_entry_without_pdf():
+    """An entry with the fields of a piece but pdfData without a PDF is no separator: it still
+    fails with ForscoreFileError (#769)."""
+    piece = {
+        "marsch.pdf|title": "Beispielmarsch",
+        "marsch.pdf|composer": "Anna Muster",
+        "pdfData": b"\0\0\0hello",
+    }
+    data = make_4ss({"setlist": [line("Beispielmarsch", "marsch.pdf")], "files": [piece]})
+    with pytest.raises(ForscoreFileError, match="kein PDF"):
+        read_setlist_export(data, "x")
 
 
 def test_read_setlist_rejects_file_without_name():

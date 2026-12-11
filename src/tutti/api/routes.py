@@ -50,7 +50,7 @@ from tutti.mcp_setup import (
     member_client_id,
 )
 from tutti.models import AccountState, Membership, OnboardingState, Role, User
-from tutti.modules import enabled_modules, overview_sections
+from tutti.modules import ordered_modules, overview_sections
 from tutti.onboarding import choose_state, onboarding_status
 from tutti.overview_edit import OverviewNotCustomizable, reset_layout, save_layout
 from tutti.overview_prefs import InvalidOverviewPrefs
@@ -163,15 +163,16 @@ def group_ping(context: ApiGroupAccess) -> dict[str, str]:
 
 
 def overview_areas(
-    context: GroupContext, db: DbSession, *, include_hidden: bool
+    request: Request, context: GroupContext, db: DbSession, *, include_hidden: bool
 ) -> list[OverviewAreaOut]:
     """Builds the overview of the member in their own order (#672).
 
+    :param request: Current request, for the settings (calendar subscription on or off).
     :param context: Group context of the Bearer token's user.
     :param db: Database session of the request, for the personal tiles.
     :param include_hidden: ``True`` keeps the tiles the member hid, marked ``hidden``; otherwise
         they are left out and ``hidden`` is always false.
-    :return: Areas in the member's order with their tiles; paths are relative to the group.
+    :return: Areas in sidebar order with their tiles; paths are relative to the group.
         ``order`` is the position in the list (rising in list order).
     """
     base = f"/g/{context.group.slug}"
@@ -194,13 +195,19 @@ def overview_areas(
             ],
         )
         for position, section in enumerate(
-            overview_sections(db, context, include_hidden=include_hidden)
+            overview_sections(
+                db,
+                context,
+                include_hidden=include_hidden,
+                calendar=request.app.state.settings.calendar_feeds_enabled,
+            )
         )
     ]
 
 
 @router.get("/g/{slug}/overview")
 def group_overview(
+    request: Request,
     context: ApiGroupAccess,
     db: DbSession,
     include_hidden: Annotated[
@@ -210,23 +217,25 @@ def group_overview(
     """Lists the tiles of the overview page of the group, sorted into areas (#668, #672).
 
     The same list the web edits: only modules the group has on, only tiles the user may open,
-    areas without a tile left out, the member's own things under "mine". Areas and tiles come in
-    the order the member chose. Tiles they hid are left out (``hidden`` is then always false), so
+    areas without a tile left out, the member's own things under "mine". Areas come in the order of
+    the sidebar (#735), tiles in the order the member chose. Tiles they hid are left out
+    (``hidden`` is then always false), so
     clients that know nothing of the layout keep working; with ``include_hidden=true`` they come
     with ``hidden`` set, for the edit mode of an app. Titles follow the language of the request
     (`Accept-Language`).
 
+    :param request: Current request.
     :param context: Group context of the Bearer token's user.
     :param db: Database session of the request, for the personal tiles.
     :param include_hidden: Also list the hidden tiles, marked ``hidden``.
     :return: Areas in display order with their tiles; paths are relative to the group.
     """
-    return overview_areas(context, db, include_hidden=include_hidden)
+    return overview_areas(request, context, db, include_hidden=include_hidden)
 
 
 @router.put("/g/{slug}/overview/preferences")
 def set_overview_preferences(
-    body: OverviewPreferencesIn, context: ApiMemberAccess, db: DbSession
+    request: Request, body: OverviewPreferencesIn, context: ApiMemberAccess, db: DbSession
 ) -> list[OverviewAreaOut]:
     """Sets the member's own layout of the overview of this group as a whole (#672).
 
@@ -234,7 +243,8 @@ def set_overview_preferences(
     they come back; rights are never touched. The layout belongs to the membership, so it is
     separate for every group.
 
-    :param body: Areas, tiles per area and hidden tiles, by key.
+    :param request: Current request.
+    :param body: Tiles per area and hidden tiles, by key; ``areas`` of older clients is ignored.
     :param context: Group context of the Bearer token's user, a member.
     :param db: Database session of the request.
     :return: The overview after the change, like ``GET /g/{slug}/overview?include_hidden=true``
@@ -242,29 +252,32 @@ def set_overview_preferences(
     :raises HTTPException: 422 for malformed keys or lists that are too long.
     """
     try:
-        save_layout(db, context, body.areas, body.tiles, body.hidden)
+        save_layout(db, context, body.tiles, body.hidden)
     except InvalidOverviewPrefs as error:
         db.rollback()
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     except OverviewNotCustomizable as error:  # pragma: no cover - guarded by the dependency
         raise HTTPException(status.HTTP_404_NOT_FOUND) from error
     db.commit()
-    return overview_areas(context, db, include_hidden=True)
+    return overview_areas(request, context, db, include_hidden=True)
 
 
 @router.delete("/g/{slug}/overview/preferences")
-def reset_overview_preferences(context: ApiMemberAccess, db: DbSession) -> list[OverviewAreaOut]:
+def reset_overview_preferences(
+    request: Request, context: ApiMemberAccess, db: DbSession
+) -> list[OverviewAreaOut]:
     """Resets the member's layout of the overview of this group to the default (#672).
 
     Registry order, nothing hidden. Works without a stored layout, too.
 
+    :param request: Current request.
     :param context: Group context of the Bearer token's user, a member.
     :param db: Database session of the request.
     :return: The default overview, like ``GET /g/{slug}/overview?include_hidden=true``.
     """
     reset_layout(db, context)
     db.commit()
-    return overview_areas(context, db, include_hidden=True)
+    return overview_areas(request, context, db, include_hidden=True)
 
 
 @router.get("/me")
@@ -308,7 +321,7 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
                 read_only=group.account.state == AccountState.READ_ONLY,
                 permissions=held,
                 modules=[
-                    ModuleInfo(key=m.key, label=shown(m.label)) for m in enabled_modules(group)
+                    ModuleInfo(key=m.key, label=shown(m.label)) for m in ordered_modules(group)
                 ],
             )
         )

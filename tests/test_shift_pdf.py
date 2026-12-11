@@ -441,14 +441,14 @@ def test_other_groups_get_no_pdf(
     assert response.status_code == 404
 
 
-def test_print_view_offers_a4_and_a3_and_never_an_svg_logo(
+def test_print_view_offers_a4_and_a3_and_shows_an_svg_logo(
     db_session: Session,
     group: Group,
     project: PlanningProject,
     client: TestClient,
     settings: Settings,
 ) -> None:
-    """The print view links both papers and the PDF in the chosen one; an SVG logo stays out."""
+    """The print view links both papers and the PDF in the chosen one; an SVG logo shows (#681)."""
     fill_day(db_session, group, project, FEST, areas=2, blocks=2, helpers=4)
     store_logo_file(settings, group, "logo.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>")
     member = add_member(db_session, group, make_user(db_session, "Max Mitglied"), Role.MEMBER)
@@ -464,7 +464,7 @@ def test_print_view_offers_a4_and_a3_and_never_an_svg_logo(
     assert "A4 quer" in page.text and "A3 quer" in page.text
     assert "shift-a3" in page.text and "paper=a3" in page.text
     assert "Samstag passt nicht auf eine Seite" in page.text and "data-fit-note hidden" in page.text
-    assert f"/g/{group.slug}/logo" not in page.text
+    assert f'src="/g/{group.slug}/logo"' in page.text
     assert "Sa 03.07.2027" in page.text
 
 

@@ -171,8 +171,9 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     group = make_group(db_session)
     user, _ = owner_of(db_session, group)
     member = add_member(db_session, group, make_user(db_session))
-    # Besides reading, members tick off their own tasks of the organisation module (#441)
+    # Besides reading, members tick off their own tasks of organisation and committee (#441, #590)
     assert member.roles[0].permission_keys == {
+        "ausschuss.eigene",
         "noten.lesen",
         "organisation.lesen",
         "organisation.eigene",
@@ -188,6 +189,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     )
 
     assert {key for role in member.roles for key in role.permission_keys} == {
+        "ausschuss.eigene",
         "noten.lesen",
         "noten.schreiben",
         "organisation.lesen",
@@ -477,6 +479,7 @@ def test_me_lists_the_permissions_per_group(
     body = client.get("/api/v1/me", headers=headers_of(idp, plain)).json()
 
     assert body["groups"][0]["permissions"] == [
+        "ausschuss.eigene",
         "noten.lesen",
         "organisation.eigene",
         "organisation.lesen",

@@ -62,10 +62,10 @@ def test_member_gets_areas_with_stable_keys_and_relative_paths(
 
     assert response.status_code == 200
     body = response.json()
-    music = body[0]
+    music = next(area for area in body if area["key"] == "music")
     assert (music["key"], music["title"], music["icon"]) == (
         "music",
-        "Noten und Musik",
+        "Noten",
         "file-music",
     )
     scores = music["tiles"][0]
@@ -87,13 +87,14 @@ def test_member_without_own_things_has_no_mine_area(
 
     body = client.get("/api/v1/g/beispielstadt/overview", headers=bearer(idp.token())).json()
 
-    # Personal tiles (issued equipment, own tasks) appear only when there is something
-    assert "mine" not in keys(body)
+    # Personal tiles with figures (issued equipment, own tasks) appear only when there is something;
+    # the plain tile of each entry of "Für mich" is always there (#735)
+    assert keys(body)["mine"] == ["folder"]
     assert keys(body)["music"] == [
         "scores",
+        "score-sets",
         "setlists",
         "repertoire",
-        "folder",
         "incomplete-scores",
     ]
 
@@ -109,7 +110,14 @@ def test_switched_off_module_has_no_tiles(
     body = client.get("/api/v1/g/beispielstadt/overview", headers=bearer(idp.token())).json()
 
     assert "music" not in keys(body)
-    assert keys(body)["inventory"] == ["inventory"]
+    assert keys(body)["mine"] == ["inventory-mine"]
+    assert keys(body)["inventory"] == [
+        "inventory",
+        "inventory-stock",
+        "inventory-scan",
+        "inventory-maintenance",
+        "inventory-counts",
+    ]
 
 
 def test_titles_follow_the_language_of_the_request(
@@ -122,8 +130,8 @@ def test_titles_follow_the_language_of_the_request(
         headers={**bearer(idp.token()), "Accept-Language": "en"},
     )
 
-    music = response.json()[0]
-    assert music["title"] == "Music and scores"
+    music = next(area for area in response.json() if area["key"] == "music")
+    assert music["title"] == "Sheet music"
     assert music["tiles"][0]["title"] == "Sheet music"
     assert music["tiles"][0]["description"] == "Find, view and download score sets."
     assert response.headers["Content-Language"] == "en"
@@ -155,9 +163,45 @@ def test_issued_equipment_shows_under_mine_after_the_module_areas(
 
     body = client.get("/api/v1/g/beispielstadt/overview", headers=bearer(idp.token())).json()
 
-    assert keys(body)["mine"] == ["my-equipment"]
-    assert list(keys(body))[-1] == "mine"
+    # The tile with the count replaces the plain "Meine Ausrüstung" tile, no duplicate (#735)
+    assert keys(body)["mine"] == ["folder", "inventory-mine"]
+    assert list(keys(body))[0] == "mine"
     assert "music" in keys(body)
+
+
+def test_hidden_equipment_tile_stays_hidden_with_and_without_count(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    """The counted tile has the key of the menu entry, so a hidden setting survives the count."""
+    group = make_group(db_session, "beispielstadt")
+    group.enabled_modules = [*group.enabled_modules, "inventar"]
+    db_session.commit()
+    membership = api_member(db_session, group, Role.MEMBER)
+    role = GroupRole(group_id=group.id, name="Ausrüstung")
+    role.permissions = [RolePermission(permission=OWN)]
+    membership.roles = [*membership.roles, role]
+    # A layout saved before the keys were shared names the tile as "my-equipment"
+    membership.overview_prefs = {"hidden": ["my-equipment"]}
+    db_session.commit()
+
+    def mine() -> list[str]:
+        return keys(
+            client.get("/api/v1/g/beispielstadt/overview", headers=bearer(idp.token())).json()
+        ).get("mine", [])
+
+    assert mine() == ["folder"]
+    item = make_inventory_item(db_session, group, "Tuba")
+    record_loan(
+        db_session,
+        group_id=group.id,
+        kind=ITEM_LOAN_KIND,
+        object_id=item.id,
+        recipient="Api User",
+        membership_id=membership.id,
+        issued_on=today() - timedelta(days=30),
+    )
+    db_session.commit()
+    assert mine() == ["folder"]
 
 
 def test_tile_without_description_has_an_empty_one_in_english(
@@ -196,7 +240,7 @@ def test_get_marks_hidden_tiles_and_follows_the_personal_order(
     response = client.put(
         PREFS,
         headers=headers,
-        json={"areas": [], "tiles": {"music": ["setlists", "scores"]}, "hidden": ["folder"]},
+        json={"tiles": {"music": ["setlists", "scores"]}, "hidden": ["folder"]},
     )
 
     assert response.status_code == 200
@@ -204,11 +248,12 @@ def test_get_marks_hidden_tiles_and_follows_the_personal_order(
     assert [tile["key"] for tile in music["tiles"]] == [
         "setlists",
         "repertoire",
-        "folder",
         "incomplete-scores",
         "scores",
+        "score-sets",
     ]  # tiles missing from the saved list sit behind their default predecessor
-    assert {tile["key"]: tile["hidden"] for tile in music["tiles"]}["folder"] is True
+    mine = next(area for area in response.json() if area["key"] == "mine")
+    assert {tile["key"]: tile["hidden"] for tile in mine["tiles"]}["folder"] is True
     assert music["tiles"][0]["hidden"] is False
     # The next GET with the hidden tiles shows the same, in the order of the answer
     url = "/api/v1/g/beispielstadt/overview"
@@ -223,6 +268,7 @@ def test_get_marks_hidden_tiles_and_follows_the_personal_order(
         "repertoire",
         "incomplete-scores",
         "scores",
+        "score-sets",
     ]
     assert not any(tile["hidden"] for area in plain for tile in area["tiles"])
 
@@ -242,25 +288,42 @@ def test_get_drops_an_area_whose_tiles_are_all_hidden_unless_asked_for(
     assert keys(full)["music"] == music
 
 
-def test_put_moves_an_area_to_the_front(
+def test_area_order_is_the_order_of_the_sidebar_and_areas_are_ignored(
     client: TestClient, idp: FakeIdp, db_session: Session
 ) -> None:
-    api_member(db_session, make_group(db_session, "beispielstadt"), Role.MEMBER)
+    group = make_group(db_session, "beispielstadt")
+    group.enabled_modules = [*group.enabled_modules, "inventar"]
+    db_session.commit()
+    api_member(db_session, group, Role.EDITOR)
     headers = bearer(idp.token())
     default = keys(client.get("/api/v1/g/beispielstadt/overview", headers=headers).json())
+    assert list(default)[0] == "mine"
+    me = client.get("/api/v1/me", headers=headers).json()
+    modules = [m["key"] for g in me["groups"] if g["slug"] == "beispielstadt" for m in g["modules"]]
+    sidebar = [key for key in ("noten", "inventar") if key in modules]
+    assert sidebar == ["noten", "inventar"]
+    # "Für mich" first, then the modules in sidebar order, then "Ausleihe"
+    assert list(default)[:1] + [k for k in default if k in ("music", "inventory")] == [
+        "mine",
+        "music",
+        "inventory",
+    ]
+    assert list(default)[-1] == "loans"
     last = list(default)[-1]
 
-    body = client.put(PREFS, headers=headers, json={"areas": [last]}).json()
+    # A client that still sends "areas" is not rejected, and nothing changes in the order
+    body = client.put(PREFS, headers=headers, json={"areas": [last, "music"]})
 
-    assert list(keys(body))[0] == last
-    assert sorted(keys(body)) == sorted(default)
+    assert body.status_code == 200
+    assert list(keys(body.json())) == list(default)
+    assert [area["order"] for area in body.json()] == list(range(len(default)))
 
 
 def test_delete_restores_the_default(client: TestClient, idp: FakeIdp, db_session: Session) -> None:
     api_member(db_session, make_group(db_session, "beispielstadt"), Role.MEMBER)
     headers = bearer(idp.token())
     default = client.get("/api/v1/g/beispielstadt/overview", headers=headers).json()
-    client.put(PREFS, headers=headers, json={"hidden": ["scores"], "areas": ["music"]})
+    client.put(PREFS, headers=headers, json={"hidden": ["scores"]})
 
     response = client.delete(PREFS, headers=headers)
 
@@ -289,11 +352,9 @@ def test_layout_is_separate_for_every_group(
 @pytest.mark.parametrize(
     "body",
     [
-        {"areas": ["Not A Key"]},
         {"hidden": ["x" * 41]},
         {"tiles": {"music": ["ok", "BAD"]}},
-        {"areas": [f"a{i}" for i in range(51)]},
-        {"areas": "music"},
+        {"tiles": "music"},
     ],
 )
 def test_malformed_layout_is_422_and_stores_nothing(

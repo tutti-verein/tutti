@@ -1,6 +1,6 @@
 # Operation with Docker
 
-The [quick start](schnellstart.md) describes the shortest path to a running installation (app and PostgreSQL, proxy and provider already in place). [compose.yaml](../../compose.yaml) is an example with the app, PostgreSQL 18 in the [pgautoupgrade](https://hub.docker.com/r/pgautoupgrade/pgautoupgrade) image, and Valkey as a cache (without persistence, only in the Compose network). If Valkey fails, the app keeps working with its own memory. What is required and which optional components exist is described in [Architecture and optional components](komponenten.md). The image listens on port `8000` and stores files under `/data`; the database needs its own volume. The Compose file does not publish a port: either add one (`ports: ["8000:8000"]`) or put a reverse proxy in front. If the proxy additionally protects the app with a login, `/s/…` must stay open, otherwise the public setlist links are no longer reachable.
+The [quick start](schnellstart.md) describes the shortest path to a running installation (app and PostgreSQL, proxy and provider already in place). [compose.yaml](../../compose.yaml) is an example with the app, PostgreSQL in the [pgautoupgrade](https://hub.docker.com/r/pgautoupgrade/pgautoupgrade) image (version via `POSTGRES_VERSION`), and Valkey as a cache (without persistence, only in the Compose network). If Valkey fails, the app keeps working with its own memory. What is required and which optional components exist is described in [Architecture and optional components](komponenten.md). The image listens on port `8000` and stores files under `/data`; the database needs its own volume. The Compose file does not publish a port: either add one (`ports: ["8000:8000"]`) or put a reverse proxy in front. If the proxy additionally protects the app with a login, `/s/…` must stay open, otherwise the public setlist links are no longer reachable.
 
 Before the first start:
 
@@ -103,6 +103,14 @@ Every page carries Open Graph and Twitter tags and `<meta name="description">` i
 - Anonymous calls of protected pages get an interim page (status `200`, `Cache-Control: no-store`) with the same generic tags. It forwards browsers to the sign-in at the provider at once via `<meta http-equiv="refresh">` (with the previous `next` target, a "Sign in" link as fallback), crawlers read the tags and do not follow. This applies to every call, there is no browser detection, and the page shows nothing of the target except its path in `og:url`. htmx calls, forms and the API behave as before.
 - Messengers cache previews. After changing the name, color or image, use a new link (for example with `?v=2`) or, on Telegram, the bot `@WebpageBot`, which reloads the preview.
 
+## Caching and deploys
+
+After an update browsers pick up new stylesheets and scripts at once (#679). Every file under `/static` appears in the pages with the hash of its content (`/static/css/layout.css?v=3f9a…`); it is computed automatically and changes with the file. Requests with the matching hash get `Cache-Control: public, max-age=31536000, immutable`, requests without a hash or with an old one get `no-cache` (the browser asks with the `ETag`, a `304` costs next to nothing). HTML pages, htmx fragments included, and the generated answers `/theme/*.css` and `/manifest/*.webmanifest` answer `no-cache`, unless a route sets something stricter (`no-store`, `private`) itself.
+
+- **Reverse proxy and CDN.** They must not overwrite the `Cache-Control` of the app and must not cache HTML beyond `no-cache`, otherwise they serve old HTML with old addresses after a deploy. Static files with `?v=` may be kept for a year, the query must be part of the cache key (Traefik and the usual CDNs do this by default).
+- **Files inside files.** Fonts in `fonts.css` and Bootstrap Icons are not rewritten: their addresses have no `?v=`, so the browser checks them with a `304` on every use. An old file is never shown, and vendor files need no upkeep.
+- The native apps only use the API and are not affected.
+
 ## Demo installation
 
 A demo is used for the review of the native app by Apple and Google and for trying things out, also during development. With `DEMO_MODE=true`:
@@ -119,7 +127,7 @@ The demo tokens are signed with a key derived from `SECRET_KEY` (HS256, issuer `
 
 Each release appears on GitHub as one commit with the tag `YYYY.MM.N`. From it, [.github/workflows/release.yaml](../../.github/workflows/release.yaml) builds the image for `linux/amd64` and `linux/arm64` and publishes it as `ghcr.io/tutti-verein/tutti:YYYY.MM.N` and `:latest`, plus a GitHub release with the changes. [.github/workflows/close-prs.yaml](../../.github/workflows/close-prs.yaml) closes pull requests on GitHub with a note on how contributions get into the project.
 
-Before the build, the workflow writes the file `src/tutti/build_info.json` (version, commit, timestamp, changes since the last release, not in Git). The image contains it, and the sidebar shows the version from it and "What's new" shows the changes, without network access. Without the file (local start), it says "Development build".
+Before the build, the workflow writes the file `src/tutti/build_info.json` (version, commit, timestamp, changes since the last release, not in Git). The image contains it, and the sidebar shows the version from it and "What's new" shows the changes, without network access. Without the file (local start), it says "Development build". "What's new" and Administration → General group the changes by category like the release notes (Breaking changes, Security, Features, Enhancements, Bug fixes, Documentation, Tests, Other; empty ones are left out, #682). Each category carries an icon in the release notes and in the app (🚨, 🔒, 🚀, 🌟, 🐛, 📚, 🧪, 🔧; #747); headings with and without the icon are recognised. `scripts/release_notes.sh` assigns them from the PR labels and stores a `category` key per change in the file; the public image derives it from the headings of the GitHub release. Without it (older builds, label lookup failed) a flat list is shown.
 
 Next to the version, the sidebar shows the development stage from `RELEASE_STAGE` in `src/tutti/build_info.py` (currently "Alpha"). The same value is set by `release.yaml` as a note above the changes of each GitHub release. If it is empty, both notes are omitted.
 

@@ -36,7 +36,7 @@ Daneben eine `compose.yaml` mit diesem Inhalt:
 services:
   db:
     # pgautoupgrade hebt die Datenbank beim Start auf einen neuen Major, die Variante (-alpine) bleibt
-    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-18-alpine}
+    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-19-alpine}
     restart: unless-stopped
     environment:
       POSTGRES_DB: tutti
@@ -170,6 +170,7 @@ antwortet mit `{"status": "ok"}`. Dann `https://noten.example.org` im Browser ö
 ## Wie es weitergeht
 
 - **Sichern:** Datenbank mit `pg_dump` und das Verzeichnis `data/`, siehe [Sicherung und Updates](sicherung-und-updates.md).
+- **Postgres pinnen:** Steht `POSTGRES_VERSION` nicht in der `.env`, hebt ein Release mit neuem Standard das Postgres-Major beim nächsten `docker compose up` unbemerkt. Deshalb `POSTGRES_VERSION=19-alpine` (die Version, die läuft) in die `.env` eintragen und Major-Updates nur nach [Sicherung und Updates](sicherung-und-updates.md#postgres).
 - **Updates:** `TUTTI_VERSION` auf das neue Release setzen, dann mit gesetztem `COMPOSE_ENV_FILES` `docker compose pull` und `docker compose up -d`. Die Änderungen jedes Releases stehen auf der Seite des Releases.
 - **Apps für iOS und Android:** brauchen `OIDC_API_AUDIENCE` und einen Client für die App, siehe [API anmelden](api-anmelden.md).
 - **KI-Assistenten:** der optionale [MCP-Server](mcp.md).

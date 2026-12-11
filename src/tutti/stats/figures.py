@@ -23,11 +23,16 @@ class StatFigure:
     :param additive: ``True`` for a counting figure the module adds to with ``bump`` (summed over
         the last 30 days on the pages), ``False`` for a snapshot figure the module computes every
         night in ``stat_snapshot``.
+    :param row: Optional row of a table on the statistics page (the area of an item type); figures
+        with a row and a column are drawn as one table instead of tiles. Empty for a tile.
+    :param column: Column of that table (``Gegenstände``), empty for a tile.
     """
 
     key: str
     label: str
     additive: bool = False
+    row: str = ""
+    column: str = ""
 
 
 @dataclass(frozen=True)

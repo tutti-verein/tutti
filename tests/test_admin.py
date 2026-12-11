@@ -273,6 +273,7 @@ def test_settings_show_the_slug_read_only_and_a_print_preview(
     assert 'src="/g/beispiel/admin/settings/preview"' in page
     assert preview.status_code == 200
     assert "/g/beispiel/design.css" in preview.text
+    assert "data-print-base" in preview.text and "data-print>" not in preview.text
     assert "Beispiel" in preview.text
 
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tests for the personal layout of the overview page (#672): order, hiding, merging, operations."""
+"""Tests for the personal layout of the overview page (#672, #735): tiles, hiding, merging."""
 
 from types import SimpleNamespace
 
@@ -13,13 +13,17 @@ from tutti.modules import ModuleSpec, OverviewArea, OverviewTile, overview_secti
 from tutti.overview_edit import (
     OverviewNotCustomizable,
     UnknownOverviewKey,
-    move_area,
     move_tile,
     reset_layout,
     save_layout,
     set_tile_hidden,
 )
-from tutti.overview_prefs import InvalidOverviewPrefs, merge_order, normalize_prefs, read_prefs
+from tutti.overview_prefs import (
+    InvalidOverviewPrefs,
+    merge_order,
+    normalize_prefs,
+    read_prefs,
+)
 from tutti.permissions import GROUP_ADMIN
 
 
@@ -35,9 +39,9 @@ def fake_module(*extra_tiles: OverviewTile) -> ModuleSpec:
         description="Test module",
         load_routers=list,
         overview_areas=(
-            OverviewArea("a", "Area A", "grid", 10),
-            OverviewArea("b", "Area B", "grid", 20),
-            OverviewArea("c", "Area C", "grid", 30),
+            OverviewArea("a", "Area A", "grid"),
+            OverviewArea("b", "Area B", "grid"),
+            OverviewArea("c", "Area C", "grid"),
         ),
         tiles=(
             OverviewTile("A1", "/a1", area="a", key="a1"),
@@ -88,7 +92,7 @@ def layout(ctx: GroupContext, *, include_hidden: bool = False) -> list[tuple[str
 
 
 def test_default_is_registry_order() -> None:
-    """Without a layout areas follow their order value and tiles the registry."""
+    """Without a layout areas follow the module and tiles the registry."""
     assert layout(stub_context(None, board=True)) == [
         ("a", ["a1", "a2", "a3"]),
         ("b", ["b1", "b2"]),
@@ -96,14 +100,14 @@ def test_default_is_registry_order() -> None:
     ]
 
 
-def test_saved_order_applies_to_areas_and_tiles() -> None:
-    """The member's order wins over the registry, for areas and inside an area."""
+def test_saved_order_applies_to_tiles_but_not_to_areas() -> None:
+    """The member's tile order wins over the registry; a stored area order is ignored (#735)."""
     prefs = {"areas": ["c", "a", "b"], "tiles": {"a": ["a3", "a1", "a2"]}}
 
     assert layout(stub_context(prefs, board=True)) == [
-        ("c", ["c1"]),
         ("a", ["a3", "a1", "a2"]),
         ("b", ["b1", "b2"]),
+        ("c", ["c1"]),
     ]
 
 
@@ -145,7 +149,7 @@ def test_unknown_and_broken_entries_are_ignored() -> None:
         "hidden": ["nope", "Not A Key", 3],
     }
 
-    assert layout(stub_context(prefs)) == [("b", ["b1", "b2"]), ("a", ["a1", "a2", "a3"])]
+    assert layout(stub_context(prefs)) == [("a", ["a1", "a2", "a3"]), ("b", ["b1", "b2"])]
     assert layout(stub_context("garbage")) == layout(stub_context(None))
     assert layout(stub_context({"areas": "x", "tiles": [], "hidden": {}})) == layout(
         stub_context(None)
@@ -153,9 +157,8 @@ def test_unknown_and_broken_entries_are_ignored() -> None:
 
 
 def test_new_module_appears_despite_a_saved_layout(monkeypatch) -> None:
-    """Areas and tiles the saved lists do not know show up, next to their default neighbours."""
+    """Tiles and areas the saved lists do not know show up, next to their default neighbours."""
     prefs = {
-        "areas": ["b", "a"],
         "tiles": {"a": ["a3", "a1"], "b": ["b2", "b1"]},
         "hidden": ["a2"],
     }
@@ -167,15 +170,16 @@ def test_new_module_appears_despite_a_saved_layout(monkeypatch) -> None:
     module = ModuleSpec(
         **{
             **module.__dict__,
-            "overview_areas": (*module.overview_areas, OverviewArea("new", "New", "grid", 15)),
+            "overview_areas": (*module.overview_areas, OverviewArea("new", "New", "grid")),
         }
     )
     monkeypatch.setattr("tutti.modules.MODULES", (module,))
 
-    # The newcomers sit behind their default predecessors: a4 behind a3, "new" behind "a"
+    # The newcomer tile sits behind its default predecessor (a4 behind a3), the new area comes
+    # after the areas the module listed before it
     assert layout(stub_context(prefs)) == [
-        ("b", ["b2", "b1"]),
         ("a", ["a3", "a4", "a1"]),
+        ("b", ["b2", "b1"]),
         ("new", ["n1"]),
     ]
     # The new tile is not hidden by accident; the hidden a2 is still hidden
@@ -193,22 +197,23 @@ def test_merge_order_rule() -> None:
 
 def test_normalize_validates_and_dedupes() -> None:
     """Saving drops duplicates and empty lists and rejects malformed or oversized input."""
-    assert normalize_prefs(["a", "a", "b"], {"a": ["x", "x"], "b": []}, ["h", "h"]) == {
-        "areas": ["a", "b"],
+    assert normalize_prefs({"a": ["x", "x"], "b": []}, ["h", "h"]) == {
         "tiles": {"a": ["x"]},
         "hidden": ["h"],
     }
     with pytest.raises(InvalidOverviewPrefs):
-        normalize_prefs(["Bad Key"], {}, [])
+        normalize_prefs({"a": ["../x"]}, [])
     with pytest.raises(InvalidOverviewPrefs):
-        normalize_prefs([], {"a": ["../x"]}, [])
+        normalize_prefs({"a b": ["x"]}, [])
     with pytest.raises(InvalidOverviewPrefs):
-        normalize_prefs([], {"a b": ["x"]}, [])
-    with pytest.raises(InvalidOverviewPrefs):
-        normalize_prefs([], {}, [f"t{i}" for i in range(501)])
-    with pytest.raises(InvalidOverviewPrefs):
-        normalize_prefs(["a" * 41], {}, [])
-    assert read_prefs(None).areas == ()
+        normalize_prefs({}, [f"t{i}" for i in range(501)])
+    assert read_prefs(None).tiles == {}
+    # Keys of the counted "Für mich" tiles from before the menu keys were shared are renamed
+    old = read_prefs({"tiles": {"mine": ["my-tasks", "folder"]}, "hidden": ["my-equipment"]})
+    assert old.tiles == {"mine": ("organisation-mine", "folder")}
+    assert old.hidden == frozenset({"inventory-mine"})
+    # An old layout with an area order still reads, without the order
+    assert read_prefs({"areas": ["b"], "tiles": {"a": ["x"]}}).tiles == {"a": ("x",)}
 
 
 def member_context(
@@ -246,12 +251,11 @@ def test_hidden_tiles_still_take_part_in_moves(db_session, groups) -> None:
 
     assert set_tile_hidden(db_session, ctx, "a2", True)
     assert move_tile(db_session, ctx, "a3", "up")
-    assert move_area(db_session, ctx, "c", "up")
 
     assert layout(ctx, include_hidden=True) == [
         ("a", ["a1", "a3", "a2"]),
-        ("c", ["c1"]),
         ("b", ["b1", "b2"]),
+        ("c", ["c1"]),
     ]
     assert layout(ctx)[0] == ("a", ["a1", "a3"])
     assert ctx.membership.overview_prefs["hidden"] == ["a2"]
@@ -263,10 +267,7 @@ def test_exact_move_sequence(db_session, groups) -> None:
 
     assert move_tile(db_session, ctx, "a3", "up")
     assert layout(ctx) == [("a", ["a1", "a3", "a2"]), ("b", ["b1", "b2"])]
-    assert move_area(db_session, ctx, "b", "up")
-    assert layout(ctx) == [("b", ["b1", "b2"]), ("a", ["a1", "a3", "a2"])]
     assert ctx.membership.overview_prefs == {
-        "areas": ["b", "a"],
         "tiles": {"a": ["a1", "a3", "a2"], "b": ["b1", "b2"]},
         "hidden": [],
     }
@@ -278,8 +279,6 @@ def test_moves_at_the_edges_change_nothing(db_session, groups) -> None:
 
     assert not move_tile(db_session, ctx, "a1", "up")
     assert not move_tile(db_session, ctx, "a3", "down")
-    assert not move_area(db_session, ctx, "a", "up")
-    assert not move_area(db_session, ctx, "b", "down")
     assert ctx.membership.overview_prefs is None
 
 
@@ -290,7 +289,6 @@ def test_unknown_keys_and_rights_raise(db_session, groups) -> None:
     for call in (
         lambda: move_tile(db_session, ctx, "nope", "up"),
         lambda: move_tile(db_session, ctx, "c1", "up"),
-        lambda: move_area(db_session, ctx, "c", "up"),
         lambda: set_tile_hidden(db_session, ctx, "c1", True),
         lambda: set_tile_hidden(db_session, ctx, "", True),
     ):
@@ -308,7 +306,7 @@ def test_hide_show_and_reset(db_session, groups) -> None:
     assert layout(ctx)[0] == ("a", ["a1", "a3"])
     assert set_tile_hidden(db_session, ctx, "a2", False)
     assert layout(ctx)[0] == ("a", ["a1", "a2", "a3"])
-    move_area(db_session, ctx, "b", "up")
+    move_tile(db_session, ctx, "a3", "up")
     assert reset_layout(db_session, ctx)
     assert ctx.membership.overview_prefs is None
     assert not reset_layout(db_session, ctx)
@@ -324,11 +322,11 @@ def test_layout_is_per_member_and_group(db_session, groups) -> None:
     )
 
     set_tile_hidden(db_session, one, "b1", True)
-    move_area(db_session, one, "b", "up")
+    move_tile(db_session, one, "a3", "up")
     db_session.commit()
     db_session.expire_all()
 
-    assert layout(one) == [("b", ["b2"]), ("a", ["a1", "a2", "a3"])]
+    assert layout(one) == [("a", ["a1", "a3", "a2"]), ("b", ["b2"])]
     assert layout(other)[0][0] == "a" and layout(other)[0][1] == ["a1", "a2", "a3"]
     assert layout(elsewhere)[0][0] == "a"
     assert db_session.get(Membership, other.membership.id).overview_prefs is None
@@ -350,12 +348,13 @@ def test_save_layout_as_a_whole(db_session, groups) -> None:
     """The API sets the complete layout; malformed input is rejected and keeps the old one."""
     ctx = member_context(db_session, groups[0], "Anna", frozenset())
 
-    save_layout(db_session, ctx, ["b", "a"], {"a": ["a2", "a1"]}, ["b2"])
+    save_layout(db_session, ctx, {"a": ["a2", "a1"]}, ["b2"])
 
-    assert layout(ctx) == [("b", ["b1"]), ("a", ["a2", "a3", "a1"])]
+    assert layout(ctx) == [("a", ["a2", "a3", "a1"]), ("b", ["b1"])]
     with pytest.raises(InvalidOverviewPrefs):
-        save_layout(db_session, ctx, ["B!"], {}, [])
-    assert ctx.membership.overview_prefs["areas"] == ["b", "a"]
+        save_layout(db_session, ctx, {"B!": ["x"]}, [])
+    assert "areas" not in ctx.membership.overview_prefs
+    assert ctx.membership.overview_prefs["tiles"] == {"a": ["a2", "a1"]}
 
 
 def test_app_admin_without_membership_gets_the_default(db_session, groups) -> None:
@@ -369,9 +368,8 @@ def test_app_admin_without_membership_gets_the_default(db_session, groups) -> No
     for call in (
         lambda: set_tile_hidden(db_session, ctx, "a1", True),
         lambda: move_tile(db_session, ctx, "a1", "down"),
-        lambda: move_area(db_session, ctx, "a", "down"),
         lambda: reset_layout(db_session, ctx),
-        lambda: save_layout(db_session, ctx, [], {}, []),
+        lambda: save_layout(db_session, ctx, {}, []),
     ):
         with pytest.raises(OverviewNotCustomizable):
             call()

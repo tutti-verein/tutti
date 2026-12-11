@@ -344,14 +344,14 @@ def test_api_slip_returns_the_pdf_and_refuses_without_the_right(
     assert refused.status_code == 403
 
 
-def test_png_logo_is_drawn_and_svg_logo_is_left_out(
+def test_png_logo_is_drawn_and_svg_logo_is_drawn_through_its_print_png(
     client: TestClient,
     settings: Settings,
     db_session: Session,
     group: Group,
     keeper: User,
 ) -> None:
-    """A PNG logo is converted and drawn; an SVG logo gives None and the slip is still 200."""
+    """A PNG logo is converted and drawn; an SVG logo is drawn from its print PNG (#681)."""
     loan = put_loan(db_session, group, make_score_set(db_session, group).id)
     store = file_store(settings)
 
@@ -366,8 +366,20 @@ def test_png_logo_is_drawn_and_svg_logo_is_left_out(
     assert pymupdf.open("pdf", with_logo.content)[0].get_images()
 
     store_logo_file(
-        settings, group, "logo-test.svg", b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+        settings,
+        group,
+        "logo-test.svg",
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">'
+        b'<rect width="20" height="10" fill="#ff0000"/></svg>',
     )
+    db_session.commit()
+    from_svg = client.get(f"{WEB}/loans/{loan.id}/slip.pdf")
+
+    assert logo_png(store, group) is not None
+    assert from_svg.status_code == 200
+    assert pymupdf.open("pdf", from_svg.content)[0].get_images()
+
+    store_logo_file(settings, group, "logo-test2.svg", b'<svg xmlns="http://www.w3.org/2000/svg">')
     db_session.commit()
     without = client.get(f"{WEB}/loans/{loan.id}/slip.pdf")
 

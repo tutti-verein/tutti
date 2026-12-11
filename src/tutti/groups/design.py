@@ -4,15 +4,19 @@
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import BinaryIO
 
+from defusedxml import ElementTree as SafeET
 from fontTools.ttLib import TTFont
+from PIL import Image, UnidentifiedImageError
 
 from tutti.filestore import FileStore
 from tutti.i18n import N_, _
 from tutti.models import Group
+from tutti.print_design import LOGO_PARSERS, print_failed_name, print_logo_name
 from tutti.storage import RejectedUploadError
 
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -244,3 +248,146 @@ def store_heading_font(
     font_name = f"heading-{uuid.uuid4()}.woff2"
     store.write_bytes(f"{prefix}/{font_name}", converted.getvalue())
     return StoredFont(font_name, display_name)
+
+
+# Longest client file name kept with the logo, as long as the column
+MAX_LOGO_NAME_LENGTH = 255
+LOGO_FORMAT_LABELS = {"png": "PNG", "jpg": "JPEG", "webp": "WebP", "svg": "SVG"}
+SVG_LENGTH = re.compile(r"\s*([0-9]*\.?[0-9]+)\s*(px)?\s*")
+
+
+def clean_logo_name(name: str | None) -> str | None:
+    """Reduces a client file name to something safe to store and show.
+
+    Only the last path part is kept (browsers differ in whether they send a path), control
+    characters and line breaks are dropped, the length is limited.
+
+    :param name: File name as sent by the browser, may be empty.
+    :return: The cleaned name, ``None`` when nothing usable is left.
+    """
+    if not name:
+        return None
+    base = re.split(r"[\\/]", name)[-1]
+    cleaned = clean_text(base)[:MAX_LOGO_NAME_LENGTH].strip()
+    return cleaned or None
+
+
+@dataclass(frozen=True)
+class LogoInfo:
+    """What is known about the stored logo of a group.
+
+    :param format: Readable type: ``SVG``, ``PNG``, ``JPEG`` or ``WebP``.
+    :param size_bytes: Size of the stored file, ``None`` when the file is missing.
+    :param width: Width in pixels (for an SVG its ``width`` or ``viewBox``), ``None`` when unknown.
+    :param height: Height in pixels, ``None`` when unknown.
+    :param print_ready: Whether sheets can print the logo: always for PNG, JPEG and WebP, for an
+        SVG when its print PNG exists.
+    :param print_failed: Whether the SVG could not be converted for printing (marker file).
+    :param original_name: File name at the upload, ``None`` for logos uploaded before #743.
+    :param uploaded_at: Time of the upload, ``None`` for older logos.
+    :param uploaded_by: Display name of the uploader, ``None`` for older logos or a deleted user.
+    """
+
+    format: str
+    size_bytes: int | None
+    width: int | None
+    height: int | None
+    print_ready: bool
+    print_failed: bool
+    original_name: str | None
+    uploaded_at: datetime | None
+    uploaded_by: str | None
+
+
+def _svg_length(value: str | None) -> float | None:
+    """Reads an SVG length that is plain pixels.
+
+    :param value: Attribute value, e.g. ``"40"`` or ``"40px"``.
+    :return: The number, ``None`` for other units, percentages or no value.
+    """
+    match = SVG_LENGTH.fullmatch(value) if value else None
+    return float(match.group(1)) if match else None
+
+
+def svg_dimensions(content: bytes) -> tuple[int, int] | None:
+    """Reads the size an SVG declares, without drawing it.
+
+    ``width`` and ``height`` in pixels win, else the ``viewBox``. The parser is ``defusedxml``
+    (no DTD, no entities, nothing is fetched).
+
+    :param content: The SVG file.
+    :return: Width and height in pixels, ``None`` when the file does not parse or declares none.
+    """
+    try:
+        root = SafeET.fromstring(content, forbid_dtd=True)
+    except Exception:  # broken or hostile XML only costs the dimensions
+        return None
+    width, height = _svg_length(root.get("width")), _svg_length(root.get("height"))
+    if width is None or height is None:
+        parts = (root.get("viewBox") or "").replace(",", " ").split()
+        try:
+            width, height = float(parts[2]), float(parts[3])
+        except (IndexError, ValueError):
+            return None
+    if not 0 < width < 1e7 or not 0 < height < 1e7:
+        return None
+    return round(width), round(height)
+
+
+def raster_dimensions(store: FileStore, key: str) -> tuple[int, int] | None:
+    """Reads the pixel size of a PNG, JPEG or WebP from its header.
+
+    :param store: The file store.
+    :param key: Key of the image.
+    :return: Width and height, ``None`` when the file cannot be read.
+    """
+    try:
+        with store.local_path(key) as path, Image.open(path, formats=LOGO_PARSERS) as opened:
+            return opened.width, opened.height
+    except (OSError, SyntaxError, UnidentifiedImageError, Image.DecompressionBombError):
+        return None
+
+
+def logo_info(store: FileStore, group: Group) -> LogoInfo | None:
+    """Collects what the settings page shows about the logo of a group.
+
+    Works for logos uploaded before the upload data was kept: those have no name, time or
+    uploader, the rest comes from the file itself. A missing or unreadable file only leaves the
+    affected fields empty.
+
+    :param store: The file store.
+    :param group: The group.
+    :return: The facts, ``None`` when the group has no logo.
+    """
+    if group.logo_path is None:
+        return None
+    extension = group.logo_path.rsplit(".", 1)[-1]
+    key = f"{group.id}/{group.logo_path}"
+    size = store.size(key)
+    dimensions = None
+    if size is not None:
+        if extension == "svg":
+            try:
+                with store.local_path(key) as path, path.open("rb") as handle:
+                    dimensions = svg_dimensions(handle.read(MAX_LOGO_BYTES + 1))
+            except OSError:
+                dimensions = None
+        else:
+            dimensions = raster_dimensions(store, key)
+    if extension == "svg":
+        print_ready = store.size(f"{group.id}/{print_logo_name(group.logo_path)}") is not None
+        print_failed = store.size(f"{group.id}/{print_failed_name(group.logo_path)}") is not None
+    else:
+        print_ready, print_failed = size is not None, False
+    uploader = group.logo_uploaded_by
+    return LogoInfo(
+        format=LOGO_FORMAT_LABELS.get(extension, extension.upper()),
+        size_bytes=size,
+        width=dimensions[0] if dimensions else None,
+        height=dimensions[1] if dimensions else None,
+        print_ready=print_ready,
+        print_failed=print_failed,
+        original_name=group.logo_original_name,
+        uploaded_at=group.logo_uploaded_at,
+        uploaded_by=uploader.display_name if uploader else None,
+    )

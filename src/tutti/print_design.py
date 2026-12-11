@@ -17,11 +17,18 @@ protocols #599) build on the same parts; A5 notes two on an A4 sheet are laid ou
   line below. ``HeadLayout`` sets its sizes; ``HeadLayout.scaled`` shrinks or grows it for a
   smaller head (a crowded shift plan) or another paper (an A5 half of an A4 sheet, A3).
 
-The logo is never drawn from an SVG (decision of 08.12.2026, #606): an SVG is uploaded unchecked
-and would need a renderer for untrusted vector files. PNG, JPEG and WebP are read with Pillow,
-limited to their parsers and a pixel count, and converted to a small PNG. A font that fontTools or
-PyMuPDF cannot handle is dropped with a warning; the sheet then uses Inter like a group without a
-heading font. Nothing is stored, logo and font are read on every drawing.
+The logo is never drawn from an SVG as uploaded (decision of 08.12.2026, #606): an SVG is uploaded
+unchecked and MuPDF would resolve its file and URL references. Since #681 an SVG logo gets a
+print PNG next to it in the file store (``<logo name>.print.png``, see ``print_logo_name``): the
+upload creates it, an older SVG logo gets it on the first drawing (``ensure_print_logo``), and
+replacing or removing the logo deletes it. A failed conversion leaves ``<logo name>.print.failed``
+so it is not retried. Embedded raster images (``data:``) of an SVG logo are left out of the print
+PNG. It is made by ``tutti.svg_logo``, which cleans the SVG
+(no DTD, entities, scripts or external references) before MuPDF draws it. PNG, JPEG and WebP are
+read with Pillow, limited to their parsers and a pixel count, and converted to a small PNG. When an
+SVG cannot be converted, sheets go without logo and the settings page says so. A font that
+fontTools or PyMuPDF cannot handle is dropped with a warning; the sheet then uses Inter like a
+group without a heading font. The heading font is read on every drawing.
 """
 
 import io
@@ -36,6 +43,7 @@ from PIL import Image, UnidentifiedImageError
 from tutti.filestore import FileStore
 from tutti.labels.render import FONT_NAMES, PT_PER_MM, fit_text, font_buffer, measuring_font
 from tutti.models import Group
+from tutti.svg_logo import UnprintableSvg, rasterize_svg
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +53,7 @@ BLACK: RGB = (0, 0, 0)
 HEADING_FONT = "nw-heading"
 # Logos are drawn at most this many pixels on the long edge, enough for 25 mm at 300 dpi
 LOGO_EDGE = 600
-# Formats of a logo that end up on a printed sheet; SVG is uploaded unchecked and never drawn
+# Formats of a logo that end up on a printed sheet directly; an SVG goes through its print PNG
 LOGO_FORMATS = ("png", "jpg", "webp")
 # Pillow parsers allowed to read a logo, matching the formats above
 LOGO_PARSERS = ("PNG", "JPEG", "WEBP")
@@ -92,19 +100,102 @@ def picture_png(store: FileStore, key: str, edge: int = LOGO_EDGE) -> bytes | No
     return buffer.getvalue()
 
 
-def logo_png(store: FileStore, group: Group) -> bytes | None:
-    """Reads the logo of a group and converts it to a small PNG for a printed sheet.
+def print_logo_name(logo_name: str) -> str:
+    """Names the print PNG of an SVG logo.
+
+    :param logo_name: Stored file name of the logo, e.g. ``logo-<uuid>.svg``.
+    :return: File name ``logo-<uuid>.print.png`` in the group directory.
+    """
+    return f"{logo_name.rsplit('.', 1)[0]}.print.png"
+
+
+def print_failed_name(logo_name: str) -> str:
+    """Names the marker that remembers a failed conversion of an SVG logo.
+
+    :param logo_name: Stored file name of the logo, e.g. ``logo-<uuid>.svg``.
+    :return: File name ``logo-<uuid>.print.failed`` in the group directory.
+    """
+    return f"{logo_name.rsplit('.', 1)[0]}.print.failed"
+
+
+def is_svg_logo(group: Group) -> bool:
+    """Tells whether the logo of a group is an SVG.
+
+    :param group: The group.
+    :return: ``True`` when it has an SVG logo.
+    """
+    return group.logo_path is not None and group.logo_path.endswith(".svg")
+
+
+def ensure_print_logo(store: FileStore, group: Group) -> bool:
+    """Makes sure an SVG logo has its print PNG, creating it when it is missing.
+
+    Called on upload and, for logos uploaded before #681, on the first drawing. A conversion that
+    fails for the SVG itself (unsafe, broken, too large) leaves a marker file
+    (``print_failed_name``) so neither a drawing nor the settings page tries again; only a new
+    upload (which deletes the marker) does. A failing store is no verdict on the SVG: it is
+    logged, leaves no marker and is retried next time. The PNG is a few KB; its storage is booked
+    by ``refresh_storage`` on upload and by the nightly reconcile for older logos, the drawing
+    path has no database session.
 
     :param store: Storage of the instance.
     :param group: The group.
-    :return: The PNG, ``None`` without logo, for an SVG logo or when the file cannot be read or
-        has too many pixels; a sheet without logo is still a valid sheet.
+    :return: ``True`` when the print PNG exists afterwards; ``False`` for a logo that is no SVG, an
+        SVG that cannot be converted or a store that cannot be reached.
     """
-    if group.logo_path is None or group.logo_path.rsplit(".", 1)[-1] not in LOGO_FORMATS:
+    if group.logo_path is None or not is_svg_logo(group):
+        return False
+    # Imported here, groups.routes pulls in the web layer
+    from tutti.groups.design import MAX_LOGO_BYTES
+    from tutti.groups.routes import group_asset_key
+
+    target = group_asset_key(group, print_logo_name(group.logo_path))
+    marker = group_asset_key(group, print_failed_name(group.logo_path))
+    try:
+        if store.size(target) is not None:
+            return True
+        if store.size(marker) is not None:
+            return False
+        try:
+            with (
+                store.local_path(group_asset_key(group, group.logo_path)) as path,
+                path.open("rb") as handle,
+            ):
+                content = handle.read(MAX_LOGO_BYTES + 1)
+            if len(content) > MAX_LOGO_BYTES:
+                raise UnprintableSvg("SVG too large")
+            store.write_bytes(target, rasterize_svg(content, LOGO_EDGE))
+        except UnprintableSvg:
+            logger.warning("SVG logo of group %s cannot be printed", group.id)
+            store.write_bytes(marker, b"")
+            return False
+    except Exception:  # store errors (OSError, botocore ClientError) must not break a PDF
+        logger.warning("SVG logo of group %s not converted, store failed", group.id, exc_info=True)
+        return False
+    return True
+
+
+def logo_png(store: FileStore, group: Group) -> bytes | None:
+    """Reads the logo of a group and converts it to a small PNG for a printed sheet.
+
+    An SVG logo is read from its print PNG, made on first need (``ensure_print_logo``).
+
+    :param store: Storage of the instance.
+    :param group: The group.
+    :return: The PNG, ``None`` without logo or when the file cannot be read, has too many pixels
+        or is an SVG that cannot be converted; a sheet without logo is still a valid sheet.
+    """
+    if group.logo_path is None:
         return None
     # Imported here, groups.routes pulls in the web layer
     from tutti.groups.routes import group_asset_key
 
+    if is_svg_logo(group):
+        if not ensure_print_logo(store, group):
+            return None
+        return picture_png(store, group_asset_key(group, print_logo_name(group.logo_path)))
+    if group.logo_path.rsplit(".", 1)[-1] not in LOGO_FORMATS:
+        return None
     return picture_png(store, group_asset_key(group, group.logo_path))
 
 
@@ -138,7 +229,7 @@ class PrintDesign:
 
     The default is a sheet without design: no logo, black, Inter.
 
-    :param logo: Logo as PNG from ``logo_png``, ``None`` without one or for an SVG logo.
+    :param logo: Logo as PNG from ``logo_png``, ``None`` without one or when it cannot be printed.
     :param color: Primary colour (``Group.print_primary_color``) for title, line and accents.
     :param heading_font: Heading font as TrueType from ``heading_font_ttf``, ``None`` for Inter.
     """

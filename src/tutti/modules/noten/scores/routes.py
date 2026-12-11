@@ -208,7 +208,7 @@ def edit_file(
     :param instrument_id: New instrument, empty for other material.
     :param part: Part designation ("2", "Solo", "1+2"), ignored for scores.
     :param tuning: Tuning of the part ("B", "Es"), ignored for scores.
-    :return: Redirect to the score set showing all parts.
+    :return: Redirect to the score set showing all parts, the file's group unfolded (``open``).
     :raises HTTPException: 404 for an unknown instrument.
     """
     instrument = db.get(Instrument, instrument_id) if instrument_id else None
@@ -221,7 +221,7 @@ def edit_file(
     else:
         flash(request, _("Keine Änderung."))
     return RedirectResponse(
-        f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all#file-{score_file.id}",
+        f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all&open={score_file.id}#file-{score_file.id}",
         status.HTTP_303_SEE_OTHER,
     )
 

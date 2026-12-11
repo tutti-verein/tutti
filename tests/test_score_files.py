@@ -464,7 +464,7 @@ def file_labels(page: str) -> list[str]:
     :param page: HTML of the score set page.
     :return: Labels in display order.
     """
-    section = page.split("Stimmen</h2>")[1].split("Notizen</h2>")[0]
+    section = page.split("Stimmen und Besetzung</h2>")[1].split("Notizen</h2>")[0]
     return [
         chunk.split("</strong>")[0].strip()
         for chunk in section.split("<strong data-part-label>")[1:]
@@ -658,7 +658,7 @@ def test_member_has_no_upload_or_delete_controls(
     page = client.get(f"/g/beispiel/scores/{score_set.id}").text
 
     assert "Hochladen" not in page
-    assert "/delete" not in page.split("Stimmen</h2>")[1].split("Notizen</h2>")[0]
+    assert "/delete" not in page.split("Stimmen und Besetzung</h2>")[1].split("Notizen</h2>")[0]
 
 
 @pytest.mark.parametrize(
@@ -721,18 +721,19 @@ def test_files_without_instrument_are_listed_last(
     ]
 
 
-def test_file_field_gets_the_widest_column_of_the_upload_form(
+def test_file_field_gets_a_full_row_in_the_upload_modal(
     client: TestClient, settings: Settings, score_set: ScoreSet, editor: User
 ) -> None:
-    """On desktop the file field needs room for button and text, Safari cuts them off else (#86)."""
+    """The file field needs room for button and text (#86): a full row in the upload modal."""
     log_in(client, editor, settings)
 
     page = client.get(f"/g/beispiel/scores/{score_set.id}").text
 
-    file_field = page.split('for="file"')[0].rsplit('<div class="', 1)[1]
-    assert file_field.startswith("col-12 col-md-8 col-lg-3")
-    assert 'class="col-12 col-md-4 col-lg-2"' in page  # the upload button
-    assert 'class="col-6 col-md-3 col-lg-2"' in page  # tuning and part fields
+    modal = page.split('id="upload-modal"')[1].split('id="lineup-modal"')[0]
+    file_field = modal.split('for="file"')[0].rsplit('<div class="', 1)[1]
+    assert file_field.startswith("col-12")
+    assert "modal-fullscreen-sm-down" in page.split('id="upload-modal"')[1][:200]
+    assert 'class="col-6"' in modal  # tuning and part fields share a row
 
 
 # --- tuning and part per file (#282) ------------------------------------------------------

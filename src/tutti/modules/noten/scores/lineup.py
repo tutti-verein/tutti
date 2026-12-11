@@ -12,6 +12,9 @@ with every tuning, ``tutti.parts.same_tuning``). A file without part counts for 
 the line (a PDF with all clarinet parts), "1+2" counts for 1 and 2, the same rules the member's
 own parts use (``is_own_file``). A line without parts is there as soon as any file of it exists,
 whatever part it carries.
+
+``parts_overview`` merges lineup and files into the groups of the detail page (#731): one group per
+lineup line with its files, the rest under "Sonstiges".
 """
 
 import re
@@ -24,11 +27,14 @@ from sqlalchemy.orm import Session
 
 from tutti.i18n import _, ngettext
 from tutti.models import Instrument, ScoreFile, ScoreSet, ScoreSetLineupEntry, ScoreSetStatus
+from tutti.modules.noten.scores.service import is_own_file
 from tutti.parts import (
+    OwnPart,
     PartError,
     clean_part,
     clean_tuning,
     covered_parts,
+    describe,
     is_number,
     part_sort_key,
     same_tuning,
@@ -154,6 +160,191 @@ def lineup_gaps(score_set: ScoreSet) -> list[LineupGap]:
             missing = [part for part in entry.parts if part.lower() not in present]
         gaps.append(LineupGap(entry, missing))
     return gaps
+
+
+@dataclass(frozen=True)
+class PartsGroup:
+    """One group of the parts overview: a lineup line (or an instrument) with its files.
+
+    :param gap: The lineup line with what is missing, ``None`` for "Sonstiges" and without a lineup.
+    :param title: Heading, e.g. ``Klarinette in B`` or ``Sonstiges``.
+    :param files: The files of the group in score order.
+    :param is_own: Whether the group holds one of the member's parts or instruments.
+    :param open: Whether the group is unfolded on first view.
+    :param other: ``True`` for the group of files that match no lineup line.
+    :param anchor: HTML id of the group, target of "Abgedeckt durch" links.
+    :param covered_by: ``(title, anchor)`` of other groups whose files also satisfy this line; only
+        set for a line without files of its own (an untuned PDF counts for B and Es alike but is
+        shown once).
+    """
+
+    gap: LineupGap | None
+    title: str
+    files: list[ScoreFile]
+    is_own: bool
+    open: bool
+    other: bool = False
+    anchor: str = ""
+    covered_by: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PartsOverview:
+    """The parts of a score set grouped for the detail page.
+
+    :param groups: The groups in the order of a score, "Sonstiges" last.
+    :param has_lineup: Whether the score set has a lineup.
+    :param complete: Whether the lineup is complete (every line has all its parts).
+    :param instrument_count: Number of lineup lines.
+    :param part_count: Number of parts the lineup asks for (a line without parts counts one).
+    """
+
+    groups: list[PartsGroup]
+    has_lineup: bool
+    complete: bool
+    instrument_count: int
+    part_count: int
+
+
+def _entry_is_own(entry: ScoreSetLineupEntry, own_instruments: Iterable[OwnPart]) -> bool:
+    """Tells whether a lineup line is an instrument the member plays.
+
+    :param entry: Line of the lineup.
+    :param own_instruments: Instruments the member plays.
+    :return: ``True`` when instrument and tuning agree with one of them.
+    """
+    return any(
+        own.instrument_id == entry.instrument_id and same_tuning(own.tuning, entry.tuning)
+        for own in own_instruments
+    )
+
+
+def _line_for_file(score_file: ScoreFile, entries: Sequence[ScoreSetLineupEntry]) -> int | None:
+    """Finds the lineup line a file is shown under; an exact tuning wins over a missing one.
+
+    :param score_file: The file.
+    :param entries: Lines in display order.
+    :return: Index of the line, ``None`` when no line takes the file.
+    """
+    matching = [i for i, e in enumerate(entries) if score_file in entry_files(e, [score_file])]
+    for index in matching:
+        if (entries[index].tuning or "").lower() == (score_file.tuning or "").lower():
+            return index
+    return matching[0] if matching else None
+
+
+def parts_overview(
+    score_set: ScoreSet,
+    files: Iterable[ScoreFile],
+    own_instruments: Sequence[OwnPart],
+    *,
+    only_own: bool = False,
+    open_file: uuid.UUID | None = None,
+) -> PartsOverview:
+    """Groups the files of a score set by lineup line for the detail page.
+
+    With a lineup every line is a group (with its status), files that fit no line form "Sonstiges".
+    Without a lineup the files are grouped by instrument and tuning. A group is open when parts
+    are missing or when it is one of the member's own; without a lineup and without own
+    instruments all groups are open. Each file appears in exactly one group.
+
+    :param score_set: Score set with ``lineup`` and ``files`` loaded (the status uses all files).
+    :param files: The files to show, usually the visible ones in score order.
+    :param own_instruments: Instruments the member plays.
+    :param only_own: Keep only groups with files or lineup lines of the member's own instruments.
+    :param open_file: A file whose group must be unfolded (after editing it, so the anchor works).
+    :return: The groups and the figures for the summary line.
+    """
+    shown = sorted(files, key=lambda f: f.sort_key)
+    gaps = lineup_gaps(score_set)
+    entries = [gap.entry for gap in gaps]
+    buckets: list[list[ScoreFile]] = [[] for _gap in gaps]
+    rest: list[ScoreFile] = []
+    for score_file in shown:
+        index = _line_for_file(score_file, entries)
+        (rest if index is None else buckets[index]).append(score_file)
+
+    def forced_open(bucket: list[ScoreFile]) -> bool:
+        return open_file is not None and any(f.id == open_file for f in bucket)
+
+    groups: list[PartsGroup] = []
+    for index, (gap, bucket) in enumerate(zip(gaps, buckets, strict=True)):
+        own = _entry_is_own(gap.entry, own_instruments) or any(
+            is_own_file(f, own_instruments) for f in bucket
+        )
+        if only_own and not own:
+            continue
+        title = describe(gap.entry.instrument.name, gap.entry.tuning)
+        covered_by: list[tuple[str, str]] = []
+        if not bucket:
+            for other_index, other_bucket in enumerate(buckets):
+                if other_index != index and any(entry_files(gap.entry, [f]) for f in other_bucket):
+                    other_entry = gaps[other_index].entry
+                    covered_by.append(
+                        (
+                            describe(other_entry.instrument.name, other_entry.tuning),
+                            f"parts-group-{other_index}",
+                        )
+                    )
+        groups.append(
+            PartsGroup(
+                gap,
+                title,
+                bucket,
+                own,
+                own or not gap.complete or forced_open(bucket),
+                anchor=f"parts-group-{index}",
+                covered_by=covered_by,
+            )
+        )
+
+    if gaps:
+        if rest:
+            own = any(is_own_file(f, own_instruments) for f in rest)
+            if own or not only_own:
+                groups.append(
+                    PartsGroup(
+                        None,
+                        _("Sonstiges"),
+                        rest,
+                        own,
+                        own or forced_open(rest),
+                        other=True,
+                        anchor="parts-group-other",
+                    )
+                )
+    else:
+        loose: dict[tuple[str, str], list[ScoreFile]] = {}
+        for score_file in rest:
+            key = (str(score_file.instrument_id or ""), (score_file.tuning or "").lower())
+            loose.setdefault(key, []).append(score_file)
+        for number, bucket in enumerate(loose.values()):
+            first = bucket[0]
+            own = any(is_own_file(f, own_instruments) for f in bucket)
+            if first.instrument is None:
+                title, other = _("Sonstiges"), True
+            else:
+                title, other = describe(first.instrument.name, first.tuning), False
+            groups.append(
+                PartsGroup(
+                    None,
+                    title,
+                    bucket,
+                    own,
+                    own or not own_instruments or forced_open(bucket),
+                    other,
+                    anchor=f"parts-group-{number}",
+                )
+            )
+        groups.sort(key=lambda g: g.other)  # stable: "Sonstiges" last
+
+    return PartsOverview(
+        groups=groups,
+        has_lineup=bool(gaps),
+        complete=bool(gaps) and all(g.complete for g in gaps),
+        instrument_count=len(gaps),
+        part_count=sum(max(len(g.entry.parts), 1) for g in gaps),
+    )
 
 
 def lineup_status(score_set: ScoreSet) -> ScoreSetStatus | None:

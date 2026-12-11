@@ -9,13 +9,14 @@ marks in the middle, or one per A4 page.
   the template, its picture in the middle and the text with the placeholders filled (thanks,
   where and from when to hand in, the request to fill in the back). A long text shrinks its font
   down to ``MIN_SIZE``.
-- **Back:** the number in a circle at the top right, "<Kategorie> von:" with the name (a line on
-  a blank slip), the sort (or a line to fill in) and the hint of the pledge, then the ingredients
-  to tick in two columns, those with a sort followed by "Sorte:" and a line, and "Weitere
-  Zutaten" with two lines. Project, day and category stand small at the bottom, so a slip that
+- **Back:** the number as "Nr. 12" at the top right (a slip without number gets "Nr." and a line),
+  "<Kategorie> von:" with the name (a line on a blank slip), the sort (or a line to fill in) and
+  the hint of the pledge, then the ingredients to tick in two columns, those with a sort followed
+  by "Sorte:" and a line, and "Weitere Zutaten" with two lines. Project, day and category stand
+  small at the bottom, so a slip that
   got separated from its cake still finds its way.
 
-No phone number is printed. Colours: the primary colour of the group for headings, the circle and
+No phone number is printed. Colours: the primary colour of the group for headings, the number and
 the boxes, black text.
 """
 
@@ -70,8 +71,10 @@ SIZE_STEP = 0.5
 # Largest picture on the front
 IMAGE_WIDTH = 80 * PT_PER_MM
 IMAGE_HEIGHT = 55 * PT_PER_MM
-# The circle with the number on the back
-CIRCLE = 19 * PT_PER_MM
+# The number at the top right of the back: font size, room kept free for it, line of a blank slip
+NUMBER_SIZE = 15.0
+NUMBER_RESERVE = 28 * PT_PER_MM
+NUMBER_BLANK = 14 * PT_PER_MM
 # Font sizes of the ingredients: start, smallest
 LIST_SIZE = 9.5
 LIST_MIN = 6.5
@@ -93,7 +96,7 @@ class SlipDrawingContext:
 
     @property
     def accent(self) -> RGB:
-        """Colour of headings, circle and boxes: the primary colour, dark grey instead of black.
+        """Colour of headings, number and boxes: the primary colour, dark grey instead of black.
 
         :return: RGB.
         """
@@ -230,24 +233,37 @@ class SlipDrawing:
             self._rule_line(page, x, right, y + 2)
         return y
 
-    def _circle(self, page: pymupdf.Page, number: int | None) -> None:
-        """Draws the number in a circle at the top right of the back.
+    def _number(self, page: pymupdf.Page, number: int | None) -> None:
+        """Writes "Nr. 12" at the top right of the back, in the colour of the headings.
+
+        A blank slip (no number yet) gets "Nr." and a line to write the number on.
 
         :param page: The page.
-        :param number: The number.
+        :param number: The number, ``None`` on a blank slip.
         """
-        accent = self.context.accent
-        center = pymupdf.Point(self.width - MARGIN - CIRCLE / 2, MARGIN + CIRCLE / 2)
-        page.draw_circle(center, CIRCLE / 2, color=accent, width=1.6)
-        text = str(number or "")
-        size = 22.0 if len(text) < 3 else 17.0
-        width = measuring_font("bold").text_length(text, fontsize=size)
+        right = self.width - MARGIN
+        baseline = MARGIN + NUMBER_SIZE
+        if number is None:
+            label = _("Nr.")
+            width = measuring_font("bold").text_length(label, fontsize=NUMBER_SIZE)
+            line_start = right - NUMBER_BLANK
+            page.insert_text(
+                (line_start - width - 2, baseline),
+                label,
+                fontname=FONT_NAMES["bold"],
+                fontsize=NUMBER_SIZE,
+                color=self.context.accent,
+            )
+            self._rule_line(page, line_start, right, baseline + 1.5)
+            return
+        text = _("Nr. {number}").format(number=number)
+        width = measuring_font("bold").text_length(text, fontsize=NUMBER_SIZE)
         page.insert_text(
-            (center.x - width / 2, center.y + size * 0.36),
+            (right - width, baseline),
             text,
             fontname=FONT_NAMES["bold"],
-            fontsize=size,
-            color=BLACK,
+            fontsize=NUMBER_SIZE,
+            color=self.context.accent,
         )
 
     def _ingredients(
@@ -307,8 +323,8 @@ class SlipDrawing:
         """
         page = self.new_page()
         accent = self.context.accent
-        self._circle(page, slip.number)
-        right = self.width - MARGIN - CIRCLE - 4 * PT_PER_MM
+        self._number(page, slip.number)
+        right = self.width - MARGIN - NUMBER_RESERVE
         heading = 15.0
         y = MARGIN + heading
         self.fonts.display(

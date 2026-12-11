@@ -153,19 +153,14 @@ def test_move_tile_changes_the_order(
     assert stored(db_session, member) is not None
 
 
-def test_move_area_changes_the_order(logged_in: TestClient) -> None:
-    """Moving an area down swaps it with the next one."""
-    before = re.findall(
-        r'<div class="nw-edit-area-head" id="area-([\w-]+)"', logged_in.get(EDIT).text
-    )
-    assert len(before) >= 2
+def test_areas_cannot_be_moved(logged_in: TestClient) -> None:
+    """The areas follow the sidebar (#735): no move buttons, and the old route is gone."""
+    page = logged_in.get(EDIT).text
 
-    act(logged_in, "area/move", area=before[0], direction="down")
-
-    after = re.findall(
-        r'<div class="nw-edit-area-head" id="area-([\w-]+)"', logged_in.get(EDIT).text
-    )
-    assert after[:2] == [before[1], before[0]]
+    assert 'class="nw-edit-area-head"' in page
+    assert "area/move" not in page
+    assert not re.search(r'id="area-[\w-]+-(up|down)"', page)
+    assert act(logged_in, "area/move", area="music", direction="down").status_code in (404, 405)
 
 
 def test_hiding_a_tile_dims_it_in_edit_mode_and_hints_on_the_overview(
@@ -180,7 +175,7 @@ def test_hiding_a_tile_dims_it_in_edit_mode_and_hints_on_the_overview(
     assert "scores" in tile_ids(edit)
     assert re.search(r'<li id="tile-scores" class="nw-edit-tile nw-edit-tile-hidden"', edit)
     assert re.search(r'id="tile-scores-visible"[^>]*aria-checked="false"', edit)
-    assert 'class="nw-overview-tile" href="/g/beispiel/scores"' not in overview
+    assert 'class="nw-overview-tile" href="/g/beispiel/music"' not in overview
     assert "1 Kachel ausgeblendet" in overview
     assert f'<a href="{EDIT}">anpassen</a>' in overview
 
@@ -215,7 +210,6 @@ def test_reset_restores_the_default(
         ("tile/move", {"tile": "gibt-es-nicht", "direction": "up"}),
         ("tile/move", {"tile": "Kein Schlüssel!", "direction": "up"}),
         ("tile/visibility", {"tile": "gibt-es-nicht", "hidden": "true"}),
-        ("area/move", {"area": "gibt-es-nicht", "direction": "down"}),
     ],
 )
 def test_unknown_key_is_404(logged_in: TestClient, action: str, form: dict[str, str]) -> None:

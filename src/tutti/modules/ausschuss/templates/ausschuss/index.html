@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Start page of the committee module (#590, committee_index in routes.py): empty until the meetings arrive. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Ausschuss") }}</h1>
+    <p>{{ _("Sitzungen, Protokolle, Beschlüsse und Aufgaben des Vereinsausschusses.") }}</p>
+  </div>
+</div>
+<div class="nw-empty"><i class="bi bi-journal-text" aria-hidden="true"></i><strong>{{ _("Noch keine Sitzungen.") }}</strong><p>{{ _("Sitzungen, Tagesordnungen und Protokolle kommen mit den nächsten Ausbaustufen des Moduls.") }}</p></div>
+{% endblock %}

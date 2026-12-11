@@ -4,6 +4,7 @@ and detail page, API, print view of a setlist, "Meine Mappe" and account export 
 
 import json
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ from tests.test_accounts import second_account
 from tests.test_purchase import exported_archive
 from tutti.config import Settings
 from tutti.groups.account_import import import_archive
-from tutti.models import Group, Role, ScoreSet, Setlist, User
+from tutti.models import Group, Loan, RecipientKind, Role, ScoreSet, Setlist, User
 from tutti.modules.noten.setlists.print_options import (
     recordings_toggle_query,
     resolve_print_options,
@@ -488,3 +489,53 @@ def test_played_setlist_drops_a_snapshot_link_that_is_no_web_address(
     assert "Marsch der Probe" in page
     assert "javascript:" not in page and "data:text" not in page
     assert "Aufnahme:" not in page
+
+
+def test_detail_page_has_two_columns_and_a_folded_note_form(
+    client: TestClient, settings: Settings, editor: User, score_set: ScoreSet
+) -> None:
+    """The score set page splits into work area and side column (#732); the note input is folded."""
+    log_in(client, editor, settings)
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    main, rest = page.split('class="nw-score-side"')
+    side, history = rest.split('class="nw-score-history"')
+    assert 'class="nw-score-layout"' in main and 'class="nw-score-main"' in main
+    assert 'id="parts-heading"' in main
+    for anchor in ("ausleihe", "notes-heading", "kauf"):
+        assert f'id="{anchor}"' in side
+    # history follows the side column in the markup: last on a phone, under the parts on desktop
+    assert 'id="verlauf"' in history and 'id="verlauf"' not in side
+    assert page.count("<h1") == 1
+    # the note form is a modal (#760), opened by a button in a fixed action row
+    assert 'data-bs-target="#note-modal"' in side
+    assert 'class="modal fade" id="note-modal"' in side
+    assert "nw-note-new" not in side and "<details" not in side
+    assert side.index('data-bs-target="#note-modal"') < side.index('id="body"')
+
+
+def test_detail_page_side_column_for_a_plain_member(
+    client: TestClient, settings: Settings, db_session: Session, member: User, score_set: ScoreSet
+) -> None:
+    """A member without noten.schreiben keeps loans and notes aside, but no purchase or history."""
+    db_session.add(
+        Loan(
+            group_id=score_set.group_id,
+            kind="noten.score_set",
+            object_id=score_set.id,
+            recipient_kind=RecipientKind.TEXT,
+            recipient_name="Testkapelle",
+            issued_on=date(2026, 1, 1),
+        )
+    )
+    db_session.commit()
+    log_in(client, member, settings)
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert 'class="nw-score-side"' in page
+    side = page.split('class="nw-score-side"')[1]
+    assert 'id="ausleihe"' in side
+    assert 'id="notes-heading"' in side
+    assert 'data-bs-target="#note-modal"' in side
+    assert 'id="kauf"' not in side
+    assert 'id="verlauf"' not in page and "nw-score-history" not in page

@@ -1,8 +1,9 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Start page of the music module: figures, tiles to the sub pages and an empty state until score sets exist. #}
+{# Start page of the music module: figures, charts, what needs attention or is coming up (no link tiles, the sidebar has the pages, #736) and an empty state until score sets exist. #}
 {% extends "group_base.html" %}
 {% from "_overview_figures.html" import overview_figures %}
 {% from "_chart.html" import charts as draw_charts %}
+{% from "_attention.html" import attention %}
 {% block content %}
 {% set slug = ctx.group.slug %}
 <div class="nw-page-head">
@@ -13,18 +14,9 @@
 </div>
 
 {{ overview_figures(figures, slug) }}
-{{ draw_charts(charts, slug) }}
+{{ attention(blocks, slug) }}
 
-<ul class="nw-tiles nw-tiles-spaced">
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/scores"><i class="bi bi-music-note-list" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Notensätze") }}</span><span class="nw-tile-desc">{{ _("Stücke mit Stimmen und Dateien suchen und verwalten") }}</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/setlists"><i class="bi bi-list-ol" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Setlists") }}</span><span class="nw-tile-desc">{{ _("Programme für Auftritte und Proben zusammenstellen") }}</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/folder"><i class="bi bi-folder2-open" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Meine Mappe") }}</span><span class="nw-tile-desc">{{ _("Deine Stimmen zu den Setlists") }}</span></span></a></li>
-  {% if ctx.can("noten.schreiben") %}
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Etiketten drucken") }}</span><span class="nw-tile-desc">{{ _("QR-Etiketten für Notensätze und Mappen") }}</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/admin/stock-import"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("Bestandsimport") }}</span><span class="nw-tile-desc">{{ _("Vorhandene Notensätze aus einer Tabelle übernehmen") }}</span></span></a></li>
-  <li><a class="nw-tile nw-tile-lead" href="/g/{{ slug }}/admin/forscore"><i class="bi bi-arrow-left-right" aria-hidden="true"></i><span class="nw-tile-body"><span>{{ _("forScore-Abgleich") }}</span><span class="nw-tile-desc">{{ _("Angaben und Setlists aus forScore übernehmen") }}</span></span></a></li>
-  {% endif %}
-</ul>
+{{ draw_charts(charts, slug) }}
 
 {% if figures | selectattr("key", "equalto", "noten.sets") | selectattr("value", "equalto", 0) | list %}
 <div class="nw-empty"><i class="bi bi-music-note-list" aria-hidden="true"></i><strong>{{ _("Noch keine Notensätze.") }}</strong><p>{{ _("Lege den ersten Notensatz an oder übernimm deinen Bestand aus einer Tabelle.") }}</p></div>

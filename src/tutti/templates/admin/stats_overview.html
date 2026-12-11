@@ -1,6 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Overview of all accounts for the app admin: figures only, no titles and no names of people. #}
 {% extends "admin/app_base.html" %}
+{% from "admin/_stat_table.html" import stat_table %}
 {% block admin_title %}{{ _("Statistik") }}{% endblock %}
 {% block admin_content %}
 <div class="nw-page-head">
@@ -9,38 +10,47 @@
     <p>{{ _("Alle Konten auf einen Blick. Die Übersicht zeigt nur Zahlen, keine Titel und keine Namen.") }}</p>
   </div>
 </div>
-<div class="table-responsive">
-<table class="table nw-usage">
-  <thead>
-    <tr><th scope="col">{{ _("Konto") }}</th><th scope="col">{{ _("Gruppen") }}</th><th scope="col">{{ _("Notensätze") }}</th><th scope="col">{{ _("Speicher") }}</th><th scope="col">{{ _("Mitglieder") }}</th><th scope="col">{{ _("Aktiv (30 Tage)") }}</th></tr>
-  </thead>
-  <tbody>
-    {% for row in rows %}
-    <tr>
-      <th scope="row">{{ row.name }}</th>
-      <td>{{ row.groups }}</td>
-      <td>{{ row.figures.get("sets_complete", 0) + row.figures.get("sets_incomplete", 0) + row.figures.get("sets_missing", 0) }}</td>
-      <td>{{ ((row.quota.get("quota_storage", row.figures.get("storage_bytes", 0))) / 1073741824) | round(2) }} GB</td>
-      <td>{{ row.figures.get("members", 0) }}</td>
-      <td>{{ row.figures.get("active_30", 0) }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-</div>
-{# Snapshot figures of the modules, summed over the groups of each account #}
-{% for row in rows if row.modules %}
-{% if loop.first %}<h2>{{ _("Module") }}</h2>{% endif %}
-<h3>{{ row.name }}</h3>
-{% for section in row.modules %}
-<div class="table-responsive">
-<table class="table nw-usage">
-  <caption>{{ section.label }}</caption>
-  <tbody>
-    {% for figure in section.figures %}<tr><th scope="row">{{ figure.label }}</th><td>{{ figure.value }}</td></tr>{% endfor %}
-  </tbody>
-</table>
-</div>
+<div class="nw-stat-cards">
+<section class="nw-card nw-stat-card" aria-labelledby="stats-accounts-title">
+  <h2 class="nw-card-title" id="stats-accounts-title">{{ _("Konten") }}</h2>
+  <div class="table-responsive">
+  <table class="table nw-stat-table">
+    <thead>
+      <tr><th scope="col">{{ _("Konto") }}</th><th scope="col">{{ _("Gruppen") }}</th><th scope="col">{{ _("Notensätze") }}</th><th scope="col">{{ _("Speicher") }}</th><th scope="col">{{ _("Mitglieder") }}</th><th scope="col">{{ _("Aktiv (30 Tage)") }}</th></tr>
+    </thead>
+    <tbody>
+      {% for account in accounts %}
+      <tr>
+        <th scope="row">{{ account.name }}</th>
+        <td>{{ account.groups }}</td>
+        <td>{{ account.sets }}</td>
+        <td>{{ account.storage }}</td>
+        <td>{{ account.members }}</td>
+        <td>{{ account.active }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{# Snapshot figures of the modules, summed over the groups of each account: one card per module, the title names account and module; areas as the table "Je Bereich" #}
+{% for account in accounts %}
+{% set account_index = loop.index %}
+{% for section in account.modules %}
+<section class="nw-card nw-stat-card" aria-labelledby="stats-module-{{ account_index }}-{{ loop.index }}">
+  <h2 class="nw-card-title" id="stats-module-{{ account_index }}-{{ loop.index }}">{{ account.name }}: {{ section.label }}</h2>
+  {% if section.rows %}
+  <div class="table-responsive">
+    <table class="table nw-stat-table">
+      <tbody>
+        {% for label, value in section.rows %}<tr><th scope="row">{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+  {% if section.table %}{{ stat_table(section.table) }}{% endif %}
+</section>
 {% endfor %}
 {% endfor %}
+</div>
 {% endblock %}

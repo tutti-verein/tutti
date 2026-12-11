@@ -16,6 +16,9 @@ from sqlalchemy.orm import Session
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import log_in
 from tutti.build_info import (
+    CATEGORY_ICONS,
+    CATEGORY_ORDER,
+    CATEGORY_TITLES,
     DEVELOPMENT_VERSION,
     RELEASE_STAGE,
     BuildInfo,
@@ -550,3 +553,203 @@ def test_script_with_too_few_arguments_exits_with_2(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert "Usage" in result.stderr
     assert not target.exists()
+
+
+# --- Grouped changelog (#682) -----------------------------------------------------------------
+
+RELEASE_NOTES_SCRIPT = SCRIPT.with_name("release_notes.sh")
+
+
+def script_category_rows() -> list[list[str]]:
+    """Reads the table in ``release_notes.sh``, in its order.
+
+    :return: The rows ``[label, key, heading, icon]``, the last one is ``other``.
+    """
+    text = RELEASE_NOTES_SCRIPT.read_text(encoding="utf-8")
+    table = text[text.index("categories='") + len("categories='") :]
+    table = table[: table.index("'\n")]
+    return [line.split("|") for line in table.splitlines()]
+
+
+def test_category_order_matches_the_release_notes_script() -> None:
+    """The display order is the order of the table in release_notes.sh, "other" last."""
+    assert list(CATEGORY_ORDER) == [row[1] for row in script_category_rows()]
+    assert set(CATEGORY_TITLES) == set(CATEGORY_ORDER)
+
+
+def test_category_icons_match_the_release_notes_script() -> None:
+    """The icon per key is the icon column of the table in release_notes.sh (#747)."""
+    assert {row[1]: row[3] for row in script_category_rows()} == CATEGORY_ICONS
+
+
+def test_groups_follow_the_order_and_leave_out_empty_categories() -> None:
+    """Groups come in release-notes order whatever the order of the changes is."""
+    info = BuildInfo(
+        changes=(
+            Change("Fix a", "1", "bug"),
+            Change("Add b", "2", "feature"),
+            Change("Fix c", "3", "bug"),
+            Change("Docs d", "4", "documentation"),
+        )
+    )
+
+    assert [(g.key, [c.subject for c in g.changes]) for g in info.groups] == [
+        ("feature", ["Add b"]),
+        ("bug", ["Fix a", "Fix c"]),
+        ("documentation", ["Docs d"]),
+    ]
+
+
+def test_unknown_and_missing_categories_go_to_other() -> None:
+    """A change without key, or with a key this version does not know, lands in "other"."""
+    info = BuildInfo(
+        changes=(Change("A", "1", "feature"), Change("B", "2", None), Change("C", "3", "future"))
+    )
+
+    assert [g.key for g in info.groups] == ["feature", "other"]
+    assert [c.subject for c in info.groups[-1].changes] == ["B", "C"]
+
+
+def test_build_without_categories_has_no_groups() -> None:
+    """The old format (no category anywhere) stays a flat list."""
+    info = parse_build_info({"version": "1", "changes": [{"subject": "A", "commit": "1"}]})
+
+    assert info.groups == ()
+    assert info.changes == (Change("A", "1", None),)
+
+
+def test_parse_build_info_reads_category() -> None:
+    """The category key is read, a non-text value is dropped."""
+    info = parse_build_info(
+        {"changes": [{"subject": "A", "category": "bug"}, {"subject": "B", "category": 3}]}
+    )
+
+    assert [c.category for c in info.changes] == ["bug", None]
+
+
+@pytest.fixture
+def grouped_info(monkeypatch: pytest.MonkeyPatch) -> BuildInfo:
+    """Shows a build with categories in the modal and on the general page.
+
+    :param monkeypatch: Pytest's monkeypatch fixture.
+    :return: The fake build information in use.
+    """
+    info = BuildInfo(
+        version="2026.11.3",
+        changes=(
+            Change("Fix login loop", "bbb2222", "bug"),
+            Change("Add setlist export", "aaa1111", "feature"),
+        ),
+    )
+    monkeypatch.setitem(templates.env.globals, "build_info", lambda: info)
+    monkeypatch.setattr("tutti.admin.app_routes.build_info", lambda: info)
+    return info
+
+
+def test_modal_and_general_page_show_headings_in_order(
+    client: TestClient, settings: Settings, db_session: Session, grouped_info: BuildInfo
+) -> None:
+    """Both places show one heading per category, features before bug fixes."""
+    logged_in_member(client, settings, db_session, admin=True)
+
+    page = client.get("/g/beispiel").text
+    modal = page[page.index('id="nw-changelog"') :]
+    general = client.get("/admin/general").text
+
+    for html in (modal, general):
+        assert html.index("Neue Funktionen") < html.index("Add setlist export")
+        assert html.index("Add setlist export") < html.index("Fehlerbehebungen")
+        assert html.index("Fehlerbehebungen") < html.index("Fix login loop")
+        assert "Sicherheit" not in html
+    assert "modal-dialog-scrollable" in modal
+    # The icon stands before the heading, hidden from screen readers (#747)
+    for html in (modal, general):
+        icon = '<span class="nw-changelog-group-icon" aria-hidden="true">{}</span>{}'
+        assert icon.format("🚀", "Neue Funktionen") in html
+        assert icon.format("🐛", "Fehlerbehebungen") in html
+
+
+def test_flat_build_shows_no_category_headings(
+    client: TestClient, settings: Settings, db_session: Session, fake_info: BuildInfo
+) -> None:
+    """A build without categories renders the flat list as before."""
+    logged_in_member(client, settings, db_session, admin=True)
+
+    assert "nw-changelog-group" not in client.get("/admin/general").text
+
+
+# --- Categories in the scripts ----------------------------------------------------------------
+
+
+@requires_jq
+def test_script_adds_category_from_categories_file(tmp_path: Path) -> None:
+    """A change found in the categories file gets its key, others and public ones as well."""
+    categories = tmp_path / "cat.txt"
+    categories.write_text(f"bug{SEP}abc{SEP}Fix a (#1)\nfeature{SEP}{SEP}Add c\n", encoding="utf-8")
+    changes_file = tmp_path / "changes.txt"
+    changes_file.write_text(f"abc{SEP}Fix a (#1)\ndef{SEP}Add b\n{SEP}Add c\n", encoding="utf-8")
+    target = tmp_path / "out.json"
+
+    result = subprocess.run(
+        ["sh", str(SCRIPT), "2026.11.3", "x", "", str(changes_file), str(categories)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "BUILD_INFO_FILE": str(target)},
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert json.loads(target.read_text(encoding="utf-8"))["changes"] == [
+        {"commit": "abc", "subject": "Fix a (#1)", "category": "bug"},
+        {"commit": "def", "subject": "Add b"},
+        {"commit": "", "subject": "Add c", "category": "feature"},
+    ]
+
+
+@requires_jq
+def test_script_ignores_a_missing_categories_file(tmp_path: Path) -> None:
+    """No categories file (flat fallback of release_notes.sh) gives the old format."""
+    changes_file = tmp_path / "changes.txt"
+    changes_file.write_text(f"abc{SEP}Fix a\n", encoding="utf-8")
+    target = tmp_path / "out.json"
+
+    result = subprocess.run(
+        ["sh", str(SCRIPT), "2026.11.3", "x", "", str(changes_file), str(tmp_path / "none")],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "BUILD_INFO_FILE": str(target)},
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert json.loads(target.read_text(encoding="utf-8"))["changes"] == [
+        {"commit": "abc", "subject": "Fix a"}
+    ]
+
+
+def test_categorize_body_maps_headings_to_keys(tmp_path: Path) -> None:
+    """The public release body gives keys from its headings, unknown ones "other"."""
+    body = tmp_path / "body.txt"
+    body.write_text(
+        "* Orphan\n\n### Features\n\n* Add a\n\n### Bug fixes\n\n* Fix b\n* Fix c\n\n"
+        "### Mystery\n\n* d\n\n### Breaking changes\n\n* e\n\n"
+        "### 🐛 Bug fixes\n\n* f\n\n### 🔧 Other\n\n* g\n\n### 🚨 Breaking changes\n\n* h\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "cat.txt"
+
+    subprocess.run(
+        ["sh", str(RELEASE_NOTES_SCRIPT), "--categorize-body", str(body), str(out)],
+        check=True,
+    )
+
+    assert out.read_text(encoding="utf-8").splitlines() == [
+        f"feature{SEP}{SEP}Add a",
+        f"bug{SEP}{SEP}Fix b",
+        f"bug{SEP}{SEP}Fix c",
+        f"other{SEP}{SEP}d",
+        f"breaking{SEP}{SEP}e",
+        f"bug{SEP}{SEP}f",
+        f"other{SEP}{SEP}g",
+        f"breaking{SEP}{SEP}h",
+    ]

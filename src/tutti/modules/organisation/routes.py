@@ -704,7 +704,7 @@ def project_history(
     :param project: Project from the path.
     :param event: Only this event.
     :param page: Page from 1.
-    :param per_page: Events per page, one of ``history.service.PAGE_SIZES``.
+    :param per_page: Events per page, one of ``history.views.WEB_PAGE_SIZES``.
     :return: Rendered part.
     """
     return render_history(

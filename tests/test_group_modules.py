@@ -216,3 +216,19 @@ def test_visitor_without_login_is_sent_to_the_login_not_told_about_the_switch(
     response = client.get("/g/beispiel/scores", follow_redirects=False)
 
     assert sent_to_login(response)
+
+
+def test_phone_top_bar_of_a_group_page_leads_to_the_group_start_page(
+    client: TestClient, settings: Settings, db_session: Session, group: Group
+) -> None:
+    """Mark and title of the top bar link to the group start page, not to "/" (#737)."""
+    log_in(client, member_of(db_session, group, Role.MEMBER), settings)
+
+    page = client.get("/g/beispiel/scores").text
+    topbar = page[page.index('<header class="nw-topbar">') : page.index("</header>")]
+
+    assert '<a href="/g/beispiel" class="nw-brand"' in topbar
+    title_link = 'href="/g/beispiel" class="nw-topbar-title-link" aria-label="Zur Startseite von '
+    assert title_link in topbar
+    # The menu button is a sibling of the links, never inside one
+    assert topbar.index("data-nw-drawer-open") < topbar.index("nw-topbar-title-link")

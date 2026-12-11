@@ -1,17 +1,18 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Row of figure tiles for the start page of a module. Each figure is a link when it has a path. #}
 {# Usage: {% from "_overview_figures.html" import overview_figures %}{{ overview_figures(figures, ctx.group.slug) }} #}
-{% macro overview_figures(figures, slug) %}
+{# Also draws the tiles of the statistics page (#744): a string value is shown as it is, an optional `sub` line goes under the label, `extra_class` (e.g. nw-stat-tiles) changes the grid. #}
+{% macro overview_figures(figures, slug, extra_class="") %}
 {% if figures %}
-<ul class="nw-figures" aria-label="{{ _("Kennzahlen") }}">
+<ul class="nw-figures{% if extra_class %} {{ extra_class }}{% endif %}" aria-label="{{ _("Kennzahlen") }}">
   {% for f in figures %}
-  {# Thousands with a dot as in German; the unit (e.g. €) follows after a space #}
-  {% set shown = "{:,}".format(f.value).replace(",", ".") ~ ((" " ~ f.unit) if f.unit else "") %}
+  {# Thousands separator of the language; the unit (e.g. €) follows after a space #}
+  {% set shown = (f.value if f.value is string else format_number(f.value)) ~ ((" " ~ f.unit) if f.unit else "") %}
   <li>
     {% if f.path %}
-    <a class="nw-figure" href="/g/{{ slug }}{{ f.path }}"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span></a>
+    <a class="nw-figure" href="/g/{{ slug }}{{ f.path }}"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span>{% if f.sub %}<span class="nw-figure-sub">{{ f.sub }}</span>{% endif %}</a>
     {% else %}
-    <div class="nw-figure"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span></div>
+    <div class="nw-figure"><span class="nw-figure-value">{{ shown }}</span><span class="nw-figure-label">{{ f.label }}</span>{% if f.sub %}<span class="nw-figure-sub">{{ f.sub }}</span>{% endif %}</div>
     {% endif %}
   </li>
   {% endfor %}

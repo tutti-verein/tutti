@@ -26,6 +26,7 @@ from tutti.db import DbSession
 from tutti.flash import flash
 from tutti.i18n import LANGUAGE_COOKIE, LANGUAGE_MAX_AGE_SECONDS, SUPPORTED, _
 from tutti.palette import ACCENTS, accent_by_key
+from tutti.static_assets import REVALIDATE, STATIC_DIR, versioned_static_url
 from tutti.theme import NEUTRAL_LIGHT, theme_css
 
 COLOR_MODE_COOKIE = "tutti_color_mode"
@@ -77,7 +78,10 @@ def link_preview(request: Request) -> dict[str, str]:
     settings = request.app.state.settings
     base_url = settings.base_url.rstrip("/")
     accent = accent_by_key(settings.accent).key
-    icon = request.app.url_path_for("static", path=f"icons/{accent}/icon-512.png")
+    icon_path = f"icons/{accent}/icon-512.png"
+    icon = versioned_static_url(
+        request.app.url_path_for("static", path=icon_path), STATIC_DIR, icon_path
+    )
     return {
         "site_name": settings.instance_name,
         "description": _(
@@ -102,7 +106,7 @@ def swatch_stylesheet(request: Request) -> Response:
         for accent in ACCENTS
     )
     etag = '"' + hashlib.sha256(css.encode()).hexdigest()[:16] + '"'
-    headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
+    headers = {"ETag": etag, "Cache-Control": REVALIDATE}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(css, media_type="text/css", headers=headers)
@@ -117,7 +121,7 @@ def cacheable(request: Request, body: str, media_type: str) -> Response:
     :return: The content, or an empty 304.
     """
     etag = '"' + hashlib.sha256(body.encode()).hexdigest()[:16] + '"'
-    headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
+    headers = {"ETag": etag, "Cache-Control": REVALIDATE}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
     return Response(body, media_type=media_type, headers=headers)
@@ -158,7 +162,9 @@ def web_manifest(key: str, request: Request) -> Response:
         "theme_color": NEUTRAL_LIGHT["bg-2"],
         "icons": [
             {
-                "src": f"/static/icons/{accent.key}/{name}",
+                "src": versioned_static_url(
+                    f"/static/icons/{accent.key}/{name}", STATIC_DIR, f"icons/{accent.key}/{name}"
+                ),
                 "sizes": f"{size}x{size}",
                 "type": "image/png",
                 "purpose": "any",

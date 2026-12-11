@@ -2765,6 +2765,27 @@
         "title": "CommentOut",
         "type": "object"
       },
+      "CommitteeInfoOut": {
+        "description": "What a client learns about the committee module of a group.",
+        "properties": {
+          "enabled": {
+            "description": "Always `true`: a group without the module answers 404",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "module": {
+            "description": "Key of the module, always `ausschuss`",
+            "title": "Module",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "enabled"
+        ],
+        "title": "CommitteeInfoOut",
+        "type": "object"
+      },
       "Condition": {
         "description": "Condition of an object, the values of the inventory template.\n\n\"Ausgemustert\" of the template is no condition: a retired item has ``retired_on``.",
         "enum": [
@@ -5850,7 +5871,7 @@
         "description": "A group of the user with their role and the modules the group uses.",
         "properties": {
           "modules": {
-            "description": "Modules switched on for the group, in navigation order",
+            "description": "Modules switched on for the group, in display order: the order the group admins set (`PUT /g/{slug}/modules/order`), else the default order",
             "items": {
               "$ref": "#/components/schemas/ModuleInfo"
             },
@@ -12022,6 +12043,43 @@
         "title": "ModuleInfo",
         "type": "object"
       },
+      "ModuleOrderIn": {
+        "description": "The order of the modules of a group, set by a group admin (#738).",
+        "properties": {
+          "modules": {
+            "description": "Module keys, first to last; keys of switched-off modules are allowed, modules left out follow in the default order",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Modules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "modules"
+        ],
+        "title": "ModuleOrderIn",
+        "type": "object"
+      },
+      "ModuleOrderOut": {
+        "description": "The switched-on modules of a group in display order (#738).",
+        "properties": {
+          "modules": {
+            "description": "Modules switched on for the group, in display order (sidebar, start page)",
+            "items": {
+              "$ref": "#/components/schemas/ModuleInfo"
+            },
+            "title": "Modules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "modules"
+        ],
+        "title": "ModuleOrderOut",
+        "type": "object"
+      },
       "ModuleStatsOut": {
         "description": "The figures of one module the group has switched on.",
         "properties": {
@@ -13367,7 +13425,7 @@
             "type": "string"
           },
           "order": {
-            "description": "Position among the areas, lower first (the list is sorted); the order of the list is what counts, `order` rises along it (#672: it is the position in the member's own order, no longer a fixed value of the area)",
+            "description": "Position among the areas, lower first (the list is sorted); the order of the list is what counts, `order` rises along it. The areas stand in the order of the sidebar (#735): own things, the modules, loans, other; a member cannot change it",
             "title": "Order",
             "type": "integer"
           },
@@ -13396,17 +13454,8 @@
         "type": "object"
       },
       "OverviewPreferencesIn": {
-        "description": "The personal layout of the overview of one group, set as a whole (#672).",
+        "description": "The personal layout of the overview of one group, set as a whole (#672).\n\nOnly tiles are ordered and hidden. The order of the areas follows the sidebar (#735) and is\nnot part of the layout; a field ``areas`` sent by an older client is ignored (extra fields\nare not rejected by this model).",
         "properties": {
-          "areas": {
-            "description": "Area keys in the wanted order; areas not named follow in their default order",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 50,
-            "title": "Areas",
-            "type": "array"
-          },
           "hidden": {
             "description": "Keys of the tiles to hide; an empty list shows everything",
             "items": {
@@ -23798,6 +23847,49 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/committee": {
+      "get": {
+        "description": "Tells that the group uses the committee module.\n\n:param ctx: Group context from the token; the registry has checked switch and permission.\n:return: The module key.",
+        "operationId": "committee_info_api_v1_g__slug__committee_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitteeInfoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Committee Info",
+        "tags": [
+          "committee"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/folder/{setlist_id}": {
       "get": {
         "description": "Lists the parts of the member's instruments for a setlist, in setlist order.\n\n:param ctx: Group context of the request.\n:param setlist: Setlist from the path, already checked against the group.\n:param part: Part a Notenwart chose (``key`` from ``…/parts``), empty for the own instruments.\n:param since: Only pieces added on or after this day (#408); the numbers stay those of the\n    whole setlist.\n:return: The folder with the missing pieces named.\n:raises HTTPException: 403 for ``part`` without ``noten.schreiben``, 404 for an unknown part.",
@@ -29499,6 +29591,100 @@
           }
         },
         "summary": "Put Member Roles",
+        "tags": [
+          "groups"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/modules/order": {
+      "delete": {
+        "description": "Returns the order of the modules of the group to the default (#738).\n\n:param ctx: Group context of a group admin.\n:param db: Database session of the request.\n:return: The switched-on modules in the default order.",
+        "operationId": "reset_modules_order_api_v1_g__slug__modules_order_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Modules Order",
+        "tags": [
+          "groups"
+        ]
+      },
+      "put": {
+        "description": "Sets the order of the modules of the group, as in the web administration (#738).\n\n:param body: Module keys, first to last.\n:param ctx: Group context of a group admin.\n:param db: Database session of the request.\n:return: The switched-on modules in the resulting display order.\n:raises HTTPException: 422 for an unknown or repeated key or a list that is too long.",
+        "operationId": "set_module_order_api_v1_g__slug__modules_order_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleOrderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Module Order",
         "tags": [
           "groups"
         ]
@@ -38454,7 +38640,7 @@
     },
     "/api/v1/g/{slug}/overview": {
       "get": {
-        "description": "Lists the tiles of the overview page of the group, sorted into areas (#668, #672).\n\nThe same list the web edits: only modules the group has on, only tiles the user may open,\nareas without a tile left out, the member's own things under \"mine\". Areas and tiles come in\nthe order the member chose. Tiles they hid are left out (``hidden`` is then always false), so\nclients that know nothing of the layout keep working; with ``include_hidden=true`` they come\nwith ``hidden`` set, for the edit mode of an app. Titles follow the language of the request\n(`Accept-Language`).\n\n:param context: Group context of the Bearer token's user.\n:param db: Database session of the request, for the personal tiles.\n:param include_hidden: Also list the hidden tiles, marked ``hidden``.\n:return: Areas in display order with their tiles; paths are relative to the group.",
+        "description": "Lists the tiles of the overview page of the group, sorted into areas (#668, #672).\n\nThe same list the web edits: only modules the group has on, only tiles the user may open,\nareas without a tile left out, the member's own things under \"mine\". Areas come in the order of\nthe sidebar (#735), tiles in the order the member chose. Tiles they hid are left out\n(``hidden`` is then always false), so\nclients that know nothing of the layout keep working; with ``include_hidden=true`` they come\nwith ``hidden`` set, for the edit mode of an app. Titles follow the language of the request\n(`Accept-Language`).\n\n:param request: Current request.\n:param context: Group context of the Bearer token's user.\n:param db: Database session of the request, for the personal tiles.\n:param include_hidden: Also list the hidden tiles, marked ``hidden``.\n:return: Areas in display order with their tiles; paths are relative to the group.",
         "operationId": "group_overview_api_v1_g__slug__overview_get",
         "parameters": [
           {
@@ -38513,7 +38699,7 @@
     },
     "/api/v1/g/{slug}/overview/preferences": {
       "delete": {
-        "description": "Resets the member's layout of the overview of this group to the default (#672).\n\nRegistry order, nothing hidden. Works without a stored layout, too.\n\n:param context: Group context of the Bearer token's user, a member.\n:param db: Database session of the request.\n:return: The default overview, like ``GET /g/{slug}/overview?include_hidden=true``.",
+        "description": "Resets the member's layout of the overview of this group to the default (#672).\n\nRegistry order, nothing hidden. Works without a stored layout, too.\n\n:param request: Current request.\n:param context: Group context of the Bearer token's user, a member.\n:param db: Database session of the request.\n:return: The default overview, like ``GET /g/{slug}/overview?include_hidden=true``.",
         "operationId": "reset_overview_preferences_api_v1_g__slug__overview_preferences_delete",
         "parameters": [
           {
@@ -38558,7 +38744,7 @@
         ]
       },
       "put": {
-        "description": "Sets the member's own layout of the overview of this group as a whole (#672).\n\nKeys the member does not have right now (module off, no right) are kept and work again when\nthey come back; rights are never touched. The layout belongs to the membership, so it is\nseparate for every group.\n\n:param body: Areas, tiles per area and hidden tiles, by key.\n:param context: Group context of the Bearer token's user, a member.\n:param db: Database session of the request.\n:return: The overview after the change, like ``GET /g/{slug}/overview?include_hidden=true``\n    (the app is in its edit mode and needs the hidden tiles).\n:raises HTTPException: 422 for malformed keys or lists that are too long.",
+        "description": "Sets the member's own layout of the overview of this group as a whole (#672).\n\nKeys the member does not have right now (module off, no right) are kept and work again when\nthey come back; rights are never touched. The layout belongs to the membership, so it is\nseparate for every group.\n\n:param request: Current request.\n:param body: Tiles per area and hidden tiles, by key; ``areas`` of older clients is ignored.\n:param context: Group context of the Bearer token's user, a member.\n:param db: Database session of the request.\n:return: The overview after the change, like ``GET /g/{slug}/overview?include_hidden=true``\n    (the app is in its edit mode and needs the hidden tiles).\n:raises HTTPException: 422 for malformed keys or lists that are too long.",
         "operationId": "set_overview_preferences_api_v1_g__slug__overview_preferences_put",
         "parameters": [
           {

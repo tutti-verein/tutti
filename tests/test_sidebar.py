@@ -73,7 +73,7 @@ def test_administration_is_one_entry_on_pages_of_the_daily_work(
 def test_pages_of_the_administration_list_its_sections(
     client: TestClient, settings: Settings, db_session: Session
 ) -> None:
-    """On its pages the sidebar shows the sections of the administration instead of the menus."""
+    """On its pages the sidebar shows the sections of the administration as folding menus (#742)."""
     group = make_group(db_session, "beispiel", "Stadtkapelle Beispielstadt")
     open_as(client, settings, db_session, group, Role.EDITOR)
 
@@ -81,10 +81,13 @@ def test_pages_of_the_administration_list_its_sections(
 
     assert "Zurück zur Gruppe" in sidebar
     for heading in ("Gruppe", "Noten", "Ausleihe", "Auswertung"):
-        assert f'<p class="nw-side-heading"><span>{heading}</span></p>' in sidebar
+        assert f'<span class="nw-side-label">{heading}</span>' in sidebar
+    # Only the section of the current page is open
+    assert sidebar.count('<details class="nw-side-group" open>') == 1
+    open_menu = sidebar[sidebar.index('<details class="nw-side-group" open>') :]
+    assert "Mitglieder" in open_menu[: open_menu.index("</details>")]
     assert 'href="/g/beispiel/admin/members" title="Mitglieder" aria-current="page"' in sidebar
     assert "nw-side-admin" not in sidebar
-    assert "nw-side-group" not in sidebar
 
 
 def test_the_pdf_import_stays_in_the_menu_of_the_score_archive(

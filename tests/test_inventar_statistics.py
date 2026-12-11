@@ -606,6 +606,10 @@ def test_statistics_page_shows_the_inventory_section_after_the_night(
     values = {figure.key: figure.value for figure in section.figures}
     assert values["inventar.value_purchase"] == 1200
     assert values["inventar.items_total"] == 1
+    # The figures per area are one table, not 30 tiles (#744)
+    assert "Je Bereich" in page.text and "Anschaffung (€)" in page.text
+    assert "Gegenstände: Instrumente" not in page.text
+    assert "Anschaffungspreise: Instrumente" not in page.text
 
 
 def test_statistics_page_hides_the_section_when_the_module_is_off(

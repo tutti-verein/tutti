@@ -12,10 +12,10 @@ It runs in the same image as the app, in its own container (`sh scripts/start.sh
 2. Enter in the `.env` (not a secret):
 
    ```
-   MCP_OIDC_AUDIENCE=<aud der Tokens für den MCP-Server>
-   # nur wenn nötig:
-   # MCP_OIDC_ISSUER=<Aussteller, falls nicht OIDC_ISSUER (Authentik)>
-   # MCP_OIDC_SCOPES=<je Anbieter, siehe Anbieter>
+   MCP_OIDC_AUDIENCE=<aud of the tokens for the MCP server>
+   # only if needed:
+   # MCP_OIDC_ISSUER=<issuer, if not OIDC_ISSUER (Authentik)>
+   # MCP_OIDC_SCOPES=<per provider, see provider>
    # MCP_PUBLIC_URL=https://mcp.example.org/mcp
    ```
 
@@ -106,7 +106,7 @@ Tested with Claude in the browser. A separate app registration `Tutti MCP` in th
 6. In the `.env`:
 
    ```
-   MCP_OIDC_AUDIENCE=<Anwendungs-ID von Tutti MCP>
+   MCP_OIDC_AUDIENCE=<application ID of Tutti MCP>
    MCP_OIDC_SCOPES=openid profile email offline_access https://noten.example.org/mcp/access
    ```
 
@@ -264,9 +264,9 @@ For members, the profile page shows the way through the gateway if the app gets 
 Without an account, check whether the server answers correctly from outside:
 
 ```bash
-# Metadaten: nennen Adresse des Servers, Anbieter und Scopes
+# Metadata: lists the server address, provider, and scopes
 curl -s https://noten.example.org/.well-known/oauth-protected-resource/mcp
-# Ohne Token: 401 mit WWW-Authenticate: Bearer resource_metadata="…"
+# Without a token: 401 with WWW-Authenticate: Bearer resource_metadata="…"
 curl -si -X POST https://noten.example.org/mcp
 ```
 

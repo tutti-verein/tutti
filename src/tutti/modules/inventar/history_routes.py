@@ -55,7 +55,7 @@ def item_history(
     :param visible: Item from the path, already checked against the group.
     :param event: Only this event.
     :param page: Page from 1.
-    :param per_page: Events per page, one of ``history.service.PAGE_SIZES`` (#252).
+    :param per_page: Events per page, one of ``history.views.WEB_PAGE_SIZES`` (#252).
     :return: Rendered part.
     :raises HTTPException: 404 for a shared item, 403 without ``inventar.schreiben``.
     """

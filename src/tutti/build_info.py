@@ -3,7 +3,8 @@
 
 The build workflow writes ``build_info.json`` next to this module before it builds the image:
 version (``YYYY.MM.N`` on main, ``develop-<sha>`` on develop), commit, build time, the previous
-release tag and the commits since that tag. The file is not in Git; without it (local runs,
+release tag and the commits since that tag, each with the category key of the release notes
+when the build knows it (#682). The file is not in Git; without it (local runs,
 tests) the app shows a development build without changes. Nothing here reaches the network, the
 changelog of the version is read from the image, only the link to the full one points to the
 source repository.
@@ -27,6 +28,43 @@ DEVELOPMENT_VERSION = N_("Entwicklungsstand")
 # notes of the public release workflow (.github/workflows/release.yaml reads this line with sed,
 # keep it on one line in this form). Empty once Tutti is stable.
 RELEASE_STAGE = "Alpha"
+# Categories of the changelog in display order, the stable keys of scripts/release_notes.sh
+# (#682; the table there is the only place that maps labels to categories, a test compares the
+# keys). "other" collects changes without label and keys this version does not know.
+CATEGORY_ORDER = (
+    "breaking",
+    "security",
+    "feature",
+    "enhancement",
+    "bug",
+    "documentation",
+    "testing",
+    "other",
+)
+OTHER_CATEGORY = "other"
+# Icon per key, shown before the heading in the changelog (#747); mirrors the icon column of the
+# table in scripts/release_notes.sh, tests/test_build_info.py compares both.
+CATEGORY_ICONS = {
+    "breaking": "🚨",
+    "security": "🔒",
+    "feature": "🚀",
+    "enhancement": "🌟",
+    "bug": "🐛",
+    "documentation": "📚",
+    "testing": "🧪",
+    OTHER_CATEGORY: "🔧",
+}
+# Display names, German is the source language; the template translates them
+CATEGORY_TITLES = {
+    "breaking": N_("Brechende Änderungen"),
+    "security": N_("Sicherheit"),
+    "feature": N_("Neue Funktionen"),
+    "enhancement": N_("Verbesserungen"),
+    "bug": N_("Fehlerbehebungen"),
+    "documentation": N_("Dokumentation"),
+    "testing": N_("Tests"),
+    OTHER_CATEGORY: N_("Sonstiges"),
+}
 
 
 @dataclass(frozen=True)
@@ -36,10 +74,29 @@ class Change:
     :param subject: Subject line of the commit, as the release notes list it.
     :param commit: Short hash of the commit, empty in the public image, whose release commit
         stands for many internal commits; the changelog then shows no commit link.
+    :param category: Stable key of the release-notes category (``feature``, ``bug`` …), None
+        when the build carries no categories (older builds, failed lookup).
     """
 
     subject: str
     commit: str
+    category: str | None = None
+
+
+@dataclass(frozen=True)
+class ChangeGroup:
+    """The changes of one category, as the changelog shows them under one heading.
+
+    :param key: Stable category key from ``CATEGORY_ORDER``.
+    :param title: German heading, translated by the template.
+    :param changes: Changes of the category in the order of the build.
+    :param icon: Emoji shown before the heading, the same as in the release notes.
+    """
+
+    key: str
+    title: str
+    changes: tuple[Change, ...]
+    icon: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,6 +123,28 @@ class BuildInfo:
         :return: The version, or a German placeholder for a development build.
         """
         return self.version or DEVELOPMENT_VERSION
+
+    @property
+    def groups(self) -> tuple[ChangeGroup, ...]:
+        """Groups the changes by category in the order of the release notes.
+
+        Empty categories are left out. A change without category, or with a key this version
+        does not know, goes to "other". Without any category in the build (older builds) the
+        result is empty and the caller shows ``changes`` as a flat list.
+
+        :return: The groups, or an empty tuple for a build without categories.
+        """
+        if not any(change.category for change in self.changes):
+            return ()
+        buckets: dict[str, list[Change]] = {key: [] for key in CATEGORY_ORDER}
+        for change in self.changes:
+            key = change.category if change.category in buckets else OTHER_CATEGORY
+            buckets[key].append(change)
+        return tuple(
+            ChangeGroup(key, CATEGORY_TITLES[key], tuple(buckets[key]), CATEGORY_ICONS[key])
+            for key in CATEGORY_ORDER
+            if buckets[key]
+        )
 
     @property
     def is_release(self) -> bool:
@@ -99,8 +178,15 @@ def parse_build_info(raw: object) -> BuildInfo:
         if not isinstance(entry, dict):
             continue
         subject, commit = entry.get("subject"), entry.get("commit")
+        category = entry.get("category")
         if isinstance(subject, str) and subject.strip():
-            changes.append(Change(subject.strip(), commit if isinstance(commit, str) else ""))
+            changes.append(
+                Change(
+                    subject.strip(),
+                    commit if isinstance(commit, str) else "",
+                    (category.strip() or None) if isinstance(category, str) else None,
+                )
+            )
     return BuildInfo(
         version=text("version"),
         revision=text("revision"),

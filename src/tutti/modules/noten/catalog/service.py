@@ -51,6 +51,11 @@ LOAN_FILTERS = ("lent", "overdue")
 SORTS = ("title", "purchase_date")
 
 
+# Statuses that need work; the filter value ``gaps`` of the list covers both (#736)
+GAPS = (ScoreSetStatus.MISSING, ScoreSetStatus.INCOMPLETE)
+GAPS_FILTER = "gaps"
+
+
 @dataclass(frozen=True)
 class ScoreFilters:
     """Filters and page of the score list, as given in the query string."""
@@ -59,6 +64,8 @@ class ScoreFilters:
     composer: str = ""
     genre: str = ""
     status: ScoreSetStatus | None = None
+    # Both statuses that need work (missing and incomplete), set by ``status=gaps``
+    gaps: bool = False
     # "lent" or "overdue"; open for every role, members see the mark without the name too
     loan: str | None = None
     # "title" (default) or "purchase_date", the latter only for roles with noten.schreiben
@@ -213,6 +220,8 @@ def search_score_sets(
         conditions.append(Piece.genre == filters.genre)
     if filters.status:
         conditions.append(ScoreSet.status == filters.status)
+    elif filters.gaps:
+        conditions.append(ScoreSet.status.in_(GAPS))
     if filters.loan in LOAN_FILTERS:
         open_loan = [
             Loan.kind == SCORE_SET_KIND,

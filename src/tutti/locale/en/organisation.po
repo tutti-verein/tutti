@@ -489,9 +489,6 @@ msgstr "Task"
 msgid "Helfer-Anfrage"
 msgstr "Helper request"
 
-msgid "Alle Projekte"
-msgstr "All projects"
-
 msgid "Meine offenen Aufgaben"
 msgstr "My open tasks"
 

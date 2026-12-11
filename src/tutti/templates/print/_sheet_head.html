@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Head of a sheet in the HTML print views (#681): the logo of the group at the top right, left of it the line above
+   the title, the title and, as the body of the call, the line below. Without a logo the head has no image and no
+   gap. Counterpart of draw_letterhead for the PDFs (print_design.py). #}
+
+{# Head of a sheet.
+   :param group: Group; its logo_path decides whether the logo shows.
+   :param logo_url: Address of the logo image (the group logo or the share-link logo).
+   :param title: Title of the sheet.
+   :param kicker: Line above the title, defaults to the group name.
+   :param variant: CSS class of the head: "sheet-header" (line below, default) or "letterhead" (shift plan, no line).
+   Called with a call block, its content is the line below the title (event, date); without it the line is left out. #}
+{% macro sheet_head(group, logo_url, title, kicker=none, variant="sheet-header") -%}
+<header class="{{ variant }}">
+  {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _("Logo %(name)s", name=group.name) }}">{% endif %}
+  <div>
+    <p class="group-name">{{ kicker if kicker is not none else group.name }}</p>
+    <h1>{{ title }}</h1>
+    {% if caller %}<p class="event">{{ caller() }}</p>{% endif %}
+  </div>
+</header>
+{%- endmacro %}

@@ -90,12 +90,13 @@ def test_group_overview_shows_tiles_by_role(
     page = client.get("/g/beispiel").text
 
     assert re.search(r'Deine Rolle:</span><span class="nw-badge">Mitglied</span>', page)
-    assert overview_areas(page) == ["Noten und Musik"]
+    assert overview_areas(page) == ["Für mich", "Noten"]
     assert overview_links(page) == [
+        "/g/beispiel/folder",
         "/g/beispiel/music",
+        "/g/beispiel/scores",
         "/g/beispiel/setlists",
         "/g/beispiel/repertoire",
-        "/g/beispiel/folder",
         "/g/beispiel/scores?status=incomplete",
     ]
 
@@ -113,13 +114,19 @@ def test_group_overview_groups_the_tiles_of_the_board_by_area(
 
     page = client.get("/g/beispiel").text
 
-    assert overview_areas(page) == ["Noten und Musik", "Inventar", "Organisation"]
+    assert overview_areas(page) == [
+        "Für mich",
+        "Noten",
+        "Inventar",
+        "Organisation",
+        "Ausleihe",
+    ]
     assert "/g/beispiel/inventory" in overview_links(page)
     assert 'aria-hidden="true"' in page
 
     group.enabled_modules = ["noten"]
     db_session.commit()
-    assert overview_areas(client.get("/g/beispiel").text) == ["Noten und Musik"]
+    assert overview_areas(client.get("/g/beispiel").text)[:2] == ["Für mich", "Noten"]
 
 
 def test_group_overview_in_english_translates_areas_and_descriptions(
@@ -133,7 +140,7 @@ def test_group_overview_in_english_translates_areas_and_descriptions(
 
     page = client.get("/g/beispiel", headers={"Accept-Language": "en"}).text
 
-    assert overview_areas(page) == ["Music and scores"]
+    assert overview_areas(page) == ["For me", "Sheet music"]
     assert "Programmes for concerts and rehearsals." in page
 
 

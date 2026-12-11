@@ -53,12 +53,16 @@ class FigureValue:
     :param label: German name.
     :param value: Newest snapshot value, or the sum of the last 30 days for a counting figure.
     :param additive: Whether it is a counting figure.
+    :param row: Table row of the figure, empty for a tile (see ``StatFigure``).
+    :param column: Table column of the figure, empty for a tile.
     """
 
     key: str
     label: str
     value: int
     additive: bool
+    row: str = ""
+    column: str = ""
 
 
 @dataclass(frozen=True)
@@ -92,7 +96,14 @@ def module_sections(
         source = last_30_days if figure.additive else current
         section = sections.setdefault(key, ModuleFigures(key, shown(label), []))
         section.figures.append(
-            FigureValue(figure.key, shown(figure.label), source.get(figure.key, 0), figure.additive)
+            FigureValue(
+                figure.key,
+                shown(figure.label),
+                source.get(figure.key, 0),
+                figure.additive,
+                shown(figure.row) if figure.row else "",
+                shown(figure.column) if figure.column else "",
+            )
         )
     return list(sections.values())
 

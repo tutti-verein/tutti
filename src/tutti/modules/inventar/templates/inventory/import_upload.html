@@ -30,4 +30,13 @@
     <button class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Datei prüfen") }}</button>
   </div>
 </form>
+{# The only place to export everything in use across all areas; the list page always filters by area (#736) #}
+<section class="nw-card mt-3" id="export-all">
+  <h2 class="h5">{{ _("Bestand exportieren") }}</h2>
+  <p class="form-text">{{ _("Alle Gegenstände in Benutzung aus allen Bereichen. Einzelne Bereiche exportierst du gefiltert aus der Liste.") }}</p>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/inventory/export?format=xlsx"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</a>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/inventory/export?format=csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</a>
+  </div>
+</section>
 {% endblock %}

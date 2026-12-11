@@ -277,8 +277,8 @@ def personal_tiles(db: Session, ctx: GroupContext) -> list[OverviewTile]:
             _("Meine Ausrüstung ({count})").format(count=count),
             MINE_PATH,
             permission=OWN,
-            icon="backpack",
+            icon="person-badge",
             description=_("Was dir die Gruppe ausgegeben hat."),
-            key="my-equipment",
+            key="inventory-mine",
         )
     ]

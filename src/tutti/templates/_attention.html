@@ -1,0 +1,39 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Blocks "needs attention" and "coming up" of a module start page (#736): a list per AttentionBlock with links to the objects, the rest behind a link to the list, and a friendly line when nothing is pending. #}
+{# Usage: {% from "_attention.html" import attention %}{{ attention(blocks, ctx.group.slug) }} #}
+{% macro attention_list(block, slug) %}
+<section class="nw-section nw-attention" aria-labelledby="att-{{ block.key }}">
+  <h2 id="att-{{ block.key }}"><i class="bi bi-{{ block.icon }}" aria-hidden="true"></i><span>{{ block.title }}</span> <span class="nw-badge">{{ block.total }}</span></h2>
+  <ul class="nw-list">
+    {% for e in block.entries %}
+    <li>
+      <a href="/g/{{ slug }}{{ e.path }}">
+        <div class="nw-grow">
+          <strong>{{ e.label }}</strong>
+          {% if e.detail or e.on %}<small class="d-block nw-muted">{{ e.detail }}{% if e.detail and e.on %} · {% endif %}{% if e.on %}{{ e.on_label }} {{ e.on|date_de }}{% endif %}</small>{% endif %}
+        </div>
+        {% if e.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if block.more_path and block.more %}
+  <p class="mt-2 mb-0"><a href="/g/{{ slug }}{{ block.more_path }}">{{ ngettext("%(num)s weiterer Eintrag und die ganze Liste", "%(num)s weitere Einträge und die ganze Liste", block.more) }}</a></p>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{# ``blocks`` holds every block the member may see, also empty ones; only those with entries are drawn, and the empty line shows when none is. ``None`` hides the whole area (the member sees no block at all). #}
+{% macro attention(blocks, slug) %}
+{% if blocks %}
+{% set need = blocks | rejectattr("soon") | selectattr("entries") | list %}
+{% set soon = blocks | selectattr("soon") | selectattr("entries") | list %}
+{% if need %}
+{% for block in need %}{{ attention_list(block, slug) }}{% endfor %}
+{% elif blocks | rejectattr("soon") | list %}
+<div class="nw-empty"><i class="bi bi-check2-circle" aria-hidden="true"></i><strong>{{ _("Nichts braucht gerade Aufmerksamkeit.") }}</strong></div>
+{% endif %}
+{% for block in soon %}{{ attention_list(block, slug) }}{% endfor %}
+{% endif %}
+{% endmacro %}

@@ -222,7 +222,9 @@ def test_editor_corrects_a_part_and_the_pdf_stays(
 
     db_session.refresh(score_file)
     assert response.status_code == 303
-    assert response.headers["location"] == f"{WEB}/{score_set.id}?voices=all#file-{score_file.id}"
+    assert response.headers["location"] == (
+        f"{WEB}/{score_set.id}?voices=all&open={score_file.id}#file-{score_file.id}"
+    )
     assert score_file.label == "Posaune in C 2"
     assert "Stimme gespeichert: Posaune in C 2." in page.text
     assert (score_file.stored_name, score_file.sha256) == (stored_name, sha256)
@@ -370,7 +372,7 @@ def test_detail_page_shows_the_edit_form_only_for_editors(
     editor: User,
     member: User,
 ) -> None:
-    """Editors get the edit ``<details>`` with its action, plain members do not."""
+    """Editors get the edit modal (#760) with its action, plain members do not."""
     score_file = add_file(db_session, score_set, "Trompete", "1", "B")
     action = f'action="{WEB}/{score_set.id}/files/{score_file.id}/edit"'
 
@@ -380,7 +382,8 @@ def test_detail_page_shows_the_edit_form_only_for_editors(
     as_member = client.get(f"{WEB}/{score_set.id}?voices=all")
 
     assert as_editor.status_code == as_member.status_code == 200
-    assert "<details" in as_editor.text
+    assert f'data-bs-target="#edit-file-{score_file.id}"' in as_editor.text
+    assert f'id="edit-file-{score_file.id}"' in as_editor.text
     assert action in as_editor.text
     assert '/edit"' not in as_member.text.replace(f"{WEB}/{score_set.id}/edit", "")
 

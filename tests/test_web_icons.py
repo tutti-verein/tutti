@@ -64,10 +64,11 @@ def test_page_links_the_icons_of_the_users_accent(
 
     page = client.get("/g/beispiel").text
 
-    assert '/static/icons/purple/favicon.svg" type="image/svg+xml"' in page
+    assert re.search(r'/static/icons/purple/favicon\.svg\?v=[0-9a-f]+" type="image/svg\+xml"', page)
     assert "/static/icons/purple/favicon-32.png" in page
     assert re.search(
-        r'<link rel="apple-touch-icon" href="[^"]*/static/icons/purple/apple-touch-icon.png">', page
+        r"rel=\"apple-touch-icon\" href=\"[^\"]*/icons/purple/apple-touch-icon\.png\?v=[0-9a-f]+\"",
+        page,
     )
     assert '<link rel="manifest" href="/manifest/purple.webmanifest">' in page
 

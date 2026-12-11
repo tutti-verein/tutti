@@ -695,3 +695,18 @@ msgstr "Loading …"
 
 msgid "Teile für den Satz %(number)s · %(name)s: Einzelstücke deiner Gruppe, die noch in keinem Satz sind."
 msgstr "Parts for the set %(number)s · %(name)s: single items of your group that are in no set yet."
+
+msgid "Überfällige Ausgaben"
+msgstr "Overdue issues"
+
+msgid "am"
+msgstr "on"
+
+msgid "Prüfungen und Reparaturen"
+msgstr "Inspections and repairs"
+
+msgid "Bestand exportieren"
+msgstr "Export stock"
+
+msgid "Alle Gegenstände in Benutzung aus allen Bereichen. Einzelne Bereiche exportierst du gefiltert aus der Liste."
+msgstr "All items in use from all areas. Export single areas filtered from the list."

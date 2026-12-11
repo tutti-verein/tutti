@@ -260,13 +260,13 @@ def test_the_statistics_show_each_role_only_its_modules(
 
     assert "Notensätze" in notenwart.text
     assert "Anschaffungspreise" not in notenwart.text
-    assert "Importe (30 Tage)" in notenwart.text
+    assert "Aufträge (30 Tage)" in notenwart.text
     assert "Anschaffungspreise" in inventarwart.text
-    assert "Importe (30 Tage)" not in inventarwart.text
+    assert "Aufträge (30 Tage)" not in inventarwart.text
     assert "Downloads (30 Tage)" not in inventarwart.text
     assert "Notensätze" not in inventarwart.text
     assert "Mitglieder" in inventarwart.text and "Mitglieder" in notenwart.text
-    assert "Anschaffungspreise" in board.text and "Importe (30 Tage)" in board.text
+    assert "Anschaffungspreise" in board.text and "Aufträge (30 Tage)" in board.text
 
 
 def test_the_csv_holds_only_the_figures_of_the_modules_one_writes_in(

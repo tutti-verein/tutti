@@ -19,6 +19,9 @@ from tutti.api.schemas import (
     MemberOut,
     MemberRolesInput,
     ModuleFigureOut,
+    ModuleInfo,
+    ModuleOrderIn,
+    ModuleOrderOut,
     ModuleStatsOut,
     PermissionOut,
     RoleInput,
@@ -30,6 +33,7 @@ from tutti.api.schemas import (
 )
 from tutti.db import DbSession
 from tutti.display_text import shown
+from tutti.groups.module_order import ModuleOrderError, reset_module_order, save_module_order
 from tutti.groups.role_admin import (
     Actor,
     RoleError,
@@ -45,7 +49,13 @@ from tutti.groups.role_admin import (
     update_role,
 )
 from tutti.models import GroupRole, Membership, User
-from tutti.modules import MODULES, ApiGroupStatsAccess, permission_sections, stats_module_keys
+from tutti.modules import (
+    MODULES,
+    ApiGroupStatsAccess,
+    ordered_modules,
+    permission_sections,
+    stats_module_keys,
+)
 from tutti.quotas.usage import usage_of
 from tutti.stats.read import StatsData, group_stats, restrict_stats
 
@@ -168,6 +178,50 @@ def get_roles(ctx: ApiRolesAdminAccess, db: DbSession) -> list[RoleOut]:
     """
     counts = member_counts(db, ctx.group)
     return [role_out(role, counts) for role in list_roles(db, ctx.group)]
+
+
+def module_order_out(ctx: ApiGroupAdminAccess) -> ModuleOrderOut:
+    """Builds the answer of the module order routes.
+
+    :param ctx: Group context of a group admin.
+    :return: The enabled modules in display order.
+    """
+    return ModuleOrderOut(
+        modules=[ModuleInfo(key=m.key, label=shown(m.label)) for m in ordered_modules(ctx.group)]
+    )
+
+
+@router.put("/modules/order")
+def set_module_order(
+    body: ModuleOrderIn, ctx: ApiGroupAdminAccess, db: DbSession
+) -> ModuleOrderOut:
+    """Sets the order of the modules of the group, as in the web administration (#738).
+
+    :param body: Module keys, first to last.
+    :param ctx: Group context of a group admin.
+    :param db: Database session of the request.
+    :return: The switched-on modules in the resulting display order.
+    :raises HTTPException: 422 for an unknown or repeated key or a list that is too long.
+    """
+    try:
+        save_module_order(ctx.group, body.modules)
+    except ModuleOrderError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    db.commit()
+    return module_order_out(ctx)
+
+
+@router.delete("/modules/order")
+def reset_modules_order(ctx: ApiGroupAdminAccess, db: DbSession) -> ModuleOrderOut:
+    """Returns the order of the modules of the group to the default (#738).
+
+    :param ctx: Group context of a group admin.
+    :param db: Database session of the request.
+    :return: The switched-on modules in the default order.
+    """
+    reset_module_order(ctx.group)
+    db.commit()
+    return module_order_out(ctx)
 
 
 @router.get("/usage")

@@ -4,9 +4,11 @@
    own for htmx requests and inside scores/list.html for full page loads.
    With ``can_lend`` the table starts with a checkbox column bound to the filter form
    (#435): the checked rows go to "Ausleihen" and to the labels. The cards on phones carry the
-   same checkbox beside their link; only one of the two is visible, so an id is sent once. #}
+   same checkbox beside their link; the hidden one is submitted too, so every id goes twice and the server
+   removes the duplicates (dict.fromkeys in loans/batch_routes.py, IN (...) in noten/labels.py). The header
+   checkbox selects the visible page (#730, score-selection.js); it has no name, so it is never sent. #}
 {% from "_loan.html" import loan_badge with context %}
-{% set query = "q=" ~ (filters.query|urlencode) ~ "&composer=" ~ (filters.composer|urlencode) ~ "&genre=" ~ (filters.genre|urlencode) ~ "&status=" ~ (filters.status.value if filters.status else "") ~ "&loan=" ~ (filters.loan or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
+{% set query = "q=" ~ (filters.query|urlencode) ~ "&composer=" ~ (filters.composer|urlencode) ~ "&genre=" ~ (filters.genre|urlencode) ~ "&status=" ~ (filters.status.value if filters.status else ("gaps" if filters.gaps else "")) ~ "&loan=" ~ (filters.loan or "") ~ "&sort=" ~ (filters.sort or "") ~ "&per_page=" ~ filters.per_page %}
 {% set has_status_column = (columns | selectattr("key", "equalto", "status") | list) | length > 0 %}
 <p class="nw-count">{{ ngettext("%(num)s Notensatz", "%(num)s Notensätze", total) }}</p>
 {% if score_sets %}
@@ -14,7 +16,7 @@
   <table class="table mb-0">
     <thead>
       <tr>
-        {% if can_lend %}<th scope="col"><span class="visually-hidden">{{ _("Auswahl") }}</span></th>{% endif %}
+        {% if can_lend %}<th scope="col"><input class="form-check-input" type="checkbox" data-select-all aria-label="{{ _("Alle auf dieser Seite auswählen") }}"></th>{% endif %}
         <th scope="col">{{ _("Titel") }}</th>
         {% for column in columns %}<th scope="col">{{ column.label }}</th>{% endfor %}
       </tr>
@@ -60,7 +62,7 @@
 <div class="nw-empty">
   <i class="bi bi-music-note-list" aria-hidden="true"></i>
   <strong>{{ _("Keine Notensätze gefunden.") }}</strong>
-  {% if filters.query or filters.composer or filters.genre or filters.status or filters.loan %}
+  {% if filters.query or filters.composer or filters.genre or filters.status or filters.gaps or filters.loan %}
   <p>{{ _("Probiere einen anderen Suchbegriff oder setze die Filter zurück.") }}</p>
   <div class="nw-actions justify-content-center">
     <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/scores">{{ _("Filter zurücksetzen") }}</a>

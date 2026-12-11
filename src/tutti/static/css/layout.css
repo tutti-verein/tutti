@@ -24,6 +24,15 @@
    where the header line ends early on short pages. */
 html { overflow-y: scroll; }
 
+/* Scroll chaining (#775): reaching the end of an inner scroll area must not scroll the page behind it.
+   Covers the sidebar areas, Bootstrap's scrolling modal (the .modal itself too, so the dimmed area
+   around the dialog does not pass the scroll on, which iOS Safari otherwise does), the offcanvas
+   drawer and menus with their own height. */
+.nw-sidebar-body, .nw-sidebar-foot, .nw-side-admin,
+.modal, .modal-dialog-scrollable .modal-body,
+.offcanvas, .offcanvas-body,
+.dropdown-menu, .nw-menu { overscroll-behavior-y: contain; }
+
 /* Media elements are blocks that never overflow their box. Inline ones sit on the text baseline and
    leave a gap below them (an iframe in a card grew by 6 px); the pages were built with this reset
    of the former Tailwind stylesheet, Bootstrap's reboot only aligns them in the middle. */
@@ -371,6 +380,10 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
 .nw-count { color: var(--nw-text-muted); font-size: 14px; margin: 16px 0 8px; }
 .nw-section { margin-top: 32px; }
 .nw-section h2 { font-size: 1.15rem; font-weight: 600; margin: 0 0 12px; }
+/* Attention blocks of a module start page (#736): same icon gap as other headings, space below so the last one does not touch the charts that follow */
+.nw-attention { margin-bottom: 24px; }
+.nw-attention h2 { display: flex; align-items: center; gap: 8px; }
+.nw-attention h2 .bi { color: var(--nw-accent-text); }
 /* Section head: heading on the left, buttons, filters or badges on the right (#605). The heading takes the free width
    and wraps first, so the buttons stay beside it on a phone. Only when even its longest word does not fit beside them
    do they move to a line of their own, and there they stay on the right instead of jumping to the left edge. */
@@ -511,6 +524,52 @@ textarea.form-control { min-height: auto; }
 .nw-list > li.nw-list-pick > a { flex: 1; min-width: 0; padding-left: 4px; }
 .nw-list-pick-box { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; margin: 0; cursor: pointer; }
 .nw-list-pick-box .form-check-input { margin: 0; width: 1.25rem; height: 1.25rem; }
+/* Selection bar of the score list (#730): sticks above the results from tablet width on, is fixed at the
+   bottom of the screen on phones (above the safe area). Without JavaScript (no .nw-selbar-js) it stays visible
+   without a count; the script shows it only while a row is checked. */
+.nw-selbar {
+  position: sticky;
+  top: var(--nw-header-height);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  color: var(--nw-text);
+  background: var(--nw-bg-1);
+  border: 1px solid var(--nw-border);
+  border-radius: var(--nw-radius);
+}
+.nw-selbar.nw-selbar-js:not(.is-active), .nw-selbar:not(.nw-selbar-js) .nw-selbar-count, .nw-selbar:not(.nw-selbar-js) .nw-selbar-clear { display: none; }
+.nw-selbar-count { font-weight: 600; }
+/* Own button group instead of .nw-actions: a fixed bar must stay small, so on phones it deliberately does not follow
+   the full-width button rows of #675 */
+.nw-selbar-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+@media (max-width: 767.98px) {
+  .nw-selbar {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    /* Under the top bar (1020), drawer backdrop (1025) and sidebar (1030), so an open drawer covers it */
+    z-index: 1015;
+    flex-wrap: nowrap;
+    margin: 0;
+    padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  /* One line: count left, icon-only buttons right (labels live in aria-label and title) */
+  .nw-selbar-buttons { flex-wrap: nowrap; }
+  .nw-selbar-text { display: none; }
+  .nw-selbar-buttons .btn { min-width: 44px; min-height: 44px; padding-left: 10px; padding-right: 10px; }
+  /* Keeps the last rows reachable above the fixed bar: the script writes the real bar height, without JavaScript the
+     bar is always visible and the fallback applies */
+  body:has(.nw-selbar.is-active), body:has(.nw-selbar:not(.nw-selbar-js)) { padding-bottom: calc(var(--nw-selbar-h, 72px) + 16px); }
+}
 .nw-row form { margin: 0; }
 /* Row of the part picker (#631): the whole row is the label of its box */
 .nw-part-pick { display: flex; align-items: flex-start; gap: .75rem; flex: 1; min-width: 0; margin: 0; cursor: pointer; overflow-wrap: anywhere; }
@@ -526,12 +585,32 @@ textarea.form-control { min-height: auto; }
 .nw-file-row { flex-wrap: wrap; }
 .nw-file-edit { flex: none; }
 .nw-file-edit[open] { flex: 1 1 100%; order: 1; }
+/* The buttons of a part row stay in one line beside the label (the label gives way, never a button wraps alone);
+   (the edit form is a modal, #760) */
+.nw-file-row > .nw-grow { flex: 1 1 8rem; }
+.nw-file-actions { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: 8px; }
 /* A summary does not take the text color the outline buttons next to it show; match them */
 .nw-file-edit > summary { cursor: pointer; color: var(--nw-text); }
 /* Safari still draws the disclosure triangle on a summary styled as a button */
 .nw-file-edit > summary::-webkit-details-marker { display: none; }
 .nw-file-edit[open] > summary { margin-bottom: 12px; }
 .nw-file-edit-form { padding-bottom: 8px; }
+/* Parts overview (#731): one folding group per instrument, a compact row per PDF below its heading */
+.nw-parts-head { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 8px 14px; cursor: pointer; color: var(--nw-text); }
+.nw-parts-head::-webkit-details-marker { display: none; }
+.nw-parts-head:hover { background: var(--nw-bg-2); }
+.nw-parts { margin-bottom: 0; }
+.nw-parts-chevron { flex: none; color: var(--nw-text-muted); transition: transform .15s; }
+.nw-parts-group[open] > .nw-parts-head .nw-parts-chevron { transform: rotate(90deg); }
+.nw-parts-body { border-top: 1px solid var(--nw-border); background: var(--nw-bg-2); }
+.nw-parts-files { margin: 0; padding: 0; list-style: none; }
+.nw-parts-files > li { min-height: 48px; padding: 6px 14px 6px 36px; border-bottom: 1px solid var(--nw-border); }
+.nw-parts-files > li:last-child { border-bottom: 0; }
+.nw-parts-empty { margin: 0; padding: 10px 14px 10px 36px; }
+.nw-parts-remove { margin: 0; padding: 8px 14px 10px 36px; border-top: 1px solid var(--nw-border); }
+.nw-parts-note { margin-bottom: 12px; }
+.nw-parts-add { margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { .nw-parts-chevron { transition: none; } }
 .nw-grow strong { display: block; font-weight: 600; }
 .nw-grow small { display: block; color: var(--nw-text-muted); }
 .nw-note { padding: 10px 14px; }
@@ -984,6 +1063,19 @@ a.nw-figure:hover { background: var(--nw-bg-3); color: var(--nw-text); }
 }
 .nw-topbar .nw-mark { width: 28px; height: 28px; }
 .nw-topbar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* The title is a link home (#737): looks like plain text, fills the bar height for a big tap target */
+.nw-topbar-title-link {
+  display: block;
+  min-height: var(--nw-touch, 44px);
+  line-height: var(--nw-touch, 44px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--nw-radius, 6px);
+}
+.nw-topbar-title-link:hover { color: inherit; }
+.nw-topbar-title-link:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: -2px; }
 .nw-scrim { display: none; }
 
 .nw-sidebar {
@@ -1137,16 +1229,18 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
     inset: 0 auto 0 0;
     width: min(320px, 86vw) !important;
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    /* Closed drawer is hidden from focus and the accessibility tree (#741); visibility flips after the slide-out ends */
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
     box-shadow: none;
   }
-  html[data-nw-drawer="open"] .nw-sidebar { transform: none; box-shadow: 0 0 40px rgb(0 0 0 / 0.35); }
+  html[data-nw-drawer="open"] .nw-sidebar { transform: none; visibility: visible; transition: transform 0.2s ease, visibility 0s; box-shadow: 0 0 40px rgb(0 0 0 / 0.35); }
   .nw-side-toggle { display: none; }
   .nw-side-close { display: inline-grid; }
   html[data-nw-drawer="open"] .nw-scrim { display: block; position: fixed; inset: 0; z-index: 1025; background: rgb(0 0 0 / 0.45); }
   .nw-toasts { bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
 }
-@media (prefers-reduced-motion: reduce) { .nw-sidebar { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .nw-sidebar, html[data-nw-drawer="open"] .nw-sidebar { transition: none; } }
 
 /* The way to the administration: pinned above the user menu as plain entries (#466), the sections
    themselves replace the menus on the pages of the administration. Never competes with the main
@@ -1288,8 +1382,13 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-changelog .modal-header, .nw-changelog .modal-footer { border-color: var(--nw-border); }
 .nw-changelog .modal-body { overflow-wrap: anywhere; }
 .nw-changelog-meta { margin: 0 0 12px; color: var(--nw-text-muted); font-size: 14px; }
-.nw-changelog-list { margin: 0; padding-left: 20px; }
+.nw-changelog-list { margin: 0; padding-left: 28px; }
 .nw-changelog-list li { margin-bottom: 6px; }
+/* Category headings of the grouped changelog (#682): small, muted, spaced like the release notes */
+.nw-changelog-group + .nw-changelog-group { margin-top: 16px; }
+.nw-changelog-group-title { margin: 0 0 6px; color: var(--nw-text-muted); font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+/* Icon of the category, in colour and not muted or upper-cased like the text */
+.nw-changelog-group-icon { margin-right: 6px; text-transform: none; }
 .nw-changelog-commit { margin-left: 6px; color: var(--nw-text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .nw-changelog-license { flex-basis: 100%; margin: 0; color: var(--nw-text-muted); font-size: 13px; }
 .nw-changelog-license a { color: var(--nw-accent-text); }
@@ -1977,3 +2076,67 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-edit-switch[aria-checked="true"] .nw-edit-switch-track::after { left: calc(100% - 0.8rem - 3px); background: var(--nw-bg); }
 .nw-edit-switch:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { .nw-edit-switch-track, .nw-edit-switch-track::after { transition: none; } }
+
+/* Score set page (#732): from 1200px the work area (facts, parts, lineup) takes two thirds and the compact side column
+   (loan, notes, link, purchase) one third, spanning both rows; the history sits below the work area in the wide column.
+   Below 1200px everything stacks: work area, side column, history last */
+.nw-score-layout { display: block; }
+.nw-score-main, .nw-score-side, .nw-score-history { min-width: 0; }
+@media (min-width: 1200px) {
+  .nw-score-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "main side" "history side"; gap: 0 32px; align-items: start; }
+  .nw-score-main { grid-area: main; }
+  .nw-score-side { grid-area: side; }
+  .nw-score-history { grid-area: history; }
+  .nw-score-main > .nw-section:first-child, .nw-score-side .nw-section:first-child { margin-top: 0; }
+  .nw-score-side .nw-section h2 { font-size: 1rem; }
+  /* Narrow column: an entry title (notes) stacks above its date */
+  .nw-score-side .nw-note-head { flex-direction: column; align-items: flex-start; gap: 0; }
+}
+/* Statistics page of a group (#744): headline tiles, jump bar and one card per area, all with the same 16px gap */
+/* Tiles of the statistics fill their row, however many there are: flex with a basis instead of a grid, so the last row stretches (also on a phone) */
+.nw-figures.nw-stat-tiles, .nw-stat-card .nw-figures { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.nw-figures.nw-stat-tiles > li, .nw-stat-card .nw-figures > li { flex: 1 1 150px; min-width: 0; }
+/* Long German compounds (Wiederbeschaffungswert) hyphenate instead of breaking mid-syllable. */
+.nw-stat-tiles .nw-figure-label, .nw-stat-card .nw-figure-label { overflow-wrap: break-word; hyphens: auto; }
+.nw-figure-sub { color: var(--nw-text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
+.nw-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.nw-jump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--nw-touch);
+  padding: 4px 14px;
+  border: 1px solid var(--nw-accent-border);
+  border-radius: 999px;
+  background: var(--nw-accent-subtle);
+  color: var(--nw-accent-text);
+  text-decoration: none;
+}
+.nw-jump-chip:hover { border-color: var(--nw-accent); color: var(--nw-accent-text); }
+.nw-stat-cards { display: grid; gap: 16px; align-items: start; }
+.nw-stat-card { min-width: 0; scroll-margin-top: calc(var(--nw-topbar-height) + 16px); }
+.nw-stat-card .nw-card-title { display: flex; align-items: center; gap: 8px; }
+.nw-stat-card .nw-charts { margin-bottom: 16px; }
+/* Tables sit in a bordered box with the same edges as the chart tiles and fill the card */
+.nw-stat-card .table-responsive { margin-bottom: 16px; border: 1px solid var(--nw-border); border-radius: var(--nw-radius); }
+.nw-stat-card > :last-child { margin-bottom: 0; }
+/* Charts: two columns from tablet width, a last odd chart spans the row; cards keep their own height */
+.nw-stat-card .nw-charts { grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 768px) { .nw-stat-card .nw-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.nw-stat-card .nw-charts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* A spanning chart keeps the size of its half-width siblings (the SVG scales with its width, text included) and sits in the middle */
+.nw-stat-card .nw-charts > :last-child:nth-child(odd) .nw-chart-svg { display: block; max-width: 28rem; margin-inline: auto; }
+/* Table per area: fills the card, numbers right-aligned, tighter cells on a phone so it fits 390px */
+.nw-stat-table { width: 100%; max-width: none; margin: 0; }
+.nw-stat-table th:not(:first-child), .nw-stat-table td { text-align: right; font-variant-numeric: tabular-nums; }
+.nw-stat-table th[scope="row"] { font-weight: 600; text-align: left; }
+.nw-stat-table tr:last-child > * { border-bottom: 0; }
+@media (max-width: 575.98px) { .nw-stat-table th, .nw-stat-table td { padding: 6px 8px; font-size: 0.85rem; } }
+.nw-stat-subtitle { margin: 0 0 8px; font-size: 1rem; font-weight: 600; }
+/* Ranked list with bars: title and count above, the bar below spanning the row; the bar is an SVG, as the CSP blocks style attributes */
+.nw-rank { display: grid; gap: 12px; list-style: none; padding: 0; margin: 0; }
+.nw-rank-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
+.nw-rank-title { overflow-wrap: anywhere; }
+.nw-rank-count { color: var(--nw-text-muted); font-variant-numeric: tabular-nums; }
+.nw-rank-bar { grid-column: 1 / -1; display: block; width: 100%; height: 6px; }
+.nw-rank-track { fill: var(--nw-bg-3); }

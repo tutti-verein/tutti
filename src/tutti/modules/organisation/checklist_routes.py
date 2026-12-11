@@ -429,6 +429,7 @@ def print_checklist(
         {
             **_page_context(ctx, db, checklist),
             "group": ctx.group,
+            "back_url": checklist_path(ctx, checklist.id),
             "design_url": f"/g/{ctx.group.slug}/design.css",
             "logo_url": f"/g/{ctx.group.slug}/logo",
         },

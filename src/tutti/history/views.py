@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from tutti.access import GroupContext
 from tutti.history.kinds import HistoryKind
-from tutti.history.service import PAGE_SIZE, PAGE_SIZES, EventPage, events_page
+from tutti.history.service import EventPage, events_page
 from tutti.loans.terms import terms_scope_label
 from tutti.models import ObjectEvent
 from tutti.stored_text import in_source_language
@@ -31,6 +31,11 @@ LOAN_EVENTS = frozenset({"loaned", "extended", "returned", "written_off", "confi
 # What of a loan event stays visible without the permission to lend: the dates, which terms
 # a confirmation covered (#421) and how many units of a stock (#483), never who
 LOAN_DATES = ("issued_on", "due_on", "returned_on", "terms", "quantity", "remaining")
+
+# The web part shows few entries at first; the API keeps ``service.PAGE_SIZE`` (#729)
+WEB_PAGE_SIZE = 5
+# Sizes the web part offers for its history
+WEB_PAGE_SIZES = (5, 10, 25, 50, 100)
 
 
 @dataclass(frozen=True)
@@ -203,14 +208,14 @@ def render_history(
     :param url: Path of the history route of the object, used for filter, pages and corrections.
     :param event: Only this event.
     :param page: Page from 1.
-    :param per_page: Events per page as sent by the form, one of ``PAGE_SIZES``; anything else
-        gives ``PAGE_SIZE``.
+    :param per_page: Events per page as sent by the form, one of ``WEB_PAGE_SIZES``; anything else
+        gives ``WEB_PAGE_SIZE``.
     :return: The rendered part.
     """
     events = kind.all_events()
     chosen = event if event in events else None
     # Compared as text, so no odd digits or huge numbers ever reach int()
-    size = int(per_page) if per_page in {str(size) for size in PAGE_SIZES} else PAGE_SIZE
+    size = int(per_page) if per_page in {str(size) for size in WEB_PAGE_SIZES} else WEB_PAGE_SIZE
     history = events_page(
         db, ctx.group.id, kind.key, object_id, event=chosen, page=page, page_size=size
     )
@@ -232,8 +237,8 @@ def render_history(
             "history_event": chosen,
             "history_events": events,
             "history_per_page": size,
-            "history_page_sizes": PAGE_SIZES,
-            "history_default_size": PAGE_SIZE,
+            "history_page_sizes": WEB_PAGE_SIZES,
+            "history_default_size": WEB_PAGE_SIZE,
             "can_correct": ctx.can(kind.write_permission),
         },
     )

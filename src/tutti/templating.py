@@ -53,13 +53,13 @@ from tutti.onboarding import onboarding_hint
 from tutti.palette import ACCENTS
 from tutti.parts import TUNINGS
 from tutti.purchase import format_cost, has_purchase
+from tutti.static_assets import STATIC_DIR, install_versioned_url_for
 from tutti.stats.charts import chart_view
 from tutti.stored_text import amount_text
 from tutti.ui import accent_key, color_mode, language_choice, link_preview
 from tutti.web_links import display_url
 
 PACKAGE_DIR = Path(__file__).parent
-STATIC_DIR = PACKAGE_DIR / "static"
 
 SCORE_STATUS_LABELS = {
     ScoreSetStatus.COMPLETE: _l("Vollständig"),
@@ -189,6 +189,8 @@ templates = Jinja2Templates(
 templates.env.install_gettext_callables(  # type: ignore[attr-defined]
     i18n.gettext, i18n.ngettext, newstyle=True, pgettext=i18n.pgettext
 )
+# url_for('static', ...) appends the content hash of the file (#679)
+install_versioned_url_for(templates.env, STATIC_DIR)
 templates.env.globals["current_language"] = i18n.current_language
 templates.env.globals["language_choices"] = i18n.language_choices
 templates.env.globals["format_number"] = i18n.format_number

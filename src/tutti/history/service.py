@@ -32,9 +32,9 @@ from tutti.models.base import utc_now
 # Key in ``Session.info``
 SUSPENDED_KEY = "tutti.history.suspended"
 
-# Events per page on the page and in the API
+# Events per page in the API (the web part shows 5, views.WEB_PAGE_SIZE)
 PAGE_SIZE = 25
-# Sizes the page of an object offers for its history (#252)
+# Sizes the API accepts where it takes a page size (the web part has its own, views.WEB_PAGE_SIZES)
 PAGE_SIZES = (10, 25, 50, 100)
 
 

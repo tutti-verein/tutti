@@ -243,6 +243,7 @@ MODULE = ModuleSpec(
             MINE_PATH,
             permission=OWN,
             mine=True,
+            description=_l("Aufgaben, die dir zugeteilt sind."),
         ),
     ),
     # Setup of the module (#572, rule "Einrichtung gehört in die Verwaltung"): the pages keep their
@@ -278,7 +279,7 @@ MODULE = ModuleSpec(
         ),
     ),
     nav_icon="kanban",
-    overview_areas=(OverviewArea("organisation", _l("Organisation"), "kanban", 300),),
+    overview_areas=(OverviewArea("organisation", _l("Organisation"), "kanban"),),
     tiles=(
         OverviewTile(
             _l("Organisation"),
@@ -287,6 +288,32 @@ MODULE = ModuleSpec(
             description=_l("Projekte, Aufgaben und Dienste für Feste und Auftritte."),
             area="organisation",
             key="organisation",
+        ),
+        # The other entries of the menu "Organisation" (#735); "Meine Aufgaben" is a personal tile
+        OverviewTile(
+            _l("Projekte"),
+            "/organisation/projects",
+            icon="calendar-event",
+            description=_l("Alle Projekte und Veranstaltungen mit ihrem Stand."),
+            area="organisation",
+            key="organisation-projects",
+        ),
+        OverviewTile(
+            _l("Offene Aufgaben"),
+            "/organisation/tasks",
+            icon="list-check",
+            description=_l("Was noch zu tun ist, nach Person."),
+            area="organisation",
+            key="organisation-tasks",
+        ),
+        OverviewTile(
+            _l("Helfer"),
+            "/organisation/helpers",
+            HELPERS,
+            icon="people",
+            description=_l("Die Kartei der Helferinnen und Helfer."),
+            area="organisation",
+            key="organisation-helpers",
         ),
     ),
     # Figures and charts of the start page and the statistics (#450): counts only, never people

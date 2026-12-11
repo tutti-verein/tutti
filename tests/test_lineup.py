@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the lineup of a score set and the status calculated from it (#167)."""
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -29,6 +31,7 @@ from tutti.modules.noten.scores.lineup import (
     lineup_status,
     parse_parts,
     parts_from_count,
+    parts_overview,
     set_lineup,
 )
 
@@ -271,6 +274,21 @@ def test_editor_builds_the_lineup_with_the_forms(
     client.post(f"{BASE}/{score_set.id}/lineup/{trumpet.id}/delete")
     db_session.refresh(score_set)
     assert score_set.lineup == []
+
+
+def test_lineup_change_redirects_to_the_parts_overview(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    trumpet = instrument_named(db_session, "Trompete")
+    log_in(client, editor, settings)
+
+    response = client.post(
+        f"{BASE}/{score_set.id}/lineup",
+        data={"instrument_id": str(trumpet.id), "part_count": "2"},
+        follow_redirects=False,
+    )
+
+    assert response.headers["location"] == f"{BASE}/{score_set.id}?voices=all#parts-heading"
 
 
 def test_lineup_from_files_button(
@@ -642,3 +660,218 @@ def test_lineup_from_files_caps_numbered_parts_at_99(
 
     assert parts[:99] == [str(n) for n in range(1, 100)]
     assert parts[99:] == ["100"]
+
+
+# --- parts overview (#731) ------------------------------------------------------------------------
+
+
+def own(db: Session, name: str, tuning: str | None = "B") -> SimpleNamespace:
+    """Builds a member's instrument as ``OwnPart`` compares it.
+
+    :param db: Database session.
+    :param name: Instrument name.
+    :param tuning: Tuning of the member's instrument.
+    :return: Object with ``instrument_id``, ``tuning`` and ``part``.
+    """
+    return SimpleNamespace(instrument_id=instrument_named(db, name).id, tuning=tuning, part=None)
+
+
+def test_overview_groups_files_by_lineup_line_and_opens_incomplete(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    lineup(db_session, score_set, ("Klarinette", 2), ("Trompete", 2))
+    add_file(db_session, score_set, "Klarinette", 1, "B")
+    add_file(db_session, score_set, "Klarinette", 2, "B")
+    add_file(db_session, score_set, "Trompete", 1, "B")
+
+    result = parts_overview(score_set, score_set.files, [])
+
+    assert result.has_lineup and not result.complete
+    assert [(g.title, len(g.files), g.open) for g in result.groups] == [
+        ("Klarinette in B", 2, False),
+        ("Trompete in B", 1, True),
+    ]
+    assert result.groups[1].gap is not None and result.groups[1].gap.missing == ["2"]
+
+
+def test_overview_counts_a_complete_lineup(db_session: Session, score_set: ScoreSet) -> None:
+    lineup(db_session, score_set, ("Klarinette", 3), ("Trompete", 1))
+    for number in (1, 2, 3):
+        add_file(db_session, score_set, "Klarinette", number, "B")
+    add_file(db_session, score_set, "Trompete", None, "B")
+
+    result = parts_overview(score_set, score_set.files, [own(db_session, "Trompete")])
+
+    assert result.complete
+    assert (result.instrument_count, result.part_count) == (2, 4)
+    # Complete groups stay closed, only the member's own instrument is open
+    assert [(g.title, g.open, g.is_own) for g in result.groups] == [
+        ("Klarinette in B", False, False),
+        ("Trompete in B", True, True),
+    ]
+
+
+def test_overview_puts_files_without_a_line_under_sonstiges(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 1))
+    add_file(db_session, score_set, "Trompete", None, "B")
+    tuba = add_file(db_session, score_set, "Tuba", None, "B")
+
+    result = parts_overview(score_set, score_set.files, [])
+
+    assert [g.title for g in result.groups] == ["Trompete in B", "Sonstiges"]
+    assert result.groups[1].gap is None and result.groups[1].files == [tuba]
+
+
+def test_overview_without_lineup_groups_by_instrument_and_tuning(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    add_file(db_session, score_set, "Trompete", 1, "B")
+    add_file(db_session, score_set, "Trompete", 2, "B")
+    add_file(db_session, score_set, "Trompete", 1, "C")
+
+    result = parts_overview(score_set, score_set.files, [])
+
+    assert not result.has_lineup and not result.complete
+    assert [(g.title, len(g.files)) for g in result.groups] == [
+        ("Trompete in C", 1),
+        ("Trompete in B", 2),
+    ]
+    assert all(g.gap is None and g.open for g in result.groups)
+
+
+def test_overview_keeps_every_file_in_exactly_one_group(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    set_lineup(
+        db_session,
+        score_set,
+        [
+            LineupInput(instrument_named(db_session, "Klarinette").id, "B", ()),
+            LineupInput(instrument_named(db_session, "Klarinette").id, "Es", ()),
+        ],
+    )
+    add_file(db_session, score_set, "Klarinette", None, None)
+
+    result = parts_overview(score_set, score_set.files, [])
+
+    assert sum(len(g.files) for g in result.groups) == 1
+
+
+def test_overview_only_own_keeps_own_groups_even_without_files(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    lineup(db_session, score_set, ("Klarinette", 1), ("Trompete", 2), ("Tuba", 1))
+    add_file(db_session, score_set, "Klarinette", None, "B")
+    mine = [own(db_session, "Trompete")]
+
+    result = parts_overview(score_set, [], mine, only_own=True)
+
+    assert [g.title for g in result.groups] == ["Trompete in B"]
+    assert result.groups[0].files == [] and result.groups[0].open
+
+
+def test_page_shows_summary_and_closed_groups_for_a_complete_lineup(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 1))
+    add_file(db_session, score_set, "Trompete", None, "B")
+    log_in(client, editor, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert "Stimmen und Besetzung" in page
+    assert "Vollständig" in page and "1 Instrument · 1 Stimme" in " ".join(page.split())
+    assert 'class="nw-parts-group" open' not in page
+    assert f'id="file-{score_set.files[0].id}"' in page
+
+
+def test_page_opens_incomplete_groups_and_lists_sonstiges(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 2))
+    add_file(db_session, score_set, "Trompete", 1, "B")
+    add_file(db_session, score_set, "Tuba", None, "B")
+    log_in(client, editor, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert page.count('class="nw-parts-group" open') == 1
+    assert "Stimme 2 fehlt" in page and "Sonstiges" in page
+    # The forms are modals opened by two buttons in one row (#760)
+    assert "Stimme hochladen" in page and "Instrument hinzufügen" in page
+    assert 'data-bs-target="#upload-modal"' in page and 'id="upload-modal"' in page
+    assert 'data-bs-target="#lineup-modal"' in page and 'id="lineup-modal"' in page
+    assert "nw-file-edit" not in page
+
+
+def test_overview_names_the_group_that_shows_a_file_covering_another_line(
+    db_session: Session, score_set: ScoreSet
+) -> None:
+    set_lineup(
+        db_session,
+        score_set,
+        [
+            LineupInput(instrument_named(db_session, "Klarinette").id, "B", ()),
+            LineupInput(instrument_named(db_session, "Klarinette").id, "Es", ()),
+        ],
+    )
+    add_file(db_session, score_set, "Klarinette", None, None)
+
+    result = parts_overview(score_set, score_set.files, [])
+
+    shown = [g for g in result.groups if g.files]
+    empty = [g for g in result.groups if not g.files]
+    shown_group = shown[0]
+    assert len(empty) == 1 and empty[0].gap is not None and empty[0].gap.complete
+    assert empty[0].covered_by == [(shown_group.title, shown_group.anchor)]
+    assert shown_group.covered_by == []
+
+
+def test_page_shows_covered_by_instead_of_no_file(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    set_lineup(
+        db_session,
+        score_set,
+        [
+            LineupInput(instrument_named(db_session, "Klarinette").id, "B", ()),
+            LineupInput(instrument_named(db_session, "Klarinette").id, "Es", ()),
+        ],
+    )
+    add_file(db_session, score_set, "Klarinette", None, None)
+    log_in(client, editor, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}").text
+
+    assert "Abgedeckt durch:" in page
+    assert "Noch keine Datei für diese Zeile." not in page
+
+
+def test_open_parameter_unfolds_the_group_of_that_file(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, editor: User
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 1))
+    score_file = add_file(db_session, score_set, "Trompete", None, "B")
+    log_in(client, editor, settings)
+
+    closed = client.get(f"{BASE}/{score_set.id}?voices=all").text
+    opened = client.get(f"{BASE}/{score_set.id}?voices=all&open={score_file.id}").text
+
+    assert 'class="nw-parts-group" open' not in closed
+    assert 'class="nw-parts-group" open' in opened
+
+
+def test_status_hint_is_only_for_editors(
+    client: TestClient, settings: Settings, db_session: Session, score_set: ScoreSet, group: Group
+) -> None:
+    lineup(db_session, score_set, ("Trompete", 2))
+    add_file(db_session, score_set, "Trompete", 1, "B")
+    member = make_user(db_session, "Mia")
+    add_member(db_session, group, member, Role.MEMBER)
+    log_in(client, member, settings)
+
+    page = client.get(f"{BASE}/{score_set.id}?voices=all").text
+
+    assert "Der Status wird aus der Besetzung berechnet" not in page

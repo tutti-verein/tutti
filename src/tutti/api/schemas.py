@@ -17,6 +17,24 @@ class ModuleInfo(BaseModel):
     label: str = Field(description="Name of the module in the interface")
 
 
+class ModuleOrderIn(BaseModel):
+    """The order of the modules of a group, set by a group admin (#738)."""
+
+    modules: list[str] = Field(
+        max_length=50,
+        description="Module keys, first to last; keys of switched-off modules are allowed, "
+        "modules left out follow in the default order",
+    )
+
+
+class ModuleOrderOut(BaseModel):
+    """The switched-on modules of a group in display order (#738)."""
+
+    modules: list[ModuleInfo] = Field(
+        description="Modules switched on for the group, in display order (sidebar, start page)"
+    )
+
+
 class OverviewTileOut(BaseModel):
     """A tile of the overview page of a group (#668)."""
 
@@ -51,8 +69,8 @@ class OverviewAreaOut(BaseModel):
     icon: str = Field(description="Name of a Bootstrap Icons icon, see `OverviewTileOut.icon`")
     order: int = Field(
         description="Position among the areas, lower first (the list is sorted); the order of "
-        "the list is what counts, `order` rises along it (#672: it is the position in the "
-        "member's own order, no longer a fixed value of the area)"
+        "the list is what counts, `order` rises along it. The areas stand in the order of the "
+        "sidebar (#735): own things, the modules, loans, other; a member cannot change it"
     )
     tiles: list[OverviewTileOut] = Field(
         description="Tiles in the member's order (#672), never empty; hidden ones only with "
@@ -61,13 +79,13 @@ class OverviewAreaOut(BaseModel):
 
 
 class OverviewPreferencesIn(BaseModel):
-    """The personal layout of the overview of one group, set as a whole (#672)."""
+    """The personal layout of the overview of one group, set as a whole (#672).
 
-    areas: list[str] = Field(
-        default_factory=list,
-        max_length=50,
-        description="Area keys in the wanted order; areas not named follow in their default order",
-    )
+    Only tiles are ordered and hidden. The order of the areas follows the sidebar (#735) and is
+    not part of the layout; a field ``areas`` sent by an older client is ignored (extra fields
+    are not rejected by this model).
+    """
+
     tiles: dict[str, list[str]] = Field(
         default_factory=dict,
         description="Tile keys in the wanted order, by area key; tiles not named follow behind "
@@ -99,7 +117,8 @@ class GroupInfo(BaseModel):
         )
     )
     modules: list[ModuleInfo] = Field(
-        description="Modules switched on for the group, in navigation order"
+        description="Modules switched on for the group, in display order: the order the group "
+        "admins set (`PUT /g/{slug}/modules/order`), else the default order"
     )
     permissions: list[str] = Field(
         description="Permission keys the user holds in this group (all their roles added up)"

@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Personal layout of the overview page: format, validation and the merge rule (#672).
 
-A member orders the areas of the overview page of a group, orders the tiles inside each area and
-hides single tiles. The setting is stored on the membership (``Membership.overview_prefs``) as lists
-of the stable keys of ``OverviewArea`` and ``OverviewTile``::
+A member orders the tiles inside each area of the overview page of a group and hides single tiles.
+The areas stand in the order of the sidebar and cannot be moved (#735). The setting is stored on the
+membership (``Membership.overview_prefs``) as lists of the stable keys of ``OverviewArea`` and
+``OverviewTile``::
 
-    {"areas": ["music", "inventory"],
-     "tiles": {"music": ["setlists", "scores"]},
+    {"tiles": {"music": ["setlists", "scores"]},
      "hidden": ["folder"]}
 
-``NULL`` means the default (registry order, nothing hidden). This module only knows the format; the
-core applies it in ``tutti.modules.overview_sections`` and changes it in ``tutti.overview_edit``.
+``NULL`` means the default (registry order, nothing hidden). Layouts saved before #735 may still
+carry an ``"areas"`` list; it is neither read nor written any more and disappears with the next
+change. This module only knows the format; the core applies it in
+``tutti.modules.overview_sections`` and changes it in ``tutti.overview_edit``.
 Rights are not part of it: a tile the member may not see never shows up, whatever is stored.
 """
 
@@ -21,7 +23,7 @@ from typing import Any
 
 # Shape of an area or tile key (lower case, digits, hyphen, underscore); anything else is not stored
 KEY_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
-# Upper limits that keep the stored value small: areas, tiles per area, hidden tiles
+# Upper limits that keep the stored value small: areas with tiles, tiles per area, hidden tiles
 MAX_AREAS = 50
 MAX_TILES_PER_AREA = 100
 MAX_HIDDEN = 500
@@ -35,12 +37,10 @@ class InvalidOverviewPrefs(ValueError):
 class OverviewPrefs:
     """A layout as the logic reads it.
 
-    :param areas: area keys in the member's order
     :param tiles: tile keys in the member's order, by area key
     :param hidden: keys of the tiles the member hides
     """
 
-    areas: tuple[str, ...] = ()
     tiles: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     hidden: frozenset[str] = frozenset()
 
@@ -54,15 +54,22 @@ def _is_key(value: object) -> bool:
     return isinstance(value, str) and KEY_PATTERN.fullmatch(value) is not None
 
 
+# Tile keys used before #735 for the counted "Für mich" tiles, now the key of the menu entry
+LEGACY_TILE_KEYS = {"my-equipment": "inventory-mine", "my-tasks": "organisation-mine"}
+
+
 def _unique_keys(values: object) -> tuple[str, ...]:
     """Reads a list of keys leniently: wrong shapes and duplicates drop out, order stays.
 
     :param values: Value read from storage.
-    :return: Valid keys, first occurrence only; empty when ``values`` is no list.
+    :return: Valid keys with legacy tile keys renamed (``LEGACY_TILE_KEYS``), first occurrence
+        only; empty when ``values`` is no list.
     """
     if not isinstance(values, list):
         return ()
-    return tuple(dict.fromkeys(value for value in values if _is_key(value)))
+    return tuple(
+        dict.fromkeys(LEGACY_TILE_KEYS.get(value, value) for value in values if _is_key(value))
+    )
 
 
 def read_prefs(raw: object) -> OverviewPrefs:
@@ -70,7 +77,7 @@ def read_prefs(raw: object) -> OverviewPrefs:
 
     Reading never fails: a value written by an older or newer release, or damaged by hand, yields
     the usable part (or the default). Unknown but well-formed keys stay, they are skipped when the
-    layout is applied.
+    layout is applied. An area order stored before #735 (``"areas"``) is ignored.
 
     :param raw: Value of ``Membership.overview_prefs``.
     :return: The layout; the default when ``raw`` is ``None`` or not a mapping.
@@ -87,11 +94,7 @@ def read_prefs(raw: object) -> OverviewPrefs:
         if isinstance(raw_tiles, dict)
         else {}
     )
-    return OverviewPrefs(
-        _unique_keys(raw.get("areas")),
-        tiles,
-        frozenset(_unique_keys(raw.get("hidden"))),
-    )
+    return OverviewPrefs(tiles, frozenset(_unique_keys(raw.get("hidden"))))
 
 
 def _checked_keys(values: Iterable[str], limit: int, what: str) -> list[str]:
@@ -113,17 +116,15 @@ def _checked_keys(values: Iterable[str], limit: int, what: str) -> list[str]:
 
 
 def normalize_prefs(
-    areas: Sequence[str],
     tiles: Mapping[str, Sequence[str]],
     hidden: Iterable[str],
 ) -> dict[str, Any]:
     """Validates a submitted layout and turns it into the stored form.
 
-    :param areas: Area keys in the wanted order.
     :param tiles: Tile keys in the wanted order, by area key.
     :param hidden: Keys of the tiles to hide.
     :return: Value for ``Membership.overview_prefs``: duplicates removed, order kept, empty lists
-        and areas left out of ``tiles``.
+        and areas left out of ``tiles``; no area order (#735).
     :raises InvalidOverviewPrefs: When a key is malformed or a list is too long.
     """
     if len(tiles) > MAX_AREAS:
@@ -134,7 +135,6 @@ def normalize_prefs(
         if ordered := _checked_keys(keys, MAX_TILES_PER_AREA, f"tiles[{area}]"):
             checked_tiles[area] = ordered
     return {
-        "areas": _checked_keys(areas, MAX_AREAS, "areas"),
         "tiles": checked_tiles,
         "hidden": sorted(_checked_keys(hidden, MAX_HIDDEN, "hidden")),
     }
@@ -143,7 +143,7 @@ def normalize_prefs(
 def merge_order(default: Sequence[str], saved: Sequence[str]) -> list[str]:
     """Orders items by a saved list while newcomers keep their place among their neighbours.
 
-    The merge rule for areas and tiles: items named in ``saved`` come first, in ``saved``
+    The merge rule for the tiles of an area: items named in ``saved`` come first, in ``saved``
     order (unknown ones dropped). Each item missing from ``saved`` (a new module, a new tile) is
     put directly behind the item that precedes it in ``default``, or at the very front when it
     leads ``default``. Several newcomers in a row keep their default order. With an empty ``saved``

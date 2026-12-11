@@ -23,7 +23,17 @@
 # Issues are only fetched when the PR has no category label, or when it is a breaking change
 # without a description paragraph (forgejo list).
 #
-# Usage: scripts/release_notes.sh <changes-file> <server> <repo> <token-env> <forgejo-out> <github-out>
+# Each section heading starts with an icon ("### 🐛 Bug fixes", #747); the app shows the same
+# icon per key. Headings without icon (earlier releases, bodies of public release commits)
+# are still recognised by --categorize-body.
+#
+# Each category also has a stable key (breaking, security, feature, enhancement, bug,
+# documentation, testing, other) for the machine-readable output below; the app stores the key
+# in build_info.json (#682), never the heading. The table "categories" is the only place that
+# knows labels, keys, headings and icons; tutti.build_info keeps the order of the keys and the
+# icon per key, and tests/test_build_info.py compares both with this table.
+#
+# Usage: scripts/release_notes.sh <changes-file> <server> <repo> <token-env> <forgejo-out> <github-out> [<categories-out>]
 #   changes-file  one change per line: short hash, the unit separator (0x1f), the subject
 #   server        base URL of Forgejo, e.g. https://forgejo.example.org
 #   repo          <owner>/<repo>
@@ -32,6 +42,18 @@
 #   forgejo-out   file for the forgejo list: "* subject (hash)"
 #   github-out    file for the github list: "* subject" without the PR number and hash, as the
 #                 public repository has neither
+#   categories-out optional, for scripts/build_info.sh: one change per line, "<key>", the
+#                 unit separator, "<hash>", the unit separator, "<subject>" (subject as in the
+#                 changes file). Written only when the grouping worked; in the flat fallback the
+#                 file is not created, so the app then shows a flat list.
+#
+# Second form, for the public GitHub release (.github/workflows/release.yaml), which has no
+# Forgejo labels but the release commit body written from the github list:
+#   scripts/release_notes.sh --categorize-body <body-file> <categories-out>
+#   body-file     text with "### <heading>" lines (with or without the icon) and "* <subject>"
+#                 lines below them
+#   categories-out as above, with an empty hash; a heading that is not in the table gives "other",
+#                 lines before the first heading give no category (key empty)
 #
 # RELEASE_NOTES_CACHE names a directory with pr-<nr>.json and issue-<nr>.json (the API
 # answers); when set, nothing is fetched and every lookup is logged to fetched.log in it.
@@ -41,21 +63,72 @@
 
 set -eu
 
+# Category table: label, key, section heading, icon, one per line in output order. The last row
+# has no label: it is the fallback for changes without a category label and is never matched.
+categories='Compat/Breaking|breaking|Breaking changes|🚨
+Kind/Security|security|Security|🔒
+Kind/Feature|feature|Features|🚀
+Kind/Enhancement|enhancement|Enhancements|🌟
+Kind/Bug|bug|Bug fixes|🐛
+Kind/Documentation|documentation|Documentation|📚
+Kind/Testing|testing|Tests|🧪
+|other|Other|🔧'
+
 # Prints the usage to stderr and stops.
 #
 # @return never, exits with status 2
 usage() {
-  echo "Usage: $0 <changes-file> <server> <repo> <token-env> <forgejo-out> <github-out>" >&2
+  echo "Usage: $0 <changes-file> <server> <repo> <token-env> <forgejo-out> <github-out> [<categories-out>]" >&2
+  echo "       $0 --categorize-body <body-file> <categories-out>" >&2
   exit 2
 }
 
-[ "$#" -eq 6 ] || usage
+# Prints the key of a section heading, "other" for a heading that is not in the table. The
+# heading may carry its icon ("🐛 Bug fixes") or not (releases before #747).
+#
+# @param $1 heading, e.g. "Bug fixes" or "🐛 Bug fixes"
+# @return the key, e.g. "bug"
+key_of_heading() {
+  key=$(echo "${categories}" | while IFS='|' read -r _ key_name heading icon; do
+    if [ "${heading}" = "$1" ] || [ "${icon} ${heading}" = "$1" ]; then
+      echo "${key_name}"
+      break
+    fi
+  done)
+  echo "${key:-other}"
+}
+
+# Reads the body of a public release commit and writes the categories file from its headings.
+#
+# @param $1 body file with "### <heading>" and "* <subject>" lines
+# @param $2 categories file to write
+# @return nothing
+categorize_body() {
+  [ -r "$1" ] || usage
+  : > "$2"
+  key=""
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      "### "*) key=$(key_of_heading "${line#\#\#\# }") ;;
+      "* "*) [ -z "${key}" ] || printf '%s\037\037%s\n' "${key}" "${line#\* }" >> "$2" ;;
+    esac
+  done < "$1"
+}
+
+if [ "${1:-}" = "--categorize-body" ]; then
+  [ "$#" -eq 3 ] || usage
+  categorize_body "$2" "$3"
+  exit 0
+fi
+
+[ "$#" -eq 6 ] || [ "$#" -eq 7 ] || usage
 changes_file=$1
 server=${2%/}
 repo=$3
 token_env=$4
 out_forgejo=$5
 out_github=$6
+out_categories=${7:-}
 [ -r "${changes_file}" ] || usage
 
 token=""
@@ -69,15 +142,6 @@ sep=$(printf '\037')
 
 # Number of leading lookups that may all fail before the API counts as unreachable
 give_up_after=3
-
-# Category table: label, section heading, one per line in output order.
-categories='Compat/Breaking|Breaking changes
-Kind/Security|Security
-Kind/Feature|Features
-Kind/Enhancement|Enhancements
-Kind/Bug|Bug fixes
-Kind/Documentation|Documentation
-Kind/Testing|Tests'
 
 # Fetches one API object into a file; an empty file means "not available".
 #
@@ -120,8 +184,8 @@ labels_of() {
 # @return the heading, or nothing if none matches
 category_of() {
   labels=$(cat)
-  echo "${categories}" | while IFS='|' read -r label heading; do
-    if echo "${labels}" | grep -qxF "${label}"; then
+  echo "${categories}" | while IFS='|' read -r label _ heading _; do
+    if [ -n "${label}" ] && echo "${labels}" | grep -qxF "${label}"; then
       echo "${heading}"
       break
     fi
@@ -165,19 +229,32 @@ add_entry() {
   fi
 }
 
+# Prints the icon of a section heading.
+#
+# @param $1 heading, e.g. "Bug fixes"
+# @return the icon, e.g. "🐛"
+icon_of_heading() {
+  echo "${categories}" | while IFS='|' read -r _ _ heading icon; do
+    if [ "${heading}" = "$1" ]; then
+      echo "${icon}"
+      break
+    fi
+  done
+}
+
 # Writes the sections of one list in the fixed order.
 #
 # @param $1 list, "f" or "g"
 # @return nothing
 write_sections() {
   first=1
-  for heading in $(echo "${categories}" | cut -d'|' -f2 | tr ' ' '_') Other; do
+  for heading in $(echo "${categories}" | cut -d'|' -f3 | tr ' ' '_'); do
     name=$(echo "${heading}" | tr '_' ' ')
     file="${work}/section-$1-$(echo "${name}" | tr -c 'A-Za-z\n' '_')"
     [ -s "${file}" ] || continue
     [ "${first}" -eq 1 ] || echo
     first=0
-    printf '### %s\n\n' "${name}"
+    printf '### %s %s\n\n' "$(icon_of_heading "${name}")" "${name}"
     cat "${file}"
   done
 }
@@ -189,6 +266,7 @@ flat_f="${work}/flat-f"
 flat_g="${work}/flat-g"
 : > "${flat_f}"
 : > "${flat_g}"
+: > "${work}/categories"
 unlabeled=""
 failed=""
 
@@ -257,6 +335,7 @@ while IFS="${sep}" read -r hash subject || [ -n "${hash}${subject}" ]; do
     failed="${failed}
   #${pr} ${subject}"
   fi
+  printf '%s\037%s\037%s\n' "$(key_of_heading "${heading:-Other}")" "${hash}" "${subject}" >> "${work}/categories"
   add_entry f "${heading:-Other}" "${line_f}" "${paragraph}"
   add_entry g "${heading:-Other}" "${line_g}" ""
 done < "${changes_file}"
@@ -274,10 +353,14 @@ if [ -n "${failed}" ]; then
   printf '%s\n' "${failed}" | sed '/^$/d' >&2
 fi
 if [ -n "${unlabeled}" ]; then
-  count=$(printf '%s\n' "${unlabeled}" | sed '/^$/d' | wc -l)
+  # BSD wc pads the number with blanks, tr keeps the warning the same on macOS and Linux
+  count=$(printf '%s\n' "${unlabeled}" | sed '/^$/d' | wc -l | tr -d ' ')
   echo "::warning::release notes: ${count} changes without category label, see log" >&2
   printf '%s\n' "${unlabeled}" | sed '/^$/d' >&2
 fi
 
 write_sections f > "${out_forgejo}"
 write_sections g > "${out_github}"
+if [ -n "${out_categories}" ]; then
+  cp "${work}/categories" "${out_categories}"
+fi

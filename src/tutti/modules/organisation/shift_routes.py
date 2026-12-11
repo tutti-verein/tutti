@@ -107,7 +107,6 @@ from tutti.modules.organisation.shifts import (
 from tutti.modules.organisation.task_routes import _text, _time, _uuid, is_htmx
 from tutti.modules.organisation.timeline_pdf import PAPER_LABELS, Paper
 from tutti.modules.organisation.timeline_routes import paper_of
-from tutti.print_design import LOGO_FORMATS
 from tutti.ratelimit import enforce
 from tutti.templating import templates
 
@@ -1410,7 +1409,7 @@ def print_shift_plan(
             "project": project,
             "group": ctx.group,
             "grids": [plan.grid(each) for each in chosen],
-            "back": plan_path(ctx, project.id, chosen[0].day if len(chosen) == 1 else None),
+            "back_url": plan_path(ctx, project.id, chosen[0].day if len(chosen) == 1 else None),
             "pdf_url": f"{plan_path(ctx, project.id)}.pdf?{day_query}paper={chosen_paper.value}"
             + marks_query(on),
             "paper": chosen_paper.value,
@@ -1428,8 +1427,6 @@ def print_shift_plan(
             "gap_text": gap_text,
             "day_title": day_title,
             "overflow_note": lambda grid: overflow_note(grid, chosen_paper),
-            # The PDF never draws an SVG logo, the print view follows it (#606)
-            "logo": (ctx.group.logo_path or ".").rsplit(".", 1)[-1] in LOGO_FORMATS,
             "design_url": f"/g/{ctx.group.slug}/design.css",
             "logo_url": f"/g/{ctx.group.slug}/logo",
             "drawn_on": today(),

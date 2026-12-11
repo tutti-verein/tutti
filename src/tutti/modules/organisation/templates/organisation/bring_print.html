@@ -3,35 +3,15 @@
    group (print.css) to lay out at the cake counter: per category the need and the figures, then who brings which sort
    with number and hint, "?" behind unsure pledges and a box to tick off what arrived. The column "Nr." shows the
    numbers of the slips of each pledge (#608), so each cake finds its slip. Phone numbers never appear. The
-   toolbar never prints. Context: project, group, sheets (DayList), back, design_url, logo_url, drawn_on, numbers_of
+   toolbar never prints. Context: project, group, sheets (DayList), back_url, design_url, logo_url, drawn_on, numbers_of
    and the labels. #}
-<!doctype html>
-<html lang="{{ current_language() }}">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <title>{{ _("Mitbringliste %(project)s", project=project.name) }} · {{ group.name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
-  <link rel="stylesheet" href="{{ design_url }}">
-  <script src="{{ url_for('static', path='js/print.js') }}" defer></script>
-</head>
-<body>
-  <div class="toolbar">
-    <a href="{{ back }}">{{ _("Zurück") }}</a>
-    <button type="button" data-print>{{ _("Drucken") }}</button>
-  </div>
+{% extends "print/base.html" %}
+{% from "print/_sheet_head.html" import sheet_head with context %}
+{% block title %}{{ _("Mitbringliste %(project)s", project=project.name) }} · {{ group.name }}{% endblock %}
+{% block content %}
   {% for sheet in sheets %}
   <main class="sheet bring-sheet">
-    <header class="sheet-header">
-      {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _("Logo %(name)s", name=group.name) }}">{% endif %}
-      <div>
-        <p class="group-name">{{ group.name }} · {{ _("Stand %(date)s", date=drawn_on|date_de) }}</p>
-        <h1>{{ _("Mitbringliste %(project)s", project=project.name) }}</h1>
-        <p class="event">{{ sheet.day.day|date_de }} · {{ day_kind_labels[sheet.day.kind.value] }}{% if sheet.day.title %} · {{ sheet.day.title }}{% endif %}</p>
-      </div>
-    </header>
+    {% call sheet_head(group, logo_url, _("Mitbringliste %(project)s", project=project.name), kicker=group.name ~ " · " ~ _("Stand %(date)s", date=drawn_on|date_de)) %}{{ sheet.day.day|date_de }} · {{ day_kind_labels[sheet.day.kind.value] }}{% if sheet.day.title %} · {{ sheet.day.title }}{% endif %}{% endcall %}
     {% for view in sheet.views %}
     {% set figures = view.figures %}
     <h2 class="bring-category">{{ view.category.name }}
@@ -71,5 +51,4 @@
   {% else %}
   <main class="sheet"><p>{{ _("Für diesen Tag ist noch nichts geplant.") }}</p></main>
   {% endfor %}
-</body>
-</html>
+{% endblock %}

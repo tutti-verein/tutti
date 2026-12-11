@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Locust scenarios of the load test (#189), started by loadtest/run.sh.
 
-Four kinds of users, chosen on the command line by class name:
+Five kinds of users, chosen on the command line by class name:
 
 - ``Musician`` logs in through the Dex form like a browser and reads: score list, search, detail,
   downloads of single parts (with ``Range``, as PDF viewers ask), setlists and "Meine Mappe", the
@@ -42,6 +42,8 @@ Four kinds of users, chosen on the command line by class name:
   and issues them through the API, then takes them back one by one (#435). It opens a stock of
   ties that is partly out, issues a few of its units through the API and takes part of them back
   (#483).
+- ``CommitteeMember`` holds the standard role "committee" (#590) and opens the start page of
+  the committee module in the browser and its info route through the API with a token.
 - ``LoginStorm`` only logs in, again and again, for the login peak of #143 (around 300 logins a
   minute with five users and the default pacing of one second).
 
@@ -80,6 +82,7 @@ SEARCH_WORDS = ["Marsch", "Polka", "Walzer", "Probe", "Linde", "Beispiel", "Takt
 USERS = DATA["users"]
 EDITORS = [user for user in USERS if user["editor"]]
 KEEPERS = [user for user in USERS if user.get("inventory")]
+COMMITTEE = [user for user in USERS if user.get("committee")]
 INVENTORY_PATHS = [
     "instruments",
     "clothing",
@@ -1239,6 +1242,42 @@ class LoginStorm(WebUser):
         self.person = self.choose()
         self.slug = self.person["group"]
         self.log_in()
+
+
+class CommitteeMember(WebUser):
+    """A member of the committee (#590): its start page and, like the app, the API route."""
+
+    # Groups of fewer than three members have no committee member; weight 0 keeps Locust from
+    # spawning a user that finds nobody to play
+    weight = 1 if COMMITTEE else 0
+    wait_time = between(5, 15)
+    token = ""
+
+    def choose(self) -> dict:
+        """Picks a user with the committee role.
+
+        :return: Entry of ``data.json``.
+        """
+        return random.choice(COMMITTEE)
+
+    def on_start(self) -> None:
+        """Logs in with the browser and gets a token for the API."""
+        super().on_start()
+        self.token = password_token(self.client, self.person)
+
+    @task(3)
+    def start_page(self) -> None:
+        """Opens the start page of the committee module."""
+        self.page(f"/g/{self.slug}/committee", name="/g/[slug]/committee")
+
+    @task(2)
+    def info(self) -> None:
+        """Reads the info route of the committee module through the API."""
+        self.client.get(
+            f"/api/v1/g/{self.slug}/committee",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/committee",
+        )
 
 
 class InventoryKeeper(WebUser):

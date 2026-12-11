@@ -3,12 +3,21 @@
 // handlers like onsubmit="return confirm(...)":
 // - data-confirm asks before the form is sent, e.g. deleting a setlist or score set
 // - data-warn-unsaved asks before leaving the page with changes that were not saved
+// - shown.bs.modal focuses the [autofocus] field of the opened modal
 (function () {
   "use strict";
   document.addEventListener("submit", (event) => {
     const form = event.target.closest("form[data-confirm]");
     if (form && !window.confirm(form.dataset.confirm)) {
       event.preventDefault();
+    }
+  });
+
+  // Bootstrap moves the focus to the dialog itself, so autofocus needs this nudge.
+  document.addEventListener("shown.bs.modal", (event) => {
+    const field = event.target.querySelector("[autofocus]");
+    if (field) {
+      field.focus();
     }
   });
 

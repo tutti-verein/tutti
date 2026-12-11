@@ -20,6 +20,7 @@ from tutti.groups.routes import not_found, redirect_to
 from tutti.i18n import _
 from tutti.models import InventoryShare, ShareLevel
 from tutti.modules.inventar.access import InventoryShareAccess
+from tutti.modules.inventar.attention import attention_blocks
 from tutti.modules.inventar.service import InventoryConflict, InventoryError, categories
 from tutti.modules.inventar.sharing import (
     LEVEL_LABELS,
@@ -31,8 +32,8 @@ from tutti.modules.inventar.sharing import (
     set_grant,
     visible_items,
 )
-from tutti.modules.inventar.stats import area_counts, overview_figures
-from tutti.modules.inventar.types import ITEM_TYPES, TYPES_BY_KEY
+from tutti.modules.inventar.stats import area_counts, area_figures, overview_figures
+from tutti.modules.inventar.types import TYPES_BY_KEY
 from tutti.stats.overview import may_see, overview_charts, visible_figures
 from tutti.templating import templates
 
@@ -41,28 +42,29 @@ router = APIRouter(prefix="/g/{slug}/inventory", tags=["inventar"])
 
 @router.get("", response_class=HTMLResponse)
 def inventory_index(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLResponse:
-    """Shows the start page of the inventory with one tile per object type and current figures.
+    """Shows the start page of the inventory: figures, charts and what needs attention (#736).
 
     :param request: Current request.
     :param ctx: Group context; the registry has checked the module switch and the read permission.
     :param db: Database session of the request.
-    :return: Rendered page; each tile carries the number of items of its type, figures about
-        condition and money only for those with the right.
+    :return: Rendered page; the number of items per object type is a figure, figures about
+        condition and money and the attention blocks only for those with the right.
     """
-    # Tiles and figures share one load of the items, and figures the member may not see are not
+    # Figures and blocks share one load of the items, and figures the member may not see are not
     # counted at all: the page was the slowest of the load test (#376)
     everything = visible_items(db, ctx.group, include_retired=True)
     may = may_see(ctx)
     figures = overview_figures(db, ctx.group, items=everything, may=may)
+    counts = area_counts(everything)
     return templates.TemplateResponse(
         request,
         "inventory/index.html",
         {
             "ctx": ctx,
-            "item_types": ITEM_TYPES,
-            "area_counts": area_counts(everything),
-            "figures": visible_figures(figures, may),
+            "has_items": any(counts.values()),
+            "figures": [*area_figures(counts), *visible_figures(figures, may)],
             "charts": overview_charts(db, ctx, "inventar"),
+            "blocks": attention_blocks(db, ctx, everything, may),
         },
     )
 

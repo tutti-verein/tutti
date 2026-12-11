@@ -360,6 +360,7 @@ def _group_data(
         "slug": group.slug,
         "name": group.name,
         "enabled_modules": list(group.enabled_modules),
+        "module_order": list(group.module_order) if group.module_order else None,
         "design": {
             "primary_color": group.print_primary_color,
             "accent_color": group.print_accent_color,

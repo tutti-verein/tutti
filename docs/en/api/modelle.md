@@ -273,7 +273,7 @@ Answer after uploading the own profile picture (#611).
 | `name` | text | Name of the group |
 | `role` | [Role](#role) | Level of the user in this group (summary: `editor` with the Music librarian role, otherwise `member`). Knows neither Board nor module roles, use `role_names` for display. `editor` for the app admin without membership |
 | `role_names` | list of text | Names of the user's roles in this group for display: Board first, then the roles of the modules, then the group's own roles by name. "Member" only if they have no other role. Empty for the app admin without membership |
-| `modules` | list of [ModuleInfo](#moduleinfo) | enabled modules in navigation order |
+| `modules` | list of [ModuleInfo](#moduleinfo) | enabled modules in display order: the order the group administrators set (#738, `PUT /g/{slug}/modules/order`), else the default order |
 | `read_only` | bool | The group's account is read-only: every writing request answers `403`. The app then disables its controls |
 | `permissions` | list of text | Permissions of the user in this group, all their roles combined (for example `noten.schreiben`). For the app admin all permissions of the catalog, even without membership. The app uses them to hide controls, enforcement always happens on the server |
 
@@ -446,6 +446,22 @@ A permission a role can grant.
 | `key` | text | stable identifier: `noten`, `import`, `inventar`, `organisation` |
 | `label` | text | Name of the module for the interface |
 
+### ModuleOrderIn
+
+Body of `PUT /g/{slug}/modules/order` (#738).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `modules` | list of text | module keys, first first; keys of switched-off modules are allowed, modules not named follow in the default order |
+
+### ModuleOrderOut
+
+Response of `PUT` and `DELETE /g/{slug}/modules/order` (#738).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `modules` | list of [ModuleInfo](#moduleinfo) | enabled modules in display order (sidebar, start page) |
+
 ### OverviewAreaOut
 
 An area of the overview (#668), see `GET /g/{slug}/overview`.
@@ -455,7 +471,7 @@ An area of the overview (#668), see `GET /g/{slug}/overview`.
 | `key` | text | stable identifier, e.g. `music`, `inventory`, `organisation`, `mine` (own things) |
 | `title` | text | heading in the language of the request |
 | `icon` | text | name of a Bootstrap Icons icon without prefix |
-| `order` | number | position among the areas, lower first (the list is already sorted); the order of the list is what counts, `order` rises along it (#672: position in the member's own order, no longer a fixed value of the area) |
+| `order` | number | position among the areas, lower first (the list is already sorted); the order of the list is what counts, `order` rises along it (#735: position in the order of the sidebar, not a fixed value of the area) |
 | `tiles` | list of [OverviewTileOut](#overviewtileout) | tiles in the member's order (#672), never empty; hidden ones only with `include_hidden=true`, then marked with `hidden` |
 
 ### OverviewTileOut
@@ -473,11 +489,10 @@ A tile of the overview (#668).
 
 ### OverviewPreferencesIn
 
-Own layout of the overview of a group (#672), body of `PUT /g/{slug}/overview/preferences`.
+Own layout of the overview of a group (#672), body of `PUT /g/{slug}/overview/preferences`. The order of the areas is not part of it, it follows the sidebar (#735); a field `areas` that is sent is ignored.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `areas` | list of text | keys of the areas in the wanted order; those not named follow in default order (at most 50) |
 | `tiles` | object: area key to list of text | keys of the tiles per area in the wanted order; those not named follow behind their default predecessor (at most 100 per area) |
 | `hidden` | list of text | keys of the tiles to hide; empty shows everything (at most 500) |
 
@@ -4589,3 +4604,14 @@ Body of `POST …/projects/{project_id}/setlists`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `setlist_id` | UUID | yes | Setlist of the group, otherwise `422` |
+
+## Committee
+
+### CommitteeInfoOut
+
+Response of `GET /api/v1/g/{slug}/committee`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `module` | text | Key of the module, always `ausschuss` |
+| `enabled` | boolean | always `true`, a group without the module answers `404` |

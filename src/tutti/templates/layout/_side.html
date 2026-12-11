@@ -1,6 +1,6 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Building blocks of the sidebar (#466): one entry, a folding menu of the daily work and a titled
-   section of the administration. Used by group_base.html. #}
+{# Building blocks of the sidebar (#466): one entry and a folding menu, used for the daily work and the
+   administration alike (#742). Used by group_base.html. #}
 
 {# One entry of the sidebar; the label stays as tooltip in the icon rail.
    :param link: NavLink with label, icon, url and active #}
@@ -8,7 +8,7 @@
 <li><a href="{{ link.url }}" title="{{ link.label }}"{% if link.active %} aria-current="page"{% endif %}><i class="bi bi-{{ link.icon }}" aria-hidden="true"></i><span class="nw-side-label">{{ link.label }}</span></a></li>
 {%- endmacro %}
 
-{# A folding menu of the daily work, open while one of its pages is shown.
+{# A folding menu (daily work or administration), open while one of its pages is shown.
    :param section: NavSection with key, label, icon and links
    :param open: open it although none of its pages is shown (the only menu) #}
 {% macro side_menu(section, open=false) -%}
@@ -21,12 +21,3 @@
 </details>
 {%- endmacro %}
 
-{# A section of the administration: a heading (a line in the icon rail) and its pages.
-   :param section: NavSection with label and links #}
-{% macro side_section(section) -%}
-<p class="nw-side-heading"><span>{{ section.label }}</span></p>
-<ul class="nw-side-list">
-  {% for link in section.links %}{{ side_link(link) }}
-  {% endfor %}
-</ul>
-{%- endmacro %}

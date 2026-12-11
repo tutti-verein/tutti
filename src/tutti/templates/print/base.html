@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Base of every HTML print view (#681): page frame without the app layout, the fonts, print.css, the design of the
+   group (colours, heading font), the toolbar with "Zurück" and "Drucken" and print.js. A new printable document
+   extends this file and fills the blocks, it brings no layout of its own. The head with the logo comes from
+   print/_sheet_head.html. The body carries the attribute data-print-base, which the tests
+   use to check that a view uses this base.
+   Context: group (title, logo), design_url (design stylesheet of the group), back_url (target of "Zurück", none
+   hides the link).
+   Blocks: title (text of the browser tab), head_extra (more stylesheets), toolbar (whole bar; override it empty for
+   a framed preview), toolbar_before / toolbar_after (buttons before and after "Drucken"), content (the sheets),
+   scripts (override empty for a preview). #}
+<!doctype html>
+<html lang="{{ current_language() }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
+  {% block head_extra %}{% endblock %}
+  <link rel="stylesheet" href="{{ design_url }}">
+  {% block scripts %}<script src="{{ url_for('static', path='js/print.js') }}" defer></script>{% endblock %}
+</head>
+<body data-print-base>
+  {% block toolbar %}
+  <div class="toolbar">
+    {% if back_url %}<a href="{{ back_url }}">{{ _("Zurück") }}</a>{% endif %}
+    {% block toolbar_before %}{% endblock %}
+    <button type="button" data-print>{{ _("Drucken") }}</button>
+    {% block toolbar_after %}{% endblock %}
+  </div>
+  {% endblock %}
+  {% block content %}{% endblock %}
+</body>
+</html>

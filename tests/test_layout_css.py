@@ -157,3 +157,39 @@ def test_every_button_size_uses_the_same_corner_radius() -> None:
     css = LAYOUT_CSS.read_text()
     assert "--bs-border-radius-sm: var(--nw-radius);" in css
     assert "--bs-border-radius-lg: var(--nw-radius);" in css
+
+
+def test_closed_phone_drawer_is_hidden_from_focus_and_script_moves_focus() -> None:
+    """The closed phone drawer takes no Tab stops; focus moves in and back (#741)."""
+    css = LAYOUT_CSS.read_text()
+    script = (LAYOUT_CSS.parent.parent / "js/sidebar.js").read_text()
+    phone = css[css.index("/* Phone: top bar and drawer */") :]
+    phone = phone[: phone.index("@media (prefers-reduced-motion")]
+
+    closed = re.search(r"\n  \.nw-sidebar \{(.*?)\n  \}", phone, re.S)
+    assert closed and "visibility: hidden;" in closed.group(1)
+    assert "visibility 0s linear 0.2s" in closed.group(1)
+    open_rule = 'html[data-nw-drawer="open"] .nw-sidebar { transform: none; visibility: visible;'
+    assert open_rule in phone
+    assert "close.focus()" in script
+    assert "opener.focus()" in script
+
+
+def test_inner_scroll_areas_do_not_chain_the_scroll_to_the_page() -> None:
+    """Sidebar, offcanvas, modal and menus keep the scroll to themselves (#775)."""
+    css = LAYOUT_CSS.read_text()
+    match = re.search(r"([^{}]*)\{\s*overscroll-behavior-y: contain;\s*\}", css)
+    assert match, "no overscroll-behavior-y: contain rule"
+    head = re.sub(r"/\*.*?\*/", "", match.group(1), flags=re.S)
+    selectors = {part.strip() for part in head.split(",")}
+    expected = (
+        ".nw-sidebar-body",
+        ".nw-sidebar-foot",
+        ".nw-side-admin",
+        ".offcanvas",
+        ".offcanvas-body",
+        ".modal",
+        ".modal-dialog-scrollable .modal-body",
+    )
+    for selector in expected:
+        assert selector in selectors

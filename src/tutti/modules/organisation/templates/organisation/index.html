@@ -2,7 +2,7 @@
 {# Start page of the organisation module (#441, #443, #450): the current figures, the member's own open tasks
    (``my_tasks``, only with organisation.eigene and a membership), the next projects that are not over yet as cards
    with progress and next milestone, all of them as a Gantt chart, one row each (#446), and the charts of due and
-   finished tasks. #}
+   finished tasks. No link to the project list in the head: it is in the sidebar (#736). #}
 {% from "organisation/_gantt.html" import gantt_chart %}
 {% from "_overview_figures.html" import overview_figures %}
 {% from "_chart.html" import charts as draw_charts %}
@@ -15,7 +15,6 @@
     <h1>{{ _("Organisation") }}</h1>
     <p>{{ _("Projekte und Veranstaltungen von %(group_name)s", group_name=ctx.group.name) }}</p>
   </div>
-  <a href="{{ list_path }}" class="btn btn-outline-secondary"><i class="bi bi-calendar-event" aria-hidden="true"></i> {{ _("Alle Projekte") }}</a>
 </div>
 
 {{ overview_figures(figures, slug) }}

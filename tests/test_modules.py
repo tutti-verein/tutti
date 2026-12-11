@@ -27,6 +27,7 @@ from tutti.modules import (
     module_routers,
     module_template_dirs,
     overview_sections,
+    section_order,
 )
 from tutti.permissions import GROUP_ADMIN
 
@@ -52,7 +53,13 @@ def context(
 
 def test_noten_is_registered_with_its_routers() -> None:
     """The modules are registered and their routers end up in the app."""
-    assert [module.key for module in MODULES] == ["noten", "import", "inventar", "organisation"]
+    assert [module.key for module in MODULES] == [
+        "noten",
+        "import",
+        "inventar",
+        "organisation",
+        "ausschuss",
+    ]
     registered = {route.path for router in ALL_ROUTERS for route in iter_routes(router)}
     module_paths = {route.path for router in module_routers() for route in iter_routes(router)}
     assert "/g/{slug}/scores" in module_paths
@@ -255,32 +262,34 @@ def test_entries_respect_the_permission(monkeypatch) -> None:
 
 
 def test_overview_tiles_come_from_the_module() -> None:
-    """A member of a group with only Noten sees its five tiles in one area, with the group path."""
+    """A member of a group with only Noten sees "Meine Mappe" under "Für mich", five tiles below."""
     sections = overview_sections(None, context(Role.MEMBER))
 
     assert titles(sections) == [
+        ("Für mich", ["Meine Mappe"]),
         (
-            "Noten und Musik",
-            ["Noten", "Setlists", "Repertoire", "Meine Mappe", "Unvollständige Notensätze"],
-        )
+            "Noten",
+            ["Noten", "Notensätze", "Setlists", "Repertoire", "Unvollständige Notensätze"],
+        ),
     ]
-    assert [tile.url for tile in sections[0].tiles] == [
+    assert [tile.url for tile in sections[0].tiles] == ["/g/beispiel/folder"]
+    assert [tile.url for tile in sections[1].tiles] == [
         "/g/beispiel/music",
+        "/g/beispiel/scores",
         "/g/beispiel/setlists",
         "/g/beispiel/repertoire",
-        "/g/beispiel/folder",
         "/g/beispiel/scores?status=incomplete",
     ]
-    assert all(tile.icon and tile.description for tile in sections[0].tiles)
+    assert all(tile.icon and tile.description for section in sections for tile in section.tiles)
 
 
 def test_areas_follow_the_registry_and_drop_out_without_tiles() -> None:
     """Areas come in their fixed order, one with no visible tile or module off is missing."""
     both = overview_sections(None, context(Role.MEMBER, ("noten", "inventar"), ("board",)))
-    assert [section.area.key for section in both] == ["music", "inventory"]
+    assert [section.area.key for section in both] == ["mine", "music", "inventory", "loans"]
     # Inventar is off in this group: its area is missing, as is any area of a module not listed
     only_music = overview_sections(None, context(Role.MEMBER, ("noten",), ("board",)))
-    assert [section.area.key for section in only_music] == ["music"]
+    assert [section.area.key for section in only_music] == ["mine", "music", "loans"]
     assert overview_sections(None, context(Role.MEMBER, ())) == []
 
 
@@ -291,7 +300,7 @@ def test_a_new_module_appears_without_touching_the_template(monkeypatch) -> None
         label="Test",
         description="Test module",
         load_routers=list,
-        overview_areas=(OverviewArea("fun", "Spaß", "emoji-smile", 50),),
+        overview_areas=(OverviewArea("fun", "Spaß", "emoji-smile"),),
         tiles=(
             OverviewTile(
                 "Witze", "/jokes", icon="emoji-laugh", description="Zum Lachen.", area="fun"
@@ -302,9 +311,10 @@ def test_a_new_module_appears_without_touching_the_template(monkeypatch) -> None
 
     sections = overview_sections(None, context(Role.MEMBER, ("noten", "test")))
 
-    assert [section.area.key for section in sections] == ["fun", "music"]
-    assert sections[0].tiles[0].description == "Zum Lachen."
-    assert sections[0].tiles[0].url == "/g/beispiel/jokes"
+    # The new module comes last in the registry, so its area stands behind the music area
+    assert [section.area.key for section in sections] == ["mine", "music", "fun"]
+    assert sections[2].tiles[0].description == "Zum Lachen."
+    assert sections[2].tiles[0].url == "/g/beispiel/jokes"
 
 
 def test_module_templates_are_found() -> None:
@@ -523,16 +533,16 @@ def test_tile_without_description_stays_empty_in_english(monkeypatch) -> None:
     assert sections[0].tiles[0].description == ""
 
 
-def test_areas_with_equal_order_keep_registry_order(monkeypatch) -> None:
-    """Areas with the same ``order`` follow the registry, not the order the tiles are met in."""
+def test_areas_of_a_module_keep_the_order_the_module_lists_them(monkeypatch) -> None:
+    """Areas of one module follow its listing, not the order the tiles are met in."""
     module = ModuleSpec(
         key="test",
         label="Test",
         description="Test module",
         load_routers=list,
         overview_areas=(
-            OverviewArea("first", "Erstens", "1-circle", 50),
-            OverviewArea("second", "Zweitens", "2-circle", 50),
+            OverviewArea("first", "Erstens", "1-circle"),
+            OverviewArea("second", "Zweitens", "2-circle"),
         ),
         # The tile of the later area comes first on purpose
         tiles=(
@@ -556,3 +566,184 @@ def test_area_keys_are_unique_across_modules_and_core() -> None:
     assert all(keys)
     assert {MINE_AREA_KEY, OTHER_AREA_KEY} <= set(keys)
     assert len(keys) == len(set(keys))
+
+
+def sidebar_keys(ctx: GroupContext) -> list[str]:
+    """Lists the keys of the sidebar menus of a context in display order.
+
+    :param ctx: Context to build the sidebar for.
+    :return: Keys of ``group_nav_sections``.
+    """
+    return [section.key for section in group_nav_sections(ctx, "/g/beispiel")]
+
+
+def test_start_page_areas_follow_the_sidebar_order(monkeypatch) -> None:
+    """Sidebar and start page read one order (#735): Für mich, modules, Ausleihe, Weiteres."""
+    ctx = context(Role.EDITOR, ("noten", "mine-test"), ("board",))
+    # A module that only delivers a personal tile, so "Für mich" has something on the start page
+    own = ModuleSpec(
+        key="mine-test",
+        label="Eigenes",
+        description="Delivers a personal tile",
+        load_routers=list,
+        personal_tiles=lambda db, c: [OverviewTile("Eigene", "/own", icon="person", key="own")],
+    )
+    monkeypatch.setattr("tutti.modules.MODULES", (*MODULES, own))
+
+    sections = overview_sections(object(), ctx)
+    order = section_order(ctx.group)
+    sidebar = sidebar_keys(ctx)
+
+    owners = {"music": "noten"}
+    areas = [owners.get(section.area.key, section.area.key) for section in sections]
+    assert areas == ["mine", "noten", "loans"]
+    assert order == ["mine", "noten", "mine-test", "loans", "other"]
+    assert areas == [key for key in order if key in areas]
+    assert sidebar == [key for key in order if key in sidebar]
+    assert sidebar[0] == "mine" and sidebar[-1] == "loans"
+
+
+def test_the_order_comes_from_one_function(monkeypatch) -> None:
+    """Changing ``ordered_modules`` reorders sidebar and start page together (#738 builds on it)."""
+    ctx = context(Role.EDITOR, ("noten", "inventar"), ("board",))
+    monkeypatch.setattr(
+        "tutti.modules.ordered_modules",
+        lambda group: tuple(reversed(tuple(m for m in MODULES if m.key in group.enabled_modules))),
+    )
+
+    areas = [section.area.key for section in overview_sections(None, ctx)]
+
+    assert areas == ["mine", "inventory", "music", "loans"]
+    assert sidebar_keys(ctx) == ["mine", "inventar", "noten", "loans"]
+
+
+def test_the_loans_area_follows_the_rule_of_the_menu() -> None:
+    """ "Ausleihe" has tiles exactly when the menu has entries (#735): not for plain members."""
+    member = context(Role.MEMBER, ("noten", "inventar"))
+    keeper = context(Role.EDITOR, ("noten", "inventar"))
+
+    assert "loans" not in sidebar_keys(member)
+    assert "loans" not in [s.area.key for s in overview_sections(None, member)]
+    loans = [s for s in overview_sections(None, keeper) if s.area.key == "loans"]
+    assert "loans" in sidebar_keys(keeper)
+    assert [(t.title, t.url) for t in loans[0].tiles] == [
+        ("Ausgeliehen", "/g/beispiel/loans"),
+        ("Nach Person", "/g/beispiel/loans/people"),
+    ]
+    assert [link.url for link in group_nav_sections(keeper, "/")[-1].links] == [
+        tile.url for tile in loans[0].tiles
+    ]
+
+
+def test_every_module_menu_has_an_area_with_a_tile() -> None:
+    """Whatever the sidebar shows as a module menu, the start page shows an area for (#735)."""
+    everything = context(Role.EDITOR, ("noten", "import", "inventar", "organisation"), ("board",))
+    owners = {"music": "noten", "inventory": "inventar", "organisation": "organisation"}
+
+    menus = {key for key in sidebar_keys(everything) if key not in (MINE_AREA_KEY, "loans")}
+    areas = {
+        owners[s.area.key] for s in overview_sections(None, everything) if s.area.key in owners
+    }
+
+    assert menus == areas == {"noten", "inventar", "organisation"}
+
+
+def test_the_tiles_cover_the_main_entries_of_each_menu() -> None:
+    """Each menu entry except "Übersicht" and the personal ones has a tile with its path (#735)."""
+    everything = context(Role.EDITOR, ("noten", "import", "inventar", "organisation"), ("board",))
+    tile_paths = {
+        tile.url.split("?")[0]
+        for section in overview_sections(None, everything)
+        for tile in section.tiles
+    }
+
+    for section in group_nav_sections(everything, "/g/beispiel"):
+        if section.key == MINE_AREA_KEY:
+            continue
+        for link in section.links:
+            if link.label == "Übersicht":
+                continue
+            assert link.url in tile_paths, (section.key, link.label)
+
+
+def test_a_saved_area_order_is_ignored_but_tile_order_and_hiding_work() -> None:
+    """Old layouts with an area order still read; only the tiles follow them (#735)."""
+    ctx = context(Role.EDITOR, ("noten", "inventar"), ("board",))
+    ctx.membership.overview_prefs = {
+        "areas": ["loans", "inventory", "music"],
+        "tiles": {"music": ["setlists", "scores"]},
+        "hidden": ["folder"],
+    }
+
+    sections = overview_sections(None, ctx)
+
+    assert [s.area.key for s in sections] == ["mine", "music", "inventory", "loans"]
+    music = [t.key for t in sections[1].tiles]
+    # The saved order puts setlists before scores; tiles it does not name follow their predecessor
+    assert music.index("setlists") < music.index("scores")
+    assert "folder" not in [t.key for s in sections for t in s.tiles]
+
+
+def test_every_entry_of_for_me_is_a_tile_in_the_same_order() -> None:
+    """Each entry of the menu "Für mich" is a tile on the start page, in the same order (#735)."""
+    ctx = context(Role.EDITOR, ("noten", "inventar", "organisation"), ("board",))
+
+    menu = next(s for s in group_nav_sections(ctx, "/", True) if s.key == MINE_AREA_KEY)
+    area = next(s for s in overview_sections(None, ctx, calendar=True) if s.area.key == "mine")
+
+    assert [link.label for link in menu.links] == [tile.title for tile in area.tiles]
+    assert [link.url for link in menu.links] == [tile.url for tile in area.tiles]
+    assert "Meine Mappe" in [tile.title for tile in area.tiles]
+    assert all(tile.icon and tile.description for tile in area.tiles)
+
+
+def test_the_calendar_tile_follows_the_instance_switch() -> None:
+    """Without the calendar subscription the sidebar and the start page both leave it out."""
+    ctx = context(Role.EDITOR, ("noten", "inventar", "organisation"), ("board",))
+
+    def titles_of(calendar: bool) -> list[str]:
+        mine = next(
+            s for s in overview_sections(None, ctx, calendar=calendar) if s.area.key == "mine"
+        )
+        return [tile.title for tile in mine.tiles]
+
+    assert "Kalender-Abo" in titles_of(True)
+    assert "Kalender-Abo" not in titles_of(False)
+
+
+def test_the_importer_without_noten_has_its_own_area_where_the_menu_is() -> None:
+    """Without the score archive "Import" is a menu and an area at the same place (#735)."""
+    ctx = context(Role.EDITOR, ("import", "inventar"), ("board",))
+
+    sections = overview_sections(None, ctx)
+    areas = [s.area.key for s in sections]
+
+    assert "other" not in areas
+    imports = next(s for s in sections if s.area.key == "import")
+    assert [tile.title for tile in imports.tiles] == ["PDF-Import"]
+    order = [k for k in sidebar_keys(ctx) if k in ("import", "inventar")]
+    assert [k for k in areas if k in ("import", "inventory")] == ["import", "inventory"]
+    assert order == ["import", "inventar"]
+
+
+def test_plain_member_start_page_tiles_are_reachable_from_the_sidebar() -> None:
+    """Every tile of a plain member's start page also stands in the sidebar (#735)."""
+    member = context(Role.MEMBER, ("noten", "inventar", "organisation"))
+    nav_urls = {
+        link.url
+        for section in group_nav_sections(member, "/", calendar=True)
+        for link in section.links
+    }
+    tile_urls = {tile.url for section in overview_sections(None, member) for tile in section.tiles}
+
+    # Filters of a listed page (?status=...) and the Noten start page (the area heading) do not
+    # need an entry of their own
+    paths = {url.split("?")[0] for url in tile_urls}
+    assert paths <= nav_urls | {"/g/beispiel/music"}, paths - nav_urls
+    tile_keys = {tile.key for section in overview_sections(None, member) for tile in section.tiles}
+    assert not tile_keys & {
+        "inventory-scan",
+        "inventory-maintenance",
+        "inventory-counts",
+        "organisation-helpers",
+    }

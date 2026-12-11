@@ -847,9 +847,6 @@ msgstr "Only counts are kept, not who downloaded what."
 msgid "Als CSV"
 msgstr "As CSV"
 
-msgid "Kosten und Fälligkeiten"
-msgstr "Costs and due dates"
-
 msgid "Statistik"
 msgstr "Statistics"
 
@@ -1002,8 +999,11 @@ msgstr "added: {keys}"
 msgid "entfernt: {keys}"
 msgstr "removed: {keys}"
 
-msgid "Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo drucken sie nicht."
-msgstr "PDF printouts like the loan slip and the shift plan need the logo as PNG or JPEG, WebP works too. They do not print an SVG logo."
+msgid "Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo wandelt Tutti dafür beim Hochladen in ein PNG um."
+msgstr "PDF printouts like the loan slip and the shift plan need the logo as PNG or JPEG, WebP works too. Tutti converts an SVG logo to a PNG for them when it is uploaded."
+
+msgid "Das Logo kann nicht gedruckt werden, bitte ein PNG hochladen. Auf dem Bildschirm erscheint es weiter."
+msgstr "The logo cannot be printed, please upload a PNG. It still appears on screen."
 
 msgid "Rolle angelegt"
 msgstr "Role created"
@@ -1022,3 +1022,96 @@ msgstr "Roles changed"
 
 msgid "Mitglied entfernt"
 msgstr "Member removed"
+
+msgid "Hochgeladene Datei"
+msgstr "Uploaded file"
+
+msgid "Dateiname"
+msgstr "File name"
+
+msgid "Dateigröße"
+msgstr "File size"
+
+msgid "%(size)s B"
+msgstr "%(size)s B"
+
+msgid "Größe in Pixeln"
+msgstr "Size in pixels"
+
+msgid "Hochgeladen"
+msgstr "Uploaded"
+
+msgid "unbekannt"
+msgstr "unknown"
+
+msgid "Druckfassung"
+msgstr "Print version"
+
+msgid "Druckfassung bereit"
+msgstr "Print version ready"
+
+msgid "Druckfassung fehlgeschlagen"
+msgstr "Print version failed"
+
+msgid "noch nicht erstellt"
+msgstr "not made yet"
+
+msgid "Notensätze vollständig"
+msgstr "Score sets complete"
+
+msgid "Notensätze unvollständig"
+msgstr "Score sets incomplete"
+
+msgid "Notensätze ohne Stimmen"
+msgstr "Score sets without parts"
+
+msgid "Aufträge (30 Tage)"
+msgstr "Jobs (30 days)"
+
+msgid "Seiten (30 Tage)"
+msgstr "Pages (30 days)"
+
+msgid "Mittlere Wartezeit"
+msgstr "Average wait"
+
+msgid "Mittlere Dauer"
+msgstr "Average duration"
+
+msgid "Anschaffung (€)"
+msgstr "Purchase (€)"
+
+msgid "Reihenfolge der Module"
+msgstr "Order of the modules"
+
+msgid "Sidebar, Startseite, Verwaltung und Statistik zeigen die Module in dieser Reihenfolge."
+msgstr "Sidebar, start page, administration and statistics show the modules in this order."
+
+msgid "Startseite und „Für mich“ stehen immer oben, „Ausleihe“ unten."
+msgstr "Start page and \"For me\" always come first, \"Loans\" last."
+
+msgid "%(module)s nach oben"
+msgstr "Move %(module)s up"
+
+msgid "%(module)s nach unten"
+msgstr "Move %(module)s down"
+
+msgid "Kein Modul eingeschaltet."
+msgstr "No module switched on."
+
+msgid "Standardreihenfolge wiederherstellen"
+msgstr "Restore default order"
+
+msgid "Reihenfolge gespeichert."
+msgstr "Order saved."
+
+msgid "Standardreihenfolge wiederhergestellt."
+msgstr "Default order restored."
+
+msgid "Unbekanntes Modul in der Reihenfolge."
+msgstr "Unknown module in the order."
+
+msgid "Ein Modul steht mehrfach in der Reihenfolge."
+msgstr "A module appears more than once in the order."
+
+msgid "Zu viele Module in der Reihenfolge."
+msgstr "Too many modules in the order."

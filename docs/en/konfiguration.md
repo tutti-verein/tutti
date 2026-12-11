@@ -10,7 +10,7 @@ All values come from the environment, see [.env.example](../../.env.example). Th
 | `SECRET_KEY` | Signs the sessions, generate with `openssl rand -hex 32` |
 | `SECRET_KEY_PREVIOUS` | Only during a key change: the previous `SECRET_KEY`. Sessions made with it stay valid and are re-signed with the new key, see [Rotate secrets](betrieb.md#rotate-secrets) |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Database. The password ends up in a URL, so use only URL-safe characters |
-| `POSTGRES_VERSION` | Tag of `pgautoupgrade/pgautoupgrade`, default `18-alpine`. A higher major version upgrades the database on start, see [Updating Postgres](sicherung-und-updates.md#postgres) |
+| `POSTGRES_VERSION` | Tag of `pgautoupgrade/pgautoupgrade`, default `19-alpine`. A higher major version upgrades the database on start, see [Updating Postgres](sicherung-und-updates.md#postgres) |
 | `TUTTI_DB_DIR` | Host path of the database |
 | `TUTTI_DATA_DIR` | Host path of the PDFs, logos, imports, and exports |
 | `PUID`, `PGID` | User of the app container, must be able to write to `TUTTI_DATA_DIR` |
@@ -23,7 +23,7 @@ All values come from the environment, see [.env.example](../../.env.example). Th
 | `OIDC_EMAIL_FROM_USERNAME` | `false` (default). `true` takes the email address from `preferred_username`, otherwise from `upn`, when the `email` claim is missing and the value looks like an address (never Entra guest accounts with `#EXT#`). Only right when the sign-in name is the real mail address, so with Entra ID when the UPN equals the address of the mailbox, **and** users cannot change their sign-in name at the provider themselves (with Entra ID the administrator assigns the UPN). The address taken over is also used to find a user by address (for example as new owner of a group) and appears in the API. A sign-in name users can edit would let them impersonate someone else. Otherwise emails and the Gravatar lookup also go to a wrong address. An existing `email` claim always takes precedence. The profile shows each member their address and which claim it came from, see [Microsoft Entra ID](anmeldung.md#microsoft-entra-id) |
 | `OIDC_API_AUDIENCE` | Expected `aud` of the access tokens for the API (see [Signing in to the API](api-anmelden.md)). Empty disables the API, and its routes then respond with 404 |
 | `OIDC_API_SCOPES` | Scopes the native app requests, published under `/api/v1/server`. Empty takes `OIDC_SCOPES`. With Entra with API required: a scope of your own API, e.g. `api://<client-id>/access_as_user` |
-| `OIDC_API_ISSUER` | Issuer of the native app's access tokens, if it differs from `OIDC_ISSUER` (Authentik: a separate provider and therefore a separate issuer `https://<host>/application/o/<slug-der-app>/`). Empty takes `OIDC_ISSUER`. `/api/v1/server` publishes this issuer and its discovery URL, and the API checks `iss` against it. With Entra and Authentik, the start checks it like `OIDC_ISSUER` |
+| `OIDC_API_ISSUER` | Issuer of the native app's access tokens, if it differs from `OIDC_ISSUER` (Authentik: a separate provider and therefore a separate issuer `https://<host>/application/o/<slug-of-the-app>/`). Empty takes `OIDC_ISSUER`. `/api/v1/server` publishes this issuer and its discovery URL, and the API checks `iss` against it. With Entra and Authentik, the start checks it like `OIDC_ISSUER` |
 | `OIDC_API_CLIENT_ID` | Client ID of the native app at the IdP, published under `/api/v1/server`. Empty takes `OIDC_API_AUDIENCE` (the same with PocketID) |
 | `INSTANCE_NAME` | Name of the installation in the app's server list, default `Tutti` |
 | `DEFAULT_LANGUAGE` | Language of the interface and the API texts when neither the language choice in the user menu nor the browser (`Accept-Language`) names a supported language: `de` (default) or `en`. Set `en` for an English instance (such as a demo) |
@@ -85,17 +85,17 @@ SMTP_HOST=mail.example.org
 SMTP_SECURITY=none
 SMTP_FROM_ADDRESS=tutti@example.org
 
-# Brevo: Port 587 mit STARTTLS (Standard), Anmeldung mit den SMTP-Zugangsdaten des Kontos
+# Brevo: port 587 with STARTTLS (default), sign in with the SMTP credentials of the account
 SMTP_HOST=smtp-relay.brevo.com
 SMTP_USER=<login>
 SMTP_FROM_ADDRESS=tutti@example.org
 
-# Mailgun: 587 mit STARTTLS (Standard), für 465 zusätzlich SMTP_SECURITY=ssl
+# Mailgun: 587 with STARTTLS (default); for 465 also set SMTP_SECURITY=ssl
 SMTP_HOST=smtp.mailgun.org
 SMTP_USER=postmaster@mg.example.org
 SMTP_FROM_ADDRESS=tutti@mg.example.org
 
-# Allgemeiner Mailanbieter mit SSL auf 465
+# Generic mail provider with SSL on 465
 SMTP_HOST=smtp.example.org
 SMTP_SECURITY=ssl
 SMTP_USER=tutti@example.org

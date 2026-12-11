@@ -31,6 +31,7 @@ from tutti.models import (
 from tutti.modules.noten.access import WRITE, WriteAccess
 from tutti.modules.noten.catalog.columns import columns_of, normalize_column_keys
 from tutti.modules.noten.catalog.service import (
+    GAPS_FILTER,
     LENT_CANNOT_DELETE,
     LOAN_FILTERS,
     PAGE_SIZES,
@@ -61,6 +62,7 @@ from tutti.modules.noten.scores.lineup import (
     lineup_from_files,
     lineup_gaps,
     parse_parts,
+    parts_overview,
     refresh_status,
     set_lineup,
 )
@@ -307,7 +309,7 @@ def score_list(
     :param q: Search term.
     :param composer: Composer filter.
     :param genre: Genre filter.
-    :param status_filter: Status filter, unknown values are ignored.
+    :param status_filter: Status filter or ``gaps`` (missing and incomplete), others are ignored.
     :param loan: ``lent`` or ``overdue``, other values are ignored.
     :param sort: ``purchase_date`` for roles with ``noten.schreiben``, otherwise by title.
     :param page: Page number, starting at 1.
@@ -319,6 +321,7 @@ def score_list(
         composer=composer,
         genre=genre,
         status=ScoreSetStatus(status_filter) if status_filter in ScoreSetStatus else None,
+        gaps=status_filter == GAPS_FILTER,
         loan=loan if loan in LOAN_FILTERS else None,
         sort=sort if sort in SORTS and ctx.can(WRITE) else "title",
         page=page,
@@ -420,6 +423,7 @@ def score_set_detail(
     score_set: GroupScoreSet,
     db: DbSession,
     voices: Literal["all", "mine"] | None = None,
+    open_file: Annotated[uuid.UUID | None, Query(alias="open")] = None,
 ) -> HTMLResponse:
     """Shows a score set with its files; members see their own parts first.
 
@@ -428,10 +432,12 @@ def score_set_detail(
     :param score_set: Score set from the path, already checked against the group.
     :param db: Database session of the request.
     :param voices: ``mine`` or ``all``; without it members get ``mine``, editors ``all``.
+    :param open_file: ``open=<file id>``: unfold the group of this file (redirect after editing it).
     :return: Rendered detail page.
     """
     own_instruments = ctx.membership.instruments
     only_own = voices == "mine" if voices else not ctx.can(WRITE)
+    visible = select_visible_files(score_set.files, own_instruments, only_own=only_own)
     # The short link is created on the first visit and stays for good (#216); a read-only
     # account shows only codes that already exist
     code = link_for(
@@ -446,9 +452,16 @@ def score_set_detail(
             "ctx": ctx,
             "score_set": score_set,
             "own_instruments": own_instruments,
-            "visible": select_visible_files(score_set.files, own_instruments, only_own=only_own),
+            "visible": visible,
+            # Lineup and files merged into one group per instrument (#731)
+            "overview": parts_overview(
+                score_set,
+                visible.files,
+                own_instruments,
+                only_own=visible.is_filtered,
+                open_file=open_file,
+            ),
             "instruments": db.scalars(select(Instrument).order_by(Instrument.sort_order)).all(),
-            "gaps": lineup_gaps(score_set),
             "loan": loan,
             # The receipt of the last return (#423), for who may lend while nothing is out
             "last_return": last_return(db, ctx.group.id, SCORE_SET_KIND, score_set.id)
@@ -709,14 +722,14 @@ NO_TUNING = "-"
 
 
 def lineup_redirect(ctx: WriteAccess, score_set: ScoreSet) -> Response:
-    """Answers a change of the lineup with the lineup section of the score set.
+    """Answers a change of the lineup with the parts overview of the score set.
 
     :param ctx: Group context of the request.
     :param score_set: Score set of the group.
     :return: Redirect to the score set, all parts shown.
     """
     return RedirectResponse(
-        f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all#lineup-heading",
+        f"/g/{ctx.group.slug}/scores/{score_set.id}?voices=all#parts-heading",
         status.HTTP_303_SEE_OTHER,
     )
 

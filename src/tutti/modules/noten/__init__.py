@@ -165,10 +165,17 @@ MODULE = ModuleSpec(
         # "Meine Mappe"; their pages share the setlist routes
         NavEntry("repertoire", _l("Repertoire"), "journal-bookmark", "/repertoire"),
         # The member's folder of the current setlist, listed in "Für mich" (#466)
-        NavEntry("folder", _l("Meine Mappe"), "folder2-open", "/folder", mine=True),
+        NavEntry(
+            "folder",
+            _l("Meine Mappe"),
+            "folder2-open",
+            "/folder",
+            mine=True,
+            description=_l("Deine Stimmen für die aktuelle Setlist."),
+        ),
     ),
     nav_icon="file-music",
-    overview_areas=(OverviewArea("music", _l("Noten und Musik"), "file-music", 100),),
+    overview_areas=(OverviewArea("music", _l("Noten"), "file-music"),),
     tiles=(
         # Like the inventory: the tile of the module leads to its start page
         OverviewTile(
@@ -178,6 +185,15 @@ MODULE = ModuleSpec(
             description=_l("Notensätze suchen, ansehen und herunterladen."),
             area="music",
             key="scores",
+        ),
+        # The menu entry "Notensätze"; the tile "Noten" above leads to the start page
+        OverviewTile(
+            _l("Notensätze"),
+            "/scores",
+            icon="music-note-list",
+            description=_l("Alle Notensätze durchsuchen und filtern."),
+            area="music",
+            key="score-sets",
         ),
         OverviewTile(
             _l("Setlists"),
@@ -195,14 +211,7 @@ MODULE = ModuleSpec(
             area="music",
             key="repertoire",
         ),
-        OverviewTile(
-            _l("Meine Mappe"),
-            "/folder",
-            icon="folder2-open",
-            description=_l("Deine Stimmen für die aktuelle Setlist."),
-            area="music",
-            key="folder",
-        ),
+        # "Meine Mappe" is a tile of "Für mich", made from its menu entry (#735)
         OverviewTile(
             _l("Unvollständige Notensätze"),
             "/scores?status=incomplete",

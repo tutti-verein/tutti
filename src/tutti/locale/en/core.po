@@ -1697,3 +1697,46 @@ msgstr "You are being forwarded to the sign-in."
 #: modules/__init__.py (overview area)
 msgid "Weiteres"
 msgstr "More"
+
+#: build_info.py (changelog categories, same order as the release notes, #682)
+msgid "Brechende Änderungen"
+msgstr "Breaking changes"
+
+msgid "Sicherheit"
+msgstr "Security"
+
+msgid "Neue Funktionen"
+msgstr "Features"
+
+msgid "Verbesserungen"
+msgstr "Enhancements"
+
+msgid "Fehlerbehebungen"
+msgstr "Bug fixes"
+
+msgid "Dokumentation"
+msgstr "Documentation"
+
+msgid "Tests"
+msgstr "Tests"
+
+msgid "Gelöschter Eintrag"
+msgstr "Deleted entry"
+
+msgid "fällig seit"
+msgstr "due since"
+
+msgid "%(num)s weiterer Eintrag und die ganze Liste"
+msgid_plural "%(num)s weitere Einträge und die ganze Liste"
+msgstr[0] "%(num)s more entry and the whole list"
+msgstr[1] "%(num)s more entries and the whole list"
+
+msgid "Nichts braucht gerade Aufmerksamkeit."
+msgstr "Nothing needs attention right now."
+
+msgid "Zur Startseite von %(name)s"
+msgstr "To the start page of %(name)s"
+
+# Sidebar entry of the group start page (formerly "Übersicht")
+msgid "Startseite"
+msgstr "Home"

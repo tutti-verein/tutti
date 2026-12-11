@@ -324,6 +324,9 @@ def test_app_admin_overview(client: TestClient, settings: Settings, db_session: 
     page = client.get("/admin/stats").text
 
     assert "Statistik-Konto" in page and "Nicht zu sehen" not in page
+    # Every table sits in a card with its title, no caption or loose headings (#744)
+    assert '<section class="nw-card nw-stat-card"' in page
+    assert "<caption>" not in page and '<h3 class="mt-4' not in page
 
 
 def test_api_statistics(client: TestClient, settings: Settings, db_session: Session) -> None:
@@ -500,3 +503,59 @@ def test_the_statistics_never_leave_the_import_unfinished(
     db_session.refresh(job)
 
     assert job.status == ImportJobStatus.DONE
+
+
+def test_account_views_write_numbers_like_the_group_page_in_both_languages() -> None:
+    """Expects thousands separators, sizes and the per-area table in German and English (#744)."""
+    from tutti.i18n import reset_language, set_language
+    from tutti.stats.page import build_account_views
+    from tutti.stats.read import AccountRow, FigureValue, ModuleFigures
+
+    section = ModuleFigures(
+        "inventar",
+        "Inventar",
+        [
+            FigureValue("inventar.items_total", "Gegenstände", 13000, False),
+            FigureValue("inventar.items_a", "x", 4630, False, "Instrumente", "Gegenstände"),
+            FigureValue("inventar.value_a", "y", 1500, False, "Instrumente", "Anschaffung (€)"),
+        ],
+    )
+    row = AccountRow(
+        "Verein",
+        2,
+        {"members": 1234, "sets_complete": 4000, "sets_missing": 630},
+        {"quota_storage": 1342177280},
+        [section],
+    )
+
+    token = set_language("de")
+    try:
+        (german,) = build_account_views([row])
+    finally:
+        reset_language(token)
+    token = set_language("en")
+    try:
+        (english,) = build_account_views([row])
+    finally:
+        reset_language(token)
+
+    assert (german.members, german.sets, german.storage) == ("1.234", "4.630", "1,25 GB")
+    assert german.modules[0].rows == [("Gegenstände", "13.000")]
+    table = german.modules[0].table
+    assert table is not None and table.rows == [("Instrumente", ["4.630", "1.500"])]
+    assert (english.members, english.storage) == ("1,234", "1.25 GB")
+    assert english.modules[0].rows == [("Gegenstände", "13,000")]
+
+
+def test_app_admin_overview_formats_and_aligns_numbers(
+    client: TestClient, settings: Settings, db_session: Session
+) -> None:
+    """Expects the overview to use the stat table with right-aligned, formatted values (#744)."""
+    group = fresh_group(db_session)
+    make_score_set(db_session, group, "Nicht zu sehen")
+    snapshot_all(db_session)
+    log_in(client, make_user(db_session, is_admin=True), settings)
+
+    page = client.get("/admin/stats").text
+
+    assert 'class="table nw-stat-table"' in page and "nw-usage" not in page

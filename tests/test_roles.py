@@ -22,8 +22,8 @@ from tutti.models import Group, GroupRole, Role, RolePermission
 from tutti.modules import MODULES, ModuleSpec, NavEntry, all_permissions
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, Permission
 
-# Members read the organisation module and tick off their own tasks there (#441)
-MEMBER_ORGANISATION = {"organisation.lesen", "organisation.eigene"}
+# Members read the organisation module and tick off their own tasks there (#441, #590)
+MEMBER_ORGANISATION = {"organisation.lesen", "organisation.eigene", "ausschuss.eigene"}
 
 
 def context_of(db: Session, group: Group, role: Role):

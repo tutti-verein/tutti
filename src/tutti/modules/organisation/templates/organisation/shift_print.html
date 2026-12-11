@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Print view of the shift plan (#541, #606, shift_routes.print_shift_plan): a sheet per day in A4 or A3 landscape
    (print.css, @page shiftplan and shiftplan-a3) that looks like the PDF (shift_pdf.py): the letterhead of the group
-   (logo at the top right, never an SVG like in the PDF; group name and title in the heading font, the title in the
+   (logo at the top right, an SVG too, which the browser draws and the PDF converts; group name and title in the heading font, the title in the
    primary colour), the day, then the times on the left and a column per area under a bar in the colour of the area,
    with responsible people, first and last; in the cells the people ("?" for vorläufig, own time), placeholders and a
    "?" per open place. Names wrap and stand in two columns where a cell is wide enough. print.js shrinks each day to
@@ -11,24 +11,13 @@
    a yellow highlight behind the name of a person not asked yet (only with organisation.helfer), a legend at the foot of each sheet,
    outside the fitted block, which is measured shorter by its height. Unlike the PDF the view always writes the number
    missing; print.js shrinks the day instead.
-   The toolbar never prints. Context: project, group, grids, back, pdf_url, paper, papers (label and link per paper),
-   marks (PlanMarks), marks_on, marks_urls, can_helpers, gap_text, logo, day_title, overflow_note, design_url,
+   The toolbar never prints. Context: project, group, grids, back_url, pdf_url, paper, papers (label and link per paper),
+   marks (PlanMarks), marks_on, marks_urls, can_helpers, gap_text, day_title, overflow_note, design_url,
    logo_url, drawn_on and the labels. #}
-<!doctype html>
-<html lang="{{ current_language() }}">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <title>{{ _("Schichtplan %(project)s", project=project.name) }} · {{ group.name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
-  <link rel="stylesheet" href="{{ design_url }}">
-  <script src="{{ url_for('static', path='js/print.js') }}" defer></script>
-</head>
-<body>
-  <div class="toolbar">
-    <a href="{{ back }}">{{ _("Zurück") }}</a>
+{% extends "print/base.html" %}
+{% from "print/_sheet_head.html" import sheet_head with context %}
+{% block title %}{{ _("Schichtplan %(project)s", project=project.name) }} · {{ group.name }}{% endblock %}
+{% block toolbar_before %}
     <nav class="variants" aria-label="{{ _("Papierformat") }}">
       {% for key, (label, url) in papers.items() %}
       <a href="{{ url }}"{% if key == paper %} aria-current="page"{% endif %}>{{ label }}</a>
@@ -41,21 +30,15 @@
       <a href="{{ marks_urls[true] }}"{% if marks_on %} aria-current="page"{% endif %}>{{ _("An") }}</a>
     </nav>
     <a href="{{ pdf_url }}">{{ _("PDF") }}</a>
-    <button type="button" data-print>{{ _("Drucken") }}</button>
-  </div>
+{% endblock %}
+{% block content %}
   {% macro roles(label, entries) %}{% if entries %}<small>{{ label }}: {% for entry in entries %}{{ entry.text }}{% if not loop.last %}, {% endif %}{% endfor %}</small>{% endif %}{% endmacro %}
   {% for grid in grids %}
   <main class="sheet shift-sheet shift-{{ paper }}">
     {# With marks the legend below takes 5 mm (7 mm on A3) of the page, the table is fitted to the rest #}
     {% if marks.active %}{% set fit_height = '262mm' if paper == 'a3' else '185mm' %}{% else %}{% set fit_height = '269mm' if paper == 'a3' else '190mm' %}{% endif %}
     <div class="sheet-body" data-fit data-fit-height="{{ fit_height }}" data-fit-min="0.65">
-      <header class="letterhead">
-        {% if logo %}<img src="{{ logo_url }}" alt="{{ _('Logo %(name)s', name=group.name) }}">{% endif %}
-        <div>
-          <p class="group-name">{{ group.name }}</p>
-          <h1>{{ _("Schichtplan %(project)s", project=project.name) }}</h1>
-        </div>
-      </header>
+      {{ sheet_head(group, logo_url, _("Schichtplan %(project)s", project=project.name), variant="letterhead") }}
       <p class="shift-day">
         <span class="day-title">{{ day_title(grid) }}</span>
         <span class="stand">{{ _("Stand %(date)s", date=drawn_on|date_de) }}</span>
@@ -116,5 +99,4 @@
   {% else %}
   <main class="sheet shift-sheet shift-{{ paper }}"><p>{{ _("Der Schichtplan hat noch keine Tage.") }}</p></main>
   {% endfor %}
-</body>
-</html>
+{% endblock %}

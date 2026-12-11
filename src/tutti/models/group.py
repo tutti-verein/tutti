@@ -54,6 +54,20 @@ class Group(Base):
     name: Mapped[str]
     account_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("accounts.id"))
     logo_path: Mapped[str | None]
+    # What the upload told about the logo (#743): the client file name (cleaned), the time and the
+    # uploader; all empty for logos uploaded before and after the logo is removed
+    logo_original_name: Mapped[str | None] = mapped_column(String(255))
+    logo_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # use_alter keeps the table order free of the groups-users cycle (users.default_group_id), the
+    # factory reset deletes tables in that order
+    logo_uploaded_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_groups_logo_uploaded_by_id_users",
+        )
+    )
     print_heading_font_path: Mapped[str | None]
     print_heading_font_name: Mapped[str | None]
     print_primary_color: Mapped[str] = mapped_column(default="#1c1917")
@@ -65,6 +79,10 @@ class Group(Base):
     enabled_modules: Mapped[list[str]] = mapped_column(
         ARRAY(String), server_default=text("'{noten}'")
     )
+    # Order of the modules in sidebar, start page, administration and statistics (#738): module
+    # keys, first to last. NULL means the default order of the registry; modules missing from the
+    # list (switched on later) follow at the end, keys no module claims are ignored.
+    module_order: Mapped[list[str] | None] = mapped_column(ARRAY(String))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     # Last change number handed out for score sets and setlists of the group (offline sync of
     # the app). Raising it locks the row until commit, so changes commit in number order.
@@ -82,6 +100,7 @@ class Group(Base):
     slip_guardian_line: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
     account: Mapped[Account] = relationship()
+    logo_uploaded_by: Mapped[User | None] = relationship(foreign_keys=[logo_uploaded_by_id])
 
 
 class GroupRole(Base):
@@ -172,8 +191,9 @@ class Membership(Base):
     group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("groups.id", ondelete="CASCADE"))
     # Last day the member used the group, to the day; only this date is kept, not what they did
     last_seen_on: Mapped[date | None] = mapped_column(Date)
-    # Personal layout of the overview page (#672): ``{"areas": [area key…], "tiles": {area key:
-    # [tile key…]}, "hidden": [tile key…]}``, ``NULL`` for the default order of the registry.
+    # Personal layout of the overview page (#672): ``{"tiles": {area key: [tile key…]},
+    # "hidden": [tile key…]}``, ``NULL`` for the default order of the registry. The order of the
+    # areas is fixed since #735; an old ``"areas"`` list is ignored.
     # JSONB on the membership because the setting belongs to one person in one group and only ever
     # travels as a whole (page, API); lists of stable keys, never labels or paths, so a renamed or
     # removed tile does no harm. Format and merge rule: ``tutti.overview_prefs``.

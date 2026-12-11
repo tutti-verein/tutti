@@ -24,6 +24,7 @@ from tests.test_import_review import form_for, instrument, parts_of
 from tests.test_quotas import account_with
 from tutti.config import Settings
 from tutti.forscore import encode_key, join_composer
+from tutti.forscore.archive import archive, gzip_bytes
 from tutti.models import (
     Group,
     GroupRole,
@@ -341,6 +342,42 @@ def test_api_upload_returns_forscore_jobs_with_setlist(
     (job,) = response.json()
     assert job["source"] == "forscore"
     assert job["setlist_id"] == str(only_setlist(db_session).id)
+
+
+def test_upload_with_separator_entries_in_files_is_accepted(
+    client: TestClient, settings: Settings, db_session: Session, editor: User
+) -> None:
+    """A real forScore export lists a separator in ``files`` with an empty pdfData; the upload is
+    accepted (303, no 400), the heading is kept and only the real PDF becomes a job (#769)."""
+    log_in(client, editor, settings)
+    path, piece_fields, pdf = entry_file(
+        "m.pdf", "Beispielmarsch Trompete 1", "Trompete", "Trompete in B 1"
+    )
+    placeholder = {
+        "0F1E2D3C-0000-4000-8000-000000000003|title": "Erster Teil",
+        "0F1E2D3C-0000-4000-8000-000000000003|libraries": "Konzert",
+        "pdfData": b"",
+    }
+    piece = {f"{path}|{name}": value for name, value in piece_fields.items()}
+    piece["pdfData"] = b"\0" * 16 + pdf
+    data = gzip_bytes(
+        archive(
+            {
+                "setlist": [heading("Erster Teil"), line("Beispielmarsch", "m.pdf")],
+                "files": [placeholder, piece],
+            }
+        )
+    )
+
+    response = upload_web(client, data)
+
+    assert response.status_code == 303
+    setlist = only_setlist(db_session)
+    assert [(e.kind, e.text) for e in entries_of(db_session, setlist)] == [
+        (SetlistEntryKind.HEADING, "Erster Teil"),
+        (SetlistEntryKind.HEADING, f"{PENDING_PREFIX}Beispielmarsch"),
+    ]
+    assert len(jobs_of(db_session)) == 1
 
 
 # --- refused uploads -------------------------------------------------------------------------

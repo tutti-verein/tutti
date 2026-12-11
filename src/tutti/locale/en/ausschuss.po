@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss" (#590). One file per area keeps parallel
+# changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Sitzungen und Protokolle des Vereinsausschusses: Tagesordnung, Beschlüsse und Aufgaben, die von Sitzung zu Sitzung weiterlaufen."
+msgstr "Meetings and minutes of the club committee: agenda, decisions and tasks that carry on from meeting to meeting."
+
+msgid "Sitzungen, Tagesordnungen, Protokolle, Beschlüsse und Aufgaben ansehen"
+msgstr "View meetings, agendas, minutes, decisions and tasks"
+
+msgid "Sitzungen planen, Themen einreichen und Protokoll führen"
+msgstr "Plan meetings, submit topics and keep the minutes"
+
+msgid "Protokolle abschließen und wieder öffnen, Sitzungen löschen"
+msgstr "Close and reopen minutes, delete meetings"
+
+msgid "Vertrauliche Punkte (Personal, Minderjährige, Finanzen Einzelner) sehen und schreiben"
+msgstr "View and write confidential items (staff, minors, finances of individuals)"
+
+msgid "Vorlagen, Rubriken und Besetzung des Ausschusses pflegen"
+msgstr "Maintain templates, rubrics and the line-up of the committee"
+
+msgid "Eigene Aufgaben aus Sitzungen sehen und abhaken"
+msgstr "View and tick off your own tasks from meetings"
+
+msgid "Sitzungen, Protokolle, Beschlüsse und Aufgaben des Ausschusses."
+msgstr "Meetings, minutes, decisions and tasks of the committee."
+
+msgid "Noch keine Sitzungen."
+msgstr "No meetings yet."
+
+msgid "Sitzungen, Tagesordnungen und Protokolle kommen mit den nächsten Ausbaustufen des Moduls."
+msgstr "Meetings, agendas and minutes come with the next stages of the module."
+
+msgid "Sitzungen, Protokolle, Beschlüsse und Aufgaben des Vereinsausschusses."
+msgstr "Meetings, minutes, decisions and tasks of the club committee."

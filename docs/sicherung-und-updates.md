@@ -95,23 +95,69 @@ Releases dürfen übersprungen werden, die Migrationen laufen nacheinander. Ein 
 
 ### Postgres
 
-Patches kommen mit dem nächsten Pull des Major-Tags (`POSTGRES_VERSION=18-alpine`).
+Patches kommen mit dem nächsten Pull des Major-Tags (`POSTGRES_VERSION=19-alpine`). Der Standard ist Postgres 19, die Variante bleibt die, mit der die Datenbank angelegt wurde.
 
-Für ein neues Major reicht ein höherer Wert in `POSTGRES_VERSION`, etwa `19-alpine`. Beim nächsten Start führt pgautoupgrade `pg_upgrade` aus und indiziert danach alle Datenbanken neu. Das Volume liegt unter `/var/lib/postgresql`, die Daten selbst in `<TUTTI_DB_DIR>/<major>/docker`. Weil pgautoupgrade mit `--link` arbeitet und den alten Stand löscht, gibt es ohne Kopie keinen Rückweg:
+#### Major-Update, etwa von 18 auf 19
 
-1. `pg_dumpall` bei laufender Datenbank (`umask 077`, die Datei enthält Passwort-Hashes):
+Für ein neues Major reicht ein höherer Wert in `POSTGRES_VERSION`. Beim Start führt pgautoupgrade `pg_upgrade` aus und indiziert danach alle Datenbanken neu. Das Volume liegt unter `/var/lib/postgresql`, die Daten selbst in `<TUTTI_DB_DIR>/<major>/docker`. Weil pgautoupgrade mit `--link` arbeitet und den alten Stand löscht, gibt es ohne Kopie keinen Rückweg. Das Update läuft deshalb nie unbemerkt beim Deploy, sondern einmal von Hand und pro Instanz einzeln.
+
+1. **Vorbereiten.** Die Release-Notes der neuen Version lesen (bei übersprungenen Majors alle) und prüfen, ob etwas davon die Installation betrifft, etwa entfernte Einstellungen oder ein geändertes Verhalten. **Vor dem Einspielen des Tutti-Releases, das den Standard auf 19 hebt,** `POSTGRES_VERSION` in der `.env` auf die bisherige Version pinnen (`18-alpine` bzw. `18-debian`, je nach Variante). Sonst startet der neue Standard der Compose das Upgrade beim nächsten `docker compose up` unbemerkt. Das betrifft vor allem Installationen nach dem Schnellstart, die `POSTGRES_VERSION` nie in die `.env` eingetragen haben. Erst danach das Release einspielen, das alte Major läuft weiter. Vorher zählen, was nach dem Update gleich bleiben muss, etwa Gruppen, Noten und Mitglieder (Zahlen notieren).
+
+2. **Dump.** `pg_dumpall` bei laufender Datenbank, die Datei bekommt Rechte nur für den Besitzer, denn sie enthält Passwort-Hashes:
 
    ```bash
    umask 077
    docker compose exec -T db pg_dumpall -U <POSTGRES_USER> > tutti-all.sql
    ```
 
-2. Den Stack stoppen und `TUTTI_DB_DIR` mit `cp -a` kopieren.
-3. `POSTGRES_VERSION` erhöhen und starten. Dabei läuft das Upgrade.
-4. Prüfen: Dienste laufen, `/health/ready`, anmelden.
-5. Die Kopie erst nach einigen Tagen löschen.
+   Den Dump gleich prüfen, damit er als Rückweg taugt: in eine Wegwerf-Instanz mit der neuen Version einspielen (`<variante>` ist `alpine` oder `debian`, siehe unten):
+
+   ```bash
+   docker run --rm -d --name pg-restore-test -e POSTGRES_PASSWORD=test pgautoupgrade/pgautoupgrade:19-<variante>
+   until docker exec pg-restore-test pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+   docker exec -i pg-restore-test psql -U postgres < tutti-all.sql
+   docker exec pg-restore-test psql -U postgres -d <POSTGRES_DB> -c "SELECT count(*) FROM alembic_version"
+   docker rm -fv pg-restore-test
+   ```
+
+   Fehler wegen Rollen, die der Dump anlegen will und die es schon gibt (`postgres`), sind erwartbar. `rm -fv` entfernt auch das anonyme Volume, in dem die Passwort-Hashes liegen.
+
+3. **Kopie.** Den Stack stoppen (`docker compose down`) und `TUTTI_DB_DIR` mit `cp -a` kopieren, etwa nach `<TUTTI_DB_DIR>.bak-18`. Die Kopie bleibt unverändert liegen.
+
+4. **Upgrade von Hand.** Einmal mit dem neuen Tag und `PGAUTO_ONESHOT=yes` starten. Der Container führt `pg_upgrade` und die Neuindizierung aus und beendet sich danach. `<POSTGRES_USER>` ist derselbe Wert wie im Stack, `<variante>` die Variante der Datenbank (siehe unten). Das Volume braucht einen absoluten Pfad: Steht in der `.env` ein relativer Wert, ihn aus dem Ordner der Compose mit `realpath` auflösen. Ein Passwort braucht der Lauf nicht, der Entrypoint liest es bei vorhandenem Cluster nicht.
+
+   ```bash
+   docker run --rm \
+     -e PGAUTO_ONESHOT=yes \
+     -e POSTGRES_USER=<POSTGRES_USER> \
+     -v "$(realpath <TUTTI_DB_DIR>):/var/lib/postgresql" \
+     pgautoupgrade/pgautoupgrade:19-<variante>
+   ```
+
+   Der Stack ist während des Laufs gestoppt, die Dauer hängt von der Größe der Datenbank ab.
+
+5. **Starten.** `POSTGRES_VERSION=19-<variante>` in der `.env` setzen (oder den Standard nutzen) und `docker compose up -d`.
+
+6. **Prüfen.**
+   - Alle Dienste laufen, `/health/ready` antwortet, die Anmeldung geht, das Log der Dienste `db` und `tutti` hat keine Fehler.
+   - `docker compose exec tutti alembic current` zeigt `(head)`.
+   - Die Zahlen aus Schritt 1 stimmen.
+   - Die Collation-Version jeder Datenbank passt zur Bibliothek:
+
+     ```bash
+     docker compose exec -T db psql -U <POSTGRES_USER> -d postgres -c \
+       "SELECT datname, datcollversion, pg_database_collation_actual_version(oid) AS actual FROM pg_database"
+     ```
+
+     Weichen `datcollversion` und `actual` ab, nach der Neuindizierung (sie ist mit dem Upgrade schon gelaufen) für die betroffene Datenbank `ALTER DATABASE <db> REFRESH COLLATION VERSION;` ausführen.
+
+7. **Aufräumen.** Die Kopie des alten Datenverzeichnisses erst nach einigen Tagen löschen, den Dump nach der nächsten regulären Sicherung.
+
+**Rückweg.** Der Stack wird gestoppt, `TUTTI_DB_DIR` durch die Kopie aus Schritt 3 ersetzt (das neue Verzeichnis vorher wegsichern, nicht löschen), `POSTGRES_VERSION` wieder auf die alte Version (`18-<variante>`) gesetzt und der Stack gestartet. Daten, die nach dem Upgrade geschrieben wurden, fehlen dann. Sie lassen sich nur aus einer Sicherung nach dem Upgrade holen.
 
 Die Variante (`-debian` oder `-alpine`) bleibt die, mit der die Datenbank angelegt wurde. Alpine nutzt musl statt glibc und sortiert Text anders, nach einem Wechsel stimmen die Text-Indizes nicht mehr.
+
+**Werkzeuge.** Dump und Wiederherstellung laufen mit den Programmen im Dienst `db` und passen so immer zur Version des Servers. Wer `pg_dump` auf einem anderen Rechner oder in einem Sicherungs-Container ausführt, braucht dieselbe oder eine neuere Version als der Server: Ein `pg_dump` 18 kann einen Server 19 nicht sichern.
 
 ### Valkey
 

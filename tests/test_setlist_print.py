@@ -151,6 +151,7 @@ def test_print_view_links_group_design_and_a4_stylesheet(
     stylesheet = client.get("/static/css/print.css").text
 
     assert 'href="/g/beispiel/design.css"' in page
+    assert "data-print-base" in page
     assert "size: A4" in stylesheet
     assert "@media print" in stylesheet
 
@@ -195,6 +196,7 @@ def test_share_link_works_without_login(
     response = client.get(f"/s/{setlist.share_token}")
 
     assert response.status_code == 200
+    assert "data-print-base" in response.text
     assert "Böhmischer Traum" in response.text
     assert "Norbert Gälle" in response.text
 

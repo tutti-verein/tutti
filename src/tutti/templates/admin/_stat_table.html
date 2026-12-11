@@ -1,0 +1,16 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Table of figures per area for the statistics pages (#744): the heading above, then one row per area with right-aligned values. #}
+{# Usage: {% from "admin/_stat_table.html" import stat_table %}{{ stat_table(card.table) }} #}
+{% macro stat_table(table) %}
+<h3 class="nw-stat-subtitle">{{ table.title }}</h3>
+<div class="table-responsive">
+  <table class="table nw-stat-table">
+    <thead><tr><th scope="col">{{ _("Bereich") }}</th>{% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for name, values in table.rows %}
+      <tr><th scope="row">{{ name }}</th>{% for value in values %}<td>{{ value }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}

@@ -2162,21 +2162,6 @@ msgstr "Instruments, clothing, technology and tent and event equipment of %(name
 msgid "Etiketten drucken"
 msgstr "Print labels"
 
-msgid "QR-Etiketten für Gegenstände und Koffer"
-msgstr "QR labels for items and cases"
-
-msgid "Bestand exportieren"
-msgstr "Export stock"
-
-msgid "Alle Gegenstände in Benutzung als Excel-Datei, einzelne Bereiche gefiltert in der Liste"
-msgstr "All items in use as an Excel file, individual areas filtered in the list"
-
-msgid "Bestand als CSV"
-msgstr "Stock as CSV"
-
-msgid "Dieselben Gegenstände als CSV-Datei mit Semikolon"
-msgstr "The same items as a CSV file with semicolons"
-
 msgid "Noch keine Gegenstände."
 msgstr "No items yet."
 

@@ -1,15 +1,19 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Layout of pages inside a group. The sidebar has two faces (#466). On pages of the daily work it
-   shows the group switch, the overview and the folding menus "Für mich", one per module and
+   shows the group switch, the start page ("Startseite", the group overview) and the folding menus "Für mich", one per module and
    "Ausleihe" (open while one of their pages is shown or when there is only one), with the way to
    the administration pinned at the bottom. On pages of the administration it lists its sections
-   instead (Gruppe, the modules, Ausleihe, Auswertung) with the way back to the group. #}
+   instead as folding menus of the same kind (Gruppe, the modules, Ausleihe, Einkauf, Auswertung; #742) with
+   the way back to the group. #}
 {% extends "base.html" %}
-{% from "layout/_side.html" import side_menu, side_section %}
+{% from "layout/_side.html" import side_menu %}
 {# Computed once for both blocks; a page may name another path for the menu: a repertoire folder
    lives below /setlists but belongs to "Repertoire" #}
 {% set sidebar = group_sidebar(ctx, nav_path | default(request.url.path, true), request.url.path, request.app.state.settings.calendar_feeds_enabled) %}
 {% block title %}{{ ctx.group.name }} · Tutti{% endblock %}
+{# Phone top bar: mark and title lead to the start page of this group, not to "/" (#737) #}
+{% block topbar_home_url %}/g/{{ ctx.group.slug }}{% endblock %}
+{% block topbar_home_label %}{{ _("Zur Startseite von %(name)s", name=ctx.group.name) }}{% endblock %}
 {% block topbar_title %}{{ ctx.group.name }}{% endblock %}
 {% block switcher %}{% include "layout/_group_switch.html" %}{% endblock %}
 {# New members are led to their profile (#534); the profile shows the steps itself #}
@@ -26,7 +30,8 @@
     <li><a href="/g/{{ ctx.group.slug }}" title="{{ _("Zurück zur Gruppe") }}"><i class="bi bi-arrow-left" aria-hidden="true"></i><span class="nw-side-label">{{ _("Zurück zur Gruppe") }}</span></a></li>
   </ul>
   {% for section in sidebar.admin_sections %}
-  {{ side_section(section) }}
+  {# Folding menus like the daily work (#742): the section of the current page is open #}
+  {{ side_menu(section) }}
   {% endfor %}
   {% if request.state.user.is_admin %}
   <p class="nw-side-heading"><span>{{ _("Alle Gruppen") }}</span></p>
@@ -38,7 +43,7 @@
 {% else %}
 <nav aria-label="{{ _("Bereiche der Gruppe") }}">
   <ul class="nw-side-list">
-    <li><a href="/g/{{ ctx.group.slug }}" title="{{ _("Übersicht") }}"{% if request.url.path == "/g/" ~ ctx.group.slug %} aria-current="page"{% endif %}><i class="bi bi-house" aria-hidden="true"></i><span class="nw-side-label">{{ _("Übersicht") }}</span></a></li>
+    <li><a href="/g/{{ ctx.group.slug }}" title="{{ _("Startseite") }}"{% if request.url.path == "/g/" ~ ctx.group.slug %} aria-current="page"{% endif %}><i class="bi bi-house" aria-hidden="true"></i><span class="nw-side-label">{{ _("Startseite") }}</span></a></li>
   </ul>
   {% for section in sidebar.sections %}
   {{ side_menu(section, open=sidebar.sections | length == 1) }}

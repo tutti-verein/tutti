@@ -34,7 +34,6 @@ from tutti.loadtest.identities import (
     identity,
 )
 from tutti.loadtest.seed import (
-    CUSTOM_LAYOUT_AREAS,
     CUSTOM_LAYOUT_HIDDEN,
     CUSTOM_LAYOUT_TILES,
     FORSCORE_PARTS,
@@ -101,6 +100,7 @@ def test_identities_are_stable_and_grouped() -> None:
     assert [person.group for person in people] == [0, 0, 0, 1, 1, 1]
     assert [person.editor for person in people] == [True, False, False] * 2
     assert [person.inventory for person in people] == [False, True, False] * 2
+    assert [person.committee for person in people] == [False, False, True] * 2
     assert len({person.subject for person in people}) == 6
     assert group_slug(7) == "lastgruppe-007"
     assert people[0].email.endswith("@loadtest.invalid")
@@ -637,9 +637,7 @@ def test_seed_gives_a_share_of_the_members_their_own_start_page(
 
     assert len(stored) == expected
     for prefs in stored:
-        assert prefs == normalize_prefs(
-            CUSTOM_LAYOUT_AREAS, CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN
-        )
+        assert prefs == normalize_prefs(CUSTOM_LAYOUT_TILES, CUSTOM_LAYOUT_HIDDEN)
         assert read_prefs(prefs).hidden == frozenset(CUSTOM_LAYOUT_HIDDEN)
 
 
@@ -1065,3 +1063,11 @@ def test_locustfile_app_user_reads_the_overview_tiles() -> None:
     text = (ROOT / "loadtest" / "locustfile.py").read_text()
 
     assert '"/api/v1/g/[slug]/overview"' in text
+
+
+def test_locustfile_committee_user_opens_both_routes_of_the_committee_module() -> None:
+    """A Locust user with the committee role calls the page and the API route (#590)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert '"/g/[slug]/committee"' in text
+    assert '"/api/v1/g/[slug]/committee"' in text

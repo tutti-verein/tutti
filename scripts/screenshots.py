@@ -71,7 +71,8 @@ class Motif:
     :param name: First part of the file name and the name for ``--only``.
     :param path: Page path, ``{setlist}`` is replaced by the id of the demo setlist, ``{project}``
         by the id of the demo festival (#446), ``{project_prev}`` by the id of last year's festival
-        with its feedback (#620).
+        with its feedback (#620), ``{item}`` by the id of the demo tuba (repair, returned handover,
+        photo).
     :param device: Device key from ``DEVICES``.
     :param schemes: Color schemes, file name suffix ``hell`` or ``dunkel``.
     :param wait_for: CSS selector that must be visible before the shot, empty for none.
@@ -104,6 +105,12 @@ FEEDBACK_LIST = "#feedback-list-heading"
 MOTIFS = (
     Motif("noten", f"/g/{GROUP}/scores", "desktop"),
     Motif("noten", f"/g/{GROUP}/scores", "handy"),
+    # Inventory: start page with figures and charts, the clothing list filtered to issued items
+    # (the current loans, several uniform parts of one handover), one item with history
+    Motif("inventar", f"/g/{GROUP}/inventory", "desktop"),
+    Motif("inventar", f"/g/{GROUP}/inventory", "handy"),
+    Motif("inventar-gegenstand", f"/g/{GROUP}/inventory/instruments/{{item}}", "desktop"),
+    Motif("ausgabe", f"/g/{GROUP}/inventory/clothing?status=issued", "desktop"),
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "desktop"),
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "handy"),
     Motif("verwaltung", f"/g/{GROUP}/admin/members", "desktop"),
@@ -132,6 +139,8 @@ MOTIFS = (
 SETLIST_NAME = "Jahreskonzert"
 # Demo project shown by the schedule motifs (see src/tutti/seed/organisation.py)
 PROJECT_NAME = "Sommerfest Beispielstadt"
+# Demo item shown by the item motif: it has a photo, a returned handover and an open repair
+ITEM_NAME = "Tuba"
 # Last year's festival, holds the demo feedback (see _feedback in src/tutti/seed/organisation.py)
 PREV_PROJECT_NAME = "Sommerfest (Vorjahr)"
 
@@ -283,14 +292,14 @@ def run_step(command: list[str], env: dict[str, str], cwd: Path) -> str:
     return result.stdout
 
 
-def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str]:
+def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str, str]:
     """Migrates and seeds the database and creates the signed-in board member.
 
     :param env: Environment from ``app_environment``.
     :param run_dir: Empty working directory, so ``Settings`` finds no ``.env``.
     :raise SystemExit: When a step fails, with the end of its stderr.
     :return: Value of the session cookie and ids (UUID text) of the demo setlist, this year's
-        festival and last year's festival.
+        festival, last year's festival and the demo tuba.
     """
     # Alembic finds its scripts relative to the repository; the URL comes from DATABASE_URL
     run_step([sys.executable, "-m", "alembic", "upgrade", "head"], env, ROOT)
@@ -300,7 +309,7 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str
         "from sqlalchemy import create_engine, select\n"
         "from sqlalchemy.orm import Session\n"
         "from tutti.config import get_settings\n"
-        "from tutti.models import Group, PlanningProject, Role, Setlist\n"
+        "from tutti.models import Group, InventoryItem, PlanningProject, Role, Setlist\n"
         "from tests.factories import add_member, make_user\n"
         "from tests.helpers import sign_session\n"
         "settings = get_settings()\n"
@@ -321,10 +330,14 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str
         "        PlanningProject.group_id == group.id,\n"
         f"        PlanningProject.name == {PREV_PROJECT_NAME!r}))\n"
         "    print(previous.id)\n"
+        "    item = db.scalar(select(InventoryItem).where(\n"
+        "        InventoryItem.group_id == group.id,\n"
+        f"        InventoryItem.name == {ITEM_NAME!r}))\n"
+        "    print(item.id)\n"
     )
     output = run_step([sys.executable, "-c", code], env, run_dir)
-    cookie, setlist_id, project_id, previous_id = output.split()[-4:]
-    return cookie, setlist_id, project_id, previous_id
+    cookie, setlist_id, project_id, previous_id, item_id = output.split()[-5:]
+    return cookie, setlist_id, project_id, previous_id, item_id
 
 
 @contextlib.contextmanager
@@ -508,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
         tempfile.TemporaryDirectory(prefix="tutti-shots-") as tmp,
     ):
         env = app_environment(database_url, Path(tmp), port)
-        cookie, setlist_id, project_id, previous_id = prepare_data(env, Path(tmp))
+        cookie, setlist_id, project_id, previous_id, item_id = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
             browser = pw.chromium.launch(
                 executable_path=chromium, ignore_default_args=["--hide-scrollbars"]
@@ -516,7 +529,10 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 for motif in motifs:
                     path = motif.path.format(
-                        setlist=setlist_id, project=project_id, project_prev=previous_id
+                        setlist=setlist_id,
+                        project=project_id,
+                        project_prev=previous_id,
+                        item=item_id,
                     )
                     for scheme in motif.schemes:
                         take_shot(

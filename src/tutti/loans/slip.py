@@ -100,7 +100,7 @@ class Slip:
 
     :param title: Heading, from ``LoanKind.slip_title``.
     :param group_name: Name of the lending group.
-    :param logo: Logo of the group as PNG, ``None`` without one or for an SVG logo.
+    :param logo: Logo of the group as PNG, ``None`` without one or when it cannot be printed.
     :param recipient: Name of the recipient.
     :param contact: How to reach a recipient without account, empty when none was entered.
     :param issued_on: Day of the handover.

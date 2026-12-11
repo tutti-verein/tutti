@@ -23,7 +23,8 @@ Every day should fit on one sheet (#606), so the layout tries, in this order, un
    the day (on A3: "passt nicht auf eine Seite"), the heads of the columns repeated.
 
 Fonts come from ``labels.render`` (Inter) and the heading font of the group through
-``print_design.SheetFonts``; the logo is never drawn from an SVG.
+``print_design.SheetFonts``; an SVG logo is drawn from its print PNG
+(``print_design``), never from the uploaded SVG.
 
 Marks for the working copy (#614, ``PlanMarks``), switched off by default for the sheet to hang up:
 

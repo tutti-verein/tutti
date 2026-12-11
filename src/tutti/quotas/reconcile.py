@@ -32,6 +32,7 @@ from tutti.models import (
     ScoreFile,
     ScoreSet,
 )
+from tutti.print_design import print_logo_name
 from tutti.quotas.usage import book, current, lock_counter
 from tutti.stats.daily import snapshot_all
 
@@ -41,14 +42,17 @@ RECONCILE_INTERVAL_SECONDS = 24 * 60 * 60
 
 
 def asset_bytes(store: FileStore, group: Group) -> int:
-    """Sums the sizes of the logo and the heading font of a group in the file store.
+    """Sums the sizes of the logo (with its print PNG, #681) and the heading font of a group.
 
     :param store: The file store.
     :param group: The group.
     :return: Size in bytes, missing files count as zero.
     """
     total = 0
-    for name in (group.logo_path, group.print_heading_font_path):
+    names = [group.logo_path, group.print_heading_font_path]
+    if group.logo_path:
+        names.append(print_logo_name(group.logo_path))
+    for name in names:
         if name:
             total += store.size(f"{group.id}/{name}") or 0
     return total

@@ -24,19 +24,19 @@ Write down: issuer (`OIDC_ISSUER`), client ID, and client secret.
 ```bash
 mkdir -p /opt/tutti/data /opt/tutti/db
 cd /opt/tutti
-# Die App läuft als PUID:PGID aus der .env (Schritt 3) und muss in data/ schreiben dürfen,
-# bei anderen Werten dort hier dieselben eintragen
+# The app runs as PUID:PGID from the .env (step 3) and must be able to write to data/;
+# if you use other values there, enter the same ones here
 chown 1000:1000 data
 ```
 
 Next to it, a `compose.yaml` with this content:
 
 ```yaml
-# Tutti mit PostgreSQL. Reverse-Proxy und Anmeldeanbieter laufen schon.
+# Tutti with PostgreSQL. The reverse proxy and the sign-in provider are already running.
 services:
   db:
-    # pgautoupgrade hebt die Datenbank beim Start auf einen neuen Major, die Variante (-alpine) bleibt
-    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-18-alpine}
+    # pgautoupgrade upgrades the database to a new major on start; the variant (-alpine) stays
+    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-19-alpine}
     restart: unless-stopped
     environment:
       POSTGRES_DB: tutti
@@ -53,12 +53,12 @@ services:
       - tutti
 
   tutti:
-    # Für Updates eine feste Version eintragen, etwa TUTTI_VERSION=2026.12.2
+    # For updates, pin a fixed version, for example TUTTI_VERSION=2026.12.2
     image: ghcr.io/tutti-verein/tutti:${TUTTI_VERSION:-latest}
     restart: unless-stopped
-    # Zeit zum Beenden laufender Importe, bevor Docker die App abbricht (Standard 10 s)
+    # Time for running imports to finish before Docker kills the app (default 10 s)
     stop_grace_period: 30s
-    # Besitzer von ./data
+    # Owner of ./data
     user: "${PUID:-1000}:${PGID:-1000}"
     depends_on:
       db:
@@ -77,7 +77,7 @@ services:
     volumes:
       - ./data:/data
     ports:
-      # Nur für den Reverse-Proxy auf demselben Server, nicht von außen erreichbar
+      # Only for the reverse proxy on the same server, not reachable from outside
       - "127.0.0.1:8000:8000"
     networks:
       - tutti
@@ -111,8 +111,8 @@ The secrets go into a separate `.env.local` that only its owner may read:
 (
   umask 077
   printf 'SECRET_KEY=%s\nPOSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" > .env.local
-  # Das Client-Secret aus Schritt 1 abfragen, ohne dass es in der Shell-History landet
-  read -rs -p "Client-Secret: " secret && printf 'OIDC_CLIENT_SECRET=%s\n' "$secret" >> .env.local
+  # Ask for the client secret from step 1 without it ending up in the shell history
+  read -rs -p "Client secret: " secret && printf 'OIDC_CLIENT_SECRET=%s\n' "$secret" >> .env.local
 )
 ```
 
@@ -121,7 +121,7 @@ The originals of the secrets also belong in a password manager. How to change th
 ## 4. Start
 
 ```bash
-# Compose liest sonst nur die .env, in jeder neuen Shell wieder setzen
+# Otherwise Compose reads only the .env; set this again in every new shell
 export COMPOSE_ENV_FILES=.env,.env.local
 docker compose up -d
 docker compose logs -f tutti
@@ -170,6 +170,7 @@ responds with `{"status": "ok"}`. Then open `https://noten.example.org` in a bro
 ## What next
 
 - **Back up:** the database with `pg_dump` and the `data/` directory, see [Backup and updates](sicherung-und-updates.md).
+- **Pin Postgres:** If `POSTGRES_VERSION` is not in `.env`, a release with a new default raises the Postgres major unnoticed on the next `docker compose up`. Therefore enter `POSTGRES_VERSION=19-alpine` (the version that is running) in `.env` and do major updates only as described in [Backup and updates](sicherung-und-updates.md#postgres).
 - **Updates:** set `TUTTI_VERSION` to the new release, then with `COMPOSE_ENV_FILES` set run `docker compose pull` and `docker compose up -d`. The changes of each release are on the release's page.
 - **Apps for iOS and Android:** need `OIDC_API_AUDIENCE` and a client for the app, see [Signing in to the API](api-anmelden.md).
 - **AI assistants:** the optional [MCP server](mcp.md).

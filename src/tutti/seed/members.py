@@ -43,10 +43,9 @@ class SeedMember:
     overview: dict | None = None
 
 
-# A member who put the inventory before the music and hid one tile of the music area (#672)
+# A member who swapped two tiles of the music area and hid one of them (#672)
 CUSTOM_OVERVIEW = {
-    "areas": ["inventory", "music"],
-    "tiles": {},
+    "tiles": {"music": ["setlists", "scores"]},
     "hidden": ["incomplete-scores"],
 }
 

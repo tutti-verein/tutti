@@ -65,11 +65,14 @@ STAT_FIGURES: tuple[StatFigure, ...] = (
     # Opened short links (#217)
     *link_figures("inventar"),
     # Stock for the statistics (#207): own items in use, by area and by state
+    # (the per-area figures carry row and column, so the page draws them as one table "Je Bereich")
     StatFigure("inventar.items_total", _l("Gegenstände in Benutzung")),
     *(
         StatFigure(
             f"inventar.items_{area.key}",
             lazy_format(N_("Gegenstände: {area}"), area=area.label),
+            row=area.label,
+            column=_l("Gegenstände"),
         )
         for area in ITEM_TYPES
     ),
@@ -85,6 +88,8 @@ STAT_FIGURES: tuple[StatFigure, ...] = (
         StatFigure(
             f"inventar.value_{area.key}",
             lazy_format(N_("Anschaffungspreise: {area} (Euro)"), area=area.label),
+            row=area.label,
+            column=_l("Anschaffung (€)"),
         )
         for area in ITEM_TYPES
     ),
@@ -240,6 +245,27 @@ def area_counts(items: Iterable[VisibleItem]) -> Counter[str]:
     :return: Number of items by area key; areas without items are missing (``Counter`` gives 0).
     """
     return Counter(visible.item.area for visible in items if visible.item.retired_on is None)
+
+
+def area_figures(counts: Mapping[str, int]) -> list[OverviewFigure]:
+    """Turns the item count of each area into a figure for the start page (#736).
+
+    The figures replace the tiles of the areas: the number of items per area is information, the
+    way to the lists is the sidebar (a figure links to its list as well).
+
+    :param counts: Items in use by area key (``area_counts``).
+    :return: One figure per area that has items, in the order of ``types.ITEM_TYPES``.
+    """
+    return [
+        OverviewFigure(
+            f"inventar.area.{area.key}",
+            str(area.label),
+            counts[area.key],
+            path=f"/inventory/{area.path}",
+        )
+        for area in ITEM_TYPES
+        if counts[area.key]
+    ]
 
 
 def _has_purchase_data(item: InventoryItem, receipts: Collection[uuid.UUID]) -> bool:

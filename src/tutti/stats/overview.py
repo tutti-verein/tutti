@@ -97,10 +97,12 @@ def overview_charts(db: Session, ctx: GroupContext, module_key: str) -> list[Ove
 class ChartSection:
     """The charts of one module on the statistics page.
 
+    :param key: Key of the module, matches the card of the module on the page (#744).
     :param label: Name of the module.
     :param charts: Its charts the member may see.
     """
 
+    key: str
     label: str
     charts: list[OverviewChart]
 
@@ -140,7 +142,7 @@ def stats_charts(db: Session, ctx: GroupContext) -> StatsCharts:
         charts = overview_charts(db, ctx, spec.key)
         if not charts:
             continue
-        sections.append(ChartSection(shown(spec.label), charts))
+        sections.append(ChartSection(spec.key, shown(spec.label), charts))
         for chart in charts:
             if chart.combine == "costs":
                 costs.append(chart)

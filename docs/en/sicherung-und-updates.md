@@ -45,11 +45,11 @@ An example with restic. The repository password lives in a file readable only by
 set -eu
 umask 077
 
-cd <compose-verzeichnis>
-export RESTIC_REPOSITORY=<ziel>
-export RESTIC_PASSWORD_FILE=<passwortdatei>
+cd <compose-directory>
+export RESTIC_REPOSITORY=<target>
+export RESTIC_PASSWORD_FILE=<password-file>
 
-dump=<arbeitsverzeichnis>/tutti.dump
+dump=<working-directory>/tutti.dump
 docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > "$dump"
 
 restic backup "$dump" <TUTTI_DATA_DIR> compose.yaml .env \
@@ -95,23 +95,69 @@ Releases may be skipped; the migrations run one after another. A downgrade is no
 
 ### Postgres
 
-Patches arrive with the next pull of the major tag (`POSTGRES_VERSION=18-alpine`).
+Patches arrive with the next pull of the major tag (`POSTGRES_VERSION=19-alpine`). The default is Postgres 19, and the variant stays the one with which the database was created.
 
-For a new major version, a higher value in `POSTGRES_VERSION` is enough, such as `19-alpine`. On the next start, pgautoupgrade runs `pg_upgrade` and then reindexes all databases. The volume is under `/var/lib/postgresql`, and the data itself in `<TUTTI_DB_DIR>/<major>/docker`. Because pgautoupgrade works with `--link` and deletes the old state, there is no way back without a copy:
+#### Major update, for example from 18 to 19
 
-1. `pg_dumpall` while the database is running (`umask 077`, the file contains password hashes):
+For a new major version, a higher value in `POSTGRES_VERSION` is enough. On start, pgautoupgrade runs `pg_upgrade` and then reindexes all databases. The volume is under `/var/lib/postgresql`, and the data itself in `<TUTTI_DB_DIR>/<major>/docker`. Because pgautoupgrade works with `--link` and deletes the old state, there is no way back without a copy. The update therefore never runs unnoticed during a deploy, but once by hand and one instance at a time.
+
+1. **Prepare.** Read the release notes of the new version (all of them if you skip majors) and check whether anything affects the installation, such as removed settings or changed behavior. **Before deploying the Tutti release that raises the default to 19,** pin `POSTGRES_VERSION` in `.env` to the current version (`18-alpine` or `18-debian`, depending on the variant). Otherwise the new compose default starts the upgrade unnoticed on the next `docker compose up`. This mainly affects installations set up with the quick start that never put `POSTGRES_VERSION` in `.env`. Only then deploy the release; the old major keeps running. Count what has to stay the same after the update, such as groups, scores and members (note the numbers).
+
+2. **Dump.** `pg_dumpall` while the database is running; the file gets permissions for the owner only, because it contains password hashes:
 
    ```bash
    umask 077
    docker compose exec -T db pg_dumpall -U <POSTGRES_USER> > tutti-all.sql
    ```
 
-2. Stop the stack and copy `TUTTI_DB_DIR` with `cp -a`.
-3. Raise `POSTGRES_VERSION` and start. The upgrade runs during this.
-4. Check: services are running, `/health/ready`, sign in.
-5. Delete the copy only after a few days.
+   Check the dump right away so that it works as a way back: restore it into a throwaway instance with the new version (`<variant>` is `alpine` or `debian`, see below):
+
+   ```bash
+   docker run --rm -d --name pg-restore-test -e POSTGRES_PASSWORD=test pgautoupgrade/pgautoupgrade:19-<variant>
+   until docker exec pg-restore-test pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+   docker exec -i pg-restore-test psql -U postgres < tutti-all.sql
+   docker exec pg-restore-test psql -U postgres -d <POSTGRES_DB> -c "SELECT count(*) FROM alembic_version"
+   docker rm -fv pg-restore-test
+   ```
+
+   Errors about roles the dump wants to create that already exist (`postgres`) are expected. `rm -fv` also removes the anonymous volume that holds the password hashes.
+
+3. **Copy.** Stop the stack (`docker compose down`) and copy `TUTTI_DB_DIR` with `cp -a`, for example to `<TUTTI_DB_DIR>.bak-18`. The copy stays untouched.
+
+4. **Upgrade by hand.** Start once with the new tag and `PGAUTO_ONESHOT=yes`. The container runs `pg_upgrade` and the reindex and exits afterwards. `<POSTGRES_USER>` is the same value as in the stack, `<variant>` the variant of the database (see below). The volume needs an absolute path: if `.env` holds a relative value, resolve it from the folder of the compose file with `realpath`. The run needs no password; the entrypoint does not read it when a cluster already exists.
+
+   ```bash
+   docker run --rm \
+     -e PGAUTO_ONESHOT=yes \
+     -e POSTGRES_USER=<POSTGRES_USER> \
+     -v "$(realpath <TUTTI_DB_DIR>):/var/lib/postgresql" \
+     pgautoupgrade/pgautoupgrade:19-<variant>
+   ```
+
+   The stack is stopped while the run lasts; the duration depends on the size of the database.
+
+5. **Start.** Set `POSTGRES_VERSION=19-<variant>` in `.env` (or use the default) and run `docker compose up -d`.
+
+6. **Check.**
+   - All services are running, `/health/ready` answers, sign-in works, the log of the `db` and `tutti` services has no errors.
+   - `docker compose exec tutti alembic current` shows `(head)`.
+   - The numbers from step 1 match.
+   - The collation version of every database matches the library:
+
+     ```bash
+     docker compose exec -T db psql -U <POSTGRES_USER> -d postgres -c \
+       "SELECT datname, datcollversion, pg_database_collation_actual_version(oid) AS actual FROM pg_database"
+     ```
+
+     If `datcollversion` and `actual` differ, run `ALTER DATABASE <db> REFRESH COLLATION VERSION;` for the affected database after the reindex (it has already run with the upgrade).
+
+7. **Clean up.** Delete the copy of the old data directory only after a few days, and the dump after the next regular backup.
+
+**Rollback.** Stop the stack, replace `TUTTI_DB_DIR` with the copy from step 3 (set the new directory aside first, do not delete it), set `POSTGRES_VERSION` back to the old version (`18-<variant>`) and start the stack. Data written after the upgrade is then missing and can only be recovered from a backup taken after the upgrade.
 
 The variant (`-debian` or `-alpine`) stays the one with which the database was created. Alpine uses musl instead of glibc and sorts text differently; after a switch, the text indexes no longer match.
+
+**Tools.** Dump and restore run with the programs in the `db` service and therefore always match the server version. If you run `pg_dump` on another machine or in a backup container, it needs the same or a newer version than the server: a `pg_dump` 18 cannot back up a server 19.
 
 ### Valkey
 

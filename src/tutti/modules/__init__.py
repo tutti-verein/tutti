@@ -69,6 +69,8 @@ class NavEntry:
         area of the inventory (#466)
     :param any_of: further permissions that show the entry as well as ``permission``: a page
         with sections for several rights, e.g. "Druckvorlagen" of the organisation (#608)
+    :param description: one sentence for the tile of an entry with ``mine`` on the start page
+        (#735), marked with ``N_`` or ``_l``; empty for entries without such a tile
     """
 
     key: str
@@ -80,6 +82,7 @@ class NavEntry:
     mine: bool = False
     also_active: tuple[str, ...] = ()
     any_of: tuple[str, ...] = ()
+    description: str = ""
 
     def visible_to(self, ctx: GroupContext) -> bool:
         """Tells whether the permissions of a member show the entry.
@@ -110,30 +113,32 @@ class ModuleRole:
 class OverviewArea:
     """A heading of the overview page of a group that gathers related tiles (#668).
 
-    The core knows the areas "Für mich" and "Weiteres"; modules bring their own through
+    The core knows the areas "Für mich", "Ausleihe" and "Weiteres"; modules bring their own through
     ``ModuleSpec.overview_areas`` and name them in their tiles. An area without a visible tile
-    is not shown.
+    is not shown. The position of an area is not a property of the area: it follows the order of
+    the sidebar (``section_order``), the areas of one module in the order the module lists them.
 
     :param key: stable identifier that ``OverviewTile.area`` refers to
     :param title: heading of the area, marked with ``N_`` or ``_l``
     :param icon: name of the icon in the icon set of the interface
-    :param order: position among the areas, lower first; equal values keep registry order
     """
 
     key: str
     title: str
     icon: str
-    order: int = 100
 
 
 # Key of the area for the member's own things, where tiles of ``personal_tiles`` land by default
 MINE_AREA_KEY = "mine"
 # Key of the area that catches tiles naming an area nobody registered
 OTHER_AREA_KEY = "other"
-# Areas of the core: "Für mich" comes last of the regular ones, "Weiteres" at the very end
+# Key of the core area (and sidebar menu) "Ausleihe", the loans of all modules (#735)
+LOANS_AREA_KEY = "loans"
+# Areas of the core; where they stand is decided by ``section_order``, not by the list here
 CORE_OVERVIEW_AREAS = (
-    OverviewArea(MINE_AREA_KEY, N_("Für mich"), "person", 900),
-    OverviewArea(OTHER_AREA_KEY, N_("Weiteres"), "three-dots", 1000),
+    OverviewArea(MINE_AREA_KEY, N_("Für mich"), "person"),
+    OverviewArea(LOANS_AREA_KEY, N_("Ausleihe"), "box-arrow-up-right"),
+    OverviewArea(OTHER_AREA_KEY, N_("Weiteres"), "three-dots"),
 )
 
 
@@ -159,6 +164,27 @@ class OverviewTile:
     description: str = ""
     area: str = ""
     key: str = ""
+
+
+# The tiles of the area "Ausleihe", shown under the same rule as the menu (``may_see_loans``)
+LOAN_TILES = (
+    OverviewTile(
+        N_("Ausgeliehen"),
+        LOANS_PATH,
+        icon="box-arrow-up-right",
+        description=N_("Alles, was gerade ausgegeben ist, aus allen Modulen."),
+        area=LOANS_AREA_KEY,
+        key="loans",
+    ),
+    OverviewTile(
+        N_("Nach Person"),
+        LOAN_PEOPLE_PATH,
+        icon="people",
+        description=N_("Was jede Person gerade ausgeliehen hat."),
+        area=LOANS_AREA_KEY,
+        key="loan-people",
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -336,12 +362,13 @@ def _registered_modules() -> tuple[ModuleSpec, ...]:
 
     :return: specs in the order the navigation shows them
     """
+    from tutti.modules.ausschuss import MODULE as AUSSCHUSS
     from tutti.modules.importer import MODULE as IMPORT
     from tutti.modules.inventar import MODULE as INVENTAR
     from tutti.modules.noten import MODULE as NOTEN
     from tutti.modules.organisation import MODULE as ORGANISATION
 
-    return (NOTEN, IMPORT, INVENTAR, ORGANISATION)
+    return (NOTEN, IMPORT, INVENTAR, ORGANISATION, AUSSCHUSS)
 
 
 MODULES: tuple[ModuleSpec, ...] = _registered_modules()
@@ -694,7 +721,14 @@ def _resolve(entry: NavEntry, base: str, current_path: str) -> NavLink:
 # The menu of the member's own things (#466), above the module menus
 MINE_SECTION = ("mine", N_("Für mich"), "person")
 # The page of the personal calendar subscription (#604), a part of the core in "Für mich"
-CALENDAR_ENTRY = NavEntry("calendar", N_("Kalender-Abo"), "calendar-check", "/calendar", mine=True)
+CALENDAR_ENTRY = NavEntry(
+    "calendar",
+    N_("Kalender-Abo"),
+    "calendar-check",
+    "/calendar",
+    mine=True,
+    description=N_("Termine und Aufgaben im eigenen Kalender abonnieren."),
+)
 # The menu of the loans of all modules, a part of the core, after the module menus
 LOANS_SECTION = ("loans", N_("Ausleihe"), "box-arrow-up-right")
 
@@ -713,6 +747,44 @@ def offers_calendar(ctx: GroupContext) -> bool:
     )
 
 
+def ordered_modules(group: Group) -> tuple[ModuleSpec, ...]:
+    """Lists the modules of a group in the order of its sidebar and start page (#735, #738).
+
+    The one place that decides the order of the module menus, of the module areas on the start
+    page, of the administration menus and of the statistics cards. Without a stored order
+    (``Group.module_order``) it is the registry order. With one, the enabled modules named there
+    come first in that order, modules the list lacks (switched on later) follow in registry
+    order, keys without an enabled module are ignored.
+
+    :param group: Group to ask.
+    :return: The enabled modules in display order.
+    """
+    enabled = enabled_modules(group)
+    stored = getattr(group, "module_order", None) or []
+    by_key = {module.key: module for module in enabled}
+    first = [by_key.pop(key) for key in dict.fromkeys(stored) if key in by_key]
+    return (*first, *by_key.values())
+
+
+def section_order(group: Group) -> list[str]:
+    """Names the sections of the sidebar and the start page in their display order (#735).
+
+    The sidebar menus and the start page areas are both sorted by this list, so they can never
+    drift apart: "Für mich" first, then the enabled modules, then "Ausleihe", "Weiteres" last
+    (only the start page has it).
+
+    :param group: Group to ask.
+    :return: Keys: ``MINE_AREA_KEY``, one module key per enabled module, ``LOANS_AREA_KEY``,
+        ``OTHER_AREA_KEY``.
+    """
+    return [
+        MINE_AREA_KEY,
+        *(module.key for module in ordered_modules(group)),
+        LOANS_AREA_KEY,
+        OTHER_AREA_KEY,
+    ]
+
+
 def group_nav_sections(
     ctx: GroupContext, current_path: str, calendar: bool = False
 ) -> list[NavSection]:
@@ -729,7 +801,7 @@ def group_nav_sections(
         entry with ``mine``.
     """
     base = f"/g/{ctx.group.slug}"
-    modules = enabled_modules(ctx.group)
+    modules = ordered_modules(ctx.group)
     keys = {module.key for module in modules}
     mine: list[NavLink] = []
     menus: dict[str, list[NavLink]] = {}
@@ -748,20 +820,34 @@ def group_nav_sections(
             (mine if entry.mine else menus.setdefault(owner, [])).append(link)
     if calendar and offers_calendar(ctx):
         mine.append(_resolve(CALENDAR_ENTRY, base, current_path))
-    sections: list[NavSection] = []
+    found: dict[str, NavSection] = {}
     if mine:
         key, label, icon = MINE_SECTION
-        sections.append(NavSection(key, _(label), icon, tuple(mine)))
-    sections.extend(
-        NavSection(module.key, shown(module.label), module.nav_icon, tuple(menus[module.key]))
-        for module in modules
-        if menus.get(module.key)
-    )
+        found[key] = NavSection(key, _(label), icon, tuple(mine))
+    for module in modules:
+        if menus.get(module.key):
+            found[module.key] = NavSection(
+                module.key, shown(module.label), module.nav_icon, tuple(menus[module.key])
+            )
     loans = group_core_nav(ctx, current_path)
     if loans:
         key, label, icon = LOANS_SECTION
-        sections.append(NavSection(key, _(label), icon, tuple(loans)))
-    return sections
+        found[key] = NavSection(key, _(label), icon, tuple(loans))
+    return [found[key] for key in section_order(ctx.group) if key in found]
+
+
+def may_see_loans(ctx: GroupContext) -> bool:
+    """Tells whether the user may see the loans of any module (#735): the rule of "Ausleihe".
+
+    The menu "Ausleihe" in the sidebar and the area of the same name on the start page both
+    depend on it.
+
+    :param ctx: Group, user and permissions of the request.
+    :return: ``True`` when a usable module has a loan kind whose permission the user holds.
+    """
+    return any(
+        ctx.can(kind.permission) for module in usable_modules(ctx) for kind in module.loan_kinds
+    )
 
 
 def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
@@ -772,9 +858,7 @@ def group_core_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
     :return: "Ausgeliehen" and "Nach Person" (#433) when the user may see loans of any module,
         else nothing.
     """
-    if not any(
-        ctx.can(kind.permission) for module in usable_modules(ctx) for kind in module.loan_kinds
-    ):
+    if not may_see_loans(ctx):
         return []
     # Loans of all modules in one list, a part of the core
     url = f"/g/{ctx.group.slug}{LOANS_PATH}"
@@ -798,39 +882,102 @@ def group_nav(ctx: GroupContext, current_path: str) -> list[NavLink]:
     return [link for section in group_nav_sections(ctx, current_path) for link in section.links]
 
 
+def mine_nav_entries(ctx: GroupContext, calendar: bool = False) -> list[NavEntry]:
+    """Lists the entries of the sidebar menu "Für mich" the user sees (#735).
+
+    The one rule for the menu and for the tiles of the area "Für mich" on the start page.
+
+    :param ctx: Group, user and permissions of the request.
+    :param calendar: Whether the instance has the calendar subscription on.
+    :return: The visible entries with ``mine``, module entries first, the calendar page last;
+        nothing for an app admin without membership.
+    """
+    if not ctx.is_member:
+        return []
+    entries: list[NavEntry] = []
+    for module in ordered_modules(ctx.group):
+        readable = module.read_permission is None or ctx.can(module.read_permission)
+        entries.extend(
+            entry
+            for entry in module.nav
+            if entry.mine and (readable or entry.permission) and entry.visible_to(ctx)
+        )
+    if calendar and offers_calendar(ctx):
+        entries.append(CALENDAR_ENTRY)
+    return entries
+
+
 def overview_sections(
-    db: Session | None, ctx: GroupContext, *, include_hidden: bool = False
+    db: Session | None, ctx: GroupContext, *, include_hidden: bool = False, calendar: bool = False
 ) -> list[OverviewSection]:
     """Builds the overview page of a group: the tiles of all modules sorted into their areas (#668).
 
-    The member's own layout (``Membership.overview_prefs``, #672) orders areas and tiles and hides
-    tiles; see ``tutti.overview_prefs.merge_order`` for where areas and tiles missing from the
-    saved lists land. Rights come first: a tile the user may not see is never part of the result,
-    hidden or not. An app admin who is no member has no layout and gets the default.
+    The areas stand in the order of the sidebar (``section_order``, #735): "Für mich", the
+    modules, "Ausleihe", "Weiteres"; the member cannot change it. The member's own layout
+    (``Membership.overview_prefs``, #672) orders the tiles inside an area and hides tiles; see
+    ``tutti.overview_prefs.merge_order`` for where tiles missing from the saved list land. An
+    area order stored by an older release is ignored. Rights come first: a tile the user may not
+    see is never part of the result, hidden or not. An app admin who is no member has no layout
+    and gets the default.
 
     :param db: Database session of the request, for the personal tiles; ``None`` leaves them out.
-    :param ctx: Group, user and permissions of the request.
+    :param ctx: Group context of the request.
     :param include_hidden: ``True`` keeps the tiles the member hid, marked ``hidden=True`` (edit
         mode, API); otherwise they are left out and an area with nothing left disappears.
-    :return: Areas ordered by the member's layout, by default ``OverviewArea.order`` (then registry
-        order), with the tiles the user may see, in the member's order, by default registry order;
+    :param calendar: Whether the instance has the calendar subscription on
+        (``CALENDAR_FEEDS_ENABLED``); its tile is then offered in "Für mich" where the sidebar
+        offers the page.
+    :return: Areas in sidebar order (the areas of one module in the order the module lists
+        them), with the tiles the user may see, in the member's order, by default registry order;
         areas without a visible tile are left out, and so are the tiles of modules that are off.
         Tiles naming an unknown area land in "Weiteres".
     """
     base = f"/g/{ctx.group.slug}"
-    modules = enabled_modules(ctx.group)
+    modules = ordered_modules(ctx.group)
     areas: dict[str, OverviewArea] = {}
-    for area in (*(a for m in modules for a in m.overview_areas), *CORE_OVERVIEW_AREAS):
+    # Which section of the sidebar an area belongs to: its module, or the core
+    owner: dict[str, str] = {}
+    for module in modules:
+        for area in module.overview_areas:
+            if areas.setdefault(area.key, area) is area:
+                owner[area.key] = module.key
+    for area in CORE_OVERVIEW_AREAS:
         areas.setdefault(area.key, area)
+        owner.setdefault(area.key, area.key)
     tiles: list[OverviewTile] = []
+    personal: list[OverviewTile] = []
     for module in modules:
         if module.read_permission is None or ctx.can(module.read_permission):
-            tiles.extend(module.tiles)
-        if db is not None and module.personal_tiles is not None:
+            # A tile whose area is not there (the module it belongs to is off) moves to the
+            # module's own area, where the sidebar shows the module's own menu too (#735)
+            own = module.overview_areas[0].key if module.overview_areas else ""
             tiles.extend(
-                replace(tile, area=tile.area or MINE_AREA_KEY)
-                for tile in module.personal_tiles(db, ctx)
+                replace(tile, area=own) if own and tile.area and tile.area not in areas else tile
+                for tile in module.tiles
             )
+        if db is not None and module.personal_tiles is not None:
+            for tile in module.personal_tiles(db, ctx):
+                (personal if tile.area in ("", MINE_AREA_KEY) else tiles).append(
+                    replace(tile, area=tile.area or MINE_AREA_KEY)
+                )
+    # Every entry of the sidebar menu "Für mich" is a tile too (#735), in the order of the menu. A
+    # personal tile with figures takes the place of the plain tile for the same page.
+    by_path = {tile.path: tile for tile in personal}
+    tiles.extend(
+        by_path.pop(entry.path, None)
+        or OverviewTile(
+            entry.label,
+            entry.path,
+            icon=entry.icon,
+            description=entry.description,
+            area=MINE_AREA_KEY,
+            key=entry.key,
+        )
+        for entry in mine_nav_entries(ctx, calendar)
+    )
+    tiles.extend(by_path.values())
+    if may_see_loans(ctx):
+        tiles.extend(LOAN_TILES)
     prefs = read_prefs(getattr(ctx.membership, "overview_prefs", None) if ctx.is_member else None)
     grouped: dict[str, list[OverviewLink]] = {}
     for tile in tiles:
@@ -850,10 +997,10 @@ def overview_sections(
                 hidden,
             )
         )
+    slot = {key: index for index, key in enumerate(section_order(ctx.group))}
     position = {key: index for index, key in enumerate(areas)}
-    default_order = sorted(grouped, key=lambda key: (areas[key].order, position[key]))
     sections = []
-    for key in merge_order(default_order, prefs.areas):
+    for key in sorted(grouped, key=lambda key: (slot[owner[key]], position[key])):
         links = grouped[key]
         # Tiles without a key cannot be named in a layout: they stay behind the keyed ones
         keyed = {link.key: link for link in links if link.key}
@@ -1086,7 +1233,7 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
     from tutti.loans.slip_settings import may_open_terms_page
 
     base = f"/g/{ctx.group.slug}"
-    modules = enabled_modules(ctx.group)
+    modules = ordered_modules(ctx.group)
     scores_on = any(module.key == SCORES_MODULE for module in modules)
     group_entries = (*GROUP_ADMIN_ENTRIES, *(() if scores_on else (INSTRUMENTS_ENTRY,)))
     evaluation = ((STATS_ENTRY,) if may_see_stats(ctx) else ()) + (USAGE_ENTRY,)

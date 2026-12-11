@@ -88,8 +88,13 @@ jobs:
           # The release before this one; empty for the first release
           previous_tag=$(git describe --tags --abbrev=0 "${VERSION}^" 2>/dev/null || true)
           # The changes of the release commit, without the internal hashes (empty field)
-          git log -1 --format=%b "${VERSION}" | sed -n 's/^\* \(.*\)$/\x1f\1/p' > changes.txt
-          sh scripts/build_info.sh "${VERSION}" "${SHA}" "${previous_tag}" changes.txt
+          git log -1 --format=%b "${VERSION}" > body.txt
+          sed -n 's/^\* \(.*\)$/\x1f\1/p' body.txt > changes.txt
+          # The categories come from the "### <heading>" lines of the body, mapped to the stable
+          # keys by the table of release_notes.sh (#682); an older release without headings
+          # gives an empty file and the app shows a flat list
+          sh scripts/release_notes.sh --categorize-body body.txt categories.txt
+          sh scripts/build_info.sh "${VERSION}" "${SHA}" "${previous_tag}" changes.txt categories.txt
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "${GITHUB_ENV}"
           echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${GITHUB_ENV}"
           echo "PLATFORM_PAIR=$(echo '${{ matrix.platform }}' | tr / -)" >> "${GITHUB_ENV}"

@@ -77,6 +77,53 @@
   </form>
 </section>
 
+{# Order of the enabled modules (#738): plain POST forms, so it works without JavaScript #}
+<section class="nw-section" aria-labelledby="module-order-heading">
+  <div class="nw-card nw-form">
+    <h2 id="module-order-heading" class="h5 fw-semibold mb-0">{{ _("Reihenfolge der Module") }}</h2>
+    <p class="nw-muted mb-0">{{ _("Sidebar, Startseite, Verwaltung und Statistik zeigen die Module in dieser Reihenfolge.") }} {{ _("Startseite und „Für mich“ stehen immer oben, „Ausleihe“ unten.") }}</p>
+    {% if ordered_modules %}
+    <ol class="nw-list">
+      {% for module in ordered_modules %}
+      <li class="nw-row">
+        <span class="nw-grow">{{ module.label }}</span>
+        {% if loop.first %}
+        {# Kept but disabled, so the arrows stay in the same column on every row #}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+        {% else %}
+        <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules/order/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="module" value="{{ module.key }}">
+          <input type="hidden" name="direction" value="up">
+          <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(module)s nach oben", module=module.label) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+        {% if loop.last %}
+        {# Kept but disabled, so the arrows stay in the same column on every row #}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+        {% else %}
+        <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules/order/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="module" value="{{ module.key }}">
+          <input type="hidden" name="direction" value="down">
+          <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(module)s nach unten", module=module.label) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Kein Modul eingeschaltet.") }}</p>
+    {% endif %}
+    {% if ctx.group.module_order %}
+    <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules/order/reset">
+      {% include "_csrf.html" %}
+      <div class="nw-actions"><button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Standardreihenfolge wiederherstellen") }}</button></div>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
 <section class="nw-section" aria-labelledby="logo-heading">
   <div class="nw-card nw-form">
     <h2 id="logo-heading" class="h5 fw-semibold mb-0">{{ _("Logo") }}</h2>
@@ -86,13 +133,29 @@
       {% include "_csrf.html" %}
       <div class="nw-actions"><button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Logo entfernen") }}</button></div>
     </form>
+    {% if logo_info %}
+    {# What was uploaded (#743); older logos have no name, time or uploader #}
+    <dl class="nw-facts" aria-label="{{ _("Hochgeladene Datei") }}">
+      <div><dt>{{ _("Dateiname") }}</dt><dd>{{ logo_info.original_name or _("unbekannt") }}</dd></div>
+      <div><dt>{{ _("Format") }}</dt><dd>{{ logo_info.format }}</dd></div>
+      <div><dt>{{ _("Dateigröße") }}</dt><dd>{% if logo_info.size_bytes is none %}{{ _("unbekannt") }}{% elif logo_info.size_bytes >= 1048576 %}{{ _("%(size)s MB", size=format_number(logo_info.size_bytes / 1048576, 1)) }}{% elif logo_info.size_bytes >= 1024 %}{{ _("%(size)s KB", size=((logo_info.size_bytes / 1024)|round(0, "ceil"))|int) }}{% else %}{{ _("%(size)s B", size=logo_info.size_bytes) }}{% endif %}</dd></div>
+      <div><dt>{{ _("Größe in Pixeln") }}</dt><dd>{% if logo_info.width and logo_info.height %}{{ logo_info.width }} × {{ logo_info.height }} px{% else %}{{ _("unbekannt") }}{% endif %}</dd></div>
+      <div><dt>{{ _("Hochgeladen") }}</dt><dd>{% if logo_info.uploaded_at %}{{ logo_info.uploaded_at|datetime_de }}{% if logo_info.uploaded_by %} {{ _("von %(name)s", name=logo_info.uploaded_by) }}{% endif %}{% else %}{{ _("unbekannt") }}{% endif %}</dd></div>
+      {% if logo_info.format == "SVG" %}
+      <div><dt>{{ _("Druckfassung") }}</dt><dd>{% if logo_info.print_ready %}{{ _("Druckfassung bereit") }}{% elif logo_info.print_failed %}{{ _("Druckfassung fehlgeschlagen") }}{% else %}{{ _("noch nicht erstellt") }}{% endif %}</dd></div>
+      {% endif %}
+    </dl>
+    {% endif %}
+    {% if logo_unprintable %}
+    <div class="alert alert-warning mb-0" role="status">{{ _("Das Logo kann nicht gedruckt werden, bitte ein PNG hochladen. Auf dem Bildschirm erscheint es weiter.") }}</div>
+    {% endif %}
     {% endif %}
     <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/logo" enctype="multipart/form-data" class="nw-inline">
       {% include "_csrf.html" %}
       <div class="nw-grow">
         <label class="form-label" for="logo">{{ _("Bilddatei (SVG, PNG, JPEG oder WebP, max. 2 MB)") }}</label>
         <input class="form-control" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp" required aria-describedby="logo-print-hint">
-        <div class="form-text" id="logo-print-hint">{{ _("Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo drucken sie nicht.") }}</div>
+        <div class="form-text" id="logo-print-hint">{{ _("Drucksachen als PDF wie Leihschein und Schichtplan brauchen das Logo als PNG oder JPEG, WebP geht auch. Ein SVG-Logo wandelt Tutti dafür beim Hochladen in ein PNG um.") }}</div>
       </div>
       <button class="btn btn-outline-secondary align-self-end">{{ _("Hochladen") }}</button>
     </form>

@@ -2,7 +2,9 @@
 {# Base layout (sidebar prototype): head with Bootstrap, tokens of the accent and color mode, then
    the shell. Signed-in people get the sidebar with mark, group switch (block switcher), navigation
    (block nav) and user menu; phones get a slim top bar that opens it as a drawer. Without a user
-   (logout, errors) there is only the top bar with the mark. -#}
+   (logout, errors) there is only the top bar with the mark. The mark and the title of the top bar
+   lead home: block topbar_home_url ("/" by default, the group start page inside a group, #737);
+   block topbar_home_label gives the title link an explicit name for screen readers. -#}
 {%- set mode = color_mode(request) -%}
 {%- set current_accent = accent_key(request) -%}
 {%- set has_sidebar = request.state.user is defined and request.state.user is not none -%}
@@ -113,10 +115,11 @@
           <i class="bi bi-list" aria-hidden="true"></i>
         </button>
         {% endif %}
-        <a href="/" class="nw-brand" aria-label="{{ _("Tutti, zur Startseite") }}">
+        {% set home_url %}{% block topbar_home_url %}/{% endblock %}{% endset %}
+        <a href="{{ home_url | trim }}" class="nw-brand" aria-label="{{ _("Tutti, zur Startseite") }}">
           {% set mark_id = "nw-mark-head" %}{% include "layout/_mark.html" %}
         </a>
-        <strong class="nw-topbar-title">{% block topbar_title %}Tutti{% endblock %}</strong>
+        <strong class="nw-topbar-title"><a href="{{ home_url | trim }}" class="nw-topbar-title-link"{% set home_label %}{% block topbar_home_label %}{% endblock %}{% endset %}{% if home_label | trim %} aria-label="{{ home_label | trim }}"{% endif %}>{% block topbar_title %}Tutti{% endblock %}</a></strong>
       </header>
       {# Demo installation only (#256): says that the data is reset and offers the user switch #}
       {% if request.app.state.settings.demo_mode %}

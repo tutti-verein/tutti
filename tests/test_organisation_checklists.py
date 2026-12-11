@@ -396,6 +396,7 @@ def test_editor_builds_ticks_and_resets_a_checklist(
     assert ticked_by == editor.user_id
     assert "14:00" in page.text and "Jugendgruppe" in page.text
     assert printed.status_code == 200 and 'class="tick is-checked"' in printed.text
+    assert "data-print-base" in printed.text
     assert unticked.status_code == 303 and unticked_at is None
     assert edit.status_code == 200 and 'value="14:00"' in edit.text
     assert changed.status_code == 303 and item.title == "Einlass und Kasse"

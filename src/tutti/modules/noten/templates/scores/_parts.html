@@ -1,0 +1,244 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts and lineup of a score set in one overview (#731): one folding group per lineup line (or per instrument
+   without a lineup) with its PDFs, a group "Sonstiges" for the rest. Members see their own parts first, editors
+   upload, correct (instrument, tuning, part; #284), delete and change the lineup; the forms are Bootstrap modals (#760),
+   so the buttons keep their place and only one form is open at a time.
+   Needs ``overview`` (scores/lineup.py ``parts_overview``), ``visible``, ``own_instruments`` and ``instruments``. #}
+{% set base_url = "/g/" ~ ctx.group.slug ~ "/scores/" ~ score_set.id %}
+{% set is_editor = ctx.can("noten.schreiben") %}
+<section class="nw-section" aria-labelledby="parts-heading">
+  <div class="nw-section-head">
+    <h2 id="parts-heading">{{ _("Stimmen und Besetzung") }}</h2>
+    {% if visible.is_filtered %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}?voices=all">{{ _("Alle Stimmen anzeigen (%(num)s)", num=visible.files|length + visible.hidden_count) }}</a>
+    {% elif own_instruments %}
+    <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}?voices=mine">{{ _("Nur meine Stimmen") }}</a>
+    {% endif %}
+    {% if is_editor and not overview.has_lineup and score_set.files %}
+    <form method="post" action="{{ base_url }}/lineup/from-files">
+      {% include "_csrf.html" %}
+      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Aus vorhandenen Stimmen übernehmen") }}</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if not own_instruments %}
+  <p class="nw-muted">
+    {% trans url="/g/" ~ ctx.group.slug ~ "/profile" %}Trage in deinem <a href="{{ url }}">Profil</a> deine Instrumente ein, dann siehst du hier zuerst deine Stimmen.{% endtrans %}
+  </p>
+  {% endif %}
+
+  {% if overview.has_lineup %}
+  <p class="nw-muted nw-parts-note">
+    {% if overview.complete %}
+    <span class="nw-badge nw-badge-ok"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("Vollständig") }}</span>
+    · {{ ngettext("%(num)s Instrument", "%(num)s Instrumente", overview.instrument_count) }}
+    · {{ ngettext("%(num)s Stimme", "%(num)s Stimmen", overview.part_count) }}
+    {% elif is_editor %}
+    {{ _("Der Status wird aus der Besetzung berechnet: vollständig, sobald jede Stimme da ist.") }}
+    {% endif %}
+  </p>
+  {% elif is_editor %}
+  <p class="nw-muted">{{ _("Noch keine Besetzung. Mit einer Besetzung erkennt Tutti selbst, ob der Notensatz vollständig ist. Bis dahin stellst du den Status von Hand ein.") }}</p>
+  {% endif %}
+
+  {% if overview.groups %}
+  <ul class="nw-list nw-parts">
+    {% for group in overview.groups %}
+    {% set gap = group.gap %}
+    <li id="{{ group.anchor }}">
+      {# Native details: works without JS #}
+      <details class="nw-parts-group"{% if group.open %} open{% endif %}>
+        <summary class="nw-parts-head">
+          <i class="bi bi-chevron-right nw-parts-chevron" aria-hidden="true"></i>
+          <span class="nw-grow">
+            <strong>{{ group.title }}</strong>
+            {% if gap and gap.entry.parts %}<small>{{ _("Stimmen %(parts)s", parts=gap.entry.parts|join(", ")) }}</small>{% elif gap %}<small>{{ _("1 Stimme") }}</small>{% endif %}
+          </span>
+          {% if gap and gap.complete %}
+          <span class="nw-badge nw-badge-ok"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("vollständig") }}</span>
+          {% elif gap %}
+          <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ gap.description }}</span>
+          {% endif %}
+        </summary>
+        <div class="nw-parts-body">
+          {% if group.files %}
+          <ul class="nw-parts-files">
+            {% for score_file in group.files %}
+            <li class="nw-row nw-file-row" id="file-{{ score_file.id }}">
+              <span class="nw-grow">
+                <strong data-part-label>{{ score_file.label }}</strong>
+                <small>PDF · {{ ngettext("%(num)s Seite", "%(num)s Seiten", score_file.page_count) }}</small>
+              </span>
+              {# One button group: the buttons never wrap apart #}
+              <span class="nw-file-actions">
+              <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}?disposition=inline" target="_blank" rel="noopener"><i class="bi bi-eye" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Ansehen") }}</span><span class="visually-hidden"> {{ _("%(label)s (neuer Tab)", label=score_file.label) }}</span></a>
+              <a class="btn btn-sm btn-outline-secondary" href="{{ base_url }}/files/{{ score_file.id }}"><i class="bi bi-download" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Laden") }}</span><span class="visually-hidden"> {{ score_file.label }}</span></a>
+              {% if is_editor %}
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#edit-file-{{ score_file.id }}" aria-label="{{ _("%(label)s bearbeiten", label=score_file.label) }}"><i class="bi bi-pencil" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Bearbeiten") }}</span></button>
+              <form method="post" action="{{ base_url }}/files/{{ score_file.id }}/delete">
+                {% include "_csrf.html" %}
+                <button class="btn btn-sm btn-outline-danger" aria-label="{{ _("%(label)s löschen", label=score_file.label) }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+              </form>
+              {% endif %}
+              </span>
+            </li>
+            {% endfor %}
+          </ul>
+          {% elif group.covered_by %}
+          <p class="nw-muted nw-parts-empty">{{ _("Abgedeckt durch:") }}
+            {% for title, anchor in group.covered_by %}<a href="#{{ anchor }}">{{ title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+          {% else %}
+          <p class="nw-muted nw-parts-empty">{{ _("Noch keine Datei für diese Zeile.") }}</p>
+          {% endif %}
+          {% if gap and is_editor %}
+          <form method="post" action="{{ base_url }}/lineup/{{ gap.entry.instrument_id }}/delete" class="nw-parts-remove">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="tuning" value="{{ gap.entry.tuning or '-' }}">
+            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Aus der Besetzung entfernen") }}<span class="visually-hidden"> {{ group.title }}</span></button>
+          </form>
+          {% endif %}
+        </div>
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if is_editor %}
+  {% set datalist_id = "edit_file_tunings" %}{% include "_tunings_datalist.html" %}
+  {% endif %}
+  {% else %}
+  <p class="nw-muted">
+    {% if visible.is_filtered %}{{ _("Für dein Instrument gibt es hier noch keine Stimme.") }}{% else %}{{ _("Noch keine Dateien hochgeladen.") }}{% endif %}
+  </p>
+  {% endif %}
+
+  {% if is_editor %}
+  {# The forms open as modals (#760): the buttons stay in one row, the dialogs are below the section #}
+  <div class="nw-actions nw-parts-add">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#upload-modal"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Stimme hochladen") }}</button>
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#lineup-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Instrument hinzufügen") }}</button>
+  </div>
+
+  {# Upload dialog: the file field needs room for the button and "Keine Datei ausgewählt", otherwise Safari cuts the text (#86) #}
+  <div class="modal fade" id="upload-modal" tabindex="-1" aria-labelledby="upload-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+      <form class="modal-content" method="post" action="{{ base_url }}/files" enctype="multipart/form-data">
+        {% include "_csrf.html" %}
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="upload-title">{{ _("Stimme hochladen") }}</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label" for="instrument_id">{{ _("Instrument") }}</label>
+              <select class="form-select" id="instrument_id" name="instrument_id" autofocus>
+                {% for instrument in instruments %}
+                <option value="{{ instrument.id }}">{{ instrument.name }}</option>
+                {% endfor %}
+                <option value="">{{ _("Sonstiges") }}</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="file_tuning">{{ _("Stimmung") }}</label>
+              <input class="form-control" id="file_tuning" name="tuning" type="text" maxlength="20" list="file_tunings" placeholder="{{ _("z. B. B") }}" autocomplete="off">
+              {% set datalist_id = "file_tunings" %}{% include "_tunings_datalist.html" %}
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="file_part">{{ _("Stimme") }}</label>
+              <input class="form-control" id="file_part" name="part" type="text" maxlength="20" placeholder="{{ _("z. B. 2 oder Solo") }}" autocomplete="off">
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="file">{{ _("PDF-Datei (max. %(mb)s MB)", mb=request.app.state.settings.max_upload_mb) }}</label>
+              <input class="form-control" id="file" name="file" type="file" accept="application/pdf,.pdf" required>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+          <button type="submit" class="btn btn-primary"><i class="bi bi-upload" aria-hidden="true"></i> {{ _("Hochladen") }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# Lineup dialog #}
+  <div class="modal fade" id="lineup-modal" tabindex="-1" aria-labelledby="lineup-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+      <form class="modal-content" method="post" action="{{ base_url }}/lineup">
+        {% include "_csrf.html" %}
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="lineup-title">{{ _("Instrument zur Besetzung hinzufügen") }}</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label" for="lineup_instrument">{{ _("Instrument") }}</label>
+              <select class="form-select" id="lineup_instrument" name="instrument_id" autofocus>
+                {% for instrument in instruments %}
+                <option value="{{ instrument.id }}">{{ instrument.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="lineup_tuning">{{ _("Stimmung (optional)") }}</label>
+              <input class="form-control" id="lineup_tuning" name="tuning" type="text" maxlength="20" list="lineup_tunings" placeholder="{{ _("z. B. B") }}" autocomplete="off">
+              {% set datalist_id = "lineup_tunings" %}{% include "_tunings_datalist.html" %}
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="lineup_parts">{{ _("Stimmen") }}</label>
+              <input class="form-control" id="lineup_parts" name="parts" type="text" maxlength="1000" placeholder="{{ _("z. B. 3 oder 1, 2, Solo") }}" aria-describedby="lineup_parts_help" autocomplete="off">
+              <div class="form-text" id="lineup_parts_help">{{ _("Eine Zahl heißt so viele nummerierte Stimmen, mehrere Angaben trennst du mit Komma. Steht das Instrument in dieser Stimmung schon in der Besetzung, ersetzt die Eingabe die alte Zeile.") }}</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+          <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Hinzufügen") }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  {# One edit dialog per file (#284), opened by the pencil in its row #}
+  {% for group in overview.groups %}{% for score_file in group.files %}
+  <div class="modal fade" id="edit-file-{{ score_file.id }}" tabindex="-1" aria-labelledby="edit-file-title-{{ score_file.id }}" aria-hidden="true">
+    <div class="modal-dialog">
+      <form class="modal-content" method="post" action="{{ base_url }}/files/{{ score_file.id }}/edit">
+        {% include "_csrf.html" %}
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="edit-file-title-{{ score_file.id }}">{{ _("%(label)s bearbeiten", label=score_file.label) }}</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label" for="edit_instrument_{{ score_file.id }}">{{ _("Instrument") }}</label>
+              <select class="form-select" id="edit_instrument_{{ score_file.id }}" name="instrument_id" autofocus>
+                {% for instrument in instruments %}
+                <option value="{{ instrument.id }}"{% if instrument.id == score_file.instrument_id %} selected{% endif %}>{{ instrument.name }}</option>
+                {% endfor %}
+                <option value=""{% if not score_file.instrument_id %} selected{% endif %}>{{ _("Sonstiges") }}</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="edit_tuning_{{ score_file.id }}">{{ _("Stimmung") }}</label>
+              <input class="form-control" id="edit_tuning_{{ score_file.id }}" name="tuning" type="text" maxlength="20" list="edit_file_tunings" value="{{ score_file.tuning or '' }}" placeholder="{{ _("z. B. B") }}" autocomplete="off">
+            </div>
+            <div class="col-6">
+              <label class="form-label" for="edit_part_{{ score_file.id }}">{{ _("Stimme") }}</label>
+              <input class="form-control" id="edit_part_{{ score_file.id }}" name="part" type="text" maxlength="20" value="{{ score_file.part or '' }}" placeholder="{{ _("z. B. 2 oder Solo") }}" autocomplete="off">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+          <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endfor %}{% endfor %}
+  {% endif %}
+</section>

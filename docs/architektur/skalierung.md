@@ -727,7 +727,7 @@ dazukommen und der Standard so klein bleibt wie heute. Skizze ohne Umgebungswert
 ```yaml
 services:
   db:
-    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-18-alpine}
+    image: pgautoupgrade/pgautoupgrade:${POSTGRES_VERSION:-19-alpine}
 
   # Runs the migrations once, the app waits for it to finish
   migrate:

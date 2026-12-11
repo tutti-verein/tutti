@@ -44,7 +44,7 @@
                {% endif %}>
         <div id="piece-suggestions" class="mt-2" aria-live="polite"></div>
       </div>
-      {% for name, label in [("composer", _("Komponist")), ("arranger", _("Arrangeur")), ("publisher", _("Verlag")), ("genre", _("Genre")), ("gema_work_number", _("GEMA-Werknummer")), ("difficulty", _("Schwierigkeit"))] %}
+      {% for name, label in [("composer", _("Komponist")), ("arranger", _("Arrangeur")), ("publisher", _("Verlag")), ("genre", _("Genre")), ("gema_work_number", _("GEMA-Werknummer"))] %}
       <div class="col-12 col-md-6">
         <label class="form-label" for="{{ name }}">{{ label }}</label>
         {% if name in suggested %}
@@ -55,22 +55,9 @@
         {% endif %}
       </div>
       {% endfor %}
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="duration">{{ _("Dauer (Minuten:Sekunden)") }}</label>
-        <input class="form-control" id="duration" name="duration" value="{{ values.duration }}" placeholder="3:30">
-      </div>
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="tempo">{{ _("Tempo") }}</label>
-        <div class="input-group">
-          <input class="form-control" type="number" id="tempo" name="tempo" value="{{ values.tempo }}" min="1" max="400" step="1" inputmode="numeric">
-          <span class="input-group-text" title="{{ _("Schläge pro Minute") }}">BPM</span>
-        </div>
-      </div>
-      <div class="col-12 col-md-6">
-        <label class="form-label" for="time_signature">{{ _("Taktart") }}</label>
-        <input class="form-control" id="time_signature" name="time_signature" value="{{ values.time_signature }}" placeholder="{{ _("z. B. 2/4") }}" pattern="\s*[1-9][0-9]?\s*/\s*[1-9][0-9]?\s*" maxlength="7" autocomplete="off">
-      </div>
-      <div class="col-12 col-md-6">
+      {# Row break: Tonart, Taktart and Tempo always share one row from md, after the odd count of half-width fields #}
+      <div class="w-100 d-none d-md-block"></div>
+      <div class="col-12 col-md-4">
         <label class="form-label" for="musical_key">{{ _("Tonart") }}</label>
         <select class="form-select" id="musical_key" name="musical_key">
           <option value="">—</option>
@@ -89,7 +76,26 @@
           </optgroup>
         </select>
       </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="time_signature">{{ _("Taktart") }}</label>
+        <input class="form-control" id="time_signature" name="time_signature" value="{{ values.time_signature }}" placeholder="{{ _("z. B. 2/4") }}" pattern="\s*[1-9][0-9]?\s*/\s*[1-9][0-9]?\s*" maxlength="7" autocomplete="off">
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label" for="tempo">{{ _("Tempo") }}</label>
+        <div class="input-group">
+          <input class="form-control" type="number" id="tempo" name="tempo" value="{{ values.tempo }}" min="1" max="400" step="1" inputmode="numeric">
+          <span class="input-group-text" title="{{ _("Schläge pro Minute") }}">BPM</span>
+        </div>
+      </div>
       <div class="col-12 col-md-6">
+        <label class="form-label" for="duration">{{ _("Dauer (Minuten:Sekunden)") }}</label>
+        <input class="form-control" id="duration" name="duration" value="{{ values.duration }}" placeholder="3:30">
+      </div>
+      <div class="col-12 col-md-6">
+        <label class="form-label" for="difficulty">{{ _("Schwierigkeit") }}</label>
+        <input class="form-control" id="difficulty" name="difficulty" value="{{ values.difficulty }}">
+      </div>
+      <div class="col-12">
         <label class="form-label" for="tags">{{ _("Schlagwörter (mit Komma getrennt)") }}</label>
         <input class="form-control" id="tags" name="tags" value="{{ values.tags }}">
       </div>

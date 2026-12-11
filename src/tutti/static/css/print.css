@@ -102,11 +102,20 @@ th {
   border-bottom: 0.7mm solid var(--print-accent);
 }
 
+/* The text part may shrink below its longest word, so the title wraps instead of pushing the logo out of the sheet */
+.sheet-header > div,
+.letterhead > div {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .sheet-header img {
   width: auto;
-  max-width: 45mm;
+  max-width: min(45mm, 35%);
   height: auto;
   max-height: 24mm;
+  min-width: 0;
+  flex: 0 1 auto;
   /* The logo sits in the top right corner, the text starts at the left margin */
   order: 2;
   margin-left: auto;
@@ -367,9 +376,11 @@ tr {
 
 .shift-sheet .letterhead img {
   width: auto;
-  max-width: 36mm;
+  max-width: min(36mm, 35%);
   height: auto;
   max-height: 13mm;
+  min-width: 0;
+  flex: 0 1 auto;
   order: 2;
 }
 

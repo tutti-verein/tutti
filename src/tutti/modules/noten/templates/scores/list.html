@@ -1,9 +1,12 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Score archive of a group: search with filters on top, results below (scores/_results.html),
    reloaded by htmx while typing or changing a filter. The row checkboxes of _results.html belong to
-   this form (#435): hx-params keeps them out of the reload, "Ausleihen" (``can_lend``) and the
-   labels read them on submit. #}
+   this form (#435): hx-params keeps them out of the reload. The selection bar (#730, static/js/score-selection.js)
+   above the results counts the checked rows and carries "Ausleihen" (``can_lend``) and the labels for them;
+   the button at the top only prints labels (the filtered sets, or the selection if there is one).
+   Without JavaScript the bar stays visible without a count, boxes and buttons work as before. #}
 {% extends "group_base.html" %}
+{% block scripts %}{% if can_lend %}<script src="{{ url_for('static', path='js/score-selection.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 <div class="nw-page-head">
   <div>
@@ -52,6 +55,7 @@
         {% for status, label in SCORE_STATUS_LABELS.items() %}
         <option value="{{ status.value }}" {{ "selected" if status == filters.status }}>{{ label }}</option>
         {% endfor %}
+        <option value="gaps" {{ "selected" if filters.gaps and not filters.status }}>{{ _("Lücken") }}</option>
       </select>
     </div>
     <div class="col-6 col-md-6 col-lg-3">
@@ -87,13 +91,25 @@
     {# Submits the current field values (also after htmx reloads) to the label page, no script needed #}
     <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels"><i class="bi bi-qr-code" aria-hidden="true"></i> {{ _("Etiketten drucken") }}</button>
     {% endif %}
-    {% if can_lend %}
-    <button type="submit" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="noten.score_set"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ pgettext("Noten", "Ausleihen") }}</button>
-    {% endif %}
   </div>
-  {% if can_lend and ctx.can("noten.schreiben") %}<div class="form-text">{{ _("Mit Auswahl nehmen Etiketten und Ausleihen nur die gewählten Zeilen. Ohne Auswahl nehmen die Etiketten die Filter.") }}</div>
-  {% elif can_lend %}<div class="form-text">{{ _("Ausleihen nimmt die gewählten Zeilen.") }}</div>{% endif %}
+  {% if ctx.can("noten.schreiben") %}<div class="form-text">{{ _("Ohne Auswahl druckt der Knopf die gefilterten Notensätze.") }}</div>{% endif %}
 </form>
+
+{% if can_lend %}
+{# Selection bar (#730): shown by score-selection.js once a row is checked; buttons submit the filter form #}
+<div class="nw-selbar" id="score-selbar" role="region" aria-label="{{ _("Auswahl") }}" data-count-text="{{ _("%(num)s ausgewählt", num="{n}") }}">
+  <span class="nw-selbar-count" aria-live="polite"></span>
+  {# Not .nw-actions: the phone bar is fixed and must stay one small line, see layout.css (exception to #675). On
+     phones the labels hide and the buttons are icon-only, hence aria-label and title. Main button last. #}
+  <div class="nw-selbar-buttons">
+    <button type="button" class="btn btn-link nw-selbar-clear" aria-label="{{ _("Auswahl aufheben") }}" title="{{ _("Auswahl aufheben") }}"><i class="bi bi-x-lg" aria-hidden="true"></i><span class="nw-selbar-text"> {{ _("Auswahl aufheben") }}</span></button>
+    {% if ctx.can("noten.schreiben") %}
+    <button type="submit" form="score-filters" class="btn btn-outline-secondary" formaction="/g/{{ ctx.group.slug }}/scores/labels" aria-label="{{ _("Etiketten drucken") }}" title="{{ _("Etiketten drucken") }}"><i class="bi bi-qr-code" aria-hidden="true"></i><span class="nw-selbar-text"> {{ _("Etiketten drucken") }}</span></button>
+    {% endif %}
+    <button type="submit" form="score-filters" class="btn btn-primary" formaction="/g/{{ ctx.group.slug }}/loans/batch" name="kind" value="noten.score_set" aria-label="{{ pgettext("Noten", "Ausleihen") }}" title="{{ pgettext("Noten", "Ausleihen") }}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span class="nw-selbar-text"> {{ pgettext("Noten", "Ausleihen") }}</span></button>
+  </div>
+</div>
+{% endif %}
 
 <div id="score-results" aria-live="polite">
   {% include "scores/_results.html" %}

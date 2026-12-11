@@ -19,7 +19,7 @@ from tutti.auth.oidc import apply_claims
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
-from tutti.loadtest.identities import identity
+from tutti.loadtest.identities import group_slug, identity
 from tutti.loadtest.seed import (
     CHECK_KINDS,
     FORSCORE_BACKUP_LIBRARY,
@@ -189,8 +189,10 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         "group": "lastgruppe-000",
         "editor": True,
         "inventory": False,
+        "committee": False,
     }
     assert data["users"][1]["inventory"] is True
+    assert data["users"][2]["committee"] is True
     assert {item["path"] for item in data["groups"]["lastgruppe-000"]["items"]} >= {
         "instruments",
         "clothing",
@@ -263,6 +265,28 @@ def test_seed_fills_the_inventory(db_session: Session, settings: Settings) -> No
     )
     assert keeper is not None
     assert "inventar" in {role.key for role in keeper.roles}
+
+
+def test_seed_gives_member_two_the_committee_role(db_session: Session, settings: Settings) -> None:
+    """Member 2 of each group holds the role "committee", the Inventarwart does not (#590)."""
+    seed(db_session, settings, SMALL)
+    group = db_session.scalar(select(Group).where(Group.slug == group_slug(0)))
+    assert group is not None
+
+    def role_keys(person_index: int) -> set[str]:
+        membership = db_session.scalar(
+            select(Membership)
+            .join(User, User.id == Membership.user_id)
+            .where(
+                Membership.group_id == group.id,
+                User.email == identity(person_index, SMALL.members).email,
+            )
+        )
+        assert membership is not None
+        return {role.key for role in membership.roles}
+
+    assert "committee" in role_keys(2)
+    assert "committee" not in role_keys(1)
 
 
 def test_seed_gives_the_technology_categories_lists_of_inspection(

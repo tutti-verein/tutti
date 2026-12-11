@@ -18,21 +18,21 @@ The apps' redirect URI is the same for all installations: **`tutti://oauth`** (a
 
 ```
 OIDC_API_AUDIENCE=<client-id>
-OIDC_API_CLIENT_ID=<client-id-der-app>
+OIDC_API_CLIENT_ID=<client-id-of-the-app>
 OIDC_API_SCOPES=openid profile email api://<client-id>/access_as_user
 ```
 
 **Authentik:**
 
 1. Create the native app as its own provider and its own application: client type *public*, PKCE, redirect URI `tutti://oauth` (mode *strict*), same signing key as the web provider.
-2. The issuer of this provider `https://<host>/application/o/<slug-der-app>/` goes into `OIDC_API_ISSUER`. `OIDC_API_AUDIENCE` and `OIDC_API_CLIENT_ID` are the client ID of this provider.
+2. The issuer of this provider `https://<host>/application/o/<slug-of-the-app>/` goes into `OIDC_API_ISSUER`. `OIDC_API_AUDIENCE` and `OIDC_API_CLIENT_ID` are the client ID of this provider.
 3. Both providers must use the same subject mode so that web login and app return the same `sub` and one person does not become two users. Only *Based on the User's hashed ID* (default) and *Based on the User's UUID* are allowed. The modes with username or email address make `sub` mutable, which would mean users are identified by their email address.
 4. Tutti adds groups and email via the userinfo endpoint if they are missing from the access token.
 
 ```
 OIDC_API_ISSUER=https://auth.example.org/application/o/tutti-app/
-OIDC_API_AUDIENCE=<client-id-der-app>
-OIDC_API_CLIENT_ID=<client-id-der-app>
+OIDC_API_AUDIENCE=<client-id-of-the-app>
+OIDC_API_CLIENT_ID=<client-id-of-the-app>
 ```
 
 **Authelia:** Not supported for the apps. According to the Authelia documentation (client setting `redirect_uris`), the scheme of a redirect URI must be `http` or `https`, so `tutti://oauth` cannot be entered there. Web access with Authelia is unaffected. If `OIDC_PROVIDER=authelia` and `OIDC_API_AUDIENCE` is set, Tutti writes a warning to the log at startup.

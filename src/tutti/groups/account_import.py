@@ -32,6 +32,7 @@ from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.account_export import EXPORT_FORMAT, LEGACY_EXPORT_FORMATS, READABLE_VERSIONS
 from tutti.groups.accounts import create_account
+from tutti.groups.module_order import clean_module_order
 from tutti.groups.roles import BOARD_KEY, create_standard_roles
 from tutti.groups.service import slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
@@ -333,6 +334,7 @@ def _import(
             enabled_modules=[
                 key for key in group_data.get("enabled_modules", []) if key in known_modules
             ],
+            module_order=clean_module_order(group_data.get("module_order")),
         )
         design = group_data.get("design") or {}
         group.print_primary_color = design.get("primary_color") or group.print_primary_color

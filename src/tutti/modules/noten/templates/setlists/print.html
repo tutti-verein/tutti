@@ -1,20 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-<!doctype html>
-<html lang="{{ current_language() }}">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex">
-  <title>{{ setlist.name }} · {{ group.name }}</title>
-  <link rel="stylesheet" href="{{ url_for('static', path='vendor/fonts/fonts.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/print.css') }}">
-  <link rel="stylesheet" href="{{ design_url }}">
-  <script src="{{ url_for('static', path='js/print.js') }}" defer></script>
-</head>
-<body>
-  <div class="toolbar">
-    {% if back_url %}<a href="{{ back_url }}">{{ _("Zurück") }}</a>{% endif %}
-    <button type="button" data-print>{{ _("Drucken") }}</button>
+{# Print view of a setlist (print/base.html): table of the pieces in the design of the group, variants and column
+   choice in the toolbar, shared as a public print view via the share link. #}
+{% extends "print/base.html" %}
+{% from "print/_sheet_head.html" import sheet_head with context %}
+{% block title %}{{ setlist.name }} · {{ group.name }}{% endblock %}
+{% block toolbar_after %}
     {% if options.variant != "public" %}
     <nav class="variants" aria-label="{{ _("Variante") }}">
       {% for key, label in VARIANT_LABELS.items() %}
@@ -35,19 +25,11 @@
     {# Links to listen to the pieces, for the list that goes to the musicians (#530) #}
     <a href="{{ recordings_toggle }}">{% if options.recordings %}{{ _("Aufnahmen weglassen") }}{% else %}{{ _("Aufnahmen mitdrucken") }}{% endif %}</a>
     {% endif %}
-  </div>
+{% endblock %}
+{% block content %}
   <main class="sheet">
     <div class="sheet-body" data-fit>
-    <header class="sheet-header">
-      {% if group.logo_path %}<img src="{{ logo_url }}" alt="{{ _("Logo %(name)s", name=group.name) }}">{% endif %}
-      <div>
-        <p class="group-name">{{ group.name }}</p>
-        <h1>{{ setlist.name }}</h1>
-        <p class="event">
-          {{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}
-        </p>
-      </div>
-    </header>
+    {% call sheet_head(group, logo_url, setlist.name) %}{{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}{% endcall %}
 
     <table>
       <thead>
@@ -92,5 +74,4 @@
     {% if total_duration and "duration" in options.columns %}<p class="total">{{ _("Gesamtdauer %(duration)s", duration=total_duration|duration) }}</p>{% endif %}
     </div>
   </main>
-</body>
-</html>
+{% endblock %}

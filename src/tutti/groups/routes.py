@@ -77,7 +77,6 @@ from tutti.onboarding import choose_state, finish_if_complete, onboarding_status
 from tutti.overview_edit import (
     OverviewNotCustomizable,
     UnknownOverviewKey,
-    move_area,
     move_tile,
     reset_layout,
     set_tile_hidden,
@@ -191,7 +190,12 @@ def group_overview(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRes
         # Admins hear about a counter at 80 percent, before an upload is refused
         lines = usage_of(db, request.app.state.settings, ctx.group.account_id)
         warnings = [line for line in lines if line.level != "ok"]
-    sections = overview_sections(db, ctx, include_hidden=ctx.is_member)
+    sections = overview_sections(
+        db,
+        ctx,
+        include_hidden=ctx.is_member,
+        calendar=request.app.state.settings.calendar_feeds_enabled,
+    )
     hidden_count = sum(link.hidden for section in sections for link in section.tiles)
     return templates.TemplateResponse(
         request,
@@ -257,12 +261,20 @@ def overview_edit(request: Request, ctx: MemberAccess, db: DbSession) -> HTMLRes
     return templates.TemplateResponse(
         request,
         "groups/overview_edit.html",
-        {"ctx": ctx, "sections": overview_sections(db, ctx, include_hidden=True)},
+        {
+            "ctx": ctx,
+            "sections": overview_sections(
+                db,
+                ctx,
+                include_hidden=True,
+                calendar=request.app.state.settings.calendar_feeds_enabled,
+            ),
+        },
     )
 
 
 def overview_key(value: str) -> str:
-    """Checks the shape of an area or tile key sent by a form.
+    """Checks the shape of a tile key sent by a form.
 
     :param value: Submitted key.
     :return: The key.
@@ -285,31 +297,9 @@ def after_overview_edit(db: DbSession, ctx: GroupContext, anchor: str = "") -> R
     return redirect_to(edit_path(ctx, anchor))
 
 
-@group_router.post("/overview/edit/area/move")
-def overview_move_area(
-    ctx: MemberAccess,
-    db: DbSession,
-    area: Annotated[str, Form(max_length=40)],
-    direction: Annotated[Literal["up", "down"], Form()],
-) -> RedirectResponse:
-    """Moves an area of the overview one step.
-
-    :param ctx: Group context of a member.
-    :param db: Database session of the request.
-    :param area: Key of the area.
-    :param direction: ``up`` or ``down``.
-    :return: Redirect to the edit mode.
-    :raises HTTPException: 404 for an unknown area.
-    """
-    try:
-        move_area(db, ctx, overview_key(area), direction)
-    except UnknownOverviewKey:
-        raise not_found() from None
-    return after_overview_edit(db, ctx, f"area-{area}")
-
-
 @group_router.post("/overview/edit/tile/move")
 def overview_move_tile(
+    request: Request,
     ctx: MemberAccess,
     db: DbSession,
     tile: Annotated[str, Form(max_length=40)],
@@ -317,6 +307,7 @@ def overview_move_tile(
 ) -> RedirectResponse:
     """Moves a tile one step inside its area.
 
+    :param request: Current request, for the settings.
     :param ctx: Group context of a member.
     :param db: Database session of the request.
     :param tile: Key of the tile.
@@ -325,7 +316,13 @@ def overview_move_tile(
     :raises HTTPException: 404 for an unknown tile.
     """
     try:
-        move_tile(db, ctx, overview_key(tile), direction)
+        move_tile(
+            db,
+            ctx,
+            overview_key(tile),
+            direction,
+            calendar=request.app.state.settings.calendar_feeds_enabled,
+        )
     except UnknownOverviewKey:
         raise not_found() from None
     return after_overview_edit(db, ctx, f"tile-{tile}")
@@ -333,6 +330,7 @@ def overview_move_tile(
 
 @group_router.post("/overview/edit/tile/visibility")
 def overview_tile_visibility(
+    request: Request,
     ctx: MemberAccess,
     db: DbSession,
     tile: Annotated[str, Form(max_length=40)],
@@ -340,6 +338,7 @@ def overview_tile_visibility(
 ) -> RedirectResponse:
     """Hides a tile or shows it again.
 
+    :param request: Current request, for the settings.
     :param ctx: Group context of a member.
     :param db: Database session of the request.
     :param tile: Key of the tile.
@@ -348,7 +347,13 @@ def overview_tile_visibility(
     :raises HTTPException: 404 for an unknown tile.
     """
     try:
-        set_tile_hidden(db, ctx, overview_key(tile), hidden)
+        set_tile_hidden(
+            db,
+            ctx,
+            overview_key(tile),
+            hidden,
+            calendar=request.app.state.settings.calendar_feeds_enabled,
+        )
     except UnknownOverviewKey:
         raise not_found() from None
     return after_overview_edit(db, ctx, f"tile-{tile}")

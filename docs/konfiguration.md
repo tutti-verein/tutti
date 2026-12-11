@@ -10,7 +10,7 @@ Alle Werte kommen aus der Umgebung, siehe [.env.example](../.env.example). Die T
 | `SECRET_KEY` | Signiert die Sessions, erzeugen mit `openssl rand -hex 32` |
 | `SECRET_KEY_PREVIOUS` | Nur während eines Schlüsselwechsels: der bisherige `SECRET_KEY`. Sitzungen damit bleiben gültig und werden mit dem neuen Schlüssel neu signiert, siehe [Secrets rotieren](betrieb.md#secrets-rotieren) |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Datenbank. Das Passwort landet in einer URL, also nur URL-sichere Zeichen verwenden |
-| `POSTGRES_VERSION` | Tag von `pgautoupgrade/pgautoupgrade`, Standard `18-alpine`. Ein höherer Major aktualisiert die Datenbank beim Start, siehe [Postgres aktualisieren](sicherung-und-updates.md#postgres) |
+| `POSTGRES_VERSION` | Tag von `pgautoupgrade/pgautoupgrade`, Standard `19-alpine`. Ein höherer Major aktualisiert die Datenbank beim Start, siehe [Postgres aktualisieren](sicherung-und-updates.md#postgres) |
 | `TUTTI_DB_DIR` | Hostpfad der Datenbank |
 | `TUTTI_DATA_DIR` | Hostpfad der PDFs, Logos, Importe und Exporte |
 | `PUID`, `PGID` | Benutzer des App-Containers, muss in `TUTTI_DATA_DIR` schreiben dürfen |
