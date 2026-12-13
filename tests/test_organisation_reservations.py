@@ -132,14 +132,24 @@ def festival(db_session: Session, group: Group, keeper: User, tent: InventoryIte
     :param tent: The tent.
     :return: Project and reservation.
     """
-    project = make_project(db_session, group, "Sommerfest", event_starts_on=START)
+    project = make_project(db_session, group, "Sommerfest", event_starts_on=start())
     reservation = reserve(db_session, group, keeper, project, tent)
     return Reserved(project, reservation)
 
 
-START = today() + timedelta(days=10)
-END = START + timedelta(days=2)
-PERIOD = f"vom {START:%d.%m.%Y} bis {END:%d.%m.%Y}"
+def start() -> date:
+    """Returns the first day of the reservation, 10 days ahead, computed at call time."""
+    return today() + timedelta(days=10)
+
+
+def end() -> date:
+    """Returns the last day of the reservation, two days after ``start()``."""
+    return start() + timedelta(days=2)
+
+
+def period() -> str:
+    """Returns the reservation period as shown in conflict messages."""
+    return f"vom {start():%d.%m.%Y} bis {end():%d.%m.%Y}"
 
 
 class Reserved:
@@ -199,8 +209,8 @@ def reserve(
     project: PlanningProject,
     item: InventoryItem,
     *,
-    starts_on: date = START,
-    ends_on: date = END,
+    starts_on: date | None = None,
+    ends_on: date | None = None,
     quantity: int = 1,
 ) -> PlanningReservation:
     """Reserves an item for a project through the service and commits.
@@ -210,8 +220,8 @@ def reserve(
     :param user: Who reserves, with ``organisation.schreiben``.
     :param project: The project.
     :param item: The item.
-    :param starts_on: First day.
-    :param ends_on: Last day.
+    :param starts_on: First day, default ``start()``.
+    :param ends_on: Last day, default ``end()``.
     :param quantity: Units.
     :return: The reservation.
     """
@@ -219,7 +229,13 @@ def reserve(
         db,
         context(db, group, user),
         project,
-        ReservationValues(ITEM, item.id, starts_on, ends_on, quantity),
+        ReservationValues(
+            ITEM,
+            item.id,
+            start() if starts_on is None else starts_on,
+            end() if ends_on is None else ends_on,
+            quantity,
+        ),
     )
     db.commit()
     return row
@@ -254,10 +270,10 @@ def test_a_reserved_item_does_not_go_out_in_the_period_and_the_refusal_names_it(
     ctx = context(db_session, group, issuer)
     kind = loan_kind_for(ctx, ITEM)
 
-    for due in (None, START + timedelta(days=1)):
+    for due in (None, start() + timedelta(days=1)):
         with pytest.raises(ReservedError) as caught:
             issue_loan(db_session, ctx, kind, tent.id, recipient="Paul Gast", due_on=due)
-        assert f"Projekt „Sommerfest“ {PERIOD}" in str(caught.value)
+        assert f"Projekt „Sommerfest“ {period()}" in str(caught.value)
         assert caught.value.may_override is False
     assert open_loans(db_session) == []
 
@@ -274,7 +290,7 @@ def test_a_loan_that_ends_before_the_period_goes_out(
         loan_kind_for(ctx, ITEM),
         tent.id,
         recipient="Paul Gast",
-        due_on=START - timedelta(days=1),
+        due_on=start() - timedelta(days=1),
     )
 
     assert loan.object_id == tent.id
@@ -368,7 +384,7 @@ def test_a_stock_keeps_the_reserved_units(
 ) -> None:
     """20 chairs, 15 reserved: 5 go out, the sixth is refused with the free units."""
     chairs = make_inventory_item(db_session, group, "Stuhl", area="clothing", quantity=20)
-    project = make_project(db_session, group, "Sommerfest", event_starts_on=START)
+    project = make_project(db_session, group, "Sommerfest", event_starts_on=start())
     reserve(db_session, group, keeper, project, chairs, quantity=15)
     ctx = context(db_session, group, issuer)
     kind = loan_kind_for(ctx, ITEM)
@@ -390,12 +406,14 @@ def test_a_shared_item_of_another_group_cannot_be_reserved(
     db_session.commit()
     ctx = context(db_session, group, keeper)
     kind = loan_kind_for(ctx, ITEM)
-    project = make_project(db_session, group, "Sommerfest", event_starts_on=START)
+    project = make_project(db_session, group, "Sommerfest", event_starts_on=start())
 
     assert drum.id in kind.describe(db_session, group.id, [drum.id])
     assert drum.id not in search_objects(db_session, ctx, kind, "Jugendtrommel")
     with pytest.raises(PlanningError, match="nur eigene Gegenstände") as caught:
-        create_reservation(db_session, ctx, project, ReservationValues(ITEM, drum.id, START, END))
+        create_reservation(
+            db_session, ctx, project, ReservationValues(ITEM, drum.id, start(), end())
+        )
     assert caught.value.field == "object_id"
 
 
@@ -421,7 +439,7 @@ def test_the_owners_reservation_stays_unnamed_for_a_partner_group(
             override_reservation=True,
         )
 
-    assert f"eine andere Gruppe {PERIOD}" in str(caught.value)
+    assert f"eine andere Gruppe {period()}" in str(caught.value)
     assert "Sommerfest" not in str(caught.value)
     assert caught.value.may_override is False
 
@@ -465,8 +483,8 @@ def test_issuing_names_the_project_the_item_page_only_for_readers(
     [line] = object_lines(db_session, ctx, kind, tent.id, today())
 
     assert notice.may_override is False
-    assert notice.texts == [f"Projekt „Sommerfest“ {PERIOD}"]
-    assert line.text == f"Projekt {PERIOD}"
+    assert notice.texts == [f"Projekt „Sommerfest“ {period()}"]
+    assert line.text == f"Projekt {period()}"
     assert line.url is None
     assert line.may_cancel is False
 
@@ -498,7 +516,7 @@ def test_loan_form_refuses_names_and_offers_the_override(
     refused = client.post(f"{WEB}/loans", data=data, follow_redirects=False)
     assert refused.status_code == 422
     assert "Sommerfest" in refused.text
-    assert PERIOD in refused.text
+    assert period() in refused.text
     assert open_loans(db_session) == []
 
     done = client.post(
@@ -558,7 +576,7 @@ def test_loans_api_answers_409_and_takes_the_override(
 
     assert refused.status_code == 409
     assert "Sommerfest" in refused.json()["detail"]
-    assert PERIOD in refused.json()["detail"]
+    assert period() in refused.json()["detail"]
     assert forged.status_code == 409
     assert done.status_code == 201
 
@@ -745,7 +763,7 @@ def test_item_api_lists_and_cancels_reservations(
 
     assert listed.status_code == 200
     [entry] = listed.json()
-    assert entry["starts_on"] == START.isoformat()
+    assert entry["starts_on"] == start().isoformat()
     assert denied.status_code == 403
     assert unknown.status_code == 404
     assert done.status_code == 204
@@ -771,7 +789,7 @@ def lent_tent(db: Session, group: Group, keeper: User, tent: InventoryItem) -> L
         loan_kind_for(ctx, ITEM),
         tent.id,
         recipient="Paul Gast",
-        due_on=START - timedelta(days=1),
+        due_on=start() - timedelta(days=1),
     )
     db.commit()
     return loan
@@ -789,14 +807,15 @@ def test_extending_into_the_period_is_refused_like_an_issue(
     loan = lent_tent(db_session, group, keeper, tent)
     ctx = context(db_session, group, issuer)
 
-    for due in (START, None):
+    for due in (start(), None):
         with pytest.raises(ReservedError, match="Sommerfest"):
             extend_loan(db_session, ctx, loan, due_on=due, override_reservation=True)
-    extend_loan(db_session, ctx, loan, due_on=START - timedelta(days=3))
-    assert loan.due_on == START - timedelta(days=3)
+    earlier = start() - timedelta(days=3)
+    extend_loan(db_session, ctx, loan, due_on=earlier)
+    assert loan.due_on == earlier
 
     keeper_ctx = context(db_session, group, keeper)
-    extend_loan(db_session, keeper_ctx, loan, due_on=END, override_reservation=True)
+    extend_loan(db_session, keeper_ctx, loan, due_on=end(), override_reservation=True)
     db_session.commit()
     event = db_session.scalars(
         select(ObjectEvent).where(ObjectEvent.object_id == tent.id, ObjectEvent.event == "extended")
@@ -809,7 +828,7 @@ def test_a_stock_may_extend_its_own_units_into_the_free_rest(
 ) -> None:
     """20 chairs, 15 reserved, 5 out: the 5 may stay longer, they are not counted twice."""
     chairs = make_inventory_item(db_session, group, "Stuhl", area="clothing", quantity=20)
-    project = make_project(db_session, group, "Sommerfest", event_starts_on=START)
+    project = make_project(db_session, group, "Sommerfest", event_starts_on=start())
     reserve(db_session, group, keeper, project, chairs, quantity=15)
     ctx = context(db_session, group, issuer)
     loan = issue_loan(
@@ -819,12 +838,13 @@ def test_a_stock_may_extend_its_own_units_into_the_free_rest(
         chairs.id,
         recipient="Paul Gast",
         quantity=5,
-        due_on=START - timedelta(days=1),
+        due_on=start() - timedelta(days=1),
     )
 
-    extend_loan(db_session, ctx, loan, due_on=END)
+    last_day = end()
+    extend_loan(db_session, ctx, loan, due_on=last_day)
 
-    assert loan.due_on == END
+    assert loan.due_on == last_day
 
 
 def test_extend_page_and_apis_refuse_and_take_the_override(
@@ -840,7 +860,7 @@ def test_extend_page_and_apis_refuse_and_take_the_override(
 ) -> None:
     """Web 422 with the warning, both APIs 409; with the override the keeper extends."""
     loan = lent_tent(db_session, group, keeper, tent)
-    later = {"due_on": END.isoformat()}
+    later = {"due_on": end().isoformat()}
 
     log_in(client, issuer, settings)
     form = client.get(f"{WEB}/loans/{loan.id}/extend")
@@ -860,7 +880,7 @@ def test_extend_page_and_apis_refuse_and_take_the_override(
         headers=auth(idp, issuer),
     )
     assert (core.status_code, item.status_code, forged.status_code) == (409, 409, 409)
-    assert PERIOD in core.json()["detail"]
+    assert period() in core.json()["detail"]
 
     done = client.post(
         f"{API}/inventory/loans/{loan.id}/extend",
@@ -870,11 +890,12 @@ def test_extend_page_and_apis_refuse_and_take_the_override(
     assert done.status_code == 200
 
     log_in(client, keeper, settings)
+    day_after = end() + timedelta(days=1)
     page = client.post(
         f"{WEB}/loans/{loan.id}/extend",
-        data={"due_on": (END + timedelta(days=1)).isoformat(), "override_reservation": "1"},
+        data={"due_on": day_after.isoformat(), "override_reservation": "1"},
         follow_redirects=False,
     )
     assert page.status_code == 303
     db_session.refresh(loan)
-    assert loan.due_on == END + timedelta(days=1)
+    assert loan.due_on == day_after

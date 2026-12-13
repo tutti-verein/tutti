@@ -1600,6 +1600,9 @@ msgstr "Reset"
 msgid "Zustand und Bemerkung"
 msgstr "Condition and note"
 
+msgid "Zustand und Bemerkung: %(name)s"
+msgstr "Condition and note: %(name)s"
+
 msgid "unverändert"
 msgstr "unchanged"
 

@@ -99,3 +99,34 @@ def test_sidebar_blocks_below_the_navigation_shrink_and_the_navigation_keeps_a_m
 
     bodies = [m.group(1) for m in re.finditer(r"(?m)^\s*\.nw-sidebar-body \{([^}]*)\}", css)]
     assert any(re.search(r"min-height:\s*min\(", body) for body in bodies)
+
+
+def test_close_cross_has_the_touch_target_size_everywhere() -> None:
+    """The ``.btn-close`` of modals, toasts and alerts is --nw-touch square (#788), not 32 px."""
+    css = (STATIC / "css" / "layout.css").read_text()
+
+    rule = re.search(r"(?m)^\.btn-close \{([^}]*)\}", css)
+    assert rule is not None
+    assert "width: var(--nw-touch)" in rule.group(1)
+    assert "height: var(--nw-touch)" in rule.group(1)
+    assert "padding: 0" in rule.group(1)
+    # Bootstrap's own padding rules for the headers would add to the size again
+    for selector in (r"\.modal-header \.btn-close", r"\.alert-dismissible \.btn-close"):
+        header_rule = re.search(selector + r"[^{]*\{([^}]*)\}", css)
+        assert header_rule is not None, selector
+        assert "padding: 0" in header_rule.group(1), selector
+    # The dark-mode inversion stays with Bootstrap's filter variable
+    assert "--bs-btn-close-filter" not in css
+
+
+def test_print_scroll_container_scrolls_only_on_narrow_screens() -> None:
+    """A wide print table scrolls on a phone; paper and wide screens keep it unclipped (#689)."""
+    css = (STATIC / "css" / "print.css").read_text()
+
+    rule = re.search(
+        r"@media screen and \(max-width: 800px\) \{\s*\.table-scroll \{([^}]*)\}\s*\}", css
+    )
+    assert rule is not None
+    assert "overflow-x: auto" in rule.group(1)
+    # The sheet itself must not clip, otherwise the head of the sheet scrolls away with the table
+    assert not re.search(r"\.shift-sheet[^{]*\{[^}]*overflow", css)

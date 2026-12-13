@@ -823,3 +823,48 @@ def test_person_choices_are_keyed_by_membership(
     board = task_board(db_session, group, project)
 
     assert len(board.people) == 3
+
+
+def test_package_menu_and_task_modal_replace_the_folding_forms(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, project
+) -> None:
+    """Organisers get a menu per package and one task modal (#764)."""
+    drinks = package(db_session, group, project, "Getränke")
+    task = in_package(db_session, make_task(db_session, project, "Bier bestellen"), drinks.id)
+    log_in_as(client, settings, join(db_session, group, "Ella", Role.EDITOR))
+
+    page = client.get(f"{ORG}/projects/{project.id}").text
+
+    assert 'class="nw-file-edit"' not in page and '<details class="nw-task-more"' not in page
+    assert 'aria-label="Weitere Aktionen: Arbeitspaket „Getränke“"' in page
+    assert f'data-delete-url="{ORG}/packages/{drinks.id}/delete"' in page
+    assert 'id="package-delete-modal"' in page and 'id="task-modal"' in page
+    assert f'data-move-url="{ORG}/tasks/{task.id}/move"' in page
+    assert "data-status-url" not in page
+    # The folding forms are gone; the routes are the same
+    assert (
+        client.post(
+            f"{ORG}/tasks/{task.id}/move", data={"direction": "down"}, follow_redirects=False
+        ).status_code
+        == 303
+    )
+
+
+def test_member_opens_status_and_note_in_the_modal(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, project
+) -> None:
+    """A member's own task offers "Status und Notiz" as a button of the page's modal (#764)."""
+    max_ = join(db_session, group, "Max")
+    task = make_task(db_session, project, "Plakate aufhängen", assignee_membership_id=max_.id)
+    log_in_as(client, settings, max_)
+
+    mine = client.get(f"{ORG}/mine").text
+
+    assert 'id="task-modal"' in mine and "js/organisation-modals.js" in mine
+    assert f'data-status-url="{ORG}/mine/{task.id}/status"' in mine
+    assert f'data-note-url="{ORG}/mine/{task.id}/note"' in mine
+    assert "data-move-url" not in mine and 'class="nw-task-form"' not in mine
+    assert client.post(f"{ORG}/mine/{task.id}/note", data={"note": "Läuft"}).status_code in (
+        200,
+        303,
+    )

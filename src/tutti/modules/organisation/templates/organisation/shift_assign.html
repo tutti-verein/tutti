@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One cell of the shift plan with the forms to fill it (#541, shift_routes.assign_form), the page for browsers without
-   JavaScript; with htmx the same box (_shift_cell.html) opens in place on the plan. Context: project, day, area, back
-   and the cell context. #}
+   JavaScript; with htmx the same forms (_shift_assign.html) open in the modal of the plan (#764). Context: project,
+   day, area, back and the cell context. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
 {% block content %}
@@ -13,6 +13,6 @@
   </div>
 </div>
 <div class="nw-card">
-  {% include "organisation/_shift_cell.html" %}
+  {% include "organisation/_shift_assign.html" %}
 </div>
 {% endblock %}

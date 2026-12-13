@@ -21,9 +21,20 @@ from tests.test_setlist_print import admin, group, logos_on_disk, upload_logo  #
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.models import Group, User
-from tutti.print_design import ensure_print_logo, logo_png, print_failed_name, print_logo_name
+from tutti.print_design import (
+    PRINT_CHECK_VERSION,
+    ensure_print_logo,
+    logo_png,
+    print_failed_name,
+    print_logo_name,
+)
 from tutti.quotas.reconcile import asset_bytes
 from tutti.svg_logo import UnprintableSvg, rasterize_svg, sanitize_svg
+
+ILLUSTRATOR_DOCTYPE = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+    b'"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n'
+)
 
 RED_SQUARE = (
     b'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20">'
@@ -108,13 +119,48 @@ def test_fragment_references_survive() -> None:
     assert (255, 0, 0) in pixels(rasterize_svg(svg, 50))
 
 
+def test_public_doctype_is_allowed_and_dropped() -> None:
+    """Editors write a DOCTYPE line (#832); the logo is drawn and the output has none."""
+    svg = ILLUSTRATOR_DOCTYPE + RED_SQUARE
+
+    assert b"DOCTYPE" not in sanitize_svg(svg)
+    assert (255, 0, 0) in pixels(rasterize_svg(svg, 50))
+
+
+_NS = b'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"'
+
+
+@pytest.mark.parametrize(
+    ("subset", "body", "forbidden"),
+    [
+        (
+            b'<!ATTLIST image href CDATA "file:///etc/passwd">',
+            b'<image width="5" height="5"/>',
+            b"file:",
+        ),
+        (b'<!ATTLIST use xlink:href CDATA "http://example.com/x.svg">', b"<use/>", b"example.com"),
+        (b'<!ATTLIST svg onload CDATA "alert(1)">', b'<rect width="5" height="5"/>', b"onload"),
+    ],
+)
+def test_attlist_defaults_in_the_internal_subset_do_not_reach_the_output(
+    subset: bytes, body: bytes, forbidden: bytes
+) -> None:
+    """ATTLIST defaults could smuggle a reference or handler in; the parser never applies them."""
+    svg = b"<!DOCTYPE svg [" + subset + b"]><svg " + _NS + b">" + body + b"</svg>"
+
+    assert forbidden not in sanitize_svg(svg)
+
+
 @pytest.mark.parametrize(
     "content",
     [
+        b'<!DOCTYPE svg [<!ENTITY x "y">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>',
         b'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>'
         b'<svg xmlns="http://www.w3.org/2000/svg">&x;</svg>',
         b'<!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]>'
         b'<svg xmlns="http://www.w3.org/2000/svg">&b;</svg>',
+        b'<!DOCTYPE svg [<!ENTITY % p SYSTEM "http://example.com/x.dtd"> %p;]>'
+        b'<svg xmlns="http://www.w3.org/2000/svg"/>',
         b'<svg xmlns="http://www.w3.org/2000/svg"><g>',
         b"<html><body/></html>",
         b"not xml at all",
@@ -417,3 +463,68 @@ def test_store_failure_in_ensure_print_logo_leaves_no_marker(
     assert store.size(target) is None
     assert ensure_print_logo(store, group) is True
     assert store.size(target) is not None
+
+
+def test_outdated_marker_is_retried_and_removed(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,  # noqa: F811
+    admin: User,  # noqa: F811
+) -> None:
+    """An empty marker of an older check does not block the conversion (#832)."""
+    log_in(client, admin, settings)
+    upload_logo(client, ILLUSTRATOR_DOCTYPE + RED_SQUARE, "logo.svg")
+    db_session.refresh(group)
+    store = file_store(settings)
+    marker = f"{group.id}/{print_failed_name(group.logo_path)}"
+    store.delete(f"{group.id}/{print_logo_name(group.logo_path)}")
+    store.write_bytes(marker, b"")
+
+    assert ensure_print_logo(store, group) is True
+    assert store.size(f"{group.id}/{print_logo_name(group.logo_path)}") is not None
+    assert store.size(marker) is None
+
+
+def test_current_marker_prevents_a_new_attempt(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,  # noqa: F811
+    admin: User,  # noqa: F811
+) -> None:
+    """A marker of the current check keeps the logo unconverted."""
+    log_in(client, admin, settings)
+    upload_logo(client, RED_SQUARE, "logo.svg")
+    db_session.refresh(group)
+    store = file_store(settings)
+    target = f"{group.id}/{print_logo_name(group.logo_path)}"
+    store.delete(target)
+    store.write_bytes(f"{group.id}/{print_failed_name(group.logo_path)}", PRINT_CHECK_VERSION)
+
+    assert ensure_print_logo(store, group) is False
+    assert store.size(target) is None
+
+
+def test_marker_with_other_content_of_the_same_length_is_retried(
+    client: TestClient,
+    settings: Settings,
+    db_session: Session,
+    group: Group,  # noqa: F811
+    admin: User,  # noqa: F811
+) -> None:
+    """The marker is compared by content, not by size: an old version of equal length is stale."""
+    log_in(client, admin, settings)
+    upload_logo(client, RED_SQUARE, "logo.svg")
+    db_session.refresh(group)
+    store = file_store(settings)
+    target = f"{group.id}/{print_logo_name(group.logo_path)}"
+    marker = f"{group.id}/{print_failed_name(group.logo_path)}"
+    store.delete(target)
+    stale = b"1"
+    assert len(stale) == len(PRINT_CHECK_VERSION) and stale != PRINT_CHECK_VERSION
+    store.write_bytes(marker, stale)
+
+    assert ensure_print_logo(store, group) is True
+    assert store.size(target) is not None
+    assert store.size(marker) is None

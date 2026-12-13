@@ -2166,7 +2166,7 @@ def _feedback(
         select(PlanningShift.id)
         .join(PlanningShiftDay, PlanningShiftDay.id == PlanningShift.day_id)
         .where(PlanningShift.project_id == current.id, PlanningShiftDay.kind == ShiftDayKind.SETUP)
-        .order_by(PlanningShift.starts_at)
+        .order_by(PlanningShift.starts_at, PlanningShift.created_at, PlanningShift.id)
         .limit(1)
     ).first()
     note(

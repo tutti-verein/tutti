@@ -462,8 +462,8 @@ msgstr "Administration"
 msgid "Kurzname für die Adresse (optional)"
 msgstr "Short name for the address (optional)"
 
-msgid "Ohne Angabe entsteht er aus dem Namen. Er lässt sich später nicht ändern, weil er in den OIDC-Gruppen steht."
-msgstr "If left empty, it is derived from the name. It cannot be changed later because it appears in the OIDC groups."
+msgid "Ohne Angabe entsteht er aus dem Namen. Er steht in allen Adressen der Gruppe und lässt sich später unter Einstellungen ändern."
+msgstr "Without a value it is derived from the name. It appears in every address of the group and can be changed later under Settings."
 
 msgid "Konto"
 msgstr "Account"
@@ -486,8 +486,8 @@ msgstr "Groups you are a member of"
 msgid "Du bist in keiner Gruppe Mitglied."
 msgstr "You are not a member of any group."
 
-msgid "Lege eine neue Gruppe an. Du wirst ihr erstes Mitglied und kannst danach die OIDC-Gruppen beim Anbieter anlegen."
-msgstr "Create a new group. You become its first member and can then create the OIDC groups at the provider."
+msgid "Lege eine neue Gruppe an. Danach nimmst du auf der Mitgliederseite die angemeldeten Benutzer auf."
+msgstr "Create a new group. Afterwards, add the signed-in users on the members page."
 
 msgid "Die Liste gilt für alle Gruppen."
 msgstr "The list applies to all groups."
@@ -784,8 +784,8 @@ msgstr "Name of the group"
 msgid "Kurzname"
 msgstr "Short name"
 
-msgid "Er steht in der Adresse und in den OIDC-Gruppen und lässt sich deshalb nicht ändern."
-msgstr "It appears in the address and in the OIDC groups and therefore cannot be changed."
+msgid "Er steht in allen Adressen der Gruppe. Nach einer Änderung leiten alte Links und gedruckte Scheine weiter, der alte Kurzname bleibt für andere Gruppen gesperrt."
+msgstr "It appears in every address of the group. After a change, old links and printed slips redirect, and the old short name stays reserved so other groups cannot take it."
 
 msgid "Druckdesign"
 msgstr "Print design"
@@ -1115,3 +1115,33 @@ msgstr "A module appears more than once in the order."
 
 msgid "Zu viele Module in der Reihenfolge."
 msgstr "Too many modules in the order."
+
+msgid "Bitte die Änderung bestätigen."
+msgstr "Please confirm the change."
+
+msgid "Kurzname geändert. Die alte Adresse leitet weiter."
+msgstr "Short name changed. The old address redirects."
+
+msgid "Bitte einen Kurznamen mit Buchstaben oder Ziffern eingeben."
+msgstr "Enter a short name with letters or digits."
+
+msgid "Kurzname ändern"
+msgstr "Change short name"
+
+msgid "Neuer Kurzname"
+msgstr "New short name"
+
+msgid "Kleinbuchstaben, Ziffern und Bindestriche. Umlaute und andere Zeichen werden umgewandelt."
+msgstr "Lowercase letters, digits and hyphens. Umlauts and other characters are converted."
+
+msgid "neuer-kurzname"
+msgstr "new-short-name"
+
+msgid "Danach lautet jede Adresse der Gruppe /g/%(placeholder)s/…. Alte Links, Lesezeichen und gedruckte Leihscheine leiten weiter. Apps, Offline-Mappen und KI-Assistenten müssen die Gruppenliste neu laden."
+msgstr "Afterwards every address of the group is /g/%(placeholder)s/…. Old links, bookmarks and printed loan slips redirect. Apps, offline folders and AI assistants must reload the group list."
+
+msgid "Bisher: /g/%(slug)s/…"
+msgstr "Before: /g/%(slug)s/…"
+
+msgid "Ich habe verstanden, dass sich alle Adressen der Gruppe ändern."
+msgstr "I understand that all addresses of the group change."

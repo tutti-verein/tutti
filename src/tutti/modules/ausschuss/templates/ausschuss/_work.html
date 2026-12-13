@@ -1,0 +1,349 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Tasks and decisions of the committee (#597): rows, the lists below an agenda item, the list "Offen aus früheren
+   Sitzungen" and the two shared dialogs. Import with context: ``from "ausschuss/_work.html" import ... with context``.
+   Rows are ``work_views.TaskRow`` and ``DecisionView``; ``return_to`` is the local path (with anchor) a button comes
+   back to. The dialogs are filled by ``static/js/committee-work.js`` from the ``data-task`` and ``data-decision`` JSON
+   of the button that opens them, so one dialog serves every row. #}
+
+{% from "ausschuss/_assembly.html" import bylaw_status with context %}
+{% from "ausschuss/_project_links.html" import decision_projects with context %}
+{# Label of every majority by its value (#754), for the dialog and the rows of decisions #}
+{% set majority_labels = {"simple": _("Einfache Mehrheit"), "two_thirds": _("2/3-Mehrheit"), "three_quarters": _("3/4-Mehrheit")} %}
+
+{% macro people(row) -%}
+{%- for who in row.assignees if who.label -%}{{ who.label }}{{ "?" if who.tentative }}{{ ", " if not loop.last }}{%- endfor -%}
+{%- endmacro %}
+
+{# One task. ``can_change`` shows the tick, edit and delete buttons; ``link_meeting`` names the meeting in the facts. #}
+{% macro task_li(row, return_to, can_change=false, link_meeting=false, base="", can_delete=false, projects=none) %}
+{% set task = row.task %}
+{% set closed = task.status.value in ("done", "dropped") %}
+{% set back = return_to if "#" in return_to else return_to ~ "#task-" ~ task.id %}
+<li class="nw-task{{ ' nw-task-closed' if closed }}" id="task-{{ task.id }}">
+  <div class="nw-task-row">
+    {% if can_change %}
+    <form class="nw-task-check" method="post" action="{{ base }}/tasks/{{ task.id }}/status">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ back }}">
+      <input type="hidden" name="status" value="{{ 'open' if task.status.value == 'done' else 'done' }}">
+      <button class="nw-task-check-btn" aria-label="{{ _("„%(title)s“ wieder öffnen", title=task.title) if task.status.value == "done" else _("„%(title)s“ als erledigt abhaken", title=task.title) }}" title="{{ _("Wieder öffnen") if task.status.value == "done" else _("Abhaken") }}"><i class="bi bi-{{ 'check-circle-fill' if task.status.value == 'done' else 'circle' }}" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+    <div class="nw-grow">
+      <strong class="nw-task-title">{{ task.title }}</strong>
+      <small class="d-block nw-muted">
+        {%- set who = people(row) -%}
+        {%- if who %}<i class="bi bi-people" aria-hidden="true"></i> {{ who }}{% else %}{{ _("Niemand zugeteilt") }}{% endif %}
+        · {% if task.due_on %}<i class="bi bi-calendar" aria-hidden="true"></i> {{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}{% else %}{{ _("ohne Frist") }}{% endif %}
+        {%- if link_meeting %} · <a href="{{ base }}/meetings/{{ task.meeting_id }}">{{ _("Sitzung vom %(day)s", day=row.meeting_day|date_de) }}</a>{% endif %}
+      </small>
+      {% if task.note %}<div class="nw-prep">{{ task.note|markdown }}</div>{% endif %}
+      <span class="nw-task-badges">
+        {% if row.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        {% if task.status.value == "open" and not can_change %}<span class="nw-badge nw-badge-muted">{{ _("Offen") }}</span>
+        {% elif task.status.value == "in_progress" %}<span class="nw-badge nw-badge-accent">{{ _("In Arbeit") }}</span>
+        {% elif task.status.value == "dropped" %}<span class="nw-badge nw-badge-muted">{{ _("Entfällt") }}</span>
+        {% elif task.status.value == "done" %}<span class="nw-badge nw-badge-ok">{{ _("Erledigt") }}</span>{% endif %}
+        {% if row.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+        {% if task.handover_id %}
+        {% if row.reference %}<a class="nw-badge nw-badge-accent" href="/g/{{ ctx.group.slug }}{{ row.reference.path }}"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ _("Übergeben: %(label)s", label=row.reference.label) }}</a>
+        {% else %}<span class="nw-badge nw-badge-accent"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ _("An ein Projekt übergeben") }}</span>{% endif %}
+        {% endif %}
+      </span>
+    </div>
+    {% if can_change %}
+    <div class="nw-setup-row-actions">
+      {% if projects and not closed and not task.handover_id and not row.confidential %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#handover-modal" data-handover="{{ base }}/tasks/{{ task.id }}/handover" data-handover-title="{{ task.title }}" data-return="{{ back }}" aria-label="{{ _("„%(title)s“ an ein Projekt übergeben", title=task.title) }}" title="{{ _("An Projekt übergeben") }}"><i class="bi bi-diagram-3" aria-hidden="true"></i></button>
+      {% endif %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#task-modal" data-task="{{ row.payload|tojson|forceescape }}" data-return="{{ back }}" aria-label="{{ _("„%(title)s“ ändern", title=task.title) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      {% if can_delete and not row.locked %}
+      <form method="post" action="{{ base }}/tasks/{{ task.id }}/delete" data-confirm="{{ _("Aufgabe „%(title)s“ wirklich löschen?", title=task.title) }}">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="return_to" value="{{ return_to }}">
+        <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("„%(title)s“ löschen", title=task.title) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{# One decision of an item or of the book. #}
+{% macro decision_li(view, return_to, can_change=false, base="", can_delete=false, with_meeting=false) %}
+{% set decision = view.decision %}
+{% set back = return_to if "#" in return_to else return_to ~ "#decision-" ~ decision.id %}
+<li class="nw-row nw-decision" id="decision-{{ decision.id }}">
+  <div class="nw-grow">
+    <div class="nw-appointment-head">
+      {% if view.number %}<strong class="nw-decision-number">{{ view.number }}</strong>{% else %}<span class="nw-badge nw-badge-muted">{{ _("Nummer folgt beim Abschluss") }}</span>{% endif %}
+      <span class="nw-badge {{ 'nw-badge-ok' if decision.result.value == 'accepted' else 'nw-badge-danger' }}">{{ _("Angenommen") if decision.result.value == "accepted" else _("Abgelehnt") }}</span>
+      {% if decision.quorate_at_decision is false %}<span class="nw-badge nw-badge-warn" title="{{ _("Bei diesem Beschluss war das Gremium nicht beschlussfähig.") }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Ohne Beschlussfähigkeit") }}</span>{% endif %}
+      {% if decision.kind.value == "discharge" %}<span class="nw-badge nw-badge-accent"><i class="bi bi-shield-check" aria-hidden="true"></i> {{ _("Entlastung") }}{% if decision.discharge_body %}: {{ decision.discharge_body }}{% endif %}</span>{% endif %}
+      {% if decision.kind.value == "bylaw_change" %}<span class="nw-badge nw-badge-accent"><i class="bi bi-journal-bookmark" aria-hidden="true"></i> {{ _("Satzungsänderung") }}</span>
+      {% if not decision.announced %}<span class="nw-badge nw-badge-warn" title="{{ _("Die Satzungsänderung ist nicht als angekündigt markiert.") }}"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("nicht angekündigt") }}</span>{% endif %}{% endif %}
+      {% if view.replaced_by %}{% set replaced_text = _("Ersetzt durch %(number)s", number=view.replaced_by_label) %}<span class="nw-badge nw-badge-muted nw-badge-replaced" title="{{ replaced_text }}"><i class="bi bi-arrow-right" aria-hidden="true"></i> {{ replaced_text }}</span>{% endif %}
+    </div>
+    <div class="nw-decision-text">{{ decision.text|linked_text(text_linker(bylaw_links, view.meeting_day)) }}</div>
+    <small class="d-block nw-muted">
+      {%- if decision.votes_yes is not none or decision.votes_no is not none or decision.votes_abstain is not none -%}
+      {{ _("Stimmen") }}: {{ _("Ja") }} {{ decision.votes_yes if decision.votes_yes is not none else "–" }} · {{ _("Nein") }} {{ decision.votes_no if decision.votes_no is not none else "–" }} · {{ _("Enthaltung") }} {{ decision.votes_abstain if decision.votes_abstain is not none else "–" }}
+      {%- endif -%}
+      {%- if decision.amount is not none %}{{ " · " if decision.votes_yes is not none or decision.votes_no is not none or decision.votes_abstain is not none }}{{ _("Betrag") }}: {{ decision.amount|money_grouped }}{% endif -%}
+    </small>
+    {% if decision.majority.value != "simple" or decision.votes_yes is not none or decision.votes_no is not none %}<small class="d-block nw-muted">{{ _("Mehrheit") }}: {{ majority_labels[decision.majority.value] }}</small>{% endif %}
+    {% if decision.casting_vote_used %}<small class="d-block nw-muted"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Stichentscheid der Leitung: %(result)s", result=_("angenommen") if decision.casting_vote_for.value == "accepted" else _("abgelehnt")) }}</small>{% endif %}
+    {% set bylaw_link = (assembly_links|default({})).get(decision.id) %}
+    {{ bylaw_status(bylaw_link, decision.id, base, return_to, assembly_can_adopt|default(false)) }}
+    {% if decision.condition %}<small class="d-block nw-muted">{{ _("Bedingung") }}: {{ decision.condition }}</small>{% endif %}
+    {% if view.replaces %}<small class="d-block nw-muted"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _("Hebt auf oder ersetzt") }}: {{ view.replaces_labels|join(", ") }}</small>{% endif %}
+    {{ decision_projects(decision.id, plinks|default(none), back, base, can_change and not view.locked) }}
+    {% if with_meeting %}<small class="d-block nw-muted">
+      <a href="{{ base }}/meetings/{{ view.meeting_id }}">{{ _("Sitzung vom %(day)s", day=view.meeting_day|date_de) }}</a>{% if view.rubric_name %} · {{ view.rubric_name }}{% endif %}</small>{% endif %}
+  </div>
+  {% if can_change and not view.locked %}
+  <div class="nw-setup-row-actions">
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#decision-modal" data-decision="{{ view.payload|tojson|forceescape }}" data-return="{{ back }}" aria-label="{{ _("Beschluss ändern") }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+    {% if can_delete and not view.number %}
+    <form method="post" action="{{ base }}/decisions/{{ decision.id }}/delete" data-confirm="{{ _("Beschluss wirklich löschen?") }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("Beschluss löschen") }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# Tasks and decisions below an agenda item, with the buttons that add one. ``item_id`` is ``none`` for those without an item. #}
+{% macro item_work(item_id, work, return_to, base, meeting_id) %}
+{% set found_tasks = work.tasks.get(item_id, []) %}
+{% set found_decisions = work.decisions.get(item_id, []) %}
+{% if found_tasks or found_decisions or (work.can_add and item_id) %}
+<div class="nw-item-work mt-3" data-item-work>
+  {% if found_tasks %}
+  <h5 class="fs-6">{{ _("Aufgaben") }}</h5>
+  <ul class="nw-list nw-task-list mb-3">{% for row in found_tasks %}{{ task_li(row, return_to, work.can_add, false, base, work.can_add) }}{% endfor %}</ul>
+  {% endif %}
+  {% if found_decisions %}
+  <h5 class="fs-6">{{ _("Beschlüsse") }}</h5>
+  <ul class="nw-list mb-3">{% for view in found_decisions %}{{ decision_li(view, return_to, work.can_add, base, work.can_add) }}{% endfor %}</ul>
+  {% endif %}
+  {% if work.can_add and item_id %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#decision-modal" data-new-decision="{{ base }}/meetings/{{ meeting_id }}/decisions" data-item="{{ item_id }}" data-return="{{ return_to }}"><i class="bi bi-journal-check" aria-hidden="true"></i> {{ _("Beschluss") }}</button>
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#task-modal" data-new-task="{{ base }}/meetings/{{ meeting_id }}/tasks" data-item="{{ item_id }}" data-due="{{ work.due_hint.isoformat() if work.due_hint }}" data-return="{{ return_to }}"><i class="bi bi-list-check" aria-hidden="true"></i> {{ _("Aufgabe") }}</button>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# "Offen aus früheren Sitzungen": open tasks of earlier meetings, to tick off before the first item. #}
+{% macro earlier_tasks(work, return_to, base) %}
+{% if work.open_earlier %}
+<section class="nw-section" id="offen">
+  <h2>{{ _("Offen aus früheren Sitzungen") }}</h2>
+  {% if work.can_add %}<p class="nw-muted">{{ _("Hake ab, was erledigt ist, bevor es mit dem ersten Punkt losgeht.") }}</p>{% endif %}
+  <ul class="nw-list nw-task-list">{% for row in work.open_earlier %}{{ task_li(row, return_to ~ "#offen", work.can_add, true, base) }}{% endfor %}</ul>
+  {% if work.open_earlier_total > work.open_earlier|length %}
+  <p class="mt-2 mb-0"><a href="{{ base }}/tasks">{{ _("Alle %(num)s offenen Aufgaben ansehen", num=work.open_earlier_total) }}</a></p>
+  {% endif %}
+</section>
+{% endif %}
+{% endmacro %}
+
+{# The shared dialog "Aufgabe": new (from the items) and change (from the rows). #}
+{% macro task_modal(members, seats, base, can_status=true) %}
+<div class="modal fade" id="task-modal" tabindex="-1" aria-labelledby="task-modal-title" aria-hidden="true" data-work-modal="task">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/tasks" data-work-form>
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="" data-field="return_to">
+      <input type="hidden" name="item" value="" data-field="item">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="task-modal-title" data-title-new="{{ _("Neue Aufgabe") }}" data-title-edit="{{ _("Aufgabe ändern") }}">{{ _("Neue Aufgabe") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="task-title">{{ _("Titel") }}</label>
+          <input class="form-control" id="task-title" name="title" maxlength="200" required data-field="title">
+          <p class="form-text" data-locked-hint hidden>{{ _("Der Titel lässt sich nach dem Abschluss der Sitzung nicht mehr ändern.") }}</p>
+        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Zuständig") }}</legend>
+          {% if members %}
+          <div class="nw-checks nw-checks-list nw-checks-scroll" role="group" aria-label="{{ _("Mitglieder") }}">
+            {% for id, name in members %}
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="task-member-{{ id }}" name="member" value="{{ id }}" data-multi="member"><label class="form-check-label" for="task-member-{{ id }}">{{ name }}</label></div>
+            {% endfor %}
+          </div>
+          {% endif %}
+          {% if seats %}
+          <p class="form-text mt-2 mb-1">{{ _("Plätze der Besetzung: die Aufgabe gehört dem, der den Platz hat.") }}</p>
+          <div class="nw-checks nw-checks-list nw-checks-scroll" role="group" aria-label="{{ _("Plätze der Besetzung") }}">
+            {% for id, label in seats %}
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="task-seat-{{ id }}" name="seat" value="{{ id }}" data-multi="seat"><label class="form-check-label" for="task-seat-{{ id }}">{{ label }}</label></div>
+            {% endfor %}
+          </div>
+          {% endif %}
+          <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" id="task-tentative" name="tentative" value="1" data-field="tentative">
+            <label class="form-check-label" for="task-tentative">{{ _("Unsicher, ob das so bleibt") }}</label>
+          </div>
+        </fieldset>
+        <div class="mb-3">
+          <label class="form-label" for="task-names">{{ _("Weitere Namen") }}</label>
+          <textarea class="form-control" id="task-names" name="names" rows="2" data-field="names"></textarea>
+          <p class="form-text">{{ _("Für Personen ohne Konto, ein Name pro Zeile. Ein „?“ dahinter markiert ihn als unsicher.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="task-due">{{ _("Frist") }}</label>
+          <input class="form-control" type="date" id="task-due" name="due_on" data-field="due_on">
+          <p class="form-text" data-due-hint data-new-only>{{ _("Vorbelegt mit dem Tag der nächsten Sitzung, wenn eine geplant ist.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="task-note">{{ _("Notiz") }}</label>
+          <textarea class="form-control" id="task-note" name="note" rows="3" data-field="note"></textarea>
+        </div>
+        {% if can_status %}
+        <div data-edit-only hidden>
+          <label class="form-label" for="task-status">{{ _("Stand") }}</label>
+          <select class="form-select" id="task-status" name="status" data-field="status" disabled>
+            <option value="open">{{ _("Offen") }}</option>
+            <option value="in_progress">{{ _("In Arbeit") }}</option>
+            <option value="done">{{ _("Erledigt") }}</option>
+            <option value="dropped">{{ _("Entfällt") }}</option>
+          </select>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# The shared dialog "Beschluss". ``earlier`` lists decisions it may replace. Reads ``meeting`` (its default majority and
+   deciding vote) from the page; the fragment below the votes reloads from the meeting (#754). #}
+{% macro decision_modal(earlier, base) %}
+<div class="modal fade" id="decision-modal" tabindex="-1" aria-labelledby="decision-modal-title" aria-hidden="true" data-work-modal="decision">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/decisions" data-work-form>
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="" data-field="return_to">
+      <input type="hidden" name="item" value="" data-field="item">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="decision-modal-title" data-title-new="{{ _("Neuer Beschluss") }}" data-title-edit="{{ _("Beschluss ändern") }}">{{ _("Neuer Beschluss") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {% if meeting.kind.value == "general_assembly" %}
+        {# Kind of a decision of a general meeting (#755): discharge of a body or a change of the statute #}
+        <div class="mb-3">
+          <label class="form-label" for="decision-kind">{{ _("Art des Beschlusses") }}</label>
+          <select class="form-select" id="decision-kind" name="kind" data-field="kind" data-decision-kind>
+            <option value="general">{{ _("Beschluss") }}</option>
+            <option value="discharge">{{ _("Entlastung") }}</option>
+            <option value="bylaw_change">{{ _("Satzungsänderung") }}</option>
+          </select>
+        </div>
+        <div class="mb-3" data-kind-part="discharge" hidden>
+          <label class="form-label" for="decision-discharge-body">{{ _("Wer wird entlastet?") }}</label>
+          <input class="form-control" id="decision-discharge-body" name="discharge_body" maxlength="200" data-field="discharge_body" placeholder="{{ _("z. B. Vorstand") }}">
+        </div>
+        <div class="mb-3" data-kind-part="bylaw_change" hidden>
+          <label class="form-label" for="decision-bylaw-version">{{ _("Entwurf der neuen Fassung") }}</label>
+          <select class="form-select" id="decision-bylaw-version" name="bylaw_version" data-field="bylaw_version">
+            <option value="">{{ _("Entwurf wählen") }}</option>
+            {% for version_id, label in assembly_choices|default([]) %}<option value="{{ version_id }}">{{ label }}</option>{% endfor %}
+          </select>
+          <p class="form-text">{% if assembly_choices|default([]) %}{{ _("Mit der Annahme wird der Entwurf später die beschlossene Fassung. Wähle die Mehrheit, die eure Satzung für Satzungsänderungen verlangt.") }}{% else %}{{ _("Es gibt keinen Entwurf, oder du darfst keine Entwürfe sehen. Lege ihn zuerst unter „Satzung und Ordnungen“ an.") }}{% endif %}</p>
+          <input type="hidden" name="announced_sent" value="1">
+          <div class="nw-checks nw-checks-one">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="decision-announced" name="announced" value="1" data-field="announced"{% if meeting.published_on %} checked{% endif %}>
+              <label class="form-check-label" for="decision-announced">{{ _("In der Einladung angekündigt") }}</label>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+        <div class="mb-3">
+          <label class="form-label" for="decision-text">{{ _("Beschluss") }}</label>
+          <textarea class="form-control" id="decision-text" name="text" rows="3" required data-field="text"></textarea>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="decision-majority">{{ _("Mehrheit") }}</label>
+          <select class="form-select" id="decision-majority" name="majority" data-field="majority" data-proposal-field>
+            {% for value, label in majority_labels.items() %}<option value="{{ value }}"{% if value == meeting.default_majority.value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <p class="form-text">{{ _("Enthaltungen zählen nicht mit. Die Standardmehrheit steht in den Regeln der Sitzung.") }}</p>
+        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Stimmen (wenn gezählt)") }}</legend>
+          <div class="row g-2">
+            <div class="col-4"><label class="form-label small" for="decision-yes">{{ _("Ja") }}</label><input class="form-control" type="number" min="0" inputmode="numeric" id="decision-yes" name="votes_yes" data-field="votes_yes" data-proposal-field></div>
+            <div class="col-4"><label class="form-label small" for="decision-no">{{ _("Nein") }}</label><input class="form-control" type="number" min="0" inputmode="numeric" id="decision-no" name="votes_no" data-field="votes_no" data-proposal-field></div>
+            <div class="col-4"><label class="form-label small" for="decision-abstain">{{ _("Enthaltung") }}</label><input class="form-control" type="number" min="0" inputmode="numeric" id="decision-abstain" name="votes_abstain" data-field="votes_abstain" data-proposal-field></div>
+          </div>
+        </fieldset>
+        {# Reloads on every change of the votes and the majority: the proposal, the hint on a tie, the warning without a quorum (#754) #}
+        <div class="nw-proposal-box mb-3" id="decision-proposal" hx-get="{{ base }}/meetings/{{ meeting.id }}/decisions/proposal" hx-trigger="input from:closest form delay:300ms, change from:closest form delay:300ms" hx-include="[data-proposal-field]" hx-swap="innerHTML" aria-live="polite"></div>
+        {% if meeting.casting_vote %}
+        <fieldset class="mb-3 nw-casting-vote" data-casting>
+          <legend class="form-label fs-6">{{ _("Stichentscheid der Leitung") }}</legend>
+          <div class="nw-outcome-choices">
+            <input type="radio" class="btn-check" name="casting_vote" id="decision-casting-none" value="" checked data-field="casting_vote" data-proposal-field>
+            <label class="btn btn-outline-secondary" for="decision-casting-none">{{ _("Keiner") }}</label>
+            <input type="radio" class="btn-check" name="casting_vote" id="decision-casting-accepted" value="accepted" data-field="casting_vote" data-proposal-field>
+            <label class="btn btn-outline-secondary" for="decision-casting-accepted">{{ _("Leitung stimmt Ja") }}</label>
+            <input type="radio" class="btn-check" name="casting_vote" id="decision-casting-rejected" value="rejected" data-field="casting_vote" data-proposal-field>
+            <label class="btn btn-outline-secondary" for="decision-casting-rejected">{{ _("Leitung stimmt Nein") }}</label>
+          </div>
+          <p class="form-text">{{ _("Nur bei Stimmengleichheit. Das Ergebnis folgt dem Stichentscheid.") }}</p>
+        </fieldset>
+        {% endif %}
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Ergebnis") }}</legend>
+          <div class="nw-outcome-choices">
+            <input type="radio" class="btn-check" name="result" id="decision-result-accepted" value="accepted" checked data-field="result">
+            <label class="btn btn-outline-secondary" for="decision-result-accepted">{{ _("Angenommen") }}</label>
+            <input type="radio" class="btn-check" name="result" id="decision-result-rejected" value="rejected" data-field="result">
+            <label class="btn btn-outline-secondary" for="decision-result-rejected">{{ _("Abgelehnt") }}</label>
+          </div>
+        </fieldset>
+        <div class="mb-3">
+          <label class="form-label" for="decision-amount">{{ _("Betrag in Euro") }}</label>
+          <input class="form-control" id="decision-amount" name="amount" inputmode="decimal" autocomplete="off" data-field="amount">
+          <p class="form-text">{{ _("Nur bei Beschlüssen über Geld, zum Beispiel 1.250,00.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="decision-condition">{{ _("Bedingung") }}</label>
+          <textarea class="form-control" id="decision-condition" name="condition" rows="2" data-field="condition"></textarea>
+          <p class="form-text">{{ _("Zum Beispiel „erst nach einem zweiten Angebot“.") }}</p>
+        </div>
+        {% if earlier %}
+        <fieldset data-candidates>
+          <legend class="form-label fs-6">{{ _("Hebt auf oder ersetzt") }}</legend>
+          <div class="nw-checks nw-checks-list nw-checks-scroll" role="group">
+            {% for each in earlier %}
+            <div class="form-check" data-candidate="{{ each.id }}" data-replaced-by="{{ each.replaced_by_id or '' }}"><input class="form-check-input" type="checkbox" id="decision-replaces-{{ each.id }}" name="replaces" value="{{ each.id }}" data-multi="replaces"><label class="form-check-label" for="decision-replaces-{{ each.id }}">{{ each.label }}</label></div>
+            {% endfor %}
+          </div>
+        </fieldset>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}

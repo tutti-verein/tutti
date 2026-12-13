@@ -16,7 +16,8 @@ from PIL import Image, UnidentifiedImageError
 from tutti.filestore import FileStore
 from tutti.i18n import N_, _
 from tutti.models import Group
-from tutti.print_design import LOGO_PARSERS, print_failed_name, print_logo_name
+from tutti.print_design import LOGO_PARSERS, print_conversion_failed, print_logo_name
+from tutti.static_assets import SVG_CSP
 from tutti.storage import RejectedUploadError
 
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -36,7 +37,7 @@ HEADING_FONT_HEADERS = {"Cache-Control": "no-cache"}
 SVG_SNIFF_BYTES = 1024
 # Scripts inside an SVG must not run when somebody opens the logo address directly
 LOGO_HEADERS = {
-    "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+    "Content-Security-Policy": SVG_CSP,
     "Cache-Control": "private, no-cache",
 }
 LOGO_MEDIA_TYPES = {
@@ -376,7 +377,7 @@ def logo_info(store: FileStore, group: Group) -> LogoInfo | None:
             dimensions = raster_dimensions(store, key)
     if extension == "svg":
         print_ready = store.size(f"{group.id}/{print_logo_name(group.logo_path)}") is not None
-        print_failed = store.size(f"{group.id}/{print_failed_name(group.logo_path)}") is not None
+        print_failed = print_conversion_failed(store, group)
     else:
         print_ready, print_failed = size is not None, False
     uploader = group.logo_uploaded_by

@@ -27,6 +27,7 @@ from tutti.modules.inventar.stats import (
     stat_snapshot,
 )
 from tutti.modules.inventar.suggest import FIELDS as SUGGEST_FIELDS
+from tutti.modules.inventar.tables import INVENTAR_TABLE_SCHEMAS, inventar_tables
 from tutti.modules.inventar.transfer import ACCOUNT_TRANSFER
 from tutti.modules.inventar.types import ITEM_TYPES
 from tutti.permissions import Permission
@@ -311,4 +312,11 @@ MODULE = ModuleSpec(
     stat_snapshot=stat_snapshot,
     # Categories, items, maintenance, counts and grants move with the account (#293)
     account_transfer=ACCOUNT_TRANSFER,
+    # Readable tables for the export (#728); loans, history and short links are in "allgemein"
+    table_export=inventar_tables,
+    # Whoever maintains the inventory sets it up (#728); the purchase data belongs to the item
+    export_permission=WRITE,
+    # The grants to other groups need the right to share, the export leaves them out without it
+    export_rights=(SHARE,),
+    table_schemas=INVENTAR_TABLE_SCHEMAS,
 )

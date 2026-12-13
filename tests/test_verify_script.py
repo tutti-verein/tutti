@@ -211,12 +211,43 @@ def test_committed_changes_against_develop_count_too(repo: Path) -> None:
     assert "tests/test_app.py" in selected_tests(repo)
 
 
-@pytest.mark.parametrize("path", ["tests/conftest.py", "src/tutti/models/score.py"])
-def test_broad_change_falls_back_to_the_whole_suite(repo: Path, path: str) -> None:
-    """Helpers and models can affect any test, so the whole suite is announced."""
+@pytest.mark.parametrize(
+    "path", ["tests/conftest.py", "pyproject.toml", "src/tutti/models/score.py"]
+)
+def test_broad_change_selects_the_smoke_set_not_the_whole_suite(repo: Path, path: str) -> None:
+    """Helpers and models add the smoke set; the listing names the cause and lists the tests."""
     (repo / path).write_text("# changed\n")
     output = selection(repo)
-    assert f"Tests: all (broad change: {path})" in output
+    assert f"broad change: {path}, smoke set added" in output
+    assert "Tests: all" not in output
+    assert "tests/test_app.py" in selected_tests(repo)
+
+
+def test_model_file_selects_the_tests_of_its_module(repo: Path) -> None:
+    """A changed model also selects the tests of the module it belongs to, next to the smoke set."""
+    (repo / "src/tutti/models").mkdir(exist_ok=True)
+    (repo / "src/tutti/models/committee.py").write_text("# changed\n")
+    assert selected_tests(repo) == {"tests/test_app.py", "tests/test_ausschuss_module.py"}
+
+
+def test_deleted_model_file_still_selects_module_and_smoke_tests(repo: Path) -> None:
+    """A removed model file counts as changed: its module tests and the smoke test are selected."""
+    (repo / "src/tutti/models").mkdir(exist_ok=True)
+    (repo / "src/tutti/models/committee.py").write_text("# model\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Add model")
+    git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    (repo / "src/tutti/models/committee.py").unlink()
+    assert selected_tests(repo) == {"tests/test_app.py", "tests/test_ausschuss_module.py"}
+
+
+def test_broad_change_without_smoke_test_warns(repo: Path) -> None:
+    """Without a models-match-migrations test, stderr warns after a broad change."""
+    (repo / "tests/test_app.py").write_text("")
+    (repo / "tests/conftest.py").write_text("# changed\n")
+    result = run_script(repo, "--quick", "--list")
+    assert result.returncode == 0
+    assert "no smoke test found" in result.stderr
 
 
 def test_core_file_without_tests_warns_about_the_full_suite(repo: Path) -> None:
@@ -313,11 +344,11 @@ def test_services_are_skipped_when_nothing_is_selected(
     assert not log.exists() or "make\n" not in log.read_text()
 
 
-def test_broad_change_runs_the_whole_suite(repo: Path, stubs: tuple[Path, Path]) -> None:
-    """After a broad change pytest is called without test paths."""
+def test_broad_change_runs_only_the_smoke_set(repo: Path, stubs: tuple[Path, Path]) -> None:
+    """After a broad change pytest gets the smoke test path, never a bare whole-suite call."""
     bin_dir, log = stubs
     (repo / "tests/conftest.py").write_text("# changed\n")
     result = run_script(repo, "--quick", env=stub_env(bin_dir, VERIFY_WORKERS="3"))
     assert result.returncode == 0, result.stderr
     calls = log.read_text()
-    assert "uv\nrun\npytest\n-q\n-n\n3\n--\n" in calls
+    assert "uv\nrun\npytest\n-q\ntests/test_app.py\n--\n" in calls

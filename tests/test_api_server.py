@@ -37,6 +37,8 @@ def test_server_describes_the_login_without_a_token(client: TestClient) -> None:
         "features": [
             "calendar_feed",
             "changes",
+            "committee_changes",
+            "group_slug_redirects",
             "inventory_changes",
             "organisation_changes",
             "short_links",

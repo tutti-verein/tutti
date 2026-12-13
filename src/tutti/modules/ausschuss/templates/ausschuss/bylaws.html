@@ -1,0 +1,76 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Regulations of the club in the administration (#752, list_bylaws_page in bylaw_routes.py). Receives ``rows`` (regulation,
+   version in force or none, draft or none, number of versions), ``kinds`` (kinds the new regulation may take; the statute
+   only while the group has none), ``kind_labels`` and ``base``. The form is a modal (#760). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Satzung und Ordnungen") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Satzung und Ordnungen") }}</h1>
+    <p>{{ _("Satzung, Geschäftsordnung und weitere Ordnungen des Vereins, gegliedert nach Paragraphen und mit Fassungen. Jeder Verein trägt seine eigenen Texte ein.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-bylaw-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Ordnung") }}</button>
+  </div>
+</div>
+
+{% if rows %}
+<div class="d-grid gap-3">
+  {% for bylaw, in_force, draft, count in rows %}
+  <div class="nw-card" id="bylaw-{{ bylaw.id }}">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+      <a class="nw-grow" href="{{ base }}/{{ bylaw.id }}"><strong>{{ bylaw.title }}</strong></a>
+      <span class="nw-badge">{{ kind_labels[bylaw.kind] }}</span>
+    </div>
+    <p class="nw-muted mb-2 mt-1">
+      {% if in_force %}
+      {{ _("Geltende Fassung") }}: {{ in_force.label or _("ohne Namen") }}{% if in_force.in_force_from %}, {{ _("seit") }} {{ in_force.in_force_from|date_de }}{% endif %}
+      {% else %}
+      {{ _("Noch keine Fassung in Kraft.") }}
+      {% endif %}
+      {% if draft %} · <span class="nw-badge nw-badge-warn">{{ _("Entwurf vorhanden") }}</span>{% endif %}
+    </p>
+    <div class="nw-actions">
+      <a class="btn btn-sm btn-primary" href="{{ base }}/{{ bylaw.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Fassungen") }}<span class="visually-hidden"> {{ bylaw.title }}</span></a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Ordnung.") }}</strong>
+  <p>{{ _("Lege die Satzung an und füge ihren Text danach ein. Die Mitglieder lesen sie später im Menü des Moduls.") }}</p>
+</div>
+{% endif %}
+
+<div class="modal fade" id="new-bylaw-modal" tabindex="-1" aria-labelledby="new-bylaw-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-bylaw-title">{{ _("Neue Ordnung") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="new-bylaw-kind">{{ _("Art") }}</label>
+          <select class="form-select" id="new-bylaw-kind" name="kind" required>
+            {% for kind in kinds %}<option value="{{ kind.value }}">{{ kind_labels[kind] }}</option>{% endfor %}
+          </select>
+          <p class="form-text">{{ _("Eine Gruppe hat genau eine Satzung, die übrigen Ordnungen beliebig viele.") }}</p>
+        </div>
+        <div>
+          <label class="form-label" for="new-bylaw-title-input">{{ _("Titel") }}</label>
+          <input class="form-control" id="new-bylaw-title-input" name="title" maxlength="200" required autofocus placeholder="{{ _("z. B. Satzung") }}">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

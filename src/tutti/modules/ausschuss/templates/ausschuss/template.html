@@ -1,0 +1,363 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One meeting template of the committee (#593, show_template in template_routes.py). Receives ``template``,
+   ``sections`` (template section and rubric, in order), ``free_rubrics`` (rubrics that can still be added),
+   ``block_labels``, ``base`` (list) and ``page`` (this template), ``share_choice`` and ``share_choices`` (the
+   fractions the form of the rules offers, #754). Forms are modals (#760); sorting is up and down buttons. #}
+{% extends "admin/group_base.html" %}
+{% from "ausschuss/_template_fields.html" import fields %}
+{% from "ausschuss/_work.html" import majority_labels with context %}
+{% block admin_title %}{{ template.name }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ template.name }}{% if template.is_default %} <span class="nw-badge nw-badge-accent">{{ _("Standard") }}</span>{% endif %}</h1>
+    <p><a href="{{ base }}">{{ _("Alle Sitzungsvorlagen") }}</a></p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#edit-template-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+  </div>
+</div>
+
+<dl class="nw-facts nw-facts-stacked">
+  <div><dt>{{ _("Titel der Sitzung") }}</dt><dd>{{ template.title or "–" }}</dd></div>
+  <div><dt>{{ _("Ort") }}</dt><dd>{{ template.location or "–" }}</dd></div>
+  <div><dt>{{ _("Uhrzeit") }}</dt><dd>{% if template.starts_at %}{{ template.starts_at.strftime("%H:%M") }}{% if template.ends_at %}–{{ template.ends_at.strftime("%H:%M") }}{% endif %}{% else %}–{% endif %}</dd></div>
+</dl>
+
+{# Rules of procedure (#754): a new meeting copies them, old meetings keep theirs #}
+{% set signature_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
+<section class="nw-section" aria-labelledby="rules-heading">
+  <div class="nw-section-head">
+    <h2 id="rules-heading">{{ _("Regeln") }}</h2>
+    <div class="nw-actions">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#rules-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Regeln bearbeiten") }}</button>
+    </div>
+  </div>
+  <p class="nw-muted">{{ _("Eine neue Sitzung aus dieser Vorlage übernimmt diese Regeln. Bereits angelegte Sitzungen behalten ihre.") }}</p>
+  <dl class="nw-facts nw-facts-stacked">
+    <div><dt>{{ _("Beschlussfähigkeit") }}</dt><dd>{% if template.quorum_mode.value == "any" %}{{ _("ohne Rücksicht auf die Zahl") }}{% else %}{{ _("mindestens %(share)s der Mitglieder", share=template.quorum_numerator ~ "/" ~ template.quorum_denominator) }}{% endif %}</dd></div>
+    {% if template.quorum_mode.value == "share" %}<div><dt>{{ _("Online zählt als anwesend") }}</dt><dd>{{ _("Ja") if template.online_counts else _("Nein") }}</dd></div>{% endif %}
+    <div><dt>{{ _("Standardmehrheit") }}</dt><dd>{{ majority_labels[template.default_majority.value] }}</dd></div>
+    <div><dt>{{ _("Stichentscheid der Leitung") }}</dt><dd>{{ _("Ja") if template.casting_vote else _("Nein") }}</dd></div>
+    <div><dt>{{ _("Leitung laut Ämtern") }}</dt><dd>{{ _("Ja") if template.chair_from_offices else _("Nein") }}</dd></div>
+    <div><dt>{{ _("Unterschriftszeilen") }}</dt><dd>{% for line in template.signature_lines %}{{ signature_labels[line] }}{{ ", " if not loop.last }}{% else %}–{% endfor %}</dd></div>
+  </dl>
+</section>
+
+{# Rules of a general meeting (#755): a new meeting copies them like the rules of procedure #}
+<section class="nw-section" aria-labelledby="assembly-heading" id="mitgliederversammlung">
+  <div class="nw-section-head">
+    <h2 id="assembly-heading">{{ _("Mitgliederversammlung") }}</h2>
+    <div class="nw-actions">
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#assembly-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Regeln bearbeiten") }}</button>
+    </div>
+  </div>
+  <dl class="nw-facts nw-facts-stacked">
+    <div><dt>{{ _("Art der Sitzung") }}</dt><dd>{% if template.kind.value == "general_assembly" %}{{ _("Mitgliederversammlung") }}{% else %}{{ _("Sitzung des Ausschusses") }}{% endif %}</dd></div>
+    {% if template.kind.value == "general_assembly" %}
+    <div><dt>{{ _("Ordentlich oder außerordentlich") }}</dt><dd>{{ _("außerordentlich") if template.extraordinary else _("ordentlich") }}</dd></div>
+    <div><dt>{{ _("Einberufungsfrist") }}</dt><dd>{% if template.notice_days is not none %}{{ ngettext("%(num)s Tag vor der Versammlung", "%(num)s Tage vor der Versammlung", template.notice_days) }}{% else %}–{% endif %}</dd></div>
+    <div><dt>{{ _("Art der Bekanntmachung") }}</dt><dd>{{ template.notice_form or "–" }}</dd></div>
+    <div><dt>{{ _("Frist für Anträge") }}</dt><dd>{% if template.motion_days is not none %}{{ ngettext("%(num)s Tag vor der Versammlung", "%(num)s Tage vor der Versammlung", template.motion_days) }}{% else %}–{% endif %}</dd></div>
+    {% endif %}
+  </dl>
+</section>
+
+<section class="nw-section" aria-labelledby="sections-heading">
+  <div class="nw-section-head">
+    <h2 id="sections-heading">{{ _("Rubriken") }}</h2>
+    <div class="nw-actions">
+      {% if free_rubrics %}
+      <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#add-section-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Rubrik hinzufügen") }}</button>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if sections %}
+  <ol class="nw-list">
+    {% for section, rubric in sections %}
+    <li class="nw-row nw-setup-row" id="section-{{ rubric.id }}">
+      <div class="nw-grow">
+        <strong>{{ rubric.name }}</strong>
+        {% if rubric.archived %}<span class="nw-badge nw-badge-muted">{{ _("Archiviert") }}</span>{% endif %}
+        {% if section.blocks %}
+        <span class="d-block">{% for block in section.blocks %}<span class="nw-badge nw-badge-accent">{{ block_labels[block] }}</span> {% endfor %}</span>
+        {% endif %}
+        {% if section.preset %}<div class="nw-prep nw-muted small">{{ section.preset|markdown }}</div>{% endif %}
+      </div>
+      <div class="nw-setup-row-actions">
+        {% if loop.first %}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+        {% else %}
+        <form method="post" action="{{ page }}/sections/{{ rubric.id }}/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="direction" value="up">
+          <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=rubric.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+        {% if loop.last %}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+        {% else %}
+        <form method="post" action="{{ page }}/sections/{{ rubric.id }}/move">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="direction" value="down">
+          <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=rubric.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-section-{{ rubric.id }}" aria-label="{{ _("%(name)s bearbeiten", name=rubric.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <form method="post" action="{{ page }}/sections/{{ rubric.id }}/delete">
+          {% include "_csrf.html" %}
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s aus der Vorlage entfernen", name=rubric.name) }}" title="{{ _("Entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-tags" aria-hidden="true"></i>
+    <strong>{{ _("Noch keine Rubriken in dieser Vorlage.") }}</strong>
+    <p>{% if free_rubrics %}{{ _("Füge Rubriken in der Reihenfolge der Tagesordnung hinzu.") }}{% else %}{{ _("Lege zuerst unter „Rubriken“ die Rubriken des Ausschusses an.") }}{% endif %}</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">{{ _("Weitere Aktionen") }}</h2>
+  <div class="nw-actions nw-card">
+    <form method="post" action="{{ page }}/delete" data-confirm="{{ _("Vorlage „%(name)s“ wirklich löschen? Sitzungen, die daraus entstanden sind, bleiben unverändert.", name=template.name) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Vorlage löschen") }}</button>
+    </form>
+    <form method="post" action="{{ page }}/copy">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Vorlage kopieren") }}</button>
+    </form>
+  </div>
+</section>
+
+{# Edit the head #}
+<div class="modal fade" id="edit-template-modal" tabindex="-1" aria-labelledby="edit-template-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-template-title">{{ _("Vorlage bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("edit-template", template) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Edit the rules of a general meeting (#755) #}
+<div class="modal fade" id="assembly-modal" tabindex="-1" aria-labelledby="assembly-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/assembly">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="assembly-title">{{ _("Regeln der Mitgliederversammlung") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Art der Sitzung") }}</legend>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="kind" id="assembly-kind-committee" value="committee"{% if template.kind.value == "committee" %} checked{% endif %}>
+            <label class="form-check-label" for="assembly-kind-committee">{{ _("Sitzung des Ausschusses") }}</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="kind" id="assembly-kind-assembly" value="general_assembly"{% if template.kind.value == "general_assembly" %} checked{% endif %}>
+            <label class="form-check-label" for="assembly-kind-assembly">{{ _("Mitgliederversammlung") }}</label>
+          </div>
+        </fieldset>
+        <div class="row g-3 mb-3">
+          <div class="col-6">
+            <label class="form-label" for="assembly-notice-days">{{ _("Einberufungsfrist in Tagen") }}</label>
+            <input class="form-control" type="number" min="0" max="365" inputmode="numeric" id="assembly-notice-days" name="notice_days" value="{{ template.notice_days if template.notice_days is not none else "" }}">
+          </div>
+          <div class="col-6">
+            <label class="form-label" for="assembly-motion-days">{{ _("Antragsfrist in Tagen") }}</label>
+            <input class="form-control" type="number" min="0" max="365" inputmode="numeric" id="assembly-motion-days" name="motion_days" value="{{ template.motion_days if template.motion_days is not none else "" }}">
+          </div>
+        </div>
+        <p class="form-text">{{ _("Tage vor der Versammlung, zum Beispiel 14 und 7. Leer: keine Frist.") }}</p>
+        <div class="mb-3">
+          <label class="form-label" for="assembly-notice-form">{{ _("Art der Bekanntmachung") }}</label>
+          <input class="form-control" id="assembly-notice-form" name="notice_form" maxlength="200" value="{{ template.notice_form or "" }}" placeholder="{{ _("z. B. Amtsblatt, Website") }}">
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="assembly-extraordinary" name="extraordinary" value="1"{% if template.extraordinary %} checked{% endif %}>
+          <label class="form-check-label" for="assembly-extraordinary">{{ _("Außerordentliche Mitgliederversammlung") }}</label>
+        </div>
+        <p class="form-text mt-3">{{ _("Eine neue Sitzung aus dieser Vorlage übernimmt diese Regeln. Bereits angelegte Sitzungen behalten ihre.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Edit the rules (#754) #}
+<div class="modal fade" id="rules-modal" tabindex="-1" aria-labelledby="rules-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/rules">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="rules-title">{{ _("Regeln der Sitzung") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Beschlussfähigkeit") }}</legend>
+          {% if template.kind.value == "general_assembly" %}
+          {# A general meeting counts heads and names no share: the statute decides, not Tutti (#755) #}
+          <input type="hidden" name="quorum_mode" value="any">
+          <p class="mb-2">{{ _("ohne Rücksicht auf die Zahl") }}</p>
+          {% else %}
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="quorum_mode" id="rules-mode-share" value="share"{% if template.quorum_mode.value == "share" %} checked{% endif %}>
+            <label class="form-check-label" for="rules-mode-share">{{ _("Anteil der Mitglieder muss anwesend sein") }}</label>
+          </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="radio" name="quorum_mode" id="rules-mode-any" value="any"{% if template.quorum_mode.value == "any" %} checked{% endif %}>
+            <label class="form-check-label" for="rules-mode-any">{{ _("ohne Rücksicht auf die Zahl") }}</label>
+          </div>
+          <label class="form-label" for="rules-share">{{ _("Anteil der Mitglieder") }}</label>
+          <select class="form-select" id="rules-share" name="quorum_share">
+            {% for numerator, denominator in share_choices %}{% set value = numerator ~ "/" ~ denominator %}<option value="{{ value }}"{% if share_choice == value %} selected{% endif %}>{{ value }}</option>{% endfor %}
+            <option value="custom"{% if share_choice == "custom" %} selected{% endif %}>{{ _("Anderer Anteil") }}</option>
+          </select>
+          <div class="row g-2 mt-1">
+            <div class="col-6"><label class="form-label small" for="rules-numerator">{{ _("Zähler") }}</label><input class="form-control" type="number" min="1" max="100" inputmode="numeric" id="rules-numerator" name="quorum_numerator" value="{{ template.quorum_numerator }}"></div>
+            <div class="col-6"><label class="form-label small" for="rules-denominator">{{ _("Nenner") }}</label><input class="form-control" type="number" min="1" max="100" inputmode="numeric" id="rules-denominator" name="quorum_denominator" value="{{ template.quorum_denominator }}"></div>
+          </div>
+          <p class="form-text">{{ _("Zähler und Nenner gelten nur bei „Anderer Anteil“. Aufgerundet: die Hälfte von zwölf sind sechs.") }}</p>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="rules-online" name="online_counts" value="1"{% if template.online_counts %} checked{% endif %}>
+            <label class="form-check-label" for="rules-online">{{ _("Online zählt als anwesend") }}</label>
+          </div>
+          {% endif %}
+        </fieldset>
+        <div class="mb-3">
+          <label class="form-label" for="rules-majority">{{ _("Standardmehrheit") }}</label>
+          <select class="form-select" id="rules-majority" name="default_majority">
+            {% for value, label in majority_labels.items() %}<option value="{{ value }}"{% if template.default_majority.value == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select>
+          <p class="form-text">{{ _("Enthaltungen zählen nicht mit. Je Beschluss lässt sich eine andere Mehrheit wählen.") }}</p>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="rules-casting" name="casting_vote" value="1"{% if template.casting_vote %} checked{% endif %}>
+          <label class="form-check-label" for="rules-casting">{{ _("Stichentscheid der Leitung bei Gleichstand") }}</label>
+        </div>
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" id="rules-chair" name="chair_from_offices" value="1"{% if template.chair_from_offices %} checked{% endif %}>
+          <label class="form-check-label" for="rules-chair">{{ _("Leitung laut Ämtern vorschlagen") }}</label>
+          <p class="form-text">{{ _("Der anwesende Vorsitz wird als Leitung vorgeschlagen. Sonst bestimmen die Anwesenden sie.") }}</p>
+        </div>
+        <fieldset>
+          <legend class="form-label fs-6">{{ _("Unterschriftszeilen") }}</legend>
+          {% for key, label in signature_labels.items() %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="rules-sign-{{ key }}" name="signature_lines" value="{{ key }}"{% if key in template.signature_lines %} checked{% endif %}>
+            <label class="form-check-label" for="rules-sign-{{ key }}">{{ label }}</label>
+          </div>
+          {% endfor %}
+          <p class="form-text">{{ _("Im PDF des Protokolls, wenn dort Unterschriftszeilen gewählt sind.") }}</p>
+        </fieldset>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Add a rubric #}
+{% if free_rubrics %}
+<div class="modal fade" id="add-section-modal" tabindex="-1" aria-labelledby="add-section-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/sections">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="add-section-title">{{ _("Rubrik hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="add-section-rubric">{{ _("Rubrik") }}</label>
+          <select class="form-select" id="add-section-rubric" name="rubric" required autofocus>
+            {% for rubric in free_rubrics %}<option value="{{ rubric.id }}">{{ rubric.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Bausteine") }}</legend>
+          {% for key, label in block_labels.items() %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="add-section-block-{{ key }}" name="blocks" value="{{ key }}">
+            <label class="form-check-label" for="add-section-block-{{ key }}">{{ label }}</label>
+          </div>
+          {% endfor %}
+        </fieldset>
+        <div>
+          <label class="form-label" for="add-section-preset">{{ _("Textvorgabe") }}</label>
+          <textarea class="form-control" id="add-section-preset" name="preset" rows="4" maxlength="50000"></textarea>
+          <p class="form-text">{{ _("Mit diesem Text (Markdown) beginnt die Vorbereitung eines neuen Punkts dieser Rubrik.") }}</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Hinzufügen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{# One dialog per rubric of the template #}
+{% for section, rubric in sections %}
+<div class="modal fade" id="edit-section-{{ rubric.id }}" tabindex="-1" aria-labelledby="edit-section-title-{{ rubric.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/sections/{{ rubric.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-section-title-{{ rubric.id }}">{{ rubric.name }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Bausteine") }}</legend>
+          {% for key, label in block_labels.items() %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="edit-section-{{ rubric.id }}-block-{{ key }}" name="blocks" value="{{ key }}"{% if key in section.blocks %} checked{% endif %}>
+            <label class="form-check-label" for="edit-section-{{ rubric.id }}-block-{{ key }}">{{ label }}</label>
+          </div>
+          {% endfor %}
+        </fieldset>
+        <div>
+          <label class="form-label" for="edit-section-{{ rubric.id }}-preset">{{ _("Textvorgabe") }}</label>
+          <textarea class="form-control" id="edit-section-{{ rubric.id }}-preset" name="preset" rows="4" maxlength="50000" autofocus>{{ section.preset or "" }}</textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% endblock %}

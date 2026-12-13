@@ -180,6 +180,10 @@ def test_browser_language_decides_without_a_choice(
 ) -> None:
     """An English browser gets the English menu and ``lang="en"``."""
     path = logged_in_member(client, settings, db_session)
+    # The request without a header must meet no menu choice and the German installation default
+    # (#818), whatever an earlier test or the runner's environment left behind
+    client.cookies.delete(i18n.LANGUAGE_COOKIE)
+    assert settings.default_language == "de"
 
     german = client.get(path).text
     english = client.get(path, headers={"Accept-Language": "en-US,en;q=0.9"}).text

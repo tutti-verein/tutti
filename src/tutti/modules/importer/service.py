@@ -425,7 +425,7 @@ def queue_order(max_running_per_group: int) -> Select:
         select(
             ImportJob.id,
             func.row_number()
-            .over(partition_by=ImportJob.group_id, order_by=ImportJob.created_at)
+            .over(partition_by=ImportJob.group_id, order_by=(ImportJob.created_at, ImportJob.id))
             .label("turn"),
             started.c.last_start,
             ImportJob.created_at,
@@ -462,6 +462,7 @@ def claim_next(db: Session, max_running_per_group: int = 0) -> ImportJob | None:
             ranked.c.turn,
             ranked.c.last_start.asc().nulls_first(),
             ranked.c.created_at,
+            ranked.c.id,
         )
         .limit(1)
         .with_for_update(of=ImportJob, skip_locked=True)
@@ -491,7 +492,7 @@ def queue_positions(db: Session, group_id: uuid.UUID) -> dict[uuid.UUID, int]:
     ids = db.scalars(
         select(ImportJob.id)
         .where(ImportJob.group_id == group_id, ImportJob.status == ImportJobStatus.QUEUED)
-        .order_by(ImportJob.created_at)
+        .order_by(ImportJob.created_at, ImportJob.id)
     )
     return {job_id: position for position, job_id in enumerate(ids, start=1)}
 

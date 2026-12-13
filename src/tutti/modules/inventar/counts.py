@@ -240,7 +240,7 @@ def counts_of(db: Session, group: Group) -> list[InventoryCount]:
     rows = db.scalars(
         select(InventoryCount)
         .where(InventoryCount.group_id == group.id)
-        .order_by(InventoryCount.started_at.desc())
+        .order_by(InventoryCount.started_at.desc(), InventoryCount.id.desc())
     ).all()
     return sorted(rows, key=lambda count: not is_open(count))
 

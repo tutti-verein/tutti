@@ -33,8 +33,8 @@ from tutti.flash import flash
 from tutti.groups.accounts import accounts_visible, default_account, list_accounts
 from tutti.groups.roles import create_standard_roles
 from tutti.groups.routes import not_found, redirect_to
-from tutti.groups.service import slugify, visible_groups
-from tutti.i18n import N_, _
+from tutti.groups.service import SLUG_UNAVAILABLE, slug_is_taken, slugify, visible_groups
+from tutti.i18n import _
 from tutti.mail import MailError, mail_status, send_test_mail
 from tutti.models import Account, Group, Membership, QuotaMetric, Role
 from tutti.modules import APP_ADMIN_ENTRIES, default_enabled_modules
@@ -42,9 +42,6 @@ from tutti.quotas.usage import QuotaExceededError, ensure_room
 from tutti.templating import templates
 
 router = APIRouter(prefix="/admin")
-
-# Marked with N_ and translated where shown, the text is a module constant
-SLUG_UNAVAILABLE = N_("Dieser Kurzname ist nicht verfügbar.")
 
 
 # Names of the login providers (OIDC_PROVIDER) for the general page
@@ -151,7 +148,7 @@ def general_test_mail(
     try:
         send_test_mail(settings, recipient)
     except MailError as error:
-        flash(request, str(error), "danger")
+        flash(request, str(error), "danger", refused=False)
     else:
         flash(request, _("Test-E-Mail an {recipient} verschickt.").format(recipient=recipient))
     return redirect_to("/admin/general")
@@ -235,7 +232,7 @@ def create_group(
     :return: Redirect to the member page of the new group, or the form with an error.
     """
     group_slug = slugify(slug or name)
-    slug_taken = db.scalar(select(Group.id).where(Group.slug == group_slug)) is not None
+    slug_taken = bool(group_slug) and slug_is_taken(db, group_slug)
     error = None
     if not group_slug or slug_taken:
         error = _(SLUG_UNAVAILABLE)

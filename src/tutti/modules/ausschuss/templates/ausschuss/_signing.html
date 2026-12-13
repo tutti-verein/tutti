@@ -1,0 +1,74 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts of the pages of signing the minutes (#756): ``snapshot_read`` lays the closed minutes out for reading (the
+   snapshot as ``minutes.document_of_snapshot`` returns it), ``drawing`` shows a stored signature. The drawing is path data
+   after ``signature_drawing.safe_drawing`` and goes into the attribute ``d`` like any other value, escaped; nothing here
+   is marked safe. The stroke takes the colour of the text, so the same drawing reads in the light and the dark theme. #}
+{% macro drawing(shown, label) -%}
+{% if shown.drawing %}
+<svg class="nw-signature-view" viewBox="{{ shown.box }}" role="img" aria-label="{{ label }}" focusable="false"><path class="nw-signature-path" d="{{ shown.drawing }}"/></svg>
+{% endif %}
+{%- endmacro %}
+
+{# Closed minutes for reading: header, attendance, agenda with preparation and result, decisions, tasks. #}
+{% macro snapshot_read(doc, attendance_labels, outcome_labels) %}
+{% set head = doc.meeting %}
+<dl class="nw-facts nw-facts-pair">
+  <div><dt>{{ _("Beginn") }}</dt><dd>{{ head.starts_at[:5] if head.starts_at else "–" }}</dd></div>
+  <div><dt>{{ _("Ende") }}</dt><dd>{{ head.ends_at[:5] if head.ends_at else "–" }}</dd></div>
+  <div><dt>{{ _("Leitung") }}</dt><dd>{{ head.chair or "–" }}</dd></div>
+  <div><dt>{{ _("Protokollführung") }}</dt><dd>{{ head.minutes_by or "–" }}</dd></div>
+</dl>
+<section class="nw-section">
+  <h2>{{ _("Teilnahme") }}</h2>
+  {% if head.kind == "general_assembly" and head.get("assembly") %}
+  <dl class="nw-facts nw-facts-pair">
+    <div><dt>{{ _("Anwesende Stimmberechtigte") }}</dt><dd>{{ head.assembly.voters_present if head.assembly.voters_present is not none else "–" }}</dd></div>
+    <div><dt>{{ _("Gäste") }}</dt><dd>{{ head.assembly.guests if head.assembly.guests is not none else "–" }}</dd></div>
+  </dl>
+  {% elif doc.attendance %}
+  <ul class="nw-list">
+    {% for person in doc.attendance %}
+    <li class="nw-row"><span class="nw-grow">{{ person.name }}</span><span class="nw-badge nw-badge-muted">{{ attendance_labels[person.status] }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="nw-muted">{{ _("Niemand eingetragen.") }}</p>{% endif %}
+</section>
+<section class="nw-section">
+  <h2>{{ _("Tagesordnung") }}</h2>
+  {% for section in doc.sections %}
+  {% if section["items"] %}
+  <h3 class="fs-5 mt-3">{{ section.name }}</h3>
+  {% for item in section["items"] %}
+  <article class="nw-card mb-3" id="item-{{ item.id }}">
+    <h4 class="fs-6"><span class="nw-agenda-number">{{ item.number }}</span> {{ item.title }}
+      {% if item.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+      <span class="nw-badge nw-badge-muted">{{ outcome_labels[item.outcome] }}</span></h4>
+    {% if item.preparation %}<div class="nw-prep"><small class="d-block nw-muted">{{ _("Vorbereitung") }}</small>{{ item.preparation|markdown }}</div>{% endif %}
+    <div class="nw-prep mt-2"><small class="d-block nw-muted">{{ _("Ergebnis") }}</small>{% if item.result %}{{ item.result|markdown }}{% else %}<p class="nw-muted">{{ _("Kein Ergebnis eingetragen.") }}</p>{% endif %}</div>
+  </article>
+  {% endfor %}
+  {% endif %}
+  {% endfor %}
+</section>
+{% if doc.get("elections") %}
+<section class="nw-section">
+  <h2>{{ _("Wahlen") }}</h2>
+  <ul class="nw-list">{% for election in doc.elections %}
+    <li class="nw-row"><span class="nw-grow"><strong>{{ election.office }}</strong>
+      {% for candidate in election.candidates %}<small class="d-block">{% if candidate.elected %}<i class="bi bi-check-circle-fill" aria-hidden="true"></i> {% endif %}{{ candidate.name }}{% if candidate.votes is not none %} <span class="nw-muted">({{ candidate.votes }})</span>{% endif %}</small>{% endfor %}
+    </span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if doc.decisions %}
+<section class="nw-section">
+  <h2>{{ _("Beschlüsse") }}</h2>
+  <ul class="nw-list">{% for decision in doc.decisions %}<li class="nw-row"><span class="nw-grow"><strong>{{ decision.number or "" }}</strong> {{ decision.text }}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if doc.tasks %}
+<section class="nw-section">
+  <h2>{{ _("Aufgaben") }}</h2>
+  <ul class="nw-list">{% for task in doc.tasks %}<li class="nw-row"><span class="nw-grow">{{ task.title }}{% if task.assignees %} <small class="nw-muted">({% for who in task.assignees %}{{ who.name }}{{ ", " if not loop.last }}{% endfor %})</small>{% endif %}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endmacro %}

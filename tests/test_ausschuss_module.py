@@ -25,6 +25,7 @@ MODULE_PERMISSIONS = {
     "ausschuss.vertraulich",
     "ausschuss.vorlagen",
     "ausschuss.eigene",
+    "ausschuss.satzung",
 }
 
 
@@ -82,7 +83,7 @@ def test_module_on_opens_page_and_api_for_the_committee_role(
     response = client.get(PAGE)
 
     assert response.status_code == 200
-    assert "Noch keine Sitzungen." in response.text
+    assert "Keine Sitzung geplant." in response.text
     assert NAV_LINK in response.text
 
 
@@ -132,14 +133,14 @@ def test_outsider_gets_404_even_with_the_module_on(
 
 
 def test_standard_roles_hold_the_permissions_after_sync(db_session: Session, group: Group) -> None:
-    """The role Ausschuss holds all six rights, "Mitglied" only the own tasks, the board all."""
+    """Ausschuss holds all seven rights, "Mitglied" the own tasks and the regulations only."""
     sync_standard_roles(db_session)
     db_session.expire_all()
 
     ausschuss = standard_role(db_session, group.id, COMMITTEE_KEY)
     assert ausschuss.permission_keys >= MODULE_PERMISSIONS
     member = standard_role(db_session, group.id, Role.MEMBER).permission_keys
-    assert member & MODULE_PERMISSIONS == {"ausschuss.eigene"}
+    assert member & MODULE_PERMISSIONS == {"ausschuss.eigene", "ausschuss.satzung"}
     assert standard_role(db_session, group.id, "board").permission_keys >= MODULE_PERMISSIONS
 
 

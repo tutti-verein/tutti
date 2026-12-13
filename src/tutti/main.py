@@ -13,12 +13,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 from starlette.exceptions import HTTPException
 
+from tutti.access import GroupRenamedError
 from tutti.admin.account_routes import router as account_admin_router
 from tutti.admin.account_routes import stats_router as stats_admin_router
 from tutti.admin.app_routes import router as app_admin_router
@@ -48,6 +49,7 @@ from tutti.demo.routes import router as demo_router
 from tutti.errors import render_http_error, render_validation_error
 from tutti.groups.account_export import fail_stale_exports, purge_expired
 from tutti.groups.account_routes import router as account_router
+from tutti.groups.module_export_routes import router as module_export_router
 from tutti.groups.roles import sync_standard_roles
 from tutti.groups.routes import global_router, group_router
 from tutti.i18n import LanguageMiddleware
@@ -66,6 +68,8 @@ from tutti.loans.terms_routes import router as loan_terms_router
 from tutti.modules import MODULES, module_routers
 from tutti.observability import RequestMetricsMiddleware, configure_logging, render_metrics
 from tutti.observability import configure as configure_metrics
+from tutti.personal_tasks.routes import api_router as api_personal_tasks_router
+from tutti.personal_tasks.routes import page_router as personal_tasks_page_router
 from tutti.quotas import events as quota_events  # noqa: F401  (registers the mapper events)
 from tutti.quotas.reconcile import start_reconcile_worker
 from tutti.ratelimit import parse_limits
@@ -105,6 +109,31 @@ SESSION_COOKIE_NAME = "tutti_session"
 SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
 
 router = APIRouter()
+
+
+async def redirect_renamed_group(request: Request, error: GroupRenamedError) -> Response:
+    """Sends a request for a former group slug to the same address below the current slug (#830).
+
+    ``load_group_context`` raises the error only for users who may open the group, so the
+    redirect tells outsiders nothing. Web (``/g/<slug>/...``) and API (``/api/v1/g/<slug>/...``)
+    paths are handled alike; the query string stays. Reading requests get 302, everything else
+    307, which keeps method and body. Never permanent: the group may take the old slug back, and
+    a cached 301 would then loop.
+
+    :param request: Request with the old slug in the path.
+    :param error: Error with the old and the new slug.
+    :return: Redirect response.
+    """
+    old, new = f"/g/{error.old_slug}", f"/g/{error.new_slug}"
+    path = request.url.path
+    index = path.find(old + "/")
+    if index < 0 and path.endswith(old):
+        index = len(path) - len(old)
+    target = path[:index] + new + path[index + len(old) :] if index >= 0 else path
+    if request.url.query:
+        target = f"{target}?{request.url.query}"
+    code = 302 if request.method in ("GET", "HEAD") else 307
+    return RedirectResponse(target, code)
 
 
 @router.get("/metrics", include_in_schema=False)
@@ -183,6 +212,8 @@ ALL_ROUTERS = [
     ui_router,
     group_router,
     group_admin_router,
+    # Export of a single module from the administration (#728)
+    module_export_router,
     role_admin_router,
     app_admin_router,
     account_admin_router,
@@ -216,6 +247,9 @@ ALL_ROUTERS = [
     calendar_feed_router,
     calendar_page_router,
     api_calendar_router,
+    # The tasks of all modules in one list (#597)
+    personal_tasks_page_router,
+    api_personal_tasks_router,
     # Answers 404 outside the demo
     demo_router,
     # Routers of the modules come from the registry, the core imports none of them by name
@@ -331,6 +365,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Outermost, so every request gets an id and is counted, whatever the other layers answer
     app.add_middleware(RequestMetricsMiddleware)
     app.add_exception_handler(LoginRequiredError, redirect_to_login)
+    app.add_exception_handler(GroupRenamedError, redirect_renamed_group)
     app.add_exception_handler(HTTPException, render_http_error)
     app.add_exception_handler(RequestValidationError, render_validation_error)
     app.add_exception_handler(DBAPIError, database_unavailable)

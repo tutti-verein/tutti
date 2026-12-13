@@ -1,0 +1,153 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Rubrics of the committee agenda in the administration (#593, list_rubrics in rubric_routes.py). Receives ``responsibles`` (members responsible by rubric id, ``responsibles.Responsible``), ``members`` (membership id and name of the group) and ``rows``
+   (rubrics.RubricRow, in order, archived ones included), ``base`` and ``history_url`` (history of one rubric, or none). Forms are modals (#760); sorting is up and
+   down buttons, no dragging. A rubric in use cannot be deleted, only archived. #}
+{% extends "admin/group_base.html" %}
+{% from "ausschuss/_responsibles.html" import responsibles_text, responsibles_modal with context %}
+{% block admin_title %}{{ _("Rubriken") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Rubriken") }}</h1>
+    <p>{{ _("Die Überschriften der Tagesordnung, zum Beispiel „Vorstand“ oder „Finanzen“. Sitzungen übernehmen den Namen, Umbenennen ändert vergangene Sitzungen nicht.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <form method="post" action="{{ base }}/defaults">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Übliche Rubriken anlegen") }}</button>
+    </form>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-rubric-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Rubrik") }}</button>
+  </div>
+</div>
+
+{% if rows %}
+<ol class="nw-list">
+  {% for row in rows %}
+  {% set rubric = row.rubric %}
+  <li class="nw-row nw-setup-row{% if rubric.archived %} nw-muted{% endif %}" id="rubric-{{ rubric.id }}">
+    <div class="nw-grow">
+      <strong>{{ rubric.name }}</strong>
+      {% if rubric.archived %}<span class="nw-badge nw-badge-muted">{{ _("Archiviert") }}</span>{% endif %}
+      <small class="d-block nw-muted">
+        {% if row.in_use %}
+        {{ ngettext("in %(num)s Sitzung", "in %(num)s Sitzungen", row.meetings) }} · {{ ngettext("in %(num)s Vorlage", "in %(num)s Vorlagen", row.templates) }}
+        {% else %}
+        {{ _("Noch nicht verwendet") }}
+        {% endif %}
+      </small>
+      {% if row.in_use %}<small class="d-block nw-muted">{{ _("Wird verwendet, daher nur archivierbar.") }}</small>{% endif %}
+      <small class="d-block">{{ _("Verantwortlich") }}: {{ responsibles_text(responsibles[rubric.id]) }}</small>
+    </div>
+    <div class="nw-setup-row-actions">
+      {% if loop.first %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ rubric.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="up">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=rubric.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      {% if loop.last %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ rubric.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="down">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=rubric.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      <a class="btn btn-outline-secondary nw-icon-btn" href="{{ base }}?history={{ rubric.id }}#verlauf" aria-label="{{ _("Verlauf von %(name)s", name=rubric.name) }}" title="{{ _("Verlauf") }}"><i class="bi bi-clock-history" aria-hidden="true"></i></a>
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#responsibles-rubric-{{ rubric.id }}" aria-label="{{ _("Verantwortliche von %(name)s", name=rubric.name) }}" title="{{ _("Verantwortliche") }}"><i class="bi bi-people" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#rename-rubric-{{ rubric.id }}" aria-label="{{ _("%(name)s umbenennen", name=rubric.name) }}" title="{{ _("Umbenennen") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <form method="post" action="{{ base }}/{{ rubric.id }}/archive">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="archived" value="{{ "0" if rubric.archived else "1" }}">
+        {% if rubric.archived %}
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s wiederherstellen", name=rubric.name) }}" title="{{ _("Wiederherstellen") }}"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+        {% else %}
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s archivieren", name=rubric.name) }}" title="{{ _("Archivieren") }}"><i class="bi bi-archive" aria-hidden="true"></i></button>
+        {% endif %}
+      </form>
+      {% if not row.in_use %}
+      <form method="post" action="{{ base }}/{{ rubric.id }}/delete" data-confirm="{{ _("Rubrik „%(name)s“ wirklich löschen?", name=rubric.name) }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=rubric.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-tags" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Rubriken.") }}</strong>
+  <p>{{ _("Lege eigene Rubriken an oder starte mit den üblichen: Vorstand, Musik, Jugend, Organisation, Finanzen, Marketing, Veranstaltungen und Sonstiges.") }}</p>
+</div>
+{% endif %}
+
+{# New rubric #}
+<div class="modal fade" id="new-rubric-modal" tabindex="-1" aria-labelledby="new-rubric-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-rubric-title">{{ _("Neue Rubrik") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="new-rubric-name">{{ _("Name") }}</label>
+        <input class="form-control" id="new-rubric-name" name="name" maxlength="200" required autofocus>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One rename dialog per rubric #}
+{% for row in rows %}
+{% set rubric = row.rubric %}
+<div class="modal fade" id="rename-rubric-{{ rubric.id }}" tabindex="-1" aria-labelledby="rename-rubric-title-{{ rubric.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ rubric.id }}/rename">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="rename-rubric-title-{{ rubric.id }}">{{ _("Rubrik umbenennen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="rename-rubric-name-{{ rubric.id }}">{{ _("Name") }}</label>
+        <input class="form-control" id="rename-rubric-name-{{ rubric.id }}" name="name" value="{{ rubric.name }}" maxlength="200" required autofocus>
+        <p class="form-text">{{ _("Vergangene Sitzungen behalten den bisherigen Namen.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+
+{# One dialog per rubric for its responsibles (#842) #}
+{% for row in rows %}
+{% set rubric = row.rubric %}
+{{ responsibles_modal(
+  "responsibles-rubric-" ~ rubric.id,
+  _("Verantwortliche: %(name)s", name=rubric.name),
+  base ~ "/" ~ rubric.id ~ "/responsibles",
+  members,
+  responsibles[rubric.id]|map(attribute="membership_id")|list,
+  _("Die Verantwortlichen einer Rubrik gelten automatisch für alle ihre Themen.")) }}
+{% endfor %}
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% endblock %}

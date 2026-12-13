@@ -7,11 +7,27 @@ from datetime import date, time
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from tests.factories import add_member, make_group, make_project, make_task, make_user
+from tests.factories import (
+    add_member,
+    make_committee_item,
+    make_committee_meeting,
+    make_committee_section,
+    make_committee_topic,
+    make_group,
+    make_project,
+    make_task,
+    make_user,
+)
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.models import (
+    AccountExport,
     AttachmentKind,
+    BylawKind,
+    CommitteeDecisionLink,
+    CommitteeItemLink,
+    CommitteeMeetingVersion,
+    ExportState,
     FolderExport,
     FolderExportFormat,
     Group,
@@ -29,6 +45,7 @@ from tutti.models import (
     Loan,
     MaintenanceKind,
     MaintenanceStatus,
+    MeetingKind,
     MemberInstrument,
     Piece,
     PlanningAttachment,
@@ -49,6 +66,25 @@ from tutti.models import (
     ShareLevel,
     ShiftRoleKind,
 )
+from tutti.modules.ausschuss import bylaws as committee_bylaws
+from tutti.modules.ausschuss.appointments import AppointmentValues as CommitteeAppointmentValues
+from tutti.modules.ausschuss.appointments import create_appointment as create_committee_appointment
+from tutti.modules.ausschuss.assembly import ElectionValues
+from tutti.modules.ausschuss.assembly import create_election as create_committee_election
+from tutti.modules.ausschuss.birthdays import BirthdayValues as CommitteeBirthdayValues
+from tutti.modules.ausschuss.birthdays import create_birthday as create_committee_birthday
+from tutti.modules.ausschuss.common import Person as CommitteePerson
+from tutti.modules.ausschuss.decisions import DecisionValues as CommitteeDecisionValues
+from tutti.modules.ausschuss.decisions import create_decision as create_committee_decision
+from tutti.modules.ausschuss.documents import add_link as add_committee_link
+from tutti.modules.ausschuss.offices import OfficeValues, create_office
+from tutti.modules.ausschuss.rubrics import create_rubric
+from tutti.modules.ausschuss.seats import SeatValues, create_seat
+from tutti.modules.ausschuss.snapshot import build_snapshot
+from tutti.modules.ausschuss.tasks import TaskValues as CommitteeTaskValues
+from tutti.modules.ausschuss.tasks import create_task as create_committee_task
+from tutti.modules.ausschuss.templates import SectionValues, TemplateValues
+from tutti.modules.ausschuss.templates import create_template as create_committee_template
 from tutti.modules.organisation.blueprint import (
     Blueprint,
     ChecklistPlan,
@@ -261,7 +297,15 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         format=FolderExportFormat.PDF,
         cache_key="0" * 64,
     )
-    db.add_all([item_loan, record, count, attachment, folder_export])
+    # A finished export of one module of the foreign group (#728); the file does not exist
+    module_export = AccountExport(
+        account_id=foreign.account_id,
+        group_id=foreign.id,
+        module_key="noten",
+        state=ExportState.DONE,
+        file_name="export-sample.zip",
+    )
+    db.add_all([item_loan, record, count, attachment, folder_export, module_export])
     db.commit()
     # A project of the foreign group (#443)
     project = make_project(db, foreign, "Fremdes Sommerfest")
@@ -369,6 +413,95 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     )
     db.commit()
     plan = read_template(db, template)
+    # A rubric, a template that lists it and a seat of the committee (#593); the path parameter
+    # ``template_id`` already names the template of Organisation
+    committee_rubric = create_rubric(db, foreign, "Fremde Rubrik")
+    committee_template = create_committee_template(
+        db,
+        foreign,
+        TemplateValues(
+            name="Fremde Sitzungsvorlage", sections=[SectionValues(committee_rubric.id)]
+        ),
+    )
+    committee_seat = create_seat(db, foreign, SeatValues(CommitteePerson(name="Fremder Kassier")))
+    # An office of the committee (#753)
+    committee_office = create_office(db, foreign, OfficeValues("Fremdes Amt"))
+    # A meeting with a section and an item of the committee (#594); the path parameter ``item_id``
+    # already names the inventory item, so the agenda item is ``committee_item_id``
+    committee_meeting = make_committee_meeting(db, foreign, title="Fremde Sitzung")
+    # A general meeting for the routes of #755 (member view and elections answer only for it)
+    committee_meeting.kind = MeetingKind.GENERAL_ASSEMBLY
+    # An earlier version of reopened minutes (#756); ``meeting_version_id`` as ``version_id``
+    # already names the version of a regulation
+    committee_meeting_version = CommitteeMeetingVersion(
+        group_id=foreign.id,
+        meeting_id=committee_meeting.id,
+        snapshot=build_snapshot(db, committee_meeting),
+        snapshot_sha256="a" * 64,
+        reopened_reason="Fremder Grund",
+    )
+    db.add(committee_meeting_version)
+    db.flush()
+    committee_election = create_committee_election(
+        db, foreign, committee_meeting, ElectionValues(office_name="Fremdes Amt")
+    )
+    committee_section = make_committee_section(db, foreign, committee_meeting, "Fremde Rubrik")
+    committee_item = make_committee_item(db, foreign, committee_section, "Fremder Punkt")
+    # A decision and a task at that item (#597); the task is ``committee_task_id`` because
+    # ``task_id`` already names the task of a project of the organisation
+    committee_decision = create_committee_decision(
+        db, foreign, committee_meeting, CommitteeDecisionValues(text="Fremder Beschluss")
+    )
+    committee_task = create_committee_task(
+        db, foreign, committee_meeting, CommitteeTaskValues(title="Fremde Aufgabe")
+    )
+    # The item and the decision are linked to the foreign project (#772); the path parameters are
+    # ``committee_item_link_id`` and ``committee_decision_link_id`` because ``link_id`` is taken
+    committee_item_link = CommitteeItemLink(
+        group_id=foreign.id,
+        item_id=committee_item.id,
+        kind="organisation.project",
+        ref_id=project.id,
+        label=project.name,
+    )
+    committee_decision_link = CommitteeDecisionLink(
+        group_id=foreign.id,
+        decision_id=committee_decision.id,
+        kind="organisation.project",
+        ref_id=project.id,
+        label=project.name,
+    )
+    db.add_all([committee_item_link, committee_decision_link])
+    db.flush()
+    # A topic of the topic store (#598)
+    committee_topic = make_committee_topic(db, foreign, "Fremdes Thema")
+    # A link of that meeting (#599); the path parameter is ``committee_document_id`` because
+    # ``document_id`` already names the document of a project of the organisation
+    committee_document = add_committee_link(db, committee_meeting, "https://example.org/fremd")
+    # An appointment and a birthday of the committee (#596)
+    committee_appointment = create_committee_appointment(
+        db, foreign, CommitteeAppointmentValues(title="Fremder Termin", starts_on=date(2027, 6, 5))
+    )
+    committee_birthday = create_committee_birthday(
+        db, foreign, CommitteeBirthdayValues(name="Fremder Geburtstag", day=date(2027, 6, 6))
+    )
+    # A statute with one version in force (#752); ``at`` finds it, the sweep needs no draft
+    committee_bylaw = committee_bylaws.create_bylaw(
+        db, foreign, BylawKind.STATUTE, "Fremde Satzung"
+    )
+    committee_bylaw_version = committee_bylaws.create_version(db, committee_bylaw, None)
+    committee_bylaws.replace_outline(
+        db,
+        committee_bylaw_version,
+        [committee_bylaws.SectionInput("1", "Fremd", [committee_bylaws.ParagraphInput("Fremd.")])],
+    )
+    committee_bylaws.adopt_version(
+        db, committee_bylaw_version, adopted_on=date(2020, 1, 1), adopted_by="Fremde MV"
+    )
+    committee_bylaws.put_in_force(db, committee_bylaw_version, in_force_from=date(2020, 1, 1))
+    # The pages of the administration change drafts only: a second version for them (#752)
+    committee_bylaw_draft = committee_bylaws.create_version(db, committee_bylaw, None)
+    db.commit()
 
     return {
         "instrument_id": str(instrument.id),
@@ -404,6 +537,7 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "count_entry_id": str(count.entries[0].id),
         "attachment_id": str(attachment.id),
         "export_id": str(folder_export.id),
+        "module_export_id": str(module_export.id),
         "project_id": str(project.id),
         "package_id": str(package.id),
         "task_id": str(task.id),
@@ -429,6 +563,29 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "reservation_id": str(reservation.id),
         "reference_id": str(reference.id),
         "template_id": str(template.id),
+        "rubric_id": str(committee_rubric.id),
+        "committee_template_id": str(committee_template.id),
+        "seat_id": str(committee_seat.id),
+        "office_id": str(committee_office.id),
+        "meeting_id": str(committee_meeting.id),
+        "committee_item_id": str(committee_item.id),
+        "committee_item_link_id": str(committee_item_link.id),
+        "committee_decision_link_id": str(committee_decision_link.id),
+        "decision_id": str(committee_decision.id),
+        "election_id": str(committee_election.id),
+        "meeting_version_id": str(committee_meeting_version.id),
+        "committee_task_id": str(committee_task.id),
+        "topic_id": str(committee_topic.id),
+        "committee_document_id": str(committee_document.id),
+        "appointment_id": str(committee_appointment.id),
+        "birthday_id": str(committee_birthday.id),
+        "bylaw_id": str(committee_bylaw.id),
+        "version_id": str(committee_bylaw_version.id),
+        "pos": "0",
+        "index": "0",
+        "form_name": "paste",
+        "committee_bylaw_id": str(committee_bylaw.id),
+        "committee_bylaw_version_id": str(committee_bylaw_draft.id),
         "template_package_id": plan.packages[0].key,
         "template_task_id": plan.tasks[0].key,
         "template_milestone_id": plan.milestones[0].key,

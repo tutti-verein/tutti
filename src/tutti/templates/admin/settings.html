@@ -1,5 +1,5 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Settings of the group (U4): name, short name (read only) and print design with logo and a
+{# Settings of the group (U4): name, short name (renamed in a modal, #830) and print design with logo and a
    preview of the print head, plus the switch for modules. The print design applies to print view
    and share link only. #}
 {% extends "admin/group_base.html" %}
@@ -11,7 +11,8 @@
     <p>{{ _("Name und Druckdesign von %(name)s", name=ctx.group.name) }}</p>
   </div>
 </div>
-{% if error %}<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
+{# data-nw-form-error: after a refused rename modal-retry.js leads back and reopens the modal (#790) #}
+{% if error %}<div class="alert alert-danger" role="alert"{% if slug_error %} data-nw-form-error="{{ error }}" data-field="slug"{% endif %}><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ error }}</div>{% endif %}
 
 <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings" class="nw-card nw-form">
   {% include "_csrf.html" %}
@@ -25,7 +26,8 @@
       <div class="col-md-6">
         <label class="form-label" for="slug">{{ _("Kurzname") }}</label>
         <input class="form-control" id="slug" value="{{ ctx.group.slug }}" readonly aria-describedby="slug-hint">
-        <div class="form-text" id="slug-hint">{{ _("Er steht in der Adresse und in den OIDC-Gruppen und lässt sich deshalb nicht ändern.") }}</div>
+        <div class="form-text" id="slug-hint">{{ _("Er steht in allen Adressen der Gruppe. Nach einer Änderung leiten alte Links und gedruckte Scheine weiter, der alte Kurzname bleibt für andere Gruppen gesperrt.") }}</div>
+        <div class="nw-actions mt-2"><button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#rename-slug-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Kurzname ändern") }}</button></div>
       </div>
     </div>
   </fieldset>
@@ -53,6 +55,38 @@
   </fieldset>
   <div class="nw-actions"><button class="btn btn-primary">{{ _("Speichern") }}</button></div>
 </form>
+
+{# Rename of the short name (#830): own form, so it stands outside the settings form (no nested forms) #}
+<div class="modal fade" id="rename-slug-modal" tabindex="-1" aria-labelledby="rename-slug-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/admin/settings/slug">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="rename-slug-title">{{ _("Kurzname ändern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body nw-form align-content-start">
+        <div>
+          <label class="form-label" for="rename-slug">{{ _("Neuer Kurzname") }}</label>
+          <input class="form-control" id="rename-slug" name="slug" value="{{ ctx.group.slug }}" required autofocus autocomplete="off" aria-describedby="rename-slug-hint">
+          <div class="form-text" id="rename-slug-hint">{{ _("Kleinbuchstaben, Ziffern und Bindestriche. Umlaute und andere Zeichen werden umgewandelt.") }}</div>
+        </div>
+        <div class="alert alert-warning mb-0" role="note">
+          <p class="mb-2">{{ _("Danach lautet jede Adresse der Gruppe /g/%(placeholder)s/…. Alte Links, Lesezeichen und gedruckte Leihscheine leiten weiter. Apps, Offline-Mappen und KI-Assistenten müssen die Gruppenliste neu laden.", placeholder=_("neuer-kurzname")) }}</p>
+          <p class="mb-0">{{ _("Bisher: /g/%(slug)s/…", slug=ctx.group.slug) }}</p>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="confirm" id="rename-slug-confirm" value="1" required>
+          <label class="form-check-label" for="rename-slug-confirm">{{ _("Ich habe verstanden, dass sich alle Adressen der Gruppe ändern.") }}</label>
+        </div>
+      </div>
+      <div class="modal-footer nw-actions">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-primary">{{ _("Kurzname ändern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <section class="nw-section" aria-labelledby="modules-heading">
   <form method="post" action="/g/{{ ctx.group.slug }}/admin/settings/modules" class="nw-card nw-form">

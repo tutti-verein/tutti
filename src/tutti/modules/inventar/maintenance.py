@@ -432,7 +432,11 @@ def records_of(db: Session, item: InventoryItem) -> list[InventoryMaintenance]:
         select(InventoryMaintenance)
         .options(with_reporter())
         .where(InventoryMaintenance.item_id == item.id)
-        .order_by(InventoryMaintenance.reported_on.desc(), InventoryMaintenance.created_at.desc())
+        .order_by(
+            InventoryMaintenance.reported_on.desc(),
+            InventoryMaintenance.created_at.desc(),
+            InventoryMaintenance.id.desc(),
+        )
     ).all()
     return sorted(rows, key=lambda record: record.status not in OPEN_STATUSES)
 
@@ -601,6 +605,7 @@ def check_states(db: Session, items: Iterable[InventoryItem]) -> dict[uuid.UUID,
                 InventoryMaintenance.item_id,
                 InventoryMaintenance.done_on.desc(),
                 InventoryMaintenance.created_at.desc(),
+                InventoryMaintenance.id.desc(),
             )
         )
     }

@@ -14,8 +14,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from tutti.access import GroupAdminAccess, GroupContext
@@ -45,6 +46,7 @@ from tutti.groups.role_admin import (
 )
 from tutti.groups.roles import standard_role
 from tutti.groups.routes import not_found, redirect_to
+from tutti.groups.service import SLUG_UNAVAILABLE, SlugError, rename_group_slug
 from tutti.i18n import N_, _
 from tutti.loans.service import (
     OpenLoansSummary,
@@ -104,12 +106,15 @@ def admin_entry(ctx: GroupAdminAccess) -> Response:
     return redirect_to(admin_path(ctx, "/settings"))
 
 
-def render_settings(request: Request, ctx: GroupContext, error: str | None = None) -> HTMLResponse:
+def render_settings(
+    request: Request, ctx: GroupContext, error: str | None = None, slug_error: bool = False
+) -> HTMLResponse:
     """Renders the settings page, with status 400 when an error is shown.
 
     :param request: Current request.
     :param ctx: Group context of the request.
     :param error: Message shown above the form.
+    :param slug_error: Whether the error comes from renaming the slug (reopens its modal).
     :return: Rendered settings page.
     """
     # An SVG logo that cannot be turned into a print PNG stays off the PDFs (#681)
@@ -121,6 +126,7 @@ def render_settings(request: Request, ctx: GroupContext, error: str | None = Non
         {
             "ctx": ctx,
             "error": error,
+            "slug_error": slug_error,
             "PRINT_FONTS": PRINT_FONTS,
             "MODULES": MODULES,
             "ordered_modules": ordered_modules(ctx.group),
@@ -221,6 +227,39 @@ def update_settings(
     db.commit()
     flash(request, _("Einstellungen gespeichert."))
     return redirect_to(admin_path(ctx, "/settings"))
+
+
+@router.post("/settings/slug", response_model=None)
+def update_slug(
+    request: Request,
+    ctx: GroupAdminAccess,
+    db: DbSession,
+    new_slug: Annotated[str, Form(alias="slug")],
+    confirm: Annotated[str, Form()] = "",
+) -> Response:
+    """Changes the slug of the group; the old one keeps redirecting (#830).
+
+    :param request: Current request.
+    :param ctx: Group context, board (``gruppe.verwalten``).
+    :param db: Database session of the request.
+    :param new_slug: Form field ``slug``, the new slug as entered, normalised like at creation.
+    :param confirm: Value ``1`` of the confirmation checkbox, required.
+    :return: Redirect to the settings below the new slug, or the page with an error.
+    """
+    if confirm != "1":
+        return render_settings(request, ctx, _("Bitte die Änderung bestätigen."), slug_error=True)
+    try:
+        current = rename_group_slug(db, ctx.group, new_slug)
+    except SlugError as error:
+        db.rollback()
+        return render_settings(request, ctx, error.message, slug_error=True)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return render_settings(request, ctx, _(SLUG_UNAVAILABLE), slug_error=True)
+    flash(request, _("Kurzname geändert. Die alte Adresse leitet weiter."))
+    return RedirectResponse(f"/g/{current}/admin/settings", status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/settings/modules")

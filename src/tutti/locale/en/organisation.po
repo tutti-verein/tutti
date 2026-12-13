@@ -110,9 +110,6 @@ msgstr "Add files"
 msgid "PDF oder Bild. Fotos werden ohne Standort und Kameradaten gespeichert."
 msgstr "PDF or image. Photos are stored without location and camera data."
 
-msgid "%(v)s verwalten"
-msgstr "Manage %(v)s"
-
 msgid "Verwalten"
 msgstr "Manage"
 
@@ -127,9 +124,6 @@ msgstr "Upload"
 
 msgid "Alle Kontakte"
 msgstr "All contacts"
-
-msgid "Rolle von %(row_name)s ändern oder entfernen"
-msgstr "Change or remove the role of %(row_name)s"
 
 msgid "Rolle im Projekt"
 msgstr "Role in the project"
@@ -166,9 +160,6 @@ msgstr "Create contact"
 
 msgid "Speichern"
 msgstr "Save"
-
-msgid "„%(v)s“ löschen?"
-msgstr "Delete “%(v)s”?"
 
 msgid "Notizen"
 msgstr "Notes"
@@ -738,9 +729,6 @@ msgstr "Filter shows %(shown)s of %(total)s tasks"
 msgid "Ohne Arbeitspaket"
 msgstr "Without work package"
 
-msgid "Arbeitspaket „%(package_name)s“ bearbeiten oder verschieben"
-msgstr "Edit or move work package “%(package_name)s”"
-
 msgid "Checkliste"
 msgstr "Checklist"
 
@@ -749,9 +737,6 @@ msgstr "Move up"
 
 msgid "Nach unten"
 msgstr "Move down"
-
-msgid "Arbeitspaket „%(package_name)s“ löschen? Seine Aufgaben bleiben im Projekt."
-msgstr "Delete work package “%(package_name)s”? Its tasks stay in the project."
 
 msgid "Löschen"
 msgstr "Delete"

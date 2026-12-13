@@ -1,0 +1,242 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss": tasks and decisions (#597). One file per area keeps parallel
+# changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Zusage schicken: {title}"
+msgstr "Send acceptance: {title}"
+
+msgid "Absage schicken: {title}"
+msgstr "Send refusal: {title}"
+
+msgid "Klären: {title}"
+msgstr "Clarify: {title}"
+
+msgid "Bitte angenommen oder abgelehnt wählen."
+msgstr "Please choose accepted or rejected."
+
+msgid "Diesen Beschluss gibt es nicht."
+msgstr "This decision does not exist."
+
+msgid "Die Rubrik gibt es nicht."
+msgstr "This rubric does not exist."
+
+msgid "Beschluss notiert."
+msgstr "Decision noted."
+
+msgid "Beschluss gespeichert."
+msgstr "Decision saved."
+
+msgid "Beschluss gelöscht."
+msgstr "Decision deleted."
+
+msgid "Die Stimmen müssen eine ganze Zahl sein."
+msgstr "Votes must be a whole number."
+
+msgid "Es sind zu viele Personen eingetragen."
+msgstr "Too many people are entered."
+
+msgid "Diesen Punkt gibt es nicht."
+msgstr "This item does not exist."
+
+msgid "Aufgabe angelegt."
+msgstr "Task created."
+
+msgid "Aufgabe gelöscht."
+msgstr "Task deleted."
+
+msgid "Bitte ein Projekt wählen."
+msgstr "Please choose a project."
+
+msgid "Die Aufgabe ist an das Projekt übergeben."
+msgstr "The task was handed over to the project."
+
+msgid "Aufgabe daraus"
+msgstr "Task from this"
+
+msgid "Offen aus früheren Sitzungen"
+msgstr "Open from earlier meetings"
+
+msgid "Hake ab, was erledigt ist, bevor es mit dem ersten Punkt losgeht."
+msgstr "Tick off what is done before the first item starts."
+
+msgid "Alle %(num)s offenen Aufgaben ansehen"
+msgstr "Show all %(num)s open tasks"
+
+msgid "Aufgabe ändern"
+msgstr "Change task"
+
+msgid "Plätze der Besetzung: die Aufgabe gehört dem, der den Platz hat."
+msgstr "Seats of the line-up: the task belongs to whoever holds the seat."
+
+msgid "Plätze der Besetzung"
+msgstr "Seats of the line-up"
+
+msgid "Unsicher, ob das so bleibt"
+msgstr "Not sure this stays so"
+
+msgid "Weitere Namen"
+msgstr "Further names"
+
+msgid "Für Personen ohne Konto, ein Name pro Zeile. Ein „?“ dahinter markiert ihn als unsicher."
+msgstr "For people without an account, one name per line. A \"?\" behind it marks it as unsure."
+
+msgid "Frist"
+msgstr "Due date"
+
+msgid "Vorbelegt mit dem Tag der nächsten Sitzung, wenn eine geplant ist."
+msgstr "Preset to the day of the next meeting when one is planned."
+
+msgid "Neuer Beschluss"
+msgstr "New decision"
+
+msgid "Stimmen (wenn gezählt)"
+msgstr "Votes (if counted)"
+
+msgid "Ja"
+msgstr "Yes"
+
+msgid "Nein"
+msgstr "No"
+
+msgid "Enthaltung"
+msgstr "Abstention"
+
+msgid "Nur bei Beschlüssen über Geld, zum Beispiel 1.250,00."
+msgstr "Only for decisions about money, for example 1,250.00."
+
+msgid "Zum Beispiel „erst nach einem zweiten Angebot“."
+msgstr "For example \"only after a second offer\"."
+
+msgid "Niemand zugeteilt"
+msgstr "Nobody assigned"
+
+msgid "ohne Frist"
+msgstr "no due date"
+
+msgid "Übergeben: %(label)s"
+msgstr "Handed over: %(label)s"
+
+msgid "An ein Projekt übergeben"
+msgstr "Handed over to a project"
+
+msgid "„%(title)s“ an ein Projekt übergeben"
+msgstr "Hand \"%(title)s\" over to a project"
+
+msgid "An Projekt übergeben"
+msgstr "Hand over to project"
+
+msgid "„%(title)s“ ändern"
+msgstr "Change \"%(title)s\""
+
+msgid "„%(title)s“ löschen"
+msgstr "Delete \"%(title)s\""
+
+msgid "Nummer folgt beim Abschluss"
+msgstr "Number follows on closing"
+
+msgid "Ersetzt durch %(number)s"
+msgstr "Replaced by %(number)s"
+
+msgid "Hebt auf oder ersetzt"
+msgstr "Revokes or replaces"
+
+msgid "Beschluss ändern"
+msgstr "Change decision"
+
+msgid "Beschluss wirklich löschen?"
+msgstr "Really delete this decision?"
+
+msgid "Beschluss löschen"
+msgstr "Delete decision"
+
+msgid "Das Beschlussbuch des Ausschusses: jeder Beschluss mit Nummer, über alle Sitzungen hinweg."
+msgstr "The committee's decision book: every decision with its number, across all meetings."
+
+msgid "Als CSV exportieren"
+msgstr "Export as CSV"
+
+msgid "Text oder Bedingung"
+msgstr "Text or condition"
+
+msgid "Jahr"
+msgstr "Year"
+
+msgid "Alle Jahre"
+msgstr "All years"
+
+msgid "Alle Rubriken"
+msgstr "All rubrics"
+
+msgid "Betrag ab"
+msgstr "Amount from"
+
+msgid "Betrag bis"
+msgstr "Amount up to"
+
+msgid "Auch Beschlüsse aus Sitzungen, die noch nicht abgeschlossen sind"
+msgstr "Also decisions of meetings that are not closed yet"
+
+msgid "%(num)s Beschluss gefunden"
+msgid_plural "%(num)s Beschlüsse gefunden"
+msgstr[0] "%(num)s decision found"
+msgstr[1] "%(num)s decisions found"
+
+msgid "Summe der angenommenen Beträge"
+msgstr "Sum of the accepted amounts"
+
+msgid "Gezeigt werden die ersten %(num)s, die Filter grenzen das ein."
+msgstr "The first %(num)s are shown, the filters narrow this down."
+
+msgid "Keine Beschlüsse gefunden."
+msgstr "No decisions found."
+
+msgid "Beschlüsse werden am Punkt einer Sitzung notiert und beim Abschluss des Protokolls nummeriert."
+msgstr "Decisions are noted at an item of a meeting and numbered when the minutes are closed."
+
+msgid "Weitere Aufgaben und Beschlüsse"
+msgstr "Further tasks and decisions"
+
+msgid "Alles, was in den Sitzungen des Ausschusses verteilt wurde, über alle Sitzungen hinweg."
+msgstr "Everything handed out in the committee's meetings, across all meetings."
+
+msgid "%(num)s offen"
+msgid_plural "%(num)s offen"
+msgstr[0] "%(num)s open"
+msgstr[1] "%(num)s open"
+
+msgid "%(num)s überfällig"
+msgid_plural "%(num)s überfällig"
+msgstr[0] "%(num)s overdue"
+msgstr[1] "%(num)s overdue"
+
+msgid "Alle Sitzungen"
+msgstr "All meetings"
+
+msgid "%(num)s Aufgabe gefunden"
+msgid_plural "%(num)s Aufgaben gefunden"
+msgstr[0] "%(num)s task found"
+msgstr[1] "%(num)s tasks found"
+
+msgid "Keine Aufgaben gefunden."
+msgstr "No tasks found."
+
+msgid "Aufgaben entstehen am Punkt einer Sitzung, im Protokoll."
+msgstr "Tasks are created at an item of a meeting, in the minutes."
+
+msgid "Die Aufgabe wird im Projekt zur Aufgabe, hier gilt sie dann als erledigt und verweist dorthin."
+msgstr "The task becomes a task in the project; here it then counts as done and points there."
+
+msgid "Im Projekt bekommt sie die erste zuständige Person, Frist und Notiz."
+msgstr "In the project it gets the first person responsible, the due date and the note."
+
+msgid "Projekt wählen"
+msgstr "Choose a project"
+
+msgid "{seat} (beendet)"
+msgstr "{seat} (ended)"

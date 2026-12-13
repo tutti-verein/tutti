@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the setup of the committee module "Ausschuss" (#593): rubrics, templates,
+# line-up (services, API and history). One file per area keeps parallel changes apart.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Rubriken geändert"
+msgstr "Rubrics changed"
+
+msgid "Aus Sitzung gespeichert"
+msgstr "Saved from a meeting"
+
+msgid "Wiederhergestellt"
+msgstr "Restored"
+
+msgid "Ausgeschieden"
+msgstr "Stepped down"
+
+msgid "Rubrik"
+msgstr "Rubric"
+
+msgid "Sitzungsvorlage"
+msgstr "Meeting template"
+
+msgid "Besetzung"
+msgstr "Line-up"
+
+msgid "Rufname"
+msgstr "Nickname"
+
+msgid "Es gibt schon eine Rubrik mit diesem Namen."
+msgstr "There is already a rubric with this name."
+
+msgid "Eine Rubrik kommt mehrfach in der Reihenfolge vor."
+msgstr "A rubric is listed more than once in the order."
+
+msgid "Die Rubrik wird in Sitzungen oder Vorlagen verwendet und kann nur archiviert werden."
+msgstr "The rubric is used in meetings or templates and can only be archived."
+
+msgid "Musik"
+msgstr "Music"
+
+msgid "Jugend"
+msgstr "Youth"
+
+msgid "Finanzen"
+msgstr "Finance"
+
+msgid "Marketing"
+msgstr "Marketing"
+
+msgid "Veranstaltungen"
+msgstr "Events"
+
+msgid "Der Rufname"
+msgstr "The nickname"
+
+msgid "Dieser Rufname ist in der Besetzung schon vergeben."
+msgstr "This nickname is already taken in the line-up."
+
+msgid "Ein Mitglied oder ein Name fehlt."
+msgstr "A member or a name is missing."
+
+msgid "Ein Platz kommt mehrfach in der Reihenfolge vor."
+msgstr "A seat is listed more than once in the order."
+
+msgid "Das Feld braucht einen Wert."
+msgstr "The field needs a value."
+
+msgid "Dieser Baustein ist unbekannt."
+msgstr "This building block does not exist."
+
+msgid "Eine Vorlage hat höchstens {limit} Rubriken."
+msgstr "A template has at most {limit} rubrics."
+
+msgid "Eine Rubrik kommt in der Vorlage nur einmal vor."
+msgstr "A rubric can appear only once in a template."
+
+msgid "Die Rubrik „{name}“ ist archiviert."
+msgstr "The rubric “{name}” is archived."
+
+msgid "Die Textvorgabe"
+msgstr "The text preset"
+
+msgid "{name} (Kopie)"
+msgstr "{name} (copy)"

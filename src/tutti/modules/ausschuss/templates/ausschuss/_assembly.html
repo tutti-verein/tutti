@@ -1,0 +1,256 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts of the page of a general meeting (#755): the head counts instead of the attendance list, their dialog and the
+   point "Wahlen". Import with context: ``from "ausschuss/_assembly.html" import ... with context``. ``assembly`` is
+   assembly_views.AssemblyPage. #}
+
+{# Marks of a general meeting under the title: "Mitgliederversammlung" and ordinary or extraordinary. #}
+{% macro assembly_badges(meeting) %}
+<span class="nw-badge nw-badge-accent"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Mitgliederversammlung") }}</span>
+<span class="nw-badge nw-badge-muted">{{ _("außerordentlich") if meeting.extraordinary else _("ordentlich") }}</span>
+{% endmacro %}
+
+{# Head counts as facts. ``voters`` and ``guests`` may be none. #}
+{% macro heads_facts(voters, guests) %}
+<dl class="nw-facts nw-facts-pair">
+  <div><dt>{{ _("Anwesende Stimmberechtigte") }}</dt><dd>{{ voters if voters is not none else "–" }}</dd></div>
+  <div><dt>{{ _("Gäste") }}</dt><dd>{{ guests if guests is not none else "–" }}</dd></div>
+</dl>
+{% endmacro %}
+
+{# Teilnahme of an open general meeting: the numbers and the button for the dialog. #}
+{% macro heads_section(meeting, assembly, base) %}
+{{ heads_facts(meeting.voters_present, meeting.guests) }}
+{% if assembly.can_write and assembly.editable %}
+<div class="nw-actions">
+  <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#heads-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Teilnahme eintragen") }}</button>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro heads_modal(meeting, base, return_to) %}
+<div class="modal fade" id="heads-modal" tabindex="-1" aria-labelledby="heads-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/assembly/heads">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="heads-title">{{ _("Teilnahme eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="heads-voters">{{ _("Anwesende Stimmberechtigte") }}</label>
+          <input class="form-control" type="number" min="0" inputmode="numeric" id="heads-voters" name="voters_present" value="{{ meeting.voters_present if meeting.voters_present is not none else "" }}">
+        </div>
+        <label class="form-label" for="heads-guests">{{ _("Gäste") }}</label>
+        <input class="form-control" type="number" min="0" inputmode="numeric" id="heads-guests" name="guests" value="{{ meeting.guests if meeting.guests is not none else "" }}">
+        <p class="form-text">{{ _("Eingetragen wird nur die Zahl, keine Namensliste. Gäste sind freiwillig.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# The point "Wahlen": the results of the elections with candidates, votes and what became of them, and the elections
+   that are due without a row. ``return_to`` is the page and anchor the buttons come back to. Writers edit a result in
+   the dialog of ``elections_modal``; who may (``assembly.can_adopt``) takes it over into the line-up. #}
+{% macro elections_block(meeting, assembly, base, return_to=none) %}
+{% set back = return_to or (base ~ "#wahlen") %}
+<div id="wahlen" class="mt-3">
+  <h4 class="fs-6 fw-semibold">{{ _("Wahlen und Ergebnisse") }} <span class="nw-badge">{{ assembly.elections|length + assembly.due|length }}</span></h4>
+  {% if assembly.elections or assembly.due %}
+  <ul class="nw-list">
+    {% if assembly.elections %}
+    {% for row in assembly.elections %}
+    {% set election = row.election %}
+    <li class="nw-row nw-setup-row nw-election-row" id="election-{{ election.id }}">
+      <div class="nw-grow">
+        <strong>{{ election.office_name }}</strong>
+        {% if election.by_election %}<span class="nw-badge nw-badge-accent">{{ _("Ersatzwahl") }}</span>{% endif %}
+        {% if row.adopted %}<span class="nw-badge nw-badge-ok"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("übernommen") }}</span>
+        {% elif election.accepted is true %}<span class="nw-badge nw-badge-ok">{{ _("angenommen") }}</span>
+        {% elif election.accepted is false %}<span class="nw-badge nw-badge-danger">{{ _("nicht angenommen") }}</span>{% endif %}
+        {% if not row.adopted %}<small class="d-block nw-muted">{% if row.predecessor %}{{ _("bisher: %(name)s", name=row.predecessor) }}{% else %}{{ _("Platz ist frei") }}{% endif %}</small>{% endif %}
+        {% if row.candidates %}
+        <ul class="nw-candidates list-unstyled mb-0 mt-1">
+          {% for candidate in row.candidates %}
+          <li>{% if candidate.elected %}<i class="bi bi-check-circle-fill" aria-hidden="true"></i> <span class="nw-candidate-name">{{ candidate.name }}</span>{% else %}{{ candidate.name }}{% endif %}{% if candidate.votes is not none %} <span class="nw-muted nw-nowrap">· {{ ngettext("%(num)s Stimme", "%(num)s Stimmen", candidate.votes) }}</span>{% endif %}{% if candidate.elected %} <span class="visually-hidden">{{ _("gewählt") }}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% else %}<small class="d-block nw-muted">{{ _("Noch kein Ergebnis eingetragen.") }}</small>{% endif %}
+        {% if row.adopted %}
+        <small class="d-block nw-muted"><i class="bi bi-person-badge" aria-hidden="true"></i> {{ _("Ins Ämterverzeichnis übernommen") }}{% if row.term_until %}, {{ _("Amtszeit bis %(day)s", day=row.term_until|date_de) }}{% endif %}</small>
+        {% if row.seat and assembly.can_adopt %}<a class="nw-touch-link small" href="/g/{{ ctx.group.slug }}/committee/seats">{{ _("Zur Besetzung") }}</a>{% endif %}
+        {% elif assembly.can_adopt and row.problem and row.candidates %}
+        <small class="d-block nw-muted" data-adopt-problem>{{ _("Noch nicht zu übernehmen") }}: {{ row.problem }}</small>
+        {% endif %}
+      </div>
+      <div class="nw-setup-row-actions nw-election-actions">
+        {% if assembly.can_write and assembly.editable and not row.adopted %}
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#election-modal" data-election="{{ row.payload|tojson|forceescape }}" data-return="{{ back }}" aria-label="{{ _("Wahlergebnis „%(name)s“ eintragen", name=election.office_name) }}" title="{{ _("Ergebnis eintragen") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <form method="post" action="{{ base }}/assembly/elections/{{ election.id }}/delete" data-confirm="{{ _("Wahl „%(name)s“ wirklich löschen?", name=election.office_name) }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="return_to" value="{{ back }}">
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("Wahl „%(name)s“ löschen", name=election.office_name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+        {% if assembly.can_adopt and not row.adopted and not row.problem %}
+        <form method="post" action="{{ base }}/assembly/elections/{{ election.id }}/adopt" data-confirm="{{ _("Das Ergebnis für „%(name)s“ ins Ämterverzeichnis übernehmen? Der bisherige Sitz endet am Tag vor der neuen Amtszeit.", name=election.office_name) }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="return_to" value="{{ back }}">
+          <button class="btn btn-primary"><i class="bi bi-person-check" aria-hidden="true"></i> {{ _("Ins Ämterverzeichnis übernehmen") }}</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+    {% endif %}
+    {% if assembly.due %}
+    {% for row in assembly.due %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ row.office }}</strong>
+        <small class="d-block nw-muted">{% if row.person %}{{ _("bisher: %(name)s", name=row.person) }}{% else %}{{ ngettext("%(num)s Platz fehlt", "%(num)s Plätze fehlen", row.missing) }}{% endif %}</small>
+      </div>
+      <span class="nw-badge nw-badge-muted">{{ _("noch nicht vorbereitet") }}</span>
+    </li>
+    {% endfor %}
+    {% endif %}
+  </ul>
+  {% endif %}
+  {% if not assembly.elections and not assembly.due %}
+  <p class="nw-muted">{{ _("Zum Tag der Versammlung ist keine Wahl fällig.") }}</p>
+  {% endif %}
+  {% if assembly.can_prepare %}
+  <div class="nw-actions">
+    {% if assembly.due %}
+    <form method="post" action="{{ base }}/assembly/elections">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-person-check" aria-hidden="true"></i> {{ _("Wahlen vorbereiten") }}</button>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#election-modal" data-new-election="{{ base }}/assembly/elections/new" data-return="{{ back }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Wahl hinzufügen") }}</button>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# Dialog "Wahlergebnis": candidates with votes, who is elected, whether they accepted, start of the term. One dialog
+   serves every row; static/js/committee-assembly.js fills it from ``data-election`` (change) or ``data-new-election``
+   (add). Eight rows of candidates, three shown at first and the button adds the next, empty ones are skipped. #}
+{% macro elections_modal(assembly) %}
+<div class="modal fade" id="election-modal" tabindex="-1" aria-labelledby="election-title" aria-hidden="true" data-election-modal>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="" data-election-form>
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="" data-field="return_to">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="election-title" data-title-edit="{{ _("Wahlergebnis eintragen") }}" data-title-new="{{ _("Wahl hinzufügen") }}">{{ _("Wahlergebnis eintragen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold mb-3" data-election-office></p>
+        <div data-new-only hidden>
+          <div class="mb-3">
+            <label class="form-label" for="election-office">{{ _("Amt") }}</label>
+            <select class="form-select" id="election-office" name="office_id" data-field="office_id">
+              <option value="">{{ _("Kein Amt aus der Liste") }}</option>
+              {% for id, name in assembly.offices %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="election-office-name">{{ _("Oder freie Bezeichnung") }}</label>
+            <input class="form-control" id="election-office-name" name="office_name" maxlength="200" data-field="office_name">
+          </div>
+        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Kandidaten") }}</legend>
+          {% for index in range(8) %}
+          <div class="nw-card mb-2 p-2" data-candidate-row{% if index >= 3 %} data-candidate-extra hidden{% endif %}>
+            <div class="row g-2 align-items-end">
+              <div class="col-12 col-md-5">
+                <label class="form-label small" for="cand-member-{{ index }}">{{ _("Mitglied") }}</label>
+                <select class="form-select" id="cand-member-{{ index }}" name="cand_member" data-cand="member">
+                  <option value="">–</option>
+                  {% for id, name in assembly.members %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
+                </select>
+              </div>
+              <div class="col-8 col-md-4">
+                <label class="form-label small" for="cand-name-{{ index }}">{{ _("Oder Name") }}</label>
+                <input class="form-control" id="cand-name-{{ index }}" name="cand_name" maxlength="200" data-cand="name">
+              </div>
+              <div class="col-4 col-md-3">
+                <label class="form-label small" for="cand-votes-{{ index }}">{{ _("Stimmen") }}</label>
+                <input class="form-control" type="number" min="0" inputmode="numeric" id="cand-votes-{{ index }}" name="cand_votes" data-cand="votes">
+              </div>
+            </div>
+            <div class="nw-checks nw-checks-one mt-1">
+              <div class="form-check">
+                <input class="form-check-input" type="radio" name="elected" id="cand-elected-{{ index }}" value="{{ index }}" data-cand="elected">
+                <label class="form-check-label" for="cand-elected-{{ index }}">{{ _("gewählt") }}</label>
+              </div>
+            </div>
+          </div>
+          {% endfor %}
+          <button type="button" class="btn btn-outline-secondary mb-2" data-add-candidate><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Kandidat hinzufügen") }}</button>
+          <div class="nw-checks nw-checks-one">
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="elected" id="cand-elected-none" value="" checked data-cand="none">
+              <label class="form-check-label" for="cand-elected-none">{{ _("Niemand gewählt") }}</label>
+            </div>
+          </div>
+        </fieldset>
+        <div class="mb-3">
+          <label class="form-label" for="election-accepted">{{ _("Hat die gewählte Person die Wahl angenommen?") }}</label>
+          <select class="form-select" id="election-accepted" name="accepted" data-field="accepted">
+            <option value="">{{ _("Noch offen") }}</option>
+            <option value="1">{{ _("Ja, angenommen") }}</option>
+            <option value="0">{{ _("Nein, nicht angenommen") }}</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="election-term">{{ _("Beginn der Amtszeit") }}</label>
+          <input class="form-control" type="date" id="election-term" name="term_starts_on" data-field="term_starts_on">
+          <p class="form-text">{{ _("Leer: der Tag der Versammlung.") }}</p>
+        </div>
+        <div class="nw-checks nw-checks-one">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="election-by" name="by_election" value="1" data-field="by_election">
+            <label class="form-check-label" for="election-by">{{ _("Ersatzwahl (ein Platz wird vorzeitig besetzt)") }}</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# What became of a change of the statute: the draft and its comparison, the button "Neue Fassung beschließen" for who
+   may (``can_adopt``) when the service allows it, else the reason, and after the decision the link to the adopted
+   version. ``link`` is assembly_views.BylawLink, ``none`` without a draft. #}
+{% macro bylaw_status(link, decision_id, base, return_to, can_adopt) %}
+{% if link %}
+<small class="d-block nw-muted"><i class="bi bi-file-diff" aria-hidden="true"></i> {% if link.adopted %}{{ _("Beschlossene Fassung") }}{% else %}{{ _("Neue Fassung") }}{% endif %}: {{ link.label }}
+  {%- if link.adopted and link.version_url %} · <a class="nw-touch-link" href="{{ link.version_url }}">{{ _("Fassung ansehen") }}</a>{% endif %}
+  {%- if not link.adopted and link.compare_url %} · <a class="nw-touch-link" href="{{ link.compare_url }}">{{ _("Vergleich mit der geltenden Fassung") }}</a>{% endif %}</small>
+{% if can_adopt and not link.adopted %}
+{% if link.problem %}
+<small class="d-block nw-muted" data-adopt-problem>{{ _("Noch nicht zu beschließen") }}: {{ link.problem }}</small>
+{% else %}
+<form method="post" action="{{ base }}/decisions/{{ decision_id }}/adopt-bylaw" class="mt-2" data-confirm="{{ _("Den Entwurf „%(label)s“ als beschlossene Fassung eintragen? In Kraft setzt du sie danach unter „Satzung und Ordnungen“.", label=link.label) }}">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="return_to" value="{{ return_to }}">
+  <button class="btn btn-primary btn-sm"><i class="bi bi-journal-check" aria-hidden="true"></i> {{ _("Neue Fassung beschließen") }}</button>
+</form>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endmacro %}

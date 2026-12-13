@@ -56,7 +56,7 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules.inventar import maintenance
 from tutti.modules.inventar.attachment_files import AttachmentFileError
-from tutti.modules.inventar.attachment_storage import file_key
+from tutti.modules.inventar.attachment_storage import archive_name, file_key
 from tutti.modules.inventar.attachments import (
     TITLE_LENGTH,
     add_attachment,
@@ -114,24 +114,28 @@ def export_group(db: Session, group: Group) -> dict[str, Any]:
     items = db.scalars(
         select(InventoryItem)
         .where(InventoryItem.group_id == group.id)
-        .order_by(InventoryItem.created_at, InventoryItem.number)
+        .order_by(InventoryItem.created_at, InventoryItem.number, InventoryItem.id)
     ).all()
     instruments = {i.id: i.name for i in db.scalars(select(Instrument))}
     records = db.scalars(
         select(InventoryMaintenance)
         .where(InventoryMaintenance.group_id == group.id)
-        .order_by(InventoryMaintenance.reported_on, InventoryMaintenance.created_at)
+        .order_by(
+            InventoryMaintenance.reported_on,
+            InventoryMaintenance.created_at,
+            InventoryMaintenance.id,
+        )
     ).all()
     counts = db.scalars(
         select(InventoryCount)
         .where(InventoryCount.group_id == group.id)
         .options(selectinload(InventoryCount.entries))
-        .order_by(InventoryCount.started_at)
+        .order_by(InventoryCount.started_at, InventoryCount.id)
     ).all()
     shares = db.scalars(
         select(InventoryShare)
         .where(InventoryShare.group_id == group.id)
-        .order_by(InventoryShare.created_at)
+        .order_by(InventoryShare.created_at, InventoryShare.id)
     ).all()
     recipients = {
         g.id: g.slug
@@ -920,7 +924,9 @@ def csv_rows(group_name: str, data: dict[str, Any]) -> list[list[Any]]:
 def export_files(db: Session, group: Group, data: dict[str, Any], writer: ArchiveWriter) -> None:
     """Puts the photos and documents of the group's items into the archive (#203).
 
-    Previews are not exported, the import draws them again.
+    Previews are not exported, the import draws them again. The files are named like in the
+    readable tables (``archive_name``), so each one lies in the archive once; the import reads the
+    path from the entry, archives with older names keep working.
 
     :param db: Database session.
     :param group: The primary group.
@@ -933,7 +939,7 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
         .where(InventoryAttachment.group_id == group.id)
         .order_by(InventoryAttachment.item_id, InventoryAttachment.position)
     ):
-        path = writer.add(file_key(attachment), attachment.filename)
+        path = writer.add(file_key(attachment), archive_name(attachment))
         if not path:
             continue
         entries.append(

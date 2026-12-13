@@ -1,0 +1,261 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the meeting pages of the committee module "Ausschuss" (#594): list, meeting
+# with agenda, attendance and taking over open items.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Sitzungen"
+msgstr "Meetings"
+
+msgid "Bitte eine Vorlage wählen."
+msgstr "Please choose a template."
+
+msgid "Bitte einen Tag eingeben."
+msgstr "Please enter a day."
+
+msgid "Sitzung „{title}“ angelegt."
+msgstr "Meeting “{title}” created."
+
+msgid "Sitzung verschoben."
+msgstr "Meeting rescheduled."
+
+msgid "Sitzung abgesagt."
+msgstr "Meeting cancelled."
+
+msgid "Sitzung wieder angesetzt."
+msgstr "Meeting scheduled again."
+
+msgid "Sitzung „{title}“ gelöscht."
+msgstr "Meeting “{title}” deleted."
+
+msgid "Nur Mitglieder können ihre Teilnahme melden."
+msgstr "Only members can report their attendance."
+
+msgid "Bitte eine Antwort wählen."
+msgstr "Please choose an answer."
+
+msgid "Deine Antwort ist eingetragen."
+msgstr "Your answer is saved."
+
+msgid "Rubrik hinzugefügt."
+msgstr "Rubric added."
+
+msgid "Punkt angelegt."
+msgstr "Item created."
+
+msgid "Punkt gelöscht."
+msgstr "Item deleted."
+
+msgid "Bitte mindestens einen Punkt wählen."
+msgstr "Please choose at least one item."
+
+msgid "%(name)s ändern"
+msgstr "Change %(name)s"
+
+msgid "Punkt „%(name)s“ wirklich löschen?"
+msgstr "Really delete item “%(name)s”?"
+
+msgid "Noch keine Punkte in dieser Rubrik."
+msgstr "No items in this rubric yet."
+
+msgid "Füge eine Rubrik hinzu, um Punkte einzutragen."
+msgstr "Add a rubric to enter items."
+
+msgid "Sitzung „%(name)s“ mit allen Punkten wirklich löschen?"
+msgstr "Really delete meeting “%(name)s” with all its items?"
+
+msgid "Wieder ansetzen"
+msgstr "Schedule again"
+
+msgid "Sitzung wirklich absagen?"
+msgstr "Really cancel the meeting?"
+
+msgid "Was vorab bekannt ist. Leer: Textvorgabe der Rubrik."
+msgstr "What is known in advance. Empty: the text preset of the rubric."
+
+msgid "Punkt ändern"
+msgstr "Change item"
+
+msgid "Offene Punkte übernehmen"
+msgstr "Take over open items"
+
+msgid "Eine andere Rubrik schiebt den Punkt ans Ende von dieser."
+msgstr "Another rubric moves the item to the end of that one."
+
+msgid "Neuer Punkt"
+msgstr "New item"
+
+msgid "Eigener Name"
+msgstr "Own name"
+
+msgid "Nur nötig, wenn keine Rubrik gewählt ist."
+msgstr "Only needed when no rubric is chosen."
+
+msgid "Es gibt keine Sitzung davor."
+msgstr "There is no meeting before this one."
+
+msgid "Offene Punkte der Sitzung „%(title)s“ vom %(day)s. Wähle, was übernommen wird."
+msgstr "Open items of the meeting “%(title)s” of %(day)s. Choose what to take over."
+
+msgid "Aus der Sitzung „%(title)s“ vom %(day)s gibt es keine offenen Punkte zu übernehmen."
+msgstr "The meeting “%(title)s” of %(day)s has no open items to take over."
+
+msgid "Sitzung verschieben"
+msgstr "Reschedule meeting"
+
+msgid "Neuer Tag"
+msgstr "New day"
+
+msgid "Übernommen werden Ort, Uhrzeit und die Rubriken, keine Punkte und keine Personen."
+msgstr "Place, time and rubrics are kept, no items and no people."
+
+msgid "Teilnahme"
+msgstr "Attendance"
+
+msgid "du"
+msgstr "you"
+
+msgid "Noch niemand eingetragen. Die Besetzung pflegt der Ausschuss in der Verwaltung."
+msgstr "Nobody listed yet. The committee maintains the line-up in the administration."
+
+msgid "Kommst du zur Sitzung?"
+msgstr "Are you coming to the meeting?"
+
+msgid "Ich komme nicht"
+msgstr "I am not coming"
+
+msgid "Ich komme"
+msgstr "I am coming"
+
+msgid "Tagesordnung"
+msgstr "Agenda"
+
+msgid "Die Sitzung ist abgesagt, die Tagesordnung bleibt, wie sie war."
+msgstr "The meeting is cancelled, the agenda stays as it was."
+
+msgid "Rubrik „%(name)s“ aus dieser Sitzung entfernen?"
+msgstr "Remove rubric “%(name)s” from this meeting?"
+
+msgid "Rubrik entfernen"
+msgstr "Remove rubric"
+
+msgid "Punkt %(num)s:"
+msgstr "Item %(num)s:"
+
+msgid "Leer: Uhrzeit der Vorlage."
+msgstr "Empty: time of the template."
+
+msgid "Leer: Titel der Vorlage. Ohne Vorlage ist er nötig."
+msgstr "Empty: title of the template. Required without a template."
+
+msgid "Kommende und vergangene Sitzungen des Ausschusses mit ihrer Tagesordnung."
+msgstr "Upcoming and past meetings of the committee with their agenda."
+
+msgid "Neue Sitzung"
+msgstr "New meeting"
+
+msgid "Alle Status"
+msgstr "All statuses"
+
+msgid "Kommende Sitzungen"
+msgstr "Upcoming meetings"
+
+msgid "Vergangene Sitzungen %(year)s"
+msgstr "Past meetings %(year)s"
+
+msgid "Keine Sitzungen gefunden."
+msgstr "No meetings found."
+
+msgid "Lege die erste Sitzung an, am besten aus einer Vorlage."
+msgstr "Create the first meeting, preferably from a template."
+
+msgid "Ohne Vorlage"
+msgstr "No template"
+
+msgid "Rubriken, Ort, Uhrzeit und die Besetzung des Tages werden übernommen."
+msgstr "Rubrics, place, time and the line-up of the day are taken over."
+
+msgid "{num} Punkt übernommen."
+msgid_plural "{num} Punkte übernommen."
+msgstr[0] "{num} item taken over."
+msgstr[1] "{num} items taken over."
+
+msgid "%(num)s Sitzung"
+msgid_plural "%(num)s Sitzungen"
+msgstr[0] "%(num)s meeting"
+msgstr[1] "%(num)s meetings"
+
+msgid "Protokoll aus der Zeit vor Tutti"
+msgstr "Minutes from before Tutti"
+
+msgid "Übernommen"
+msgstr "Imported"
+
+msgid "Altes Protokoll übernehmen"
+msgstr "Import old minutes"
+
+msgid "Die Sitzung wird sofort abgeschlossen: ohne Unterschriften, ohne Mails, ohne offene Aufgaben."
+msgstr "The meeting is closed right away: no signatures, no emails, no open tasks."
+
+msgid "Die Sitzung wird als übernommener Entwurf angelegt; wer Protokolle freigeben darf, schließt sie ab."
+msgstr "The meeting is created as an imported draft; whoever may release minutes closes it."
+
+msgid "Der Tag der Sitzung, heute oder früher."
+msgstr "The day of the meeting, today or earlier."
+
+msgid "Das Protokoll als PDF (oder Bild)."
+msgstr "The minutes as a PDF (or image)."
+
+msgid "Dokument vertraulich"
+msgstr "Confidential document"
+
+msgid "Nur wer vertrauliche Punkte sehen darf, findet und öffnet das Dokument."
+msgstr "Only those who may see confidential items can find and open the document."
+
+msgid "Protokoll übernehmen"
+msgstr "Import minutes"
+
+msgid "Übernahme abschließen"
+msgstr "Finish import"
+
+msgid "Übernahme abschließen? Die Sitzung wird endgültig, offene Aufgaben daraus werden als erledigt markiert, es werden keine Mails verschickt."
+msgstr "Finish the import? The meeting becomes final, open tasks from it are marked as done, and no emails are sent."
+
+msgid "Übernommener Entwurf – wer Protokolle freigeben darf, schließt ihn ab."
+msgstr "Imported draft – whoever may release minutes closes it."
+
+msgid "Das Abschließen einer Übernahme"
+msgstr "Finishing an import"
+
+msgid "Für vertrauliche Dokumente fehlt das Recht."
+msgstr "The right for confidential documents is missing."
+
+msgid "Protokoll „{title}“ übernommen."
+msgstr "Minutes “{title}” imported."
+
+msgid "Protokoll „{title}“ als Entwurf übernommen, bitte abschließen lassen."
+msgstr "Minutes “{title}” imported as a draft, please have them finished."
+
+msgid "Die Übernahme ist abgeschlossen."
+msgstr "The import is finished."
+
+msgid "Bitte die Datei des Protokolls auswählen."
+msgstr "Please choose the file of the minutes."
+
+msgid "Eine übernommene Sitzung muss heute oder früher stattgefunden haben."
+msgstr "An imported meeting must have taken place today or earlier."
+
+msgid "Nur eine übernommene Sitzung lässt sich so abschließen."
+msgstr "Only an imported meeting can be finished this way."
+
+msgid "Eine übernommene Sitzung wird mit „Übernahme abschließen“ abgeschlossen."
+msgstr "An imported meeting is closed with “Finish import”."
+
+msgid "Eine übernommene Sitzung wird nicht geplant oder geführt, sie bleibt ein Entwurf."
+msgstr "An imported meeting is neither planned nor held, it stays a draft."
+
+msgid "Eine Aufgabe aus einer übernommenen Sitzung ist erledigt oder entfällt."
+msgstr "A task of an imported meeting is done or dropped."

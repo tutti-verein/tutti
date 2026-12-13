@@ -753,3 +753,20 @@ def test_categorize_body_maps_headings_to_keys(tmp_path: Path) -> None:
         f"other{SEP}{SEP}g",
         f"breaking{SEP}{SEP}h",
     ]
+
+
+def test_categorize_body_skips_the_highlight_section(tmp_path: Path) -> None:
+    """Bullets inside a "✨ Neu: " highlight are no changes, they get no category."""
+    body = tmp_path / "body.txt"
+    body.write_text(
+        "### ✨ Neu: Add module\n\nNeues Modul.\n* Punkt A\n\n### 🚀 Features\n\n* Add a\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "cat.txt"
+
+    subprocess.run(
+        ["sh", str(RELEASE_NOTES_SCRIPT), "--categorize-body", str(body), str(out)],
+        check=True,
+    )
+
+    assert out.read_text(encoding="utf-8").splitlines() == [f"feature{SEP}{SEP}Add a"]

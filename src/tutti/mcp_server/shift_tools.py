@@ -40,9 +40,8 @@ from tutti.mcp_server.organisation_tools import (
     DryRunArg,
     GroupArg,
     ProjectIdArg,
-    fold,
-    match_members,
 )
+from tutti.mcp_server.people import fold, match_members
 from tutti.modules.organisation.blueprint import MAX_OFFSET
 from tutti.modules.organisation.contacts import EMAIL, MAX_EMAIL, MAX_PHONE, PHONE
 from tutti.modules.organisation.helpers import MAX_PERSON_NAME

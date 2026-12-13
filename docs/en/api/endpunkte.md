@@ -26,6 +26,7 @@ Overview:
 | `DELETE /me/calendar` | signed in | Core |
 | `GET /g/{slug}/ping` | Member | Core |
 | `GET /g/{slug}/overview` | Member | Core |
+| `GET /g/{slug}/mine/tasks` | Member (404 when no module gives tasks) | Core |
 | `PUT /g/{slug}/overview/preferences` | Member | Core |
 | `DELETE /g/{slug}/overview/preferences` | Member | Core |
 | `GET /accounts` | Account owner | Core |
@@ -90,6 +91,7 @@ Overview:
 | `POST /g/{slug}/setlists` | Music librarian | noten |
 | `GET /g/{slug}/setlists/{setlist_id}` | Member | noten |
 | `PUT /g/{slug}/setlists/{setlist_id}` | Music librarian | noten |
+| `PUT /g/{slug}/setlists/{setlist_id}/recordings` | Music librarian | noten |
 | `DELETE /g/{slug}/setlists/{setlist_id}` | Music librarian | noten |
 | `POST /g/{slug}/setlists/{setlist_id}/played` | Music librarian | noten |
 | `POST /g/{slug}/setlists/{setlist_id}/reopen` | Music librarian | noten |
@@ -168,6 +170,7 @@ Overview:
 | `GET /g/{slug}/organisation/projects/{project_id}` | Member with `organisation.lesen` | organisation |
 | `PATCH /g/{slug}/organisation/projects/{project_id}` | Member with `organisation.schreiben` | organisation |
 | `DELETE /g/{slug}/organisation/projects/{project_id}` | Member with `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/committee` | Member with `organisation.lesen` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/packages` | Member with `organisation.lesen` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/packages` | Member with `organisation.schreiben` | organisation |
 | `PATCH /g/{slug}/organisation/packages/{package_id}` | Member with `organisation.schreiben` | organisation |
@@ -292,6 +295,143 @@ Overview:
 | `GET /g/{slug}/organisation/mine/info-sheet.pdf` | Member with `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/changes` | Member with `organisation.lesen` | organisation |
 | `GET /g/{slug}/committee` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/overview` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/search` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/rubrics` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics/order` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics/defaults` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/rubrics/{rubric_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/rubrics/{rubric_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/rubrics/{rubric_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/templates` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/templates` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/templates/{committee_template_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/templates/{committee_template_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/templates/{committee_template_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/templates/{committee_template_id}/copy` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/templates/general-assembly-default` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/seats` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/seats` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/seats/order` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/seats/{seat_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/seats/{seat_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/seats/{seat_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/offices` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/offices` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/offices/defaults` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/offices/history` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/offices/hints` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/offices/{office_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/offices/{office_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/elections-due` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/office-settings` | Member with `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/office-settings` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/meetings` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/import` | Member with `ausschuss.schreiben` (immediate closing: `ausschuss.freigeben`) | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/import-close` | Member with `ausschuss.freigeben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/meetings/{meeting_id}` | Member with `ausschuss.freigeben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/cancel` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/reinstate` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/save-as-template` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/items` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/items/{committee_item_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/items/{committee_item_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/linkable-projects` | Member with `ausschuss.lesen` and `organisation.lesen` | ausschuss |
+| `GET /g/{slug}/committee/items/{committee_item_id}/links` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/items/{committee_item_id}/links` | Member with `ausschuss.schreiben` and `organisation.lesen` | ausschuss |
+| `DELETE /g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}` | Member with `ausschuss.schreiben` and `organisation.lesen` | ausschuss |
+| `GET /g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status` | Member with `ausschuss.lesen` and `organisation.lesen` | ausschuss |
+| `POST /g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status/adopt` | Member with `ausschuss.schreiben` and `organisation.lesen` | ausschuss |
+| `GET /g/{slug}/committee/decisions/{decision_id}/links` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/decisions/{decision_id}/links` | Member with `ausschuss.schreiben` and `organisation.lesen` | ausschuss |
+| `DELETE /g/{slug}/committee/decisions/{decision_id}/links/{committee_decision_link_id}` | Member with `ausschuss.schreiben` and `organisation.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/order` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/carry-over` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/carry-over` | Member with `ausschuss.schreiben` | ausschuss |
+| `PUT /g/{slug}/committee/meetings/{meeting_id}/attendance/me` | Member with `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/meetings/{meeting_id}/attendances` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/status` | Member with `ausschuss.schreiben` (closing and reopening: `ausschuss.freigeben`) | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/checks` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/assembly` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/elections` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/elections` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/elections/prepare` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}/adopt` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/agenda.pdf` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes.pdf` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/documents` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/documents` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/documents/{committee_document_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `DELETE /g/{slug}/committee/documents/{committee_document_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/documents/{committee_document_id}/file` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/documents/{committee_document_id}/preview` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/recipients` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/send` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/appointments` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/appointments` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/appointments/{appointment_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/appointments/{appointment_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/birthdays` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/birthdays` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/birthdays/{birthday_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/birthdays/{birthday_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/tasks` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/tasks` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/tasks/{committee_task_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/tasks/{committee_task_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/tasks/{committee_task_id}/handover` | Member with `ausschuss.schreiben` and `organisation.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/mine/tasks` | Member with `ausschuss.eigene` | ausschuss |
+| `PATCH /g/{slug}/committee/mine/tasks/{committee_task_id}` | Member with `ausschuss.eigene` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/signatures` | Member with `ausschuss.lesen`, or a person who is asked to sign (also with `ausschuss.eigene` alone) | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/signatures` | Member with `ausschuss.lesen`, or a person who is asked to sign; never through the MCP server | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/verify` | Member with `ausschuss.lesen`, or a person who is asked to sign | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/versions` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/versions/{meeting_version_id}/minutes` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/signing-settings` | Member with `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/signing-settings` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/reminder-settings` | Member with `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/reminder-settings` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/mine/signatures` | Member with `ausschuss.eigene` | ausschuss |
+| `GET /g/{slug}/committee/decisions` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/decisions.csv` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/items/{committee_item_id}/decisions` | Member with `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/decisions/{decision_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/decisions/{decision_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/decisions/{decision_id}/adopt-bylaw` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/topics` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/topics` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/topics/{topic_id}` | Member with `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/topics/{topic_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/topics/{topic_id}` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/topic-suggestions` | Member with `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/topics` | Member with `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/bylaws` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `PATCH /g/{slug}/committee/bylaws/{bylaw_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/bylaws/{bylaw_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/at` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `PATCH /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/parse` | Member with `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/status` | Member with `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/sync` | Member with `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies/{meeting_id}` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/organisation/projects/{project_id}/feedback` | Member with `organisation.lesen`, or with `organisation.eigene` and assigned in the project; without `organisation.feedback` and not the lead only own entries | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/feedback` | as `GET` | organisation |
 | `GET /g/{slug}/organisation/feedback/{feedback_id}` | as `GET` | organisation |
@@ -394,6 +534,7 @@ The app's entry point: profile, groups with roles and modules. The app builds it
 
 - **Response `200`:** [`Me`](modelle.md#me). `groups` contains only groups the user is a member of, sorted by name (German collation), without groups from accounts in the `deletion` state (those answer with `404` anyway). A group the user is not a member of appears nowhere. **App admins** (`is_admin`), on the other hand, see all groups of the instance (without accounts in the `deletion` state), even without membership. For each group they have all permissions in `permissions`, and `role` is `editor` if there is no membership.
 - `role_names` lists, for each group, the user's roles for display (since 2026-12-05, #535): first Board, then the roles of the modules, then custom roles by name, "Member" only without any other role. `role` is only the level `editor`/`member` and knows neither the Board nor module roles, so the app shows `role_names`.
+- In the MCP server (AI assistant, #602) `groups[].permissions` leaves out the permissions an assistant never holds (`ausschuss.vertraulich`), for the app admin too; in the app and the API without an assistant they are listed as usual.
 - `accent` is the user's accent color from the fixed palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). If they have not chosen one, the installation's applies; unknown values become `petrol`.
 - `score_columns` are the fields the user sees in the score list next to the title: a list of `composer`, `arranger`, `publisher`, `genre`, `difficulty`, `gema_work_number`, `duration`, `status`, `archive_number`, `storage_location`. `null` means the default (composer and status), an empty list means "title only".
 - `show_recordings` says whether "My folder" shows the link to the recording for each piece (#530). The user chooses this on the folder page in the web app; the choice applies on all devices.
@@ -506,6 +647,14 @@ Resets the member's layout of the overview of this group to the default (#672): 
 - **Role:** member. **Module:** Core.
 - **Response `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), like `GET /g/{slug}/overview?include_hidden=true`. Without a stored layout nothing changes.
 - **Errors:** `401`, `404` as for `PUT`.
+
+### GET /api/v1/g/{slug}/mine/tasks
+
+Lists the member's own open tasks from all modules of the group in one list (#597): tasks of the organisation and of the committee. The list is sorted by due day, tasks without a due day come last. It only reads; ticking off and notes stay with the module the task belongs to (`path` names its page, `module` and `id` identify the task for endpoints of the module). A module contributes only when the group has switched it on and the member has its own permission: `organisation.eigene` for the organisation, `ausschuss.eigene` for the committee. The text of an agenda item never comes from the committee.
+
+- **Role:** any member of the group. **Module:** Core.
+- **Response `200`:** [`PersonalTasksOut`](modelle.md#personaltasksout)
+- **Errors:** `401`, `404` without membership (also for the app admin and service user without membership) and when no module of the group gives the member tasks (module switched off or the own permission missing).
 
 ### Accounts
 
@@ -785,7 +934,7 @@ The statistics only count: stock, usage, downloads, and imports per group. Tutti
 The group's statistics.
 
 - **Role:** group administrator (permission `gruppe.verwalten`) or whoever has a write permission in at least one switched-on module (any permission of the module except its read permission, the permissions of the standard role Member, and purely personal permissions such as `inventar.eigene`, #666). **Module:** Core.
-- **Response `200`:** [`StatsOut`](modelle.md#statsout). Before the first night, `snapshot_day` is `null` and the values are empty. `modules` contains metrics of the switched-on modules that report any (currently `noten`, `inventar`, and `organisation` report some, see [Metrics of the noten module](#metrics-of-the-noten-module), [Metrics of the inventar module](#metrics-of-the-inventar-module), and [Metrics of the organisation module](#metrics-of-the-organisation-module)); `current` and `last_30_days` remain the core metrics. Whoever does not manage the group gets only the figures of the modules they may write in: `modules` without the others, stock and downloads of the scores (`sets_*`, `parts`, `storage_bytes`, `setlists`, `downloads`, `top_score_sets`) only with a write permission in the `noten` module, the `import_*` figures only with one in the `import` module; member and activity figures go to everyone.
+- **Response `200`:** [`StatsOut`](modelle.md#statsout). Before the first night, `snapshot_day` is `null` and the values are empty. `modules` contains metrics of the switched-on modules that report any (currently `noten`, `inventar`, `organisation`, and `ausschuss` report some, see [Metrics of the noten module](#metrics-of-the-noten-module), [Metrics of the inventar module](#metrics-of-the-inventar-module), [Metrics of the organisation module](#metrics-of-the-organisation-module), and [Metrics of the ausschuss module](#metrics-of-the-ausschuss-module)); `current` and `last_30_days` remain the core metrics. Whoever does not manage the group gets only the figures of the modules they may write in: `modules` without the others, stock and downloads of the scores (`sets_*`, `parts`, `storage_bytes`, `setlists`, `downloads`, `top_score_sets`) only with a write permission in the `noten` module, the `import_*` figures only with one in the `import` module; member and activity figures go to everyone.
 - **Errors:** `403` without the permission (members and pure readers)
 
 #### Metrics of the noten module
@@ -846,6 +995,17 @@ In `modules` of the statistics, `organisation` reports (#450, all of kind `snaps
 | `organisation.tasks_overdue` | of these, overdue ones (due before today) |
 | `organisation.milestones_next` | milestones not yet reached from today to 30 days ahead |
 | `organisation.tasks_done_month` | tasks completed in the current month |
+
+#### Metrics of the ausschuss module
+
+In `modules` of the statistics, `ausschuss` reports (#600, all of kind `snapshot`). Only meetings, tasks, and decisions are counted, never people: who carries a task or how someone voted appears in no metric. Confidential matter does not count: tasks and decisions of confidential items are missing for everyone. Canceled meetings never count. If the module is switched off, it is missing from `modules`.
+
+| Key | Meaning |
+|---|---|
+| `ausschuss.meetings_year` | meetings in the current year (without canceled ones) |
+| `ausschuss.tasks_open` | open tasks from meetings (open or in progress) |
+| `ausschuss.tasks_overdue` | of these, overdue ones (due before today) |
+| `ausschuss.decisions_year` | decisions in the current year |
 
 ### GET /api/v1/accounts/{account_id}/stats
 
@@ -1181,12 +1341,22 @@ A setlist with all rows.
 
 ### PUT /api/v1/g/{slug}/setlists/{setlist_id}
 
-Saves details and, if sent along, **all** entries in one step.
+Saves details and, if sent along, **all** entries and **all** recordings in one step. A played setlist accepts only the recordings (see `409`).
 
 - **Role:** Music librarian. **Module:** `noten`.
-- **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` omitted (or `null`) leaves the entries unchanged, an empty list removes all, a list replaces all (order = order of the list). Everything is saved completely or not at all.
+- **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` omitted (or `null`) leaves the entries unchanged, an empty list removes all, a list replaces all (order = order of the list). `recordings` omitted (or `null`) leaves the recordings unchanged, an empty list deletes all, a list replaces all (at most 10). Everything is saved completely or not at all. Every change raises the sync state (`GET /changes` returns the setlist again).
+- **Played setlist:** Only the recordings are allowed. `name`, `kind`, `event_date`, `location` (and `sort_mode`, if given) must equal the stored values, and `entries` must be absent. So the app can send the setlist back unchanged and change only `recordings` without calling `reopen` first.
 - **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
-- **Errors:** `400` (invalid entry, nothing is changed), `409` (the setlist is played, `reopen` first), `422` (no name, or the setlist would become a folder or a folder a setlist: `kind` is fixed). For a folder, `400` also for duplicates (a score set twice in `entries`)
+- **Errors:** `400` (invalid entry, nothing is changed), `409` (the setlist is played and the request changes more than the recordings: other details or `entries`, otherwise `reopen` first), `422` (no name, a recording without a valid web address (only `http` or `https` with a host), more than 10 recordings, a label over 100 characters, non-empty `recordings` for a folder (recordings exist only for events), or the setlist would become a folder or a folder a setlist: `kind` is fixed). For a folder, `400` also for duplicates (a score set twice in `entries`)
+
+### PUT /api/v1/g/{slug}/setlists/{setlist_id}/recordings
+
+Replaces only the recordings of a setlist (#778). The narrow way for clients that only edit recordings: details and entries are not sent and so are not overwritten if they changed concurrently.
+
+- **Role:** Music librarian. **Module:** `noten` (switched off: `404`).
+- **Body:** JSON list of [`RecordingInput`](modelle.md#recordinginput), at most 10, in display order. The list replaces all stored recordings, an empty list deletes all. Also works for a played setlist. Applies to events only, not to folders (`kind` = `repertoire`). The change raises the sync state (`GET /changes` returns the setlist again).
+- **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
+- **Errors:** `404` (setlist unknown or of another group), `422` (a recording without a valid web address (only `http` or `https` with a host), more than 10 recordings, a label over 100 characters, or the setlist is a folder). On an error nothing is changed.
 
 ### DELETE /api/v1/g/{slug}/setlists/{setlist_id}
 
@@ -1468,6 +1638,8 @@ A group's inventory has fixed **areas** (`instrument`, `clothing`, `office`, `te
 **Breaking change (2026-12-05, #527):** An item's unit (`unit`) is no longer free text but a closed list per category (`value_options.unit`). "Stück" (or empty) is always allowed. Any other unit when creating and changing (`POST` and `PATCH …/inventory/items`) returns `422` on the field `unit`, unless the category lists `unit` in `free_fields` ("Allow other units") or the item already had exactly that unit. Without a category, only "Stück" is possible. The server stores the unit in the spelling of the list (`paar` becomes `Paar`). Account exports carry the list; older exports can still be imported. Tutti is in alpha; the change was made, with explicit permission, within `/api/v1` as an exception.
 
 **Breaking change (2026-12-11, #735):** The order of the areas of the overview is fixed and follows the sidebar ("Für mich", the modules in module order, "Ausleihe", "Weiteres"); a member can no longer change it. The field `areas` of `PUT /g/{slug}/overview/preferences` is gone (`OverviewPreferencesIn`); a field that is still sent is ignored (no `422`), an area order stored earlier no longer has any effect. Tiles can still be ordered and hidden. New is the area `loans` ("Ausleihe") with the tiles `loans` and `loan-people`, visible like the menu of the same name. Tutti is in the alpha, the change was made within `/api/v1` as an exception.
+
+**Breaking change (2026-12-12, #756):** Closing minutes (`POST /g/{slug}/committee/meetings/{meeting_id}/status` with `final`) now answers `status: signing` instead of `final` when the meeting names a person for the signature line chair or keeper of the minutes; only the last signature (`POST …/signatures`) sets `final`. Without a named person it stays `final`. Clients that expect `final` after closing must treat `signing` as a closed state (changes answer `409` as before). Reopening also works from `signing` and revokes all signatures. New are the routes under `…/signatures`, `…/verify`, `…/versions`, `…/signing-settings` and `…/mine/signatures` and the earlier version with status `superseded` in the header of the minutes. Tutti is in alpha, the change was made exceptionally within `/api/v1`.
 
 General rules for all endpoints in this section:
 
@@ -2499,7 +2671,7 @@ Checks off an item or removes the checkmark. The checkmark carries the token's t
 
 Notes and the review of a project (#449). The rules of the section "Organization: Projects" apply (module switched off or non-member `404`, foreign project or note `404`, `403` without permission, `422` with a German message in `detail`). Reading requires `organisation.lesen`, writing `organisation.schreiben`.
 
-- **Texts:** `body` and `text` are plain text: a blank line separates paragraphs, a line starting with `# ` is a heading (as with the loan terms). The app draws them itself; the server never returns HTML. At most 20000 characters.
+- **Texts:** `body` and `text` are plain text: a blank line separates paragraphs, a line starting with `# ` is a heading (as with the loan terms). The app draws them itself; the server never returns HTML. At most 40000 characters.
 - **Note or task note:** These notes belong to the project or a work package. A task's notes (`…/tasks/{task_id}/notes`) are something different.
 
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/notes
@@ -3500,6 +3672,14 @@ Cancels the reservation; the item is free again in the period.
 - **Response `204`:** empty
 - **Errors:** `404` for an unknown or foreign reservation and if the inventory is switched off, `403` without `organisation.schreiben`.
 
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/committee
+
+"Discussed in the committee" (#772): lists where the committee's minutes dealt with the project, newest meeting first, with the item and the decisions linked to the item or the project. Confidential items and their decisions never appear. Without `ausschuss.lesen` or with the module `ausschuss` off the list is empty, without an error.
+
+- **Role:** member with `organisation.lesen`. **Module:** `organisation`.
+- **Response `200`:** list of [`ProjectDiscussionOut`](modelle.md#projectdiscussionout)
+- **Errors:** `403` without `organisation.lesen`, `404` for an unknown or foreign project.
+
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/setlists
 
 Lists the setlists linked to the project by their day, with the paths of the setlist and folder.
@@ -3693,6 +3873,7 @@ What has changed in the group's planning since the last sync (#451): new and cha
 - **Role:** member with `organisation.lesen`. **Module:** `organisation`. If the module is switched off in the group, the server responds with `404`.
 - **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (objects of all kinds and deletions together).
 - **Response `200`:** [`OrganisationChangesOut`](modelle.md#organisationchangesout). The objects come as simple rows without the figures that the pages compute (progress, next milestone, state of a milestone, overdue tasks, conflicts in the schedule); the app computes them from the rows it holds. Tasks and milestones carry in `depends_on` what they wait for. A checklist's items are in `checklist_items`, documents in `documents` as in `GET …/projects/{project_id}/documents`; the app downloads the files via `file_url`. The shift plan is in `shift_days`, `shift_areas`, `shifts`, `shift_assignments`, and `shift_roles`; shifts carry their `version` as in `PATCH …/shifts/{shift_id}`, so the app can send changes after the festival day with a conflict check. Places and persons in charge carry the displayed name (`name`): for a person from the helper directory who is linked to a member, that member's current display name, otherwise first and last name, for a placeholder the group; a deleted person appears as `kind` = `deleted` with "Person gelöscht". If a name changes (helper directory or the member's display name), the affected places and persons in charge come again. An object appears at most once per page with its current state. `has_more` true means: continue querying immediately with `cursor`.
+  - **Versions of the regulations** (#800, `bylaw_versions`): only versions in the state `in_force` and `superseded` enter the sync, with their outline of sections and paragraphs in the form of the [regulations API](modelle.md#committeebylawversiondetailout) and with `bylaw_kind`, `bylaw_title` and `bylaw_sort` of the regulation, so the app shows the statute offline. Drafts and adopted versions that are not in force yet stay online. `decision_id` names the decision that adopted the version only while that decision enters the sync (not one of a confidential item). A version that leaves these states and every deleted version, also when its regulation is deleted, appears in `deleted` as `bylaw_version`; renaming the regulation sends its versions again. The sync requires `ausschuss.lesen`, which includes the right to read the regulations, so everybody who may call it gets the versions. The route checks that right as a safeguard anyway (without it neither versions nor their deletion records would come); today it filters nothing. Versions that applied before migration `0112` reach every app with its next delta.
   - **Full sync** (without `since`): kind by kind (projects, packages, tasks, milestones, checklists, items, notes, documents, feedback, shift days, areas, shifts, places, persons in charge), each by `id`, `full` is true on all pages.
   - **Delta** (with `since`): entries in the order of their change. An object comes back when it is changed itself. In addition, a task or milestone comes back when a dependency is added or removed or a predecessor is deleted, and everything that was in a deleted work package (tasks, milestones, checklists, notes, then without a package), as well as the documents of a deleted task. `deleted` names deleted objects with their kind. A deleted project takes everything in it along, a deleted checklist its items; these do not appear individually in `deleted`. Rows of the shift plan, by contrast, always appear individually in `deleted`, even if a day, an area, a shift, or the whole project takes them along.
 - **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}` if the cursor is unreadable, comes from the future, is older than the state from which the group still knows deletions (90 days), or the group's permissions have changed (`rights_version`). The app then does a full sync without `since`. `422` for a `limit` outside the range. `401` without a valid token, `403` without `organisation.lesen`, `404` for a non-member and if the module is switched off.
@@ -3701,7 +3882,9 @@ What has changed in the group's planning since the last sync (#451): new and cha
 
 ## Committee
 
-Meetings and minutes of the club committee (#590). So far there is only the module info; meetings, decisions and tasks follow with the next issues of the milestone "Ausschuss".
+Meetings and minutes of the club committee (#590). Plus the setup (#593): rubrics, meeting templates, and the line-up of the committee. Plus meetings with an agenda (#594). Decisions and tasks follow with the next issues of the milestone "Ausschuss". Reading needs `ausschuss.lesen`, setup and templates `ausschuss.vorlagen`, planning meetings and items `ausschuss.schreiben`, deleting a meeting `ausschuss.freigeben`.
+
+**Confidential items:** Without `ausschuss.vertraulich` they are missing entirely: not in lists, not in counts (`items`), not in the numbering (`number`), and their ids answer `404`. Marking an item confidential (`confidential: true`) needs the right (`403`). Closed minutes (`signing`, `final`) and a newer version of an item answer `409`, a value that breaks a rule `422`. Foreign groups and a module that is off answer `404`.
 
 ### GET /api/v1/g/{slug}/committee
 
@@ -3710,3 +3893,1205 @@ Reports that the group uses the module and lets clients check whether the module
 - **Role:** member with `ausschuss.lesen` (standard roles Committee and Board, not "Member"). **Module:** `ausschuss`.
 - **Response `200`:** [`CommitteeInfoOut`](modelle.md#committeeinfoout).
 - **Errors:** `403` without `ausschuss.lesen`, `404` when the group has the module off or the token is no member of the group.
+
+### GET /api/v1/g/{slug}/committee/overview
+
+The start page of the committee (#600): the running or next meeting with its agenda, the caller's own open tasks, the overdue tasks of the committee, invitations without a decision, birthdays up to the next meeting, the latest closed minutes, and the minutes still being worked on. Without `ausschuss.vertraulich` nothing confidential appears: no item, no task and no decision of a confidential item, neither in the lists nor in the totals (`open_total`, `overdue_total`, `own_total`, `items`, `decisions`, `tasks`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeOverviewOut`](modelle.md#committeeoverviewout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or for a token without membership in the group.
+
+### GET /api/v1/g/{slug}/committee/search
+
+Searches everything the committee has dealt with (#600): items (title, preparation, result), decisions (text, condition), tasks (title, note), topics, and the text of the regulations in force (kind `bylaw`, only for readers of the bylaws, `can_read_bylaws`; drafts and superseded versions are not searched). The search is a German full-text search in web-search syntax: several words must all occur (AND), `or` offers alternatives, `-wort` excludes a word, `"genaue Phrase"` searches the exact phrase. Without such operators it also finds similar spellings, so a typo still hits the word. Canceled meetings and uploaded files are not searched. Without `ausschuss.vertraulich`, confidential items with their decisions and tasks and confidential topics are neither found nor counted: `total` and the pages are as if they did not exist. The best hits come first.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `q` (text, yes, 1 to 200 characters): the search text; blanks at the edges are stripped before the check, so a text of blanks is empty. `year` (number, no, 1900 to 2200): year of the meeting, for topics the year of submission, for regulations the year they came into force. `rubric_id` (UUID, no): only this rubric (items, decisions, tasks, topics); hits in regulations are left out; a rubric of another group finds nothing. `limit` (number, no, 1 to 50, default 20): hits per page. `offset` (number, no, from 0, default 0): hits to skip.
+- **Response `200`:** [`CommitteeSearchOut`](modelle.md#committeesearchout). The title (`title_parts`) and the excerpt (`excerpt`) of a hit consist of parts, never HTML; the words found carry `marked: true`. `path` is the page of the hit below `/g/{slug}` of the web app, with the anchor `#item-<id>`. For `kind` = `bylaw`, `id` is the id of the paragraph, the title is `§ 8 Heading`, `bylaw_id` and `bylaw_title` name the regulation, `path` is `/committee/satzung/{bylaw_id}#p8_5` (or `#p8` without a paragraph number), `year` is the year it came into force, and the `meeting_*` fields are `null`.
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off, for a foreign group or a token without membership, `422` for a missing or empty `q` and for invalid parameters.
+
+### GET /api/v1/g/{slug}/committee/rubrics
+
+Lists the rubrics of the agenda in their order, with the number of meetings and templates that use them (#593).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `include_archived` (bool, no, default `true`): `false` leaves out archived rubrics.
+- **Response `200`:** list of [`RubricOut`](modelle.md#rubricout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or for a non-member.
+
+### POST /api/v1/g/{slug}/committee/rubrics
+
+Adds a rubric at the end of the order.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`RubricInput`](modelle.md#rubricinput). `name` is required.
+- **Response `201`:** [`RubricOut`](modelle.md#rubricout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `422` for an empty or too long name or when the group already has a rubric of that name (case does not matter).
+
+### POST /api/v1/g/{slug}/committee/rubrics/order
+
+Sorts the rubrics: the ids named come first in this order, all others follow in their previous order.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeOrderInput`](modelle.md#committeeorderinput)
+- **Response `200`:** list of all rubrics of the group in the new order, [`RubricOut`](modelle.md#rubricout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign rubric, `422` for an id that occurs twice.
+
+### POST /api/v1/g/{slug}/committee/rubrics/defaults
+
+Adds the usual rubrics of a club that the group still lacks: Board, Music, Youth, Organization, Finance, Marketing, Events, Other. This happens only on this call, never on its own. The names follow the language of the request (`Accept-Language`); an existing rubric, archived ones included, counts as present when its name equals the German or the English name.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** list of the rubrics that were added, [`RubricOut`](modelle.md#rubricout); empty when all exist
+- **Errors:** `403` without `ausschuss.vorlagen`.
+
+### GET /api/v1/g/{slug}/committee/rubrics/{rubric_id}
+
+Reads a rubric.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`RubricOut`](modelle.md#rubricout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign rubric.
+
+### PATCH /api/v1/g/{slug}/committee/rubrics/{rubric_id}
+
+Renames a rubric, archives it or sets its responsibles (`responsible_ids`, #842: they apply to all topics of the rubric, and the topics get a new change number for the sync of the app). Past meetings keep the name they copied when they were made.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`RubricPatch`](modelle.md#rubricpatch)
+- **Response `200`:** [`RubricOut`](modelle.md#rubricout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign rubric, `422` as when creating, and for a sent `null` in `name`, `archived` or `responsible_ids` and for a member of another group.
+
+### DELETE /api/v1/g/{slug}/committee/rubrics/{rubric_id}
+
+Deletes a rubric that no meeting and no template uses. Otherwise it can only be archived.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign rubric, `422` while a meeting or a template uses the rubric (`meetings` or `templates` in `RubricOut` above 0).
+
+### GET /api/v1/g/{slug}/committee/templates
+
+Lists the meeting templates of the group with their rubrics, the default first, then by name.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Errors:** `403` without `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/templates
+
+Creates a template. The first template of a group becomes its default; `is_default` makes a further one the default and takes the mark from the previous one. `rules` sets the rules of procedure (quorum, majority, deciding vote, lines to sign, #754); what is left out takes the default (quorum mode `share`: half of the members, online counts, simple majority, no deciding vote, chair not from offices, `chair` and `minutes` sign). `assembly` sets the kind of meeting and the periods of a general meeting (`kind`, `notice_days`, `notice_form`, `motion_days`, `extraordinary`, #755); what is left out takes the default (committee sitting, no periods). For a template of the kind `general_assembly` only `quorum_mode` `any` is allowed in `rules` (a general meeting counts no share, the statute decides whether it is quorate); for this kind the default is therefore `any`, only an explicitly sent `share` is `422`.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTemplateInput`](modelle.md#committeetemplateinput). `name` is required.
+- **Response `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for a rubric of another group, `422` for an empty or too long name, times off the quarter hour, an end before the start, a rubric named twice or archived, an unknown building block, more than 50 rubrics, a share in `rules` above 1 or below 1/100, or `rules.quorum_mode` `share` for the kind `general_assembly`.
+
+### GET /api/v1/g/{slug}/committee/templates/{committee_template_id}
+
+Reads a template with its rubrics.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign template.
+
+### PATCH /api/v1/g/{slug}/committee/templates/{committee_template_id}
+
+Changes a template, only the fields sent. `sections` replaces all rubrics in the order given; without `sections` they stay. `is_default: true` takes the mark from the previous default, `false` leaves the group without a default. Meetings made from the template never change, not even in their rules. For the kind `general_assembly`, `rules.quorum_mode` stays `any`; `share` is `422`, even if the kind only changes to `general_assembly` in the same call. Inside `rules` only the fields sent change. In `assembly` only the fields sent change; the periods can be emptied with `null`.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTemplatePatch`](modelle.md#committeetemplatepatch)
+- **Response `200`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign template or rubric, `422` as when creating, and for a sent `null` in `name` or `is_default`. An archived rubric may stay if the template already had it.
+
+### DELETE /api/v1/g/{slug}/committee/templates/{committee_template_id}
+
+Deletes a template. Meetings made from it stay, without the link.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign template.
+
+### POST /api/v1/g/{slug}/committee/templates/{committee_template_id}/copy
+
+Copies a template with its rubrics, building blocks, and text presets. The copy is never the default.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTemplateCopyInput`](modelle.md#committeetemplatecopyinput), may be `{}`
+- **Response `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign template, `422` for a too long name.
+
+### POST /api/v1/g/{slug}/committee/templates/general-assembly-default
+
+Creates the template "General meeting" with the fixed points of an agenda (#755): rubrics, building blocks and `assembly` with `kind` `general_assembly`. Idempotent by kind: if the group already has a template of the kind `general_assembly`, whatever its name, it comes back unchanged and `created` is `false`. The template never becomes the default. If there is a template of the same name but another kind (e.g. a committee template called "General meeting"), nothing is created and the answer is `422`.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** [`AssemblyTemplateOut`](modelle.md#assemblytemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is switched off, for a non-member and for a foreign group, `422` when the template cannot be created (the message gives the reason).
+
+### GET /api/v1/g/{slug}/committee/seats
+
+Lists the line-up of the committee in its order. The line-up grants no permissions, it is a list of people; permissions come from roles only.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `current` (bool, no, default `false`): `true` leaves out seats whose last day has passed.
+- **Response `200`:** list of [`SeatOut`](modelle.md#seatout)
+- **Errors:** `403` without `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/seats
+
+Adds a seat at the end of the line-up. With `office_id` the seat belongs to an office (see `…/offices`): an empty `function` then takes the name of the office, and an empty `elected_until` is suggested from the term (`term_years`) of the office when `elected_on` is given, but only for `kind` `elected` or `appointed`. By-election and acting seats (`by_election`, `acting`) get no suggested end. If the suggested end falls in a year above 9999, none is suggested (no error).
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`SeatInput`](modelle.md#seatinput). `membership_id` or `name` is required.
+- **Response `201`:** [`SeatOut`](modelle.md#seatout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `422` without a member and name, for a member of another group, an office of another group, a nickname the group already uses (case does not matter), an end before the start, an end of the term (`elected_until`) before `elected_on`, or texts that are too long.
+
+### POST /api/v1/g/{slug}/committee/seats/order
+
+Sorts the line-up like `POST …/rubrics/order`.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeOrderInput`](modelle.md#committeeorderinput)
+- **Response `200`:** list of all seats of the group in the new order, [`SeatOut`](modelle.md#seatout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign seat, `422` for an id that occurs twice.
+
+### GET /api/v1/g/{slug}/committee/seats/{seat_id}
+
+Reads a seat.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`SeatOut`](modelle.md#seatout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign seat.
+
+### PATCH /api/v1/g/{slug}/committee/seats/{seat_id}
+
+Changes a seat, only the fields sent. Whoever steps down gets an end date in `active_to`; the seat stays so old minutes read right. Sending `membership_id` or `name` replaces the person: only what is sent counts (`name` with `membership_id: null` turns a member into a free-text name). If the request sends `office_id` without `function` and the function matched the name of the old office, it follows the name of the new office; a custom function stays.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`SeatPatch`](modelle.md#seatpatch)
+- **Response `200`:** [`SeatOut`](modelle.md#seatout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign seat, `422` as when adding.
+
+### DELETE /api/v1/g/{slug}/committee/seats/{seat_id}
+
+Deletes a seat. Minutes keep the names they show. Whoever only steps down is better given an end date.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign seat.
+
+### GET /api/v1/g/{slug}/committee/offices
+
+Lists the offices of the committee in their order (chair, treasurer, auditing …). Offices grant no permissions.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`OfficeOut`](modelle.md#officeout)
+- **Errors:** `403` without `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/offices
+
+Adds an office at the end of the order.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`OfficeInput`](modelle.md#officeinput)
+- **Response `201`:** [`OfficeOut`](modelle.md#officeout) with `held` 0
+- **Errors:** `403` without `ausschuss.vorlagen`, `422` for a name the group already uses (case does not matter), `seats_min` outside 0 to 50, `seats_max` below `seats_min` or above 50, `term_years` outside 1 to 10, or texts that are too long.
+
+### POST /api/v1/g/{slug}/committee/offices/defaults
+
+Adds the usual offices of a club that the group does not have yet: 1st chair, 2nd chair, treasurer, secretary, conductor (appointed), youth leader, assessor (0 to 4 places) and auditor (2 places, outside the committee). This happens only on this call. The names follow the language of the request (`Accept-Language`); an office with the German or the English name counts as present.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** list of the offices that were added, [`OfficeOut`](modelle.md#officeout); empty when all exist
+- **Errors:** `403` without `ausschuss.vorlagen`.
+
+### GET /api/v1/g/{slug}/committee/offices/history
+
+The chronicle: who held which office when, ended seats included. Sorted by start (undated first), then by the order of the line-up. Seats without an office and without a function are left out.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `office_id` (UUID, no): only this office. `membership_id` (UUID, no): only seats of this member.
+- **Response `200`:** list of [`ChronicleOut`](modelle.md#chronicleout)
+- **Errors:** `403` without `ausschuss.lesen`.
+
+### GET /api/v1/g/{slug}/committee/offices/hints
+
+Hints on the occupation of the offices. They block nothing. `GET …/office-settings` controls which hints appear. The code `overstaffed` (offices with more current seats than `seats_max`; `people` names the offices) is always active.
+
+- **Role:** member with `ausschuss.lesen`. The code `no_read` (people on the committee without a role that lets them read the minutes) appears only for callers with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`HintOut`](modelle.md#hintout); empty when everything is in order
+- **Errors:** `403` without `ausschuss.lesen`.
+
+### PATCH /api/v1/g/{slug}/committee/offices/{office_id}
+
+Changes an office, only the fields sent. `bylaw_ref: null` removes the reference, for the other fields `null` leaves the value unchanged.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`OfficePatch`](modelle.md#officepatch)
+- **Response `200`:** [`OfficeOut`](modelle.md#officeout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign office, `422` as when adding.
+
+### DELETE /api/v1/g/{slug}/committee/offices/{office_id}
+
+Deletes an office. Its seats stay, lose the office (`office_id` becomes `null`) and keep its name as `function`, so the chronicle stays readable (an existing `function` stays).
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign office.
+
+### GET /api/v1/g/{slug}/committee/elections-due
+
+What the next general meeting has to decide: seats whose term ends by the cut-off day, and offices below their minimum. The cut-off is the parameter `cutoff`, else the setting `next_assembly_on`, else today plus one year (`source` says which applies). By-elections (`by_election`) and acting seats (`acting`) are always due. Only seats that are still held count. `vacancies` lists offices with fewer holders than `seats_min`. Offices the committee appoints itself are listed separately: every entry in `seats` and `vacancies` has the field `appointed` (`true` = the committee appoints the office, `false` = the general meeting elects).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `cutoff` (date, no): day of the general meeting.
+- **Response `200`:** [`ElectionsDueOut`](modelle.md#electionsdueout)
+- **Errors:** `403` without `ausschuss.lesen`, `422` for an invalid date.
+
+### GET /api/v1/g/{slug}/committee/office-settings
+
+Reads the settings of the offices of the group; defaults apply while nothing was set.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`OfficeSettingsBody`](modelle.md#officesettingsbody)
+- **Errors:** `403` without `ausschuss.lesen`.
+
+### PUT /api/v1/g/{slug}/committee/office-settings
+
+Replaces the settings of the offices. Missing fields take their default.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`OfficeSettingsBody`](modelle.md#officesettingsbody)
+- **Response `200`:** [`OfficeSettingsBody`](modelle.md#officesettingsbody), as stored
+- **Errors:** `403` without `ausschuss.vorlagen`.
+
+### GET /api/v1/g/{slug}/committee/meetings
+
+Lists the meetings of the group: the upcoming ones first, the soonest first, then the past ones, the latest first. Confidential items are missing entirely without `ausschuss.vertraulich` (not listed, not counted, not numbered).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `status` ([`MeetingStatus`](modelle.md#meetingstatus), no): only meetings in this status. `year` (number 1900 to 2200, no): only meetings of this year.
+- **Response `200`:** list of [`CommitteeMeetingSummaryOut`](modelle.md#committeemeetingsummaryout); `items` counts only the items the caller sees.
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or for a non-member, `422` for an invalid `status` or `year`.
+
+### POST /api/v1/g/{slug}/committee/meetings
+
+Creates a meeting and enters the line-up of the day as expected attendees. Without `template_id` the default template of the group is used, if there is one. Title, place and times come from the template where they are left out, and so do its rubrics as sections. With `imported: true` (#603) it creates a taken-over meeting for old minutes: the day must not lie in the future, the line-up is not entered as expected and the default template is not applied. It is closed with `import-close`, not with `status`. `assembly` adds to the rules of the template for this meeting (kind `general_assembly`, periods, extraordinary); `published_on`, `voters_present` and `guests` (#755) record the day of the invitation and the head counts. For a general meeting `assembly` in the response shows the periods with warnings, otherwise it is `null`. The meeting copies `kind` and the periods from the template.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeMeetingInput`](modelle.md#committeemeetinginput)
+- **Response `201`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout). `day` is required.
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for a template of another group, `422` for a value that breaks a rule, e.g. no title and no template, times off the quarter hour, or an end before the start.
+
+### POST /api/v1/g/{slug}/committee/meetings/import
+
+Takes over old minutes (#603) the simple way: the server creates a taken-over meeting (`imported: true`) without sections, line-up and tasks and attaches the original as a document of the meeting. A caller with `ausschuss.freigeben` who is not an AI assistant gets the meeting closed at once (`status: final`), otherwise it stays a draft (`status: review`) that somebody with the right closes through `import-close`. The upload counts towards the storage of the account.
+
+- **Role:** member with `ausschuss.schreiben`; closing at once also needs `ausschuss.freigeben`. **Module:** `ausschuss`.
+- **Body:** `multipart/form-data`
+
+  | Field | Type | Required | Meaning |
+  |---|---|---|---|
+  | `day` | date | yes | day of the meeting, today or earlier |
+  | `title` | text | yes | title, 1 to 200 characters |
+  | `file` | file | yes | the original, a PDF or an image, at most `MAX_UPLOAD_MB` of the server; the server checks the content, not the name |
+  | `confidential` | bool | no | default `false`; `true` makes the original confidential and needs `ausschuss.vertraulich` |
+
+- **Response `201`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout)
+- **Errors:** `403` without `ausschuss.schreiben` and for `confidential` without `ausschuss.vertraulich` (an AI assistant never has the right), `404` when the module is off or for a token without membership in the group, `409` with error code `quota_exceeded` (storage of the account full, see [README, Errors](README.md#errors)), `422` for a day in the future, a wrong file (type, content, size) or a title that breaks a rule, `429` at the "upload" limit.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/import-close
+
+Closes a taken-over meeting ("finish the takeover", #603). The meeting goes from `review`, where taken-over meetings start, straight to `final`: no signature, no mail and no notification. Its open tasks are set to done, its decisions get the next free numbers in the year of the meeting, in the order of closing.
+
+- **Role:** member with `ausschuss.freigeben`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) with `status: final`
+- **Errors:** `403` without `ausschuss.freigeben` and always for a call through the MCP server (AI assistant, #602: an assistant only keeps the original, a person closes), `404` for an unknown or foreign meeting and when the module is off, `422` when the meeting was not taken over (`imported: false`) or is closed or cancelled already.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}
+
+Reads a meeting with its sections, items and attendance. Confidential items are missing entirely without `ausschuss.vertraulich` (not listed, not counted, not numbered). The item numbers count only the visible ones. A section with the blocks `appointments` or `birthdays` carries their content in `appointments` and `birthdays` (#596); a closed meeting shows the state when it was closed.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout); `rules` is the copy of the rules from the template, `quorum` the quorum (#754): live from the line-up and the attendance, the state at closing for closed minutes, `null` for taken-over minutes and minutes closed before #754. It is a display and blocks nothing.
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting.
+
+### PATCH /api/v1/g/{slug}/committee/meetings/{meeting_id}
+
+Changes a meeting, only the fields sent. `day` moves it to another day. Sending `chair_membership_id` or `chair_name` replaces the chair (the field not sent is emptied); the same holds for `minutes_by_*` and the minute-taker. `assembly`, `published_on`, `voters_present` and `guests` (#755) work as when creating; in `assembly` only the fields sent change.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeMeetingPatch`](modelle.md#committeemeetingpatch)
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `409` when the minutes are closed (`signing`, `final`), `422` for a `null` sent for `day` or `title`, for a new `day` of a meeting that is not `planned`, and for a value that breaks a rule.
+
+### DELETE /api/v1/g/{slug}/committee/meetings/{meeting_id}
+
+Deletes a meeting with its items, decisions, tasks, documents and history. Topics of the topic store stay.
+
+- **Role:** member with `ausschuss.freigeben`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.freigeben`, `404` for an unknown or foreign meeting, `409` while the minutes are in `signing` or `final`.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/cancel
+
+Cancels a planned or running meeting. Topics that only it had scheduled become open again.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) with `status` `cancelled`
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `422` from any other status.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/reinstate
+
+Takes a cancelled meeting back to `planned`; its topics are scheduled again.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) with `status` `planned`
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `422` when it is not cancelled.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/save-as-template
+
+Saves the structure of a meeting as a new template: place, times, sections and blocks. No item, text, person, decision or attendance is copied. The template is never the default.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeSaveAsTemplateInput`](modelle.md#committeesaveastemplateinput)
+- **Response `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` for an unknown or foreign meeting, `422` for an empty or too long name.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/items
+
+Adds an item to the end of a section of the meeting. Without `preparation` the preparation starts with the preset of the template. `confidential: true` needs `ausschuss.vertraulich` as well.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeItemInput`](modelle.md#committeeiteminput)
+- **Response `201`:** [`CommitteeItemOut`](modelle.md#committeeitemout)
+- **Errors:** `403` without `ausschuss.schreiben` or, for `confidential`, without `ausschuss.vertraulich`, `404` for an unknown or foreign meeting and for a section that is not one of the meeting, `409` when the minutes are closed, `422` for a value that breaks a rule, e.g. an empty title.
+
+### PATCH /api/v1/g/{slug}/committee/items/{committee_item_id}
+
+Changes an item, only the fields sent. `version` is required and must be the version the caller saw; `preparation` and `result` can be emptied with `null`. The response carries the new version.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeItemPatch`](modelle.md#committeeitempatch)
+- **Response `200`:** [`CommitteeItemOut`](modelle.md#committeeitemout)
+- **Errors:** `403` without `ausschuss.schreiben` or, for `confidential`, without `ausschuss.vertraulich`, `404` for an unknown or foreign item and for a confidential item without `ausschuss.vertraulich`, `409` for another (newer) version or closed minutes, `422` for a value that breaks a rule, also for `null` for `title` or `confidential`.
+- **Outcome:** `outcome` (`open`, `done`, `deferred`) changes together with the text under the same version check; `deferred` puts the item into the topic store. Without `outcome` in the body it stays as it is.
+- **`409` for another version:** the body is [`CommitteeItemConflictOut`](modelle.md#committeeitemconflictout) with `detail`, `current` (the item as it is on the server now, with its new `version`) and `submitted` (the fields sent), so the app can show both states. For closed minutes it stays `{detail}`.
+
+### DELETE /api/v1/g/{slug}/committee/items/{committee_item_id}
+
+Deletes an item. A topic that only it had scheduled becomes open again.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Parameters:** `version` (number, yes, query): the version the caller saw.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign item and for a confidential item without `ausschuss.vertraulich`, `409` for another version or closed minutes, `422` for a confidential item that still has decisions, tasks or documents.
+
+### GET /api/v1/g/{slug}/committee/linkable-projects
+
+Searches the projects of the organization that can be linked to an item or decision (#772). Running projects come first, at most 20 hits.
+
+- **Role:** member with `ausschuss.lesen` and `organisation.lesen`. **Module:** `ausschuss`.
+- **Parameters (query):** `q` (text, at most 100 characters, no): part of the name, empty for the most likely ones.
+- **Response `200`:** list of [`LinkableProjectOut`](modelle.md#linkableprojectout)
+- **Errors:** `403` without `organisation.lesen`, `404` when the group has the module `organisation` off, `422` for a `q` that is too long.
+
+### GET /api/v1/g/{slug}/committee/items/{committee_item_id}/links
+
+Lists the projects an item is linked to, in the order they were made. Without `organisation.lesen` (or with the organization off) they carry no name, no project and no state: `label` is `Verknüpftes Projekt`, `project_id` is `null`, `visible` is `false`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign item and for a confidential item without `ausschuss.vertraulich`.
+
+### POST /api/v1/g/{slug}/committee/items/{committee_item_id}/links
+
+Links an item to a project of the organization. An item can have several projects, at most 10.
+
+- **Role:** member with `ausschuss.schreiben` and `organisation.lesen`. **Module:** `ausschuss`; the module `organisation` must be switched on.
+- **Body:** [`CommitteeProjectLinkInput`](modelle.md#committeeprojectlinkinput)
+- **Response `201`:** [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Errors:** `403` without `ausschuss.schreiben` or without `organisation.lesen`, `404` for an unknown or foreign item, for a project of another group and with the organization off, `409` when the minutes are closed, `422` when the project is linked already or the item has 10 projects.
+
+### DELETE /api/v1/g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}
+
+Removes the link. Text already taken over from the project's state into the item's result stays. As for linking, `organisation.lesen` is needed: whoever may not see the project does not remove it either.
+
+- **Role:** member with `ausschuss.schreiben` and `organisation.lesen`. **Module:** `ausschuss`; the module `organisation` must be switched on.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.schreiben` or without `organisation.lesen`, `404` for a link of another item, an unknown item and with the organization off, `409` when the minutes are closed.
+
+### GET /api/v1/g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status
+
+Reads the state of the linked project now, to look at before taking it over. The state consists of checklists (progress and what was ticked off since the last meeting), tasks, milestones and notes, never helpers, shifts or contacts. "Since" is the previous meeting held by the group in which the same project was linked at a non-confidential item (`since`); without one the "since" parts stay empty. A deleted project answers `gone: true` and `stand: null`, no error.
+
+- **Role:** member with `ausschuss.lesen` and `organisation.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeProjectStatusOut`](modelle.md#committeeprojectstatusout)
+- **Errors:** `403` without `organisation.lesen`, `404` for a link of another item, an unknown item and with the organization off.
+
+### POST /api/v1/g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status/adopt
+
+Takes the project's state over into the minutes: the chosen parts are appended as Markdown below the item's result (freely editable afterwards, the item's version rises by 1) and the state is kept with the link (`taken_at`, `adopted`), so the closed minutes keep it whatever happens to the project later. Taking over again appends a new block. Without `parts` all parts are taken. The state is taken over only while the meeting runs (`running`) or the draft is in review (`review`), as in the interface. The text then stands in the result and is visible to everyone who may read the minutes; notes appear as plain text without Markdown signs.
+
+- **Role:** member with `ausschuss.schreiben` and `organisation.lesen`. **Module:** `ausschuss`; the module `organisation` must be switched on.
+- **Body:** [`CommitteeProjectAdoptInput`](modelle.md#committeeprojectadoptinput)
+- **Response `200`:** [`CommitteeProjectAdoptOut`](modelle.md#committeeprojectadoptout) with the item (new result, new `version`) and the link
+- **Errors:** `403` without `ausschuss.schreiben` or without `organisation.lesen`, `404` for a link of another item and with the organization off, `409` when the minutes are closed or `version` is not the item's current one, `422` for a meeting that neither runs nor is in review, a deleted project, unknown parts or nothing to take over.
+
+### GET /api/v1/g/{slug}/committee/decisions/{decision_id}/links
+
+Lists the projects a decision is linked to, hidden like those of an item without `organisation.lesen`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign decision and for one of a confidential item without `ausschuss.vertraulich`.
+
+### POST /api/v1/g/{slug}/committee/decisions/{decision_id}/links
+
+Links a decision to a project; it then shows under "Discussed in the committee" of the project. At most 10 projects per decision.
+
+- **Role:** member with `ausschuss.schreiben` and `organisation.lesen`. **Module:** `ausschuss`; the module `organisation` must be switched on.
+- **Body:** [`CommitteeProjectLinkInput`](modelle.md#committeeprojectlinkinput)
+- **Response `201`:** [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Errors:** `403` without `ausschuss.schreiben` or without `organisation.lesen`, `404` for an unknown or foreign decision, for a project of another group and with the organization off, `409` when the minutes are closed, `422` when the project is linked already or the decision has 10 projects.
+
+### DELETE /api/v1/g/{slug}/committee/decisions/{decision_id}/links/{committee_decision_link_id}
+
+Removes the link of a decision to a project. As for linking, `organisation.lesen` is needed.
+
+- **Role:** member with `ausschuss.schreiben` and `organisation.lesen`. **Module:** `ausschuss`; the module `organisation` must be switched on.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.schreiben` or without `organisation.lesen`, `404` for a link of another decision, an unknown decision and with the organization off, `409` when the minutes are closed.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/order
+
+Sorts the sections and items of a meeting in one call. Sections not listed keep their places. An item listed under another section moves there, items not listed stay where they are; confidential items the caller cannot see therefore never move.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeMeetingOrderInput`](modelle.md#committeemeetingorderinput)
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) in the new order
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an id that is no section or visible item of the meeting, `409` when the minutes are closed, `422` for an id listed twice.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/carry-over
+
+Lists the open items of the meeting before that can be taken over. The meeting before is the latest earlier one that is not cancelled. Items already on this agenda (taken over or scheduled from their topic) are not listed. Confidential items appear only with `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeCarryOverOut`](modelle.md#committeecarryoverout) in the agenda order of the meeting before; empty without one
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/carry-over
+
+Takes chosen open items of the meeting before into this meeting. Every new item lands in the section of the same rubric (a section is added if there is none) and refers to the same topic, so it is not offered again.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeCarryOverInput`](modelle.md#committeecarryoverinput)
+- **Response `201`:** list of [`CommitteeItemOut`](modelle.md#committeeitemout) in the order of the ids
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `409` when the minutes are closed, `422` for an id that is no candidate (unknown, taken already or confidential for the caller, not distinguishable) or listed twice.
+
+### PUT /api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me
+
+Answers the invitation for oneself: comes, comes online or is excused. The caller must hold a seat in the line-up on the day of the meeting; their attendance entry takes the status.
+
+- **Role:** member with `ausschuss.lesen`; an app admin without membership in the group gets `404`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeOwnAttendanceInput`](modelle.md#committeeownattendanceinput)
+- **Response `200`:** [`CommitteeAttendanceOut`](modelle.md#committeeattendanceout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting, `409` when the minutes are closed, `422` for a status other than `present`, `online` or `excused`, for a meeting that is not `planned` or `running`, and when the caller holds no seat on the day.
+
+### PUT /api/v1/g/{slug}/committee/meetings/{meeting_id}/attendances
+
+Replaces the whole attendance list of a meeting: members and guests (free-text name) with their status. Whoever is not in the list is removed, so guests are removed by leaving them out. Every change lands in the history of the meeting.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeAttendancesInput`](modelle.md#committeeattendancesinput), at most 200 entries
+- **Response `200`:** list of [`CommitteeAttendanceOut`](modelle.md#committeeattendanceout) in the order sent
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting (also with the module off), `409` when the minutes are closed, `422` when a person appears twice, an entry has neither `membership_id` nor `name`, or a member belongs to another group.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/status
+
+Takes the minutes to another status. Allowed are `planned` to `running` to `review` to `final`, back from `running` to `planned` and from `review` to `running`, and `signing` or `final` to `review` (reopen). A taken-over meeting (`imported`) starts in `review`; `planned`, `running` and `final` answer `422` for it, it is closed with `import-close`. Closing (`review` to `final`) writes the snapshot of the minutes, locks the meeting and, if asked, plans the next meeting, all in one transaction. Closing leads to `signing` (#756) when the meeting names a person for a signature line (`chair`, `minutes`): the minutes are then closed and wait for the signatures ([`POST …/signatures`](#post-apiv1gslugcommitteemeetingsmeeting_idsignatures)); after the last one they become `final`. Without a named person closing leads straight to `final` as before. Reopening (from `signing` or `final`) revokes all signatures; the earlier version stays readable under `…/versions`.
+
+- **Role:** member with `ausschuss.schreiben`; closing and reopening also need `ausschuss.freigeben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeStatusInput`](modelle.md#committeestatusinput). `status` is required; `reason` is required when reopening, `next_meeting` is allowed only when closing.
+- **Response `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) with the new `status`; when closing `signing` or `final`, depending on whether a signature is asked
+- **Errors:** `403` always for a call through the MCP server (AI assistant) when the step is `final` or `signing` or the meeting is closed (#602: an assistant does not close, sign or reopen minutes), `403` for closing or reopening without `ausschuss.freigeben` or without `ausschuss.schreiben`, `404` for an unknown or foreign meeting and for a template of another group in `next_meeting`, `422` for a step that does not exist (such as `planned` to `review`), the step `final` on a taken-over meeting (use `import-close`), a reopen without `reason`, `next_meeting` on any step but closing, or a next meeting that does not lie after the day of this one.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures
+
+Reads who has to sign the minutes, who has done so and which signatures were revoked (#756). `required` lists the lines for which a person is named on the meeting (`chair`, `minutes`), in the order of the signature lines, with `can_sign` for the caller. `snapshot_sha256` is the checksum of the stored snapshot; a signature sends exactly this. `signatures` are the valid ones, `revoked` the revoked signatures of earlier versions (the latest revoked first); `revoked` is empty for a caller without `ausschuss.lesen` (only `ausschuss.eigene`). `drawing` is set only for the caller's own signature (own account as signer, or one given on their own device), otherwise `null`, and always `null` through the MCP server; the drawing of others appears only in the PDF, on the verification page and in the group and account export (move). The minutes must be `signing` or `final`.
+
+- **Role:** member with `ausschuss.lesen`, or a person from whom a signature is asked (also with `ausschuss.eigene` alone), including the keeper of the minutes who signs on the device for a person without an account. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeSignaturesOut`](modelle.md#committeesignaturesout)
+- **Errors:** `404` for an unknown or foreign meeting, for a caller without `ausschuss.lesen` who is not asked to sign, for minutes that are not `signing` or `final` (as on the web), and when the module is off.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures
+
+Gives the own signature under the minutes (#756). Only the person named can sign, logged in with their own account. A person without an account (a free-text name) signs on the device of the keeper of the minutes, who is logged in; the signature then carries `on_device_name`. The group can switch that off and can allow `confirmed` without a drawing ([`GET …/signing-settings`](#get-apiv1gslugcommitteesigning-settings)). After the last missing signature the minutes go from `signing` to `final`.
+
+- **Role:** as for `GET …/signatures`; one always signs only for oneself. **Module:** `ausschuss`.
+- **Body:** [`CommitteeSignInput`](modelle.md#committeesigninput)
+- **Response `201`:** [`CommitteeSignaturesOut`](modelle.md#committeesignaturesout) after this signature
+- **Errors:** `403` for the line of another person (except the keeper of the minutes on the device, where the group allows it) and always for a call through the MCP server (an AI assistant never signs), `404` for an unknown or foreign meeting, an uninvolved caller, minutes that are not `signing` or `final` (e.g. in `review`: `404` instead of `409`) and when the module is off, `409` when the minutes are no longer in `signing` (that is `final`), the line is already signed or `snapshot_sha256` is not the checksum of the stored snapshot (the minutes changed, look at the current version), `422` for a drawing that is no plain path (only the commands `M L C Q Z` with numbers are allowed, at most 40000 characters), for a missing drawing with `drawn`, for a drawing with `confirmed`, for `confirmed` where the group does not allow it, and for a role without a signature line.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/verify
+
+Checks the checksums stored with the signatures against the snapshot as it is stored now (#756). `matches` per signature is `true` only if the snapshot fits and the checksum over the signature's own fields (role, person, account, device, kind, drawing, time) still holds; `ok` follows from it. A change of the snapshot or of a signature in the database shows as `ok: false` and `matches: false`.
+
+- **Role:** as for `GET …/signatures`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeVerifyOut`](modelle.md#committeeverifyout)
+- **Errors:** `404` as for `GET …/signatures`, also for minutes that are not `signing` or `final`.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/versions
+
+Lists the earlier closed versions of reopened minutes (#756), the latest reopening first, each with its revoked signatures. Signatures belong to exactly one version through a real link: if minutes were closed and reopened several times with unchanged text, the versions and their signatures stay separate. `drawing` is set only for the caller's own signature, otherwise `null`, and always `null` through the MCP server.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeMeetingVersionOut`](modelle.md#committeemeetingversionout); empty as long as the minutes were never reopened
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting or when the module is off.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/versions/{meeting_version_id}/minutes
+
+Reads an earlier version of the minutes as it was then (#756). The answer has the layout of `GET …/minutes`; the header says `status: superseded`, `imported` is `false`, `finalised_at` and `snapshot_sha256` come from the version. Confidential entries are missing without `ausschuss.vertraulich`; linked projects keep neither title nor state without `organisation.lesen` (as in `GET …/minutes`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMinutesOut`](modelle.md#committeeminutesout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting, for a version of another meeting and when the module is off.
+
+### GET /api/v1/g/{slug}/committee/signing-settings
+
+Reads what the group allows when signing (#756). As long as nothing was set, the defaults apply (`sign_without_drawing: false`, `sign_on_device: true`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off.
+
+### PUT /api/v1/g/{slug}/committee/signing-settings
+
+Sets the settings of the group for signing (#756); the body replaces all settings.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody)
+- **Response `200`:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody) as stored
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, `422` for a value that is not a boolean.
+
+### GET /api/v1/g/{slug}/committee/reminder-settings
+
+Reads whether and when the people responsible for topics get a reminder by email before a meeting (#842). As long as nothing was set, the defaults apply (`enabled: false`, `days_before: 3`, `hour: 18`). The mail needs the mail relay of the instance (`SMTP_HOST`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeReminderSettingsBody`](modelle.md#committeeremindersettingsbody)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off.
+
+### PUT /api/v1/g/{slug}/committee/reminder-settings
+
+Sets the settings of the reminder (#842); the body replaces all settings. From `days_before` days before the day of the meeting at `hour` (local time of the instance) every person responsible for a topic of the agenda (topic and rubric together) gets the reminder, once per meeting and person. Confidential items and topics appear only for people with `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeReminderSettingsBody`](modelle.md#committeeremindersettingsbody)
+- **Response `200`:** [`CommitteeReminderSettingsBody`](modelle.md#committeeremindersettingsbody) as stored
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, `422` for `days_before` outside 1 to 14, `hour` outside 0 to 23 or a value that is not a boolean.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/checks
+
+Lists the hints before closing. They never block: `items_without_result` (items without a result, postponed ones excepted), `tasks_without_person` (open tasks without a person) and `no_next_meeting` (no later meeting planned). Confidential items and their tasks count only with `ausschuss.vertraulich`, so the list does not give them away.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeCheckOut`](modelle.md#committeecheckout); empty when all is in order
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/minutes
+
+Reads the minutes in one piece for the app or an assistant. `meeting.quorum` and `meeting.rules` show quorum and rules, each decision carries `majority`, `casting_vote` and `quorate` (#754); in minutes closed before #754 they are `null`. Linked projects (#772) are in `links` (items) and `decision_links` (decisions, new in version 6; empty in earlier snapshots); without `organisation.lesen` `ref_id` is `null`, `label` is `Verknüpftes Projekt` and `status_snapshot` is missing. In the sync call `links` and `decision_links` are the same as here, redacted without `organisation.lesen`. The snapshot has version 6. A closed meeting (`signing`, `final`) answers from its snapshot, so later changes of names, rubrics or appointments do not show. Any other meeting returns the same layout from the live data. Confidential items, decisions, tasks and links are missing without `ausschuss.vertraulich`; the numbers of the items count only the visible ones, without a gap. For a general meeting (#755) the minutes hold `meeting.kind`, `meeting.assembly` (periods, day of the invitation, head counts), per decision `kind`, `discharge_body` and `announced`, and the election results in `elections`; in minutes closed earlier they are `null` or empty. `deferred_topics` and `wanted_topics` are checked against the topics as they are today (#795): a topic deleted since is missing, one flagged confidential since is missing without `ausschuss.vertraulich` (also for `…/versions/{id}/minutes`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMinutesOut`](modelle.md#committeeminutesout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/agenda.pdf
+
+Prints the agenda of the meeting as a PDF (#599). The response is the file (`application/pdf`), `Content-Disposition: inline` with the file name `2027_05_12_Ausschusssitzung.pdf` (date of the meeting); the version without confidential content is named `2027_05_12_Ausschusssitzung_ohne_Vertrauliches.pdf`. The version without confidential content leaves out confidential items together with their tasks, decisions and documents; the numbering of the items stays without a gap. The language of the PDF follows the request (`Accept-Language`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters (query):**
+
+  | Name | Type | Default | Meaning |
+  |---|---|---|---|
+  | `confidential` | boolean | `false` | full version with confidential items; needs `ausschuss.vertraulich` |
+  | `hide_empty` | boolean | `false` | leave out rubrics without content |
+  | `omit_preparation` | boolean | `false` | leave out the preparation of the items |
+  | `signature_lines` | boolean | `false` | has no effect for the agenda |
+
+- **Response `200`:** `application/pdf`
+- **Errors:** `403` without `ausschuss.lesen` or with `confidential=true` without `ausschuss.vertraulich`, `404` for an unknown or foreign meeting or a module that is off, `429` at the `committee_pdf` rate limit (30 per 60 seconds and user, shared with the minutes PDF and the web interface).
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/minutes.pdf
+
+Prints the minutes of the meeting as a PDF (#599). Response, file name, version without confidential content and language as for `agenda.pdf`. Until the meeting has the status `final`, every page carries the watermark "Entwurf" (draft).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters (query):** `confidential` (default `false`, full version, needs `ausschuss.vertraulich`), `hide_empty` (leave out rubrics without content), `omit_preparation` (leave out the preparation) and `signature_lines` (default `false`, adds lines to sign for the chair and the minute taker).
+- **Response `200`:** `application/pdf`
+- **Errors:** as for `agenda.pdf`.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/assembly
+
+Reads the preparation of a general meeting (#755): the periods with warnings (`assembly`), what is to be elected on the day of the meeting (`elections_due`: seats whose term ends, and missing seats) and the election results noted so far (`elections`). The warnings block nothing. The motions in `assembly.timeline.motions` include confidential topics only with `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** [`AssemblyOut`](modelle.md#assemblyout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting and when the module is switched off, `422` for a committee sitting (`kind` `committee`).
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections
+
+Lists the election results of a meeting in their order.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`ElectionOut`](modelle.md#electionout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections
+
+Records the result of an election. `office_id` names an office of the group; without an office `office_name` is the name. `seat_id` is the seat of the predecessor the election replaces. At most one person per election is marked as elected (`elected`); candidates are members (`membership_id`) or free-text names (`name`).
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`ElectionInput`](modelle.md#electioninput)
+- **Response `201`:** [`ElectionOut`](modelle.md#electionout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting and for an office, seat or member of another group, `409` when the minutes are closed, `422` for a committee sitting or a violated rule (the message names it).
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/prepare
+
+Creates an empty result row for every seat and every missing office the meeting has to elect (`elections_due`). Idempotent: whoever has a row already gets no second one.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`ElectionOut`](modelle.md#electionout), only the rows created now (empty when nothing is missing)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `409` when the minutes are closed, `422` for a committee sitting.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}
+
+Reads an election result.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** [`ElectionOut`](modelle.md#electionout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown election or one of another meeting or group.
+
+### PATCH /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}
+
+Changes an election result that was not taken over yet; only the fields sent change, `candidates` replaces the whole list.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`ElectionPatch`](modelle.md#electionpatch)
+- **Response `200`:** [`ElectionOut`](modelle.md#electionout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign election and for an office, seat or member of another group, `409` when the minutes are closed, `422` for a result that was taken over (`adopted`) or a violated rule.
+
+### DELETE /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}
+
+Deletes an election result that was not taken over yet.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign election, `409` when the minutes are closed, `422` for a result that was taken over.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}/adopt
+
+Takes an accepted result over into the line-up of the offices: a seat is created (`adopted_seat_id`) that replaces the seat of the predecessor. Idempotent: a result taken over before returns the same seat. An AI assistant through the MCP server may not do this, a person does it in Tutti.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** [`ElectionOut`](modelle.md#electionout) with `adopted` `true`
+- **Errors:** `403` without `ausschuss.vorlagen` and for a call through the MCP server, `404` for an unknown or foreign meeting or election, `422` when the meeting has not been held yet, nobody is elected, the elected person has not accepted (`accepted` not `true`) or the seat was deleted in the meantime.
+
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/documents
+
+Lists the documents, photos and links of a meeting and its items (#599), by creation. Documents of confidential items are missing from the list without `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeDocumentOut`](modelle.md#committeedocumentout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting or a module that is off.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/documents
+
+Adds a document, photo or link to the meeting or one of its items. Send exactly one of `file` and `url`. A photo is turned upright and written again without metadata (HEIC becomes JPEG), a document is a PDF or an image. The upload counts towards the storage of the account.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** `multipart/form-data`
+
+  | Field | Type | Required | Meaning |
+  |---|---|---|---|
+  | `file` | file | one of `file`, `url` | At most `MAX_UPLOAD_MB` of the server. The server checks the content, not the name |
+  | `kind` | `photo` or `document` | no | [`AttachmentKind`](modelle.md#attachmentkind), default `document`, only for a file |
+  | `url` | text | one of `file`, `url` | Address of a link, `http` or `https` |
+  | `title` | text | no | Title instead of the file name or address, at most 200 characters |
+  | `item_id` | UUID | no | Item of the same meeting the document belongs to; without it: the meeting itself |
+
+- **Response `201`:** [`CommitteeDocumentOut`](modelle.md#committeedocumentout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting and for an item of another group or a confidential one without `ausschuss.vertraulich`, `409` for closed minutes (`signing`, `final`) and with the error code `quota_exceeded` (storage of the account full, see [README, errors](README.md#errors)), `422` for a wrong file (type, content, size), an invalid link, an item of another meeting, too many documents, or when both or neither of `file` and `url` are sent, `429` at the "upload" limit.
+
+### GET /api/v1/g/{slug}/committee/documents/{committee_document_id}
+
+Reads the details of a document.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeDocumentOut`](modelle.md#committeedocumentout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign document and for one of a confidential item without `ausschuss.vertraulich`.
+
+### DELETE /api/v1/g/{slug}/committee/documents/{committee_document_id}
+
+Deletes a document or link with its file and preview. The storage of the account is freed.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.schreiben`, `404` as for reading, `409` for closed minutes.
+
+### GET /api/v1/g/{slug}/committee/documents/{committee_document_id}/file
+
+Downloads the file of a document. The route answers `Range` with `206`, the response may be cached privately for a day (`Cache-Control: private, max-age=86400`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200` or `206`:** the file with `Content-Type` and file name
+- **Errors:** `403` without `ausschuss.lesen`, `404` as for reading, for a link (it has no file) or when the file is missing.
+
+### GET /api/v1/g/{slug}/committee/documents/{committee_document_id}/preview
+
+Downloads the JPEG preview of a document (`inline`), only there when `preview_url` in [`CommitteeDocumentOut`](modelle.md#committeedocumentout) is set. Also answers `Range`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200` or `206`:** `image/jpeg`
+- **Errors:** `403` without `ausschuss.lesen`, `404` as for reading or without a preview.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/recipients
+
+Names what a sending would send and who can get it: the people of the current line-up with an email address who may read the minutes. The response never names addresses.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeRecipientsOut`](modelle.md#committeerecipientsout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `409` with the error code `mail_not_configured` while no mail server is set up.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/send
+
+Sends the agenda (before and during the meeting) or the minutes (after) by email, one mail per person. Confidential items are never part of the mail or its PDF attachment, not even with `ausschuss.vertraulich`. The meeting gets a history entry `sent` with the name of the sender, the time and the names of the recipients, never addresses.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeSendInput`](modelle.md#committeesendinput)
+- **Response `200`:** [`CommitteeSendOut`](modelle.md#committeesendout)
+- **Errors:** `403` always for a call through the MCP server (AI assistant; #602: an assistant sends nothing to the committee), `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting, `409` with the error code `mail_not_configured` while no mail server is set up, `422` for a person who is no recipient or a cancelled meeting, `502` when the mail server took none of the mails, `429` at the `committee_mail` rate limit (10 per hour and user, shared with the web interface, `Retry-After` gives the seconds).
+
+### GET /api/v1/g/{slug}/committee/appointments
+
+Lists the committee's appointments and invitations by first day and time (#596). Dates over several days and over the turn of the year are included. `hints` compare the dates of this response with each other: `overlap` (same day, times cross or are unknown) and `same_weekend`. `project` names the project only for callers who also have `organisation.lesen`, otherwise it is `null`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `status` (text, no): only this status, see [`AppointmentStatus`](modelle.md#appointmentstatus). `from` (date, no): only dates still running on this day or later. `to` (date, no): only dates that start on this day or earlier.
+- **Response `200`:** list of [`CommitteeAppointmentOut`](modelle.md#committeeappointmentout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign, `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/committee/appointments
+
+Creates an own appointment or an invitation. Appointments have no `version`: the last change wins.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeAppointmentInput`](modelle.md#committeeappointmentinput)
+- **Response `201`:** [`CommitteeAppointmentOut`](modelle.md#committeeappointmentout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` when the module is off, `422` for a broken rule with a German message: an own appointment that is not `accepted` or `cancelled`, an end before the start, `reply_sent` on an own appointment or an invitation without a decision, a `project_id` that does not exist in the group or is linked without `organisation.lesen`.
+
+### PATCH /api/v1/g/{slug}/committee/appointments/{appointment_id}
+
+Changes an appointment; only the fields sent change. The origin (`origin`) cannot change. A change of status resets `reply_sent` unless it is sent too. An accepted invitation shows under the dates ahead without further steps. `null` empties the optional fields; `title`, `starts_on` and `reply_sent` do not take `null`. `project_id` set to `null` removes the project, setting one needs `organisation.lesen`. Without `organisation.lesen` the link stays as it is and a `project_id` that is sent is silently ignored.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeAppointmentPatch`](modelle.md#committeeappointmentpatch)
+- **Response `200`:** [`CommitteeAppointmentOut`](modelle.md#committeeappointmentout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign appointment, `422` for a broken rule or `null` in a field that cannot be empty (the message names the fields).
+
+### DELETE /api/v1/g/{slug}/committee/appointments/{appointment_id}
+
+Deletes an appointment. Closed minutes keep it in their snapshot.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign appointment.
+
+### GET /api/v1/g/{slug}/committee/birthdays
+
+Lists the birthdays by day and name (#596). A birthday is a single day without a year of birth; the age is a free entry. Birthdays have no history: there is no change log. A birthday expires one year after its day and is then deleted.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `from` (date, no): only this day or later. `to` (date, no): only this day or earlier.
+- **Response `200`:** list of [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign, `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/committee/birthdays
+
+Creates a birthday. It has no `version`: the last change wins.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBirthdayInput`](modelle.md#committeebirthdayinput)
+- **Response `201`:** [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` when the module is off, `422` for a broken rule: unknown `member_kind`, age outside 0 to 150, invalid `gift_amount` (negative or too large).
+
+### PATCH /api/v1/g/{slug}/committee/birthdays/{birthday_id}
+
+Changes a birthday; only the fields sent change. `age`, `member_kind`, `gift_amount` and `visitors` take `null` to empty them.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBirthdayPatch`](modelle.md#committeebirthdaypatch)
+- **Response `200`:** [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign birthday, `422` for a broken rule or `null` in a field that cannot be empty.
+
+### DELETE /api/v1/g/{slug}/committee/birthdays/{birthday_id}
+
+Deletes a birthday. Closed minutes keep it in their snapshot.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign birthday.
+
+### GET /api/v1/g/{slug}/committee/tasks
+
+Lists the committee's tasks by due day, those without a day last (#597). A task comes out of an agenda item; for an open task without a due day `suggested_due` proposes the day of the next meeting and is never stored. Tasks of confidential items are missing from every list without `ausschuss.vertraulich`. The own tasks of a member without `ausschuss.lesen` are a matter of the personal endpoints. Open tasks of imported meetings (#603, a draft in which a task was reopened) are missing from every list, count and overdue figure, unless the list is limited to their meeting (`meeting`).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `status` (text, no): only this status, see [`CommitteeTaskStatus`](modelle.md#committeetaskstatus). `overdue` (bool, no, default `false`): only open tasks whose due day lies before today. `person` (UUID, no): only tasks of this membership, also those of the seats it holds today. `name` (text, no): only tasks of a person with this free-text name. `meeting` (UUID, no): only tasks that came out of this meeting.
+- **Response `200`:** list of [`CommitteeTaskOut`](modelle.md#committeetaskout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign, `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/committee/tasks
+
+Creates a task at an agenda item, status `open`, `done` at once in an imported meeting (#603; `completed_at` is the day of the meeting at noon UTC, `completed_by` the caller). No mail or notification is ever sent. Without `due_on` the response names the day of the next meeting in `suggested_due`.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTaskInput`](modelle.md#committeetaskinput). `item_id` and `title` are required.
+- **Response `201`:** [`CommitteeTaskOut`](modelle.md#committeetaskout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign item or a confidential one without `ausschuss.vertraulich`, `409` when the minutes are closed (new tasks only in open meetings), `422` for a broken rule with a German message: a person that is not exactly one of member, seat or name, a member or seat of another group.
+
+### PATCH /api/v1/g/{slug}/committee/tasks/{committee_task_id}
+
+Changes a task; only the fields sent change. Also after the meeting is closed, the status, due day (`due_on`), people (`assignees`, replaces the whole list) and note change; the title does not. `status` `done` sets `completed_at`, any other status clears it.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTaskPatch`](modelle.md#committeetaskpatch)
+- **Response `200`:** [`CommitteeTaskOut`](modelle.md#committeetaskout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign task or one of a confidential item without `ausschuss.vertraulich`, `422` for a broken rule, e.g. a new title after the minutes are closed, `null` for `title`, `status` or `assignees` (the message names the fields), a status other than `done` for a task handed over to a project, or a status other than `done` or `dropped` for a task of a taken-over meeting.
+
+### DELETE /api/v1/g/{slug}/committee/tasks/{committee_task_id}
+
+Deletes a task with its people. Closed minutes keep it in their snapshot.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign task or one of a confidential item without `ausschuss.vertraulich`, `409` when the minutes of the meeting are closed.
+
+### POST /api/v1/g/{slug}/committee/tasks/{committee_task_id}/handover
+
+Hands an open task over to an open project of the organisation (#597). A new task with the same title and due day is created in the organisation; its one person is the first one of the committee task (a member, a free-text name or, for a seat, whoever holds it today). The committee task becomes `done` and carries the reference to the new task in `handover`. There is no reconciliation afterwards: changes to the new task do not come back.
+
+- **Role:** member with `ausschuss.schreiben` and `organisation.schreiben`. **Module:** `ausschuss`; the organisation must be switched on.
+- **Body:** `CommitteeTaskHandoverInput` with `project_id` (UUID, required): open project of the organisation in the group.
+- **Response `200`:** [`CommitteeTaskOut`](modelle.md#committeetaskout) with `handover` set
+- **Errors:** `403` without `ausschuss.schreiben` or without `organisation.schreiben`, `404` for an unknown or foreign task, one of a confidential item without `ausschuss.vertraulich`, while the organisation is off, or for an unknown or foreign project, `422` for a task that is not open (`open` or `in_progress`), was already handed over or belongs to a confidential item, and for a finished or cancelled project (German message in `detail`).
+
+### GET /api/v1/g/{slug}/committee/mine/tasks
+
+Lists the member's own tasks from meetings (#597): the open ones and those done in the last 14 days, so a mistaken tick can be undone. The response contains only title, due day, day of the meeting, status and note, never the text of the agenda item. A task of a confidential item stays visible to the person responsible.
+
+- **Role:** member with `ausschuss.eigene`; `ausschuss.lesen` is not needed. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeMyTasksOut`](modelle.md#committeemytasksout)
+- **Errors:** `403` without `ausschuss.eigene`, `404` without membership (app admin, service user) or when the module is off.
+
+### PATCH /api/v1/g/{slug}/committee/mine/tasks/{committee_task_id}
+
+Sets status and note of an own task (#597); only fields sent change, a member can change nothing else here.
+
+- **Role:** member with `ausschuss.eigene`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeMyTaskPatch`](modelle.md#committeemytaskpatch)
+- **Response `200`:** [`CommitteeMyTaskOut`](modelle.md#committeemytaskout)
+- **Errors:** `403` without `ausschuss.eigene`, `404` for the task of another member, of another group or an unknown one, without membership and when the module is off, `422` for `status` `dropped` (the committee sets that), `null` as `status`, a dropped task, a task handed over to the organisation that is to be reopened, and a note that is too long.
+
+### GET /api/v1/g/{slug}/committee/mine/signatures
+
+Lists the signatures asked of the member under minutes in `signing` (#756, overview "Wartet auf Unterschrift"): the own lines and, for the keeper of the minutes, the lines of people without an account while the group allows signing on the device. Of the minutes the answer holds only title and day. Always empty for a call through the MCP server: an AI assistant never signs.
+
+- **Role:** member with `ausschuss.eigene`, `ausschuss.lesen` is not needed. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeMySignatureOut`](modelle.md#committeemysignatureout), the latest meeting first
+- **Errors:** `403` without `ausschuss.eigene`, `404` without membership (app admin, service user) or when the module is off.
+
+### GET /api/v1/g/{slug}/committee/decisions
+
+Searches the decision book, newest first (#597): first the decisions of open minutes (without a number), then by year and number descending. Decisions of confidential items are missing without `ausschuss.vertraulich`, also in `replaces` and `replaced_by`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `q` (text, no): text in the decision or its condition, upper and lower case alike. `year` (number, no, 1900 to 9999): year of the meeting. `rubric` (UUID, no): rubric of the section the item is in. `amount_min`, `amount_max` (number, no): smallest and largest amount in euros. `meeting` (UUID, no): only this meeting. `numbered` (bool, no, default `false`): only decisions of closed minutes, which have a number.
+- **Response `200`:** list of [`CommitteeDecisionOut`](modelle.md#committeedecisionout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign, `422` for an invalid parameter.
+
+### GET /api/v1/g/{slug}/committee/decisions.csv
+
+The decision book as a file (CSV, semicolon as separator, UTF-8 with BOM, file name `Beschlussbuch_{slug}.csv`, `Cache-Control: private, no-store`). The same filters and rights as the list apply; decisions of confidential items are missing without `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** as `GET …/committee/decisions`: `q`, `year`, `rubric`, `amount_min`, `amount_max`, `meeting` and `numbered`. Unlike there, `numbered` defaults to `true`: Without it the file holds only decisions with a number.
+- **Response `200`:** `text/csv; charset=utf-8` as a download.
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or the group is foreign, `422` for an invalid parameter.
+
+### POST /api/v1/g/{slug}/committee/items/{committee_item_id}/decisions
+
+Records a decision at an agenda item. The server assigns the number (`YYYY-NNN`, for example `2026-007`) only when the meeting is closed, consecutive and unique per group and year, even when meetings are closed at the same time; until then `number` is `null`. `replaces` names earlier decisions this one replaces or revokes; both sides point at each other (`replaces` and `replaced_by`). `majority` takes the `default_majority` of the rules of the meeting when left out; `casting_vote` records the deciding vote of the chair (`used` without `result` is `422`, not `used` clears `result`). `casting_vote` with `used` only applies to a tie under a simple majority when the rules of the meeting give the chair the deciding vote, and `result` has to match it, otherwise `422`. `quorate` records whether the committee was quorate when the decision was noted; it is counted again only for a new decision and when votes or majority change. It only marks: a decision is never rejected for a missing quorum. `kind` (#755) is `general` (default), `discharge` (with `discharge_body`) or `bylaw_change` (a change of the statute with `bylaw_version_id`, the draft of a version of the regulations); a `bylaw_change` additionally needs `ausschuss.vorlagen`, naming a draft without that right gives `422` as for an unknown draft. `announced` records whether the invitation named the change.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeDecisionInput`](modelle.md#committeedecisioninput). `text` is required.
+- **Response `201`:** [`CommitteeDecisionOut`](modelle.md#committeedecisionout) with `number` `null`
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign item or earlier decisions of another group or of a confidential item without `ausschuss.vertraulich`, `409` when the minutes are closed, `422` for a broken rule with a German message (e.g. a decision that replaces itself, or a deciding vote `used` without `result`).
+
+### PATCH /api/v1/g/{slug}/committee/decisions/{decision_id}
+
+Changes a decision; only the fields sent change, the number stays. `replaces` (replaces the whole list; links to decisions of confidential items the caller cannot see without `ausschuss.vertraulich` stay) sent alone also works after the meeting is closed; any other field needs open minutes. `kind`, `discharge_body`, `bylaw_version_id` and `announced` (#755) work as when creating. Without `ausschuss.vorlagen`, `bylaw_version_id` may stay as it is or be repeated with the value already set; only another or new draft id is refused (`422`, as for a draft that is not found).
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeDecisionPatch`](modelle.md#committeedecisionpatch)
+- **Response `200`:** [`CommitteeDecisionOut`](modelle.md#committeedecisionout)
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign decision, likewise for an earlier decision of another group or of a confidential item without `ausschuss.vertraulich`, `409` when the minutes are closed and a field other than `replaces` is sent, `422` for a broken rule, `null` for `text`, `result`, `replaces`, `majority` or `casting_vote` (the message names the fields), a `casting_vote` with `used` but no `result` or one that does not fit votes, majority, rules and `result`, or when the decision would replace itself.
+
+### DELETE /api/v1/g/{slug}/committee/decisions/{decision_id}
+
+Deletes a decision. Closed minutes keep it in their snapshot.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign decision or one of a confidential item without `ausschuss.vertraulich`, `409` when the minutes of the meeting are closed or the decision already has a number (revoke or replace it instead of deleting).
+
+### POST /api/v1/g/{slug}/committee/decisions/{decision_id}/adopt-bylaw
+
+Makes the draft of an accepted change of the statute the adopted version (#755). The decision must have `kind` `bylaw_change`, a draft (`bylaw_version_id`), the result `accepted` and reach at least a two-thirds majority; the version counts as adopted on the day of the meeting. Putting it in force is a separate step (`POST …/bylaws/versions/{id}/put-in-force`). An AI assistant through the MCP server may not do this.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** [`BylawAdoptedOut`](modelle.md#bylawadoptedout)
+- **Errors:** `403` without `ausschuss.vorlagen` and for a call through the MCP server, `404` for an unknown or foreign decision and for a decision of a confidential item without `ausschuss.vertraulich`, `422` when the decision is no change of the statute, the draft is missing or no longer a draft, the decision was not accepted or the majority is not enough.
+
+
+### GET /api/v1/g/{slug}/committee/topics
+
+Lists the topic store of the group (#598): topics someone suggests for a meeting, or that were deferred from a meeting. Sorted by wanted day, topics without a wish last. Confidential topics are missing without `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Parameters:** `status` ([`TopicStatus`](modelle.md#topicstatus), no): only this status; without it everything except `done`. `rubric` (UUID, no): only topics of this rubric. `wanted_month` (text, no, `YYYY-MM`): only topics noted for this month. `limit` (number, no): topics per page, 1 to 500, default 100. `offset` (number, no): topics to skip, default 0.
+- **Response `200`:** list of [`CommitteeTopicOut`](modelle.md#committeetopicout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` when the module is off or for a foreign group, `422` for an invalid parameter (e.g. `wanted_month` not in the format `YYYY-MM`).
+
+### POST /api/v1/g/{slug}/committee/topics
+
+Puts a topic into the topic store with the status `requested`. The caller is noted as the submitter (`requested_by`); an app admin without membership is not stored. For now only members with `ausschuss.schreiben` can submit topics. With `is_motion` the topic is a motion of a member for a general meeting (#755); `motion_by` names who puts it, `received_on` the day it came in (default today). A motion after the period for motions is flagged as late (`late_motion`) in the preparation of the meeting.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTopicInput`](modelle.md#committeetopicinput). `title` is required.
+- **Response `201`:** [`CommitteeTopicOut`](modelle.md#committeetopicout)
+- **Errors:** `403` without `ausschuss.schreiben` and for `confidential: true` without `ausschuss.vertraulich`, `404` for a rubric of another group, `422` for a rule that is broken.
+
+### GET /api/v1/g/{slug}/committee/topics/{topic_id}
+
+Reads a topic with its course through the meetings: every item that dealt with the topic, newest meeting first, with decisions and tasks. Confidential items are missing from the course without `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeTopicDetailOut`](modelle.md#committeetopicdetailout)
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign topic and for a confidential one without `ausschuss.vertraulich`.
+
+### PATCH /api/v1/g/{slug}/committee/topics/{topic_id}
+
+Changes a topic; only the fields sent change. `status` may only be `requested` (take a finished topic back) or `done` (settle it); `scheduled` and `deferred` come from the agenda, and a `scheduled` topic cannot be changed by hand (`422`). `is_motion`, `motion_by` and `received_on` (#755) work as when creating. `responsible_ids` (#842) replaces the responsibles of the topic, those of the rubric stay; `effective_responsibles` in the response names both together.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTopicPatch`](modelle.md#committeetopicpatch)
+- **Response `200`:** [`CommitteeTopicOut`](modelle.md#committeetopicout)
+- **Errors:** `403` without `ausschuss.schreiben` and for `confidential: true` without `ausschuss.vertraulich`, `404` for an unknown or foreign topic, a confidential one without `ausschuss.vertraulich` and a rubric of another group, `422` for `null` as `title`, `confidential` or `status`, for `null` as `responsible_ids` or a member of another group, for a `status` other than `requested` and `done`, or another broken rule.
+
+### DELETE /api/v1/g/{slug}/committee/topics/{topic_id}
+
+Deletes a topic. Agenda items that dealt with it stay, only without the link.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Response `204`:** no content.
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign topic or a confidential one without `ausschuss.vertraulich`.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/topic-suggestions
+
+Suggests topics for the agenda of a meeting. First the topics wanted for the day or month of the meeting (`reason` `wanted`), then the other waiting ones: `deferred` before `open`, the longest waiting first. Topics wanted for a later month are not suggested yet. Confidential topics appear only with `ausschuss.vertraulich`.
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeTopicSuggestionOut`](modelle.md#committeetopicsuggestionout) in the order to show them
+- **Errors:** `403` without `ausschuss.lesen`, `404` for an unknown or foreign meeting.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/topics
+
+Puts topics on the agenda of a planned or running meeting, several at once. Every topic becomes an item at the end of the section of its rubric (`Sonstiges` without one; a section is added if the meeting has none) and then has the status `scheduled`. All or none.
+
+- **Role:** member with `ausschuss.schreiben`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeTopicsInput`](modelle.md#committeetopicsinput)
+- **Response `201`:** list of [`CommitteeItemOut`](modelle.md#committeeitemout) in the order of the ids
+- **Errors:** `403` without `ausschuss.schreiben`, `404` for an unknown or foreign meeting and for a topic of another group or a confidential one without `ausschuss.vertraulich`, `409` when the minutes are closed, `422` when the meeting is neither planned nor running, an id appears twice, or a topic is on an agenda already or done.
+
+### GET /api/v1/g/{slug}/committee/bylaws
+
+Lists the statute and the regulations of the club (rules of procedure, youth regulation, fee regulation …), the statute first (#752). A reader without maintenance rights sees only regulations with at least one version `in_force` or `superseded`; regulations that have only drafts or adopted versions are missing. `draft_version_id` names the draft only with `ausschuss.vorlagen`, otherwise it is `null`.
+
+- **Role:** Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. Every member has `ausschuss.satzung` (default role “Member”); the other routes of the module stay closed to them. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group.
+
+### POST /api/v1/g/{slug}/committee/bylaws
+
+Creates a regulation without versions.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBylawCreate`](modelle.md#committeebylawcreate). `kind` and `title` are required.
+- **Response `201`:** [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` for an empty title or when the group has a statute (`kind` = `statute`) already.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}
+
+Reads a regulation.
+
+- **Role:** Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group; without `ausschuss.vorlagen` also for a regulation without a version `in_force` or `superseded`.
+
+### PATCH /api/v1/g/{slug}/committee/bylaws/{bylaw_id}
+
+Changes title, kind or place of a regulation. Only the fields sent change.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBylawPatch`](modelle.md#committeebylawpatch)
+- **Response `200`:** [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` for a `null` sent for `title` or `kind`, an empty title or a second statute.
+
+### DELETE /api/v1/g/{slug}/committee/bylaws/{bylaw_id}
+
+Deletes a regulation together with its drafts. A regulation with adopted, applying or superseded versions stays.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` while a version is `adopted`, `in_force` or `superseded`.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/at
+
+The version that applied on a day, with its outline: the newest version `in_force` or `superseded` whose `in_force_from` is not after the day. Drafts and adopted versions never count.
+
+- **Role:** Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Query:** `day` (date `YYYY-MM-DD`, no): the day, default today.
+- **Response `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group; `404` also when no version applied on that day yet. `422` for an invalid date.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions
+
+Lists the versions of a regulation, the newest first, without outline. A reader without maintenance rights sees only `in_force` and `superseded`; drafts and adopted versions (`draft`, `adopted`) need `ausschuss.vorlagen`. `decision_id` names the decision only for a reader with `ausschuss.lesen` who may see that decision (confidential items need `ausschuss.vertraulich`), otherwise `null`.
+
+- **Role:** Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`CommitteeBylawVersionOut`](modelle.md#committeebylawversionout)
+- **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group; without `ausschuss.vorlagen` also for a regulation without a public version.
+
+### POST /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions
+
+Starts a draft as a copy of the version `in_force` (empty when there is none). A regulation has at most one draft.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBylawVersionCreate`](modelle.md#committeebylawversioncreate), `label` is optional.
+- **Response `201`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` when the regulation has a draft already.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}
+
+Reads a version with its sections and paragraphs in order.
+
+- **Role:** Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group; `404` also for a version of another regulation and, without `ausschuss.vorlagen`, for a draft or an adopted version.
+
+### PATCH /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}
+
+Changes the name and the outline of a draft. `sections` replaces the whole outline: whoever sends it sends every section, what is missing is dropped. Without `sections` the outline stays.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBylawVersionPatch`](modelle.md#committeebylawversionpatch)
+- **Response `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` when the version is no draft, `sections` is sent as `null` or the outline breaks a rule (section number twice, paragraph number twice within a section, empty or too long paragraph, too many sections or paragraphs).
+
+### DELETE /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}
+
+Deletes a draft.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `204`:** empty
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` when the version is no draft.
+
+### POST /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/parse
+
+Turns pasted text (copied from a PDF or Word file) into the proposal of an outline. It recognises sections (`§ 1 Name`, also `§ 8a`), paragraphs (`(1) …`, `1. …`) and lists (`a) …`, `- …`, kept as a Markdown list inside the paragraph); line breaks in the middle of a sentence and hyphenation are smoothed out. Page numbers and running headers are not guessed, they stay in the text. **Stores nothing**: `PATCH …/versions/{version_id}` with `sections` stores the proposal, corrected if need be.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBylawParseIn`](modelle.md#committeebylawparsein)
+- **Response `200`:** [`CommitteeBylawParseOut`](modelle.md#committeebylawparseout)
+- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, for a non-member and for objects of another group, `422` when the version is not a draft or `text` is longer than 500000 characters.
+
+### POST /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/status
+
+The next step of a version: a draft becomes `adopted`, an adopted version `in_force`. Putting a version in force supersedes the one in force until now (it becomes `superseded`). The path is `draft` → `adopted` → `in_force` → `superseded`; there is no way back.
+
+- **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Body:** [`CommitteeBylawStatusIn`](modelle.md#committeebylawstatusin). `adopted` needs `adopted_on`, `in_force` needs `in_force_from`.
+- **Response `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Errors:** `403` without `ausschuss.vorlagen` and for an AI assistant on the MCP server (adopting and putting in force stay with the member, #602), `404` when the module is off, for a non-member and for objects of another group, `422` for a target other than `adopted` and `in_force`, a step that is not the next, a missing day, a version without sections (cannot be adopted), a day in force that is not after that of the current version, or a `decision_id` that is unknown, belongs to another group or that the caller may not see. Whoever holds `ausschuss.vorlagen` and `ausschuss.lesen` and may see the decision (confidential items need `ausschuss.vertraulich`) may link `decision_id`; without `ausschuss.lesen` the API answers `422` as for an unknown decision. The answer shows it only with `ausschuss.lesen`.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff
+
+Compares two versions of the same regulation per section and paragraph. The path names the earlier version, `to` the later one.
+
+- **Role:** Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Query:** `to` (UUID, yes): the second version of the same regulation.
+- **Response `200`:** [`CommitteeBylawDiffOut`](modelle.md#committeebylawdiffout). The sections come in the order of the version `to`, removed ones after the one that preceded them. `change` is `added`, `changed`, `removed`, `moved` (same text, other place) or `unchanged`.
+- **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group; `404` also when `to` is no version of this regulation or the caller may not see it (draft, adopted version without `ausschuss.vorlagen`). `422` for a missing or invalid `to`.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf
+
+Prints a version of the regulations as a PDF (#752). The response is the file (`application/pdf`), `Content-Disposition: inline` with a file name made of the title of the regulations and the name of the version (for example `Satzung_Fassung_2027.pdf`), `Cache-Control: private, no-store`. The PDF carries the design of the group (letterhead, logo, colour). A version that is not in force carries a watermark on every page: "Entwurf" (draft) for a draft and an adopted version, "Abgelöst" (superseded) for a superseded one. The language of the PDF follows the request (`Accept-Language`).
+
+- **Role:** member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** `application/pdf`
+- **Errors:** `403` without one of the three permissions, `404` if the module is switched off, for a non-member and for objects of another group; `404` also for a version of another regulation and, without `ausschuss.vorlagen`, for a draft or an adopted version. `429` at the rate limit `committee_pdf` (30 per 60 seconds and user, shared with the meeting PDFs and the web interface).
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf
+
+Prints the comparison of two versions as a PDF (#752), meant as an attachment of the invitation to the general assembly. Content as in [`GET …/diff`](#get-apiv1gslugcommitteebylawsbylaw_idversionsversion_iddiff), response, group design, watermark and language as for `….pdf`. The file name holds the title of the regulations, "Vergleich" (comparison) and the names of both versions. The path names the earlier version, `to` the later one.
+
+- **Role:** member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Query:** `to` (UUID, yes): the second version of the same regulation.
+- **Response `200`:** `application/pdf`
+- **Errors:** as for `….pdf`; `404` also if `to` is not a version of this regulation or the caller may not see it. `422` for a missing or invalid `to`.
+
+### GET /api/v1/g/{slug}/committee/assemblies
+
+Lists the general meetings for members who read the regulations (#755), the latest first. Without `ausschuss.lesen` only meetings appear whose invitation is published (`published_on` reached) or whose minutes are closed; with `ausschuss.lesen` every one that is not cancelled. Committee sittings never appear here.
+
+- **Role:** member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** list of [`AssemblySummaryOut`](modelle.md#assemblysummaryout)
+- **Errors:** `403` without any of these rights, `404` for a non-member and when the module is switched off.
+
+### GET /api/v1/g/{slug}/committee/assemblies/{meeting_id}
+
+Reads a general meeting: the agenda once the invitation is published (before that with `ausschuss.lesen`) and the minutes once they are closed. Confidential items are always missing, even with `ausschuss.vertraulich`. Whoever only reads the regulations (without `ausschuss.lesen`) gets only the course of the meeting from the minutes: `tasks`, `appointments`, `birthdays`, `links`, `deferred_topics` and `wanted_topics` are empty.
+
+- **Role:** member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** [`AssemblyDetailOut`](modelle.md#assemblydetailout)
+- **Errors:** `403` without any of these rights, `404` for an unknown or foreign meeting, a committee sitting, a cancelled meeting and for an unpublished meeting without `ausschuss.lesen` (exception: closed minutes), when the module is switched off and for a non-member.
+
+
+### GET /api/v1/g/{slug}/committee/sync
+
+What has changed in the group's committee since the last sync (#601): meetings with sections and attendance, topics, items, decisions, tasks, documents (metadata only, the app loads each file separately through `file_url`), appointments, the readable versions of the regulations and the closed minutes, plus entries that were deleted or that the app may no longer keep. The basis of the app's offline view of the committee. Built like [`GET …/organisation/changes`](#get-apiv1gslugorganisationchanges): cursor, full sync without `since`, deltas with `since`. Items and decisions carry `links`, their links to projects of the organization (#772, [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)); without `organisation.lesen` they are redacted (`Verknüpftes Projekt`, no `project_id`, state or adoption), also in `minutes` (`links`, `decision_links`). When a link is created, changed or deleted, the item or decision comes again in the sync. Meetings additionally carry `assembly`, `published_on`, `voters_present` and `guests`, decisions `kind`, `discharge_body` and `announced` (#755).
+
+- **Role:** member with `ausschuss.lesen`. **Module:** `ausschuss`. If the module is switched off in the group, the server responds with `404`.
+- **Query:** `since` = cursor from the previous response (omitted or empty: full sync), `limit` = entries per page, 1 to 1000, default 200 (objects of all kinds and deletions together; the minutes of the meetings on the page come on top).
+- **Response `200`:** [`CommitteeChangesOut`](modelle.md#committeechangesout). Meetings come with `rules`, decisions with `majority`, `casting_vote` and `quorate` (#754); the app counts the quorum of an open meeting from the attendance and the rules, for closed ones it is in `minutes`. The kinds are `meeting` (with `sections` and `attendance`), `topic`, `item`, `decision`, `task`, `document`, `appointment` and `bylaw_version`; parents come before their children (meetings and topics before items, items before decisions, tasks and documents). Objects come as plain rows: figures the pages compute (number of an item, overdue, the day a task suggests, hints on appointments) the app derives from the rows it holds. The number of an item follows from the `position` of its section and the `position` of the item (its place among the items the app holds, from 1). `minutes` holds the closed minutes (meeting in state `signing` or `final`) as a whole in the model of `GET …/meetings/{meeting_id}/minutes`, read from the snapshot taken on closing and without confidential entries; the app shows them without further calls. A meeting that is no longer closed (minutes reopened) comes without minutes, the app then drops the ones it holds. Names (`display_name`, `label`) stand as they were at the last change of the object: when a member leaves the group the affected objects come again, but a renamed member or a new holder of a seat is only reflected with the next full sync. A reference to an object the app does not hold (for example `topic_id` of a confidential topic) is ignored. An object appears at most once per page with its current state; if a deletion record and a change of the same object are on one page, the change applies. `has_more` true means: ask again at once with `cursor`.
+  - **Confidential objects never enter the sync**, not even for a caller with `ausschuss.vertraulich`; they stay available online. This covers confidential items and topics, the decisions, tasks and documents of a confidential item, and the confidential entries of the minutes. When an item (with its decisions, tasks and documents) or a topic becomes confidential, it appears in `deleted` for everybody and the app deletes it. When it becomes public again it comes as a change. The same holds for a decision, task or document moved to a confidential item, and for an object that became confidential between listing and loading (`deleted`). Birthdays and the history stay online too: in `minutes`, `birthdays` is empty, and `deferred_topics` and `wanted_topics` name only topics that are not confidential today and still exist (the closing state of the online view is unchanged). When an item becomes confidential or public again, the decisions that one of its decisions replaced come again, because their `replaced_by_id` changes.
+  - **Full sync** (without `since`): kind by kind, parents before their children, each by `id`, `full` is true on all pages. After the last page (`has_more` false) the app deletes every object of the committee that the full sync did not list.
+  - **Delta** (with `since`): entries in the order of their change. `deleted` names deleted objects with their kind. A deleted meeting takes its sections, attendance, items, decisions, tasks, documents and minutes along; an item that became confidential comes with its decisions, tasks and documents one by one.
+  - **Rights:** every change of the group's rights (roles, role permissions, memberships) invalidates all cursors, the app then does a full sync.
+- **Errors:** `410` with `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}` when the cursor is unreadable, comes from the future, is older than the point from which the group still knows deletions (90 days), or the group's rights have changed. The app then does a full sync without `since`. `422` for a `limit` out of range. `401` without a valid token. `403` without `ausschuss.lesen`, for example when the member lost the permission: the app then deletes its data of this module for the group. `404` for a non-member and when the module is off.

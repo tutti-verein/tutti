@@ -16,7 +16,7 @@ make dev
 | `make lint` | ruff and license check of all dependencies |
 | `make format` | Format the code |
 | `sh scripts/verify.sh` | Full check: start the services, `make lint`, the whole suite in parallel |
-| `sh scripts/verify.sh --quick` | Quick check: ruff on the changed Python files and only the tests that belong to them; the whole suite after changes to test helpers, models, configuration or dependencies (`--list` only shows the selection). The script starts the services only without `TEST_DATABASE_URL` and with Docker; `VERIFY_WORKERS` sets the worker count (default: up to 8, at most 2 in the container) |
+| `sh scripts/verify.sh --quick` | Quick check: ruff on the changed Python files and only the tests that belong to them; after changes to test helpers, models, configuration or dependencies a small fixed smoke test is added (`tests/test_app.py`, for a model also the tests of its module), never the whole suite (`--list` only shows the selection). The script starts the services only without `TEST_DATABASE_URL` and with Docker; `VERIFY_WORKERS` sets the worker count (default: up to 8, at most 2 in the container) |
 | `make api-schema` | Regenerate the OpenAPI schema of the API |
 
 The tests create their database from `template0`. They therefore also run on an old local data directory that was created with the Debian image and now runs in the Alpine image. The dev database itself may sort text differently as a result; `ALTER DATABASE … REFRESH COLLATION VERSION` removes the warning. A fresh data directory with `make seed` is the safe way.

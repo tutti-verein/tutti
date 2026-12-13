@@ -8,13 +8,16 @@ Postfix, the mail provider of the club, a sending service) through the ``SMTP_*`
 the feature. Failures of the relay come back as ``MailError`` with a message for people; the
 password never appears in it or in the log.
 
-Sending is synchronous and short (``SMTP_TIMEOUT``). Today only the test email of the app admin
-(``/admin/general``) and ``python -m tutti.mail`` use it.
+Sending is synchronous and short (``SMTP_TIMEOUT``). The test email of the app admin
+(``/admin/general``), ``python -m tutti.mail`` and the committee sending its agenda or minutes
+(#599, with an optional PDF attachment, ``MailAttachment``) use it.
 """
 
 import logging
+import re
 import smtplib
 import ssl
+from collections.abc import Sequence
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid
@@ -39,6 +42,20 @@ class MailError(Exception):
 
 class MailNotConfiguredError(MailError):
     """Email is switched off because SMTP_HOST is empty."""
+
+
+@dataclass(frozen=True)
+class MailAttachment:
+    """A file attached to an email.
+
+    :ivar filename: Name the recipient sees.
+    :ivar content: The bytes.
+    :ivar content_type: Media type such as ``application/pdf``.
+    """
+
+    filename: str
+    content: bytes
+    content_type: str = "application/pdf"
 
 
 @dataclass(frozen=True)
@@ -126,22 +143,51 @@ def tls_context(settings: Settings) -> ssl.SSLContext:
     return context
 
 
-def build_message(settings: Settings, to: str, subject: str, text: str) -> EmailMessage:
+# Control characters (line breaks, tabs, NUL, C1) and the Unicode line separators; none of them
+# may stand in a header, as a line break there starts another header
+_HEADER_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+")
+
+
+def single_line(value: str) -> str:
+    """Turns a text into one line for a header by replacing control characters with a space.
+
+    :param value: Text such as a subject that may hold user input.
+    :return: The text with every run of control characters replaced by one space, trimmed.
+    """
+    return _HEADER_BREAKS.sub(" ", value).strip()
+
+
+def build_message(
+    settings: Settings,
+    to: str,
+    subject: str,
+    text: str,
+    attachments: Sequence[MailAttachment] = (),
+) -> EmailMessage:
     """Builds a plain text email from the configured sender.
 
     :param settings: Settings of the app.
     :param to: Address of the recipient.
-    :param subject: Subject line.
+    :param subject: Subject line; control characters such as line breaks become spaces.
     :param text: Body as plain text.
+    :param attachments: Files to attach, none by default.
     :return: The message, ready to send.
     """
     message = EmailMessage()
     message["From"] = sender(settings)
     message["To"] = to
-    message["Subject"] = subject
+    message["Subject"] = single_line(subject)
     domain = settings.smtp_from_address.rpartition("@")[2] or None
     message["Message-ID"] = make_msgid(domain=domain)
     message.set_content(text)
+    for attachment in attachments:
+        maintype, _slash, subtype = attachment.content_type.partition("/")
+        message.add_attachment(
+            attachment.content,
+            maintype=maintype,
+            subtype=subtype or "octet-stream",
+            filename=attachment.filename,
+        )
     return message
 
 
@@ -233,13 +279,20 @@ def single_address(value: str) -> bool:
     return len(addresses) == 1 and addresses[0][1] == value.strip() and "@" in addresses[0][1]
 
 
-def send_mail(settings: Settings, to: str, subject: str, text: str) -> None:
+def send_mail(
+    settings: Settings,
+    to: str,
+    subject: str,
+    text: str,
+    attachments: Sequence[MailAttachment] = (),
+) -> None:
     """Sends a plain text email over the configured relay.
 
     :param settings: Settings of the app.
     :param to: Address of the recipient.
-    :param subject: Subject line.
+    :param subject: Subject line; control characters such as line breaks become spaces.
     :param text: Body as plain text.
+    :param attachments: Files to attach, none by default.
     :raises MailNotConfiguredError: when SMTP_HOST is empty.
     :raises MailError: when the relay cannot be reached or refuses the email; the message says
         what to check and holds no secret.
@@ -250,7 +303,7 @@ def send_mail(settings: Settings, to: str, subject: str, text: str) -> None:
         )
     if not single_address(to):
         raise MailError(_("Die Empfängeradresse ist ungültig."))
-    message = build_message(settings, to, subject, text)
+    message = build_message(settings, to, subject, text, attachments)
     try:
         client = connect(settings)
         try:

@@ -7,8 +7,13 @@
 #   sh scripts/verify.sh --quick --list print the selection and run nothing (tests/test_verify_script.py)
 #
 # The quick mode is what the stop hook of the engineering handbook runs after each answer (the marker
-# below tells it so); the full suite runs in CI before every merge anyway. Changes that can affect
-# everything (test helpers, models, config, dependencies) make the quick mode run the whole suite.
+# below tells it so); the full suite runs in CI before every merge anyway. The quick mode never runs
+# the whole suite (#847, the hook has an interactive time limit). Changes that can affect everything
+# (test helpers, models, config, dependencies, see BROAD_PATTERNS) add a small fixed smoke set
+# (smoke_tests: the test that compares the models with the migrations) to the tests mapped from the
+# changed files. A changed model file also selects all tests of its module (model_module), which can be
+# many files (e.g. ausschuss) and is intended. The selection stays small on purpose;
+# the full run (no --quick) and CI are the safety net.
 #
 # Environment:
 #   VERIFY_WORKERS      number of pytest-xdist workers; default: up to 8 CPUs, at most 2 when
@@ -22,8 +27,9 @@ set -eu
 TENANT_ISOLATION_TESTS="tests/test_tenant_isolation.py tests/test_api_isolation.py"
 # Source file names too generic to say anything about the tests that cover them
 GENERIC_STEMS="routes service models schemas pages utils helpers"
-# Changes to these paths (case patterns) can affect any test, so the quick mode falls back to the whole suite
+# Changes to these paths (case patterns) can affect any test, so the quick mode adds the smoke set
 BROAD_PATTERNS="tests/conftest.py tests/factories.py tests/helpers.py tests/api_helpers.py tests/isolation_samples.py pyproject.toml uv.lock src/tutti/models/* src/tutti/main.py src/tutti/config.py src/tutti/permissions* src/tutti/errors*"
+
 
 # Prints the number of pytest-xdist workers: VERIFY_WORKERS if set, otherwise the CPU count,
 # at most 8 (at most 2 when TEST_DATABASE_URL is set, i.e. in the session container).
@@ -83,20 +89,39 @@ changed_files() {
   return 0
 }
 
-# Prints the first path that forces the whole suite (see BROAD_PATTERNS), nothing if there is none.
+# Prints the first path that adds the smoke set to the quick selection (see BROAD_PATTERNS), nothing if there is none.
 # Arguments: $1 file with the changed paths, one per line
 broad_change() {
+  # Globbing off: the unquoted pattern list must not expand against existing files in the work tree
+  # (a deleted model file would otherwise not match src/tutti/models/* if a sibling exists).
+  set -f
   while IFS= read -r path; do
+    # shellcheck disable=SC2086
     for pattern in $BROAD_PATTERNS; do
       # shellcheck disable=SC2254
       case "$path" in
         $pattern)
+          set +f
           echo "$path"
           return 0
           ;;
       esac
     done
   done <"$1"
+  set +f
+  return 0
+}
+
+# Prints the module (directory name under src/tutti/modules/) a model file belongs to, nothing if unknown.
+# Arguments: $1 file name of the model without .py
+model_module() {
+  case "$1" in
+    committee) echo ausschuss ;;
+    import_job) echo importer ;;
+    inventory | loan | loan_terms) echo inventar ;;
+    catalog | setlist | folder_export) echo noten ;;
+    planning) echo organisation ;;
+  esac
   return 0
 }
 
@@ -110,6 +135,13 @@ module_patterns() {
     noten) echo "tests/test_score_*.py tests/test_setlist*.py tests/test_folder_*.py tests/test_piece_*.py tests/test_repertoire*.py tests/test_my_folder*.py tests/test_api_noten*.py" ;;
     organisation) echo "tests/test_organisation_*.py" ;;
   esac
+  return 0
+}
+
+# Prints the smoke tests added after a broad change: the test file that compares models and migrations.
+# Found by its test name, like in tests_for_path, so a rename of the file does not hide it.
+smoke_tests() {
+  grep -l "def test_models_match_the_migrations" tests/*.py 2>/dev/null || true
   return 0
 }
 
@@ -142,6 +174,13 @@ tests_for_path() {
       module="${module%%/*}"
       # shellcheck disable=SC2046
       expand_patterns $(module_patterns "$module")
+      ;;
+    src/tutti/models/*.py)
+      module="$(model_module "$(basename "$path" .py)")"
+      if [ -n "$module" ]; then
+        # shellcheck disable=SC2046
+        expand_patterns $(module_patterns "$module")
+      fi
       ;;
     src/tutti/templates/* | src/tutti/static/*)
       expand_patterns "tests/test_templating*.py" "tests/test_plain_pages*.py" \
@@ -244,8 +283,8 @@ run_on_lines() {
   return 0
 }
 
-# Quick mode: ruff on the changed Python files and pytest on the selected tests (or the whole suite
-# after a broad change).
+# Quick mode: ruff on the changed Python files and pytest on the selected tests. After a broad change
+# the smoke set (smoke_tests) is added to the selection; the whole suite is never run here.
 # Arguments: $1 "list" to only print the selection
 run_quick() {
   list_only="$1"
@@ -254,27 +293,37 @@ run_quick() {
   changed_files >"$work_dir/changed"
   broad="$(broad_change "$work_dir/changed")"
   existing_python_files "$work_dir/changed" >"$work_dir/python"
-  select_tests "$work_dir/changed" >"$work_dir/tests"
+  if [ -n "$broad" ] && [ -z "$(smoke_tests)" ]; then
+    echo "verify: broad change ($broad) but no smoke test found (test_models_match_the_migrations), run the full suite before the PR" >&2
+  fi
+  {
+    select_tests "$work_dir/changed"
+    if [ -n "$broad" ]; then
+      smoke_tests
+    fi
+  } | sort -u >"$work_dir/tests"
   test_count="$(wc -l <"$work_dir/tests" | tr -d ' ')"
 
   echo "verify --quick: $(wc -l <"$work_dir/changed" | tr -d ' ') changed files"
-  if [ -n "$broad" ]; then
-    echo "Tests: all (broad change: $broad)"
-  elif [ "$test_count" -eq 0 ]; then
+  if [ "$test_count" -eq 0 ]; then
     echo "Tests: none selected, lint only"
   else
-    echo "Tests ($test_count):"
+    if [ -n "$broad" ]; then
+      echo "Tests ($test_count, broad change: $broad, smoke set added):"
+    else
+      echo "Tests ($test_count):"
+    fi
     sed 's/^/  /' "$work_dir/tests"
   fi
   workers="$(worker_count)"
-  if [ -n "$broad" ] || [ "$test_count" -gt 0 ]; then
+  if [ "$test_count" -gt 0 ]; then
     echo "Workers: $workers"
   fi
   if [ "$list_only" = "list" ]; then
     return 0
   fi
 
-  if [ -n "$broad" ] || [ "$test_count" -gt 0 ]; then
+  if [ "$test_count" -gt 0 ]; then
     start_services
   else
     echo "verify: no tests selected, not starting services" >&2
@@ -283,10 +332,6 @@ run_quick() {
     # Same checks as scripts/lint.sh, without the license scan of all dependencies (too slow here)
     run_on_lines "$work_dir/python" uv run ruff check
     run_on_lines "$work_dir/python" uv run ruff format --check
-  fi
-  if [ -n "$broad" ]; then
-    uv run pytest -q -n "$workers"
-    return 0
   fi
   if [ "$test_count" -eq 0 ]; then
     return 0

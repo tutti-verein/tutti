@@ -1,0 +1,136 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One version of a regulation (#752, show_version in bylaw_routes.py). Receives ``bylaw``, ``version``, ``outline``
+   (bylaws.SectionView), ``editable`` (a draft), ``decision`` and ``decision_number`` (the decision that adopted it, or none),
+   ``kind_labels``, ``status_labels``, ``bylaw_url``, ``page`` and ``stamp`` (state of the outline, a hidden field of every change). Only a draft shows the buttons to change it. Their forms
+   come into one shared dialog by htmx (``…/form/{kind}``), the dialog is the only modal of the page (#760). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ bylaw.title }}{% endblock %}
+{% macro load(kind, classes, icon, text, query="") %}
+<button type="button" class="{{ classes }}" data-bs-toggle="modal" data-bs-target="#bylaw-modal" hx-get="{{ page }}/form/{{ kind }}{{ query }}" hx-target="#bylaw-modal-dialog" hx-swap="innerHTML"><i class="bi bi-{{ icon }}" aria-hidden="true"></i>{% if text %} {{ text }}{% endif %}</button>
+{% endmacro %}
+{% macro move_form(action, direction, label, icon) %}
+<form method="post" action="{{ action }}">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="direction" value="{{ direction }}">
+  <input type="hidden" name="stamp" value="{{ stamp }}">
+  <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ label }}" title="{{ label }}"><i class="bi bi-{{ icon }}" aria-hidden="true"></i></button>
+</form>
+{% endmacro %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ bylaw.title }}: {{ version.label or _("Fassung ohne Namen") }}
+      <span class="nw-badge {% if version.status.value == 'in_force' %}nw-badge-ok{% elif version.status.value == 'draft' %}nw-badge-warn{% elif version.status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[version.status] }}</span></h1>
+    <p><a href="{{ bylaw_url }}">{{ _("Alle Fassungen") }}</a></p>
+  </div>
+  {% if editable %}
+  <div class="nw-actions">
+    {{ load("paste", "btn btn-outline-secondary", "clipboard", _("Text einfügen")) }}
+    {{ load("section", "btn btn-outline-secondary", "plus-lg", _("Paragraph hinzufügen")) }}
+    {% if outline %}{{ load("adopt", "btn btn-primary", "check2-circle", _("Als beschlossen eintragen")) }}{% endif %}
+  </div>
+  {% elif version.status.value == "adopted" %}
+  <div class="nw-actions">
+    {{ load("force", "btn btn-primary", "calendar-check", _("In Kraft setzen")) }}
+  </div>
+  {% endif %}
+</div>
+
+<dl class="nw-facts nw-facts-stacked">
+  <div><dt>{{ _("Beschlossen am") }}</dt><dd>{{ version.adopted_on|date_de if version.adopted_on else "–" }}</dd></div>
+  <div><dt>{{ _("Beschlossen von") }}</dt><dd>{{ version.adopted_by or "–" }}</dd></div>
+  <div><dt>{{ _("In Kraft ab") }}</dt><dd>{{ version.in_force_from|date_de if version.in_force_from else "–" }}</dd></div>
+  <div><dt>{{ _("Beschluss") }}</dt><dd>{% if decision %}{{ decision_number or _("ohne Nummer") }}: {{ decision.text|truncate(80) }}{% else %}–{% endif %}</dd></div>
+</dl>
+{% if not editable %}
+<p class="nw-muted">{{ _("Diese Fassung ist nicht mehr zu bearbeiten. Für Änderungen legst du bei der Ordnung eine neue Fassung an.") }}</p>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="outline-heading">
+  <h2 id="outline-heading">{{ _("Gliederung") }}</h2>
+  {% if outline %}
+  <div class="d-grid gap-3">
+    {% for section in outline %}
+    {% set pos = loop.index0 %}
+    <div class="nw-card" id="section-{{ pos }}">
+      <div class="d-flex flex-wrap align-items-start gap-2">
+        <h3 class="fs-5 nw-grow mb-0">§ {{ section.number }}{% if section.heading %} {{ section.heading }}{% endif %}</h3>
+        {% if editable %}
+        <div class="nw-setup-row-actions">
+          {% if loop.first %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/move", "up", _("§ %(number)s nach oben", number=section.number), "arrow-up") }}{% endif %}
+          {% if loop.last %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/move", "down", _("§ %(number)s nach unten", number=section.number), "arrow-down") }}{% endif %}
+          {{ load("section", "btn btn-outline-secondary nw-icon-btn", "pencil", "", "?pos=" ~ pos) }}
+          <form method="post" action="{{ page }}/sections/{{ pos }}/delete" data-confirm="{{ _("§ %(number)s mit allen Absätzen entfernen?", number=section.number) }}">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="stamp" value="{{ stamp }}">
+            <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("§ %(number)s entfernen", number=section.number) }}" title="{{ _("Entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          </form>
+        </div>
+        {% endif %}
+      </div>
+      <ol class="nw-list mt-2">
+        {% for paragraph in section.paragraphs %}
+        {% set index = loop.index0 %}
+        <li class="nw-row nw-setup-row" id="paragraph-{{ pos }}-{{ index }}">
+          <div class="nw-grow">
+            {% if paragraph.number %}<span class="nw-badge">({{ paragraph.number }})</span>{% endif %}
+            <div class="nw-prep">{{ paragraph.text|markdown }}</div>
+          </div>
+          {% if editable %}
+          <div class="nw-setup-row-actions">
+            {% if loop.first %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/paragraphs/" ~ index ~ "/move", "up", _("Absatz nach oben"), "arrow-up") }}{% endif %}
+            {% if loop.last %}<button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>{% else %}{{ move_form(page ~ "/sections/" ~ pos ~ "/paragraphs/" ~ index ~ "/move", "down", _("Absatz nach unten"), "arrow-down") }}{% endif %}
+            {{ load("paragraph", "btn btn-outline-secondary nw-icon-btn", "pencil", "", "?pos=" ~ pos ~ "&index=" ~ index) }}
+            <form method="post" action="{{ page }}/sections/{{ pos }}/paragraphs/{{ index }}/delete" data-confirm="{{ _("Diesen Absatz entfernen?") }}">
+              {% include "_csrf.html" %}
+              <input type="hidden" name="stamp" value="{{ stamp }}">
+              <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("Absatz entfernen") }}" title="{{ _("Entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+            </form>
+          </div>
+          {% endif %}
+        </li>
+        {% else %}
+        <li class="nw-muted">{{ _("Dieser Paragraph hat noch keinen Absatz.") }}</li>
+        {% endfor %}
+      </ol>
+      {% if editable %}
+      <div class="nw-actions mt-2">
+        {{ load("paragraph", "btn btn-sm btn-outline-secondary", "plus-lg", _("Absatz hinzufügen"), "?pos=" ~ pos) }}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-list-ol" aria-hidden="true"></i>
+    <strong>{{ _("Noch kein Paragraph.") }}</strong>
+    <p>{% if editable %}{{ _("Füge den Text aus dem PDF oder Word-Dokument ein, Tutti erkennt Paragraphen und Absätze. Du siehst das Ergebnis vor dem Übernehmen.") }}{% else %}{{ _("Diese Fassung hat keinen Text.") }}{% endif %}</p>
+  </div>
+  {% endif %}
+</section>
+
+{% if editable %}
+<section class="nw-section" aria-labelledby="more-heading">
+  <h2 id="more-heading">{{ _("Weitere Aktionen") }}</h2>
+  <div class="nw-actions nw-card">
+    {{ load("label", "btn btn-outline-secondary", "tag", _("Name ändern")) }}
+    <form method="post" action="{{ page }}/delete" data-confirm="{{ _("Entwurf wirklich löschen? Die Gliederung geht verloren.") }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Entwurf löschen") }}</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+{# The one dialog of the page; its content comes from ``…/form/{kind}`` #}
+{% if editable or version.status.value == "adopted" %}
+<div class="modal fade" id="bylaw-modal" tabindex="-1" aria-labelledby="bylaw-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down" id="bylaw-modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title fs-5" id="bylaw-modal-title">{{ _("Wird geladen …") }}</h2></div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

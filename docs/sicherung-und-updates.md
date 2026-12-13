@@ -27,7 +27,7 @@ docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > tutti.d
 
 **Nicht nötig:** Valkey (nur Cache), die Zertifikate des Reverse-Proxys (entstehen neu) und alle Caches.
 
-Der Kontoexport (ZIP auf der Kontoseite) hilft bei einem Umzug von Gruppen, ist aber keine Sicherung.
+Der Kontoexport (ZIP auf der Kontoseite) hilft bei einem Umzug von Gruppen, ist aber keine Sicherung. Er enthält außer den Daten für den Import auch lesbare Tabellen (XLSX und CSV), siehe [Tabellenexport](export.md).
 
 ## Ablauf und Aufbewahrung
 

@@ -414,3 +414,156 @@ def make_task(
     )
     db.commit()
     return task
+
+
+def make_rubric(db: Session, group: Group, name: str = "Vorstand", position: int = 0):  # noqa: ANN201
+    """Creates a rubric of the committee agenda (#592).
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the committee.
+    :param name: Name of the rubric.
+    :param position: Place in the order of rubrics.
+    :return: The new rubric.
+    """
+    from tutti.models import CommitteeRubric
+
+    rubric = CommitteeRubric(group_id=group.id, name=name, position=position)
+    db.add(rubric)
+    db.commit()
+    return rubric
+
+
+def make_template(  # noqa: ANN201
+    db: Session,
+    group: Group,
+    rubrics: tuple = (),
+    *,
+    name: str = "Ausschusssitzung",
+    title: str | None = "Ausschusssitzung",
+    location: str | None = "Probelokal",
+    starts_at: time | None = time(19, 30),
+    ends_at: time | None = None,
+    presets: dict | None = None,
+    blocks: dict | None = None,
+):
+    """Creates a committee meeting template with sections in the order of the rubrics (#592).
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the committee.
+    :param rubrics: Rubrics the template lists, in order.
+    :param name: Name of the template.
+    :param title: Title of meetings made from it.
+    :param location: Place of meetings made from it.
+    :param starts_at: Start of meetings made from it.
+    :param ends_at: End of meetings made from it.
+    :param presets: Text preset by rubric id.
+    :param blocks: Building blocks (list of text) by rubric id.
+    :return: The new template.
+    """
+    from tutti.models import CommitteeTemplate, CommitteeTemplateSection
+
+    template = CommitteeTemplate(
+        group_id=group.id,
+        name=name,
+        title=title,
+        location=location,
+        starts_at=starts_at,
+        ends_at=ends_at,
+    )
+    db.add(template)
+    db.flush()
+    for position, rubric in enumerate(rubrics):
+        db.add(
+            CommitteeTemplateSection(
+                group_id=group.id,
+                template_id=template.id,
+                rubric_id=rubric.id,
+                position=position,
+                preset=(presets or {}).get(rubric.id),
+                blocks=list((blocks or {}).get(rubric.id, [])),
+            )
+        )
+    db.commit()
+    return template
+
+
+def make_committee_meeting(  # noqa: ANN201
+    db: Session,
+    group: Group,
+    day: date = date(2027, 5, 12),
+    *,
+    title: str = "Ausschusssitzung",
+    template=None,  # noqa: ANN001
+):
+    """Creates a committee meeting through the service (#592), so checks and history apply.
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the committee.
+    :param day: Day of the meeting.
+    :param title: Title of the meeting.
+    :param template: Template whose sections the meeting gets, or none.
+    :return: The new meeting, status ``planned``.
+    """
+    from tutti.modules.ausschuss.meetings import MeetingValues, create_meeting
+
+    meeting = create_meeting(db, group, MeetingValues(day=day, title=title), template)
+    db.commit()
+    return meeting
+
+
+def make_committee_section(db: Session, group: Group, meeting, name: str = "Vorstand"):  # noqa: ANN001, ANN201
+    """Adds a section with a name of its own to a committee meeting (#592).
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the committee.
+    :param meeting: The meeting.
+    :param name: Name of the section.
+    :return: The new section.
+    """
+    from tutti.modules.ausschuss.meetings import add_section
+
+    section = add_section(db, group, meeting, name=name)
+    db.commit()
+    return section
+
+
+def make_committee_item(  # noqa: ANN201
+    db: Session,
+    group: Group,
+    section,  # noqa: ANN001
+    title: str = "Neues Probenlokal",
+    *,
+    confidential: bool = False,
+):
+    """Adds an agenda item to a section through the service (#592).
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the committee.
+    :param section: The section.
+    :param title: Title of the item.
+    :param confidential: Whether the item is confidential.
+    :return: The new item.
+    """
+    from tutti.modules.ausschuss.items import ItemValues, create_item
+
+    item = create_item(db, group, section, ItemValues(title=title, confidential=confidential))
+    db.commit()
+    return item
+
+
+def make_committee_topic(  # noqa: ANN201
+    db: Session, group: Group, title: str = "Jugendkonzert", *, confidential: bool = False
+):
+    """Puts a topic into the committee topic store through the service (#592).
+
+    :param db: Database session, committed at the end.
+    :param group: Group of the committee.
+    :param title: Title of the topic.
+    :param confidential: Whether the topic is confidential.
+    :return: The new topic, status ``requested``.
+    """
+    from tutti.modules.ausschuss.topics import TopicValues, create_topic
+
+    topic = create_topic(db, group, TopicValues(title=title, confidential=confidential))
+    db.commit()
+    return topic

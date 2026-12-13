@@ -1,0 +1,128 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Protokoll unterzeichnen" (#756, show_sign_page in signing_routes.py). Receives ``meeting``, ``page``
+   (signing_views.SigningPage), ``notice`` (why a signature was refused, status 409), ``sign_url``, ``base`` and the label
+   maps. It shows the closed minutes as stored (the snapshot, without confidential items for a reader without the right), the
+   lines to sign with their state and, for the lines the reader may sign, a button that opens the drawing field in a
+   modal (#760). committee-signature.js draws into the field and fills the hidden field ``svg``; without a drawing the
+   group can allow a plain confirmation. The form carries the checksum of the snapshot shown, so a signature never covers
+   a text the person did not see. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "ausschuss/_meeting_badge.html" import badge %}
+{% from "ausschuss/_signing.html" import snapshot_read %}
+{% block scripts %}{% if page.signing %}<script src="{{ url_for('static', path='js/committee-signature.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set status = meeting.status.value %}
+{% set mine_path = "/g/" ~ ctx.group.slug ~ "/committee/mine" %}
+{% if can_read %}{{ back_link(base ~ "/minutes", _("Protokoll")) }}{% else %}{{ back_link(mine_path, _("Sitzungsaufgaben")) }}{% endif %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Protokoll unterzeichnen") }}: {{ meeting.title }}</h1>
+    <p>{{ badge(meeting.status, status_labels, false, (page.signed, page.required)) }} {{ meeting.day|date_de }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/verify"><i class="bi bi-patch-check" aria-hidden="true"></i> {{ _("Prüfseite") }}</a>
+  </div>
+</div>
+
+{% if notice %}<div class="alert alert-warning" role="alert" id="hinweis"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ notice }}</div>{% endif %}
+
+{% if status == "final" %}
+<div class="alert alert-success" role="status"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Das Protokoll ist abgeschlossen. Alle Unterschriften liegen vor.") }}</div>
+{% elif page.signing %}
+<div class="nw-card mb-3">
+  <p class="mb-1">{{ _("Das Protokoll wartet auf Unterschriften (%(done)s von %(total)s). Lies es unten ganz durch, bevor du unterzeichnest.", done=page.signed, total=page.required) }}</p>
+  <p class="mb-0 small nw-muted">{{ _("Prüfsumme") }}: <code class="nw-checksum">{{ page.checksum }}</code></p>
+</div>
+{% endif %}
+{% if page.confidential_left_out %}
+<p class="nw-muted"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertrauliche Punkte siehst du nicht. Mit deiner Unterschrift bestätigst du das Protokoll in der Fassung, die der Ausschuss abgeschlossen hat.") }}</p>
+{% endif %}
+
+{{ snapshot_read(page.document, attendance_labels, outcome_labels) }}
+
+<section class="nw-section" id="unterschriften" aria-labelledby="unterschriften-heading">
+  <h2 id="unterschriften-heading">{{ _("Unterschriften") }}</h2>
+  {% if page.rows %}
+  <ul class="nw-list">
+    {% for row in page.rows %}
+    {% set signer = row.signer %}
+    <li class="nw-row nw-signature-row" id="zeile-{{ signer.role.value }}">
+      <div class="nw-grow">
+        <span class="nw-inline-strong">{{ signer.label }}</span>: {{ signer.display_name }}
+        {% if row.shown %}
+        <small class="d-block nw-muted"><i class="bi bi-check-circle" aria-hidden="true"></i>
+          {{ _("Unterzeichnet am %(when)s", when=row.shown.signature.signed_at|datetime_de) }}{% if row.shown.signature.on_device_name %}, {{ _("am Gerät von %(name)s", name=row.shown.signature.on_device_name) }}{% endif %}{% if not row.shown.drawn %}, {{ _("bestätigt ohne Zeichnung") }}{% endif %}
+        </small>
+        {% else %}
+        <small class="d-block nw-muted">{{ _("Noch offen") }}{% if row.on_device %} · {{ _("hat kein Konto, unterzeichnet am Gerät der Protokollführung") }}{% endif %}</small>
+        {% endif %}
+      </div>
+      {% if row.shown %}<span class="nw-badge nw-badge-ok">{{ _("Unterzeichnet") }}</span>
+      {% else %}<span class="nw-badge nw-badge-warn">{{ _("Offen") }}</span>{% endif %}
+      {% if row.can_sign %}
+      <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#sign-modal-{{ signer.role.value }}"><i class="bi bi-pen" aria-hidden="true"></i>
+        {% if row.on_device %}{{ _("%(name)s unterzeichnet an diesem Gerät", name=signer.display_name) }}{% else %}{{ _("Unterzeichnen als %(role)s", role=signer.label) }}{% endif %}</button>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Für dieses Protokoll ist keine Unterschrift vorgesehen.") }}</p>
+  {% endif %}
+
+  {% if page.signing and page.unsignable %}
+  <div class="alert alert-warning mt-3" role="note"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+    {{ _("Für %(names)s kann niemand unterzeichnen: Die Person hat kein Konto, und die Protokollführung ist ebenfalls ohne Konto oder die Gruppe erlaubt das Unterzeichnen am Gerät nicht.", names=page.unsignable|map(attribute="display_name")|join(", ")) }}
+    {% if page.can_release %}{{ _("Öffne das Protokoll wieder und ändere die Person im Kopf des Protokolls.") }}{% else %}{{ _("Wer Protokolle freigeben darf, muss das Protokoll wieder öffnen und die Person ändern.") }}{% endif %}
+    {% if can_read %}<a href="{{ base }}/minutes#abschluss">{{ _("Zum Protokoll") }}</a>{% endif %}
+  </div>
+  {% endif %}
+  {% if page.signing and page.required and not page.rows|selectattr("can_sign")|list %}
+  <p class="nw-muted mt-3">{{ _("Du hast hier nichts zu unterzeichnen. Die Seite zeigt den Stand.") }}</p>
+  {% endif %}
+</section>
+
+{% for row in page.rows if row.can_sign %}
+{% set signer = row.signer %}
+<div class="modal fade nw-signature-modal" id="sign-modal-{{ signer.role.value }}" tabindex="-1" aria-labelledby="sign-title-{{ signer.role.value }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ sign_url }}" data-signature-form data-min-length="90" data-empty-hint="{{ _("Bitte im Feld unterschreiben.") }}" data-ready-hint="{{ _("Unterschrift im Feld. Mit „Löschen“ beginnst du neu.") }}" data-start-hint="{{ _("Unterschreibe mit Finger, Stift oder Maus im Feld.") }}" data-full-hint="{{ _("Die Unterschrift ist zu lang. Bitte lösche sie und unterschreibe kürzer.") }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="role" value="{{ signer.role.value }}">
+      <input type="hidden" name="snapshot_sha256" value="{{ page.checksum }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="sign-title-{{ signer.role.value }}">{% if row.on_device %}{{ _("%(name)s unterzeichnet an diesem Gerät", name=signer.display_name) }}{% else %}{{ _("Unterzeichnen als %(role)s", role=signer.label) }}{% endif %}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {% if row.on_device %}
+        <p class="nw-signature-intro">{{ _("Gib das Gerät an %(name)s. Die Unterschrift wird mit dem Vermerk „am Gerät von %(keeper)s“ gespeichert.", name=signer.display_name, keeper=page.keeper) }}</p>
+        {% else %}
+        <p class="nw-signature-intro">{{ _("Mit deiner Unterschrift bestätigst du das Protokoll in der Fassung mit der Prüfsumme %(sum)s.", sum=page.checksum[:12]) }}</p>
+        {% endif %}
+        <div class="nw-signature-pad" data-signature-pad>
+          <svg class="nw-signature-canvas" viewBox="0 0 600 240" role="img" aria-label="{{ _("Feld für die Unterschrift") }}" data-signature-canvas>
+            <line class="nw-signature-baseline" x1="24" y1="196" x2="576" y2="196"/>
+            <path class="nw-signature-path" d="" data-signature-path/>
+          </svg>
+        </div>
+        <div class="nw-signature-tools">
+          <small class="nw-muted" data-signature-hint role="status" aria-live="polite">{{ _("Unterschreibe mit Finger, Stift oder Maus im Feld.") }}</small>
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-signature-clear><i class="bi bi-eraser" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+        </div>
+        <noscript><p class="nw-muted mt-2">{{ _("Zum Zeichnen braucht die Seite JavaScript.") }}</p></noscript>
+        <input type="hidden" name="svg" value="" data-signature-value>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        {% if page.settings.sign_without_drawing %}
+        <button type="submit" name="kind" value="confirmed" class="btn btn-outline-primary" data-signature-confirm formnovalidate><i class="bi bi-check2" aria-hidden="true"></i> {{ _("Ich bestätige das Protokoll") }}</button>
+        {% endif %}
+        <button type="submit" name="kind" value="drawn" class="btn btn-primary" data-signature-submit disabled><i class="bi bi-pen" aria-hidden="true"></i> {{ _("Unterzeichnen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

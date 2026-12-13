@@ -1,0 +1,43 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Alle meine Aufgaben" (#597, all_my_tasks_page in personal_tasks/routes.py): the open tasks of the member from every
+   module that gives them some, the next due first. Receives ``tasks`` (personal_tasks.kinds.PersonalTask) and
+   ``modules`` (key, name) and ``module_names`` (their names as one phrase, "Organisation und Ausschuss"). The page only lists: each row links to the page of its module, where status and notes
+   are changed. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Alle meine Aufgaben") }}</h1>
+    <p>{{ _("Aufgaben aus %(modules)s", modules=module_names) }}</p>
+  </div>
+</div>
+
+<section class="nw-section" aria-labelledby="tasks-heading">
+  <h2 id="tasks-heading">{{ _("Offene Aufgaben") }}{% if tasks %} <span class="nw-badge">{{ tasks|length }}</span>{% endif %}</h2>
+  {% if tasks %}
+  <ul class="nw-list">
+    {% for task in tasks %}
+    <li>
+      <a href="/g/{{ ctx.group.slug }}{{ task.path }}">
+        <div class="nw-grow">
+          <strong>{{ task.title }}</strong>
+          <small>
+            {%- if task.due_on %}<i class="bi bi-calendar" aria-hidden="true"></i> {{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}{% else %}{{ _("ohne Termin") }}{% endif %}
+            {%- if task.context %} · {{ task.context }}{% endif %}
+          </small>
+          {# The badges stand under the title, as in the rows of the tasks (a phone leaves the title no room beside them) #}
+          <span class="nw-task-badges">
+            {% if task.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+            <span class="nw-badge">{{ task.status_label }}</span>
+          </span>
+        </div>
+        <i class="bi bi-chevron-right nw-muted" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Dir ist gerade keine offene Aufgabe zugewiesen.") }}</p>
+  {% endif %}
+</section>
+{% endblock %}

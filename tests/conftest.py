@@ -202,6 +202,9 @@ def build_settings(database_url: str, data_dir: Path) -> Settings:
         import_worker=False,
         quota_reconcile=False,
         source_url="https://example.org/tutti",
+        # Pinned so a DEFAULT_LANGUAGE in the runner's environment cannot change what tests see
+        # (#818); tests of other languages replace it themselves
+        default_language="de",
     )
 
 

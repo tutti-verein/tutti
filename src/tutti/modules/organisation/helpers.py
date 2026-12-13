@@ -801,6 +801,7 @@ def person_projects(db: Session, person: PlanningPerson) -> list[PersonProject]:
             .desc()
             .nulls_last(),
             PlanningProject.created_at.desc(),
+            PlanningProject.id.desc(),
         )
     ).all()
     ids = [row[0].id for row in rows]

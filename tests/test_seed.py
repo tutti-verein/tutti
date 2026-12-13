@@ -7,6 +7,7 @@ empty database or a broken step of the seed are in ``tests/test_seed_runs.py``.
 """
 
 import re
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -24,7 +25,7 @@ from tutti.clock import today
 from tutti.config import Settings
 from tutti.demo.users import ensure_demo_users
 from tutti.filestore import file_store
-from tutti.groups.roles import sync_standard_roles
+from tutti.groups.roles import COMMITTEE_KEY, standard_role, sync_standard_roles
 from tutti.loans.people import person_loans, recipients
 from tutti.loans.receipt import build_receipt
 from tutti.loans.slip import open_handover
@@ -65,6 +66,7 @@ from tutti.models import (
     ShareLevel,
     UsageDaily,
     User,
+    membership_roles,
 )
 from tutti.models.base import Base, utc_now
 from tutti.modules.importer.forscore import NO_PDF_PREFIX, PENDING_PREFIX
@@ -855,6 +857,23 @@ def test_seed_freezes_the_concert_of_last_month_as_played(
         assert setlist.played_snapshot["rows"]
         assert setlist.played_at.date() == setlist.event_date
     assert all(setlist.event_date > today() for setlist in planned)
+
+
+def test_seed_gives_the_played_concert_recordings_and_no_other_setlist(
+    db_session: Session, settings: Settings
+) -> None:
+    """Only the concert that was played has recordings: one with a label, one without (#778)."""
+
+    setlists = db_session.scalars(select(Setlist)).all()
+    played = [setlist for setlist in setlists if setlist.status == SetlistStatus.PLAYED]
+
+    assert played and all(len(setlist.recordings) == 2 for setlist in played)
+    for setlist in played:
+        assert [line["label"] is not None for line in setlist.recordings] == [True, False]
+        assert all(clean_url(line["url"]) == line["url"] for line in setlist.recordings)
+        assert all(".example/" in line["url"] for line in setlist.recordings)
+    assert all(not s.recordings for s in setlists if s.status != SetlistStatus.PLAYED)
+    assert not any(setlist.share_show_recordings for setlist in setlists)
 
 
 def test_seed_creates_a_repertoire_folder_per_group(
@@ -1897,3 +1916,666 @@ def test_seed_gives_a_member_a_calendar_subscription(
     assert feed.last_fetched_at is not None
     user = db_session.get(User, feed.user_id)
     assert feed_entries(db_session, user, feed.kinds)
+
+
+def test_seed_switches_ausschuss_on_for_the_demo_groups(db_session: Session) -> None:
+    """All three demo groups show the module Ausschuss (#592)."""
+    groups = db_session.scalars(select(Group)).all()
+
+    assert len(groups) == 3
+    assert all("ausschuss" in demo.enabled_modules for demo in groups)
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_line_up_has_exactly_one_person_without_read_right(
+    db_session: Session, slug: str
+) -> None:
+    """Two seated members hold the role Ausschuss with an address (#599), one cannot read (#593)."""
+    from tutti.modules.ausschuss.seats import seats_without_read
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+
+    without = seats_without_read(db_session, group)
+
+    assert len(without) == 1
+    assert without[0].function in {"Jugendwart", "Youth leader"}
+    holders = db_session.scalars(
+        select(Membership)
+        .join(membership_roles, membership_roles.c.membership_id == Membership.id)
+        .where(membership_roles.c.role_id == standard_role(db_session, group.id, COMMITTEE_KEY).id)
+    ).all()
+    assert len(holders) == 2
+    assert all(
+        holder.user.email and holder.user.email.endswith("@example.org") for holder in holders
+    )
+    from tutti.modules.ausschuss.send import committee_recipients
+
+    # "An Ausschuss senden" offers exactly these two (#599)
+    recipients = committee_recipients(db_session, group)
+    assert {recipient.membership_id for recipient in recipients} == {
+        holder.id for holder in holders
+    }
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_writes_the_committee_in_every_state(db_session: Session, slug: str) -> None:
+    """Each group has rubrics, a template and a meeting in every state of the minutes (#592)."""
+    from tutti.models import (
+        CommitteeAppointment,
+        CommitteeBirthday,
+        CommitteeDecision,
+        CommitteeMeeting,
+        CommitteeRubric,
+        CommitteeSeat,
+        CommitteeTask,
+        CommitteeTaskAssignee,
+        CommitteeTemplate,
+        CommitteeTopic,
+        MeetingKind,
+        MeetingStatus,
+        TopicStatus,
+    )
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    meetings = db_session.scalars(
+        select(CommitteeMeeting)
+        .where(
+            CommitteeMeeting.group_id == group.id,
+            CommitteeMeeting.imported.is_(False),
+            CommitteeMeeting.kind == MeetingKind.COMMITTEE,
+        )
+        .order_by(CommitteeMeeting.day)
+    ).all()
+
+    assert [meeting.status for meeting in meetings] == [
+        MeetingStatus.FINAL,
+        MeetingStatus.FINAL,
+        MeetingStatus.SIGNING,
+        MeetingStatus.REVIEW,
+        MeetingStatus.RUNNING,
+        MeetingStatus.PLANNED,
+    ]
+    assert all(meeting.snapshot for meeting in meetings[:2])
+    assert meetings[1].previous_meeting_id == meetings[0].id
+    rubrics = db_session.scalars(
+        select(CommitteeRubric).where(CommitteeRubric.group_id == group.id)
+    ).all()
+    # The eight of the minutes and the six of the general meeting (#755)
+    assert len(rubrics) == 14
+    template = db_session.scalars(
+        select(CommitteeTemplate).where(
+            CommitteeTemplate.group_id == group.id, CommitteeTemplate.kind == MeetingKind.COMMITTEE
+        )
+    ).one()
+    assert template.is_default
+    assert count_where(db_session, CommitteeSeat, group) >= 3
+    decisions = db_session.scalars(
+        select(CommitteeDecision).where(CommitteeDecision.group_id == group.id)
+    ).all()
+    assert any(decision.votes_yes for decision in decisions)
+    assert any(decision.amount for decision in decisions)
+    # Numbers are given on closing: the closed meetings' decisions have one, the running ones do not
+    assert any(decision.number for decision in decisions)
+    assert any(decision.number is None for decision in decisions)
+    assert any(decision.replaced_by_id for decision in decisions)
+    assert any(
+        row.seat_id
+        for row in db_session.scalars(
+            select(CommitteeTaskAssignee).where(CommitteeTaskAssignee.group_id == group.id)
+        )
+    )
+    assert any(
+        row.tentative
+        for row in db_session.scalars(
+            select(CommitteeTaskAssignee).where(CommitteeTaskAssignee.group_id == group.id)
+        )
+    )
+    assert any(
+        task.completed_at
+        for task in db_session.scalars(
+            select(CommitteeTask).where(CommitteeTask.group_id == group.id)
+        )
+    )
+    # Tasks in every state (#597): several people, overdue, ticked off, and one handed to a project
+    tasks = db_session.scalars(
+        select(CommitteeTask).where(CommitteeTask.group_id == group.id)
+    ).all()
+    assert any(
+        task.status in ("open", "in_progress") and task.due_on and task.due_on < today()
+        for task in tasks
+    )
+    assert any(task.item_id is not None and task.status == "done" for task in tasks)
+    assert any(task.handover_id is not None and task.status == "done" for task in tasks)
+    per_task = Counter(
+        row.task_id
+        for row in db_session.scalars(
+            select(CommitteeTaskAssignee).where(CommitteeTaskAssignee.group_id == group.id)
+        )
+    )
+    assert max(per_task.values()) >= 2
+    assert any(decision.condition for decision in decisions)
+    statuses = {
+        topic.status
+        for topic in db_session.scalars(
+            select(CommitteeTopic).where(CommitteeTopic.group_id == group.id)
+        )
+    }
+    assert set(TopicStatus) <= statuses
+    # The store shows every view (#598): suggestions for the planned meeting by wish and by
+    # waiting, a postponed topic with a course over two meetings, a confidential one
+    from tutti.modules.ausschuss.topic_planning import SuggestionReason, suggestions, topic_history
+
+    planned = meetings[-1]
+    reasons = {
+        entry.reason for entry in suggestions(db_session, group, planned, can_confidential=True)
+    }
+    assert reasons == set(SuggestionReason)
+    deferred = db_session.scalars(
+        select(CommitteeTopic).where(
+            CommitteeTopic.group_id == group.id, CommitteeTopic.status == TopicStatus.DEFERRED
+        )
+    ).one()
+    assert len(topic_history(db_session, deferred, can_confidential=True)) == 2
+    assert any(
+        topic.confidential
+        for topic in db_session.scalars(
+            select(CommitteeTopic).where(CommitteeTopic.group_id == group.id)
+        )
+    )
+    assert count_where(db_session, CommitteeAppointment, group) == 7
+    assert count_where(db_session, CommitteeBirthday, group) == 5
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seeded_committee_gives_the_sync_of_the_apps_something_to_show(
+    db_session: Session, slug: str
+) -> None:
+    """A full sync of the demo committee carries the main kinds (#601)."""
+    from tutti.modules.ausschuss.sync import changes_since
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+
+    page = changes_since(db_session, group, None, 1000)
+
+    assert page.full
+    assert not page.has_more
+    for kind in ("meeting", "item", "decision", "task", "topic"):
+        assert page.changed.get(kind), kind
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_appointments_show_every_state_of_the_pages(db_session: Session, slug: str) -> None:
+    """The demo shows open invitations, a weekend hint, a New Year date (#596)."""
+    from tutti.clock import today
+    from tutti.models import AppointmentOrigin, AppointmentStatus
+    from tutti.modules.ausschuss.appointments import (
+        SAME_WEEKEND,
+        list_appointments,
+        overlap_hints,
+    )
+    from tutti.modules.ausschuss.birthdays import list_birthdays
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    listed = list_appointments(db_session, group)
+    assert any(
+        a.origin == AppointmentOrigin.INVITATION and a.status == AppointmentStatus.OPEN
+        for a in listed
+    )
+    assert any(a.status == AppointmentStatus.POLLING for a in listed)
+    assert any(a.starts_on < today() for a in listed)
+    over_new_year = [a for a in listed if a.ends_on and a.ends_on.year != a.starts_on.year]
+    assert len(over_new_year) == 1
+    ahead = [a for a in listed if a.starts_on >= today()]
+    assert any(hint.kind == SAME_WEEKEND for hint in overlap_hints(ahead))
+    assert any(b.done for b in list_birthdays(db_session, group))
+    assert any(not b.done for b in list_birthdays(db_session, group, first=today()))
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_running_meeting_has_results_and_every_attendance_status(
+    db_session: Session, slug: str
+) -> None:
+    """The running meeting has results, all statuses and a guest; closed ones keep them (#595)."""
+    from tutti.models import (
+        AttendanceStatus,
+        CommitteeAttendance,
+        CommitteeItem,
+        CommitteeMeeting,
+        CommitteeSection,
+        MeetingKind,
+        MeetingStatus,
+    )
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    meetings = {
+        meeting.status: meeting
+        for meeting in db_session.scalars(
+            select(CommitteeMeeting).where(
+                CommitteeMeeting.group_id == group.id,
+                CommitteeMeeting.kind == MeetingKind.COMMITTEE,
+            )
+        )
+        if meeting.status != MeetingStatus.FINAL
+    }
+    running = meetings[MeetingStatus.RUNNING]
+    statuses = {
+        entry.status
+        for entry in db_session.scalars(
+            select(CommitteeAttendance).where(CommitteeAttendance.meeting_id == running.id)
+        )
+    }
+    assert {
+        AttendanceStatus.PRESENT,
+        AttendanceStatus.ONLINE,
+        AttendanceStatus.EXCUSED,
+        AttendanceStatus.GUEST,
+    } <= statuses
+    items = db_session.scalars(
+        select(CommitteeItem)
+        .join(CommitteeSection, CommitteeItem.section_id == CommitteeSection.id)
+        .where(CommitteeSection.meeting_id == running.id)
+    ).all()
+    assert any(item.result for item in items)
+    assert any(not item.result for item in items)
+    closed = db_session.scalars(
+        select(CommitteeMeeting).where(
+            CommitteeMeeting.group_id == group.id,
+            CommitteeMeeting.status == MeetingStatus.FINAL,
+            CommitteeMeeting.imported.is_(False),
+            CommitteeMeeting.kind == MeetingKind.COMMITTEE,
+        )
+    ).all()
+    for meeting in closed:
+        assert meeting.snapshot["items"]
+        assert all(
+            entry["result"] for entry in meeting.snapshot["items"] if entry["result"] is not None
+        )
+        assert any(entry["result"] for entry in meeting.snapshot["items"])
+        assert any(
+            entry["status"] == AttendanceStatus.GUEST.value
+            for entry in meeting.snapshot["attendance"]
+        )
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_links_the_festival_in_two_meetings_with_a_state_and_a_decision(
+    db_session: Session, slug: str
+) -> None:
+    """Two meetings link the festival, the later one took over its state (#592, #772)."""
+    from tutti.models import (
+        CommitteeDecisionLink,
+        CommitteeItem,
+        CommitteeItemLink,
+        CommitteeMeeting,
+        CommitteeSection,
+        MeetingStatus,
+        PlanningProject,
+    )
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    links = db_session.scalars(
+        select(CommitteeItemLink).where(CommitteeItemLink.group_id == group.id)
+    ).all()
+    assert len(links) == 2
+    project = db_session.get(PlanningProject, links[0].ref_id)
+    assert project is not None and project.group_id == group.id
+    meetings = {}
+    for link in links:
+        assert link.kind == "organisation.project" and link.ref_id == project.id
+        assert link.label == project.name
+        item = db_session.get(CommitteeItem, link.item_id)
+        section = db_session.get(CommitteeSection, item.section_id)
+        meetings[link.id] = db_session.get(CommitteeMeeting, section.meeting_id)
+    earlier, later = sorted(meetings.values(), key=lambda meeting: meeting.day)
+    assert earlier.status == MeetingStatus.FINAL and earlier.day < later.day
+    adopted = [link for link in links if link.status_snapshot is not None]
+    assert len(adopted) == 1 and adopted[0].taken_at is not None
+    assert meetings[adopted[0].id].id == later.id
+    assert any(
+        link["status_snapshot"] is None and link["ref_id"] == str(project.id)
+        for link in earlier.snapshot["links"]
+    )
+    decision_link = db_session.scalars(
+        select(CommitteeDecisionLink).where(CommitteeDecisionLink.group_id == group.id)
+    ).one()
+    assert decision_link.ref_id == project.id
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_planned_meeting_has_markdown_and_items_to_carry_over(
+    db_session: Session, slug: str
+) -> None:
+    """The planned meeting has Markdown in a preparation and open items to take over (#594)."""
+    from tutti.models import CommitteeMeeting, MeetingKind, MeetingStatus
+    from tutti.modules.ausschuss.agenda import carry_over_candidates
+    from tutti.modules.ausschuss.visibility import visible_items
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    planned = db_session.scalars(
+        select(CommitteeMeeting).where(
+            CommitteeMeeting.group_id == group.id,
+            CommitteeMeeting.status == MeetingStatus.PLANNED,
+            CommitteeMeeting.kind == MeetingKind.COMMITTEE,
+        )
+    ).one()
+
+    items = visible_items(db_session, planned, True)
+    candidates = carry_over_candidates(db_session, planned, can_confidential=False)
+
+    assert any(
+        item.preparation and "**" in item.preparation and "\n- " in item.preparation
+        for item in items
+    )
+    assert candidates
+    assert not any(item.confidential for item in candidates)
+
+
+def test_seed_keeps_the_confidential_items_out_for_readers(db_session: Session) -> None:
+    """Every group has confidential items, which the filter for readers drops (#592)."""
+    from tutti.models import CommitteeMeeting
+    from tutti.modules.ausschuss.visibility import visible_items
+
+    group = db_session.scalars(select(Group).where(Group.slug == "musterhausen")).one()
+    meetings = db_session.scalars(
+        select(CommitteeMeeting).where(CommitteeMeeting.group_id == group.id)
+    ).all()
+    everything = [item for meeting in meetings for item in visible_items(db_session, meeting, True)]
+    ordinary = [item for meeting in meetings for item in visible_items(db_session, meeting, False)]
+
+    assert len(everything) > len(ordinary)
+    assert any(item.confidential for item in everything)
+    assert not any(item.confidential for item in ordinary)
+
+
+def count_where(db: Session, model: type, group: Group) -> int:
+    """Counts the rows of a model that belong to a group.
+
+    :param db: Database session.
+    :param model: A model with ``group_id``.
+    :param group: The group.
+    :return: Number of rows.
+    """
+    return db.scalar(select(func.count()).select_from(model).where(model.group_id == group.id))
+
+
+def test_demo_minutes_can_be_searched(db_session: Session) -> None:
+    """A word of a closed demo minute is found and the figures count (#600)."""
+    from tutti.modules.ausschuss.search import search
+    from tutti.modules.ausschuss.stats import counts
+
+    group = db_session.scalars(select(Group).where(Group.slug == "beispielstadt")).one()
+
+    assert search(db_session, group, True, "Kaufen").total >= 1
+    assert counts(db_session, group)["ausschuss.meetings_year"] >= 1
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_demo_start_page_fills_every_card(db_session: Session, slug: str) -> None:
+    """The start page of the committee fills every card and the search finds text (#600)."""
+    from tutti.access import GroupContext
+    from tutti.models import MeetingStatus
+    from tutti.modules.ausschuss.overview import overview
+    from tutti.modules.ausschuss.search import search
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    member = db_session.scalars(
+        select(Membership)
+        .join(User, Membership.user_id == User.id)
+        .where(Membership.group_id == group.id, User.oidc_subject == f"seed:{slug}:0")
+    ).one()
+    context = GroupContext(
+        group=group,
+        user=member.user,
+        membership=member,
+        permissions=frozenset({"ausschuss.lesen", "ausschuss.eigene"}),
+    )
+
+    page = overview(db_session, context)
+
+    assert page.next_meeting is not None
+    assert page.next_meeting.meeting.status == MeetingStatus.RUNNING
+    assert page.next_meeting.items >= 1
+    assert page.own_tasks
+    assert page.overdue_tasks
+    assert page.invitations
+    assert page.birthdays
+    assert page.last_minutes is not None
+    assert page.drafts
+    assert page.topics_requested >= 1
+    # The confidential agenda item is not counted for a reader without the right
+    assert all(
+        not item.confidential for section in page.next_meeting.sections for item in section.items
+    )
+    word = "summer festival" if slug == "exampleton" else "Sommerfest"
+    assert search(db_session, group, False, word).total >= 2
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_has_one_imported_meeting_of_the_year_before_with_its_original(
+    db_session: Session, slug: str
+) -> None:
+    """A taken-over, closed meeting of last year with a PDF and nothing open (#603)."""
+    from tutti.clock import today
+    from tutti.models import CommitteeDocument, CommitteeMeeting, CommitteeTask, MeetingStatus
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    meeting = db_session.scalars(
+        select(CommitteeMeeting).where(
+            CommitteeMeeting.group_id == group.id, CommitteeMeeting.imported.is_(True)
+        )
+    ).one()
+    assert meeting.status == MeetingStatus.FINAL and meeting.snapshot
+    assert meeting.day.year == today().year - 1
+    document = db_session.scalars(
+        select(CommitteeDocument).where(CommitteeDocument.meeting_id == meeting.id)
+    ).one()
+    assert document.content_type == "application/pdf" and not document.confidential
+    assert not db_session.scalars(
+        select(CommitteeTask).where(CommitteeTask.meeting_id == meeting.id)
+    ).all()
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_has_a_statute_with_two_versions_and_rules_of_procedure(
+    db_session: Session, slug: str
+) -> None:
+    """Each group has an invented statute of 14 sections in two versions, the older superseded,
+    the newer in force with all four kinds of change, and rules of procedure (#752)."""
+    from tutti.clock import today
+    from tutti.models import BylawKind, BylawStatus, CommitteeBylaw, CommitteeMeeting
+    from tutti.modules.ausschuss import bylaws
+    from tutti.modules.ausschuss.bylaw_refs import BylawLinks
+    from tutti.modules.ausschuss.bylaws import Change
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    found = {
+        each.kind: each
+        for each in db_session.scalars(
+            select(CommitteeBylaw).where(CommitteeBylaw.group_id == group.id)
+        )
+    }
+    assert set(found) == {BylawKind.STATUTE, BylawKind.PROCEDURE}
+    versions = bylaws.list_versions(db_session, found[BylawKind.STATUTE])
+    # The draft of the next version belongs to the planned general meeting (#755)
+    assert [each.status for each in versions] == [
+        BylawStatus.DRAFT,
+        BylawStatus.IN_FORCE,
+        BylawStatus.SUPERSEDED,
+    ]
+    newer, older = (bylaws.outline_of(db_session, each) for each in versions[1:])
+    assert len(older) == len(newer) == 14
+    # A club name that ends in a period gets no second one ("e.V.." in the first paragraph)
+    assert ".." not in " ".join(each.text for section in newer for each in section.paragraphs)
+    changes = bylaws.compare(older, newer)
+    kinds = {paragraph.change for section in changes for paragraph in section.paragraphs} | {
+        section.change for section in changes
+    }
+    assert {Change.ADDED, Change.CHANGED, Change.REMOVED} <= kinds
+    assert len(bylaws.list_versions(db_session, found[BylawKind.PROCEDURE])) == 1
+
+    # The reference "§ 8 Abs. 2" of a demo item becomes a link to the version of its day
+    first = db_session.scalars(
+        select(CommitteeMeeting)
+        .where(CommitteeMeeting.group_id == group.id, CommitteeMeeting.day < today())
+        .order_by(CommitteeMeeting.day.desc())
+    ).first()
+    assert first is not None
+    ctx = type("Ctx", (), {"group": group, "can": staticmethod(lambda key: True)})()
+    linker = BylawLinks(db_session, ctx).linker_for(first.day)  # type: ignore[arg-type]
+    assert linker is not None
+    assert any(target for _text, target in linker("Siehe § 8 Abs. 2"))
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_writes_the_offices_with_terms_and_elections_due(
+    db_session: Session, slug: str
+) -> None:
+    """The demo has the usual offices, seats with terms and something for "Wahlen fällig" (#753)."""
+    from tutti.models import CommitteeSeat, SeatKind
+    from tutti.modules.ausschuss.offices import (
+        DueReason,
+        elections_due,
+        office_hints,
+        office_history,
+        offices_of,
+    )
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+
+    offices = offices_of(db_session, group)
+    assert len(offices) == 8
+    assert all(office.bylaw_ref for office in offices)
+    due = elections_due(db_session, group)
+    assert due.source.value == "setting"
+    reasons = {(each.reason, each.overdue) for each in due.seats}
+    # The treasurer's term ends before the general meeting, the secretary's has ended, and the
+    # youth leader sits on a by-election
+    assert (DueReason.TERM_ENDS, False) in reasons
+    assert (DueReason.TERM_ENDS, True) in reasons
+    assert any(each.reason is DueReason.BY_ELECTION for each in due.seats)
+    # An assessor (up to four places, two at least) and the second chair are missing
+    assert any(vacancy.office.seats_max == 4 for vacancy in due.vacancies)
+    assert any(vacancy.office.is_chair for vacancy in due.vacancies)
+    # One person holds two offices; the line-up counts them once
+    seats = db_session.scalars(
+        select(CommitteeSeat).where(
+            CommitteeSeat.group_id == group.id,
+            CommitteeSeat.active_to.is_(None),
+            CommitteeSeat.office_id.is_not(None),
+        )
+    ).all()
+    people = Counter(seat.membership_id or seat.name for seat in seats)
+    assert max(people.values()) == 2
+    assert {seat.kind for seat in seats} == {
+        SeatKind.ELECTED,
+        SeatKind.APPOINTED,
+        SeatKind.BY_ELECTION,
+    }
+    assert {hint.code for hint in office_hints(db_session, group, with_roles=False)} == {
+        "chair_staffing"
+    }
+    # The chronicle holds former holders next to the current ones
+    entries = office_history(db_session, group)
+    assert any(entry.ends_on is not None for entry in entries)
+    assert any(entry.ends_on is None for entry in entries)
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_writes_the_general_meetings(db_session: Session, slug: str) -> None:
+    """Each group has the template, a closed general meeting and a planned one (#755)."""
+    from tutti.clock import today
+    from tutti.models import (
+        BylawStatus,
+        CommitteeBylawVersion,
+        CommitteeDecision,
+        CommitteeElection,
+        CommitteeMeeting,
+        CommitteeTemplate,
+        DecisionKind,
+        MeetingKind,
+        MeetingStatus,
+    )
+    from tutti.modules.ausschuss.assembly import timeline
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    template = db_session.scalars(
+        select(CommitteeTemplate).where(
+            CommitteeTemplate.group_id == group.id,
+            CommitteeTemplate.kind == MeetingKind.GENERAL_ASSEMBLY,
+        )
+    ).one()
+    assert not template.is_default
+    past, upcoming = db_session.scalars(
+        select(CommitteeMeeting)
+        .where(
+            CommitteeMeeting.group_id == group.id,
+            CommitteeMeeting.kind == MeetingKind.GENERAL_ASSEMBLY,
+        )
+        .order_by(CommitteeMeeting.day)
+    ).all()
+
+    assert past.status == MeetingStatus.FINAL and past.snapshot
+    assert (past.voters_present, past.guests) == (48, 6)
+    assert upcoming.status == MeetingStatus.PLANNED and upcoming.day > today()
+    assert upcoming.published_on is not None
+    kinds = {
+        decision.kind
+        for decision in db_session.scalars(
+            select(CommitteeDecision).where(CommitteeDecision.group_id == group.id)
+        )
+    }
+    assert {DecisionKind.DISCHARGE, DecisionKind.BYLAW_CHANGE} <= kinds
+    adopted = db_session.scalars(
+        select(CommitteeElection).where(
+            CommitteeElection.meeting_id == past.id, CommitteeElection.adopted_seat_id.is_not(None)
+        )
+    ).all()
+    assert len(adopted) == 2
+    due = db_session.scalars(
+        select(CommitteeElection).where(CommitteeElection.meeting_id == upcoming.id)
+    ).all()
+    assert due and all(row.adopted_at is None for row in due)
+    drafts = db_session.scalars(
+        select(CommitteeBylawVersion).where(
+            CommitteeBylawVersion.group_id == group.id,
+            CommitteeBylawVersion.status == BylawStatus.DRAFT,
+        )
+    ).all()
+    assert len(drafts) == 1
+    line = timeline(db_session, upcoming, can_confidential=True)
+    assert [each.late for each in line.motions] == [False, True]
+    assert not line.warnings or all(each.code != "notice_late" for each in line.warnings)
+    if slug == "exampleton":
+        assert "general meeting" in upcoming.title.lower()
+
+
+@pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
+def test_seed_signs_the_closed_minutes_and_leaves_one_line_open(
+    db_session: Session, slug: str
+) -> None:
+    """Closed minutes carry both signatures, one meeting waits for the keeper (#756)."""
+    from tutti.models import CommitteeMeeting, CommitteeSignature, MeetingStatus
+    from tutti.modules.ausschuss.signing import signing_progress, valid_signatures
+
+    group = db_session.scalars(select(Group).where(Group.slug == slug)).one()
+    meetings = db_session.scalars(
+        select(CommitteeMeeting).where(
+            CommitteeMeeting.group_id == group.id,
+            CommitteeMeeting.imported.is_(False),
+            CommitteeMeeting.status.in_([MeetingStatus.FINAL, MeetingStatus.SIGNING]),
+        )
+    ).all()
+
+    waiting = [meeting for meeting in meetings if meeting.status == MeetingStatus.SIGNING]
+    assert len(waiting) == 1
+    assert signing_progress(db_session, waiting[0]) == (1, 2)
+    for meeting in meetings:
+        valid = valid_signatures(db_session, meeting)
+        assert len(valid) == (1 if meeting.status == MeetingStatus.SIGNING else 2)
+        assert all(each.drawing and each.drawing.startswith("M ") for each in valid)
+    assert (
+        db_session.scalars(
+            select(CommitteeSignature).where(CommitteeSignature.revoked_at.is_not(None))
+        ).all()
+        == []
+    )

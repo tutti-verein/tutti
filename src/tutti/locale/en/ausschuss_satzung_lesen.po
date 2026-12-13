@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the reading pages, the comparison and the PDFs of the regulations of the club (#752,
+# part 3). tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Diese Fassung gilt nicht mehr."
+msgstr "This version no longer applies."
+
+msgid "Diese Fassung gilt noch nicht."
+msgstr "This version does not apply yet."
+
+msgid "Vergleich der Fassungen"
+msgstr "Comparison of the versions"
+
+msgid "Bisher"
+msgstr "Before"
+
+msgid "Zeichen"
+msgstr "Key"
+
+msgid "Neue Wörter sind fett und grün, entfallene rot und schräg."
+msgstr "New words are bold and green, removed words red and slanted."
+
+msgid "Die beiden Fassungen sind gleich."
+msgstr "The two versions are the same."
+
+msgid "Vergleich"
+msgstr "Comparison"
+
+msgid "Fassung vom {day}"
+msgstr "Version of {day}"
+
+msgid "hinzugefügt"
+msgstr "added"
+
+msgid "entfallen"
+msgstr "removed"
+
+msgid "verschoben"
+msgstr "moved"
+
+msgid "Zurück zum Text"
+msgstr "Back to the text"
+
+msgid "Als PDF"
+msgstr "As PDF"
+
+msgid "Vergleichen"
+msgstr "Compare"
+
+msgid "Nur Änderungen"
+msgstr "Changes only"
+
+msgid "Alles zeigen"
+msgstr "Show everything"
+
+msgid "Es gibt noch nichts zu vergleichen."
+msgstr "There is nothing to compare yet."
+
+msgid "Ein Vergleich braucht mindestens zwei Fassungen."
+msgstr "A comparison needs at least two versions."
+
+msgid "Änderungen ansehen"
+msgstr "View the changes"
+
+msgid "Fassungen vergleichen"
+msgstr "Compare versions"
+
+msgid "Diese Fassung ist nicht mehr gültig."
+msgstr "This version is no longer valid."
+
+msgid "Zur geltenden Fassung"
+msgstr "To the version in force"
+
+msgid "Diese Fassung gilt noch nicht. Du siehst sie, weil du die Satzung pflegst."
+msgstr "This version does not apply yet. You see it because you maintain the statute."
+
+msgid "Gezeigt wird die Fassung, die am %(day)s galt."
+msgstr "Shown is the version that applied on %(day)s."
+
+msgid "Fassung"
+msgstr "Version"
+
+msgid "nicht mehr gültig"
+msgstr "no longer valid"
+
+msgid "Inhalt"
+msgstr "Contents"
+
+msgid "Link zu § %(number)s"
+msgstr "Link to § %(number)s"
+
+msgid "Link zum Absatz"
+msgstr "Link to the paragraph"
+
+msgid "Dieser Paragraph hat keinen Absatz."
+msgstr "This section has no paragraph."
+
+msgid "Satzung und Ordnungen des Vereins in der geltenden Fassung."
+msgstr "Statute and regulations of the club in the version in force."
+
+msgid "Pflegen"
+msgstr "Maintain"
+
+msgid "in Kraft seit"
+msgstr "in force since"
+
+msgid "Keine Fassung in Kraft."
+msgstr "No version in force."
+
+msgid "%(num)s frühere Fassung"
+msgid_plural "%(num)s frühere Fassungen"
+msgstr[0] "%(num)s earlier version"
+msgstr[1] "%(num)s earlier versions"
+
+msgid "Lesen"
+msgstr "Read"
+
+msgid "Noch keine Satzung eingetragen."
+msgstr "No statute entered yet."
+
+msgid "Sobald der Verein eine Fassung in Kraft gesetzt hat, kannst du sie hier lesen."
+msgstr "As soon as the club has put a version in force, you can read it here."

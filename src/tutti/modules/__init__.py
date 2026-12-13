@@ -30,6 +30,7 @@ from tutti.access import (
 from tutti.calendar_feed.kinds import CalendarEntry, CalendarKind
 from tutti.config import Settings
 from tutti.display_text import shown
+from tutti.groups.table_export import ModuleTables, TableSchema
 from tutti.groups.transfer_kinds import AccountTransfer
 from tutti.history.kinds import HistoryKind
 from tutti.i18n import N_, _
@@ -38,6 +39,8 @@ from tutti.loans.kinds import LoanKind, ReservationSource, TermsScope
 from tutti.models import Group
 from tutti.overview_prefs import merge_order, read_prefs
 from tutti.permissions import CORE_PERMISSIONS, GROUP_ADMIN, ROLES_ADMIN, Permission
+from tutti.personal_tasks.kinds import PersonalTaskSource, TaskTarget
+from tutti.project_links.kinds import ProjectDiscussionSource, ProjectLinkProvider
 from tutti.references.kinds import ReferenceKind
 from tutti.stats.charts import OverviewChart
 from tutti.stats.figures import OverviewFigure, StatFigure
@@ -69,6 +72,10 @@ class NavEntry:
         area of the inventory (#466)
     :param any_of: further permissions that show the entry as well as ``permission``: a page
         with sections for several rights, e.g. "Druckvorlagen" of the organisation (#608)
+    :param standalone: an entry of the module's own menu that its holders see without the
+        module's read permission, like the regulations of the club for every member (#752). It
+        needs a ``permission``; the routes behind it come from ``load_personal_routers``, the
+        rest of the module stays closed to the member.
     :param description: one sentence for the tile of an entry with ``mine`` on the start page
         (#735), marked with ``N_`` or ``_l``; empty for entries without such a tile
     """
@@ -82,6 +89,7 @@ class NavEntry:
     mine: bool = False
     also_active: tuple[str, ...] = ()
     any_of: tuple[str, ...] = ()
+    standalone: bool = False
     description: str = ""
 
     def visible_to(self, ctx: GroupContext) -> bool:
@@ -311,6 +319,36 @@ class ModuleSpec:
     :param calendar_entries: Builds the member's entries of one group for the kinds given (only
         chosen kinds whose permission the member holds there, of a module the group has on).
         Called on every fetch of the feed; ``None`` for a module without calendar kinds.
+    :param personal_tasks: The member's own open tasks for the shared list "Alle meine Aufgaben"
+        (#597), with the permission that gives them; the page and the API of the core collect them
+        from all modules, so no module imports another. Working on a task stays with the module
+        (``PersonalTask.path``). ``None`` for a module without tasks of its own.
+    :param task_target: Accepts a task handed over from another module (#597, the committee hands
+        tasks to a project of the organisation), see ``tutti.personal_tasks``. ``None`` for a
+        module that takes none.
+    :param project_links: Lets other modules link and read the projects of this module (#772, the
+        committee links agenda items and decisions to projects of the organisation); see
+        ``tutti.project_links``. ``None`` for a module without projects.
+    :param project_discussions: Tells a project where the minutes dealt with it (#772, the
+        organisation shows "Besprochen im Ausschuss"); ``None`` for a module without minutes.
+    :param table_export: Describes everything the module stores as tables for the readable export
+        (#728, `tables/` of the account export, XLSX and CSV): called with the group, returns the
+        tables (`ExportTable.from_schema(schema, rows)`, one row per record with its `id`) and the
+        files they refer to. Without secrets and identity provider data. `None` for a module that
+        exports no tables.
+    :param table_schemas: The schemas of those tables without data, so the documentation test can
+        compare every column with `docs/export.md`.
+    :param export_permission: Permission that lets a member export this module alone from the
+        administration (#728, page ``/admin/export/<key>``): the module's setup right. ``None``
+        for a module that cannot be exported on its own.
+    :param export_rights: Restricted permissions the export of this module looks at (e.g. the
+        right for confidential items): the export job stores which of them the requester held,
+        so a finished archive holds only what that person may read. The account export ignores
+        them and holds everything.
+    :param export_restrict: Row filter of the module for that export: gets the tables and the
+        test "does the requester hold this permission" and returns them without what they may not
+        read (``table_export.restrict`` drops declared tables, columns and files, this hook drops
+        rows, such as confidential ones). ``None`` for a module without restricted rows.
     """
 
     key: str
@@ -353,6 +391,17 @@ class ModuleSpec:
     calendar_entries: (
         Callable[[Session, GroupContext, frozenset[str]], list[CalendarEntry]] | None
     ) = None
+    personal_tasks: PersonalTaskSource | None = None
+    task_target: TaskTarget | None = None
+    project_links: ProjectLinkProvider | None = None
+    project_discussions: ProjectDiscussionSource | None = None
+    table_export: Callable[[Session, Group], ModuleTables] | None = None
+    table_schemas: tuple[TableSchema, ...] = ()
+    export_permission: str | None = None
+    export_rights: tuple[str, ...] = ()
+    export_restrict: Callable[[ModuleTables, Callable[[str | None], bool]], ModuleTables] | None = (
+        None
+    )
 
 
 def _registered_modules() -> tuple[ModuleSpec, ...]:
@@ -729,6 +778,15 @@ CALENDAR_ENTRY = NavEntry(
     mine=True,
     description=N_("Termine und Aufgaben im eigenen Kalender abonnieren."),
 )
+# The page of the tasks of all modules (#597), a part of the core in "Für mich"
+TASKS_ENTRY = NavEntry(
+    "personal-tasks",
+    N_("Alle Aufgaben"),
+    "check2-all",
+    "/mine/tasks",
+    mine=True,
+    description=N_("Deine Aufgaben aus allen Bereichen auf einer Liste."),
+)
 # The menu of the loans of all modules, a part of the core, after the module menus
 LOANS_SECTION = ("loans", N_("Ausleihe"), "box-arrow-up-right")
 
@@ -745,6 +803,36 @@ def offers_calendar(ctx: GroupContext) -> bool:
         for module in enabled_modules(ctx.group)
         for kind in module.calendar_kinds
     )
+
+
+def task_source_modules(ctx: GroupContext) -> list[ModuleSpec]:
+    """Lists the modules whose tasks the member gets in the shared list (#597).
+
+    The one rule for the page, the API and the sidebar entry of "Alle meine Aufgaben".
+
+    :param ctx: Group, user and permissions of the request.
+    :return: Specs of enabled modules with a ``personal_tasks`` source whose permission the member
+        holds, in registry order; empty without membership (app admin, service user).
+    """
+    if not ctx.is_member:
+        return []
+    return [
+        module
+        for module in enabled_modules(ctx.group)
+        if module.personal_tasks is not None and ctx.can(module.personal_tasks.permission)
+    ]
+
+
+def offers_shared_tasks(ctx: GroupContext) -> bool:
+    """Tells whether the sidebar shows the entry "Alle meine Aufgaben" (#597).
+
+    With a single source the page of that module already is the list, so the entry would only
+    repeat it; the shared page itself answers for one source as well.
+
+    :param ctx: Group, user and permissions of the request.
+    :return: ``True`` when at least two modules give the member tasks.
+    """
+    return len(task_source_modules(ctx)) > 1
 
 
 def ordered_modules(group: Group) -> tuple[ModuleSpec, ...]:
@@ -797,8 +885,8 @@ def group_nav_sections(
     :return: "Für mich" with the member's own pages, one menu per module (a module with
         ``nav_menu`` adds its entries to that module's menu) and "Ausleihe"; menus without a
         visible entry are left out. Without the read permission of a module only its entries
-        with ``mine`` and a permission of their own count, without membership (app admin) no
-        entry with ``mine``.
+        with ``mine`` or ``standalone`` and a permission of their own count, without membership
+        (app admin) no entry with ``mine``.
     """
     base = f"/g/{ctx.group.slug}"
     modules = ordered_modules(ctx.group)
@@ -809,7 +897,7 @@ def group_nav_sections(
         readable = module.read_permission is None or ctx.can(module.read_permission)
         owner = module.nav_menu if module.nav_menu in keys else module.key
         for entry in module.nav:
-            if not (readable or (entry.mine and entry.permission)):
+            if not (readable or ((entry.mine or entry.standalone) and entry.permission)):
                 continue
             if not entry.visible_to(ctx):
                 continue
@@ -818,6 +906,8 @@ def group_nav_sections(
                 continue
             link = _resolve(entry, base, current_path)
             (mine if entry.mine else menus.setdefault(owner, [])).append(link)
+    if offers_shared_tasks(ctx):
+        mine.append(_resolve(TASKS_ENTRY, base, current_path))
     if calendar and offers_calendar(ctx):
         mine.append(_resolve(CALENDAR_ENTRY, base, current_path))
     found: dict[str, NavSection] = {}
@@ -889,8 +979,8 @@ def mine_nav_entries(ctx: GroupContext, calendar: bool = False) -> list[NavEntry
 
     :param ctx: Group, user and permissions of the request.
     :param calendar: Whether the instance has the calendar subscription on.
-    :return: The visible entries with ``mine``, module entries first, the calendar page last;
-        nothing for an app admin without membership.
+    :return: The visible entries with ``mine``, module entries first, then the page of all tasks and
+        the calendar page; nothing for an app admin without membership.
     """
     if not ctx.is_member:
         return []
@@ -902,6 +992,8 @@ def mine_nav_entries(ctx: GroupContext, calendar: bool = False) -> list[NavEntry
             for entry in module.nav
             if entry.mine and (readable or entry.permission) and entry.visible_to(ctx)
         )
+    if offers_shared_tasks(ctx):
+        entries.append(TASKS_ENTRY)
     if calendar and offers_calendar(ctx):
         entries.append(CALENDAR_ENTRY)
     return entries
@@ -1046,6 +1138,11 @@ GROUP_ADMIN_ENTRIES = (
     NavEntry("members", N_("Mitglieder"), "people", "/admin/members", GROUP_ADMIN),
     NavEntry("roles", N_("Rollen"), "shield-check", "/admin/roles", ROLES_ADMIN),
 )
+# The export of what the core stores about the group (#728), last in "Gruppe" (after the instruments
+# when they belong there); modules get theirs from ``module_export_entry``
+GROUP_EXPORT_ENTRY = NavEntry(
+    "export-allgemein", N_("Export"), "box-arrow-down", "/admin/export/allgemein", GROUP_ADMIN
+)
 # Instruments and their names on parts: set up for the score archive, so shown in its section while
 # the group has it on, for whoever writes in the archive (``noten.schreiben``, #666). Without the
 # score archive they stay a task of who runs the group, under "Gruppe" (members still name their
@@ -1100,6 +1197,26 @@ APP_ADMIN_ENTRIES = (
     # Last on purpose: the factory reset of the whole instance (#531), not in the demo
     NavEntry("reset", N_("Zurücksetzen"), "exclamation-octagon", "/reset"),
 )
+
+
+def module_export_entry(module: ModuleSpec) -> tuple[NavEntry, ...]:
+    """Builds the entry "Export" of a module in the administration (#728).
+
+    :param module: The module.
+    :return: One entry for the page of its single export, shown to holders of its
+        ``export_permission``; empty for a module that cannot be exported on its own.
+    """
+    if module.table_export is None or module.export_permission is None:
+        return ()
+    return (
+        NavEntry(
+            f"export-{module.key}",
+            N_("Export"),
+            "box-arrow-down",
+            f"/admin/export/{module.key}",
+            module.export_permission,
+        ),
+    )
 
 
 def _links(
@@ -1235,7 +1352,11 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
     base = f"/g/{ctx.group.slug}"
     modules = ordered_modules(ctx.group)
     scores_on = any(module.key == SCORES_MODULE for module in modules)
-    group_entries = (*GROUP_ADMIN_ENTRIES, *(() if scores_on else (INSTRUMENTS_ENTRY,)))
+    group_entries = (
+        *GROUP_ADMIN_ENTRIES,
+        *(() if scores_on else (INSTRUMENTS_ENTRY,)),
+        GROUP_EXPORT_ENTRY,
+    )
     evaluation = ((STATS_ENTRY,) if may_see_stats(ctx) else ()) + (USAGE_ENTRY,)
     has_scopes = any(scopes for _key, _label, scopes in terms_scope_sections(ctx.group))
     candidates = [
@@ -1245,7 +1366,13 @@ def group_admin_sections(ctx: GroupContext, current_path: str) -> list[NavSectio
                 module.key,
                 module.label,
                 module.nav_icon,
-                (SCORES_INSTRUMENTS_ENTRY,) * (module.key == SCORES_MODULE) + module.admin_nav,
+                (SCORES_INSTRUMENTS_ENTRY,) * (module.key == SCORES_MODULE)
+                + module.admin_nav
+                + (
+                    module_export_entry(module)
+                    if module.read_permission is None or ctx.can(module.read_permission)
+                    else ()
+                ),
             )
             for module in modules
         ),

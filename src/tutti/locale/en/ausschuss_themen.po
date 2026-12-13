@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss": the topic store (#598). One file per area keeps parallel
+# changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Themen"
+msgstr "Topics"
+
+msgid "oder Monat"
+msgstr "or month"
+
+msgid "Leer: kein Wunsch. Das Thema wird dann vorgeschlagen, sobald es wartet."
+msgstr "Empty: no wish. The topic is then suggested as soon as it waits."
+
+msgid "Nur für Berechtigte, nicht für KI-Assistenten"
+msgstr "Only for authorised people, not for AI assistants"
+
+msgid "Vorschläge aus dem Themenspeicher"
+msgstr "Suggestions from the topic store"
+
+msgid "Zuerst die Themen, die für diesen Zeitraum gewünscht sind, danach die, die am längsten warten."
+msgstr "First the topics wished for this period, then those that have waited longest."
+
+msgid "„%(title)s“ aufnehmen"
+msgstr "Add “%(title)s”"
+
+msgid "zurückgestellt seit %(day)s"
+msgstr "postponed since %(day)s"
+
+msgid "eingereicht am %(day)s"
+msgstr "submitted on %(day)s"
+
+msgid "Gezeigt werden die ersten %(num)s von %(total)s Themen."
+msgstr "Showing the first %(num)s of %(total)s topics."
+
+msgid "Alle Themen ansehen"
+msgstr "View all topics"
+
+msgid "Im Themenspeicher wartet kein Thema."
+msgstr "No topic is waiting in the topic store."
+
+msgid "Zu den Themen"
+msgstr "Go to the topics"
+
+msgid "„%(title)s“ für die Tagesordnung auswählen"
+msgstr "Select “%(title)s” for the agenda"
+
+msgid "Diese Themen sind nicht erledigt und warten im Themenspeicher."
+msgstr "These topics are not done and wait in the topic store."
+
+msgid "Gewünschte Themen"
+msgstr "Requested topics"
+
+msgid "Eingereichte Themen, die noch keiner Sitzung zugeordnet sind."
+msgstr "Submitted topics that are not yet assigned to a meeting."
+
+msgid "eingereicht von %(name)s"
+msgstr "submitted by %(name)s"
+
+msgid "Einreicher unbekannt"
+msgstr "Submitter unknown"
+
+msgid "gewünscht: %(when)s"
+msgstr "wanted: %(when)s"
+
+msgid "Thema „%(title)s“ wirklich löschen?"
+msgstr "Really delete topic “%(title)s”?"
+
+msgid "Thema einreichen"
+msgstr "Submit topic"
+
+msgid "Thema ändern"
+msgstr "Edit topic"
+
+msgid "Was ist der Hintergrund, was soll besprochen werden? Markdown ist möglich."
+msgstr "What is the background, what is to be discussed? Markdown is possible."
+
+msgid "Ohne Rubrik"
+msgstr "No rubric"
+
+msgid "In dieser Rubrik steht der Punkt, wenn das Thema auf die Tagesordnung kommt."
+msgstr "The item goes into this rubric when the topic is put on the agenda."
+
+msgid "Keine bestimmte Sitzung"
+msgstr "No particular meeting"
+
+msgid "Thema ansehen"
+msgstr "View topic"
+
+msgid "Dieses Thema war noch in keiner Sitzung."
+msgstr "This topic has not been in a meeting yet."
+
+msgid "Eingereicht von"
+msgstr "Submitted by"
+
+msgid "Eingereicht am"
+msgstr "Submitted on"
+
+msgid "In Sitzung aufnehmen"
+msgstr "Add to meeting"
+
+msgid "Punkt „%(title)s“ in der Rubrik %(section)s"
+msgstr "Item “%(title)s” in the rubric %(section)s"
+
+msgid "Der Themenspeicher des Ausschusses: was gewünscht, zurückgestellt oder für später vorgemerkt ist."
+msgstr "The committee's topic store: what is requested, postponed or noted for later."
+
+msgid "Vorgemerkt für"
+msgstr "Noted for"
+
+msgid "Keine Themen gefunden."
+msgstr "No topics found."
+
+msgid "Themen entstehen, wenn jemand eines einreicht oder ein Punkt zurückgestellt wird."
+msgstr "Topics arise when someone submits one or an item is postponed."
+
+msgid "Hake oben die Themen an und wähle die Sitzung. Jedes Thema wird ein Punkt in seiner Rubrik."
+msgstr "Tick the topics above and choose the meeting. Each topic becomes an item in its rubric."
+
+msgid "Es gibt keine geplante oder laufende Sitzung, die Themen aufnehmen kann."
+msgstr "There is no planned or running meeting that can take topics in."
+
+msgid "Diese Sitzung gibt es nicht."
+msgstr "This meeting does not exist."
+
+msgid "Bitte entweder eine Sitzung oder einen Monat wählen."
+msgstr "Please choose either a meeting or a month."
+
+msgid "Bitte einen gültigen Monat eingeben."
+msgstr "Please enter a valid month."
+
+msgid "Diese Rubrik gibt es nicht."
+msgstr "This rubric does not exist."
+
+msgid "Thema eingereicht."
+msgstr "Topic submitted."
+
+msgid "Bitte eine Sitzung wählen."
+msgstr "Please choose a meeting."
+
+msgid "Es sind zu viele Themen ausgewählt."
+msgstr "Too many topics are selected."
+
+msgid "Dieses Thema gibt es nicht."
+msgstr "This topic does not exist."
+
+msgid "Thema gespeichert."
+msgstr "Topic saved."
+
+msgid "Thema gelöscht."
+msgstr "Topic deleted."
+
+msgid "Diese Rubrik gibt es nicht, der Filter ist aus."
+msgstr "This rubric does not exist, the filter is off."
+
+msgid "Der Monat ist keine gültige Angabe, der Filter ist aus."
+msgstr "The month is not valid, the filter is off."
+
+msgid "Gewünscht für diesen Zeitraum"
+msgstr "Wanted for this period"
+
+msgid "Auf der Tagesordnung"
+msgstr "On the agenda"
+
+msgid "%(num)s zurückgestellt"
+msgid_plural "%(num)s zurückgestellt"
+msgstr[0] "%(num)s postponed"
+msgstr[1] "%(num)s postponed"
+
+msgid "%(num)s Thema gefunden"
+msgid_plural "%(num)s Themen gefunden"
+msgstr[0] "%(num)s topic found"
+msgstr[1] "%(num)s topics found"
+
+msgid "{num} Thema auf die Tagesordnung gesetzt."
+msgid_plural "{num} Themen auf die Tagesordnung gesetzt."
+msgstr[0] "{num} topic put on the agenda."
+msgstr[1] "{num} topics put on the agenda."

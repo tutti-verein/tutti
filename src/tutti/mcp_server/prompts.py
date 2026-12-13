@@ -12,6 +12,11 @@ from typing import Annotated
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
+from tutti.mcp_server.committee_tools import (
+    IMPORT_MINUTES_STEPS,
+    PLAN_MEETING_STEPS,
+    WRITE_MINUTES_STEPS,
+)
 from tutti.mcp_server.organisation_tools import PLAN_STEPS
 
 RESEARCH_STEPS = """\
@@ -65,6 +70,48 @@ def plan_text(source: str, group: str | None = None, project: str | None = None)
     return "\n".join(lines) + "\n\n" + PLAN_STEPS
 
 
+def prepare_meeting_text(day: str | None = None, group: str | None = None) -> str:
+    """Builds the task to prepare the next meeting of the committee (#602).
+
+    :param day: Day of the meeting, ``None`` when the assistant asks or suggests one.
+    :param group: Slug of the group, ``None`` when the client reaches only one.
+    :return: The instructions for the assistant.
+    """
+    lines = [f"Prepare the meeting on {day}." if day else "Prepare the next meeting."]
+    if group:
+        lines.append(f"Group: {group}")
+    return "\n".join(lines) + "\n\n" + PLAN_MEETING_STEPS
+
+
+def write_minutes_text(notes: str, meeting: str | None = None, group: str | None = None) -> str:
+    """Builds the task to turn notes into the minutes of a meeting (#602).
+
+    :param notes: The notes: keywords, a transcript or a draft of the minutes.
+    :param meeting: UUID, title or day of the meeting; ``None`` to find it from the notes.
+    :param group: Slug of the group, ``None`` when the client reaches only one.
+    :return: The instructions for the assistant.
+    """
+    lines = [f"Notes of the meeting:\n{notes}"]
+    if meeting:
+        lines.append(f"Meeting: {meeting}")
+    if group:
+        lines.append(f"Group: {group}")
+    return "\n".join(lines) + "\n\n" + WRITE_MINUTES_STEPS
+
+
+def import_minutes_text(source: str, group: str | None = None) -> str:
+    """Builds the task to take over old minutes from a Word file (#603).
+
+    :param source: The old minutes: the text of the file or its name, as the client hands it over.
+    :param group: Slug of the group, ``None`` when the client reaches only one.
+    :return: The instructions for the assistant.
+    """
+    lines = [f"Old minutes to take over:\n{source}"]
+    if group:
+        lines.append(f"Group: {group}")
+    return "\n".join(lines) + "\n\n" + IMPORT_MINUTES_STEPS
+
+
 def register_prompts(server: MCPServer) -> None:
     """Registers the prompts of Tutti on the MCP server.
 
@@ -103,3 +150,40 @@ def register_prompts(server: MCPServer) -> None:
         """Turn a template, minutes or a description into tasks of a project: show the plan as
         a table first and enter it only after asking."""
         return plan_text(source, group, project)
+
+    @server.prompt(title="Sitzung vorbereiten")
+    def prepare_meeting(
+        day: Annotated[
+            str | None, Field(description="Day of the meeting, `YYYY-MM-DD`, optional")
+        ] = None,
+        group: Annotated[str | None, Field(description="Slug of the group, optional")] = None,
+    ) -> str:
+        """Plan the next committee meeting from the template with the submitted topics and the open
+        items of the last one: show the plan first and create the meeting only after asking."""
+        return prepare_meeting_text(day, group)
+
+    @server.prompt(title="Protokoll schreiben")
+    def write_minutes(
+        notes: Annotated[
+            str, Field(description="Notes of the meeting: keywords, a transcript or a draft")
+        ],
+        meeting: Annotated[
+            str | None, Field(description="UUID, title or day of the meeting, optional")
+        ] = None,
+        group: Annotated[str | None, Field(description="Slug of the group, optional")] = None,
+    ) -> str:
+        """Turn notes into results, decisions and tasks of a meeting: check them as a dry run,
+        show them and enter them only after asking. Never closes the minutes."""
+        return write_minutes_text(notes, meeting, group)
+
+    @server.prompt(title="Altes Protokoll übernehmen")
+    def import_minutes(
+        source: Annotated[
+            str,
+            Field(description="The old minutes: the text of the Word file or what the client has"),
+        ],
+        group: Annotated[str | None, Field(description="Slug of the group, optional")] = None,
+    ) -> str:
+        """Take over old minutes from a Word file as an imported meeting: dry runs first, nothing
+        invented, confidential content stops the import. Never closes the minutes."""
+        return import_minutes_text(source, group)

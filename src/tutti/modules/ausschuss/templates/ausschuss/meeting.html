@@ -1,0 +1,473 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one meeting of the committee (#594, show_meeting in meeting_routes.py). Receives ``meeting``, ``page``
+   (meeting_views.MeetingPage: sections with numbered items, attendance, candidates for the carry-over), ``base``,
+   ``list_path``, the label maps and ``history_url``. Confidential items are not in ``page`` for a reader without the
+   right, so nothing here has to hide them. Forms are modals (#760); sorting is up and down buttons. The preparation is
+   plain text with line breaks: the repo has no Markdown renderer yet. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "ausschuss/_meeting_badge.html" import badge, imported_badge %}
+{% from "ausschuss/_appointments.html" import section_blocks with context %}
+{% from "ausschuss/_work.html" import item_work, earlier_tasks, task_modal, decision_modal with context %}
+{% from "ausschuss/_documents.html" import item_documents, documents_section, document_modal, send_modal, pdf_modal with context %}
+{% from "ausschuss/_project_links.html" import item_projects, decision_projects, project_modal with context %}
+{% from "ausschuss/_topics.html" import suggestions as topic_suggestions with context %}
+{% from "ausschuss/_quorum.html" import quorum_box with context %}
+{% from "ausschuss/_assembly.html" import assembly_badges, heads_section, heads_modal, elections_block, elections_modal with context %}
+{% block scripts %}{% if assembly %}<script src="{{ url_for('static', path='js/committee-assembly.js') }}" defer></script>{% endif %}{% if docs.can_add or docs.can_send %}<script src="{{ url_for('static', path='js/committee-documents.js') }}" defer></script>{% endif %}{% if work.can_add %}<script src="{{ url_for('static', path='js/committee-work.js') }}" defer></script>{% endif %}{% if ctx.can("ausschuss.schreiben") and meeting.status.value == "planned" %}<script src="{{ url_for('static', path='js/committee-topics.js') }}" defer></script>{% endif %}{% if plinks.shown %}<script src="{{ url_for('static', path='js/committee-projects.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set can_write = ctx.can("ausschuss.schreiben") %}
+{% set editable = page.editable %}
+{% set committee_base = "/g/" ~ ctx.group.slug ~ "/committee" %}
+{{ back_link(list_path, _("Sitzungen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ meeting.title }}</h1>
+    <p>
+      {{ badge(meeting.status, status_labels, meeting.imported, signing_progress) }}{% if meeting.imported %} {{ imported_badge() }}{% endif %}
+      {% if assembly %}{{ assembly_badges(meeting) }}{% endif %}
+      {{ meeting.day|date_de }}{% if meeting.starts_at %}, {{ meeting.starts_at.strftime("%H:%M") }}{% if meeting.ends_at %}–{{ meeting.ends_at.strftime("%H:%M") }}{% endif %}{% endif %}
+    </p>
+  </div>
+  {% if editable %}
+  <div class="nw-actions">
+    {% if not meeting.imported %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#carry-over-modal"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> {{ _("Offene Punkte übernehmen") }}{% if page.candidates %} <span class="nw-badge nw-badge-accent">{{ page.candidates|length }}</span>{% endif %}</button>
+    {% endif %}
+    {% if page.sections %}
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-item-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neuer Punkt") }}</button>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+
+{% if meeting.status.value in ("running", "review", "signing", "final") %}
+<div class="nw-actions mb-3">
+  <a class="btn {{ 'btn-primary' if can_write and meeting.status.value in ('running', 'review') else 'btn-outline-secondary' }}" href="{{ base }}/minutes"><i class="bi bi-journal-text" aria-hidden="true"></i> {{ _("Protokoll führen") if can_write and meeting.status.value in ("running", "review") else _("Protokoll ansehen") }}</a>
+</div>
+{% elif can_write and meeting.status.value == "planned" %}
+<div class="nw-actions mb-3">
+  <form method="post" action="{{ base }}/minutes/status">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="status" value="running">
+    <button class="btn btn-primary"><i class="bi bi-play-fill" aria-hidden="true"></i> {{ _("Sitzung beginnen") }}</button>
+  </form>
+</div>
+{% endif %}
+{% if meeting.imported and meeting.status.value == "review" %}
+{% if ctx.can("ausschuss.freigeben") %}
+<div class="nw-actions mb-3">
+  <form method="post" action="{{ base }}/import-close" data-confirm="{{ _("Übernahme abschließen? Die Sitzung wird endgültig, offene Aufgaben daraus werden als erledigt markiert, es werden keine Mails verschickt.") }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-primary"><i class="bi bi-check2-circle" aria-hidden="true"></i> {{ _("Übernahme abschließen") }}</button>
+  </form>
+</div>
+{% else %}
+<p class="nw-muted">{{ _("Übernommener Entwurf – wer Protokolle freigeben darf, schließt ihn ab.") }}</p>
+{% endif %}
+{% endif %}
+
+<dl class="nw-facts">
+  {% if meeting.location %}<div><dt>{{ _("Ort") }}</dt><dd>{{ meeting.location }}</dd></div>{% endif %}
+  {% if meeting.online_url %}<div><dt>{{ _("Online-Link") }}</dt><dd><a href="{{ meeting.online_url }}" rel="noopener noreferrer" target="_blank">{{ meeting.online_url|display_url }}</a></dd></div>{% endif %}
+  <div><dt>{{ _("Punkte") }}</dt><dd>{{ page.item_total }}</dd></div>
+</dl>
+
+{# Periods, warnings and motions of a general meeting (#755) #}
+{% if assembly %}{% include "ausschuss/_assembly_timeline.html" %}{% endif %}
+
+{# Attendance #}
+<section class="nw-section" id="teilnahme">
+  <h2>{{ _("Teilnahme") }}</h2>
+  {{ quorum_box(quorum) }}
+  {% if assembly %}
+  {# A general meeting counts heads instead of listing names #}
+  {{ heads_section(meeting, assembly, base) }}
+  {% elif page.attendance %}
+  <ul class="nw-list">
+    {% for row in page.attendance %}
+    <li class="nw-row">
+      <span class="nw-grow">{{ row.label }}{% if row.mine %} <small class="nw-muted">({{ _("du") }})</small>{% endif %}</span>
+      {% set tone = "nw-badge-ok" if row.entry.status in ("present", "online") else ("nw-badge-danger" if row.entry.status in ("excused", "absent") else "nw-badge-muted") %}
+      <span class="nw-badge {{ tone }}">{{ attendance_labels[row.entry.status] }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Noch niemand eingetragen. Die Besetzung pflegt der Ausschuss in der Verwaltung.") }}</p>
+  {% endif %}
+  {% if page.can_answer and not meeting.imported and not assembly %}
+  <p class="mt-3 mb-2">{{ _("Kommst du zur Sitzung?") }}</p>
+  <div class="nw-actions">
+    {% for choice, label, icon in (("excused", _("Ich komme nicht"), "bi-x-lg"), ("online", _("Online"), "bi-camera-video"), ("present", _("Ich komme"), "bi-check-lg")) %}
+    <form method="post" action="{{ base }}/attendance">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="status" value="{{ choice }}">
+      {% set chosen = page.own is not none and page.own.status == choice %}
+      {% set tone = "btn-primary" if chosen else "btn-outline-secondary" %}
+      <button class="btn {{ tone }}" aria-pressed="{{ "true" if chosen else "false" }}"><i class="bi {{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+    </form>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{# Open tasks of earlier meetings (#597) #}
+{% if meeting.status.value == "planned" %}{{ earlier_tasks(work, base, committee_base) }}{% endif %}
+
+{# Suggestions from the topic store (#598) #}
+{% if can_write and meeting.status.value == "planned" %}{{ topic_suggestions(suggestions[0], suggestions[1], meeting.id, base ~ "#vorschlaege", committee_base) }}{% endif %}
+
+{# Agenda #}
+<section class="nw-section" id="tagesordnung">
+  <h2>{{ _("Tagesordnung") }}</h2>
+  {% if meeting.status.value == "cancelled" %}
+  <p class="nw-muted">{{ _("Die Sitzung ist abgesagt, die Tagesordnung bleibt, wie sie war.") }}</p>
+  {% endif %}
+  {% for entry in page.sections %}
+  {% set section = entry.section %}
+  <div class="nw-card mb-3" id="section-{{ section.id }}">
+    <div class="nw-agenda-head d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <h3 class="fs-5 m-0">{{ section.name }}</h3>
+      {% if editable and entry.removable %}
+      <form method="post" action="{{ base }}/sections/delete" data-confirm="{{ _("Rubrik „%(name)s“ aus dieser Sitzung entfernen?", name=section.name) }}">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="section" value="{{ section.id }}">
+        <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s entfernen", name=section.name) }}" title="{{ _("Rubrik entfernen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+    </div>
+    {% if entry.items %}
+    <ol class="nw-list">
+      {% for agenda in entry.items %}
+      {% set item = agenda.item %}
+      <li class="nw-row nw-setup-row" id="item-{{ item.id }}">
+        <span class="nw-agenda-number" aria-hidden="true">{{ agenda.number }}</span>
+        <div class="nw-grow">
+          <strong><span class="visually-hidden">{{ _("Punkt %(num)s:", num=agenda.number) }} </span>{{ item.title }}</strong>
+          {% if item.topic_id and item.topic_id in page.topic_ids %}<a class="nw-badge nw-badge-accent nw-touch-link" href="{{ committee_base }}/topics/{{ item.topic_id }}"><i class="bi bi-bookmarks" aria-hidden="true"></i> {{ _("Thema ansehen") }}</a>{% endif %}
+          {% if item.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+          {% if assembly and item.topic_id in assembly.motion_topics %}<span class="nw-badge nw-badge-accent">{{ _("Antrag") }}</span>{% if item.topic_id in assembly.late_topics %} <span class="nw-badge nw-badge-warn"><i class="bi bi-lightning" aria-hidden="true"></i> {{ _("verspätet") }}</span>{% endif %}{% endif %}
+          {% if item.preparation %}
+          <div class="nw-prep"><small class="d-block nw-muted">{{ _("Vorbereitung") }}</small>{{ item.preparation|markdown(text_linker(bylaw_links, meeting.day)) }}</div>
+          {% endif %}
+          {{ item_work(item.id, work, base ~ "#item-" ~ item.id, committee_base, meeting.id) }}
+          {{ item_projects(item.id, plinks, base ~ "#item-" ~ item.id, committee_base, meeting.id) }}
+          {{ item_documents(item.id, docs, base ~ "#item-" ~ item.id, committee_base) }}
+        </div>
+        {% if editable %}
+        <div class="nw-setup-row-actions">
+          {% if loop.first %}
+          <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+          {% else %}
+          <form method="post" action="{{ base }}/items/{{ item.id }}/move">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="direction" value="up">
+            <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=item.title) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+          </form>
+          {% endif %}
+          {% if loop.last %}
+          <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+          {% else %}
+          <form method="post" action="{{ base }}/items/{{ item.id }}/move">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="direction" value="down">
+            <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=item.title) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+          </form>
+          {% endif %}
+          <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-item-{{ item.id }}" aria-label="{{ _("%(name)s ändern", name=item.title) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+          <form method="post" action="{{ base }}/items/{{ item.id }}/delete" data-confirm="{{ _("Punkt „%(name)s“ wirklich löschen?", name=item.title) }}">
+            {% include "_csrf.html" %}
+            <input type="hidden" name="version" value="{{ item.version }}">
+            <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=item.title) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+          </form>
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% elif not section.blocks %}
+    <p class="nw-muted mb-0">{{ _("Noch keine Punkte in dieser Rubrik.") }}</p>
+    {% endif %}
+    {% if section.blocks %}{{ section_blocks(section.blocks, page.blocks, base) }}{% endif %}
+    {% if assembly and assembly.elections_section == section.id %}{{ elections_block(meeting, assembly, base) }}{% endif %}
+  </div>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-list-ol" aria-hidden="true"></i>
+    <strong>{{ _("Noch keine Rubriken.") }}</strong>
+    {% if editable %}<p>{{ _("Füge eine Rubrik hinzu, um Punkte einzutragen.") }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% if assembly and not assembly.elections_section %}
+  <div class="nw-card mb-3"><h3 class="fs-5 m-0">{{ _("Wahlen") }}</h3>{{ elections_block(meeting, assembly, base) }}</div>
+  {% endif %}
+  {% if editable %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#new-section-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Rubrik hinzufügen") }}</button>
+  </div>
+  {% endif %}
+</section>
+
+{{ documents_section(docs, base ~ "#dokumente", committee_base) }}
+
+{% if work.tasks.get(none) or work.decisions.get(none) %}
+<section class="nw-section" id="ohne-punkt">
+  <h2>{{ _("Weitere Aufgaben und Beschlüsse") }}</h2>
+  {{ item_work(none, work, base ~ "#ohne-punkt", committee_base, meeting.id) }}
+</section>
+{% endif %}
+
+{# Actions on the meeting #}
+<div class="nw-actions mt-4">
+  <a class="btn btn-outline-secondary" href="{{ base }}?history=1#verlauf"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Verlauf") }}</a>
+  {% if page.can_release %}
+  <form method="post" action="{{ base }}/delete" data-confirm="{{ _("Sitzung „%(name)s“ mit allen Punkten wirklich löschen?", name=meeting.title) }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+  </form>
+  {% endif %}
+  {% if page.can_templates and not meeting.imported %}
+  <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#save-template-modal"><i class="bi bi-files" aria-hidden="true"></i> {{ _("Als Vorlage speichern") }}</button>
+  {% endif %}
+  {% if can_write and meeting.status.value == "cancelled" %}
+  <form method="post" action="{{ base }}/reinstate">
+    {% include "_csrf.html" %}
+    <button class="btn btn-primary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder ansetzen") }}</button>
+  </form>
+  {% endif %}
+  {% if can_write and meeting.status.value in ("planned", "running") %}
+  <form method="post" action="{{ base }}/cancel" data-confirm="{{ _("Sitzung wirklich absagen?") }}">
+    {% include "_csrf.html" %}
+    <button class="btn btn-outline-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Absagen") }}</button>
+  </form>
+  {% endif %}
+  {% if can_write and meeting.status.value == "planned" %}
+  <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#reschedule-modal"><i class="bi bi-calendar-range" aria-hidden="true"></i> {{ _("Verschieben") }}</button>
+  {% endif %}
+</div>
+
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+
+{% if assembly and assembly.can_write and assembly.editable %}{{ heads_modal(meeting, base, base ~ "#teilnahme") }}{{ elections_modal(assembly) }}{% endif %}
+{{ document_modal(docs, base) }}
+{{ project_modal(plinks, committee_base ~ "/meetings/" ~ meeting.id ~ "/project-search") }}
+{{ send_modal(docs, base) }}
+{{ pdf_modal(docs, base) }}
+
+{% if work.can_add %}
+{{ task_modal(work.members, work.seats, committee_base) }}
+{{ decision_modal(work.earlier, committee_base) }}
+{% endif %}
+
+{% if editable %}
+{# New item #}
+{% if page.sections %}
+<div class="modal fade" id="new-item-modal" tabindex="-1" aria-labelledby="new-item-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/items">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-item-title">{{ _("Neuer Punkt") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="new-item-section">{{ _("Rubrik") }}</label>
+          <select class="form-select" id="new-item-section" name="section" required>
+            {% for entry in page.sections %}<option value="{{ entry.section.id }}">{{ entry.section.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-item-name">{{ _("Titel") }}</label>
+          <input class="form-control" id="new-item-name" name="title" maxlength="200" required autofocus>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-item-prep">{{ _("Vorbereitung") }}</label>
+          <textarea class="form-control" id="new-item-prep" name="preparation" rows="6"></textarea>
+          <p class="form-text">{{ _("Was vorab bekannt ist. Leer: Textvorgabe der Rubrik.") }}</p>
+        </div>
+        {% if can_confidential %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="new-item-confidential" name="confidential" value="1">
+          <label class="form-check-label" for="new-item-confidential">{{ _("Vertraulich") }}</label>
+          <p class="form-text">{{ _("Nur für Berechtigte, nicht für KI-Assistenten") }}</p>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{# One edit dialog per item #}
+{% for entry in page.sections %}{% for agenda in entry.items %}
+{% set item = agenda.item %}
+<div class="modal fade" id="edit-item-{{ item.id }}" tabindex="-1" aria-labelledby="edit-item-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/items/{{ item.id }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="version" value="{{ item.version }}">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-item-title-{{ item.id }}">{{ _("Punkt ändern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="edit-item-name-{{ item.id }}">{{ _("Titel") }}</label>
+          <input class="form-control" id="edit-item-name-{{ item.id }}" name="title" value="{{ item.title }}" maxlength="200" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="edit-item-section-{{ item.id }}">{{ _("Rubrik") }}</label>
+          <select class="form-select" id="edit-item-section-{{ item.id }}" name="section">
+            {% for other in page.sections %}<option value="{{ other.section.id }}" {{ "selected" if other.section.id == item.section_id }}>{{ other.section.name }}</option>{% endfor %}
+          </select>
+          <p class="form-text">{{ _("Eine andere Rubrik schiebt den Punkt ans Ende von dieser.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="edit-item-prep-{{ item.id }}">{{ _("Vorbereitung") }}</label>
+          <textarea class="form-control" id="edit-item-prep-{{ item.id }}" name="preparation" rows="8">{{ item.preparation or "" }}</textarea>
+        </div>
+        {% if can_confidential %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="edit-item-confidential-{{ item.id }}" name="confidential" value="1"{% if item.confidential %} checked{% endif %}>
+          <label class="form-check-label" for="edit-item-confidential-{{ item.id }}">{{ _("Vertraulich") }}</label>
+          <p class="form-text">{{ _("Nur für Berechtigte, nicht für KI-Assistenten") }}</p>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}{% endfor %}
+
+{# New section #}
+<div class="modal fade" id="new-section-modal" tabindex="-1" aria-labelledby="new-section-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/sections">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-section-title">{{ _("Rubrik hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="new-section-rubric">{{ _("Rubrik") }}</label>
+          <select class="form-select" id="new-section-rubric" name="rubric">
+            <option value="">{{ _("Eigener Name") }}</option>
+            {% for rubric in page.rubrics %}<option value="{{ rubric.id }}">{{ rubric.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <label class="form-label" for="new-section-name">{{ _("Eigener Name") }}</label>
+        <input class="form-control" id="new-section-name" name="name" maxlength="200">
+        <p class="form-text">{{ _("Nur nötig, wenn keine Rubrik gewählt ist.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Hinzufügen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# Carry over #}
+{% if not meeting.imported %}
+<div class="modal fade" id="carry-over-modal" tabindex="-1" aria-labelledby="carry-over-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/carry-over">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="carry-over-title">{{ _("Offene Punkte übernehmen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {% if not page.previous %}
+        <p class="mb-0">{{ _("Es gibt keine Sitzung davor.") }}</p>
+        {% elif page.candidates %}
+        <p>{{ _("Offene Punkte der Sitzung „%(title)s“ vom %(day)s. Wähle, was übernommen wird.", title=page.previous.title, day=page.previous.day|date_de) }}</p>
+        <ul class="nw-list">
+          {% for item in page.candidates %}
+          <li class="nw-row">
+            <div class="form-check nw-grow">
+              <input class="form-check-input" type="checkbox" id="carry-{{ item.id }}" name="item_ids" value="{{ item.id }}" checked>
+              <label class="form-check-label" for="carry-{{ item.id }}">{{ item.title }}<small class="d-block nw-muted">{{ page.candidate_sections[item.section_id] }}{% if item.confidential %} · {{ _("Vertraulich") }}{% endif %}</small></label>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="mb-0">{{ _("Aus der Sitzung „%(title)s“ vom %(day)s gibt es keine offenen Punkte zu übernehmen.", title=page.previous.title, day=page.previous.day|date_de) }}</p>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        {% if page.candidates %}<button type="submit" class="btn btn-primary">{{ _("Übernehmen") }}</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+
+{% if can_write and meeting.status.value == "planned" %}
+<div class="modal fade" id="reschedule-modal" tabindex="-1" aria-labelledby="reschedule-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/reschedule">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="reschedule-title">{{ _("Sitzung verschieben") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="reschedule-day">{{ _("Neuer Tag") }}</label>
+          <input class="form-control" type="date" id="reschedule-day" name="day" value="{{ meeting.day.isoformat() }}" required>
+        </div>
+        <label class="form-label" for="reschedule-starts">{{ _("Beginn") }}</label>
+        <input class="form-control" type="time" step="900" id="reschedule-starts" name="starts_at" value="{{ meeting.starts_at.strftime("%H:%M") if meeting.starts_at else "" }}">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Verschieben") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+{% if page.can_templates and not meeting.imported %}
+<div class="modal fade" id="save-template-modal" tabindex="-1" aria-labelledby="save-template-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/save-as-template">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="save-template-title">{{ _("Als Vorlage speichern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="save-template-name">{{ _("Name der Vorlage") }}</label>
+        <input class="form-control" id="save-template-name" name="name" maxlength="200" value="{{ meeting.title }}" required>
+        <p class="form-text">{{ _("Übernommen werden Ort, Uhrzeit und die Rubriken, keine Punkte und keine Personen.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

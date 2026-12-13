@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the links between agenda items or decisions of the committee and projects of the organisation (#772).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Projekt verknüpft"
+msgstr "Project linked"
+
+msgid "Projekt gelöst"
+msgstr "Project unlinked"
+
+msgid "Stand des Projekts übernommen"
+msgstr "Project status adopted"
+
+msgid "Verknüpftes Projekt"
+msgstr "Linked project"
+
+msgid "Das Projekt ist an diesem Punkt schon verknüpft."
+msgstr "The project is already linked to this item."
+
+msgid "Ein Punkt kann höchstens {count} Projekte verknüpfen."
+msgstr "An item can link at most {count} projects."
+
+msgid "Unbekannter Teil des Projektstands. Möglich: {parts}."
+msgstr "Unknown part of the project status. Possible: {parts}."
+
+msgid "Das Projekt gibt es nicht mehr."
+msgstr "The project no longer exists."
+
+msgid "Es gibt nichts zu übernehmen."
+msgstr "There is nothing to adopt."
+
+msgid "Das Projekt ist an diesem Beschluss schon verknüpft."
+msgstr "The project is already linked to this decision."
+
+msgid "Ein Beschluss kann höchstens {count} Projekte verknüpfen."
+msgstr "A decision can link at most {count} projects."
+
+msgid "Seit {day} erledigt: {tasks}"
+msgstr "Done since {day}: {tasks}"
+
+msgid "und {count} weitere"
+msgstr "and {count} more"
+
+msgid "Offen: {tasks}"
+msgstr "Open: {tasks}"
+
+msgid "Nächste: {names}"
+msgstr "Next: {names}"
+
+msgid "Meilensteine: {parts}"
+msgstr "Milestones: {parts}"
+
+msgid "Seit {day} erreicht: {names}"
+msgstr "Reached since {day}: {names}"
+
+msgid "Neueste Notizen:"
+msgstr "Newest notes:"
+
+msgid "{title} (bis {day})"
+msgstr "{title} (until {day})"
+
+msgid "**Stand Projekt „{name}“** ({status}, {day})"
+msgstr "**Status of project “{name}”** ({status}, {day})"
+
+msgid "Checklisten: {lists}"
+msgstr "Checklists: {lists}"
+
+msgid "Seit {day} abgehakt ({name}): {items}"
+msgstr "Ticked off since {day} ({name}): {items}"
+
+msgid "Aufgaben: {done} von {total} erledigt"
+msgstr "Tasks: {done} of {total} done"
+
+msgid "{done} von {total} Aufgaben erledigt"
+msgstr "{done} of {total} tasks done"
+
+msgid "nächster Meilenstein {name} ({day})"
+msgstr "next milestone {name} ({day})"
+
+msgid "Stand vom {day}"
+msgstr "status of {day}"
+
+msgid "Projekt „{name}“ verknüpft."
+msgstr "Project “{name}” linked."
+
+msgid "Verknüpfung gelöst."
+msgstr "Link removed."
+
+msgid "Stand übernommen. Der Text steht im Ergebnis und lässt sich bearbeiten."
+msgstr "Status adopted. The text is in the result and can be edited."
+
+msgid "Übernommener Stand"
+msgstr "Adopted status"
+
+msgid "Projekt verknüpfen"
+msgstr "Link project"
+
+msgid "Verknüpfung mit „%(name)s“ lösen?"
+msgstr "Remove the link to “%(name)s”?"
+
+msgid "Seit der letzten Sitzung mit diesem Projekt am %(day)s"
+msgstr "Since the last meeting with this project on %(day)s"
+
+msgid "Keine frühere Sitzung mit diesem Projekt: Es gibt kein „seit der letzten Sitzung“."
+msgstr "No earlier meeting with this project: there is no “since the last meeting”."
+
+msgid "Das Projekt hat noch keine Checklisten, Aufgaben, Meilensteine oder Notizen."
+msgstr "The project has no checklists, tasks, milestones or notes yet."
+
+msgid "Projekt suchen"
+msgstr "Search for a project"
+
+msgid "Laufende Projekte stehen oben. Ein Punkt kann mehrere Projekte haben."
+msgstr "Running projects come first. An item can have several projects."
+
+msgid "Seit der letzten Sitzung abgehakt"
+msgstr "Ticked off since the last meeting"
+
+msgid "Seit der letzten Sitzung erledigt"
+msgstr "Done since the last meeting"
+
+msgid "und %(count)s weitere offene Aufgaben"
+msgstr "and %(count)s more open tasks"
+
+msgid "seit der letzten Sitzung erreicht am %(day)s"
+msgstr "reached on %(day)s since the last meeting"
+
+msgid "Verknüpfte Projekte"
+msgstr "Linked projects"
+
+msgid "Projekt nicht mehr vorhanden"
+msgstr "Project no longer exists"
+
+msgid "Stand übernommen am %(day)s"
+msgstr "Status adopted on %(day)s"
+
+msgid "Verknüpfung mit „%(name)s“ lösen? Das Projekt und übernommener Text bleiben."
+msgstr "Remove the link to “%(name)s”? The project and adopted text stay."
+
+msgid "Verknüpfung mit „%(name)s“ lösen"
+msgstr "Remove the link to “%(name)s”"
+
+msgid "Lösen"
+msgstr "Remove"
+
+msgid "Stand des Projekts"
+msgstr "Status of the project"
+
+msgid "Der Text kommt unter das Ergebnis des Punkts und lässt sich bearbeiten. Der Stand wird mit dem Protokoll festgehalten."
+msgstr "The text goes below the result of the item and can be edited. The status is kept with the minutes."
+
+msgid "Stand übernehmen"
+msgstr "Adopt status"
+
+msgid "Verknüpft"
+msgstr "Linked"
+
+msgid "„%(name)s“ verknüpfen"
+msgstr "Link “%(name)s”"
+
+msgid "Kein Projekt passt zur Suche."
+msgstr "No project matches the search."
+
+msgid "Es gibt noch keine Projekte in dieser Gruppe."
+msgstr "There are no projects in this group yet."
+
+msgid "Besprochen im Ausschuss"
+msgstr "Discussed in the committee"
+
+msgid "Noch nicht im Ausschuss besprochen."
+msgstr "Not discussed in the committee yet."
+
+msgid "Der Stand lässt sich gerade nicht laden."
+msgstr "The status cannot be loaded right now."
+
+msgid "Der Stand lässt sich nur übernehmen, solange die Sitzung läuft oder geprüft wird."
+msgstr "The status can only be taken over while the meeting is running or being reviewed."
+
+msgid "Der Text wird Teil des Protokolls und ist für alle sichtbar, die das Protokoll lesen dürfen."
+msgstr "The text becomes part of the minutes and is visible to everyone who may read the minutes."

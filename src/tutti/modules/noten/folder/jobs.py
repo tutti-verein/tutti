@@ -266,7 +266,7 @@ def queue_export(
             FolderExport.since.is_not_distinct_from(plan.since),
             FolderExport.status != FolderExportStatus.FAILED,
         )
-        .order_by(FolderExport.created_at.desc())
+        .order_by(FolderExport.created_at.desc(), FolderExport.id.desc())
     ).all()
     for job in earlier:
         # A finished job counts only while its file is still in the cache
@@ -435,7 +435,7 @@ def claim_next(db: Session) -> FolderExport | None:
     job = db.scalar(
         select(FolderExport)
         .where(FolderExport.status == FolderExportStatus.QUEUED)
-        .order_by(FolderExport.created_at)
+        .order_by(FolderExport.created_at, FolderExport.id)
         .limit(1)
         .with_for_update(skip_locked=True)
     )

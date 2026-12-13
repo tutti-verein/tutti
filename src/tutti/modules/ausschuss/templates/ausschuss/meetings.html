@@ -1,0 +1,167 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# List of the meetings of the committee (#594, list_meetings in meeting_routes.py). Receives ``listing``
+   (meeting_views.MeetingList: upcoming, past by year), ``chosen`` (status filter), ``status_labels``, ``base`` and the
+   templates for the dialog "Neue Sitzung" and ``today_iso`` (the latest day of the dialog "Altes Protokoll übernehmen",
+   #603). Taken-over meetings show "Entwurf" and the badge "Übernommen" under each other in the row. #}
+{% extends "group_base.html" %}
+{% from "ausschuss/_meeting_badge.html" import badge, imported_badge %}
+{% block content %}
+{% macro meeting_row(row) %}
+{% set meeting = row.meeting %}
+<li>
+  <a href="{{ base }}/{{ meeting.id }}">
+    <span class="nw-grow">
+      <strong>{{ meeting.title }}</strong>
+      <small class="d-block nw-muted">
+        {{ meeting.day|date_de }}{% if meeting.starts_at %} · {{ meeting.starts_at.strftime("%H:%M") }}{% endif %}{% if meeting.location %} · {{ meeting.location }}{% endif %}
+      </small>
+      <small class="d-block nw-muted">{{ ngettext("%(num)s Punkt", "%(num)s Punkte", row.items) }}</small>
+    </span>
+    <span class="nw-list-badges">{{ badge(meeting.status, status_labels, meeting.imported) }}{% if meeting.imported %}{{ imported_badge() }}{% endif %}</span>
+  </a>
+</li>
+{% endmacro %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Sitzungen") }}</h1>
+    <p>{{ _("Kommende und vergangene Sitzungen des Ausschusses mit ihrer Tagesordnung.") }}</p>
+  </div>
+  {% if ctx.can("ausschuss.schreiben") %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#import-meeting-modal"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i> {{ _("Altes Protokoll übernehmen") }}</button>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-meeting-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Sitzung") }}</button>
+  </div>
+  {% endif %}
+</div>
+
+<form method="get" action="{{ base }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="meeting-status">{{ _("Status") }}</label>
+      <select class="form-select" id="meeting-status" name="status">
+        <option value="">{{ _("Alle Status") }}</option>
+        {% for key, label in status_labels.items() %}
+        <option value="{{ key.value }}" {{ "selected" if key.value == chosen }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+<p class="nw-count">{{ ngettext("%(num)s Sitzung", "%(num)s Sitzungen", listing.total) }}</p>
+{% if listing.total %}
+{% if listing.upcoming %}
+<section class="nw-section">
+  <h2>{{ _("Kommende Sitzungen") }}</h2>
+  <ul class="nw-list">{% for row in listing.upcoming %}{{ meeting_row(row) }}{% endfor %}</ul>
+</section>
+{% endif %}
+{% for year, rows in listing.past %}
+<section class="nw-section">
+  <h2>{{ _("Vergangene Sitzungen %(year)s", year=year) }}</h2>
+  <ul class="nw-list">{% for row in rows %}{{ meeting_row(row) }}{% endfor %}</ul>
+</section>
+{% endfor %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-calendar-event" aria-hidden="true"></i>
+  <strong>{{ _("Keine Sitzungen gefunden.") }}</strong>
+  {% if ctx.can("ausschuss.schreiben") %}<p>{{ _("Lege die erste Sitzung an, am besten aus einer Vorlage.") }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if ctx.can("ausschuss.schreiben") %}
+<div class="modal fade" id="new-meeting-modal" tabindex="-1" aria-labelledby="new-meeting-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-meeting-title">{{ _("Neue Sitzung") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="new-meeting-template">{{ _("Vorlage") }}</label>
+          <select class="form-select" id="new-meeting-template" name="template">
+            <option value="">{{ _("Ohne Vorlage") }}</option>
+            {% for template in template_choices %}
+            <option value="{{ template.id }}" {{ "selected" if template.id == default_template_id }}>{{ template.name }}</option>
+            {% endfor %}
+          </select>
+          <p class="form-text">{{ _("Rubriken, Ort, Uhrzeit und die Besetzung des Tages werden übernommen.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-meeting-day">{{ _("Tag") }}</label>
+          <input class="form-control" type="date" id="new-meeting-day" name="day" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-meeting-starts">{{ _("Beginn") }}</label>
+          <input class="form-control" type="time" step="900" id="new-meeting-starts" name="starts_at">
+          <p class="form-text">{{ _("Leer: Uhrzeit der Vorlage.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-meeting-title-field">{{ _("Titel") }}</label>
+          <input class="form-control" id="new-meeting-title-field" name="title" maxlength="200">
+          <p class="form-text">{{ _("Leer: Titel der Vorlage. Ohne Vorlage ist er nötig.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="new-meeting-location">{{ _("Ort") }}</label>
+          <input class="form-control" id="new-meeting-location" name="location" maxlength="200">
+        </div>
+        <div>
+          <label class="form-label" for="new-meeting-online">{{ _("Online-Link") }}</label>
+          <input class="form-control" type="url" id="new-meeting-online" name="online_url" maxlength="500" inputmode="url">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="import-meeting-modal" tabindex="-1" aria-labelledby="import-meeting-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/import" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="import-meeting-title">{{ _("Altes Protokoll übernehmen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{% if ctx.can("ausschuss.freigeben") %}{{ _("Die Sitzung wird sofort abgeschlossen: ohne Unterschriften, ohne Mails, ohne offene Aufgaben.") }}{% else %}{{ _("Die Sitzung wird als übernommener Entwurf angelegt; wer Protokolle freigeben darf, schließt sie ab.") }}{% endif %}</p>
+        <div class="mb-3">
+          <label class="form-label" for="import-meeting-day">{{ _("Tag") }}</label>
+          <input class="form-control" type="date" id="import-meeting-day" name="day" max="{{ today_iso }}" required aria-describedby="import-meeting-day-hint">
+          <p class="form-text" id="import-meeting-day-hint">{{ _("Der Tag der Sitzung, heute oder früher.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="import-meeting-title-field">{{ _("Titel") }}</label>
+          <input class="form-control" id="import-meeting-title-field" name="title" maxlength="200" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="import-meeting-file">{{ _("Datei") }}</label>
+          <input class="form-control" type="file" id="import-meeting-file" name="file" accept="application/pdf,image/*" required aria-describedby="import-meeting-file-hint">
+          <p class="form-text" id="import-meeting-file-hint">{{ _("Das Protokoll als PDF (oder Bild).") }}</p>
+        </div>
+        {% if ctx.can("ausschuss.vertraulich") %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="import-meeting-confidential" name="confidential" value="1" aria-describedby="import-meeting-confidential-hint">
+          <label class="form-check-label" for="import-meeting-confidential">{{ _("Dokument vertraulich") }}</label>
+          <p class="form-text" id="import-meeting-confidential-hint">{{ _("Nur wer vertrauliche Punkte sehen darf, findet und öffnet das Dokument.") }}</p>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Protokoll übernehmen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

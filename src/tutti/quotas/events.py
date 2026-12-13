@@ -18,6 +18,7 @@ import uuid
 from sqlalchemy import Connection, event, select
 
 from tutti.models import (
+    CommitteeDocument,
     Group,
     ImportJob,
     InventoryAttachment,
@@ -222,4 +223,44 @@ def planning_attachment_removed(mapper, connection, target: PlanningAttachment) 
             -(target.size_bytes + target.preview_size_bytes),
             group_id=target.group_id,
             ref=f"planning-attachment:{target.id}",
+        )
+
+
+@event.listens_for(CommitteeDocument, "after_insert")
+def committee_document_stored(mapper, connection, target: CommitteeDocument) -> None:  # noqa: ANN001
+    """Adds file and preview of a new committee document (#592) to the storage counter.
+
+    :param mapper: Mapper of ``CommitteeDocument``.
+    :param connection: Connection of the flush.
+    :param target: The new document.
+    """
+    account_id = _account_of_group(connection, target.group_id)
+    if account_id:
+        book_on(
+            connection,
+            account_id,
+            QuotaMetric.STORAGE,
+            target.size_bytes + target.preview_size_bytes,
+            group_id=target.group_id,
+            ref=f"committee-document:{target.id}",
+        )
+
+
+@event.listens_for(CommitteeDocument, "after_delete")
+def committee_document_removed(mapper, connection, target: CommitteeDocument) -> None:  # noqa: ANN001
+    """Gives file and preview of a removed committee document (#592) back.
+
+    :param mapper: Mapper of ``CommitteeDocument``.
+    :param connection: Connection of the flush.
+    :param target: The deleted document.
+    """
+    account_id = _account_of_group(connection, target.group_id)
+    if account_id:
+        book_on(
+            connection,
+            account_id,
+            QuotaMetric.STORAGE,
+            -(target.size_bytes + target.preview_size_bytes),
+            group_id=target.group_id,
+            ref=f"committee-document:{target.id}",
         )

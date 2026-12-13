@@ -1,0 +1,255 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Catalogue of the offices of the committee in the administration (#753, list_offices in office_routes.py). Receives ``offices``
+   (CommitteeOffice, in order), ``held`` (current seats by office id), ``references`` (office_views.Pieces by office id: the
+   place in the regulations as text and link targets), ``appointment_labels``, ``settings`` (offices.OfficeSettings), ``base`` and
+   ``history_url`` (history of one office, or none). Forms are modals (#760); sorting is up and down buttons. Offices grant no rights. #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Ämter") }}{% endblock %}
+
+{% macro fields(prefix, office=none) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
+  <input class="form-control" id="{{ prefix }}-name" name="name" value="{{ office.name if office else "" }}" maxlength="200" required placeholder="{{ _("z. B. Kassier") }}">
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-min">{{ _("Plätze mindestens") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-min" name="seats_min" value="{{ office.seats_min if office else 1 }}" min="0" max="50" required>
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-max">{{ _("Plätze höchstens") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-max" name="seats_max" value="{{ office.seats_max if office else 1 }}" min="0" max="50" required>
+  </div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-appointment">{{ _("Besetzung durch") }}</label>
+    <select class="form-select" id="{{ prefix }}-appointment" name="appointment">
+      {% for kind, kind_label in appointment_labels.items() %}
+      <option value="{{ kind.value }}"{% if office and office.appointment == kind %} selected{% endif %}>{{ kind_label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-term">{{ _("Amtsdauer in Jahren") }}</label>
+    <input class="form-control" type="number" id="{{ prefix }}-term" name="term_years" value="{{ office.term_years if office else 2 }}" min="1" max="10" required>
+  </div>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-ref">{{ _("Satzung") }}</label>
+  <input class="form-control" id="{{ prefix }}-ref" name="bylaw_ref" value="{{ office.bylaw_ref or "" if office else "" }}" maxlength="100" placeholder="{{ _("z. B. § 8 Abs. 2") }}">
+  <p class="form-text">{{ _("Wo die Satzung das Amt nennt. Mit einer eingetragenen Satzung wird daraus ein Link.") }}</p>
+</div>
+<div class="nw-checks nw-checks-one mb-3">
+<div class="form-check">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-in-committee" name="in_committee" value="1"{% if not office or office.in_committee %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-in-committee">{{ _("Gehört zum Ausschuss") }}</label>
+</div>
+<div class="form-check">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-chair" name="is_chair" value="1"{% if office and office.is_chair %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-chair">{{ _("Vorsitz") }}</label>
+</div>
+</div>
+{% endmacro %}
+
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Ämter") }}</h1>
+    <p>{{ _("Die Ämter des Vereins nach der Satzung: wie viele Personen, wie lange die Amtszeit dauert und wer sie besetzt. Die Besetzung ordnet Personen den Ämtern zu. Ämter vergeben keine Rechte, die kommen nur aus Rollen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <form method="post" action="{{ base }}/defaults">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-magic" aria-hidden="true"></i> {{ _("Übliche Ämter anlegen") }}</button>
+    </form>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-office-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neues Amt") }}</button>
+  </div>
+</div>
+
+{% if offices %}
+<ol class="nw-list">
+  {% for office in offices %}
+  <li class="nw-row nw-setup-row" id="office-{{ office.id }}">
+    <div class="nw-grow">
+      <strong>{{ office.name }}</strong>
+      {% if office.is_chair %}<span class="nw-badge nw-badge-accent">{{ _("Vorsitz") }}</span>{% endif %}
+      <span class="nw-badge nw-badge-muted">{{ appointment_labels[office.appointment] }}</span>
+      {% if not office.in_committee %}<span class="nw-badge nw-badge-muted">{{ _("Nicht im Ausschuss") }}</span>{% endif %}
+      <small class="d-block nw-muted">
+        {% if office.seats_min == office.seats_max %}{{ ngettext("%(num)s Platz", "%(num)s Plätze", office.seats_max) }}{% else %}{{ _("%(min)s–%(max)s Plätze", min=office.seats_min, max=office.seats_max) }}{% endif %}
+        · {{ _("Amtsdauer") }} {{ ngettext("%(num)s Jahr", "%(num)s Jahre", office.term_years) }}
+        · {{ ngettext("%(num)s Person im Amt", "%(num)s Personen im Amt", held.get(office.id, 0)) }}
+        {% if references.get(office.id) %}
+        · {% for text, target in references[office.id] %}{% if target %}<a href="{{ target }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}
+        {% endif %}
+      </small>
+    </div>
+    <div class="nw-setup-row-actions">
+      {% if loop.first %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ office.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="up">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=office.name) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      {% if loop.last %}
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+      {% else %}
+      <form method="post" action="{{ base }}/{{ office.id }}/move">
+        {% include "_csrf.html" %}
+        <input type="hidden" name="direction" value="down">
+        <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=office.name) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+      </form>
+      {% endif %}
+      <a class="btn btn-outline-secondary nw-icon-btn" href="/g/{{ ctx.group.slug }}/committee/office-history?office={{ office.id }}" aria-label="{{ _("Ämterchronik von %(name)s", name=office.name) }}" title="{{ _("Ämterchronik") }}"><i class="bi bi-people" aria-hidden="true"></i></a>
+      <a class="btn btn-outline-secondary nw-icon-btn" href="{{ base }}?history={{ office.id }}#verlauf" aria-label="{{ _("Verlauf von %(name)s", name=office.name) }}" title="{{ _("Verlauf") }}"><i class="bi bi-clock-history" aria-hidden="true"></i></a>
+      <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-office-{{ office.id }}" aria-label="{{ _("%(name)s bearbeiten", name=office.name) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <form method="post" action="{{ base }}/{{ office.id }}/delete" data-confirm="{{ _("Amt „%(name)s“ wirklich löschen? Die Personen bleiben in der Besetzung, ihre Amtszeit bleibt erhalten.", name=office.name) }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=office.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-award" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Ämter.") }}</strong>
+  <p>{{ _("Lege die Ämter deiner Satzung an oder starte mit den üblichen: Vorsitz, Kassier, Schriftführung, Dirigent, Jugendleitung, Beisitzer und Kassenprüfer. Alles lässt sich ändern.") }}</p>
+</div>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="settings-heading">
+  <h2 id="settings-heading">{{ _("Einstellungen") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/committee/office-settings" class="nw-form">
+    {% include "_csrf.html" %}
+    <div class="mb-3">
+      <label class="form-label" for="next-assembly">{{ _("Nächste Mitgliederversammlung") }}</label>
+      <input class="form-control" type="date" id="next-assembly" name="next_assembly_on" value="{{ settings.next_assembly_on.isoformat() if settings.next_assembly_on else "" }}">
+      <p class="form-text">{{ _("Stichtag für „Wahlen fällig“: Ämter, deren Amtszeit bis dahin endet, stehen dort. Leer: ein Jahr ab heute.") }}</p>
+    </div>
+    <fieldset class="mb-3">
+      <legend class="form-label fs-6">{{ _("Hinweise zur Besetzung") }}</legend>
+      <div class="nw-checks nw-checks-one">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="hint-many" name="hint_many_offices" value="1"{% if settings.hint_many_offices %} checked{% endif %}>
+        <label class="form-check-label" for="hint-many">{{ _("Eine Person hat mehr als zwei Ämter") }}</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="hint-chair" name="hint_chair_staffing" value="1"{% if settings.hint_chair_staffing %} checked{% endif %}>
+        <label class="form-check-label" for="hint-chair">{{ _("Die Vorsitzämter sind mit weniger als zwei Personen besetzt") }}</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="hint-auditor" name="hint_auditor_in_committee" value="1"{% if settings.hint_auditor_in_committee %} checked{% endif %}>
+        <label class="form-check-label" for="hint-auditor">{{ _("Jemand hält ein Amt außerhalb des Ausschusses (etwa Kassenprüfung) und zugleich eines darin") }}</label>
+      </div>
+      </div>
+      <p class="form-text">{{ _("Hinweise sperren nichts, sie stehen nur auf den Seiten Besetzung und Wahlen fällig.") }}</p>
+    </fieldset>
+    <div class="nw-actions">
+      <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    </div>
+  </form>
+</section>
+
+<section class="nw-section" aria-labelledby="signing-heading">
+  <h2 id="signing-heading">{{ _("Protokolle unterzeichnen") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/committee/signing-settings" class="nw-form">
+    {% include "_csrf.html" %}
+    <div class="nw-checks nw-checks-one mb-2">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="sign-without-drawing" name="sign_without_drawing" value="1"{% if signing.sign_without_drawing %} checked{% endif %}>
+        <label class="form-check-label" for="sign-without-drawing">{{ _("Bestätigung ohne Zeichnung erlauben („Ich bestätige das Protokoll“)") }}</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="sign-on-device" name="sign_on_device" value="1"{% if signing.sign_on_device %} checked{% endif %}>
+        <label class="form-check-label" for="sign-on-device">{{ _("Unterzeichnen ohne Konto am Gerät der Protokollführung erlauben") }}</label>
+      </div>
+    </div>
+    <p class="form-text">{{ _("Sitzungsleitung und Protokollführung unterzeichnen das Protokoll nach dem Abschluss mit einer Zeichnung am Bildschirm. Ohne Konto geht das nur am Gerät der Protokollführung, die dafür angemeldet sein muss. Die Zeichnung ist eine einfache elektronische Signatur, keine qualifizierte.") }}</p>
+    <div class="nw-actions">
+      <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    </div>
+  </form>
+</section>
+
+<section class="nw-section" aria-labelledby="reminders-heading">
+  <h2 id="reminders-heading">{{ _("Erinnerung vor Sitzungen") }}</h2>
+  <form method="post" action="/g/{{ ctx.group.slug }}/committee/reminder-settings" class="nw-form">
+    {% include "_csrf.html" %}
+    <p class="form-text">{{ _("Die Verantwortlichen der Themen einer Sitzung bekommen vorher eine E-Mail mit ihren Themen. Vertrauliche Themen nur, wer sie sehen darf.") }}</p>
+    {% if not mail_on %}
+    <div class="alert alert-warning" role="alert">{{ _("Der Versand von E-Mails ist nicht eingerichtet. Es gehen keine Erinnerungen raus, bis der Betreiber den Mailversand einrichtet.") }}</div>
+    {% endif %}
+    <div class="form-check form-switch mb-3">
+      <input class="form-check-input" type="checkbox" role="switch" id="reminders-enabled" name="reminders_enabled" value="1"{% if reminders.enabled %} checked{% endif %}>
+      <label class="form-check-label" for="reminders-enabled">{{ _("Erinnerungen verschicken") }}</label>
+    </div>
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="reminder-days">{{ _("Tage vor der Sitzung") }}</label>
+        <input class="form-control" type="number" id="reminder-days" name="reminder_days_before" value="{{ reminders.days_before }}" min="1" max="14" required>
+      </div>
+      <div class="col-6 col-md-3">
+        <label class="form-label" for="reminder-hour">{{ _("Uhrzeit") }}</label>
+        <select class="form-select" id="reminder-hour" name="reminder_hour">
+          {% for hour in range(24) %}
+          <option value="{{ hour }}"{% if reminders.hour == hour %} selected{% endif %}>{{ _("%(time)s Uhr", time="%02d:00" % hour) }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="nw-actions">
+      <button class="btn btn-primary">{{ _("Speichern") }}</button>
+    </div>
+  </form>
+</section>
+
+{# New office #}
+<div class="modal fade" id="new-office-modal" tabindex="-1" aria-labelledby="new-office-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-office-title">{{ _("Neues Amt") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("new-office") }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One edit dialog per office #}
+{% for office in offices %}
+<div class="modal fade" id="edit-office-{{ office.id }}" tabindex="-1" aria-labelledby="edit-office-title-{{ office.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ office.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-office-title-{{ office.id }}">{{ office.name }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("edit-office-" ~ office.id, office) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% endblock %}

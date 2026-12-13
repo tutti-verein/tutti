@@ -67,6 +67,34 @@ from tutti.loans.slip_settings import store_slip_settings
 from tutti.loans.terms import clean_text, store_terms, terms_by_object
 from tutti.models import (
     CalendarFeed,
+    CommitteeAppointment,
+    CommitteeAttendance,
+    CommitteeBirthday,
+    CommitteeBylaw,
+    CommitteeBylawParagraph,
+    CommitteeBylawSection,
+    CommitteeBylawVersion,
+    CommitteeDecision,
+    CommitteeDecisionLink,
+    CommitteeDocument,
+    CommitteeElection,
+    CommitteeElectionCandidate,
+    CommitteeItem,
+    CommitteeItemLink,
+    CommitteeMeeting,
+    CommitteeOffice,
+    CommitteeRubric,
+    CommitteeRubricResponsible,
+    CommitteeSeat,
+    CommitteeSection,
+    CommitteeSettings,
+    CommitteeSignature,
+    CommitteeTask,
+    CommitteeTaskAssignee,
+    CommitteeTemplate,
+    CommitteeTemplateSection,
+    CommitteeTopic,
+    CommitteeTopicResponsible,
     Group,
     Instrument,
     InventoryItem,
@@ -117,10 +145,16 @@ from tutti.models import (
     SetlistEntryKind,
     SetlistKind,
     SetlistSortMode,
+    SignatureKind,
+    SignatureRole,
     User,
 )
 from tutti.models.base import utc_now
 from tutti.modules import MODULES
+from tutti.modules.ausschuss.offices import DEFAULT_OFFICES
+from tutti.modules.ausschuss.seats import add_years
+from tutti.modules.ausschuss.signature_checksum import signature_fields_checksum
+from tutti.modules.ausschuss.snapshot import build_snapshot, snapshot_checksum
 from tutti.modules.inventar.checks import set_checks
 from tutti.modules.inventar.loans import LOAN_KIND
 from tutti.modules.inventar.maintenance import MaintenanceValues, Report, create_record
@@ -143,7 +177,7 @@ from tutti.purchase import PurchaseValues
 from tutti.quotas.reconcile import reconcile_all
 from tutti.seed.loans import CLOTHING_TERMS, INSTRUMENT_TERMS
 from tutti.seed.samples import forscore_backup, forscore_export, part_pdf
-from tutti.storage import planning_file_key, score_file_key
+from tutti.storage import committee_file_key, planning_file_key, score_file_key
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +245,8 @@ PURCHASE_SHARE = 0.4
 # random numbers of the other data stay the same
 RECORDING_EVERY = 2
 PUBLISHER_PAGE_EVERY = 3
+# Every n-th setlist has an own recording of the event (#778), by position as above
+SETLIST_RECORDING_EVERY = 2
 # Share of the single items with a paid repair in the last year
 REPAIR_SHARE = 0.05
 # Days an issue lasts until its due day
@@ -315,6 +351,36 @@ class SeedSize:
         ``FEEDBACK_MERGE_EVERY``-th merged into the one before; 0 for none.
     :ivar calendar_feeds: Members per group with a calendar subscription of every kind (#604),
         fetched by Locust with ``loadtest_calendar_token``; 0 for none.
+    :ivar meetings: Meetings of the committee per group (#592), one every two weeks counted back
+        from today; the last one is planned, the one before running, the others final. 0 for none.
+    :ivar meeting_interval_days: Days between two meetings of the committee (#600): 14 gives
+        26 a year; "20 meetings a year for ten years" for the search is ``meetings=200`` with 18.
+    :ivar regulation_sections: Sections of the statute of the committee (#752), three paragraphs
+        each, in three versions (two superseded, one in force, every seventh paragraph changed
+        in each); each fifth agenda item of the committee refers to one of them (``§ 8 Abs. 2``).
+        0 for none.
+    :ivar office_seats: Seats of the committee per group that belong to an office with a term
+        (#753), at most five (as many as the group has committee members): the usual offices are
+        written once per group, the seats go round the kinds (elected, appointed, by-election) and
+        the terms, so "Wahlen fällig" has due, overdue and vacant entries. 0 for none. Needs
+        ``meetings``.
+    :ivar assembly_elections: Elections of the one general meeting per group (#755), each with
+        four candidates, votes and an elected one, every second one accepted; the meeting is
+        planned, published and has the sections of the rubrics. 0 for none. Needs ``meetings``.
+    :ivar agenda_items: Agenda items per meeting, round the rubrics of the committee, each third
+        with a decision and each second with a task for two members; every ninth confidential.
+    :ivar meeting_documents: Documents per meeting (#599): files, every fourth a link; the first at
+        the meeting, the others round its items (confidential ones included); the files are one
+        small PDF written once per document. 0 for none. Needs ``meetings``.
+    :ivar appointments: Appointments and invitations per group (#596), round the statuses and the
+        two origins, about every tenth over several days; every ``APPOINTMENT_WEEKEND_EVERY``-th
+        pair sits on one weekend (a hint); the block of the rubric "Vorstand" shows the ones ahead.
+        0 for none.
+    :ivar birthdays: Birthdays per group (#596), spread over the year round the kinds of
+        membership and serenade wishes; 0 for none.
+    :ivar project_links: Projects each meeting of the committee links (#772): the first agenda items
+        of a meeting refer to the projects of the group round the list, and every decision of such
+        an item links the same project; 0 for none. Needs ``projects`` and ``meetings``.
     :ivar custom_layouts: Share of the memberships (0 to 1) with an own layout of the start page
         (#672), see ``CUSTOM_LAYOUT_AREAS``; 0 for none.
     """
@@ -346,6 +412,16 @@ class SeedSize:
     linked_setlists: int = 2
     feedback: int = 60
     calendar_feeds: int = 10
+    meetings: int = 24
+    meeting_interval_days: int = 14
+    regulation_sections: int = 30
+    office_seats: int = 5
+    assembly_elections: int = 6
+    agenda_items: int = 10
+    meeting_documents: int = 4
+    project_links: int = 2
+    appointments: int = 60
+    birthdays: int = 40
     custom_layouts: float = 0.3
 
 
@@ -622,6 +698,11 @@ def seed_group(
             event_date=start + timedelta(weeks=4 * index),
             location="Bürgerhaus",
             kind=SetlistKind.CONCERT if index % 2 == 0 else SetlistKind.REHEARSAL,
+            recordings=(
+                [{"label": None, "url": f"https://video.example/watch?v=konzert-{index + 1}"}]
+                if index % SETLIST_RECORDING_EVERY == 0
+                else []
+            ),
         )
         chosen = rng.sample(score_sets, min(size.entries, len(score_sets)))
         setlist.entries = [
@@ -687,6 +768,28 @@ def seed_group(
     # After the projects, through the service and without random numbers (#448)
     if size.projects and size.templates:
         seed_templates(db, group, size.templates)
+    # Without random numbers, so no other data changes (#592)
+    if size.meetings:
+        seed_committee(
+            db,
+            group,
+            size.meetings,
+            size.agenda_items,
+            members,
+            store,
+            pdfs[0] if pdfs else None,
+            size.meeting_documents,
+            size.meeting_interval_days,
+            size.office_seats,
+            size.assembly_elections,
+            size.project_links if size.projects else 0,
+        )
+    # After the meetings, without random numbers (#752)
+    if size.meetings and size.regulation_sections:
+        seed_regulations(db, group, size.regulation_sections)
+    # After the meetings, without random numbers (#596)
+    if size.appointments or size.birthdays:
+        seed_appointments(db, group, size.appointments, size.birthdays)
     # Last and without random numbers, so no other data changes (#604)
     if size.calendar_feeds:
         seed_calendar_feeds(db, users[: size.calendar_feeds])
@@ -703,6 +806,746 @@ def loadtest_calendar_token(user_id: uuid.UUID) -> str:
     :return: The token.
     """
     return f"lt-{user_id.hex}"
+
+
+# Rubrics of the committee in the load test, the club's usual ones
+COMMITTEE_RUBRICS = (
+    "Vorstand",
+    "Musik",
+    "Jugend",
+    "Orga",
+    "Finanzen",
+    "Marketing",
+    "Veranstaltungen",
+    "Sonstiges",
+)
+# Building blocks of the first rubric ("Vorstand"), as the demo seed has them (#596)
+COMMITTEE_BLOCKS = ("appointments", "birthdays")
+# Every how-manyth appointment is an invitation over several days, and every how-manyth date pair
+# lies on one weekend
+APPOINTMENT_MULTI_DAY_EVERY = 10
+APPOINTMENT_WEEKEND_EVERY = 6
+# Statuses and kinds of membership the bulk rows go round
+APPOINTMENT_STATUSES = ("open", "polling", "accepted", "declined", "accepted", "open")
+BIRTHDAY_KINDS = ("active", "supporting", "honorary", None)
+BIRTHDAY_SERENADES = ("unknown", "wanted", "unwanted")
+# Days between two meetings by default, and every how-manyth item is confidential
+MEETING_INTERVAL_DAYS = 14
+CONFIDENTIAL_EVERY = 9
+# Subjects the minutes talk about, so the search of the committee (#600) has words that some
+# meetings share and others do not; Locust searches for them (``data.json``, ``committee_terms``)
+COMMITTEE_SUBJECTS = (
+    "Dachsanierung",
+    "Probenraum",
+    "Uniformen",
+    "Jahreskonzert",
+    "Kassenprüfung",
+    "Mitgliedsbeiträge",
+    "Jugendarbeit",
+    "Dirigentenwahl",
+    "Versicherung",
+    "Vereinsfest",
+    "Instrumentenkauf",
+    "Satzungsänderung",
+    "Ehrungen",
+    "Notenarchiv",
+    "Internetauftritt",
+    "Bewirtung",
+    "Ausflug",
+    "Stadtfest",
+    "Weihnachtsfeier",
+    "Zuschussantrag",
+)
+# How many of them Locust searches for
+COMMITTEE_TERMS = 8
+
+
+# Days to the next general meeting, and for the first seats of a group how it came about and how
+# many days ago it began (#753): the third term ends before the meeting, the second has ended
+OFFICE_ASSEMBLY_IN_DAYS = 60
+OFFICE_SEAT_TERMS = (
+    ("elected", 365),
+    ("elected", 760),
+    ("elected", 700),
+    ("appointed", 300),
+    ("by_election", 120),
+)
+
+
+def _office_rows(group: Group, office_seats: int) -> list[dict[str, object]]:
+    """Builds the rows of the usual offices of a club for one group (#753).
+
+    :param group: The group.
+    :param office_seats: Seats that get an office; 0 builds no office at all.
+    :return: One row per office of ``DEFAULT_OFFICES`` in order, empty for 0.
+    """
+    if office_seats <= 0:
+        return []
+    return [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "name": default.name,
+            "seats_min": default.seats_min,
+            "seats_max": default.seats_max,
+            "in_committee": default.in_committee,
+            "appointment": default.appointment.value,
+            "term_years": 2,
+            "is_chair": default.is_chair,
+            "position": position,
+            "bylaw_ref": f"§ {position + 1}",
+        }
+        for position, default in enumerate(DEFAULT_OFFICES)
+    ]
+
+
+def _seat_term(office_id: object | None, position: int) -> dict[str, object]:
+    """Gives a seat its office and term (#753).
+
+    :param office_id: Id of its office, ``None`` for a seat without one (the same columns are
+        written, a bulk insert wants the same keys in every row).
+    :param position: Place of the seat, picks the kind and how long ago it was elected.
+    :return: Columns for the seat row.
+    """
+    if office_id is None:
+        return {"office_id": None, "kind": "elected", "elected_on": None, "elected_until": None}
+    kind, days_ago = OFFICE_SEAT_TERMS[position % len(OFFICE_SEAT_TERMS)]
+    elected_on = today() - timedelta(days=days_ago)
+    return {
+        "office_id": office_id,
+        "kind": kind,
+        "elected_on": elected_on,
+        "elected_until": None if kind == "by_election" else add_years(elected_on, 2),
+    }
+
+
+def seed_committee(
+    db: Session,
+    group: Group,
+    meetings: int,
+    items_per_meeting: int,
+    members: list[tuple[Membership, User]],
+    store: FileStore | None = None,
+    pdf: bytes | None = None,
+    documents_per_meeting: int = 0,
+    interval_days: int = MEETING_INTERVAL_DAYS,
+    office_seats: int = 0,
+    assembly_elections: int = 0,
+    project_links: int = 0,
+) -> None:
+    """Writes the committee of a group in bulk (#592): rubrics, template, seats and meetings.
+
+    Meetings go back in time every ``MEETING_INTERVAL_DAYS``; the last is planned, the one before
+    running and the others final. Their sections copy the template, the items go round the
+    sections, each third item has a numbered decision and each second a task for two members. The
+    snapshot of a final meeting is left empty, the load test reads the minutes and does not close
+    them; only the newest three get a snapshot and both signatures (#756).
+    Bulk inserts keep change number 0 and write no history, as the other seeds here.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param meetings: Meetings to write.
+    :param items_per_meeting: Agenda items per meeting.
+    :param members: Memberships and users of the group.
+    :param store: File store for the files of the documents (#599).
+    :param pdf: Content of every file document.
+    :param documents_per_meeting: Documents and links per meeting, 0 for none.
+    :param interval_days: Days between two meetings.
+    :param office_seats: Seats that belong to an office with a term (#753), 0 for none.
+    :param assembly_elections: Elections of the general meeting (#755), 0 for none.
+    :param project_links: Items per meeting that link a project of the group (#772), 0 for none.
+    """
+    if not members:
+        return
+    projects = db.execute(
+        select(PlanningProject.id, PlanningProject.name)
+        .where(PlanningProject.group_id == group.id)
+        .order_by(PlanningProject.name)
+    ).all()
+    link_rows: list[dict] = []
+    decision_link_rows: list[dict] = []
+    rubric_rows = [
+        {"id": uuid.uuid4(), "group_id": group.id, "name": name, "position": position}
+        for position, name in enumerate(COMMITTEE_RUBRICS)
+    ]
+    template_id = uuid.uuid4()
+    day_zero = today()
+    # The topic store (#598): twice as many topics as an agenda has items, going round the
+    # statuses, rubrics and wished months; each seventh is confidential. Written before the
+    # items, which point at it; ``linked`` below sets the status of a topic an item deals with
+    statuses = ("requested", "deferred", "requested", "done", "deferred")
+    topic_rows = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "title": f"Thema {index + 1}",
+            "description": "- Angebote einholen\n- Termin klären",
+            "rubric_id": rubric_rows[index % len(rubric_rows)]["id"],
+            "status": statuses[index % len(statuses)],
+            "requested_by_membership_id": members[index % len(members)][0].id,
+            "wanted_for": day_zero + timedelta(days=30 * (index % 4)) if index % 3 == 0 else None,
+            "confidential": index % 7 == 6,
+        }
+        for index in range(max(8, items_per_meeting * 2))
+    ]
+    # Responsibles (#842): every rubric has one or two members, every second topic one of its own
+    rubric_responsible_rows = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "rubric_id": rubric["id"],
+            "membership_id": members[(position + offset) % len(members)][0].id,
+        }
+        for position, rubric in enumerate(rubric_rows)
+        for offset in range(min(1 + position % 2, len(members)))
+    ]
+    topic_responsible_rows = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "topic_id": topic["id"],
+            "membership_id": members[(index + 3) % len(members)][0].id,
+        }
+        for index, topic in enumerate(topic_rows)
+        if index % 2 == 0
+    ]
+    meeting_rows, attendance_rows, section_rows, item_rows = [], [], [], []
+    decision_rows, task_rows, assignee_rows = [], [], []
+    document_rows: list[dict] = []
+    numbers: dict[int, int] = {}
+    previous: uuid.UUID | None = None
+    linked = 0
+    for number in range(meetings):
+        meeting_id = uuid.uuid4()
+        day = day_zero - timedelta(days=interval_days * (meetings - 2 - number))
+        status = (
+            "planned"
+            if number == meetings - 1
+            else "running"
+            if number == meetings - 2
+            else "final"
+        )
+        chair = members[number % len(members)][0]
+        meeting_rows.append(
+            {
+                "id": meeting_id,
+                "group_id": group.id,
+                "title": f"Ausschusssitzung {number + 1}",
+                "day": day,
+                "starts_at": time(19, 30),
+                "status": status,
+                # The oldest meeting stands for minutes taken over from before Tutti (#603)
+                "imported": number == 0 and status == "final",
+                "chair_membership_id": chair.id,
+                "minutes_by_membership_id": members[(number + 1) % len(members)][0].id,
+                "template_id": template_id,
+                "previous_meeting_id": previous,
+                **COMMITTEE_RULES,
+            }
+        )
+        previous = meeting_id
+        attendance_rows.extend(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "meeting_id": meeting_id,
+                "membership_id": membership.id,
+                "status": "present" if index % 4 else "excused",
+            }
+            for index, (membership, _user) in enumerate(members[:8])
+        )
+        section_ids = []
+        for position, rubric in enumerate(rubric_rows):
+            section_id = uuid.uuid4()
+            section_ids.append(section_id)
+            section_rows.append(
+                {
+                    "id": section_id,
+                    "group_id": group.id,
+                    "meeting_id": meeting_id,
+                    "rubric_id": rubric["id"],
+                    "name": rubric["name"],
+                    "position": position,
+                    "blocks": list(COMMITTEE_BLOCKS) if position == 0 else [],
+                }
+            )
+        item_ids = [uuid.uuid4() for _ in range(items_per_meeting)]
+        for index in range(documents_per_meeting):
+            link = index % 4 == 3 or store is None or pdf is None
+            stored_name = "" if link else f"{uuid.uuid4().hex}.pdf"
+            if not link:
+                store.write_bytes(committee_file_key(group.id, meeting_id, stored_name), pdf)
+            document_rows.append(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "meeting_id": meeting_id,
+                    "item_id": item_ids[(index - 1) % len(item_ids)]
+                    if index and item_ids
+                    else None,
+                    "kind": "document",
+                    "title": f"Unterlage {index + 1}",
+                    "url": f"https://cloud.example.org/ausschuss/{number + 1}/{index + 1}"
+                    if link
+                    else None,
+                    "filename": f"unterlage-{index + 1}.pdf",
+                    "stored_name": stored_name,
+                    "content_type": "text/uri-list" if link else "application/pdf",
+                    "size_bytes": 0 if link else len(pdf),
+                    "preview_size_bytes": 0,
+                    "sha256": "" if link else hashlib.sha256(pdf).hexdigest(),
+                }
+            )
+        for index in range(items_per_meeting):
+            item_id = item_ids[index]
+            subject = COMMITTEE_SUBJECTS[
+                (number * items_per_meeting + index) % len(COMMITTEE_SUBJECTS)
+            ]
+            # Every third item deals with a topic of the store (the course over the meetings)
+            topic = None
+            outcome = "done" if status == "final" else "open"
+            if index % 3 == 1:
+                topic = topic_rows[linked % len(topic_rows)]
+                linked += 1
+                if status != "final":
+                    topic["status"] = "scheduled"
+                elif linked % 2 == 0:
+                    outcome = "deferred"
+                    topic["status"] = "deferred"
+                else:
+                    topic["status"] = "done"
+            item_rows.append(
+                {
+                    "id": item_id,
+                    "topic_id": topic["id"] if topic else None,
+                    "group_id": group.id,
+                    "section_id": section_ids[index % len(section_ids)],
+                    "title": f"Punkt {index + 1} der Sitzung {number + 1}: {subject}",
+                    "preparation": f"- Angebot zu {subject} prüfen\n- Termin abstimmen"
+                    + ("\n- Vertretung nach § 8 Abs. 2" if index % 5 == 4 else ""),
+                    "result": f"- {subject} beschlossen\n- Kassier kümmert sich"
+                    if status == "final"
+                    else None,
+                    "confidential": index % CONFIDENTIAL_EVERY == CONFIDENTIAL_EVERY - 1,
+                    "position": index // len(section_ids),
+                    "outcome": outcome,
+                    "version": 0,
+                }
+            )
+            project = (
+                projects[index % len(projects)] if projects and index < project_links else None
+            )
+            if project is not None:
+                link_rows.append(
+                    {
+                        "id": uuid.uuid4(),
+                        "group_id": group.id,
+                        "item_id": item_id,
+                        "kind": "organisation.project",
+                        "ref_id": project.id,
+                        "label": project.name,
+                    }
+                )
+            if index % 3 == 0:
+                serial = numbers.get(day.year, 0) + 1
+                numbers[day.year] = serial
+                decision_id = uuid.uuid4()
+                if project is not None:
+                    decision_link_rows.append(
+                        {
+                            "id": uuid.uuid4(),
+                            "group_id": group.id,
+                            "decision_id": decision_id,
+                            "kind": "organisation.project",
+                            "ref_id": project.id,
+                            "label": project.name,
+                        }
+                    )
+                decision_rows.append(
+                    {
+                        "id": decision_id,
+                        "group_id": group.id,
+                        "meeting_id": meeting_id,
+                        "item_id": item_id,
+                        "year": day.year,
+                        "number": serial,
+                        "text": f"Beschluss {serial}: {subject}",
+                        "result": "accepted",
+                        "votes_yes": 7 if index % 2 else None,
+                        # Every fifth vote needed 2/3, every seventh counted vote was a tie that
+                        # the chair decided (#754); the taken-over minutes know no quorum
+                        "votes_no": 7 if index % 2 and serial % 7 == 0 else None,
+                        "majority": "two_thirds" if serial % 5 == 0 else "simple",
+                        "casting_vote_used": bool(index % 2 and serial % 7 == 0),
+                        "casting_vote_for": "accepted" if index % 2 and serial % 7 == 0 else None,
+                        "quorate_at_decision": None if number == 0 else serial % 11 != 0,
+                        "amount": Decimal("120.00") if index % 2 == 0 else None,
+                    }
+                )
+            if index % 2 == 0:
+                task_id = uuid.uuid4()
+                task_rows.append(
+                    {
+                        "id": task_id,
+                        "group_id": group.id,
+                        "meeting_id": meeting_id,
+                        "item_id": item_id,
+                        "title": f"Aufgabe {index + 1} aus Sitzung {number + 1}: {subject}",
+                        "due_on": day + timedelta(days=21),
+                        "status": "open" if index % 4 == 0 else "done",
+                    }
+                )
+                assignee_rows.extend(
+                    {
+                        "id": uuid.uuid4(),
+                        "group_id": group.id,
+                        "task_id": task_id,
+                        "membership_id": members[(index + offset) % len(members)][0].id,
+                        "tentative": offset == 1,
+                    }
+                    for offset in range(min(2, len(members)))
+                )
+    election_rows: list[dict] = []
+    candidate_rows: list[dict] = []
+    if assembly_elections:
+        assembly_id = uuid.uuid4()
+        meeting_rows.append(
+            {
+                "id": assembly_id,
+                "group_id": group.id,
+                "title": "Ordentliche Mitgliederversammlung",
+                "day": day_zero + timedelta(days=10),
+                "starts_at": time(19, 0),
+                "status": "planned",
+                "chair_membership_id": members[0][0].id,
+                "minutes_by_membership_id": members[-1][0].id,
+                "kind": "general_assembly",
+                "notice_days": 14,
+                "motion_days": 7,
+                "published_on": day_zero - timedelta(days=5),
+                **COMMITTEE_RULES,
+            }
+        )
+        section_rows.extend(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "meeting_id": assembly_id,
+                "rubric_id": rubric["id"],
+                "name": rubric["name"],
+                "position": position,
+                "blocks": list(COMMITTEE_BLOCKS) if position == 0 else [],
+            }
+            for position, rubric in enumerate(rubric_rows)
+        )
+        for index in range(assembly_elections):
+            election_id = uuid.uuid4()
+            election_rows.append(
+                {
+                    "id": election_id,
+                    "group_id": group.id,
+                    "meeting_id": assembly_id,
+                    "office_name": f"Amt {index + 1}",
+                    "position": index,
+                    "accepted": True if index % 2 else None,
+                }
+            )
+            candidate_rows.extend(
+                {
+                    "id": uuid.uuid4(),
+                    "group_id": group.id,
+                    "election_id": election_id,
+                    "membership_id": members[(index + offset) % len(members)][0].id,
+                    "votes": 30 - offset * 5,
+                    "elected": offset == 0,
+                    "position": offset,
+                }
+                for offset in range(min(4, len(members)))
+            )
+    office_rows = _office_rows(group, office_seats)
+    # Only the first ``office_seats`` seats belong to an office; all offices exist anyway
+    seat_offices = [row["id"] for row in office_rows][:office_seats]
+    seat_rows = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "membership_id": membership.id,
+            "short_name": user.display_name.split()[0],
+            "position": position,
+            **_seat_term(
+                seat_offices[position] if position < len(seat_offices) else None, position
+            ),
+        }
+        for position, (membership, user) in enumerate(members[:5])
+    ]
+    db.execute(insert(CommitteeRubric), rubric_rows)
+    db.execute(
+        insert(CommitteeTemplate),
+        [
+            {
+                "id": template_id,
+                "group_id": group.id,
+                "name": "Ausschusssitzung",
+                "title": "Ausschusssitzung",
+                "starts_at": time(19, 30),
+                "is_default": True,
+                **COMMITTEE_RULES,
+            }
+        ],
+    )
+    db.execute(
+        insert(CommitteeTemplateSection),
+        [
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "template_id": template_id,
+                "rubric_id": rubric["id"],
+                "position": rubric["position"],
+                "blocks": list(COMMITTEE_BLOCKS) if rubric["position"] == 0 else [],
+            }
+            for rubric in rubric_rows
+        ],
+    )
+    if office_rows:
+        db.execute(insert(CommitteeOffice), office_rows)
+        db.execute(
+            insert(CommitteeSettings),
+            [
+                {
+                    "group_id": group.id,
+                    "next_assembly_on": day_zero + timedelta(days=OFFICE_ASSEMBLY_IN_DAYS),
+                }
+            ],
+        )
+    db.execute(insert(CommitteeSeat), seat_rows)
+    for table, rows in (
+        (CommitteeMeeting, meeting_rows),
+        (CommitteeAttendance, attendance_rows),
+        (CommitteeSection, section_rows),
+        (CommitteeTopic, topic_rows),
+        (CommitteeRubricResponsible, rubric_responsible_rows),
+        (CommitteeTopicResponsible, topic_responsible_rows),
+        (CommitteeItem, item_rows),
+        (CommitteeDocument, document_rows),
+        (CommitteeDecision, decision_rows),
+        (CommitteeItemLink, link_rows),
+        (CommitteeDecisionLink, decision_link_rows),
+        (CommitteeTask, task_rows),
+        (CommitteeTaskAssignee, assignee_rows),
+        (CommitteeElection, election_rows),
+        (CommitteeElectionCandidate, candidate_rows),
+    ):
+        if rows:
+            db.execute(insert(table), rows)
+    _sign_recent_minutes(db, group, meeting_rows, members)
+
+
+# Closed meetings (the newest) whose minutes carry a snapshot and both signatures (#756)
+SIGNED_MEETINGS = 3
+# A plain invented stroke for every signature
+SIGNATURE_DRAWING = (
+    "M 30.0 140.0 L 90.0 80.0 L 150.0 150.0 L 220.0 70.0 L 300.0 130.0 L 380.0 100.0"
+)
+
+
+def _sign_recent_minutes(
+    db: Session,
+    group: Group,
+    meeting_rows: list[dict],
+    members: list[tuple[Membership, User]],
+) -> None:
+    """Gives the newest closed meetings a snapshot and the signatures of chair and keeper (#756).
+
+    Only a few meetings: the snapshot is built as closing does, which is slow in bulk, and the
+    verification page needs a stored state to compare. The other final meetings keep none.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param meeting_rows: The rows of the meetings written, oldest first.
+    :param members: Memberships and users of the group.
+    """
+    closed = [row for row in meeting_rows if row["status"] == "final" and not row["imported"]]
+    user_of = {membership.id: user for membership, user in members}
+    rows = []
+    for row in closed[-SIGNED_MEETINGS:]:
+        db.flush()
+        meeting = db.get(CommitteeMeeting, row["id"])
+        meeting.snapshot = build_snapshot(db, meeting)
+        checksum = snapshot_checksum(meeting.snapshot)
+        for role, key in (
+            ("chair", "chair_membership_id"),
+            ("minutes", "minutes_by_membership_id"),
+        ):
+            membership_id = row[key]
+            user = user_of[membership_id]
+            fields = {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "meeting_id": row["id"],
+                "role": SignatureRole(role),
+                "membership_id": membership_id,
+                "name": None,
+                "signed_by_id": user.id,
+                "kind": SignatureKind.DRAWN,
+                "drawing": SIGNATURE_DRAWING,
+                "snapshot_sha256": checksum,
+                "signed_at": utc_now(),
+            }
+            fields["fields_sha256"] = signature_fields_checksum(CommitteeSignature(**fields))
+            rows.append(fields)
+    if rows:
+        db.execute(insert(CommitteeSignature), rows)
+
+
+# Rules of procedure of the template and of every meeting made from it (#754): a half of the
+# members make a quorum, online counts, the chair decides a tie and is suggested from the offices
+COMMITTEE_RULES = {
+    "quorum_mode": "share",
+    "quorum_numerator": 1,
+    "quorum_denominator": 2,
+    "online_counts": True,
+    "default_majority": "simple",
+    "casting_vote": True,
+    "chair_from_offices": True,
+    "signature_lines": ["chair", "minutes"],
+}
+
+# Days the three versions of the statute came in force on, the oldest first
+REGULATION_STARTS = (date(2015, 4, 1), date(2020, 4, 1), date(2024, 4, 1))
+# Every n-th paragraph is worded differently in each later version
+REGULATION_CHANGE_EVERY = 7
+REGULATION_PARAGRAPHS = 3
+
+
+def seed_regulations(db: Session, group: Group, sections: int) -> None:
+    """Writes the statute of a group in bulk (#752): three versions of ``sections`` sections.
+
+    The two older versions are superseded and the newest in force, so a reference of an old
+    meeting reads the version of its day. The texts name a subject of the minutes now and then, so
+    the search finds them. No random numbers, no history, like the other bulk seeds here.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param sections: Sections per version.
+    """
+    bylaw_id = uuid.uuid4()
+    db.execute(
+        insert(CommitteeBylaw),
+        [{"id": bylaw_id, "group_id": group.id, "kind": "statute", "title": "Satzung"}],
+    )
+    version_rows, section_rows, paragraph_rows = [], [], []
+    for generation, start in enumerate(REGULATION_STARTS):
+        last = generation == len(REGULATION_STARTS) - 1
+        version_id = uuid.uuid4()
+        version_rows.append(
+            {
+                "id": version_id,
+                "bylaw_id": bylaw_id,
+                "group_id": group.id,
+                "status": "in_force" if last else "superseded",
+                "label": f"Fassung {start.year}",
+                "adopted_on": start - timedelta(days=14),
+                "adopted_by": "Mitgliederversammlung",
+                "in_force_from": start,
+            }
+        )
+        for number in range(1, sections + 1):
+            section_id = uuid.uuid4()
+            section_rows.append(
+                {
+                    "id": section_id,
+                    "version_id": version_id,
+                    "group_id": group.id,
+                    "sort": number,
+                    "number": str(number),
+                    "heading": f"Regelung {number}",
+                }
+            )
+            for place in range(1, REGULATION_PARAGRAPHS + 1):
+                changed = (number * REGULATION_PARAGRAPHS + place) % REGULATION_CHANGE_EVERY == 0
+                subject = COMMITTEE_SUBJECTS[(number + place) % len(COMMITTEE_SUBJECTS)]
+                paragraph_rows.append(
+                    {
+                        "id": uuid.uuid4(),
+                        "section_id": section_id,
+                        "group_id": group.id,
+                        "sort": place,
+                        "number": str(place),
+                        "text": f"Der Vorstand regelt {subject} nach Bedarf"
+                        + (f" (Stand {start.year})." if changed else "."),
+                    }
+                )
+    db.execute(insert(CommitteeBylawVersion), version_rows)
+    db.execute(insert(CommitteeBylawSection), section_rows)
+    db.execute(insert(CommitteeBylawParagraph), paragraph_rows)
+
+
+def seed_appointments(db: Session, group: Group, appointments: int, birthdays: int) -> None:
+    """Writes appointments, invitations and birthdays of a group in bulk (#596).
+
+    Dates lie a week apart round today (a third of them in the past), alternate between own dates
+    and invitations, go round the statuses an origin allows, and every
+    ``APPOINTMENT_WEEKEND_EVERY``-th one lands on the Sunday of the weekend of the one before so
+    the hint for close dates shows. Birthdays spread over the year. No random numbers, no history,
+    like the other bulk seeds here.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param appointments: Appointments to write.
+    :param birthdays: Birthdays to write.
+    """
+    start = today() - timedelta(weeks=appointments // 3)
+    start += timedelta(days=(5 - start.weekday()) % 7)
+    appointment_rows = []
+    for number in range(appointments):
+        invitation = number % 2 == 1
+        status = APPOINTMENT_STATUSES[number % len(APPOINTMENT_STATUSES)]
+        if not invitation:
+            # An own date is accepted, now and then called off
+            status = "cancelled" if number % 8 == 0 else "accepted"
+        first = start + timedelta(weeks=number)
+        if number % APPOINTMENT_WEEKEND_EVERY == APPOINTMENT_WEEKEND_EVERY - 1:
+            first = start + timedelta(weeks=number - 1, days=1)
+        multi_day = number % APPOINTMENT_MULTI_DAY_EVERY == 0
+        timed = not multi_day
+        appointment_rows.append(
+            {
+                "id": uuid.uuid4(),
+                "group_id": group.id,
+                "title": f"Termin {number + 1}",
+                "host": f"Verein {number % 7 + 1}" if invitation else None,
+                "location": f"Ort {number % 11 + 1}",
+                "starts_on": first,
+                "ends_on": first + timedelta(days=3) if multi_day else None,
+                "starts_at": time(10 + number % 8, 15 * (number % 4)) if timed else None,
+                "meeting_point": "Probelokal" if number % 3 == 0 else None,
+                "meeting_at": time(9, 0) if number % 3 == 0 else None,
+                "origin": "invitation" if invitation else "own",
+                "status": status,
+                "reply_sent": invitation and status in ("accepted", "declined") and number % 4 == 1,
+                "terms": "Gage 200 Euro" if invitation else None,
+            }
+        )
+    birthday_rows = [
+        {
+            "id": uuid.uuid4(),
+            "group_id": group.id,
+            "name": f"Gast {number + 1}",
+            "day": today() - timedelta(days=60) + timedelta(days=number * 9 % 365),
+            "age": 50 + number % 40,
+            "member_kind": BIRTHDAY_KINDS[number % len(BIRTHDAY_KINDS)],
+            "gift_amount": Decimal(20 + number % 5 * 10),
+            "serenade": BIRTHDAY_SERENADES[number % len(BIRTHDAY_SERENADES)],
+            "visitors": "Vorsitz" if number % 2 == 0 else None,
+            "done": number % 5 == 0,
+        }
+        for number in range(birthdays)
+    ]
+    if appointment_rows:
+        db.execute(insert(CommitteeAppointment), appointment_rows)
+    if birthday_rows:
+        db.execute(insert(CommitteeBirthday), birthday_rows)
 
 
 def seed_calendar_feeds(db: Session, users: list[User]) -> None:
@@ -2236,7 +3079,11 @@ def describe_data(db: Session, size: SeedSize) -> dict:
         for person in identities(size.groups, size.members)
         if group_slug(person.group) in groups
     ]
-    return {"groups": groups, "users": users}
+    return {
+        "groups": groups,
+        "users": users,
+        "committee_terms": list(COMMITTEE_SUBJECTS[:COMMITTEE_TERMS]),
+    }
 
 
 def seed(db: Session, settings: Settings, size: SeedSize) -> dict:
@@ -2344,6 +3191,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--notes", type=int, default=defaults.notes)
     parser.add_argument("--contacts", type=int, default=defaults.contacts)
     parser.add_argument("--documents", type=int, default=defaults.documents)
+    parser.add_argument("--meetings", type=int, default=defaults.meetings)
+    parser.add_argument("--meeting-interval-days", type=int, default=defaults.meeting_interval_days)
     args = parser.parse_args(argv)
     if min(args.groups, args.parts) < 1 or args.members < 2:
         # Member 0 runs the scores, member 1 the inventory; both have a Locust user of their own
@@ -2351,7 +3200,9 @@ def main(argv: list[str] | None = None) -> int:
     amounts = (args.score_sets, args.setlists, args.entries, args.items, args.repertoire)
     rest = (args.returns, args.reserved, args.stocks, args.projects, args.tasks)
     records = (args.checklist_items, args.notes, args.contacts, args.documents)
-    if min(*amounts, *rest, *records) < 0:
+    if args.meeting_interval_days < 1:
+        parser.error("--meeting-interval-days must be at least 1")
+    if min(*amounts, *rest, *records, args.meetings) < 0:
         parser.error("amounts must not be negative")
     size = SeedSize(
         args.groups,
@@ -2371,6 +3222,8 @@ def main(argv: list[str] | None = None) -> int:
         args.notes,
         args.contacts,
         args.documents,
+        meetings=args.meetings,
+        meeting_interval_days=args.meeting_interval_days,
     )
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     # The reconciliation reports every account as off, which is expected after the bulk insert

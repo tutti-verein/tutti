@@ -1,0 +1,38 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Shown without JavaScript when somebody else saved the result of an item first (#595, status 409): both versions
+   side by side. "Meine übernehmen" saves the own text on top of the newer version, "Andere übernehmen" leaves
+   the page without saving. Nothing is overwritten before one of the two is chosen. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(target, _("Protokoll")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Der Punkt wurde inzwischen geändert") }}</h1>
+    <p>{{ item.title }}</p>
+  </div>
+</div>
+<p>{{ _("Jemand anderes hat dieses Ergebnis gespeichert, während du geschrieben hast. Wähle, welche Fassung gelten soll.") }}</p>
+<div class="nw-conflict-grid mb-3">
+  <div>
+    <h2 class="fs-6">{{ _("Andere Fassung") }}</h2>
+    <div class="nw-minute-text">{{ server.result or _("(leer)") }}</div>
+    <p class="small nw-muted mt-1">{{ _("Stand") }}: {{ server.outcome_label }}</p>
+  </div>
+  <div>
+    <h2 class="fs-6">{{ _("Meine Fassung") }}</h2>
+    <div class="nw-minute-text">{{ mine.result or _("(leer)") }}</div>
+    <p class="small nw-muted mt-1">{{ _("Stand") }}: {{ outcome_labels[mine.outcome] if mine.outcome else server.outcome_label }}</p>
+  </div>
+</div>
+<div class="nw-actions">
+  <a class="btn btn-outline-secondary" href="{{ target }}">{{ _("Andere übernehmen") }}</a>
+  <form method="post" action="{{ save_url }}">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ server.version }}">
+    <input type="hidden" name="result" value="{{ mine.result }}">
+    <input type="hidden" name="outcome" value="{{ mine.outcome }}">
+    <button class="btn btn-primary">{{ _("Meine übernehmen") }}</button>
+  </form>
+</div>
+{% endblock %}

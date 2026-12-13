@@ -19,6 +19,7 @@ synonyms are meant to be tuned once real scores have been measured (issue "Treff
 Nothing here touches the database except ``load_candidates``; the service stores the result.
 """
 
+import logging
 import re
 import uuid
 from collections.abc import Sequence
@@ -60,7 +61,10 @@ MAX_PARTS_PAGES = 9
 # Spellings of a tuning that count before an instrument name ("Bb Trompete", "Es-Klarinette");
 # "des", "as", "ges" and "ab" stay out, they are ordinary German or English words
 TUNING_PREFIXES = {"es", "bb", "eb", "db", "gb"}
-NUMBER_TOKEN = re.compile(r"^(?:([1-9])\.?|(i{1,3}|iv)\.?)$", re.IGNORECASE)
+# ASCII only: Unicode case folding would let "i" match the dotless "ı" or "İ", which ROMAN lacks
+NUMBER_TOKEN = re.compile(r"^(?:([1-9])\.?|(i{1,3}|iv)\.?)$", re.IGNORECASE | re.ASCII)
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -219,10 +223,12 @@ def split_numbering(line: str) -> tuple[str, list[tuple[int, int]]]:
         token = word.strip(",;:()[]")
         found = NUMBER_TOKEN.match(token)
         if found and previous not in NON_PART_WORDS:
-            value = int(found[1]) if found[1] else ROMAN[found[2].lower()]
-            numbers.append((value, len(kept)))
-        else:
-            kept.append(token)
+            value = int(found[1]) if found[1] else ROMAN.get(found[2].lower())
+            if value is not None:
+                numbers.append((value, len(kept)))
+                previous = normalize(token)
+                continue
+        kept.append(token)
         previous = normalize(token)
     return normalize(" ".join(kept)), numbers
 
@@ -351,6 +357,82 @@ def previous_tuning(previous: PageAssignment | None) -> str | None:
     return previous.tuning if previous is not None else None
 
 
+def assign_page(
+    page: PageText,
+    previous: PageAssignment | None,
+    hint: Match | None,
+    candidates: Sequence[Candidate],
+) -> PageAssignment:
+    """Assigns one page, looking at the page before it and the hint from the file name.
+
+    :param page: Header text of the page.
+    :param previous: Assignment of the page before, ``None`` for the first page.
+    :param hint: Match of the file name, ``None`` without one.
+    :param candidates: Instruments to choose from.
+    :return: The assignment of the page.
+    """
+    match = match_text(page.text.splitlines(), candidates)
+    has_previous = previous is not None and previous.instrument_id is not None
+    if match is not None and has_previous and marks_continuation(page.text):
+        # "Seite 2/3" says this page continues a part. An unsure or equal header match is
+        # more likely a title that resembles an instrument than the start of a new part.
+        same = match.candidate.instrument_id == previous.instrument_id
+        if same or match.ambiguous or match.score / 100 < CONFIDENCE_THRESHOLD:
+            match = None
+    if match is not None:
+        confidence = match.score / 100 - (AMBIGUITY_PENALTY if match.ambiguous else 0)
+        if hint and hint.candidate.instrument_id == match.candidate.instrument_id:
+            confidence = min(1.0, confidence + 0.05)  # the file name agrees
+        number = match.part_number
+        same_tuning = match.tuning is None or match.tuning == previous_tuning(previous)
+        if (
+            number is None
+            and has_previous
+            and previous.instrument_id == match.candidate.instrument_id
+            and same_tuning
+        ):
+            # The number stands on the first page only; a repeated name keeps the part whole
+            number = previous.part_number
+        tuning = match.tuning
+        if (
+            tuning is None
+            and has_previous
+            and previous.instrument_id == match.candidate.instrument_id
+            and previous.part_number == number
+        ):
+            # Likewise the tuning: "Trompete 1" after "Trompete 1 in B" is the same part
+            tuning = previous.tuning
+        current = PageAssignment(
+            page.page_number,
+            match.candidate.instrument_id,
+            number,
+            round(max(0.0, confidence), 3),
+            "header",
+            tuning,
+        )
+    elif previous is not None and previous.instrument_id is not None:
+        current = PageAssignment(
+            page.page_number,
+            previous.instrument_id,
+            previous.part_number,
+            round(previous.confidence * INHERIT_FACTOR, 3),
+            "inherited",
+            previous.tuning,
+        )
+    elif hint is not None:
+        current = PageAssignment(
+            page.page_number,
+            hint.candidate.instrument_id,
+            hint.part_number,
+            round(hint.score / 100 * FILENAME_FACTOR, 3),
+            "filename",
+            hint.tuning,
+        )
+    else:
+        current = PageAssignment(page.page_number, None, None, 0.0, "none")
+    return current
+
+
 def assign_pages(
     pages: Sequence[PageText], candidates: Sequence[Candidate], filename: str = ""
 ) -> list[PageAssignment]:
@@ -361,68 +443,21 @@ def assign_pages(
     :param filename: Name of the PDF, used only for pages that nothing else explains.
     :return: One assignment per page.
     """
-    hint = match_text([Path(filename).stem.replace("_", " ")], candidates) if filename else None
+    hint = None
+    if filename:
+        try:
+            hint = match_text([Path(filename).stem.replace("_", " ")], candidates)
+        except Exception:
+            # An odd file name only loses its hint, it must not fail the whole job
+            logger.exception("File name could not be matched, assigning without its hint")
     results: list[PageAssignment] = []
     previous: PageAssignment | None = None
     for page in pages:
-        match = match_text(page.text.splitlines(), candidates)
-        has_previous = previous is not None and previous.instrument_id is not None
-        if match is not None and has_previous and marks_continuation(page.text):
-            # "Seite 2/3" says this page continues a part. An unsure or equal header match is
-            # more likely a title that resembles an instrument than the start of a new part.
-            same = match.candidate.instrument_id == previous.instrument_id
-            if same or match.ambiguous or match.score / 100 < CONFIDENCE_THRESHOLD:
-                match = None
-        if match is not None:
-            confidence = match.score / 100 - (AMBIGUITY_PENALTY if match.ambiguous else 0)
-            if hint and hint.candidate.instrument_id == match.candidate.instrument_id:
-                confidence = min(1.0, confidence + 0.05)  # the file name agrees
-            number = match.part_number
-            same_tuning = match.tuning is None or match.tuning == previous_tuning(previous)
-            if (
-                number is None
-                and has_previous
-                and previous.instrument_id == match.candidate.instrument_id
-                and same_tuning
-            ):
-                # The number stands on the first page only; a repeated name keeps the part whole
-                number = previous.part_number
-            tuning = match.tuning
-            if (
-                tuning is None
-                and has_previous
-                and previous.instrument_id == match.candidate.instrument_id
-                and previous.part_number == number
-            ):
-                # Likewise the tuning: "Trompete 1" after "Trompete 1 in B" is the same part
-                tuning = previous.tuning
-            current = PageAssignment(
-                page.page_number,
-                match.candidate.instrument_id,
-                number,
-                round(max(0.0, confidence), 3),
-                "header",
-                tuning,
-            )
-        elif previous is not None and previous.instrument_id is not None:
-            current = PageAssignment(
-                page.page_number,
-                previous.instrument_id,
-                previous.part_number,
-                round(previous.confidence * INHERIT_FACTOR, 3),
-                "inherited",
-                previous.tuning,
-            )
-        elif hint is not None:
-            current = PageAssignment(
-                page.page_number,
-                hint.candidate.instrument_id,
-                hint.part_number,
-                round(hint.score / 100 * FILENAME_FACTOR, 3),
-                "filename",
-                hint.tuning,
-            )
-        else:
+        try:
+            current = assign_page(page, previous, hint, candidates)
+        except Exception:
+            # One odd page must not fail the whole job, it stays unassigned for the review
+            logger.exception("Page %s could not be assigned, left for review", page.page_number)
             current = PageAssignment(page.page_number, None, None, 0.0, "none")
         results.append(current)
         previous = current

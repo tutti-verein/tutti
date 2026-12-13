@@ -125,7 +125,7 @@ def jobs_of(db: DbSession, group_id: uuid.UUID) -> list[ImportJob]:
         db.scalars(
             select(ImportJob)
             .where(ImportJob.group_id == group_id)
-            .order_by(ImportJob.created_at.desc())
+            .order_by(ImportJob.created_at.desc(), ImportJob.id.desc())
         )
     )
 

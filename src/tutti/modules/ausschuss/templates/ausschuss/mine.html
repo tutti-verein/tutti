@@ -1,0 +1,110 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# "Aufgaben aus Sitzungen" under "Für mich" (#597, my_committee_tasks_page in mine_routes.py): the member's own tasks from the
+   committee minutes, also for members without the read permission. Shows title, due day, day of the meeting, status and note,
+   never the text of the agenda item. Receives ``open_tasks`` and ``done_tasks`` (tasks.OwnTask), ``done_days``,
+   ``status_labels``, ``own_statuses`` (what a member may set), ``max_note`` and ``mine_path``. Status and note are
+   changed in a modal per task (#760); the tick button sets done or open at once. ``signatures`` (#756) are the minutes that wait for
+   the member's signature, each linking to the page to sign. #}
+{% extends "group_base.html" %}
+{% macro task_row(task) %}
+<li class="nw-task" id="task-{{ task.id }}">
+  <div class="d-flex align-items-center gap-2 px-3 py-2">
+    <form method="post" action="{{ mine_path }}/{{ task.id }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="status" value="{{ 'open' if task.status.value == 'done' else 'done' }}">
+      <button class="nw-task-check-btn" aria-label="{{ _('„%(title)s“ wieder öffnen', title=task.title) if task.status.value == 'done' else _('„%(title)s“ als erledigt abhaken', title=task.title) }}" title="{{ _('Wieder öffnen') if task.status.value == 'done' else _('Abhaken') }}">
+        <i class="bi bi-{{ 'check-circle-fill' if task.status.value == 'done' else 'circle' }}" aria-hidden="true"></i>
+      </button>
+    </form>
+    <div class="nw-grow">
+      <strong class="nw-task-title">{{ task.title }}</strong>
+      <small>
+        {%- if task.due_on %}<i class="bi bi-calendar" aria-hidden="true"></i> {{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}{% else %}{{ _("ohne Termin") }}{% endif %}
+        · {{ _("Sitzung vom %(day)s", day=task.meeting_day|date_de) }}
+      </small>
+      <span class="nw-task-badges">
+        {% if task.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        {% if task.status.value == "in_progress" %}<span class="nw-badge nw-badge-accent">{{ status_labels[task.status] }}</span>{% elif task.status.value == "done" %}<span class="nw-badge nw-badge-ok">{{ status_labels[task.status] }}</span>{% endif %}
+      </span>
+      {% if task.note %}<div class="nw-prep">{{ task.note|markdown }}</div>{% endif %}
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#task-modal-{{ task.id }}" aria-label="{{ _("„%(title)s“ bearbeiten", title=task.title) }}" title="{{ _("Status und Notiz") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+  </div>
+</li>
+{% endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Aufgaben aus Sitzungen") }}</h1>
+    <p>{{ _("Was dir im Ausschuss von %(group_name)s zugeteilt ist. Mehr vom Protokoll siehst du hier nicht.", group_name=ctx.group.name) }}</p>
+  </div>
+</div>
+
+{% if signatures %}
+<section class="nw-section" id="unterschriften" aria-labelledby="unterschriften-heading">
+  <h2 id="unterschriften-heading">{{ _("Wartet auf Unterschrift") }} <span class="nw-badge">{{ signatures|length }}</span></h2>
+  <ul class="nw-list">
+    {% for waiting in signatures %}
+    <li>
+      <a href="/g/{{ ctx.group.slug }}{{ sign_path(waiting.meeting.id) }}">
+        <div class="nw-grow">
+          <strong>{{ waiting.meeting.title }}</strong>
+          <small>{{ _("Sitzung vom %(day)s", day=waiting.meeting.day|date_de) }} · {% if waiting.on_device %}{{ _("%(name)s unterzeichnet an diesem Gerät", name=waiting.person) }}{% else %}{{ _("Unterzeichnen als %(role)s", role=waiting.label) }}{% endif %}</small>
+          <span class="nw-task-badges"><span class="nw-badge nw-badge-warn">{{ _("Wartet auf Unterschrift") }}</span></span>
+        </div>
+        <i class="bi bi-chevron-right nw-muted" aria-hidden="true"></i>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="nw-section" id="aufgaben" aria-labelledby="aufgaben-heading">
+  <h2 id="aufgaben-heading">{{ _("Offene Aufgaben") }}{% if open_tasks %} <span class="nw-badge">{{ open_tasks|length }}</span>{% endif %}</h2>
+  {% if open_tasks %}
+  <ul class="nw-list nw-task-list">{% for task in open_tasks %}{{ task_row(task) }}{% endfor %}</ul>
+  {% else %}
+  <p class="nw-muted">{{ _("Dir ist gerade keine offene Aufgabe aus einer Sitzung zugewiesen.") }}</p>
+  {% endif %}
+</section>
+
+<section class="nw-section" id="erledigt" aria-labelledby="erledigt-heading">
+  <h2 id="erledigt-heading">{{ _("Kürzlich erledigt") }}{% if done_tasks %} <span class="nw-badge">{{ done_tasks|length }}</span>{% endif %}</h2>
+  {% if done_tasks %}
+  <ul class="nw-list nw-task-list">{% for task in done_tasks %}{{ task_row(task) }}{% endfor %}</ul>
+  {% else %}
+  <p class="nw-muted">{{ _("In den letzten %(days)s Tagen nichts erledigt.", days=done_days) }}</p>
+  {% endif %}
+</section>
+
+{% for task in open_tasks + done_tasks %}
+<div class="modal fade" id="task-modal-{{ task.id }}" tabindex="-1" aria-labelledby="task-modal-title-{{ task.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ mine_path }}/{{ task.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="task-modal-title-{{ task.id }}">{{ task.title }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="task-status-{{ task.id }}">{{ _("Status") }}</label>
+          <select class="form-select" id="task-status-{{ task.id }}" name="status">
+            {% for value in own_statuses %}<option value="{{ value.value }}"{% if value == task.status %} selected{% endif %}>{{ status_labels[value] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="task-note-{{ task.id }}">{{ _("Notiz") }}</label>
+          <textarea class="form-control" id="task-note-{{ task.id }}" name="note" rows="4" maxlength="{{ max_note }}">{{ task.note or "" }}</textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

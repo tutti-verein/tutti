@@ -24,6 +24,7 @@ from sqlalchemy import select
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
 from tutti.db import DbSession
+from tutti.errors import FieldError
 from tutti.filestore import file_store
 from tutti.flash import flash
 from tutti.groups.routes import not_found, redirect_to
@@ -1270,9 +1271,13 @@ def retire_item_route(
     try:
         day = date.fromisoformat(retired_on) if retired_on.strip() else today()
     except ValueError:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _("Bitte ein gültiges Datum.")) from None
+        raise FieldError(
+            status.HTTP_400_BAD_REQUEST, _("Bitte ein gültiges Datum."), "retired_on"
+        ) from None
     if day > today():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, _("Das Datum liegt in der Zukunft."))
+        raise FieldError(
+            status.HTTP_400_BAD_REQUEST, _("Das Datum liegt in der Zukunft."), "retired_on"
+        )
     try:
         retire_item(db, visible.item, day, reason)
     except InventoryError as error:

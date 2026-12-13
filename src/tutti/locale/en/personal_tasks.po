@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the shared task list, the own committee tasks and the handover of tasks (#597).
+# One file per area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Alle meine Aufgaben"
+msgstr "All my tasks"
+
+msgid "Alle Aufgaben"
+msgstr "All tasks"
+
+msgid "Deine Aufgaben aus allen Bereichen auf einer Liste."
+msgstr "Your tasks from all areas in one list."
+
+msgid "Aufgaben aus %(modules)s"
+msgstr "Tasks from %(modules)s"
+
+msgid "Aufgaben aus Sitzungen"
+msgstr "Tasks from meetings"
+
+msgid "Sitzungsaufgaben"
+msgstr "Meeting tasks"
+
+msgid "Aufgaben aus Sitzungen ({count})"
+msgstr "Tasks from meetings ({count})"
+
+msgid "Aufgaben, die dir im Ausschuss zugeteilt sind."
+msgstr "Tasks assigned to you in the committee."
+
+msgid "Was dir im Ausschuss von %(group_name)s zugeteilt ist. Mehr vom Protokoll siehst du hier nicht."
+msgstr "What is assigned to you in the committee of %(group_name)s. You see nothing else of the minutes here."
+
+msgid "Dir ist gerade keine offene Aufgabe aus einer Sitzung zugewiesen."
+msgstr "No open task from a meeting is assigned to you right now."
+
+msgid "In den letzten %(days)s Tagen nichts erledigt."
+msgstr "Nothing finished in the last %(days)s days."
+
+msgid "Sitzung vom {day}"
+msgstr "Meeting of {day}"
+
+msgid "Sitzung vom %(day)s"
+msgstr "Meeting of %(day)s"
+
+msgid "Der Status darf nicht leer sein."
+msgstr "The status must not be empty."
+
+msgid "Diesen Status setzt der Ausschuss."
+msgstr "The committee sets this status."
+
+msgid "Diese Aufgabe entfällt, das ändern nur die Zuständigen im Ausschuss."
+msgstr "This task is dropped, only those responsible in the committee change that."
+
+msgid "Die Aufgabe ist an ein Projekt übergeben, dort wird sie weiterbearbeitet."
+msgstr "The task was handed over to a project, it is worked on there."
+
+msgid "Die Aufgabe ist schon übergeben."
+msgstr "The task has already been handed over."
+
+msgid "Nur eine offene Aufgabe lässt sich übergeben."
+msgstr "Only an open task can be handed over."
+
+msgid "Aufgaben vertraulicher Punkte bleiben im Protokoll, sie lassen sich nicht übergeben."
+msgstr "Tasks of confidential items stay in the minutes, they cannot be handed over."
+
+msgid "Aus der Ausschusssitzung vom {day}."
+msgstr "From the committee meeting of {day}."
+
+msgid "Übergeben"
+msgstr "Handed over"
+
+msgid "Das Projekt ist abgeschlossen, es nimmt keine Aufgabe mehr an."
+msgstr "The project is over, it takes no more tasks."

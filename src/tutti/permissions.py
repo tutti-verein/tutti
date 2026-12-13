@@ -33,12 +33,16 @@ class Permission:
         ticking off one's own tasks (``organisation.eigene``, #441)
     :param personal: whether it only concerns the member's own things (seeing the own issued
         equipment, ticking off the own tasks), so it is no right to write in the module (#666)
+    :param assistant_blocked: whether an AI assistant never holds it, whatever the member holds:
+        calls through the MCP server are made without it (``access.load_group_context``), because
+        what the server delivers goes to the provider of the model (#602)
     """
 
     key: str
     label: str
     for_members: bool = False
     personal: bool = False
+    assistant_blocked: bool = False
 
 
 CORE_PERMISSIONS = (

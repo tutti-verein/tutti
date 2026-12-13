@@ -19,6 +19,7 @@ from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, Overvi
 
 # Numbers every change of score sets and setlists for the offline sync, whatever writes them
 from tutti.modules.noten import sync  # noqa: F401
+from tutti.modules.noten.export_tables import NOTEN_TABLE_SCHEMAS, noten_tables
 from tutti.modules.noten.history import HISTORY_KIND
 from tutti.modules.noten.links import LINK_KIND
 from tutti.modules.noten.loans import LEND, LOAN_KIND
@@ -249,4 +250,8 @@ MODULE = ModuleSpec(
     stat_snapshot=stat_snapshot,
     overview_figures=overview_figures,
     overview_charts=overview_charts,
+    table_export=noten_tables,
+    # Whoever writes in the archive sets it up (#728); nothing in its tables is restricted
+    export_permission="noten.schreiben",
+    table_schemas=NOTEN_TABLE_SCHEMAS,
 )

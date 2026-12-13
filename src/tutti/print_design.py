@@ -22,9 +22,11 @@ unchecked and MuPDF would resolve its file and URL references. Since #681 an SVG
 print PNG next to it in the file store (``<logo name>.print.png``, see ``print_logo_name``): the
 upload creates it, an older SVG logo gets it on the first drawing (``ensure_print_logo``), and
 replacing or removing the logo deletes it. A failed conversion leaves ``<logo name>.print.failed``
-so it is not retried. Embedded raster images (``data:``) of an SVG logo are left out of the print
-PNG. It is made by ``tutti.svg_logo``, which cleans the SVG
-(no DTD, entities, scripts or external references) before MuPDF draws it. PNG, JPEG and WebP are
+so it is not retried; the marker holds ``PRINT_CHECK_VERSION``, and one from an older check is
+ignored so a logo the check now accepts gets its PNG (#832). Embedded raster images (``data:``)
+of an SVG logo are left out of the print PNG. It is
+made by ``tutti.svg_logo``, which cleans the SVG (no entities, scripts or external references)
+before MuPDF draws it. PNG, JPEG and WebP are
 read with Pillow, limited to their parsers and a pixel count, and converted to a small PNG. When an
 SVG cannot be converted, sheets go without logo and the settings page says so. A font that
 fontTools or PyMuPDF cannot handle is dropped with a warning; the sheet then uses Inter like a
@@ -53,6 +55,10 @@ BLACK: RGB = (0, 0, 0)
 HEADING_FONT = "nw-heading"
 # Logos are drawn at most this many pixels on the long edge, enough for 25 mm at 300 dpi
 LOGO_EDGE = 600
+# Content of the ``.print.failed`` marker: the version of the SVG check that refused the logo.
+# Raise it whenever the check changes so that logos it refused before may now pass (a marker with
+# another content is ignored and the conversion tried again). 2: DOCTYPE lines allowed (#832).
+PRINT_CHECK_VERSION = b"2"
 # Formats of a logo that end up on a printed sheet directly; an SVG goes through its print PNG
 LOGO_FORMATS = ("png", "jpg", "webp")
 # Pillow parsers allowed to read a logo, matching the formats above
@@ -118,6 +124,30 @@ def print_failed_name(logo_name: str) -> str:
     return f"{logo_name.rsplit('.', 1)[0]}.print.failed"
 
 
+def print_conversion_failed(store: FileStore, group: Group) -> bool:
+    """Tells whether the SVG logo of a group was refused by the current SVG check.
+
+    A marker written by an older check (other content, e.g. the empty ones from before #832)
+    does not count, so ``ensure_print_logo`` tries again.
+
+    :param store: Storage of the instance.
+    :param group: The group; it must have a logo.
+    :return: ``True`` when a marker of the current ``PRINT_CHECK_VERSION`` exists.
+    """
+    assert group.logo_path is not None
+    key = f"{group.id}/{print_failed_name(group.logo_path)}"
+    # The size check is cheap and keeps the common case (no marker) free of a download from S3;
+    # the content is read only for an existing marker, which is rare.
+    if store.size(key) is None:
+        return False
+    try:
+        with store.local_path(key) as path:
+            return path.read_bytes() == PRINT_CHECK_VERSION
+    except OSError:
+        # Unreadable or vanished marker: treat it like an obsolete one and try again
+        return False
+
+
 def is_svg_logo(group: Group) -> bool:
     """Tells whether the logo of a group is an SVG.
 
@@ -132,8 +162,9 @@ def ensure_print_logo(store: FileStore, group: Group) -> bool:
 
     Called on upload and, for logos uploaded before #681, on the first drawing. A conversion that
     fails for the SVG itself (unsafe, broken, too large) leaves a marker file
-    (``print_failed_name``) so neither a drawing nor the settings page tries again; only a new
-    upload (which deletes the marker) does. A failing store is no verdict on the SVG: it is
+    (``print_failed_name``, content ``PRINT_CHECK_VERSION``) so neither a drawing nor the settings
+    page tries again; only a new upload (which deletes the marker) or a marker of an older check
+    does. A failing store is no verdict on the SVG: it is
     logged, leaves no marker and is retried next time. The PNG is a few KB; its storage is booked
     by ``refresh_storage`` on upload and by the nightly reconcile for older logos, the drawing
     path has no database session.
@@ -154,7 +185,7 @@ def ensure_print_logo(store: FileStore, group: Group) -> bool:
     try:
         if store.size(target) is not None:
             return True
-        if store.size(marker) is not None:
+        if print_conversion_failed(store, group):
             return False
         try:
             with (
@@ -165,9 +196,15 @@ def ensure_print_logo(store: FileStore, group: Group) -> bool:
             if len(content) > MAX_LOGO_BYTES:
                 raise UnprintableSvg("SVG too large")
             store.write_bytes(target, rasterize_svg(content, LOGO_EDGE))
-        except UnprintableSvg:
-            logger.warning("SVG logo of group %s cannot be printed", group.id)
-            store.write_bytes(marker, b"")
+            try:
+                # A marker of an older check is obsolete now
+                store.delete(marker)
+            # The PNG exists and is checked first, so a stale marker left behind is harmless
+            except Exception:
+                logger.warning("Old print marker of group %s not deleted", group.id, exc_info=True)
+        except UnprintableSvg as error:
+            logger.warning("SVG logo of group %s cannot be printed: %s", group.id, error)
+            store.write_bytes(marker, PRINT_CHECK_VERSION)
             return False
     except Exception:  # store errors (OSError, botocore ClientError) must not break a PDF
         logger.warning("SVG logo of group %s not converted, store failed", group.id, exc_info=True)

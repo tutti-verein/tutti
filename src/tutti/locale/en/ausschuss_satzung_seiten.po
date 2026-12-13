@@ -1,0 +1,317 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the administration pages of the regulations of the club (#752): list, versions,
+# outline editor and pasted text. tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Satzung und Ordnungen"
+msgstr "Statute and regulations"
+
+msgid "§ {number} kommt doppelt vor."
+msgstr "§ {number} appears twice."
+
+msgid "§ {number} fehlt."
+msgstr "§ {number} is missing."
+
+msgid "§ {first} bis § {last} fehlen."
+msgstr "§ {first} to § {last} are missing."
+
+msgid "Nummernsprung: § {number} steht nach § {before}."
+msgstr "Number out of order: § {number} comes after § {before}."
+
+msgid "§ {number} hat keinen Text."
+msgstr "§ {number} has no text."
+
+msgid "§ {section}: Absatz ({number}) fehlt oder steht an anderer Stelle."
+msgstr "§ {section}: paragraph ({number}) is missing or stands elsewhere."
+
+msgid "Text vor dem ersten § wurde nicht übernommen: „{text}“"
+msgstr "Text before the first § was not taken over: “{text}”"
+
+msgid "Es wurde kein Paragraph (§) erkannt."
+msgstr "No section (§) was recognised."
+
+msgid "Text übernommen: {count} Paragraphen. Bitte noch einmal durchsehen."
+msgstr "Text taken over: {count} sections. Please read it through once more."
+
+msgid "Bitte eine Art wählen."
+msgstr "Please choose a kind."
+
+msgid "Ordnung „{title}“ angelegt."
+msgstr "Regulation “{title}” created."
+
+msgid "Ordnung gespeichert."
+msgstr "Regulation saved."
+
+msgid "Ordnung „{title}“ gelöscht."
+msgstr "Regulation “{title}” deleted."
+
+msgid "Neue Fassung angelegt."
+msgstr "New version created."
+
+msgid "Satzung"
+msgstr "Statute"
+
+msgid "Geschäftsordnung"
+msgstr "Rules of procedure"
+
+msgid "Jugendordnung"
+msgstr "Youth regulations"
+
+msgid "Beitragsordnung"
+msgstr "Fee regulations"
+
+msgid "Sonstige Ordnung"
+msgstr "Other regulation"
+
+msgid "Name der Fassung gespeichert."
+msgstr "Name of the version saved."
+
+msgid "Beschlossen"
+msgstr "Adopted"
+
+msgid "Entwurf gelöscht."
+msgstr "Draft deleted."
+
+msgid "In Kraft"
+msgstr "In force"
+
+msgid "Abgelöst"
+msgstr "Superseded"
+
+msgid "Fassung als beschlossen eingetragen."
+msgstr "Version recorded as adopted."
+
+msgid "Fassung in Kraft gesetzt."
+msgstr "Version put in force."
+
+msgid "§ {number} hinzugefügt."
+msgstr "§ {number} added."
+
+msgid "Paragraph gespeichert."
+msgstr "Section saved."
+
+msgid "Paragraph entfernt."
+msgstr "Section removed."
+
+msgid "Absatz hinzugefügt."
+msgstr "Paragraph added."
+
+msgid "Absatz gespeichert."
+msgstr "Paragraph saved."
+
+msgid "Absatz entfernt."
+msgstr "Paragraph removed."
+
+msgid "Das Beschließen und Inkraftsetzen einer Fassung"
+msgstr "Adopting a version and putting it in force"
+
+msgid "Die bisherige Gliederung des Entwurfs wird ersetzt. Fortfahren?"
+msgstr "The current outline of the draft will be replaced. Continue?"
+
+msgid "Nach dem Übernehmen kannst du jeden Paragraphen und Absatz noch ändern."
+msgstr "After taking it over you can still change every section and paragraph."
+
+msgid "Aus diesem Text konnte keine Gliederung erstellt werden. Jeder Paragraph beginnt mit „§“ und seiner Nummer."
+msgstr "No outline could be made from this text. Every section starts with “§” and its number."
+
+msgid "z. B. Fassung 2027"
+msgstr "e.g. Version 2027"
+
+msgid "Der Entwurf beginnt als Kopie der geltenden Fassung, ohne geltende Fassung ist er leer."
+msgstr "The draft starts as a copy of the version in force; without one it is empty."
+
+msgid "Entwurf anlegen"
+msgstr "Create draft"
+
+msgid "Alle Ordnungen"
+msgstr "All regulations"
+
+msgid "Neue Fassung"
+msgstr "New version"
+
+msgid "Fassungen"
+msgstr "Versions"
+
+msgid "Fassung ohne Namen"
+msgstr "Unnamed version"
+
+msgid "Beschlossen am"
+msgstr "Adopted on"
+
+msgid "Noch nicht beschlossen"
+msgstr "Not adopted yet"
+
+msgid "In Kraft ab"
+msgstr "In force from"
+
+msgid "Noch keine Fassung."
+msgstr "No version yet."
+
+msgid "Lege eine neue Fassung an und füge den Text der Ordnung ein. Sie bleibt ein Entwurf, bis sie beschlossen und in Kraft gesetzt ist."
+msgstr "Create a new version and add the text of the regulation. It stays a draft until it is adopted and put in force."
+
+msgid "Eine Ordnung mit beschlossenen Fassungen bleibt erhalten, sie ist der Nachweis, was galt."
+msgstr "A regulation with adopted versions is kept; it is the record of what applied."
+
+msgid "Ordnung „%(title)s“ wirklich löschen? Der Entwurf geht mit verloren."
+msgstr "Really delete the regulation “%(title)s”? The draft is lost with it."
+
+msgid "Ordnung löschen"
+msgstr "Delete regulation"
+
+msgid "Ordnung bearbeiten"
+msgstr "Edit regulation"
+
+msgid "In Kraft setzen"
+msgstr "Put in force"
+
+msgid "Zum Beispiel der Tag der Eintragung ins Vereinsregister. Die bisher geltende Fassung gilt ab diesem Tag als abgelöst."
+msgstr "For example the day of the entry in the register of associations. The version in force until now counts as superseded from this day."
+
+msgid "Paragraph bearbeiten"
+msgstr "Edit section"
+
+msgid "Paragraph hinzufügen"
+msgstr "Add section"
+
+msgid "Ohne Zeichen §, zum Beispiel 8 oder 8a."
+msgstr "Without the sign §, for example 8 or 8a."
+
+msgid "Absatz in § %(number)s"
+msgstr "Paragraph in § %(number)s"
+
+msgid "Ohne Klammern, zum Beispiel 1. Leer lassen für einen Absatz ohne Nummer."
+msgstr "Without brackets, for example 1. Leave empty for a paragraph without a number."
+
+msgid "Aufzählungen beginnen mit „- “ in einer eigenen Zeile."
+msgstr "Lists start with “- ” on a line of their own."
+
+msgid "Text einfügen"
+msgstr "Paste text"
+
+msgid "Text der Ordnung"
+msgstr "Text of the regulation"
+
+msgid "Kopiere den Text aus dem PDF oder Word-Dokument hierher. Tutti erkennt „§ 1 Name“, Absätze wie „(1)“ und Aufzählungen. Seitenzahlen und Kopfzeilen bleiben im Text, die Vorschau zeigt sie."
+msgstr "Copy the text from the PDF or Word document into this field. Tutti recognises “§ 1 Name”, paragraphs like “(1)” and lists. Page numbers and running headers stay in the text; the preview shows them."
+
+msgid "Als beschlossen eintragen"
+msgstr "Record as adopted"
+
+msgid "Beschlossen von"
+msgstr "Adopted by"
+
+msgid "z. B. Mitgliederversammlung"
+msgstr "e.g. general meeting"
+
+msgid "Beschluss (optional)"
+msgstr "Decision (optional)"
+
+msgid "– kein Beschluss verknüpft –"
+msgstr "– no decision linked –"
+
+msgid "Danach ist der Text nicht mehr zu bearbeiten. Mitglieder sehen die Fassung erst, wenn sie in Kraft ist."
+msgstr "After this the text can no longer be edited. Members see the version only once it is in force."
+
+msgid "Noch kein Paragraph."
+msgstr "No section yet."
+
+msgid "Füge den Text aus dem PDF oder Word-Dokument ein, Tutti erkennt Paragraphen und Absätze. Du siehst das Ergebnis vor dem Übernehmen."
+msgstr "Paste the text from the PDF or Word document; Tutti recognises sections and paragraphs. You see the result before taking it over."
+
+msgid "Diese Fassung hat keinen Text."
+msgstr "This version has no text."
+
+msgid "Name ändern"
+msgstr "Change name"
+
+msgid "Entwurf wirklich löschen? Die Gliederung geht verloren."
+msgstr "Really delete the draft? The outline is lost."
+
+msgid "Entwurf löschen"
+msgstr "Delete draft"
+
+msgid "Alle Fassungen"
+msgstr "All versions"
+
+msgid "Diese Fassung ist nicht mehr zu bearbeiten. Für Änderungen legst du bei der Ordnung eine neue Fassung an."
+msgstr "This version can no longer be edited. To change it, create a new version of the regulation."
+
+msgid "Gliederung"
+msgstr "Outline"
+
+msgid "§ %(number)s nach oben"
+msgstr "Move § %(number)s up"
+
+msgid "§ %(number)s nach unten"
+msgstr "Move § %(number)s down"
+
+msgid "§ %(number)s mit allen Absätzen entfernen?"
+msgstr "Remove § %(number)s with all its paragraphs?"
+
+msgid "§ %(number)s entfernen"
+msgstr "Remove § %(number)s"
+
+msgid "Absatz nach oben"
+msgstr "Move paragraph up"
+
+msgid "Absatz nach unten"
+msgstr "Move paragraph down"
+
+msgid "Diesen Absatz entfernen?"
+msgstr "Remove this paragraph?"
+
+msgid "Absatz entfernen"
+msgstr "Remove paragraph"
+
+msgid "Dieser Paragraph hat noch keinen Absatz."
+msgstr "This section has no paragraph yet."
+
+msgid "Absatz hinzufügen"
+msgstr "Add paragraph"
+
+msgid "Satzung, Geschäftsordnung und weitere Ordnungen des Vereins, gegliedert nach Paragraphen und mit Fassungen. Jeder Verein trägt seine eigenen Texte ein."
+msgstr "Statute, rules of procedure and other regulations of the club, divided into sections and with versions. Every club enters its own texts."
+
+msgid "Neue Ordnung"
+msgstr "New regulation"
+
+msgid "Geltende Fassung"
+msgstr "Version in force"
+
+msgid "ohne Namen"
+msgstr "unnamed"
+
+msgid "seit"
+msgstr "since"
+
+msgid "Noch keine Fassung in Kraft."
+msgstr "No version in force yet."
+
+msgid "Entwurf vorhanden"
+msgstr "Draft exists"
+
+msgid "Noch keine Ordnung."
+msgstr "No regulation yet."
+
+msgid "Lege die Satzung an und füge ihren Text danach ein. Die Mitglieder lesen sie später im Menü des Moduls."
+msgstr "Create the statute and add its text afterwards. Members read it later in the menu of the module."
+
+msgid "Eine Gruppe hat genau eine Satzung, die übrigen Ordnungen beliebig viele."
+msgstr "A group has exactly one statute and any number of other regulations."
+
+msgid "z. B. Satzung"
+msgstr "e.g. Statute"
+
+msgid "%(num)s Paragraph erkannt."
+msgid_plural "%(num)s Paragraphen erkannt."
+msgstr[0] "%(num)s section recognised."
+msgstr[1] "%(num)s sections recognised."
+
+msgid "Der Entwurf wurde inzwischen geändert. Bitte neu laden."
+msgstr "The draft has changed in the meantime. Please reload."

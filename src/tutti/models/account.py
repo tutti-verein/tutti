@@ -78,7 +78,10 @@ class AccountExport(Base):
     """Export of everything an account holds, built in the background as a ZIP file.
 
     The file lies below ``DATA_DIR/accounts/<account_id>/exports`` and is removed after a few
-    days; the row stays as a record.
+    days; the row stays as a record. The export of a single module of one group (#728) is the
+    same job with ``group_id`` and ``module_key`` set; ``granted`` holds the restricted
+    permissions the requester held (``ModuleSpec.export_rights``), which decide what the archive
+    leaves out. Account exports have all three empty.
     """
 
     __tablename__ = "account_exports"
@@ -89,6 +92,11 @@ class AccountExport(Base):
     requested_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    group_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    module_key: Mapped[str | None] = mapped_column(String(32))
+    granted: Mapped[list[str] | None] = mapped_column(ARRAY(String))
     file_name: Mapped[str | None]
     size_bytes: Mapped[int | None]
     error: Mapped[str | None] = mapped_column(Text)

@@ -153,7 +153,7 @@ def my_recently_done(db: Session, ctx: GroupContext) -> list[MyTask]:
             PlanningTask.status == TaskStatus.DONE,
             PlanningTask.completed_at >= since,
         )
-        .order_by(PlanningTask.completed_at.desc())
+        .order_by(PlanningTask.completed_at.desc(), PlanningTask.id.desc())
     ).all()
     return _with_notes(db, ctx, [OpenTask(task, project, False) for task, project in rows])
 

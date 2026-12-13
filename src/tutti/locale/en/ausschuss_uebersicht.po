@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss": start page, search and figures (#600). One file per area keeps parallel
+# changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Dieses Jahr gibt es nicht, der Filter ist aus."
+msgstr "That year does not exist, the filter is off."
+
+msgid "Sitzungen in diesem Jahr"
+msgstr "Meetings this year"
+
+msgid "Beschlüsse in diesem Jahr"
+msgstr "Decisions this year"
+
+msgid "Sitzungen im laufenden Jahr"
+msgstr "Meetings in the current year"
+
+msgid "Offene Aufgaben aus Sitzungen"
+msgstr "Open tasks from meetings"
+
+msgid "Überfällige Aufgaben aus Sitzungen"
+msgstr "Overdue tasks from meetings"
+
+msgid "Beschlüsse im laufenden Jahr"
+msgstr "Decisions in the current year"
+
+msgid "fällig seit %(due_on)s"
+msgstr "due since %(due_on)s"
+
+msgid "Keine Aufgabe ist überfällig."
+msgstr "No task is overdue."
+
+msgid "%(num)s Aufgabe ist noch offen."
+msgid_plural "%(num)s Aufgaben sind noch offen."
+msgstr[0] "%(num)s task is still open."
+msgstr[1] "%(num)s tasks are still open."
+
+msgid "Einladungen ohne Entscheidung"
+msgstr "Invitations without a decision"
+
+msgid "Alle Einladungen sind beantwortet."
+msgstr "All invitations have been answered."
+
+msgid "Bis %(day)s"
+msgstr "Until %(day)s"
+
+msgid "In dieser Zeit hat niemand Geburtstag."
+msgstr "Nobody has a birthday in this time."
+
+msgid "Letztes Protokoll"
+msgstr "Latest minutes"
+
+msgid "%(num)s Beschluss"
+msgid_plural "%(num)s Beschlüsse"
+msgstr[0] "%(num)s decision"
+msgstr[1] "%(num)s decisions"
+
+msgid "Noch kein Protokoll ist abgeschlossen."
+msgstr "No minutes have been closed yet."
+
+msgid "Offene Entwürfe"
+msgstr "Open drafts"
+
+msgid "Alle Protokolle sind abgeschlossen."
+msgstr "All minutes are closed."
+
+msgid "Was ansteht: die nächste Sitzung, Aufgaben, Einladungen und das letzte Protokoll."
+msgstr "What is coming up: the next meeting, tasks, invitations and the latest minutes."
+
+msgid "Eingereichte Themen"
+msgstr "Submitted topics"
+
+msgid "%(num)s Thema wartet auf die Tagesordnung."
+msgid_plural "%(num)s Themen warten auf die Tagesordnung."
+msgstr[0] "%(num)s topic is waiting for an agenda."
+msgstr[1] "%(num)s topics are waiting for an agenda."
+
+msgid "Es wartet kein eingereichtes Thema."
+msgstr "No submitted topic is waiting."
+
+msgid "Im Ausschuss suchen"
+msgstr "Search the committee"
+
+msgid "Nächste Sitzung"
+msgstr "Next meeting"
+
+msgid "Auf der Tagesordnung steht noch kein Punkt."
+msgstr "There is no item on the agenda yet."
+
+msgid "Keine Sitzung geplant."
+msgstr "No meeting planned."
+
+msgid "Lege die nächste Sitzung an, am besten aus einer Vorlage."
+msgstr "Create the next meeting, best from a template."
+
+msgid "Sobald eine Sitzung geplant ist, steht sie hier mit ihrer Tagesordnung."
+msgstr "As soon as a meeting is planned, it appears here with its agenda."
+
+msgid "Zur Sitzung"
+msgstr "To the meeting"
+
+msgid "Zu den Sitzungen"
+msgstr "To the meetings"
+
+msgid "und %(num)s weitere Aufgabe"
+msgid_plural "und %(num)s weitere Aufgaben"
+msgstr[0] "and %(num)s more task"
+msgstr[1] "and %(num)s more tasks"
+
+msgid "Dir ist gerade keine offene Aufgabe aus einer Sitzung zugeteilt."
+msgstr "No open task from a meeting is assigned to you right now."
+
+msgid "Findet, was der Ausschuss besprochen hat: in Punkten, Ergebnissen, Beschlüssen, Aufgaben und Themen, dazu der Text der geltenden Satzung und Ordnungen."
+msgstr "Finds what the committee discussed: in items, results, decisions, tasks and topics, plus the text of the regulations in force."
+
+msgid "Suchbegriff"
+msgstr "Search term"
+
+msgid "Suchbegriff, auch mehrere Wörter oder „genaue Phrase“"
+msgstr "Search term, also several words or “exact phrase”"
+
+msgid "Was suchst du?"
+msgstr "What are you looking for?"
+
+msgid "Gib einen Begriff ein, etwa den Namen eines Vorhabens. Ein kleiner Tippfehler macht nichts."
+msgstr "Enter a term, such as the name of a plan. A small typo does not matter."
+
+msgid "Nichts gefunden."
+msgstr "Nothing found."
+
+msgid "Zu „%(query)s“ gibt es keinen Treffer. Probiere ein anderes Wort oder nimm einen Filter heraus."
+msgstr "There is no hit for “%(query)s”. Try another word or remove a filter."
+
+msgid "%(num)s Treffer"
+msgid_plural "%(num)s Treffer"
+msgstr[0] "%(num)s hit"
+msgstr[1] "%(num)s hits"

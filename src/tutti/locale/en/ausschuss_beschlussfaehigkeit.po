@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the rules of procedure of the committee (#754): quorum, majorities, deciding vote, chair. tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Der Stichentscheid braucht ein Ergebnis."
+msgstr "The deciding vote needs a result."
+
+msgid "Mehrheit"
+msgstr "Majority"
+
+msgid "Stichentscheid"
+msgstr "Deciding vote"
+
+msgid "Ergebnis des Stichentscheids"
+msgstr "Result of the deciding vote"
+
+msgid "Beschlussfähig"
+msgstr "Quorate"
+
+msgid "Beschlussfähigkeit"
+msgstr "Quorum"
+
+msgid "Anteil für die Beschlussfähigkeit"
+msgstr "Share required for a quorum"
+
+msgid "Online zählt als anwesend"
+msgstr "Online counts as present"
+
+msgid "Standardmehrheit"
+msgstr "Default majority"
+
+msgid "Stichentscheid der Leitung"
+msgstr "Deciding vote of the chair"
+
+msgid "Leitung laut Ämtern"
+msgstr "Chair from the offices"
+
+msgid "Der Anteil für die Beschlussfähigkeit muss zwischen 1/100 und 1 liegen."
+msgstr "The share required for a quorum must be between 1/100 and 1."
+
+msgid "Diese Unterschriftszeile ist unbekannt."
+msgstr "This line to sign is unknown."
+
+msgid "Höchstens {limit} Unterschriftszeilen sind möglich."
+msgstr "At most {limit} lines to sign are possible."
+
+msgid "In den Ämtern ist kein Vorsitz eingetragen."
+msgstr "No chair is entered in the offices."
+
+msgid "Kein Vorsitz ist anwesend. Die Anwesenden bestimmen die Leitung."
+msgstr "No chair is present. Those present choose who chairs."
+
+msgid "Bitte eine Mehrheit wählen."
+msgstr "Please choose a majority."
+
+msgid "{present} von {members}"
+msgstr "{present} of {members}"
+
+msgid "festgestellt, ohne Rücksicht auf die Zahl ({counted})"
+msgstr "established, regardless of the number ({counted})"
+
+msgid "festgestellt ({counted})"
+msgstr "established ({counted})"
+
+msgid "nicht festgestellt ({counted}, nötig {required})"
+msgstr "not established ({counted}, {required} needed)"
+
+msgid "Mehrheit: {majority}"
+msgstr "Majority: {majority}"
+
+msgid "angenommen"
+msgstr "accepted"
+
+msgid "abgelehnt"
+msgstr "rejected"
+
+msgid "Stichentscheid der Leitung: {result}"
+msgstr "Deciding vote of the chair: {result}"
+
+msgid "Gremium nicht beschlussfähig"
+msgstr "Committee not quorate"
+
+msgid "Weitere Unterschrift"
+msgstr "Further signature"
+
+msgid "Einfache Mehrheit"
+msgstr "Simple majority"
+
+msgid "2/3-Mehrheit"
+msgstr "2/3 majority"
+
+msgid "3/4-Mehrheit"
+msgstr "3/4 majority"
+
+msgid "Regeln gespeichert. Bereits angelegte Sitzungen behalten ihre Regeln."
+msgstr "Rules saved. Meetings already created keep their rules."
+
+msgid "Es ist kein Vorsitz zum Übernehmen anwesend."
+msgstr "No chair is present to adopt."
+
+msgid "Die Leitung ist übernommen."
+msgstr "The chair has been adopted."
+
+msgid "Zähler und Nenner des Anteils müssen ganze Zahlen sein."
+msgstr "Numerator and denominator of the share must be whole numbers."
+
+msgid "Bitte die Art der Beschlussfähigkeit wählen."
+msgstr "Please choose the kind of quorum."
+
+msgid "Stimmengleichheit (%(yes)s Ja : %(no)s Nein). Die Leitung entscheidet mit dem Stichentscheid."
+msgstr "Tie (%(yes)s yes : %(no)s no). The chair decides with the deciding vote."
+
+msgid "Vorschlag: abgelehnt, es gibt keine gültigen Stimmen."
+msgstr "Proposal: rejected, there are no valid votes."
+
+msgid "Vorschlag: %(result)s durch Stichentscheid der Leitung (%(yes)s Ja : %(no)s Nein)."
+msgstr "Proposal: %(result)s by the deciding vote of the chair (%(yes)s yes : %(no)s no)."
+
+msgid "Vorschlag: abgelehnt bei Stimmengleichheit (%(yes)s Ja : %(no)s Nein)."
+msgstr "Proposal: rejected on a tie (%(yes)s yes : %(no)s no)."
+
+msgid "Vorschlag: %(result)s nach %(majority)s (%(yes)s Ja : %(no)s Nein)."
+msgstr "Proposal: %(result)s by %(majority)s (%(yes)s yes : %(no)s no)."
+
+msgid "übernehmen"
+msgstr "apply"
+
+msgid "Bei diesem Beschluss ist das Gremium nicht beschlussfähig. Der Beschluss bleibt möglich und wird markiert."
+msgstr "The committee is not quorate for this decision. The decision remains possible and is marked."
+
+msgid "einfacher Mehrheit"
+msgstr "simple majority"
+
+msgid "beschlussfähig · ohne Rücksicht auf die Zahl"
+msgstr "quorate · regardless of the number"
+
+msgid "beschlussfähig · %(present)s von %(members)s (nötig %(required)s)"
+msgstr "quorate · %(present)s of %(members)s (%(required)s needed)"
+
+msgid "nicht beschlussfähig · %(present)s von %(members)s (nötig %(required)s)"
+msgstr "not quorate · %(present)s of %(members)s (%(required)s needed)"
+
+msgid "beim Abschluss festgehalten"
+msgstr "recorded when the minutes were closed"
+
+msgid "Vorschlag für die Leitung"
+msgstr "Suggested chair"
+
+msgid "übernommen"
+msgstr "adopted"
+
+msgid "Enthaltungen zählen nicht mit. Die Standardmehrheit steht in den Regeln der Sitzung."
+msgstr "Abstentions do not count. The default majority is set in the rules of the meeting."
+
+msgid "Leitung stimmt Ja"
+msgstr "Chair votes yes"
+
+msgid "Leitung stimmt Nein"
+msgstr "Chair votes no"
+
+msgid "Nur bei Stimmengleichheit. Das Ergebnis folgt dem Stichentscheid."
+msgstr "Only on a tie. The result follows the deciding vote."
+
+msgid "Bei diesem Beschluss war das Gremium nicht beschlussfähig."
+msgstr "The committee was not quorate for this decision."
+
+msgid "Ohne Beschlussfähigkeit"
+msgstr "Without quorum"
+
+msgid "Stichentscheid der Leitung: %(result)s"
+msgstr "Deciding vote of the chair: %(result)s"
+
+msgid "Regeln der Sitzung"
+msgstr "Rules of the meeting"
+
+msgid "Anteil der Mitglieder muss anwesend sein"
+msgstr "A share of the members must be present"
+
+msgid "Anteil der Mitglieder"
+msgstr "Share of the members"
+
+msgid "Anderer Anteil"
+msgstr "Other share"
+
+msgid "Nenner"
+msgstr "Denominator"
+
+msgid "Zähler und Nenner gelten nur bei „Anderer Anteil“. Aufgerundet: die Hälfte von zwölf sind sechs."
+msgstr "Numerator and denominator apply only to “Other share”. Rounded up: half of twelve is six."
+
+msgid "Enthaltungen zählen nicht mit. Je Beschluss lässt sich eine andere Mehrheit wählen."
+msgstr "Abstentions do not count. Each decision can use another majority."
+
+msgid "Stichentscheid der Leitung bei Gleichstand"
+msgstr "Deciding vote of the chair on a tie"
+
+msgid "Leitung laut Ämtern vorschlagen"
+msgstr "Suggest the chair from the offices"
+
+msgid "Der anwesende Vorsitz wird als Leitung vorgeschlagen. Sonst bestimmen die Anwesenden sie."
+msgstr "The chair present is suggested as the chair of the meeting. Otherwise those present decide."
+
+msgid "Im PDF des Protokolls, wenn dort Unterschriftszeilen gewählt sind."
+msgstr "In the PDF of the minutes, when lines to sign are chosen there."
+
+msgid "Regeln"
+msgstr "Rules"
+
+msgid "Regeln bearbeiten"
+msgstr "Edit rules"
+
+msgid "Eine neue Sitzung aus dieser Vorlage übernimmt diese Regeln. Bereits angelegte Sitzungen behalten ihre."
+msgstr "A new meeting made from this template takes over these rules. Meetings already created keep theirs."
+
+msgid "ohne Rücksicht auf die Zahl"
+msgstr "regardless of the number"
+
+msgid "mindestens %(share)s der Mitglieder"
+msgstr "at least %(share)s of the members"
+
+msgid "Die Regeln der Sitzung sehen keinen Stichentscheid vor."
+msgstr "The rules of the meeting give the chair no deciding vote."
+
+msgid "Der Stichentscheid ist nur bei Stimmengleichheit und einfacher Mehrheit möglich."
+msgstr "The deciding vote is only possible on a tie under a simple majority."
+
+msgid "Das Ergebnis muss dem Stichentscheid der Leitung entsprechen."
+msgstr "The result has to match the deciding vote of the chair."

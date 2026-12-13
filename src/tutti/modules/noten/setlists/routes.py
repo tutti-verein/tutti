@@ -50,6 +50,12 @@ from tutti.modules.noten.setlists.print_options import (
     recordings_toggle_query,
     resolve_print_options,
 )
+from tutti.modules.noten.setlists.recordings import (
+    MAX_RECORDINGS,
+    RecordingError,
+    pair_form_values,
+    set_recordings,
+)
 from tutti.modules.noten.setlists.service import (
     InvalidEntryError,
     KindChangeError,
@@ -225,7 +231,9 @@ def setlist_list(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespo
     setlists = db.scalars(
         select(Setlist)
         .where(Setlist.group_id == ctx.group.id, Setlist.kind != SetlistKind.REPERTOIRE)
-        .order_by(nulls_last(Setlist.event_date.desc()), Setlist.created_at.desc())
+        .order_by(
+            nulls_last(Setlist.event_date.desc()), Setlist.created_at.desc(), Setlist.id.desc()
+        )
     ).all()
     return templates.TemplateResponse(
         request, "setlists/list.html", {"ctx": ctx, "setlists": setlists}
@@ -244,7 +252,7 @@ def repertoire_list(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRe
     folders = db.scalars(
         select(Setlist)
         .where(Setlist.group_id == ctx.group.id, Setlist.kind == SetlistKind.REPERTOIRE)
-        .order_by(Setlist.name, Setlist.created_at)
+        .order_by(Setlist.name, Setlist.created_at, Setlist.id)
         .options(selectinload(Setlist.entries))
     ).all()
     return templates.TemplateResponse(
@@ -325,6 +333,7 @@ def setlist_detail(request: Request, ctx: GroupAccess, setlist: GroupSetlist) ->
             "ctx": ctx,
             "setlist": setlist,
             "nav_path": nav_path(ctx, setlist),
+            "max_recordings": MAX_RECORDINGS,
             **rows_context(setlist),
         },
     )
@@ -485,7 +494,8 @@ def print_view(
     :param variante: ``musiker``, ``orga`` or ``gema``; unknown values give the default.
     :param anpassen: Set by the column form; then only ``spalten`` decides what is shown.
     :param spalten: Column keys ticked in the form.
-    :param aufnahmen: ``1`` adds the recording link of each piece (#530).
+    :param aufnahmen: ``1`` adds the recording link of each piece (#530) and the own
+        recordings of the setlist (#778).
     :return: Rendered print view.
     """
     options = resolve_print_options(
@@ -498,6 +508,7 @@ def print_view(
             "setlist": setlist,
             "group": ctx.group,
             "options": options,
+            "setlist_recordings": setlist.recordings if options.recordings else [],
             "recordings_toggle": recordings_toggle_query(options),
             "COLUMN_LABELS": COLUMN_LABELS,
             "VARIANT_LABELS": VARIANT_LABELS,
@@ -576,6 +587,7 @@ def share_setlist(
     setlist: GroupSetlist,
     db: DbSession,
     expires_on: Annotated[date | None, Form()] = None,
+    show_recordings: Annotated[str, Form()] = "",
 ) -> Response:
     """Creates a new share link, replacing any previous one.
 
@@ -584,9 +596,11 @@ def share_setlist(
     :param setlist: Setlist from the path, already checked against the group.
     :param db: Database session of the request.
     :param expires_on: Last day the link works, empty for no expiry.
+    :param show_recordings: ``1`` when the public page also shows the recordings (#778), anything
+        else keeps them off.
     :return: Redirect to the setlist.
     """
-    grant_share(db, setlist, expires_on)
+    grant_share(db, setlist, expires_on, show_recordings=show_recordings == "1")
     flash(request, _("Öffentlicher Link erstellt."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
@@ -605,6 +619,44 @@ def revoke_setlist_share(
     """
     revoke_share(db, setlist)
     flash(request, _("Öffentlicher Link widerrufen."))
+    return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
+
+
+@router.post("/{setlist_id}/recordings")
+def update_recordings(
+    request: Request,
+    ctx: WriteAccess,
+    setlist: GroupSetlist,
+    db: DbSession,
+    label: Annotated[list[str] | None, Form()] = None,
+    url: Annotated[list[str] | None, Form()] = None,
+) -> Response:
+    """Replaces the recordings of a setlist with the lines of the form (#778).
+
+    Works for a played setlist too: the recordings are the one thing that stays editable after the
+    event. Setting, changing and deleting are all this one request; a line without label and
+    address is dropped, so an emptied form removes the recordings.
+
+    :param request: Current request, the message is queued in its session.
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, planned or played, already checked against the group.
+    :param db: Database session of the request.
+    :param label: Optional label per line.
+    :param url: Web address per line.
+    :return: Redirect to the setlist; on an invalid line a red message at that line's field
+        (``url#1`` is the second address) and nothing saved.
+    :raises HTTPException: 404 for a repertoire folder, which has no recordings.
+    """
+    if is_repertoire(setlist):
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    try:
+        set_recordings(setlist, pair_form_values(label, url))
+    except RecordingError as error:
+        db.rollback()
+        flash(request, str(error), "danger", field=error.form_field)
+        return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
+    db.commit()
+    flash(request, _("Aufnahmen gespeichert."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)
 
 
@@ -684,6 +736,8 @@ def shared_setlist_page(
             "setlist": setlist,
             "group": db.get(Group, setlist.group_id),
             "options": PUBLIC_OPTIONS,
+            # Only when chosen for this link (#778), the video may be unlisted
+            "setlist_recordings": setlist.recordings if setlist.share_show_recordings else [],
             "design_url": f"/s/{token}/design.css",
             "logo_url": f"/s/{token}/logo",
             "back_url": None,

@@ -1,0 +1,5 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fragment of the header "beschlussfähig" (#754, show_quorum in quorum_routes.py), what the box reloads from. Receives
+   ``quorum_view``; empty when there is nothing to show, which removes the box. #}
+{% from "ausschuss/_quorum.html" import quorum_box with context %}
+{{ quorum_box(quorum_view) }}

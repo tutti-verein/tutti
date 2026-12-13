@@ -1696,3 +1696,69 @@ msgstr "Gaps"
 
 msgid "Angaben"
 msgstr "Details"
+
+msgid "Zu einer Aufnahme gehört eine Webadresse."
+msgstr "A recording needs a web address."
+
+msgid "Die Bezeichnung darf höchstens {max} Zeichen lang sein."
+msgstr "The label may be at most {max} characters long."
+
+msgid "Es sind höchstens {max} Aufnahmen möglich."
+msgstr "At most {max} recordings are possible."
+
+msgid "Aufnahmen gibt es nur für Auftritte, nicht für Mappen."
+msgstr "Only events have recordings, repertoire folders do not."
+
+msgid "Aufnahmen gespeichert."
+msgstr "Recordings saved."
+
+msgid "Aufnahmen"
+msgstr "Recordings"
+
+msgctxt "recording"
+msgid "Bezeichnung"
+msgstr "Label"
+
+msgid "Webadresse"
+msgstr "Web address"
+
+msgid "z. B. Teil 1 (optional)"
+msgstr "e.g. Part 1 (optional)"
+
+msgid "Zeile entfernen"
+msgstr "Remove line"
+
+msgid "Zeile hinzufügen"
+msgstr "Add line"
+
+msgid "Aufnahmen bearbeiten"
+msgstr "Edit recordings"
+
+msgid "Aufnahme hinzufügen"
+msgstr "Add recording"
+
+msgid "Noch keine Aufnahmen. Hier lassen sich Links zu Videos oder Audio des Auftritts eintragen."
+msgstr "No recordings yet. Add links to videos or audio of the event here."
+
+msgid "Links zu Aufnahmen des Auftritts, etwa dem Konzertvideo. Eine leere Zeile wird nicht gespeichert, ohne Zeilen gibt es keine Aufnahmen."
+msgstr "Links to recordings of the event, such as the concert video. An empty line is not saved, with no lines there are no recordings."
+
+msgid "Es ist höchstens %(num)s Aufnahme möglich."
+msgid_plural "Es sind höchstens %(num)s Aufnahmen möglich."
+msgstr[0] "At most %(num)s recording is possible."
+msgstr[1] "At most %(num)s recordings are possible."
+
+msgid "Mit Aufnahmen"
+msgstr "Has recordings"
+
+msgid "Aufnahmen auf der öffentlichen Seite zeigen"
+msgstr "Show the recordings on the public page"
+
+msgid "Jeder mit dem Link sieht dann die Links zu den Aufnahmen, auch zu nicht gelisteten Videos."
+msgstr "Anyone with the link then sees the links to the recordings, including unlisted videos."
+
+msgid "Die öffentliche Seite zeigt die Aufnahmen."
+msgstr "The public page shows the recordings."
+
+msgid "Die öffentliche Seite zeigt die Aufnahmen nicht."
+msgstr "The public page does not show the recordings."

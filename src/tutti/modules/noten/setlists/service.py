@@ -374,15 +374,20 @@ def reopen(db: Session, setlist: Setlist) -> None:
     db.commit()
 
 
-def grant_share(db: Session, setlist: Setlist, expires_on: date | None) -> None:
+def grant_share(
+    db: Session, setlist: Setlist, expires_on: date | None, *, show_recordings: bool = False
+) -> None:
     """Creates a share link; always a new token, so an old link stops working at once.
 
     :param db: Database session, committed at the end.
     :param setlist: Setlist to share.
     :param expires_on: Last day the link works, ``None`` for no expiry.
+    :param show_recordings: Whether the public page shows the recordings of the setlist (#778);
+        off unless chosen, since a recording may be unlisted on the video platform.
     """
     setlist.share_token = secrets.token_urlsafe(32)
     setlist.share_expires_at = end_of_day(expires_on) if expires_on else None
+    setlist.share_show_recordings = show_recordings
     db.commit()
 
 
@@ -394,6 +399,7 @@ def revoke_share(db: Session, setlist: Setlist) -> None:
     """
     setlist.share_token = None
     setlist.share_expires_at = None
+    setlist.share_show_recordings = False
     db.commit()
 
 

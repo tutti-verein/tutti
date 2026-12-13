@@ -726,7 +726,6 @@ def test_pages_of_the_plan(
         f"{base}/new?day={plan.fest.id}",
         f"{ORG}/shifts/{plan.morning.id}/edit",
         f"{ORG}/shifts/{plan.morning.id}/assign",
-        f"{ORG}/shifts/{plan.morning.id}/cell",
         f"{ORG}/projects/{project.id}",
     ):
         page = client.get(url)
@@ -777,7 +776,7 @@ def test_members_read_names_only(
     other.enabled_modules = [*other.enabled_modules, "organisation"]
     db_session.commit()
     log_in(client, join(db_session, other, "Fremde Orga", Role.EDITOR).user, settings)
-    assert client.get(f"/g/fremd/organisation/shifts/{plan.morning.id}/cell").status_code == 404
+    assert client.get(f"/g/fremd/organisation/shifts/{plan.morning.id}/assign").status_code == 404
 
 
 def test_mine_and_request_comparison(
@@ -944,3 +943,62 @@ def test_api_rights(
     assert client.delete(f"{API}/shift-days/{plan.fest.id}", headers=headers).status_code == 403
     mine = client.get(f"{API}/mine", headers=headers)
     assert [each["title"] for each in mine.json()["shifts"]] == ["Kasse"]
+
+
+def test_assigning_opens_a_modal_that_loads_its_form(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+) -> None:
+    """The plan has one modal that loads the forms per htmx; the page works without (#764)."""
+    editor = join(db_session, group, "Ella Orga", Role.EDITOR)
+    mia = person(db_session, group, "Muster")
+    log_in(client, editor.user, settings)
+    base = f"{ORG}/projects/{project.id}/shifts"
+    url = f"{ORG}/shifts/{plan.morning.id}/assign"
+
+    grid = client.get(base, params={"day": FEST.isoformat()}).text
+    loaded = client.get(url, headers={"HX-Request": "true"}).text
+    added = client.post(
+        f"{ORG}/shifts/{plan.morning.id}/assignments",
+        data={"person_id": str(mia.id), "version": str(plan.morning.version)},
+        headers={"HX-Request": "true"},
+    ).text
+    page = client.get(url).text
+
+    assert 'id="shift-assign-modal"' in grid and 'id="shift-assign-body"' in grid
+    assert f'hx-get="{url}"' in grid and 'hx-target="#shift-assign-body"' in grid
+    assert "js/organisation-modals.js" in grid and "data-error=" in grid
+    assert 'data-bs-target="#shift-assign-modal"' in grid and "hx-post" not in grid
+    # The forms of the modal post per htmx, the box of the plan follows as an out-of-band swap
+    assert 'hx-post="' in loaded and f'id="shift-edit-{plan.morning.id}"' in loaded
+    assert f'id="shift-{plan.morning.id}"' in added and 'hx-swap-oob="true"' in added
+    assert "Mia Muster" in added
+    # Without JavaScript the page has plain forms
+    assert "hx-post" not in page and 'action="' in page and "Mia Muster" in page
+
+
+def test_stale_version_in_the_modal_shows_note_and_fresh_cell(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    plan: Plan,
+    client: TestClient,
+    settings: Settings,
+) -> None:
+    """A stale version from the modal answers with a note and the fresh cell (#764)."""
+    editor = join(db_session, group, "Ella Orga", Role.EDITOR)
+    mia = person(db_session, group, "Muster")
+    log_in(client, editor.user, settings)
+
+    stale = client.post(
+        f"{ORG}/shifts/{plan.morning.id}/assignments",
+        data={"person_id": str(mia.id), "version": "-1"},
+        headers={"HX-Request": "true"},
+    ).text
+
+    assert f'id="shift-edit-{plan.morning.id}"' in stale and "inzwischen" in stale
+    assert f'id="shift-{plan.morning.id}"' in stale and 'hx-swap-oob="true"' in stale

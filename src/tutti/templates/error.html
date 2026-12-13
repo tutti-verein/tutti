@@ -1,9 +1,11 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Error page (U6): the message of the failed request and the way back. #}
+{# Error page (U6): the message of the failed request and the way back.
+   ``refused_form`` marks the refusal of an entry (400, 409, 422): when it came from a form in a modal,
+   modal-retry.js leads the user back to that page and opens the modal again with the message (#790). #}
 {% extends "base.html" %}
 {% block title %}{{ _("Fehler") }} · Tutti{% endblock %}
 {% block content %}
-<div class="nw-empty nw-notice" role="alert">
+<div class="nw-empty nw-notice" role="alert"{% if refused_form %} data-nw-form-error="{{ message }}"{% if refused_field %} data-field="{{ refused_field }}"{% endif %}{% endif %}>
   <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
   <h1>{{ _("Das hat nicht geklappt") }}</h1>
   <p>{{ message }}</p>

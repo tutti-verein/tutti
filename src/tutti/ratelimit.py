@@ -71,6 +71,12 @@ DEFAULT_LIMITS = {
     # and day; each is a repair for the Inventarwart and may carry a photo, a member makes one or
     # two in a season. ``damage.py`` limits them per item on top
     "reports": Limit(10, 86400),
+    # Drawing the agenda or the minutes of a committee meeting as PDF (web and API, #599), per
+    # user; each is a PDF of a few pages
+    "committee_pdf": Limit(30, 60),
+    # Sending the agenda or the minutes to the committee by email (web and API, #599), per user;
+    # each sending is one mail per person through the relay, a chair sends one or two per meeting
+    "committee_mail": Limit(10, 3600),
     # Fetches of the calendar subscription (#604), per feed, and links that do not work, per
     # address. Calendars poll every 5 to 60 minutes, a member may subscribe on a few devices
     "calendar": Limit(120, 3600),

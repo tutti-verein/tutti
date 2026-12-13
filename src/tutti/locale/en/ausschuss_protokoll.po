@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the page "Protokoll führen" of the committee module "Ausschuss" (#595): writing the
+# minutes, saving while typing, the conflict page and closing.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Das Protokoll wird nur während der Sitzung und in der Durchsicht geschrieben."
+msgstr "The minutes are written only during the meeting and in review."
+
+msgid "Unbekannter Stand des Punkts."
+msgstr "Unknown state of the item."
+
+msgid "Ergebnis gespeichert."
+msgstr "Result saved."
+
+msgid "Teilnahme gespeichert."
+msgstr "Attendance saved."
+
+msgid "Kopf des Protokolls gespeichert."
+msgstr "Header of the minutes saved."
+
+msgid "Bitte einen Schritt wählen."
+msgstr "Please choose a step."
+
+msgid "Bitte den Tag der nächsten Sitzung eingeben."
+msgstr "Please enter the day of the next meeting."
+
+msgid "Die Sitzung ist wieder geplant."
+msgstr "The meeting is planned again."
+
+msgid "Die Sitzung läuft, das Protokoll kann geschrieben werden."
+msgstr "The meeting is running, the minutes can be written."
+
+msgid "Das Protokoll liegt zur Durchsicht vor."
+msgstr "The minutes are ready for review."
+
+msgid "Das Protokoll ist abgeschlossen."
+msgstr "The minutes are closed."
+
+msgid "Protokoll führen"
+msgstr "Keep the minutes"
+
+msgid "Protokoll ansehen"
+msgstr "View the minutes"
+
+msgid "Sitzung beginnen"
+msgstr "Start the meeting"
+
+msgid "Gespeichert"
+msgstr "Saved"
+
+msgid "Speichert …"
+msgstr "Saving …"
+
+msgid "Speichert gleich …"
+msgstr "Saving soon …"
+
+msgid "Nicht gespeichert – wird nachgereicht"
+msgstr "Not saved – will be sent later"
+
+msgid "Konflikt – bitte entscheiden"
+msgstr "Conflict – please decide"
+
+msgid "Nicht gespeichert"
+msgstr "Not saved"
+
+msgid "Zum Abschluss"
+msgstr "To the closing"
+
+msgid "Kopf ändern"
+msgstr "Edit header"
+
+msgid "%(name)s von der Liste nehmen"
+msgstr "Remove %(name)s from the list"
+
+msgid "Noch niemand eingetragen."
+msgstr "Nobody entered yet."
+
+msgid "Person oder Gast hinzufügen"
+msgstr "Add a person or guest"
+
+msgid "Punkte der Tagesordnung"
+msgstr "Items of the agenda"
+
+msgid "Protokoll"
+msgstr "Minutes"
+
+msgid "Andere Fassung"
+msgstr "Other version"
+
+msgid "Meine Fassung"
+msgstr "My version"
+
+msgid "Andere übernehmen"
+msgstr "Keep the other version"
+
+msgid "Meine übernehmen"
+msgstr "Keep my version"
+
+msgid "Nächster Punkt"
+msgstr "Next item"
+
+msgid "Noch kein Ergebnis."
+msgstr "No result yet."
+
+msgid "Das fällt vor dem Abschluss noch auf. Es sind Hinweise, sie sperren nichts."
+msgstr "This stands out before closing. These are hints, they block nothing."
+
+msgid "Punkt %(num)s"
+msgstr "Item %(num)s"
+
+msgid "Alles in Ordnung, nichts fällt auf."
+msgstr "All in order, nothing stands out."
+
+msgid "Die Sitzung wieder auf „Geplant“ zurücksetzen?"
+msgstr "Set the meeting back to “Planned”?"
+
+msgid "Zurück zu Geplant"
+msgstr "Back to planned"
+
+msgid "Zur Durchsicht geben"
+msgstr "Hand in for review"
+
+msgid "Zurück ins Mitschreiben"
+msgstr "Back to writing"
+
+msgid "Abschließen darf nur, wer Protokolle freigeben darf."
+msgstr "Only people who may release minutes can close them."
+
+msgid "Die Sitzung hat noch nicht begonnen."
+msgstr "The meeting has not started yet."
+
+msgid "Kopf des Protokolls"
+msgstr "Header of the minutes"
+
+msgid "Das Protokoll wird geschrieben, sobald die Sitzung läuft."
+msgstr "The minutes are written once the meeting is running."
+
+msgid "Kein Mitglied"
+msgstr "No member"
+
+msgid "Oder freier Name"
+msgstr "Or a free name"
+
+msgid "Gast (freier Name)"
+msgstr "Guest (free name)"
+
+msgid "Nur nötig, wenn kein Mitglied gewählt ist."
+msgstr "Only needed when no member is chosen."
+
+msgid "Protokoll abschließen"
+msgstr "Close the minutes"
+
+msgid "Die Sitzung ist abgesagt."
+msgstr "The meeting is cancelled."
+
+msgid "Beim Abschluss wird das Protokoll festgehalten und gesperrt. Ändern geht danach nur, wenn du es mit Begründung wieder öffnest."
+msgstr "Closing records the minutes and locks them. Afterwards they can only be changed by reopening them with a reason."
+
+msgid "Nächste Sitzung gleich anlegen"
+msgstr "Plan the next meeting now"
+
+msgid "Tag der nächsten Sitzung"
+msgstr "Day of the next meeting"
+
+msgid "Standardvorlage"
+msgstr "Default template"
+
+msgid "Protokoll wieder öffnen"
+msgstr "Reopen the minutes"
+
+msgid "Begründung"
+msgstr "Reason"
+
+msgid "Die Begründung steht im Verlauf der Sitzung."
+msgstr "The reason is entered in the history of the meeting."
+
+msgid "Abgeschlossen am %(when)s"
+msgstr "Closed on %(when)s"
+
+msgid "Prüfsumme"
+msgstr "Checksum"
+
+msgid "Niemand eingetragen."
+msgstr "Nobody entered."
+
+msgid "Kein Ergebnis eingetragen."
+msgstr "No result entered."
+
+msgid "Beschlüsse"
+msgstr "Decisions"
+
+msgid "Der Punkt wurde inzwischen geändert"
+msgstr "The item has been changed meanwhile"
+
+msgid "Jemand anderes hat dieses Ergebnis gespeichert, während du geschrieben hast. Wähle, welche Fassung gelten soll."
+msgstr "Somebody else saved this result while you were writing. Choose which version should count."
+
+msgid "(leer)"
+msgstr "(empty)"
+
+msgid "Nicht gespeichert – das Protokoll ist abgeschlossen. Bitte Text kopieren."
+msgstr "Not saved – the minutes are closed. Please copy the text."
+
+msgid "Hinweis schließen"
+msgstr "Dismiss hint"
+
+msgid "Die Version des Punkts fehlt."
+msgstr "The version of the item is missing."
+
+msgid "Das Abschließen und Wiedereröffnen von Protokollen"
+msgstr "Closing and reopening minutes"

@@ -137,7 +137,7 @@ def list_imports(ctx: ApiImportAccess, db: DbSession) -> list[ImportJobOut]:
     jobs = db.scalars(
         select(ImportJob)
         .where(ImportJob.group_id == ctx.group.id)
-        .order_by(ImportJob.created_at.desc())
+        .order_by(ImportJob.created_at.desc(), ImportJob.id.desc())
     )
     positions = queue_positions(db, ctx.group.id)
     return [ImportJobOut.of(job, positions) for job in jobs]

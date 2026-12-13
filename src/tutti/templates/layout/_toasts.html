@@ -1,12 +1,13 @@
 {#- SPDX-License-Identifier: AGPL-3.0-or-later -#}
 {# Messages after an action (see tutti.flash). The region exists on every page so screen
    readers announce what is added to it. The toasts carry "show", so they are visible without
-   JavaScript too; toasts.js then lets them fade out. Errors and warnings stay until closed. -#}
+   JavaScript too; toasts.js then lets them fade out. Errors and warnings stay until closed.
+   data-nw-refused marks the refusal of an entry, data-field names its form field: modal-retry.js reopens the modal and moves the message there (#790). -#}
 {%- set flashes = take_flashes(request) -%}
-<div class="toast-container nw-toasts" role="region" aria-label="{{ _("Meldungen") }}">
+<div class="toast-container nw-toasts" role="region" aria-label="{{ _("Meldungen") }}" data-close-label="{{ _("Meldung schließen") }}">
   {% for item in flashes %}
   {% set sticky = item.level in ("warning", "danger") %}
-  <div class="toast show nw-toast nw-toast-{{ item.level }}" role="{{ 'alert' if sticky else 'status' }}" aria-atomic="true"
+  <div class="toast show nw-toast nw-toast-{{ item.level }}" role="{{ 'alert' if sticky else 'status' }}" aria-atomic="true"{% if item.field %} data-field="{{ item.field }}"{% endif %}{% if item.refused %} data-nw-refused{% endif %}
        data-bs-delay="6000"{% if sticky %} data-bs-autohide="false"{% endif %}>
     <div class="nw-toast-body">
       <i class="bi bi-{{ {'success': 'check-circle', 'info': 'info-circle', 'warning': 'exclamation-triangle', 'danger': 'x-octagon'}[item.level] }}" aria-hidden="true"></i>

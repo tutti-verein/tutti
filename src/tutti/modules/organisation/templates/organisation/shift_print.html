@@ -6,7 +6,7 @@
    with responsible people, first and last; in the cells the people ("?" for vorläufig, own time), placeholders and a
    "?" per open place. Names wrap and stand in two columns where a cell is wide enough. print.js shrinks each day to
    one page down to the smallest readable size and shows the note "<Tag> passt nicht auf A4, drucke A3" when that is
-   not enough. Phone numbers never appear. The switch "Lücken und ungefragte Personen markieren" (#614, off for the
+   not enough. On a phone the table scrolls sideways inside .table-scroll (#689). Phone numbers never appear. The switch "Lücken und ungefragte Personen markieren" (#614, off for the
    sheet to hang up) marks like the PDF: a red striped bar at a shift with places missing and its "?" line white on dark red with the number ("2 fehlen"),
    a yellow highlight behind the name of a person not asked yet (only with organisation.helfer), a legend at the foot of each sheet,
    outside the fitted block, which is measured shorter by its height. Unlike the PDF the view always writes the number
@@ -48,6 +48,7 @@
       {% endif %}
       <p class="fit-note" data-fit-note hidden>{{ overflow_note(grid) }}</p>
       {% if grid.rows %}
+      <div class="table-scroll">
       <table class="shift-plan">
         <thead>
           <tr>
@@ -85,6 +86,7 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
       {% else %}
       <p>{{ _("An diesem Tag gibt es keine Schichten.") }}</p>
       {% endif %}

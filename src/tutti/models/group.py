@@ -101,6 +101,27 @@ class Group(Base):
 
     account: Mapped[Account] = relationship()
     logo_uploaded_by: Mapped[User | None] = relationship(foreign_keys=[logo_uploaded_by_id])
+    slug_aliases: Mapped[list["GroupSlugAlias"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class GroupSlugAlias(Base):
+    """Former slug of a group (#830).
+
+    Renaming a group keeps its old slug here, so ``/g/<old>/...`` can redirect to the current
+    slug and the old name stays blocked for new groups. Slugs are unique across this table; the
+    check against ``groups.slug`` happens in the application.
+    """
+
+    __tablename__ = "group_slug_aliases"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    slug: Mapped[str] = mapped_column(unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class GroupRole(Base):

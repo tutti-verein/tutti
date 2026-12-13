@@ -99,26 +99,12 @@
         <button class="btn btn-outline-danger" name="action" value="missing"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Fehlt") }}</button>
         {% if checked %}<button class="btn btn-outline-secondary" name="action" value="reset"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Zurücksetzen") }}</button>{% endif %}
       </form>
-      <details class="nw-count-more">
-        <summary>{{ _("Zustand und Bemerkung") }}</summary>
-        <form method="post" action="{{ base }}/entries/{{ entry.id }}">
-          {% include "_csrf.html" %}
-          <input type="hidden" name="show" value="{{ shown }}">
-          {% if checked %}<input type="hidden" name="counted" value="{{ entry.counted_quantity }}">{% endif %}
-          <label class="form-label" for="condition-{{ entry.id }}">{{ _("Zustand") }}</label>
-          <select class="form-select" id="condition-{{ entry.id }}" name="condition">
-            <option value="">{{ _("unverändert") }}</option>
-            {% for value, label in condition_labels.items() %}
-            <option value="{{ value.value }}" {{ "selected" if entry.condition == value }}>{{ label }}</option>
-            {% endfor %}
-          </select>
-          <label class="form-label mt-2" for="note-{{ entry.id }}">{{ _("Bemerkung") }}</label>
-          <textarea class="form-control" id="note-{{ entry.id }}" name="note" rows="2" maxlength="5000">{{ entry.note or "" }}</textarea>
-          <div class="nw-actions mt-2">
-            <button class="btn btn-primary" name="action" value="{{ 'found' if entry.single and not checked else 'save' }}">{{ _("Da und speichern") if entry.single and not checked else _("Speichern") }}</button>
-          </div>
-        </form>
-      </details>
+      {# Opens the shared dialog "Zustand und Bemerkung" (inventory-count.js fills it from these data attributes, #763) #}
+      <button type="button" class="btn btn-link nw-count-more" data-bs-toggle="modal" data-bs-target="#count-entry-modal"
+        data-entry-action="{{ base }}/entries/{{ entry.id }}" data-entry-title="{{ entry.number }} · {{ entry.name }}"
+        data-condition="{{ entry.condition.value if entry.condition else '' }}" data-note="{{ entry.note or '' }}"
+        data-counted="{{ entry.counted_quantity if checked else '' }}" data-found="{{ 'true' if entry.single and not checked else 'false' }}"
+        aria-label="{{ _("Zustand und Bemerkung: %(name)s", name=entry.number ~ " · " ~ entry.name) }}">{{ _("Zustand und Bemerkung") }}</button>
       {% endif %}
     </li>
     {% endfor %}
@@ -127,6 +113,44 @@
   <div class="nw-empty"><i class="bi bi-clipboard" aria-hidden="true"></i><p>{{ _("Keine Gegenstände in dieser Ansicht.") }}</p></div>
   {% endif %}
 </section>
+
+{% if open %}
+{# One dialog for all entries (#763): a list can have hundreds, so inventory-count.js fills action, title and values per entry
+   from the data attributes of the button; it opens with the focus on the condition and sends the user back to the entry. #}
+<div class="modal fade" id="count-entry-modal" tabindex="-1" aria-labelledby="count-entry-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="show" value="{{ shown }}">
+      <input type="hidden" name="counted" value="">
+      <input type="hidden" name="return_to" value="">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="count-entry-title">{{ _("Zustand und Bemerkung") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="count-entry-condition">{{ _("Zustand") }}</label>
+          <select class="form-select" id="count-entry-condition" name="condition" autofocus>
+            <option value="">{{ _("unverändert") }}</option>
+            {% for value, label in condition_labels.items() %}
+            <option value="{{ value.value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="count-entry-note">{{ _("Bemerkung") }}</label>
+          <textarea class="form-control" id="count-entry-note" name="note" rows="3" maxlength="5000"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary" name="action" value="save" data-count-save data-label-save="{{ _("Speichern") }}" data-label-found="{{ _("Da und speichern") }}">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 {% if open %}
 <section class="nw-section" aria-labelledby="count-finish-heading">
@@ -174,3 +198,4 @@
 </section>
 {% endif %}
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/inventory-count.js') }}" defer></script>{% endblock %}

@@ -1,0 +1,95 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One version of a regulation for reading (#752, show_regulation_page and show_version_page in bylaw_read_routes.py). Receives
+   ``bylaw``, ``version``, ``sections`` (bylaw_read.ReadSection with anchors ``p8`` and ``p8_5``), ``versions`` (all the reader
+   may see, newest first), ``in_force`` (the version in force or none), ``at`` (the day of ``?at=`` or none), ``decision`` and
+   ``decision_number`` (the decision that adopted it, only for readers of the minutes), ``decisions_url``, ``kind_labels``,
+   ``status_labels``, ``base``, ``bylaw_url``, ``version_url``, ``pdf_url``, ``print_url``, ``compare_url`` (the default
+   comparison or none), ``compare_with_url`` and ``maintainer``. A version that was superseded says so in a warning. #}
+{% extends "group_base.html" %}
+{% block content %}
+{% set status = version.status.value %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ bylaw.title }}
+      <span class="nw-badge {% if status == 'in_force' %}nw-badge-ok{% elif status == 'draft' %}nw-badge-warn{% elif status == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{{ status_labels[version.status] }}</span></h1>
+    <p class="nw-bylaw-nav"><a href="{{ base }}">{{ _("Alle Ordnungen") }}</a> · {{ kind_labels[bylaw.kind] }}{% if version.label %} · {{ version.label }}{% endif %}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ print_url }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Druckansicht") }}</a>
+    {% if compare_with_url %}<a class="btn btn-outline-secondary" href="{{ compare_with_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Änderungen ansehen") }}</a>
+    {% elif compare_url %}<a class="btn btn-outline-secondary" href="{{ compare_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Fassungen vergleichen") }}</a>{% endif %}
+  </div>
+</div>
+
+{% if status == "superseded" %}
+<div class="alert alert-warning" role="alert">
+  <strong>{{ _("Diese Fassung ist nicht mehr gültig.") }}</strong>
+  {% if in_force and in_force.id != version.id %}<a href="{{ bylaw_url }}">{{ _("Zur geltenden Fassung") }}</a>{% endif %}
+</div>
+{% elif status != "in_force" %}
+<div class="alert alert-info" role="note">{{ _("Diese Fassung gilt noch nicht. Du siehst sie, weil du die Satzung pflegst.") }}</div>
+{% endif %}
+{% if at %}
+<div class="alert alert-info" role="note">{{ _("Gezeigt wird die Fassung, die am %(day)s galt.", day=at|date_de) }} <a href="{{ bylaw_url }}">{{ _("Zur geltenden Fassung") }}</a></div>
+{% endif %}
+
+<dl class="nw-facts nw-facts-stacked">
+  <div><dt>{{ _("Fassung") }}</dt><dd>{{ version.label or "–" }}</dd></div>
+  <div><dt>{{ _("Beschlossen am") }}</dt><dd>{{ version.adopted_on|date_de if version.adopted_on else "–" }}</dd></div>
+  <div><dt>{{ _("Beschlossen von") }}</dt><dd>{{ version.adopted_by or "–" }}</dd></div>
+  <div><dt>{{ _("In Kraft ab") }}</dt><dd>{{ version.in_force_from|date_de if version.in_force_from else "–" }}</dd></div>
+  {% if decision %}
+  <div><dt>{{ _("Beschluss") }}</dt><dd><a href="{{ decisions_url }}">{{ decision_number or _("ohne Nummer") }}</a></dd></div>
+  {% endif %}
+</dl>
+
+{% if versions|length > 1 %}
+<section class="nw-section" aria-labelledby="versions-heading">
+  <h2 id="versions-heading">{{ _("Fassungen") }}</h2>
+  <ul class="nw-list nw-bylaw-versions">
+    {% for each in versions %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        {% if each.id == version.id %}<strong aria-current="page">{{ each.label or _("Fassung ohne Namen") }}</strong>{% else %}<a href="{{ base }}/{{ bylaw.id }}/versions/{{ each.id }}">{{ each.label or _("Fassung ohne Namen") }}</a>{% endif %}
+        {% if each.in_force_from %}<small class="nw-muted"> · {{ _("In Kraft ab") }} {{ each.in_force_from|date_de }}</small>{% endif %}
+      </div>
+      <span class="nw-badge {% if each.status.value == 'in_force' %}nw-badge-ok{% elif each.status.value == 'draft' %}nw-badge-warn{% elif each.status.value == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{% if each.status.value == "superseded" %}{{ _("nicht mehr gültig") }}{% else %}{{ status_labels[each.status] }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if sections %}
+<nav class="nw-section" aria-labelledby="toc-heading">
+  <h2 id="toc-heading">{{ _("Inhalt") }}</h2>
+  <ol class="nw-bylaw-toc">
+    {% for section in sections %}
+    <li><a href="#{{ section.anchor }}">§ {{ section.number }}{% if section.heading %} {{ section.heading }}{% endif %}</a></li>
+    {% endfor %}
+  </ol>
+</nav>
+
+<div class="d-grid gap-3 mt-4">
+  {% for section in sections %}
+  <section class="nw-card nw-bylaw-section" id="{{ section.anchor }}" aria-labelledby="{{ section.anchor }}-title">
+    <h2 class="fs-5" id="{{ section.anchor }}-title">§ {{ section.number }}{% if section.heading %} {{ section.heading }}{% endif %} <a class="nw-bylaw-link" href="#{{ section.anchor }}" aria-label="{{ _("Link zu § %(number)s", number=section.number) }}"><i class="bi bi-link-45deg" aria-hidden="true"></i></a></h2>
+    {% for paragraph in section.paragraphs %}
+    <div class="nw-bylaw-paragraph" id="{{ paragraph.anchor }}">
+      <a class="nw-bylaw-number" href="#{{ paragraph.anchor }}">{% if paragraph.number %}({{ paragraph.number }}){% else %}<span class="visually-hidden">{{ _("Link zum Absatz") }}</span>{% endif %}</a>
+      <div class="nw-prep">{{ paragraph.text|markdown }}</div>
+    </div>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Dieser Paragraph hat keinen Absatz.") }}</p>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-list-ol" aria-hidden="true"></i>
+  <strong>{{ _("Diese Fassung hat keinen Text.") }}</strong>
+</div>
+{% endif %}
+{% endblock %}

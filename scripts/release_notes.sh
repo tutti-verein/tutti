@@ -23,6 +23,19 @@
 # Issues are only fetched when the PR has no category label, or when it is a breaking change
 # without a description paragraph (forgejo list).
 #
+# Highlights: a pull request whose description has a section "## Release-Notes" (text up to the
+# next "## " heading) gets its own section "### ✨ Neu: <PR title>" before all categories, in both
+# lists, so a new module or a bigger change is visible at the top of the release. This covers
+# the squash commits of the changes file and the merge commits of RELEASE_NOTES_MERGES (below):
+# a module is merged with a merge commit, which "git log --no-merges" does not list. The merge
+# commit subject is "Merge pull request '<title>' (#<nr>) from <head> into <base>"; merges
+# without a PR number and merges from "develop" or "main" (release merges) are ignored. A
+# highlight is no change of its own: the PRs of a module still appear in their categories, and
+# the highlight is not in the categories file (build_info.json lists commits only; the
+# --categorize-body form skips the section). The github list drops "#<nr>" references and links
+# to the Forgejo server from the text, it is public. HTML comments are removed from the text,
+# headings inside it become bold lines.
+#
 # Each section heading starts with an icon ("### 🐛 Bug fixes", #747); the app shows the same
 # icon per key. Headings without icon (earlier releases, bodies of public release commits)
 # are still recognised by --categorize-body.
@@ -54,6 +67,10 @@
 #                 lines below them
 #   categories-out as above, with an empty hash; a heading that is not in the table gives "other",
 #                 lines before the first heading give no category (key empty)
+#
+# RELEASE_NOTES_MERGES optionally names a file in the format of the changes file with the merge
+# commits of the range ("git log --merges --pretty=format:'%h%x1f%s'"); only their pull requests
+# are looked at, for the highlights above.
 #
 # RELEASE_NOTES_CACHE names a directory with pr-<nr>.json and issue-<nr>.json (the API
 # answers); when set, nothing is fetched and every lookup is logged to fetched.log in it.
@@ -109,6 +126,7 @@ categorize_body() {
   key=""
   while IFS= read -r line || [ -n "${line}" ]; do
     case "${line}" in
+      "### ✨ Neu: "*) key="" ;;
       "### "*) key=$(key_of_heading "${line#\#\#\# }") ;;
       "* "*) [ -z "${key}" ] || printf '%s\037\037%s\n' "${key}" "${line#\* }" >> "$2" ;;
     esac
@@ -242,6 +260,71 @@ icon_of_heading() {
   done
 }
 
+# Prints the text of the section "## Release-Notes" of a pull request, up to the next "## "
+# heading: without HTML comments, without blank lines at both ends, headings as bold lines.
+#
+# @param $1 JSON file with a "body" field
+# @return the text, or nothing
+release_notes_text() {
+  [ -s "$1" ] || return 0
+  jq -r '(.body // "") | gsub("\r"; "") | gsub("<!--[\\s\\S]*?-->"; "")' "$1" | awk '
+    /^##[ \t]+[Rr]elease-[Nn]otes[ \t]*$/ { on = 1; next }
+    on && (/^## / || /^# /) { exit }
+    on {
+      if ($0 ~ /^#+ /) { sub(/^#+ +/, ""); $0 = "**" $0 "**" }
+      a[++n] = $0
+    }
+    END {
+      s = 1; e = n
+      while (s <= e && a[s] ~ /^[ \t]*$/) s++
+      while (e >= s && a[e] ~ /^[ \t]*$/) e--
+      for (i = s; i <= e; i++) print a[i]
+    }'
+}
+
+# Removes what only makes sense on Forgejo from a text: links to the server, "#<nr>" references
+# and "Fixes #<nr>" lines. Reads stdin, writes stdout.
+#
+# @return the cleaned text
+public_text() {
+  sed -E \
+    -e "s|\[([^]]*)\]\(${server}[^)]*\)|\1|g" \
+    -e "s|${server}[^[:space:])>]*||g" \
+    -e '/^[[:space:]]*(Fixes|Refs|Closes|Resolves)[[:space:]]+#[0-9]+[[:space:]]*$/Id' \
+    -e 's/ ?\(#[0-9]+\)//g' \
+    -e 's/ ?#[0-9]+//g' \
+    -e 's/[[:space:]]+$//'
+}
+
+highlight_count=0
+
+# Stores the highlight of a pull request when its description has a "## Release-Notes" section.
+#
+# @param $1 pull request title (a conventional "type: " prefix is dropped)
+# @param $2 JSON file of the pull request
+# @return nothing
+add_highlight() {
+  text=$(release_notes_text "$2")
+  [ -n "${text}" ] || return 0
+  title=$(printf '%s' "$1" | sed -E 's/^[a-z]+(\([^)]*\))?: //')
+  highlight_count=$((highlight_count + 1))
+  n=$(printf '%03d' "${highlight_count}")
+  printf '### ✨ Neu: %s\n\n%s\n' "${title}" "${text}" > "${work}/hl-f-${n}"
+  printf '### ✨ Neu: %s\n\n%s\n' "${title}" "$(printf '%s\n' "${text}" | public_text)" > "${work}/hl-g-${n}"
+}
+
+# Writes the highlights of one list, each followed by a blank line.
+#
+# @param $1 list, "f" or "g"
+# @return nothing
+write_highlights() {
+  for file in "${work}"/hl-"$1"-*; do
+    [ -f "${file}" ] || continue
+    cat "${file}"
+    echo
+  done
+}
+
 # Writes the sections of one list in the fixed order.
 #
 # @param $1 list, "f" or "g"
@@ -288,6 +371,7 @@ while IFS="${sep}" read -r hash subject || [ -n "${hash}${subject}" ]; do
     attempted=$((attempted + 1))
     if fetch pr "${pr}"; then
       fetched=$((fetched + 1))
+      add_highlight "$(printf '%s' "${subject}" | sed -E 's/ \(#[0-9]+\)$//')" "${work}/pr-${pr}.json"
       heading=$(labels_of "${work}/pr-${pr}.json" | category_of)
       issues=$(jq -r '(.body // "") | scan("(?i)(?:fixes|refs|closes|resolves)\\s+#([0-9]+)") | .[0]' "${work}/pr-${pr}.json" | sort -un)
       issue_files=""
@@ -340,6 +424,21 @@ while IFS="${sep}" read -r hash subject || [ -n "${hash}${subject}" ]; do
   add_entry g "${heading:-Other}" "${line_g}" ""
 done < "${changes_file}"
 
+# Merge commits (modules): only their descriptions matter, for the highlights. A failed lookup
+# is skipped without a warning, the pull request is not a change of the list anyway.
+if [ -n "${RELEASE_NOTES_MERGES:-}" ] && [ -r "${RELEASE_NOTES_MERGES}" ] && [ "${give_up}" -eq 0 ]; then
+  while IFS="${sep}" read -r _ subject || [ -n "${subject}" ]; do
+    merged=$(printf '%s' "${subject}" | sed -n "s/^Merge pull request '.*' (#\([0-9][0-9]*\)) from \([^ ]*\) into .*/\1 \2/p")
+    [ -n "${merged}" ] || continue
+    pr=${merged% *}
+    head_branch=${merged#* }
+    case "${head_branch}" in develop | main) continue ;; esac
+    if fetch pr "${pr}"; then
+      add_highlight "$(jq -r '.title // ""' "${work}/pr-${pr}.json")" "${work}/pr-${pr}.json"
+    fi
+  done < "${RELEASE_NOTES_MERGES}"
+fi
+
 # API unreachable: no lookup worked, so the grouping would put everything under "Other"
 if [ "${attempted}" -gt 0 ] && [ "${fetched}" -eq 0 ]; then
   echo "::warning::release notes: no pull request could be fetched, using the flat list" >&2
@@ -359,8 +458,8 @@ if [ -n "${unlabeled}" ]; then
   printf '%s\n' "${unlabeled}" | sed '/^$/d' >&2
 fi
 
-write_sections f > "${out_forgejo}"
-write_sections g > "${out_github}"
+{ write_highlights f; write_sections f; } > "${out_forgejo}"
+{ write_highlights g; write_sections g; } > "${out_github}"
 if [ -n "${out_categories}" ]; then
   cp "${work}/categories" "${out_categories}"
 fi

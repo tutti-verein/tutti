@@ -19,7 +19,7 @@
   <div>
     <label class="form-label" for="slug">{{ _("Kurzname für die Adresse (optional)") }}</label>
     <input class="form-control" id="slug" name="slug" value="{{ slug }}" pattern="[a-zA-Z0-9\-]*" aria-describedby="slug-hint">
-    <div class="form-text" id="slug-hint">{{ _("Ohne Angabe entsteht er aus dem Namen. Er lässt sich später nicht ändern, weil er in den OIDC-Gruppen steht.") }}</div>
+    <div class="form-text" id="slug-hint">{{ _("Ohne Angabe entsteht er aus dem Namen. Er steht in allen Adressen der Gruppe und lässt sich später unter Einstellungen ändern.") }}</div>
   </div>
   {% if accounts %}
   <div>

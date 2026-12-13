@@ -355,7 +355,7 @@ def feedback_rows(
         for photo in db.scalars(
             select(PlanningAttachment)
             .where(PlanningAttachment.feedback_id.in_(ids))
-            .order_by(PlanningAttachment.created_at)
+            .order_by(PlanningAttachment.created_at, PlanningAttachment.id)
         ):
             photos.setdefault(photo.feedback_id, []).append(photo)  # type: ignore[arg-type]
     return [
@@ -644,7 +644,7 @@ def photos_of(db: Session, entry: PlanningFeedback) -> list[PlanningAttachment]:
         db.scalars(
             select(PlanningAttachment)
             .where(PlanningAttachment.feedback_id == entry.id)
-            .order_by(PlanningAttachment.created_at)
+            .order_by(PlanningAttachment.created_at, PlanningAttachment.id)
         )
     )
 

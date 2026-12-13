@@ -7,6 +7,8 @@ items), rights (403 without ``inventar.schreiben``), tenant isolation (404) and 
 entry. Groups and names are invented (Beispielstadt, Musterhausen).
 """
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -267,24 +269,34 @@ def test_count_page_scan_input_has_autofocus_only_without_at_entry(
     plain = client.get(f"{COUNTS}/{count.id}")
     after_entry = client.get(f"{COUNTS}/{count.id}?at=entry")
 
-    assert 'name="number"' in plain.text
-    assert " autofocus" in plain.text
-    assert 'name="number"' in after_entry.text
-    assert " autofocus" not in after_entry.text
+    # The dialog of the entries has an autofocus field too, so look at the scan input only
+    def scan_input(page: str) -> str:
+        return re.search(r"<input[^>]*name=\"number\"[^>]*>", page).group(0)
+
+    assert " autofocus" in scan_input(plain.text)
+    assert " autofocus" not in scan_input(after_entry.text)
 
 
-def test_scan_form_with_unknown_number_shows_message(
+def test_scan_form_with_unknown_number_redirects_with_a_toast(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """An unknown number answers 400 with the message above the list."""
+    """An unknown number redirects (303) to the checklist with a toast that reopens no dialog."""
     make_inventory_item(db_session, group, "Tuba", number="I-1")
     count = new_count(db_session, group)
+    path = f"{COUNTS}/{count.id}"
 
-    response = client.post(f"{COUNTS}/{count.id}/scan", data={"number": "Z-9"})
+    response = client.post(
+        f"{path}/scan", data={"number": "Z-9", "show": "open"}, follow_redirects=False
+    )
+    page = client.get(response.headers["location"])
 
-    assert response.status_code == 400
-    assert "Kein Gegenstand mit der Nummer" in response.text
-    assert "Z-9" in response.text
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{path}?show=open"
+    assert "Kein Gegenstand mit der Nummer" in page.text
+    assert "Z-9" in page.text
+    assert "nw-toast-danger" in page.text
+    assert "data-nw-refused" not in page.text
+    assert " autofocus" in page.text
     db_session.expire_all()
     assert count.entries[0].counted_quantity is None
 
@@ -424,28 +436,34 @@ def test_entry_form_found_button_keeps_note_and_condition(
     assert (entry.condition.value, entry.note) == ("used", "Beule")
 
 
-def test_entry_form_explicit_condition_for_missing_shows_error_at_field(
+def test_entry_form_explicit_condition_for_missing_is_refused_with_a_toast_at_the_field(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """A condition sent with quantity 0 answers 400 and stores nothing."""
+    """A condition sent with quantity 0 is refused, a toast leads back (#763)."""
     make_inventory_item(db_session, group, "Tuba", number="I-1")
     count = new_count(db_session, group)
+    target = entry_id(count, "I-1")
+    path = f"{COUNTS}/{count.id}"
 
     response = client.post(
-        f"{COUNTS}/{count.id}/entries/{entry_id(count, 'I-1')}",
-        data={"action": "save", "counted": "0", "condition": "used"},
+        f"{path}/entries/{target}",
+        data={"action": "save", "counted": "0", "condition": "used", "note": ""},
+        follow_redirects=False,
     )
+    page = client.get(response.headers["location"].split("#")[0])
 
-    assert response.status_code == 400
-    assert "Einen Zustand gibt es nur für gefundene Gegenstände." in response.text
+    assert response.status_code == 303
+    assert response.headers["location"].endswith(f"#e-{target}")
+    assert "I-1: Einen Zustand gibt es nur für gefundene Gegenstände." in page.text
+    assert "data-nw-refused" in page.text
     db_session.expire_all()
     assert count.entries[0].counted_quantity is None
 
 
-def test_entry_form_with_invalid_quantity_shows_error(
+def test_entry_form_with_invalid_quantity_is_refused_with_the_number_in_the_toast(
     client: TestClient, db_session: Session, group: Group, keeper: User
 ) -> None:
-    """A quantity that is no whole number answers 400 and changes nothing."""
+    """A quick button without a dialog names the entry in the toast, the field is ``counted``."""
     make_inventory_item(
         db_session, group, "Notenpulte", area="technology", number="T-1", quantity=5
     )
@@ -454,12 +472,70 @@ def test_entry_form_with_invalid_quantity_shows_error(
     response = client.post(
         f"{COUNTS}/{count.id}/entries/{entry_id(count, 'T-1')}",
         data={"action": "save", "counted": "abc"},
+        follow_redirects=True,
     )
 
-    assert response.status_code == 400
-    assert "Die Menge bitte als ganze Zahl angeben." in response.text
+    assert response.status_code == 200
+    assert "T-1: Die Menge bitte als ganze Zahl angeben." in response.text
+    assert 'data-field="counted"' in response.text
     db_session.expire_all()
     assert count.entries[0].counted_quantity is None
+
+
+def test_refused_dialog_entry_leads_back_to_the_page_it_was_sent_from(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """modal-retry.js reopens the dialog on the same path and query, so ``return_to`` is kept."""
+    make_inventory_item(db_session, group, "Tuba", number="I-1")
+    count = new_count(db_session, group)
+    target = entry_id(count, "I-1")
+    path = f"{COUNTS}/{count.id}"
+    data = {"action": "save", "counted": "0", "condition": "used", "note": ""}
+
+    own = client.post(
+        f"{path}/entries/{target}",
+        data={**data, "return_to": f"{path}?show=open&at=entry"},
+        follow_redirects=False,
+    )
+    foreign = client.post(
+        f"{path}/entries/{target}",
+        data={**data, "return_to": "//evil.example/x", "show": "open"},
+        follow_redirects=False,
+    )
+
+    assert own.headers["location"] == f"{path}?show=open&at=entry#e-{target}"
+    assert foreign.headers["location"] == f"{path}?show=open&at=entry#e-{target}"
+
+
+def test_open_count_has_one_dialog_and_a_trigger_per_entry(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """The checklist holds one shared dialog; each entry has a button with its data (#763)."""
+    make_inventory_item(db_session, group, "Tuba", number="I-1")
+    make_inventory_item(db_session, group, "Horn", number="I-2")
+    count = new_count(db_session, group, **{"I-1": 1})
+
+    page = client.get(f"{COUNTS}/{count.id}").text
+
+    assert page.count('id="count-entry-modal"') == 1
+    assert page.count('data-bs-target="#count-entry-modal"') == 2
+    assert "nw-count-more" in page and '<details class="nw-count-more"' not in page
+    assert f'data-entry-action="{COUNTS}/{count.id}/entries/{entry_id(count, "I-2")}"' in page
+    assert 'name="return_to"' in page and "inventory-count.js" in page
+    assert 'name="condition"' in page and "autofocus" in page
+
+
+def test_finished_count_has_no_dialog(
+    client: TestClient, db_session: Session, group: Group, keeper: User
+) -> None:
+    """Only an open count can be edited, so a finished one has neither dialog nor trigger."""
+    make_inventory_item(db_session, group, "Tuba", number="I-1")
+    count = new_count(db_session, group, **{"I-1": 1})
+    client.post(f"{COUNTS}/{count.id}/finish")
+
+    page = client.get(f"{COUNTS}/{count.id}").text
+
+    assert "count-entry-modal" not in page
 
 
 def test_finish_without_adopt_keeps_stock_and_with_adopt_takes_it(

@@ -34,6 +34,9 @@ API_GROUP_PREFIX = "/api/v1/g/{slug}"
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file or receipt, no rendered page)
 ROUTES_WITHOUT_DATA = {
+    # Signing and verifying (#756) need closed minutes, as on the web; the sample meeting is not
+    "/api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures",
+    "/api/v1/g/{slug}/committee/meetings/{meeting_id}/verify",
     "/api/v1/g/{slug}/scores/{score_set_id}/files/{file_id}",
     "/api/v1/g/{slug}/scores/{score_set_id}/receipt",
     "/api/v1/g/{slug}/imports/{job_id}/pages/{page}/preview.png",
@@ -43,6 +46,9 @@ ROUTES_WITHOUT_DATA = {
     # The sample project document has no file in the store (#449)
     "/api/v1/g/{slug}/organisation/documents/{document_id}/file",
     "/api/v1/g/{slug}/organisation/documents/{document_id}/preview",
+    # The sample committee document is a link, which has no file and no preview (#599)
+    "/api/v1/g/{slug}/committee/documents/{committee_document_id}/file",
+    "/api/v1/g/{slug}/committee/documents/{committee_document_id}/preview",
     # The sample slip template has no picture (#608)
     "/api/v1/g/{slug}/organisation/bring-slip-templates/{slip_template_id}/image",
     # The sample setlist is a concert setlist, only repertoire folders have a table (#408)
@@ -59,8 +65,13 @@ MEMBERSHIP_ROUTES = (
     "/api/v1/g/{slug}/inventory/mine/statement",
     # "Meine Aufgaben" (#444): the tasks assigned to the own membership
     "/api/v1/g/{slug}/organisation/mine",
+    # The own tasks from the minutes and the list of all own tasks (#597)
+    "/api/v1/g/{slug}/committee/mine",
+    "/api/v1/g/{slug}/mine/tasks",
     # Own layout of the overview (#672): the layout hangs on the membership
     "/api/v1/g/{slug}/overview/preferences",
+    # Own answer to a committee meeting (#594): the entry hangs on the membership
+    "/api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me",
 )
 API_ROUTES_OUTSIDE_GROUPS = {
     "/api/v1/ping",

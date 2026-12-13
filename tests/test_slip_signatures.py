@@ -147,7 +147,9 @@ def sign_rules(document: pymupdf.Document) -> int:
     return count
 
 
-ONE_LINE = (SlipLine("IN-0012 Klarinette", "gut", today() + timedelta(days=30)),)
+def one_line() -> tuple[SlipLine, ...]:
+    """Returns a slip with one line, due 30 days ahead, computed at call time."""
+    return (SlipLine("IN-0012 Klarinette", "gut", today() + timedelta(days=30)),)
 
 
 # --- slip without database
@@ -155,7 +157,7 @@ ONE_LINE = (SlipLine("IN-0012 Klarinette", "gut", today() + timedelta(days=30)),
 
 def test_slip_without_the_setting_has_no_lines_to_sign() -> None:
     """Off by default: no heading, no labels, no rules; a stored guardian line alone adds none."""
-    for slip in (make_slip(ONE_LINE), replace(make_slip(ONE_LINE), guardian_line=True)):
+    for slip in (make_slip(one_line()), replace(make_slip(one_line()), guardian_line=True)):
         document = pymupdf.open("pdf", render_slip(slip))
         text = pdf_text(render_slip(slip))
 
@@ -167,7 +169,7 @@ def test_slip_without_the_setting_has_no_lines_to_sign() -> None:
 
 def test_setting_prints_the_confirmation_and_three_lines() -> None:
     """Sentence, then place and date, recipient and issuer, each under its own rule."""
-    slip = signed(make_slip(ONE_LINE))
+    slip = signed(make_slip(one_line()))
 
     document = pymupdf.open("pdf", render_slip(slip))
     text = flat(pdf_text(render_slip(slip)))
@@ -186,7 +188,7 @@ def test_setting_prints_the_confirmation_and_three_lines() -> None:
 
 def test_guardian_line_adds_a_fourth_line() -> None:
     """With the guardian line the slip has four lines to sign, the label in full."""
-    slip = signed(make_slip(ONE_LINE), guardian=True)
+    slip = signed(make_slip(one_line()), guardian=True)
 
     document = pymupdf.open("pdf", render_slip(slip))
     text = flat(pdf_text(render_slip(slip)))
@@ -198,7 +200,7 @@ def test_guardian_line_adds_a_fourth_line() -> None:
 
 def test_confirmation_names_the_terms_only_when_the_slip_prints_some() -> None:
     """With terms the sentence names them, without it does not; it uses the word of the kind."""
-    plain = replace(signed(make_slip(ONE_LINE)), objects="Notensätze")
+    plain = replace(signed(make_slip(one_line())), objects="Notensätze")
     with_terms = replace(plain, terms=(SlipTerms("Noten", "Sauber halten."),))
 
     assert plain.confirmation == (
@@ -228,7 +230,7 @@ def block_pages(document: pymupdf.Document) -> set[int]:
 
 def test_block_to_sign_is_never_split_over_two_pages() -> None:
     """Started at every height near the page end, the whole block stays on one page."""
-    slip = signed(make_slip(ONE_LINE), guardian=True)
+    slip = signed(make_slip(one_line()), guardian=True)
     bottom = PAGE_HEIGHT - MARGIN - FOOTER_SPACE
     pages = set()
 

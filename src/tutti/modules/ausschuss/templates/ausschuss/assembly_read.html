@@ -1,0 +1,105 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One general meeting for members (#755, show_assembly_page in assembly_member_routes.py). Receives ``meeting``, ``agenda``
+   (sections with items, none before the invitation is published), ``minutes`` (assembly_member_api.member_minutes, none until
+   closed) and ``base``. Confidential items never reach this page. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block content %}
+{{ back_link(base, _("Mitgliederversammlungen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ meeting.title }}</h1>
+    <p>
+      <span class="nw-badge nw-badge-accent"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Mitgliederversammlung") }}</span>
+      <span class="nw-badge nw-badge-muted">{{ _("außerordentlich") if meeting.extraordinary else _("ordentlich") }}</span>
+      {{ meeting.day|date_de }}{% if meeting.location %} · {{ meeting.location }}{% endif %}
+    </p>
+  </div>
+  <div class="nw-actions">
+    {% if agenda is not none %}<a class="btn btn-outline-secondary" href="{{ base }}/{{ meeting.id }}/invitation.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Einladung (PDF)") }}</a>{% endif %}
+    {% if minutes %}<a class="btn btn-outline-secondary" href="{{ base }}/{{ meeting.id }}/minutes.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Protokoll (PDF)") }}</a>{% endif %}
+  </div>
+</div>
+
+{% if meeting.published_on %}<p class="nw-muted">{{ _("Eingeladen am %(day)s", day=meeting.published_on|date_de) }}{% if meeting.notice_form %} · {{ meeting.notice_form }}{% endif %}</p>{% endif %}
+
+{% if agenda is not none %}
+<section class="nw-section" id="tagesordnung" aria-labelledby="agenda-heading">
+  <h2 id="agenda-heading">{{ _("Tagesordnung") }}</h2>
+  {% if agenda|selectattr("items")|list %}
+  {% for section in agenda if section.items %}
+  <div class="nw-card mb-3">
+    <h3 class="fs-5">{{ section.name }}</h3>
+    <ol class="mb-0">{% for item in section.items %}<li>{{ item.title }}</li>{% endfor %}</ol>
+  </div>
+  {% endfor %}
+  {% else %}
+  <p class="nw-muted">{{ _("Die Tagesordnung ist noch leer.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if minutes %}
+<section class="nw-section" id="protokoll" aria-labelledby="minutes-heading">
+  <h2 id="minutes-heading">{{ _("Protokoll") }}</h2>
+  {% if minutes.meeting.assembly %}
+  <dl class="nw-facts nw-facts-pair mb-3">
+    <div><dt>{{ _("Anwesende Stimmberechtigte") }}</dt><dd>{{ minutes.meeting.assembly.voters_present if minutes.meeting.assembly.voters_present is not none else "–" }}</dd></div>
+    <div><dt>{{ _("Gäste") }}</dt><dd>{{ minutes.meeting.assembly.guests if minutes.meeting.assembly.guests is not none else "–" }}</dd></div>
+  </dl>
+  {% endif %}
+  {% for section in minutes.sections if section.items %}
+  <div class="nw-card mb-3">
+    <h3 class="fs-5">{{ section.name }}</h3>
+    {% for item in section.items %}
+    <div class="mb-3">
+      <strong>{{ item.number }}. {{ item.title }}</strong>
+      {% if item.result %}<div class="nw-prep">{{ item.result|markdown }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+</section>
+
+{% if minutes.decisions %}
+<section class="nw-section" id="beschluesse" aria-labelledby="decisions-heading">
+  <h2 id="decisions-heading">{{ _("Beschlüsse") }}</h2>
+  <ul class="nw-list">
+    {% for decision in minutes.decisions %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ decision.number or "" }}</strong> {{ decision.text }}
+        <small class="d-block nw-muted">{{ _("angenommen") if decision.result == "accepted" else _("abgelehnt") }}{% if decision.votes_yes is not none %} · {{ _("Ja") }} {{ decision.votes_yes }}, {{ _("Nein") }} {{ decision.votes_no if decision.votes_no is not none else "–" }}, {{ _("Enthaltungen") }} {{ decision.votes_abstain if decision.votes_abstain is not none else "–" }}{% endif %}</small>
+      </div>
+      {% if decision.kind and decision.kind.value == "bylaw_change" %}<span class="nw-badge nw-badge-accent">{{ _("Satzungsänderung") }}</span>{% endif %}
+      {% if decision.kind and decision.kind.value == "discharge" %}<span class="nw-badge nw-badge-accent">{{ _("Entlastung") }}{% if decision.discharge_body %}: {{ decision.discharge_body }}{% endif %}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if minutes.elections %}
+<section class="nw-section" id="wahlen" aria-labelledby="elections-heading">
+  <h2 id="elections-heading">{{ _("Wahlen") }}</h2>
+  <ul class="nw-list">
+    {% for election in minutes.elections %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ election.office }}</strong>
+        {% set elected = election.candidates|selectattr("elected")|list %}
+        {% if elected %}<small class="d-block nw-muted">{{ _("Gewählt") }}: {% for candidate in elected %}{{ candidate.name }}{% if candidate.votes is not none %} ({{ candidate.votes }}){% endif %}{{ ", " if not loop.last }}{% endfor %}</small>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% elif agenda is none %}
+<div class="nw-empty">
+  <i class="bi bi-hourglass" aria-hidden="true"></i>
+  <strong>{{ _("Noch nichts veröffentlicht.") }}</strong>
+</div>
+{% endif %}
+{% endblock %}

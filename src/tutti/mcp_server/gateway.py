@@ -6,9 +6,12 @@ import worker and no nightly jobs, and no port. Its tools send requests to this 
 ``httpx2.ASGITransport``. The auth middleware of the server has already checked the access token
 of the member with ``get_api_user``; one dependency override hands that member to the API
 (``CURRENT_USER``), so the token is checked once per request and not again for every call of a
-tool. Everything else is the code of the app: the group context with membership, roles and
-account state (``get_api_group_context``), the checks inside each route and the actor in the
-history. The override exists only in this process; the app the users reach never accepts it.
+tool. A second override builds the group context as an assistant (``GroupContext.assistant``,
+#602): permissions flagged ``assistant_blocked`` (confidential committee items) are missing, so
+the API treats the member as one without them, for ``call_api`` and every tool alike.
+Everything else is the code of the app: the group context with membership, roles and account
+state (``load_group_context``), the checks inside each route and the actor in the history. The
+overrides exist only in this process; the app the users reach never accepts them.
 """
 
 import re
@@ -16,13 +19,19 @@ import uuid
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any
 
 import anyio
 import httpx2
-from fastapi import FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 
-from tutti.access import get_api_user
+from tutti.access import (
+    GroupContext,
+    get_api_group_context,
+    get_api_user,
+    is_assistant_call,
+    load_group_context,
+)
 from tutti.db import DbSession
 from tutti.models import User
 
@@ -66,12 +75,14 @@ class ApiAnswer:
     :param data: Parsed JSON body, ``None`` for an empty or non-JSON body.
     :param content_type: Media type of the body.
     :param size: Length of the body in bytes.
+    :param location: ``Location`` header of a redirect, empty otherwise (a renamed group, #830).
     """
 
     status: int
     data: Any
     content_type: str
     size: int
+    location: str = ""
 
     @property
     def ok(self) -> bool:
@@ -101,7 +112,29 @@ def install_overrides(app: FastAPI) -> None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         return user
 
+    def assistant_context(
+        request: Request, slug: str, user: Annotated[User, Depends(get_api_user)], db: DbSession
+    ) -> GroupContext:
+        """Group context of a call through the assistant: without the rights it never holds.
+
+        Marks the context as ``assistant``: permissions flagged ``assistant_blocked`` (confidential
+        committee items, #602) are missing, whatever the member holds. The mark comes from this
+        override and from nothing in the request, so the app the users reach cannot be told to
+        set it, by header or otherwise.
+
+        :param request: Current request.
+        :param slug: Slug of the group from the path.
+        :param user: Member of the tool call (``current_user``).
+        :param db: Database session of the request.
+        :return: Context with group, user, membership and the reduced permissions.
+        :raises HTTPException: As ``load_group_context`` (404, 403).
+        """
+        return load_group_context(slug, user, db, request, assistant=True)
+
     app.dependency_overrides[get_api_user] = current_user
+    app.dependency_overrides[get_api_group_context] = assistant_context
+    # ``GET /me`` has no group context: it lists the rights without the blocked ones as well
+    app.dependency_overrides[is_assistant_call] = lambda: True
 
 
 def check_path(path: str) -> str:
@@ -202,4 +235,10 @@ class ApiGateway:
             CURRENT_USER.reset(token)
         content_type = response.headers.get("content-type", "").split(";")[0].strip()
         data = response.json() if content_type == "application/json" and response.content else None
-        return ApiAnswer(response.status_code, data, content_type, len(response.content))
+        return ApiAnswer(
+            response.status_code,
+            data,
+            content_type,
+            len(response.content),
+            response.headers.get("location", ""),
+        )

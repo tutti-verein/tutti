@@ -899,7 +899,7 @@ def test_export_writes_tuning_and_parts(db_session: Session, settings: Settings)
         document = json.loads(opened.read("export.json"))
 
     exported = document["groups"][0]["score_sets"][0]
-    assert document["version"] == 3
+    assert document["version"] == 4
     assert (exported["files"][0]["tuning"], exported["files"][0]["part"]) == ("B", "1")
     assert exported["lineup"] == [{"instrument": "Posaune", "tuning": "B", "parts": ["1", "2"]}]
 

@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     Form,
@@ -88,6 +89,13 @@ from tutti.modules.noten.scores.service import (
     role_for_instrument,
 )
 from tutti.modules.noten.setlists.export import CSV_MEDIA_TYPE, csv_filename, gema_csv_for
+from tutti.modules.noten.setlists.recordings import (
+    MAX_LABEL_LENGTH,
+    MAX_RECORDINGS,
+    URL_MISSING,
+    RecordingError,
+    set_recordings,
+)
 from tutti.modules.noten.setlists.routes import toc_response
 from tutti.modules.noten.setlists.service import (
     EntryDraft,
@@ -433,6 +441,38 @@ class CommentInput(BaseModel):
     body: str = Field(max_length=2000)
 
 
+class RecordingOut(BaseModel):
+    """One own recording of a setlist, e.g. the concert video (#778)."""
+
+    label: str | None = Field(None, description='Optional name such as "Teil 1" or "Playlist"')
+    url: str = Field(description="http or https address of the recording")
+
+
+class RecordingInput(BaseModel):
+    """One recording to save on a setlist (#778)."""
+
+    label: str | None = Field(
+        None,
+        max_length=MAX_LABEL_LENGTH,
+        description='Optional name such as "Teil 1" or "Playlist"; empty text means none',
+    )
+    url: str = Field(description="http or https address of the recording")
+
+    @field_validator("url")
+    @classmethod
+    def check_url(cls, value: str) -> str:
+        """Checks the address.
+
+        :param value: As sent.
+        :return: The trimmed address.
+        :raises ValueError: When it is empty or no http or https address with a host (422).
+        """
+        checked = clean_url(value)
+        if checked is None:
+            raise ValueError(_(URL_MISSING))
+        return checked
+
+
 class SetlistSummary(BaseModel):
     """A setlist or repertoire folder in a list."""
 
@@ -449,6 +489,12 @@ class SetlistSummary(BaseModel):
     sort_mode: SetlistSortMode = Field(
         description="`alphabetical` keeps the pieces sorted by title between two headings; "
         "only folders can have it"
+    )
+    recordings: list[RecordingOut] = Field(
+        default_factory=list,
+        description="Own recordings of the event, e.g. the concert video (#778); in the order "
+        "they were saved, at most 10. Editable after the setlist was played, not part of the "
+        "snapshot",
     )
 
 
@@ -509,6 +555,13 @@ class SetlistInput(BaseModel):
         "one), other setlists are always `manual`",
     )
     entries: list[EntryInput] | None = None
+    recordings: list[RecordingInput] | None = Field(
+        None,
+        max_length=MAX_RECORDINGS,
+        description="All own recordings of the event, replacing the stored ones (#778); an empty "
+        "list removes them, left out keeps them. The only part of a played setlist that can be "
+        "saved: its other fields must then equal the stored ones and `entries` stay left out",
+    )
 
     def details(self, current: SetlistSortMode) -> SetlistDetails:
         """Turns the request into the details the service writes.
@@ -796,6 +849,7 @@ def setlist_summary(setlist: Setlist) -> SetlistSummary:
         status=setlist.status,
         played_at=setlist.played_at,
         sort_mode=setlist.sort_mode,
+        recordings=[RecordingOut(**line) for line in setlist.recordings or []],
     )
 
 
@@ -1311,7 +1365,9 @@ def list_setlists(
     if kind is not None:
         query = query.where(Setlist.kind == kind)
     setlists = db.scalars(
-        query.order_by(nulls_last(Setlist.event_date.desc()), Setlist.created_at.desc())
+        query.order_by(
+            nulls_last(Setlist.event_date.desc()), Setlist.created_at.desc(), Setlist.id.desc()
+        )
     ).all()
     return [setlist_summary(s) for s in setlists]
 
@@ -1393,28 +1449,88 @@ def create_setlist(ctx: ApiWriteAccess, db: DbSession, data: SetlistInput) -> Se
 
 @router.put("/setlists/{setlist_id}")
 def update_setlist(
-    ctx: ApiWriteAccess, setlist: PlannedSetlist, db: DbSession, data: SetlistInput
+    ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession, data: SetlistInput
 ) -> SetlistDetail:
-    """Saves details and, if the request carries them, all entries in one step.
+    """Saves details and, if the request carries them, all entries and recordings in one step.
+
+    A played setlist accepts only the recordings (#778): the other fields must equal the stored
+    ones, so a client can send the setlist back unchanged, and `entries` stay left out.
 
     :param ctx: Group context, editor role or higher.
-    :param setlist: Planned setlist from the path.
+    :param setlist: Setlist from the path.
     :param db: Database session of the request.
-    :param data: Details and optional entries.
+    :param data: Details, optional entries and optional recordings.
     :return: The changed setlist.
-    :raises HTTPException: 400 for an invalid entry, 409 when the setlist was played, 422 when
-        a setlist would become a folder or the other way round.
+    :raises HTTPException: 400 for an invalid entry, 409 when the setlist was played and the
+        request changes more than its recordings, 422 when a setlist would become a folder or the
+        other way round.
     """
-    try:
-        # Details first: the sort mode decides the order in which the entries are stored
-        apply_details(setlist, data.details(setlist.sort_mode))
-    except KindChangeError as error:
-        db.rollback()
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-    if data.entries is not None:
-        save_entries(db, setlist, data.entries)
+    if setlist.status == SetlistStatus.PLAYED:
+        if data.entries is not None or not same_details(setlist, data):
+            raise HTTPException(status.HTTP_409_CONFLICT, _(ALREADY_PLAYED))
+    else:
+        try:
+            # Details first: the sort mode decides the order in which the entries are stored
+            apply_details(setlist, data.details(setlist.sort_mode))
+        except KindChangeError as error:
+            db.rollback()
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+        if data.entries is not None:
+            save_entries(db, setlist, data.entries)
+    if data.recordings is not None:
+        try:
+            set_recordings(setlist, [(line.label, line.url) for line in data.recordings])
+        except RecordingError as error:
+            db.rollback()
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     db.commit()
     return setlist_detail(get_setlist(setlist.id, ctx, db))
+
+
+@router.put("/setlists/{setlist_id}/recordings")
+def replace_setlist_recordings(
+    ctx: ApiWriteAccess,
+    setlist: GroupSetlist,
+    db: DbSession,
+    data: Annotated[list[RecordingInput], Body(max_length=MAX_RECORDINGS)],
+) -> SetlistDetail:
+    """Replaces the own recordings of a setlist and nothing else (#778).
+
+    A narrow call for clients that only edit the recordings: it does not carry the details back
+    and so cannot overwrite a concurrent change of them. Works for a played setlist too.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, planned or played.
+    :param db: Database session of the request.
+    :param data: All recordings in display order; an empty list removes them.
+    :return: The changed setlist.
+    :raises HTTPException: 422 for an invalid recording, more than ten, or a repertoire folder.
+    """
+    try:
+        set_recordings(setlist, [(line.label, line.url) for line in data])
+    except RecordingError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    db.commit()
+    return setlist_detail(get_setlist(setlist.id, ctx, db))
+
+
+def same_details(setlist: Setlist, data: SetlistInput) -> bool:
+    """Tells whether a request leaves the details of a setlist as they are.
+
+    :param setlist: The stored setlist.
+    :param data: The request.
+    :return: ``True`` when name, kind, date and place equal the stored ones (a folder has neither
+        date nor place; a left out sort mode counts as unchanged).
+    """
+    details = data.details(setlist.sort_mode)
+    return (
+        details.name == setlist.name
+        and details.kind == setlist.kind
+        and details.sort_mode == setlist.sort_mode
+        and details.event_date == setlist.event_date
+        and details.location == setlist.location
+    )
 
 
 def save_entries(db: Session, setlist: Setlist, entries: list[EntryInput]) -> None:

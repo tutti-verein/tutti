@@ -1,0 +1,1917 @@
+# Tabellenexport
+
+Tutti schreibt die Daten einer Gruppe als Tabellen, die sich in Excel, LibreOffice oder einem anderen Tabellenprogramm öffnen lassen. Die Tabellen gehören zum Kontoexport (ZIP auf der Kontoseite, Version 4). Sie sind zum Lesen, Auswerten und Weiterverarbeiten gedacht; wer Gruppen in eine andere Tutti-Installation umziehen will, nimmt den Kontoimport mit `export.json`.
+
+## Aufbau des Archivs
+
+```
+export.json                              vollständige Daten für den Import in Tutti
+tables/<Gruppe>/<modul>.xlsx             alle Tabellen eines Moduls, ein Blatt je Tabelle
+tables/<Gruppe>/<modul>/<tabelle>.csv    dieselben Tabellen als CSV
+files/<Gruppe>/…                         Dateien (Stimmen, Logos, Fotos, Belege), auf die die Tabellen verweisen
+```
+
+- `<Gruppe>` ist der Name der Gruppe, bei zwei Gruppen mit gleichem Namen steht der Kurzname in eckigen Klammern dahinter.
+- Das Modul `allgemein` enthält, was zu keinem Modul gehört: Gruppe, Mitglieder, Rollen, Protokoll, Ausleihen, Leihbedingungen, Kurzlinks, Wertelisten, das Rollenprotokoll und frühere Kurznamen. Jedes eingeschaltete Modul hat seine eigene Arbeitsmappe (`## <Modul>` unten).
+- `files/<Gruppe>/` trägt denselben Ordnernamen wie `tables/<Gruppe>/`.
+- Verweise auf Dateien stehen in den Tabellen als vollständiger Pfad der Datei im Archiv, so wie er wirklich ist (`files/<Gruppe>/allgemein/logo.png`).
+- Die älteren Dateien `metadata/*.csv` bleiben vorerst im Archiv.
+
+## Die Tabellen verbinden
+
+Jede Zeile hat in der ersten Spalte ihre `id`. Ein Verweis auf eine andere Zeile heißt `<ding>_id` und hat daneben den lesbaren Namen (`person_id` und `person_name`). Wer Tabellen verbinden will (in Excel mit SVERWEIS oder XVERWEIS, in LibreOffice mit VLOOKUP), nimmt dafür die ID und nicht den Namen, denn Namen sind nicht eindeutig. IDs sind Text und stehen in der XLSX-Datei als Text, damit Excel sie nicht als Zahl liest.
+
+## Format der CSV-Dateien
+
+- UTF-8 mit BOM, damit Excel Umlaute richtig liest. Trennzeichen ist das Semikolon, Text mit Semikolon oder Zeilenumbruch steht in Anführungszeichen.
+- Daten stehen als `JJJJ-MM-TT`. Hinter jeder Datumsspalte `<spalte>` folgt `<spalte>_de` mit demselben Tag als `TT.MM.JJJJ`, weil viele Programme ISO-Daten falsch lesen. Die Spalte `_de` steht nicht in den Tabellen unten, sie gibt es zu jeder Spalte vom Typ Datum.
+- Zeitpunkte stehen als `JJJJ-MM-TT hh:mm:ss` in der **Ortszeit der Instanz** (Zeitzone `TZ` der Tutti-Installation), ohne Angabe der Zeitzone.
+- Dezimalzahlen haben einen Punkt als Trenner und keine Tausendertrennung.
+- Wahrheitswerte heißen `ja` und `nein`.
+- Text, den ein Tabellenprogramm als Formel ausführen würde (Anfang `=`, `+`, `-`, `@`), bekommt ein Hochkomma vorangestellt.
+
+## Format der XLSX-Dateien
+
+- Ein Blatt je Tabelle, die Kopfzeile ist fett und beim Blättern fixiert, mit Filter.
+- Daten sind echte Daten (Format `JJJJ-MM-TT`), Zeitpunkte echte Zeitpunkte in Ortszeit der Instanz (Format `JJJJ-MM-TT hh:mm:ss`), Zahlen sind Zahlen. Auch hier folgt auf jede Datumsspalte die Spalte `_de`.
+- Dieselben Regeln für Wahrheitswerte und Formel-Schutz wie bei CSV.
+- Eine Zelle fasst höchstens 32767 Zeichen: Längere Texte sind in der XLSX auf 32.000 Zeichen gekürzt (mit `…[gekürzt]`), in der CSV vollständig.
+
+## Export eines einzelnen Moduls
+
+Neben dem Kontoexport gibt es in der Verwaltung jedes Moduls (und für „Allgemein“) die Seite **Export** unter `/g/<Kurzname>/admin/export/<modul>`. Der Knopf „Exportieren“ baut im Hintergrund ein ZIP mit genau diesem Modul dieser Gruppe: dieselben Tabellen (`tables/<Gruppe>/<modul>.xlsx` und die CSV-Dateien) und die Dateien, auf die sie verweisen (`files/<Gruppe>/…`), aber ohne `export.json`. Das ZIP erscheint in der Liste der Seite mit Zustand, Zeitpunkt, Größe, Ablaufdatum und Download. Es liegt wie der Kontoexport 7 Tage bereit und wird danach gelöscht; pro Modul und Gruppe läuft immer nur ein Export.
+
+| Modul | Einrichtungsrecht | zusätzlich nötig |
+|---|---|---|
+| Allgemein | `gruppe.verwalten` | nichts, das Allgemeine hat kein Leserecht |
+| Noten | `noten.schreiben` | `noten.lesen` |
+| Import | `import.verwenden` | nichts, der Import hat kein Leserecht |
+| Inventar | `inventar.schreiben` | `inventar.lesen` |
+| Organisation | `organisation.vorlagen` | `organisation.lesen` |
+| Ausschuss | `ausschuss.vorlagen` | `ausschuss.lesen` |
+
+Der Export braucht das Einrichtungsrecht **und** das Leserecht des Moduls, denn er enthält nie mehr, als die Person in der App sieht. Fehlt eines davon, antwortet die Seite mit 403 (Anzeige, Start und Download), und der Eintrag „Export“ steht nicht in der Seitenleiste. Eine fremde Gruppe oder ein ausgeschaltetes Modul antwortet mit 404. Auch der Download prüft die Rechte noch einmal und verlangt zusätzlich die eingeschränkten Rechte, mit denen der Export gebaut wurde: Wer eines davon nicht (mehr) hat, sieht den Export nicht in der Liste, und der Download antwortet mit 404. Schaltet jemand das Modul zwischen Start und Lauf aus, endet der Export als fehlgeschlagen. Läuft schon ein Export des Moduls (auch von jemand anderem), sperrt die Seite den Knopf und nennt nur, dass einer läuft; ein Modulexport blockiert den Kontoexport nicht.
+
+Was die Person nicht sehen darf, steht nicht im Export ihres Moduls; der Kontoexport enthält immer alles und ist den Besitzern des Kontos vorbehalten. Ohne das jeweilige Recht fehlt:
+
+| Modul | Recht | Es fehlt im Export |
+|---|---|---|
+| Ausschuss | `ausschuss.vertraulich` | vertrauliche Themen, Tagesordnungspunkte, Beschlüsse, Aufgaben, Verknüpfungen und Dokumente samt Dateien; die Protokollstände (`snapshot` in `committee_meetings` und `committee_meeting_versions`) verlieren ihre vertraulichen Einträge, ihre Prüfsumme `snapshot_sha256` bleibt wie gespeichert und passt dann nicht mehr zum gekürzten Text. Ein sichtbarer Punkt, dessen Thema vertraulich ist, nennt das Thema nicht, und eine Satzungsfassung oder ein Beschluss, die auf einen verborgenen Beschluss verweisen, nennen dessen ID nicht. |
+| Organisation | `organisation.helfer` | die Tabellen `org_people` (Helferkartei) und `org_requests` (Anfragen an Helfer) sowie Telefon, E-Mail und Notiz in `org_contacts` |
+| Organisation | `organisation.schichten` | die Tabellen `org_info_sheets` und `org_info_sheet_prints` (Info-Blätter mit Telefon der Ansprechperson) und die Standardtexte `print_texts` in `org_settings` |
+| Organisation | `organisation.feedback` | die Tabelle `org_feedback` sowie Dokumente und Fotos, die zu einer Rückmeldung gehören (Zeilen in `org_attachments` samt Dateien) |
+| Organisation | `inventar.lesen`, `noten.lesen` | Zeilen von `org_reservations` und `org_references`, die auf Objekte des Inventars bzw. der Noten verweisen, solange die Person das jeweilige Modul nicht lesen darf |
+| Inventar | `inventar.freigeben` | die Tabelle `shares` (Freigaben an andere Gruppen) |
+| Allgemein | je Art | die Tabelle `history` enthält nur Ereignisse von Arten, deren Verlauf die Person lesen darf (bei Tagesordnungspunkten, Themen, Beschlüssen und Aufgaben des Ausschusses also nur mit `ausschuss.vertraulich`, bei Anfragen an Helfer mit `organisation.helfer`), `loans` nur Ausleihen von Arten, die sie sehen darf |
+
+Noten und Import haben keine solchen Einschränkungen: Wer sie exportieren darf, sieht in der App alles, was darin steht.
+
+- Für neue Module: Eine Tabelle, Spalte oder Datei kann in ihrem Schema eine Berechtigung verlangen (`requires`), eine Zeilenregel kommt über `ModuleSpec.export_restrict`; die Rechte, auf die ein Modul achtet, nennt `ModuleSpec.export_rights`.
+
+## Was nie exportiert wird
+
+Geheimnisse (Zugangslinks, Token, Schlüssel) und Daten des Anmeldeanbieters (Kennung `sub`, E-Mail-Adresse des Anbieters). Mitglieder erscheinen nur mit Namen und IDs der App.
+
+## Spalten und Typen
+
+Die Spalte `Spalte` unten ist der stabile Schlüssel, die Überschrift in den Dateien ist die deutsche Bezeichnung dazu. Typen: Text, Zahl, Dezimalzahl, ja/nein, Datum (`JJJJ-MM-TT`), Zeit (Ortszeit), ID (Text).
+
+## Allgemein
+
+Arbeitsmappe `allgemein.xlsx`.
+
+### group
+
+Die Einstellungen der Gruppe, genau eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Gruppe |
+| `slug` | Text | Kurzname in Adressen (`/g/<slug>`) |
+| `name` | Text | Name der Gruppe |
+| `account_id` | ID | ID des Kontos, zu dem die Gruppe gehört |
+| `account_name` | Text | Name des Kontos |
+| `enabled_modules` | Text | Eingeschaltete Module, durch Komma getrennt |
+| `module_order` | Text | Reihenfolge der Module im Menü, durch Komma getrennt |
+| `print_primary_color` | Text | Hauptfarbe der Druckvorlagen (`#rrggbb`) |
+| `print_accent_color` | Text | Akzentfarbe der Druckvorlagen |
+| `print_font` | Text | Schrift der Druckvorlagen |
+| `print_heading_font_name` | Text | Name der eigenen Überschriftschrift |
+| `logo_original_name` | Text | Ursprünglicher Dateiname des Logos |
+| `logo_uploaded_at` | Zeit | Zeitpunkt des Hochladens des Logos |
+| `logo_file` | Text | Pfad der Datei im Archiv (`files/<Gruppe>/allgemein/logo.<endung>`) |
+| `heading_font_file` | Text | Pfad der Datei im Archiv (`files/<Gruppe>/allgemein/heading-font.<endung>`) |
+| `slip_signatures` | ja/nein | Unterschriftszeilen auf Leih- und Ausgabeschein |
+| `slip_guardian_line` | ja/nein | Zeile für Erziehungsberechtigte auf dem Schein |
+| `created_at` | Zeit | Zeitpunkt, an dem die Gruppe angelegt wurde |
+
+### members
+
+Die Mitglieder der Gruppe, eine Zeile je Mitgliedschaft. Ohne Anmeldedaten des Anbieters (Kennung `sub`, E-Mail-Adresse).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Mitgliedschaft |
+| `user_id` | ID | ID des Benutzers |
+| `display_name` | Text | Anzeigename |
+| `instruments` | Text | Instrumente, durch Semikolon getrennt |
+| `roles` | Text | Namen der Rollen, durch Komma getrennt |
+| `last_seen_on` | Datum | Tag, an dem das Mitglied zuletzt die App benutzt hat |
+
+### roles
+
+Die Rollen der Gruppe mit ihren Rechten.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Rolle |
+| `key` | Text | Fester Schlüssel einer vordefinierten Rolle, leer bei eigenen Rollen |
+| `name` | Text | Name der Rolle |
+| `permissions` | Text | Schlüssel der Rechte, durch Komma getrennt (`noten.lesen`) |
+
+### member_roles
+
+Welches Mitglied welche Rolle hat, eine Zeile je Paar.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | Zusammengesetzt aus `<membership_id>:<role_id>` |
+| `membership_id` | ID | ID der Mitgliedschaft (`members.id`) |
+| `user_id` | ID | ID des Benutzers |
+| `display_name` | Text | Name des Mitglieds |
+| `role_id` | ID | ID der Rolle (`roles.id`) |
+| `role_name` | Text | Name der Rolle |
+
+### history
+
+Das Protokoll aller Objekte der Gruppe (Noten, Inventar, Ausleihen …), ältestes Ereignis zuerst.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Ereignisses |
+| `seq` | Zahl | Laufende Nummer, ordnet Ereignisse desselben Zeitpunkts |
+| `occurred_at` | Zeit | Zeitpunkt des Ereignisses |
+| `kind` | Text | Art des Objekts (`<modul>.<objekt>`) |
+| `object_id` | ID | ID des Objekts, auch wenn es inzwischen gelöscht ist |
+| `event` | Text | Art des Ereignisses |
+| `user_id` | ID | ID des Benutzers, der es ausgelöst hat |
+| `user_name` | Text | Name des Benutzers zum Zeitpunkt des Ereignisses |
+| `data` | Text | Einzelheiten als JSON |
+| `note` | Text | Notiz zum Ereignis |
+
+### loans
+
+Jede Ausleihe oder Ausgabe aller Module, offen und zurückgegeben, ältere zuerst. Verweist auf Objekte über `kind` und `object_id`; `object_label` ist ihr Name heute (leer, wenn das Objekt gelöscht ist).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Ausleihe |
+| `kind` | Text | Art des Objekts (`<modul>.<objekt>`) |
+| `object_id` | ID | ID des Objekts |
+| `object_label` | Text | Name des Objekts |
+| `quantity` | Zahl | Zahl der Einheiten, 1 bei einem Einzelstück |
+| `stock` | ja/nein | Stammt aus einem Bestand |
+| `written_off` | ja/nein | Als verloren ausgebucht, nicht zurückgegeben |
+| `recipient_kind` | Text | `member` (Mitglied der Gruppe) oder `text` (Freitext) |
+| `recipient_membership_id` | ID | ID der Mitgliedschaft des Empfängers, leer bei Freitext oder nach dem Austritt |
+| `recipient_user_id` | ID | ID des Benutzers des Empfängers |
+| `recipient_name` | Text | Name des Empfängers |
+| `recipient_contact` | Text | Kontaktangabe des Empfängers |
+| `issued_on` | Datum | Tag der Ausgabe |
+| `issued_by_id` | ID | ID des Benutzers, der ausgegeben hat |
+| `issued_by_name` | Text | Name des Ausgebenden |
+| `due_on` | Datum | Tag, an dem die Rückgabe fällig ist |
+| `returned_on` | Datum | Tag der Rückgabe, leer solange offen |
+| `returned_by_id` | ID | ID des Benutzers, der zurückgenommen hat |
+| `returned_by_name` | Text | Name des Rücknehmenden |
+| `condition_out` | Text | Zustand bei der Ausgabe (Schlüssel) |
+| `condition_in` | Text | Zustand bei der Rückgabe (Schlüssel) |
+| `note` | Text | Notiz |
+| `confirmed_at` | Zeit | Zeitpunkt, an dem der Empfänger den Empfang in der App bestätigt hat |
+| `confirmed_terms` | Text | Kopie der Leihbedingungen, die bestätigt wurden |
+| `created_at` | Zeit | Zeitpunkt, an dem die Ausleihe angelegt wurde |
+
+### loan_terms
+
+Die Leihbedingungen der Gruppe, ein Text je Bereich.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `scope` | Text | Bereich (`noten`, `inventar.instrument` …) |
+| `text` | Text | Text der Bedingungen |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+| `updated_by_id` | ID | ID des Benutzers, der zuletzt geändert hat |
+| `updated_by_name` | Text | Name dieses Benutzers |
+
+### object_links
+
+Die Kurzlinks der Objekte (QR-Codes auf gedruckten Etiketten). Der Code ist Teil der gedruckten Adresse `/l/<code>`, kein Geheimnis und gibt keine Rechte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Kurzlinks |
+| `code` | Text | Code des Kurzlinks |
+| `kind` | Text | Art des Objekts (`<modul>.<objekt>`) |
+| `object_id` | ID | ID des Objekts |
+| `created_at` | Zeit | Zeitpunkt, an dem der Kurzlink entstand |
+
+### value_lists
+
+Die Listen, aus denen die Gruppe Werte wählt (Hersteller, Modelle, Standorte, Shops, Kreise), eine Zeile je Wert.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | Zusammengesetzt aus `<list_id>:<position>` |
+| `list_id` | ID | ID der Liste |
+| `kind` | Text | Art der Liste (`manufacturer`, `model`, `location`, `shop`, `circle`) |
+| `scope` | Text | Geltungsbereich: leer für die ganze Gruppe, sonst der Bereich (bei Modellen `<bereich>/<hersteller>`) |
+| `position` | Zahl | Stelle in der Liste, ab 1 |
+| `value` | Text | Der Wert |
+
+### role_audit
+
+Wer wann welche Rolle oder Zuordnung geändert hat, ältestes zuerst.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `at` | Zeit | Zeitpunkt der Änderung |
+| `actor_id` | ID | ID des Benutzers, der geändert hat |
+| `actor_name` | Text | Name dieses Benutzers |
+| `action` | Text | Art der Änderung |
+| `subject` | Text | Rolle oder Mitglied, das betroffen ist |
+| `detail` | Text | Einzelheiten als Text, nur in älteren Einträgen |
+| `detail_data` | Text | Einzelheiten als JSON (Rollennamen, Rechte) |
+
+### slug_aliases
+
+Frühere Kurznamen der Gruppe; alte Adressen leiten auf den aktuellen weiter.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des früheren Kurznamens |
+| `slug` | Text | Früherer Kurzname in Adressen (`/g/<slug>`) |
+| `created_at` | Zeit | Zeitpunkt, an dem der Kurzname durch eine Umbenennung frei wurde |
+
+## Noten
+
+Arbeitsmappe `noten.xlsx`. Das Modul exportiert alles, was das Notenarchiv speichert. Nicht dabei sind die Download-Aufträge für Mappen (`FolderExport`, kurzlebige Kopien dessen, was die Tabellen schon enthalten) und die Löschmarken des Offline-Abgleichs (`SyncDeletion`, reine Buchführung). Der öffentliche Freigabelink einer Setlist ist ein Geheimnis und wird nicht exportiert, nur ob er eingerichtet ist und bis wann er gilt. Werke des Kontos, zu denen die Gruppe keinen Notensatz hat, werden nicht exportiert. Die PDFs der Stimmen und die Belege liegen unter `files/<Gruppe>/<Notensatz>/`, die Tabellen nennen ihren Pfad im Archiv.
+
+### pieces
+
+Die Werke, auf die sich die Notensätze der Gruppe beziehen, je Werk eine Zeile. Werke anderer Gruppen des Kontos fehlen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Werks |
+| `title` | Text | Titel |
+| `composer` | Text | Komponist |
+| `arranger` | Text | Arrangeur |
+| `publisher` | Text | Verlag |
+| `genre` | Text | Genre |
+| `gema_work_number` | Text | GEMA-Werknummer |
+| `duration_seconds` | Zahl | Dauer in Sekunden |
+| `difficulty` | Text | Schwierigkeit |
+| `tags` | Text | Schlagworte, durch Semikolon getrennt |
+| `tempo_bpm` | Zahl | Tempo in Schlägen pro Minute |
+| `time_signature` | Text | Taktart (`6/8`) |
+| `musical_key` | Text | Tonart als Kürzel (`Eb`, `F#m`) |
+| `musical_key_name` | Text | Tonart ausgeschrieben (`Es-Dur`) |
+| `is_reference` | ja/nein | Das Werk stammt aus dem Referenzkatalog des Betreibers, nicht aus dem Konto |
+
+### score_sets
+
+Die Notensätze der Gruppe mit Kaufdaten und Beleg.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Notensatzes |
+| `piece_id` | ID | ID des Werks (`pieces`) |
+| `piece_title` | Text | Titel des Werks |
+| `archive_number` | Text | Archivnummer |
+| `storage_location` | Text | Lagerort der Papiernoten |
+| `status` | Text | Vollständigkeit (`complete`, `incomplete`, `missing`) |
+| `file_count` | Zahl | Anzahl der Dateien (`score_files`) |
+| `purchase_date` | Datum | Kaufdatum |
+| `purchase_shop` | Text | Shop oder Verlag, bei dem gekauft wurde |
+| `invoice_number` | Text | Rechnungsnummer |
+| `purchase_cost` | Dezimalzahl | Kosten in Euro |
+| `receipt_filename` | Text | Dateiname des Belegs |
+| `receipt_content_type` | Text | Dateityp des Belegs |
+| `receipt_size_bytes` | Zahl | Größe des Belegs in Byte |
+| `receipt_file` | Text | Pfad des Belegs im Archiv (`files/<Gruppe>/<Notensatz>/beleg-<Name>`) |
+| `publisher_url` | Text | Webseite des Verlags zur Ausgabe |
+| `recording_url` | Text | Webadresse einer Aufnahme |
+| `created_at` | Zeit | Wann der Notensatz angelegt wurde |
+
+### score_set_lineup
+
+Die erwartete Besetzung eines Notensatzes: je Instrument und Stimmung eine Zeile mit den Stimmen, die vorhanden sein sollen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `score_set_id` | ID | ID des Notensatzes |
+| `score_set_title` | Text | Titel des Werks |
+| `instrument_id` | ID | ID des Instruments |
+| `instrument_name` | Text | Name des Instruments |
+| `tuning` | Text | Stimmung (`B`, `Es`), leer ohne |
+| `parts` | Text | Erwartete Stimmen (`1; 2; Solo`), leer für eine Stimme |
+
+### score_files
+
+Die Dateien eines Notensatzes, je PDF eine Zeile: Stimmen, Partituren und Sonstiges.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Datei |
+| `score_set_id` | ID | ID des Notensatzes |
+| `score_set_title` | Text | Titel des Werks |
+| `role` | Text | Art der Datei (`score`, `part`, `other`) |
+| `instrument_id` | ID | ID des Instruments, leer für Sonstiges |
+| `instrument_name` | Text | Name des Instruments |
+| `tuning` | Text | Stimmung |
+| `part` | Text | Stimme (`1`, `Solo`) |
+| `label` | Text | Bezeichnung, wie die Oberfläche sie zeigt (`Klarinette in B 2`) |
+| `page_count` | Zahl | Anzahl der Seiten |
+| `size_bytes` | Zahl | Größe in Byte |
+| `sha256` | Text | Prüfsumme der Datei |
+| `uploaded_by_id` | ID | ID des Benutzers, der die Datei hochgeladen hat |
+| `uploaded_by_name` | Text | Name dieses Benutzers |
+| `created_at` | Zeit | Wann die Datei hochgeladen wurde |
+| `file` | Text | Pfad der Datei im Archiv (`files/<Gruppe>/<Notensatz>/<Stimme>.pdf`) |
+
+### score_set_comments
+
+Die Anmerkungen zu den Notensätzen (zum Beispiel, welche Stimme fehlt), älteste zuerst.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Anmerkung |
+| `score_set_id` | ID | ID des Notensatzes |
+| `score_set_title` | Text | Titel des Werks |
+| `author_id` | ID | ID des Benutzers, der sie geschrieben hat |
+| `author_name` | Text | Name dieses Benutzers |
+| `body` | Text | Text der Anmerkung |
+| `created_at` | Zeit | Wann sie geschrieben wurde |
+
+### setlists
+
+Die Setlists der Gruppe und die Mappen des Repertoires (`kind` = `repertoire`).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Setlist |
+| `name` | Text | Name |
+| `kind` | Text | Art (`concert`, `rehearsal`, `parade`, `repertoire`) |
+| `event_date` | Datum | Datum des Auftritts oder der Probe, leer bei Mappen |
+| `location` | Text | Ort |
+| `status` | Text | `planned` oder `played` |
+| `sort_mode` | Text | Sortierung der Stücke (`manual`, `alphabetical`) |
+| `entry_count` | Zahl | Anzahl der Einträge (`setlist_entries`) |
+| `played_at` | Zeit | Wann die Setlist als gespielt abgeschlossen wurde |
+| `played_snapshot` | Text | Stand der Liste beim Abschluss als JSON |
+| `share_active` | ja/nein | Ein öffentlicher Freigabelink ist eingerichtet (der Link selbst nicht) |
+| `share_expires_at` | Zeit | Bis wann der Freigabelink gilt |
+| `share_show_recordings` | ja/nein | Der Freigabelink zeigt auch die Aufnahmen |
+| `recordings` | Text | Eigene Aufnahmen des Auftritts als JSON (Liste mit `label` und `url`) |
+| `created_at` | Zeit | Wann die Setlist angelegt wurde |
+
+### setlist_entries
+
+Die Zeilen der Setlists und Mappen in ihrer Reihenfolge: Stücke und Überschriften.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `setlist_id` | ID | ID der Setlist |
+| `setlist_name` | Text | Name der Setlist |
+| `position` | Zahl | Stelle in der Liste, ab 0 |
+| `kind` | Text | `piece` oder `heading` |
+| `score_set_id` | ID | ID des Notensatzes bei einem Stück |
+| `score_set_title` | Text | Titel des Werks |
+| `text` | Text | Text einer Überschrift |
+| `added_at` | Zeit | Wann der Eintrag in die Liste kam |
+
+## Import
+
+Arbeitsmappe `import.xlsx`. Das Modul speichert die hochgeladenen PDFs des Import-Assistenten, bis sie bestätigt oder nach der Aufbewahrungsfrist gelöscht werden. Die PDFs liegen unter `files/<Gruppe>/import/<ID8>-<Name>`, mit den ersten acht Zeichen der Auftrags-ID vor dem Dateinamen. Nicht exportiert sind reine Betriebsangaben der Verarbeitung (`heartbeat_at`, `stored_name` des Uploads).
+
+### import_jobs
+
+Die Importaufträge der Gruppe, je hochgeladenem PDF eine Zeile.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Auftrags |
+| `filename` | Text | Dateiname des Uploads |
+| `sha256` | Text | Prüfsumme der Datei |
+| `size_bytes` | Zahl | Größe in Byte |
+| `page_count` | Zahl | Anzahl der Seiten |
+| `status` | Text | Stand des Auftrags (`queued`, `running`, `done`, `failed`) |
+| `progress` | Zahl | Fortschritt in Prozent |
+| `message` | Text | Meldung, zum Beispiel der Grund eines Fehlschlags |
+| `attempts` | Zahl | Zahl der Versuche |
+| `created_by_id` | ID | ID des Benutzers, der hochgeladen hat |
+| `created_by_name` | Text | Name dieses Benutzers |
+| `created_at` | Zeit | Wann hochgeladen wurde |
+| `started_at` | Zeit | Wann die Verarbeitung begann |
+| `finished_at` | Zeit | Wann sie endete |
+| `suggested_title` | Text | Vorgeschlagener Titel |
+| `suggested_composer` | Text | Vorgeschlagener Komponist |
+| `suggested_arranger` | Text | Vorgeschlagener Arrangeur |
+| `suggestion_confidence` | Dezimalzahl | Sicherheit des Vorschlags, 0 bis 1 |
+| `suggested_piece_id` | ID | Werk-ID des Kontokatalogs, nicht unbedingt in `pieces` (dort stehen nur Werke mit Notensatz dieser Gruppe) |
+| `suggested_piece_title` | Text | Titel dieses Werks, damit die Zeile auch ohne `pieces` lesbar bleibt |
+| `target_score_set_id` | ID | ID des Notensatzes, der beim Upload gewählt wurde |
+| `target_score_set_title` | Text | Titel des Werks dieses Notensatzes |
+| `source_metadata` | Text | Angaben, die forScore zum PDF gespeichert hat, als JSON |
+| `setlist_id` | ID | ID der Entwurfs-Setlist des forScore-Uploads |
+| `setlist_name` | Text | Name dieser Setlist |
+| `setlist_placeholder` | Text | Text des Platzhalters in der Setlist |
+| `file` | Text | Pfad des PDFs im Archiv (`files/<Gruppe>/import/<Name>`) |
+
+### import_pages
+
+Der Kopftext, den die Texterkennung auf jeder Seite eines Auftrags fand.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Seite |
+| `job_id` | ID | ID des Auftrags |
+| `job_filename` | Text | Dateiname des Auftrags |
+| `page_number` | Zahl | Seitenzahl, ab 1 |
+| `header_text` | Text | Erkannter Text am Seitenkopf |
+| `source` | Text | Herkunft des Textes (`text` Textebene, `ocr` Texterkennung, `none` nichts lesbar) |
+| `rotation` | Zahl | Drehung in Grad, mit der die Seite lesbar wurde |
+
+### import_parts
+
+Die Stimmen, die die Zuordnung in einem Auftrag erkannt hat.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Stimme |
+| `job_id` | ID | ID des Auftrags |
+| `job_filename` | Text | Dateiname des Auftrags |
+| `position` | Zahl | Reihenfolge der Stimmen im PDF |
+| `instrument_id` | ID | ID des erkannten Instruments |
+| `instrument_name` | Text | Name des Instruments |
+| `tuning` | Text | Stimmung |
+| `part` | Text | Stimme (`1`, `Solo`) |
+| `pages` | Text | Seiten der Stimme im PDF, durch Semikolon getrennt |
+| `confidence` | Dezimalzahl | Sicherheit der Erkennung, 0 bis 1 |
+| `uncertain` | ja/nein | Die Erkennung ist unsicher und braucht eine Prüfung |
+| `vision_suggested` | ja/nein | Das Instrument stammt von der Bilderkennung |
+
+## Inventar
+
+Arbeitsmappe `inventar.xlsx`. Nur vorhanden, wenn das Modul eingeschaltet ist. Der Export enthält die eigenen Gegenstände der Gruppe, auch ausgesonderte, mit allen Angaben einschließlich der Anschaffungs- und Wiederbeschaffungswerte. Gegenstände, die andere Gruppen dieser Gruppe freigegeben haben, stehen im Export ihrer Besitzerin. Ausleihen, Verlauf (Protokoll), Kurzlinks und Wertelisten (Hersteller, Modelle, Standorte, Shops) stehen im Teil `allgemein`, die Abgleichszeilen der App für den Offline-Betrieb sind kein Datenbestand und fehlen. Bewusst nicht exportiert sind außerdem bei den Gegenständen `receipt_*` (ungenutzt, Belege sind Dateien mit `purchase_receipt`) und `change_seq` (Zähler des Abgleichs) sowie bei den Dateien `stored_name`, `preview_stored_name` und `preview_size_bytes` (interne Namen und Größen der Kopien).
+
+### categories
+
+Die Kategorien der Bereiche, in Reihenfolge ihres Bereichs.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Kategorie |
+| `area` | Text | Schlüssel des Bereichs (`instrument`, `clothing`, `office`, `technology`, `event`, `other`) |
+| `area_name` | Text | Name des Bereichs |
+| `name` | Text | Name der Kategorie |
+| `number_prefix` | Text | Präfix neuer Inventarnummern in dieser Kategorie |
+| `position` | Zahl | Stelle in der Liste des Bereichs |
+| `check_interval_months` | Zahl | Standardabstand zwischen zwei Prüfungen in Monaten |
+| `check_kinds` | Text | Erlaubte Prüfarten, durch `; ` getrennt |
+| `check_intervals` | Text | Erlaubte Prüfabstände in Monaten, durch `; ` getrennt |
+| `size_options` | Text | Größen, in denen die Gegenstände kommen, in dieser Reihenfolge, durch `; ` getrennt |
+| `free_fields` | Text | Felder, für die auch Werte außerhalb der Liste erlaubt sind, durch `; ` getrennt |
+| `value_options` | Text | Werte der übrigen Listenfelder (Farbe, Schnitt …) als JSON |
+| `created_at` | Zeit | Zeitpunkt, an dem die Kategorie angelegt wurde |
+
+### items
+
+Die Gegenstände der Gruppe, eine Zeile je Gegenstand (bei Beständen je Bestand), nach Inventarnummer.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Gegenstands |
+| `number` | Text | Inventarnummer, je Gruppe eindeutig |
+| `name` | Text | Bezeichnung |
+| `area` | Text | Schlüssel des Bereichs |
+| `area_name` | Text | Name des Bereichs |
+| `category_id` | ID | ID der Kategorie |
+| `category_name` | Text | Name der Kategorie |
+| `parent_id` | ID | ID des Hauptgegenstands, wenn der Gegenstand Teil eines Satzes ist (Koffer, Mundstück) |
+| `parent_number` | Text | Inventarnummer des Hauptgegenstands |
+| `parent_name` | Text | Bezeichnung des Hauptgegenstands |
+| `manufacturer` | Text | Hersteller |
+| `model` | Text | Modell |
+| `serial_number` | Text | Seriennummer |
+| `quantity` | Zahl | Anzahl bei Beständen, sonst 1 |
+| `unit` | Text | Einheit der Anzahl (Stück …) |
+| `condition` | Text | Zustand als Schlüssel (`new`, `very_good`, `good`, `used`, `needs_repair`, `defective`) |
+| `location` | Text | Standort |
+| `last_checked_on` | Datum | Tag der letzten Prüfung oder Wartung |
+| `check_interval_months` | Zahl | Prüfabstand dieses Gegenstands in Monaten, vor dem der Kategorie |
+| `check_kind` | Text | Art der Prüfung |
+| `replacement_value` | Dezimalzahl | Wiederbeschaffungswert in Euro (Versicherung) |
+| `details` | Text | Weitere Felder des Bereichs als JSON (Stimmung, Größe, Farbe, Schnitt …) |
+| `instrument_id` | ID | ID des Instruments aus der gemeinsamen Liste |
+| `instrument_name` | Text | Name dieses Instruments |
+| `note` | Text | Bemerkungen |
+| `retired_on` | Datum | Tag der Aussonderung, leer für Gegenstände im Bestand |
+| `retired_reason` | Text | Grund der Aussonderung |
+| `purchase_date` | Datum | Anschaffungsdatum |
+| `purchase_shop` | Text | Händler |
+| `invoice_number` | Text | Rechnungsnummer |
+| `purchase_cost` | Dezimalzahl | Anschaffungswert in Euro |
+| `created_at` | Zeit | Zeitpunkt, an dem der Gegenstand angelegt wurde |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### item_attachments
+
+Die Fotos und Dokumente der Gegenstände (Handbücher, Rechnungen, Prüfberichte). Die Dateien liegen im Archiv, die Vorschaubilder nicht.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Datei |
+| `item_id` | ID | ID des Gegenstands |
+| `item_number` | Text | Inventarnummer des Gegenstands |
+| `item_name` | Text | Bezeichnung des Gegenstands |
+| `maintenance_id` | ID | ID des Wartungseintrags, zu dem die Datei gehört |
+| `kind` | Text | Art: `photo` oder `document` |
+| `title` | Text | Titel |
+| `filename` | Text | Name der hochgeladenen Datei |
+| `content_type` | Text | Dateityp (MIME) |
+| `size_bytes` | Zahl | Größe in Byte |
+| `sha256` | Text | Prüfsumme der Datei (SHA-256) |
+| `position` | Zahl | Stelle in der Reihenfolge am Gegenstand |
+| `is_cover` | ja/nein | Ob das Foto das Titelbild in Listen ist |
+| `purchase_receipt` | ja/nein | Ob das Dokument der Beleg des Kaufs ist |
+| `created_by_id` | ID | ID des Benutzers, der die Datei hochgeladen hat |
+| `created_by_name` | Text | Name dieses Benutzers |
+| `created_at` | Zeit | Zeitpunkt des Hochladens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+| `file` | Text | Pfad der Datei im Archiv (`files/<Gruppe>/inventar/<ID>-<Dateiname>`), leer, wenn die gespeicherte Datei fehlt |
+
+### maintenance
+
+Wartungen, Reparaturen und Prüfungen der Gegenstände, dazu die Schaden- und Verlustmeldungen von Mitgliedern, ältestes zuerst.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `item_id` | ID | ID des Gegenstands |
+| `item_number` | Text | Inventarnummer des Gegenstands |
+| `item_name` | Text | Bezeichnung des Gegenstands |
+| `kind` | Text | Art: `maintenance`, `repair` oder `inspection` |
+| `status` | Text | Stand: `open`, `in_progress`, `done` oder `deferred` |
+| `description` | Text | Schaden oder Arbeit |
+| `reported_on` | Datum | Tag der Meldung |
+| `done_on` | Datum | Tag der Erledigung |
+| `result` | Text | Ergebnis |
+| `provider` | Text | Werkstatt, Firma oder Person, die die Arbeit gemacht hat |
+| `invoice_number` | Text | Rechnungsnummer |
+| `cost` | Dezimalzahl | Kosten in Euro |
+| `next_due_on` | Datum | Vereinbarter Tag der nächsten Prüfung, vor dem Abstand der Kategorie |
+| `check_kind` | Text | Art der Prüfung bei Prüfungen |
+| `note` | Text | Bemerkungen |
+| `report_kind` | Text | Bei einer Meldung eines Mitglieds: `damage` (Schaden) oder `loss` (Verlust), sonst leer |
+| `reported_by_id` | ID | Benutzer-ID des meldenden Mitglieds; leer, wenn es die Gruppe verlassen hat |
+| `reported_by_name` | Text | Name dieses Mitglieds |
+| `report_text` | Text | Text der Meldung, wie das Mitglied ihn geschickt hat |
+| `created_at` | Zeit | Zeitpunkt, an dem der Eintrag angelegt wurde |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### shares
+
+Die Freigaben, die die Gruppe anderen Gruppen des Kontos gibt. Erhaltene Freigaben stehen im Export der freigebenden Gruppe.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Freigabe |
+| `recipient_group_id` | ID | ID der Gruppe, die den Zugriff bekommt |
+| `recipient_group_name` | Text | Name dieser Gruppe |
+| `category_id` | ID | ID der Kategorie, auf die sich die Freigabe beschränkt; leer für das ganze Inventar |
+| `category_name` | Text | Name dieser Kategorie |
+| `level` | Text | Stufe: `read` (ansehen), `issue` (ausgeben) oder `write` (ändern) |
+| `created_at` | Zeit | Zeitpunkt, an dem die Freigabe entstand |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### counts
+
+Die Inventuren (Zählungen eines Bereichs oder Standorts), älteste zuerst.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Inventur |
+| `area` | Text | Schlüssel des gezählten Bereichs, leer für alle Bereiche |
+| `area_name` | Text | Name dieses Bereichs |
+| `location` | Text | Gezählter Standort, leer für alle Standorte |
+| `note` | Text | Bemerkungen |
+| `started_at` | Zeit | Zeitpunkt des Beginns |
+| `started_by_id` | ID | ID des Benutzers, der die Inventur begonnen hat |
+| `started_by_name` | Text | Name dieses Benutzers |
+| `finished_at` | Zeit | Zeitpunkt des Abschlusses, leer solange sie läuft |
+| `finished_by_id` | ID | ID des Benutzers, der sie abgeschlossen hat |
+| `finished_by_name` | Text | Name dieses Benutzers |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### count_entries
+
+Die Zeilen der Inventuren, eine je Gegenstand. Nummer, Bezeichnung und Einheit sind die vom Beginn der Inventur und bleiben stehen, auch wenn der Gegenstand später gelöscht wird.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `count_id` | ID | ID der Inventur |
+| `item_id` | ID | ID des Gegenstands; leer, wenn er gelöscht wurde |
+| `number` | Text | Inventarnummer beim Beginn |
+| `name` | Text | Bezeichnung beim Beginn |
+| `unit` | Text | Einheit |
+| `single` | ja/nein | Ob es ein einzelner Gegenstand ist (gefunden oder fehlt) und kein Bestand |
+| `expected_quantity` | Zahl | Soll-Anzahl beim Beginn |
+| `counted_quantity` | Zahl | Gezählte Anzahl, 0 heißt fehlt, leer solange nicht geprüft |
+| `condition` | Text | Zustand, der beim Zählen gesehen wurde, als Schlüssel |
+| `note` | Text | Bemerkung oder Maßnahme |
+| `checked_at` | Zeit | Zeitpunkt der Prüfung der Zeile |
+| `checked_by_id` | ID | ID des Benutzers, der die Zeile geprüft hat |
+| `checked_by_name` | Text | Name dieses Benutzers |
+
+## Ausschuss
+
+Arbeitsmappe `ausschuss.xlsx`. Alle Tabellen beginnen mit `committee_`. Die Dokumente liegen als Dateien unter `files/<Gruppe>/ausschuss/documents/`, die Spalte `file` nennt ihren Pfad im Archiv (Links haben keine Datei, nur die Adresse in `url`). Vertrauliche Themen, Tagesordnungspunkte und Dokumente sind enthalten und tragen die Spalte `confidential` mit `ja`, denn der Kontoexport ist für die Besitzer des Kontos. Zeitpunkte (`created_at`, `signed_at` u. a.) stehen in der Ortszeit der Instanz, Uhrzeiten ohne Datum als Text `HH:MM`. Nicht exportiert: die Löschmerker für den Abgleich der App und die Vorschaubilder der Dokumente (sie entstehen aus dem Original neu).
+
+### committee_offices
+
+Die Ämter des Vereins nach der Satzung, eine Zeile je Amt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name des Amts |
+| `seats_min` | Zahl | Wenigste Personen, die das Amt gleichzeitig innehaben |
+| `seats_max` | Zahl | Meiste Personen, die das Amt gleichzeitig innehaben |
+| `in_committee` | ja/nein | Das Amt gehört zum Ausschuss (nicht bei z. B. Kassenprüfung) |
+| `appointment` | Text | Wie das Amt besetzt wird: `elected` oder `appointed` |
+| `term_years` | Zahl | Dauer einer Amtszeit in Jahren |
+| `is_chair` | ja/nein | Das Amt ist der Vorsitz |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `bylaw_ref` | Text | Fundstelle in der Satzung, wie eingegeben (`§ 8 Abs. 2`) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_settings
+
+Die Einstellungen des Moduls, genau eine Zeile (Standardwerte, wenn nichts gespeichert ist).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Gruppe |
+| `next_assembly_on` | Datum | Tag der nächsten Mitgliederversammlung, von Hand eingetragen |
+| `hint_many_offices` | ja/nein | Hinweis anzeigen, wenn jemand viele Ämter hat |
+| `hint_chair_staffing` | ja/nein | Hinweis anzeigen, wenn der Vorsitz nicht besetzt ist |
+| `hint_auditor_in_committee` | ja/nein | Hinweis anzeigen, wenn Prüfende im Ausschuss sitzen |
+| `sign_without_drawing` | ja/nein | Eine Unterschrift darf eine bloße Bestätigung sein |
+| `sign_on_device` | ja/nein | Die Protokollführung darf die Unterschrift einer Person ohne Konto am eigenen Gerät einholen |
+| `reminders_enabled` | ja/nein | Erinnerungsmail an die Zuständigen vor einer Sitzung ist eingeschaltet (Standard: aus) |
+| `reminder_days_before` | Zahl | Wie viele Tage vor der Sitzung erinnert wird (1 bis 14) |
+| `reminder_hour` | Zahl | Uhrzeit (Stunde, 0 bis 23, Ortszeit), zu der die Erinnerung rausgeht |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_seats
+
+Die Plätze des Ausschusses, eine Zeile je Person und Amtszeit; beendete Plätze bleiben als Chronik.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `office_id` | ID | ID des Amts (`committee_offices`), leer ohne Amt |
+| `office_name` | Text | Name des Amts |
+| `membership_id` | ID | ID der Mitgliedschaft (Person), leer bei einem Namen ohne Konto |
+| `name` | Text | Name (Person): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `short_name` | Text | Spitzname, den das Protokoll verwendet |
+| `function` | Text | Funktion im Ausschuss (z. B. `Kassier`) |
+| `kind` | Text | Wie die Person den Platz bekam: `elected`, `appointed`, `by_election` oder `acting` |
+| `elected_on` | Datum | Beginn der Amtszeit |
+| `elected_until` | Datum | Ende der Amtszeit |
+| `active_from` | Datum | Erster Tag im Platz |
+| `active_to` | Datum | Letzter Tag im Platz, leer solange der Platz besetzt ist |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_rubrics
+
+Die Rubriken der Tagesordnung der Gruppe (`Vorstand`, `Finanzen`), auch archivierte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name der Rubrik |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `archived` | ja/nein | Die Rubrik ist archiviert |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_rubric_responsibles
+
+Wer für eine Rubrik zuständig ist, eine Zeile je Person. Die Zuständigen einer Rubrik gelten für alle ihre Themen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `rubric_id` | ID | ID der Rubrik (`committee_rubrics`) |
+| `rubric_name` | Text | Name der Rubrik |
+| `membership_id` | ID | ID der Mitgliedschaft (Person) |
+| `member_name` | Text | Name (Person): Anzeigename der Mitgliedschaft |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### committee_templates
+
+Die Vorlagen, aus denen Sitzungen entstehen, mit den Regeln, die eine Sitzung übernimmt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name der Vorlage |
+| `title` | Text | Titel, mit dem eine Sitzung aus der Vorlage beginnt |
+| `location` | Text | Ort |
+| `starts_at` | Text | Beginn als `HH:MM` |
+| `ends_at` | Text | Ende als `HH:MM` |
+| `is_default` | ja/nein | Standardvorlage der Gruppe |
+| `quorum_mode` | Text | Art der Beschlussfähigkeit: `share` (Anteil der Mitglieder) oder `any` (jeder) |
+| `quorum_numerator` | Zahl | Zähler des nötigen Anteils |
+| `quorum_denominator` | Zahl | Nenner des nötigen Anteils |
+| `online_counts` | ja/nein | Online Teilnehmende zählen als anwesend |
+| `default_majority` | Text | Mehrheit, mit der ein neuer Beschluss beginnt: `simple`, `two_thirds` oder `three_quarters` |
+| `casting_vote` | ja/nein | Der Vorsitz entscheidet bei Stimmengleichheit |
+| `chair_from_offices` | ja/nein | Der Vorsitz der Ämter wird als Sitzungsleitung vorgeschlagen |
+| `signature_lines` | Text | Rollen der Unterschriftszeilen unter dem Protokoll (`chair`, `minutes`, `other`), durch Komma getrennt |
+| `kind` | Text | `committee` (Ausschusssitzung) oder `general_assembly` (Mitgliederversammlung) |
+| `notice_days` | Zahl | Tage vor der Sitzung, bis zu denen eingeladen sein muss |
+| `notice_form` | Text | Form der Einladung (Freitext) |
+| `motion_days` | Zahl | Tage vor der Sitzung, bis zu denen Anträge vorliegen müssen |
+| `extraordinary` | ja/nein | Außerordentliche Versammlung (kürzere Fristen) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_template_sections
+
+Die Rubriken einer Vorlage in ihrer Reihenfolge, mit Bausteinen und Textvorgabe.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `template_id` | ID | ID der Vorlage (`committee_templates`) |
+| `template_name` | Text | Name der Vorlage |
+| `rubric_id` | ID | ID der Rubrik (`committee_rubrics`) |
+| `rubric_name` | Text | Name der Rubrik |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `blocks` | Text | Bausteine der Rubrik (`appointments`, `birthdays`), durch Komma getrennt |
+| `preset` | Text | Markdown, mit dem die Vorbereitung eines neuen Punktes beginnt |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_meetings
+
+Die Sitzungen und Versammlungen mit Status, Leitung, Regeln und, nach dem Abschluss, dem Stand des Protokolls.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `title` | Text | Titel |
+| `day` | Datum | Tag der Sitzung |
+| `starts_at` | Text | Beginn als `HH:MM` |
+| `ends_at` | Text | Ende als `HH:MM` |
+| `location` | Text | Ort |
+| `online_url` | Text | Adresse der Online-Teilnahme |
+| `status` | Text | `planned`, `running`, `review`, `signing`, `final` oder `cancelled` |
+| `chair_membership_id` | ID | ID der Mitgliedschaft (Sitzungsleitung), leer bei einem Namen ohne Konto |
+| `chair_name` | Text | Name (Sitzungsleitung): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `minutes_by_membership_id` | ID | ID der Mitgliedschaft (Protokollführung), leer bei einem Namen ohne Konto |
+| `minutes_by_name` | Text | Name (Protokollführung): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `template_id` | ID | ID der Vorlage (`committee_templates`), leer ohne Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `previous_meeting_id` | ID | ID der Sitzung davor (`committee_meetings`) |
+| `previous_meeting_title` | Text | Titel der Sitzung davor |
+| `imported` | ja/nein | Protokoll aus der Zeit vor Tutti übernommen |
+| `published_on` | Datum | Tag, an dem die Einladung veröffentlicht wurde (Mitgliederversammlung) |
+| `voters_present` | Zahl | Zahl der anwesenden Stimmberechtigten (Mitgliederversammlung) |
+| `guests` | Zahl | Zahl der Gäste (Mitgliederversammlung) |
+| `quorum_mode` | Text | Art der Beschlussfähigkeit: `share` (Anteil der Mitglieder) oder `any` (jeder) |
+| `quorum_numerator` | Zahl | Zähler des nötigen Anteils |
+| `quorum_denominator` | Zahl | Nenner des nötigen Anteils |
+| `online_counts` | ja/nein | Online Teilnehmende zählen als anwesend |
+| `default_majority` | Text | Mehrheit, mit der ein neuer Beschluss beginnt: `simple`, `two_thirds` oder `three_quarters` |
+| `casting_vote` | ja/nein | Der Vorsitz entscheidet bei Stimmengleichheit |
+| `chair_from_offices` | ja/nein | Der Vorsitz der Ämter wird als Sitzungsleitung vorgeschlagen |
+| `signature_lines` | Text | Rollen der Unterschriftszeilen unter dem Protokoll (`chair`, `minutes`, `other`), durch Komma getrennt |
+| `kind` | Text | `committee` (Ausschusssitzung) oder `general_assembly` (Mitgliederversammlung) |
+| `notice_days` | Zahl | Tage vor der Sitzung, bis zu denen eingeladen sein muss |
+| `notice_form` | Text | Form der Einladung (Freitext) |
+| `motion_days` | Zahl | Tage vor der Sitzung, bis zu denen Anträge vorliegen müssen |
+| `extraordinary` | ja/nein | Außerordentliche Versammlung (kürzere Fristen) |
+| `finalised_at` | Zeit | Zeitpunkt des Abschlusses |
+| `finalised_by_id` | ID | ID des Benutzers (Abschluss) |
+| `finalised_by_name` | Text | Name des Benutzers (Abschluss) |
+| `snapshot` | Text | Stand beim Abschluss (Termine, Geburtstage, Anwesenheit, Aufgaben) als JSON |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_meeting_versions
+
+Frühere abgeschlossene Stände des Protokolls, aufbewahrt, wenn es wieder geöffnet wurde.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `snapshot` | Text | Der damalige Stand als JSON |
+| `snapshot_sha256` | Text | SHA-256 des Stands |
+| `finalised_at` | Zeit | Zeitpunkt des damaligen Abschlusses |
+| `finalised_by_id` | ID | ID des Benutzers (Abschluss) |
+| `finalised_by_name` | Text | Name des Benutzers (Abschluss) |
+| `reopened_at` | Zeit | Zeitpunkt des erneuten Öffnens |
+| `reopened_reason` | Text | Grund des erneuten Öffnens |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_attendances
+
+Wie eine Person an einer Sitzung teilnahm, eine Zeile je Person und Sitzung.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `membership_id` | ID | ID der Mitgliedschaft (Person), leer bei einem Namen ohne Konto |
+| `name` | Text | Name (Person): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `status` | Text | `expected`, `present`, `online`, `excused`, `absent` oder `guest` |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_sections
+
+Die Rubriken in einer Sitzung, mit dem Namen, den sie beim Anlegen hatten.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `rubric_id` | ID | ID der Rubrik (`committee_rubrics`), leer wenn sie gelöscht wurde |
+| `name` | Text | Name der Rubrik beim Anlegen der Sitzung |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `blocks` | Text | Bausteine (`appointments`, `birthdays`), durch Komma getrennt |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_topics
+
+Die Themen des Themenspeichers, die über Sitzungen hinweg leben, auch Anträge zu Mitgliederversammlungen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `title` | Text | Titel |
+| `description` | Text | Beschreibung |
+| `rubric_id` | ID | ID der Rubrik (`committee_rubrics`) |
+| `rubric_name` | Text | Name der Rubrik |
+| `status` | Text | `requested`, `scheduled`, `deferred` oder `done` |
+| `requested_by_membership_id` | ID | ID der Mitgliedschaft (angefragt von), leer bei einem Namen ohne Konto |
+| `requested_by_name` | Text | Name (angefragt von): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `wanted_for` | Datum | Tag der Sitzung, für die das Thema gewünscht ist |
+| `confidential` | ja/nein | Vertrauliches Thema |
+| `is_motion` | ja/nein | Antrag eines Mitglieds an eine Mitgliederversammlung |
+| `received_on` | Datum | Tag, an dem der Antrag einging |
+| `motion_by` | Text | Wer den Antrag stellt, als Text |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_topic_responsibles
+
+Wer für ein Thema zuständig ist, eine Zeile je Person, zusätzlich zu den Zuständigen der Rubrik. Vertrauliche Themen sind wie in `committee_topics` enthalten und stehen mit ihren Zuständigen in der Tabelle (siehe `confidential` dort).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `topic_id` | ID | ID des Themas (`committee_topics`) |
+| `topic_title` | Text | Titel des Themas |
+| `membership_id` | ID | ID der Mitgliedschaft (Person) |
+| `member_name` | Text | Name (Person): Anzeigename der Mitgliedschaft |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### committee_reminders_sent
+
+Die Erinnerungsmails an die Zuständigen vor einer Sitzung, eine Zeile je Sitzung und Person. Eine Zeile ohne `sent_at` steht für eine nicht zugestellte Mail, die erneut versucht wird (höchstens 3 Versuche).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `meeting_day` | Datum | Tag der Sitzung |
+| `membership_id` | ID | ID der Mitgliedschaft (Person) |
+| `member_name` | Text | Name (Person): Anzeigename der Mitgliedschaft |
+| `sent_at` | Zeit | Zeitpunkt des Versands, leer nach einem fehlgeschlagenen Versuch |
+| `attempts` | Zahl | Zahl der Versuche, der erste eingerechnet |
+| `last_attempt_at` | Zeit | Zeitpunkt des letzten Versuchs |
+
+### committee_items
+
+Die Punkte der Tagesordnung mit Vorbereitung und Ergebnis.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `section_id` | ID | ID der Rubrik in der Sitzung (`committee_sections`) |
+| `section_name` | Text | Name der Rubrik in der Sitzung |
+| `topic_id` | ID | ID des Themas (`committee_topics`), leer ohne Thema |
+| `topic_title` | Text | Titel des Themas |
+| `title` | Text | Titel des Punktes |
+| `preparation` | Text | Vor der Sitzung geschriebener Markdown-Text |
+| `result` | Text | In der Sitzung ergänzter Markdown-Text |
+| `outcome` | Text | `open`, `done` oder `deferred` |
+| `confidential` | ja/nein | Vertraulicher Punkt (gilt auch für seine Beschlüsse, Aufgaben und Dokumente) |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `version` | Zahl | Zählt jede Änderung |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_decisions
+
+Die Beschlüsse der Sitzungen, je Jahr nummeriert, mit Stimmen, Betrag und Bedingung.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `item_id` | ID | ID des Tagesordnungspunkts (`committee_items`) |
+| `item_title` | Text | Titel des Punktes |
+| `year` | Zahl | Jahr der Sitzung |
+| `number` | Zahl | Laufende Nummer im Jahr, leer bis zum Abschluss der Sitzung |
+| `text` | Text | Wortlaut des Beschlusses |
+| `result` | Text | `accepted` oder `rejected` |
+| `votes_yes` | Zahl | Ja-Stimmen |
+| `votes_no` | Zahl | Nein-Stimmen |
+| `votes_abstain` | Zahl | Enthaltungen |
+| `majority` | Text | Nötige Mehrheit: `simple`, `two_thirds` oder `three_quarters` |
+| `casting_vote_used` | ja/nein | Der Vorsitz hat bei Stimmengleichheit entschieden |
+| `casting_vote_for` | Text | Ergebnis, für das der Stichentscheid fiel (`accepted` oder `rejected`) |
+| `quorate_at_decision` | ja/nein | Der Ausschuss war beschlussfähig; leer wenn unbekannt |
+| `kind` | Text | `general`, `discharge` (Entlastung) oder `bylaw_change` (Satzungsänderung) |
+| `discharge_body` | Text | Organ, das entlastet wird |
+| `bylaw_version_id` | ID | ID des Entwurfs der neuen Fassung (`committee_bylaw_versions`) |
+| `announced` | ja/nein | Die Einladung nannte die Satzungsänderung |
+| `amount` | Dezimalzahl | Betrag in Euro |
+| `condition` | Text | Bedingung |
+| `replaced_by_id` | ID | ID des Beschlusses, der diesen ersetzt (`committee_decisions`) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_decision_links
+
+Objekte anderer Module (derzeit Projekte der Organisation), auf die ein Beschluss verweist.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `decision_id` | ID | ID des Beschlusses (`committee_decisions`) |
+| `kind` | Text | Art des Objekts (`organisation.project`) |
+| `ref_id` | ID | ID des verknüpften Objekts |
+| `label` | Text | Titel des Objekts beim Verknüpfen |
+| `created_by_id` | ID | ID des Benutzers (Verknüpfung) |
+| `created_by_name` | Text | Name des Benutzers (Verknüpfung) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_item_links
+
+Objekte anderer Module (derzeit Projekte der Organisation), auf die ein Tagesordnungspunkt verweist, mit dem übernommenen Stand.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `item_id` | ID | ID des Tagesordnungspunkts (`committee_items`) |
+| `item_title` | Text | Titel des Punktes |
+| `kind` | Text | Art des Objekts (`organisation.project`) |
+| `ref_id` | ID | ID des verknüpften Objekts |
+| `label` | Text | Titel des Objekts beim Verknüpfen |
+| `status_snapshot` | Text | Stand des Objekts, zum Zeitpunkt `taken_at` übernommen, als JSON |
+| `taken_at` | Zeit | Zeitpunkt der Übernahme des Stands |
+| `created_by_id` | ID | ID des Benutzers (Verknüpfung) |
+| `created_by_name` | Text | Name des Benutzers (Verknüpfung) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_tasks
+
+Die Aufgaben, die aus Sitzungen entstanden sind.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `item_id` | ID | ID des Tagesordnungspunkts (`committee_items`) |
+| `item_title` | Text | Titel des Punktes |
+| `title` | Text | Titel der Aufgabe |
+| `note` | Text | Notiz |
+| `due_on` | Datum | Fälligkeitstag |
+| `status` | Text | `open`, `in_progress`, `done` oder `dropped` |
+| `completed_at` | Zeit | Zeitpunkt der Erledigung |
+| `completed_by_id` | ID | ID des Benutzers (erledigt von) |
+| `completed_by_name` | Text | Name des Benutzers (erledigt von) |
+| `handover_kind` | Text | Art des Objekts, an das die Aufgabe übergeben wurde (`organisation.task`) |
+| `handover_id` | ID | ID des Objekts, an das die Aufgabe übergeben wurde |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_task_assignees
+
+Wer für eine Aufgabe zuständig ist: Mitgliedschaft, Name oder Platz, eine Zeile je Zuständigem.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `task_id` | ID | ID der Aufgabe (`committee_tasks`) |
+| `task_title` | Text | Titel der Aufgabe |
+| `membership_id` | ID | ID der Mitgliedschaft (Person), leer bei einem Namen ohne Konto |
+| `name` | Text | Name (Person): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `seat_id` | ID | ID des Platzes (`committee_seats`): die Aufgabe gehört, wer den Platz innehat |
+| `seat_name` | Text | Funktion oder Name des Platzes |
+| `tentative` | ja/nein | Das Fragezeichen hinter dem Namen im Protokoll |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_appointments
+
+Die Termine und Einladungen der Gruppe, ein Datensatz für beides.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `title` | Text | Titel |
+| `host` | Text | Wer einlädt, z. B. ein befreundeter Verein |
+| `location` | Text | Ort |
+| `starts_on` | Datum | Erster Tag |
+| `ends_on` | Datum | Letzter Tag |
+| `starts_at` | Text | Beginn als `HH:MM` |
+| `ends_at` | Text | Ende als `HH:MM` |
+| `meeting_point` | Text | Treffpunkt vor der Abfahrt |
+| `meeting_at` | Text | Uhrzeit des Treffens als `HH:MM` |
+| `origin` | Text | `own` (eigener Termin) oder `invitation` |
+| `status` | Text | `open`, `polling`, `accepted`, `declined` oder `cancelled` |
+| `reply_sent` | ja/nein | Die Antwort auf eine Einladung wurde gesendet |
+| `terms` | Text | Bedingungen: Gage, Rabatt, Gegenbesuch |
+| `note` | Text | Notiz |
+| `link_kind` | Text | Art des Objekts eines anderen Moduls (`organisation.project`) |
+| `link_id` | ID | ID dieses Objekts |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_birthdays
+
+Die Geburtstage, um die sich der Ausschuss kümmert: Geschenk, Ständchen, Besuch.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `name` | Text | Name der Person |
+| `day` | Datum | Tag des Geburtstags |
+| `age` | Zahl | Alter, das erreicht wird |
+| `member_kind` | Text | `active`, `supporting` oder `honorary` |
+| `gift_amount` | Dezimalzahl | Wert des Geschenks in Euro |
+| `serenade` | Text | `wanted`, `unwanted` oder `unknown` |
+| `visitors` | Text | Wer besucht |
+| `done` | ja/nein | Erledigt |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_documents
+
+Dokumente, Fotos und Links einer Sitzung, auch eines Punktes; Dateien liegen unter `files/`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `item_id` | ID | ID des Tagesordnungspunkts (`committee_items`), leer bei einem Dokument der Sitzung |
+| `item_title` | Text | Titel des Punktes |
+| `kind` | Text | `photo` oder `document` |
+| `title` | Text | Titel |
+| `url` | Text | Adresse eines Links; ein Link hat keine Datei |
+| `filename` | Text | Ursprünglicher Dateiname |
+| `content_type` | Text | MIME-Typ |
+| `size_bytes` | Zahl | Größe der Datei in Bytes |
+| `sha256` | Text | SHA-256 der Datei |
+| `confidential` | ja/nein | Vertrauliches Dokument |
+| `file` | Text | Pfad der Datei im Archiv (`files/<Gruppe>/ausschuss/…`), leer bei einem Link |
+| `created_by_id` | ID | ID des Benutzers (Ersteller) |
+| `created_by_name` | Text | Name des Benutzers (Ersteller) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_signatures
+
+Die Unterschriften unter den Protokollen, auch widerrufene. Das Bild einer gezeichneten Unterschrift steht als Pfaddaten (SVG).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Sitzung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Sitzung |
+| `role` | Text | `chair`, `minutes` oder `other` |
+| `role_label` | Text | Gedruckter Text bei der Rolle `other` (z. B. `Kassenprüfer`) |
+| `membership_id` | ID | ID der Mitgliedschaft (Person), leer bei einem Namen ohne Konto |
+| `name` | Text | Name (Person): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `signed_by_id` | ID | ID des Benutzers (Unterschrift mit eigenem Konto) |
+| `signed_by_name` | Text | Name des Benutzers (Unterschrift mit eigenem Konto) |
+| `on_device_of_id` | ID | ID des Benutzers (Konto des Geräts) |
+| `on_device_of_name` | Text | Name des Benutzers (Konto des Geräts) |
+| `on_device_name` | Text | Name der Person, an deren Gerät unterschrieben wurde |
+| `kind` | Text | `drawn` (gezeichnet) oder `confirmed` (bestätigt) |
+| `drawing` | Text | Pfaddaten der gezeichneten Unterschrift |
+| `snapshot_sha256` | Text | SHA-256 des Protokollstands, der unterschrieben wurde |
+| `fields_sha256` | Text | SHA-256 über die Felder der Unterschrift |
+| `signed_at` | Zeit | Zeitpunkt der Unterschrift |
+| `revoked_at` | Zeit | Zeitpunkt des Widerrufs, leer solange gültig |
+| `revoked_reason` | Text | Grund des Widerrufs |
+| `meeting_version_id` | ID | ID des früheren Stands (`committee_meeting_versions`), zu dem eine widerrufene Unterschrift gehört |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_bylaws
+
+Die Regelwerke des Vereins (Satzung, Geschäftsordnung, Jugend- und Beitragsordnung); der Text steht in den Fassungen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `kind` | Text | `statute`, `procedure`, `youth`, `fees` oder `other` |
+| `title` | Text | Titel |
+| `sort` | Zahl | Stelle in der Reihenfolge |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_bylaw_versions
+
+Die Fassungen eines Regelwerks: Entwurf, beschlossen, in Kraft oder abgelöst.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `bylaw_id` | ID | ID des Regelwerks (`committee_bylaws`) |
+| `bylaw_title` | Text | Titel des Regelwerks |
+| `status` | Text | `draft`, `adopted`, `in_force` oder `superseded` |
+| `label` | Text | Name der Fassung (z. B. `Fassung 2026`) |
+| `adopted_on` | Datum | Tag des Beschlusses |
+| `adopted_by` | Text | Organ, das beschlossen hat (Freitext) |
+| `in_force_from` | Datum | Tag des Inkrafttretens |
+| `decision_id` | ID | ID des Beschlusses, der die Fassung beschloss (`committee_decisions`) |
+| `based_on_id` | ID | ID der Fassung, aus der diese kopiert wurde (`committee_bylaw_versions`) |
+| `created_by_id` | ID | ID des Benutzers (Ersteller) |
+| `created_by_name` | Text | Name des Benutzers (Ersteller) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_bylaw_sections
+
+Die Paragrafen einer Fassung mit Nummer (`8`, `8a`) und Überschrift.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `version_id` | ID | ID der Fassung (`committee_bylaw_versions`) |
+| `version_label` | Text | Bezeichnung der Fassung |
+| `sort` | Zahl | Stelle in der Reihenfolge |
+| `number` | Text | Nummer als Text (`8`, `8a`) |
+| `heading` | Text | Überschrift |
+
+### committee_bylaw_paragraphs
+
+Die Absätze eines Paragrafen als eingeschränktes Markdown.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `section_id` | ID | ID des Paragrafen (`committee_bylaw_sections`) |
+| `section_number` | Text | Nummer des Paragrafen |
+| `sort` | Zahl | Stelle in der Reihenfolge |
+| `number` | Text | Nummer des Absatzes |
+| `text` | Text | Text als Markdown |
+
+### committee_elections
+
+Das Ergebnis je Wahl einer Mitgliederversammlung: ein Platz eines Amts.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `meeting_id` | ID | ID der Versammlung (`committee_meetings`) |
+| `meeting_title` | Text | Titel der Versammlung |
+| `office_id` | ID | ID des Amts (`committee_offices`) |
+| `office_name` | Text | Name des Amts, wie das Protokoll ihn zeigt |
+| `seat_id` | ID | ID des Platzes des Vorgängers (`committee_seats`) |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `by_election` | ja/nein | Wahl zur vorzeitigen Besetzung |
+| `term_starts_on` | Datum | Beginn der Amtszeit, leer ist der Tag der Versammlung |
+| `accepted` | ja/nein | Die gewählte Person nimmt die Wahl an; leer solange offen |
+| `adopted_seat_id` | ID | ID des neuen Platzes, der aus dem Ergebnis entstand (`committee_seats`) |
+| `adopted_at` | Zeit | Zeitpunkt der Übernahme des Ergebnisses |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### committee_election_candidates
+
+Die Kandidatinnen und Kandidaten einer Wahl mit ihren Stimmen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zeile |
+| `election_id` | ID | ID der Wahl (`committee_elections`) |
+| `office_name` | Text | Name des Amts der Wahl |
+| `membership_id` | ID | ID der Mitgliedschaft (Person), leer bei einem Namen ohne Konto |
+| `name` | Text | Name (Person): Anzeigename der Mitgliedschaft oder der eingetragene Name |
+| `votes` | Zahl | Stimmen |
+| `elected` | ja/nein | Gewählt |
+| `position` | Zahl | Stelle in der Reihenfolge |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+## Organisation
+
+Arbeitsmappe `organisation.xlsx`.
+
+Alle Tabellen beginnen mit `org_`. Die Dateien der Dokumente und Bilder liegen unter `files/<Gruppe>/organisation/`, Spalten, die auf eine Datei verweisen, nennen ihren Pfad im Archiv. Uhrzeiten ohne Datum (`start_time`, `starts_at`) stehen als Text `HH:MM`. Nicht exportiert: die Löschmerker für den Abgleich der App und die Vorschaubilder.
+
+### org_projects
+
+Die Projekte und Veranstaltungen der Gruppe, eine Zeile je Projekt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Projekts |
+| `name` | Text | Name des Projekts |
+| `kind` | Text | Art: `event` (mit Veranstaltungstag) oder `project` |
+| `description` | Text | Beschreibung |
+| `location` | Text | Ort |
+| `starts_on` | Datum | Erster Tag der Planung |
+| `ends_on` | Datum | Letzter Tag der Planung (Nachbereitung) |
+| `event_starts_on` | Datum | Erster Tag der Veranstaltung |
+| `event_ends_on` | Datum | Letzter Tag der Veranstaltung |
+| `status` | Text | `draft`, `planning`, `running`, `done` oder `cancelled` |
+| `closed_on` | Datum | Tag, an dem das Projekt beendet oder abgesagt wurde |
+| `lead_membership_id` | ID | ID der Mitgliedschaft der Projektleitung, leer bei einem eingetippten Namen |
+| `lead_name` | Text | Name der Projektleitung |
+| `lead_role` | Text | Funktion der Leitung, wie die Vorlage sie nennt |
+| `origin_project_id` | ID | ID des Vorgängerprojekts, aus dem es kopiert wurde |
+| `origin_project_name` | Text | Name des Vorgängerprojekts, aus dem es kopiert wurde |
+| `origin_template_id` | ID | ID der Vorlage, aus der es entstand |
+| `origin_template_name` | Text | Name der Vorlage, aus der es entstand |
+| `review` | Text | Rückblick nach der Veranstaltung |
+| `review_updated_at` | Zeit | Zeitpunkt der letzten Änderung des Rückblicks |
+| `review_updated_by_id` | ID | ID des Benutzers, der den Rückblick zuletzt geändert hat |
+| `review_updated_by_name` | Text | Name des Benutzers, der den Rückblick zuletzt geändert hat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_packages
+
+Die Arbeitspakete der Projekte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Arbeitspakets |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `name` | Text | Name des Arbeitspakets |
+| `description` | Text | Beschreibung |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `assignee_membership_id` | ID | ID der Mitgliedschaft der zuständigen Person, leer bei einem eingetippten Namen |
+| `assignee_name` | Text | Name der zuständigen Person (Mitglied oder eingetippt) |
+| `assignee_role` | Text | Funktion, wie sie die Vorlage nennt (`Kasse`) |
+| `starts_on` | Datum | Erster Tag |
+| `ends_on` | Datum | Letzter Tag |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_tasks
+
+Die Aufgaben der Projekte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Aufgabe |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `title` | Text | Titel der Aufgabe |
+| `description` | Text | Beschreibung |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `assignee_membership_id` | ID | ID der Mitgliedschaft der zuständigen Person, leer bei einem eingetippten Namen |
+| `assignee_name` | Text | Name der zuständigen Person (Mitglied oder eingetippt) |
+| `assignee_role` | Text | Funktion, wie sie die Vorlage nennt (`Kasse`) |
+| `starts_on` | Datum | Erster Tag |
+| `start_time` | Text | Uhrzeit des Beginns (`HH:MM`) |
+| `due_on` | Datum | Tag, bis zu dem die Aufgabe fertig sein soll |
+| `due_time` | Text | Uhrzeit der Frist (`HH:MM`) |
+| `status` | Text | `open`, `in_progress`, `done` oder `dropped` |
+| `priority` | Text | `low`, `normal` oder `high` |
+| `completed_at` | Zeit | Zeitpunkt, an dem die Aufgabe erledigt wurde |
+| `completed_by_id` | ID | ID des Benutzers, der sie erledigt hat |
+| `completed_by_name` | Text | Name des Benutzers, der sie erledigt hat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_milestones
+
+Die Meilensteine der Projekte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Meilensteins |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `name` | Text | Name des Meilensteins |
+| `due_on` | Datum | Tag des Meilensteins |
+| `due_time` | Text | Uhrzeit (`HH:MM`) |
+| `reached_on` | Datum | Tag, an dem er erreicht wurde |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_dependencies
+
+Abhängigkeiten zwischen Aufgaben und Meilensteinen: Das wartende Ende ist eine Aufgabe oder ein Meilenstein, ebenso der Vorgänger.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Abhängigkeit |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `task_id` | ID | ID der wartenden Aufgabe |
+| `task_title` | Text | Name der wartenden Aufgabe |
+| `milestone_id` | ID | ID des wartenden Meilensteins |
+| `milestone_name` | Text | Name des wartenden Meilensteins |
+| `predecessor_task_id` | ID | ID der Aufgabe, auf die gewartet wird |
+| `predecessor_task_title` | Text | Name der Aufgabe, auf die gewartet wird |
+| `predecessor_milestone_id` | ID | ID des Meilensteins, auf den gewartet wird |
+| `predecessor_milestone_name` | Text | Name des Meilensteins, auf den gewartet wird |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+
+### org_checklists
+
+Die Checklisten der Projekte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Checkliste |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `name` | Text | Name der Checkliste |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_checklist_items
+
+Die Punkte der Checklisten.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Punkts |
+| `checklist_id` | ID | ID der Checkliste |
+| `checklist_name` | Text | Name der Checkliste |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `title` | Text | Text des Punkts |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `assignee_membership_id` | ID | ID der Mitgliedschaft der zuständigen Person, leer bei einem eingetippten Namen |
+| `assignee_name` | Text | Name der zuständigen Person (Mitglied oder eingetippt) |
+| `assignee_role` | Text | Funktion, wie sie die Vorlage nennt (`Kasse`) |
+| `at_time` | Text | Uhrzeit des Punkts (`HH:MM`) |
+| `checked_at` | Zeit | Zeitpunkt des Abhakens, leer für offen |
+| `checked_by_id` | ID | ID des Benutzers, der abgehakt hat |
+| `checked_by_name` | Text | Name des Benutzers, der abgehakt hat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_notes
+
+Die Notizen der Projekte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Notiz |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `title` | Text | Titel der Notiz |
+| `body` | Text | Text der Notiz (bei sehr langem Text gekürzt) |
+| `noted_on` | Datum | Tag der Notiz |
+| `author_id` | ID | ID des Verfassers |
+| `author_name` | Text | Name des Verfassers |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_attachments
+
+Dokumente und Fotos der Projekte. Die Dateien liegen im Archiv, die Spalte `file` nennt den Pfad. Die Vorschaubilder werden nicht exportiert, sie entstehen aus dem Original neu. Fotos zu einer Rückmeldung (`feedback_id`) sind so vertraulich wie die Rückmeldung.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Dokuments |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `task_id` | ID | ID der Aufgabe, zu der es gehört |
+| `task_title` | Text | Name der Aufgabe, zu der es gehört |
+| `feedback_id` | ID | ID der Rückmeldung, zu der das Foto gehört |
+| `kind` | Text | Art: `document` (Dokument) oder `photo` (Foto) |
+| `title` | Text | Titel |
+| `filename` | Text | Name der hochgeladenen Datei |
+| `content_type` | Text | Dateityp (MIME) |
+| `size_bytes` | Zahl | Größe der Datei in Byte |
+| `sha256` | Text | SHA-256 der Datei |
+| `file` | Text | Pfad der Datei im Archiv (`files/<Gruppe>/organisation/documents/<id>-<name>`) |
+| `created_by_id` | ID | ID des Benutzers, der die Datei hochgeladen hat |
+| `created_by_name` | Text | Name des Benutzers, der die Datei hochgeladen hat |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_contacts
+
+Die Kontakte der Gruppe (Lieferanten, Ämter, Vermieter).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Kontakts |
+| `name` | Text | Name des Kontakts |
+| `company` | Text | Firma oder Stelle |
+| `phone` | Text | Telefonnummer |
+| `email` | Text | E-Mail-Adresse |
+| `note` | Text | Notiz |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_contact_links
+
+Welcher Kontakt zu welchem Projekt gehört und in welcher Rolle.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Verknüpfung |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `contact_id` | ID | ID des Kontakts |
+| `contact_name` | Text | Name des Kontakts |
+| `role` | Text | Rolle des Kontakts im Projekt (`Vermieter`) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_templates
+
+Die Vorlagen für neue Projekte.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Vorlage |
+| `name` | Text | Name der Vorlage |
+| `kind` | Text | Art: `event` oder `project` |
+| `description` | Text | Beschreibung |
+| `location` | Text | Ort |
+| `event_days` | Zahl | Zahl der Tage der Veranstaltung |
+| `starts_offset` | Zahl | Beginn der Planung in Tagen vor (negativ) oder nach dem ersten Veranstaltungstag |
+| `ends_offset` | Zahl | Ende der Planung in Tagen vor oder nach dem ersten Veranstaltungstag |
+| `lead_role` | Text | Funktion der Projektleitung |
+| `source_project_id` | ID | ID des Projekts, aus dem die Vorlage gemacht wurde |
+| `source_project_name` | Text | Name des Projekts, aus dem die Vorlage gemacht wurde |
+| `extras` | Text | Weitere Teile der Vorlage (Dienstplan, Info-Blatt, Mitbringliste) als JSON |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_template_packages
+
+Die Arbeitspakete der Vorlagen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Arbeitspakets |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `name` | Text | Name |
+| `description` | Text | Beschreibung |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `assignee_role` | Text | Funktion der zuständigen Person |
+| `starts_offset` | Zahl | Beginn in Tagen vor oder nach dem Stichtag der Vorlage |
+| `ends_offset` | Zahl | Ende in Tagen vor oder nach dem Stichtag |
+
+### org_template_tasks
+
+Die Aufgaben der Vorlagen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Aufgabe |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `title` | Text | Titel der Aufgabe |
+| `description` | Text | Beschreibung |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `assignee_role` | Text | Funktion der zuständigen Person |
+| `starts_offset` | Zahl | Beginn in Tagen vor oder nach dem Stichtag |
+| `start_time` | Text | Uhrzeit des Beginns (`HH:MM`) |
+| `ends_offset` | Zahl | Frist in Tagen vor oder nach dem Stichtag |
+| `due_time` | Text | Uhrzeit der Frist (`HH:MM`) |
+| `priority` | Text | `low`, `normal` oder `high` |
+| `origin` | Text | Woher der Eintrag stammt (Rückmeldung), leer bei einem eigenen |
+
+### org_template_milestones
+
+Die Meilensteine der Vorlagen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Meilensteins |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `name` | Text | Name |
+| `due_offset` | Zahl | Tag in Tagen vor oder nach dem Stichtag |
+| `due_time` | Text | Uhrzeit (`HH:MM`) |
+
+### org_template_dependencies
+
+Die Abhängigkeiten der Vorlagen, aufgebaut wie `org_dependencies`.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Abhängigkeit |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `task_id` | ID | ID der wartenden Aufgabe |
+| `task_title` | Text | Name der wartenden Aufgabe |
+| `milestone_id` | ID | ID des wartenden Meilensteins |
+| `milestone_name` | Text | Name des wartenden Meilensteins |
+| `predecessor_task_id` | ID | ID der Aufgabe, auf die gewartet wird |
+| `predecessor_task_title` | Text | Name der Aufgabe, auf die gewartet wird |
+| `predecessor_milestone_id` | ID | ID des Meilensteins, auf den gewartet wird |
+| `predecessor_milestone_name` | Text | Name des Meilensteins, auf den gewartet wird |
+
+### org_template_checklists
+
+Die Checklisten der Vorlagen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Checkliste |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `name` | Text | Name |
+| `position` | Zahl | Platz in der Reihenfolge |
+
+### org_template_checklist_items
+
+Die Punkte der Checklisten der Vorlagen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Punkts |
+| `checklist_id` | ID | ID der Checkliste |
+| `checklist_name` | Text | Name der Checkliste |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `title` | Text | Text des Punkts |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `assignee_role` | Text | Funktion der zuständigen Person |
+| `at_time` | Text | Uhrzeit des Punkts (`HH:MM`) |
+| `origin` | Text | Woher der Eintrag stammt (Rückmeldung), leer bei einem eigenen |
+
+### org_people
+
+Die Helferkartei: Personen, die bei Veranstaltungen helfen, Mitglieder oder Externe. Enthält personenbezogene Daten (Telefon, E-Mail).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Person |
+| `first_name` | Text | Vorname |
+| `last_name` | Text | Nachname |
+| `phone` | Text | Telefonnummer |
+| `email` | Text | E-Mail-Adresse |
+| `circle` | Text | Kreis, zu dem die Person gehört (`Eltern`, `Freunde`) |
+| `affiliation` | Text | Zugehörigkeit (Verein, Firma) |
+| `note` | Text | Notiz |
+| `membership_id` | ID | ID der Mitgliedschaft, wenn die Person Mitglied ist |
+| `membership_name` | Text | Name der Mitgliedschaft, wenn die Person Mitglied ist |
+| `archived` | ja/nein | Die Person ist archiviert |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_requests
+
+Anfragen an Personen der Helferkartei, bei einem Projekt zu helfen.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Anfrage |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `person_id` | ID | ID der angefragten Person |
+| `person_name` | Text | Name der angefragten Person |
+| `status` | Text | `open` (noch niemand gefragt), `asked`, `yes` oder `no` |
+| `requested_by_membership_id` | ID | ID der Mitgliedschaft, die angefragt hat |
+| `requested_by_name` | Text | Name der Mitgliedschaft, die angefragt hat |
+| `requested_on` | Datum | Tag der Anfrage |
+| `note` | Text | Notiz |
+| `shifts` | Zahl | Zahl der Schichten, um die gebeten wurde |
+| `wishes` | Text | Wünsche der Person |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_settings
+
+Die Einstellungen des Moduls, genau eine Zeile (Standardwerte, wenn nichts gespeichert ist).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Gruppe |
+| `helper_retention_years` | Zahl | Jahre ohne Anfrage, nach denen die Kartei das Löschen einer Person vorschlägt |
+| `print_texts` | Text | Standardtexte der Druckblätter je Art als JSON |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_shift_days
+
+Die Tage des Dienstplans: Aufbau, Veranstaltung oder Abbau.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Tages |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `day` | Datum | Der Tag |
+| `kind` | Text | `setup`, `event` oder `teardown` |
+| `title` | Text | Titel des Tages |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_shift_areas
+
+Die Bereiche des Dienstplans (Ausschank, Küche).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Bereichs |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `name` | Text | Name des Bereichs |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `color` | Text | Farbe (`#rrggbb`) |
+| `location` | Text | Ort des Bereichs |
+| `hint` | Text | Hinweis für die Helfer |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_shifts
+
+Die Schichten des Dienstplans.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Schicht |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `area_id` | ID | ID des Bereichs |
+| `area_name` | Text | Name des Bereichs |
+| `day_id` | ID | ID des Tages in `org_shift_days` |
+| `day` | Datum | Der Tag der Schicht |
+| `starts_at` | Text | Beginn der Schicht (`HH:MM`) |
+| `ends_at` | Text | Ende der Schicht, leer bei `until_close` (`HH:MM`) |
+| `until_close` | ja/nein | Die Schicht dauert bis zum Ende |
+| `needed` | Zahl | Zahl der benötigten Helfer |
+| `label` | Text | Bezeichnung der Schicht |
+| `version` | Zahl | Zähler der Änderungen (Schutz vor gleichzeitigem Bearbeiten) |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_shift_assignments
+
+Wer in welcher Schicht eingeteilt ist: eine Person der Kartei oder ein Platzhalter (z. B. ein befreundeter Verein).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Einteilung |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `shift_id` | ID | ID der Schicht |
+| `shift_label` | Text | Name der Schicht |
+| `person_id` | ID | ID der eingeteilten Person, leer bei einem Platzhalter oder einer anonymisierten Zeile |
+| `person_name` | Text | Name der eingeteilten Person, leer bei einem Platzhalter oder einer anonymisierten Zeile |
+| `placeholder` | Text | Name der Gruppe, die Plätze ohne Namen füllt |
+| `places` | Zahl | Zahl der Plätze, die die Zeile füllt |
+| `starts_at` | Text | Abweichender Beginn, leer für den der Schicht (`HH:MM`) |
+| `ends_at` | Text | Abweichendes Ende, leer für das der Schicht (`HH:MM`) |
+| `tentative` | ja/nein | Die Zusage ist vorläufig |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_shift_roles
+
+Dienste neben den Schichten: Verantwortliche eines Bereichs, wer als Erster kommt und als Letzter geht.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Dienstes |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `day_id` | ID | ID des Tages in `org_shift_days` |
+| `day` | Datum | Der Tag des Dienstes |
+| `area_id` | ID | ID des Bereichs, leer für die ganze Veranstaltung |
+| `area_name` | Text | Name des Bereichs, leer für die ganze Veranstaltung |
+| `kind` | Text | `lead`, `first` oder `last` |
+| `person_id` | ID | ID der Person der Kartei |
+| `person_name` | Text | Name der Person der Kartei |
+| `membership_id` | ID | ID der Mitgliedschaft, wenn ein Mitglied den Dienst hat |
+| `membership_name` | Text | Name der Mitgliedschaft, wenn ein Mitglied den Dienst hat |
+| `role` | Text | Bezeichnung des Dienstes |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_info_sheets
+
+Das Info-Blatt der Projekte für die Helfer, eine Zeile je Projekt mit eigenem Blatt. Die Zeile hat die ID des Projekts.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `intro` | Text | Einleitung auf der Vorderseite |
+| `plan_note` | Text | Hinweis zum Einteilungsplan |
+| `work_note` | Text | Hinweise zu Aufbau, Abbau und Essen |
+| `closing` | Text | Dank und Absender am Ende der Vorderseite |
+| `contact_name` | Text | Name der Ansprechperson für Fragen |
+| `contact_phone` | Text | Telefonnummer der Ansprechperson |
+| `image_id` | ID | ID des Dokuments mit dem Bild (`org_attachments`) |
+| `image_title` | Text | Name des Dokuments mit dem Bild (`org_attachments`) |
+| `show_setup_days` | ja/nein | Auf- und Abbautage zeigen |
+| `show_team` | ja/nein | Team zeigen |
+| `show_pledges` | ja/nein | Zugesagtes Mitbringen zeigen |
+| `show_tentative` | ja/nein | Vorläufige Zusagen zeigen |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_info_sheet_prints
+
+Was das Info-Blatt einer Person beim letzten Druck zeigte (für „seit dem letzten Druck geändert“).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `person_key` | Text | `p:<ID>` für eine Person der Kartei, `m:<ID>` für ein Mitglied |
+| `fingerprint` | Text | Prüfsumme des gedruckten Inhalts |
+| `printed_at` | Zeit | Zeitpunkt des Drucks |
+
+### org_bring_slip_templates
+
+Die Vorlagen der Mitbringzettel (z. B. „Kuchenspende“).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Vorlage |
+| `name` | Text | Name in den Listen |
+| `title` | Text | Überschrift des Zettels |
+| `body` | Text | Text des Zettels |
+| `image_file` | Text | Pfad des Bildes im Archiv (`files/<Gruppe>/organisation/slip-templates/<id>-<name>`) |
+| `ingredients` | Text | Zutaten als JSON |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_bring_categories
+
+Die Kategorien der Liste zum Mitbringen eines Tages (Kuchen, Salat).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Kategorie |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `day_id` | ID | ID des Tages in `org_shift_days` |
+| `day` | Datum | Der Tag |
+| `name` | Text | Name der Kategorie |
+| `needed` | Zahl | Gewünschte Menge |
+| `position` | Zahl | Platz in der Reihenfolge |
+| `slip_template_id` | ID | ID der Vorlage des Zettels |
+| `slip_template_name` | Text | Name der Vorlage des Zettels |
+| `drop_off_place` | Text | Wo abgegeben wird |
+| `drop_off_from` | Text | Ab wann abgegeben werden kann (`HH:MM`) |
+| `next_slip_number` | Zahl | Nächste Nummer eines Zettels |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_bring_pledges
+
+Wer was mitbringt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Zusage |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `category_id` | ID | ID der Kategorie |
+| `category_name` | Text | Name der Kategorie |
+| `person_id` | ID | ID der Person der Kartei |
+| `person_name` | Text | Name der Person der Kartei |
+| `name` | Text | Eingetippter Name, wenn keine Person der Kartei gewählt ist |
+| `variety` | Text | Sorte (`Marmorkuchen`) |
+| `quantity` | Zahl | Zugesagte Menge |
+| `hint` | Text | Hinweis |
+| `tentative` | ja/nein | Die Zusage ist vorläufig |
+| `slip_numbers` | Text | Nummern der gedruckten Zettel, durch Komma getrennt |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_reservations
+
+Vorgemerkte Gegenstände anderer Module (z. B. Inventar) für ein Projekt.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Vormerkung |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `kind` | Text | Art des Objekts (`inventar.item`) |
+| `object_id` | ID | ID des vorgemerkten Objekts |
+| `object_label` | Text | Name des Objekts, leer wenn es nicht mehr da ist |
+| `quantity` | Zahl | Vorgemerkte Menge |
+| `starts_on` | Datum | Erster Tag |
+| `ends_on` | Datum | Letzter Tag |
+| `note` | Text | Notiz |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_references
+
+Verknüpfungen eines Projekts mit Objekten anderer Module (z. B. einer Setlist).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Verknüpfung |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `kind` | Text | Art des Objekts (`noten.setlist`) |
+| `object_id` | ID | ID des verknüpften Objekts |
+| `object_label` | Text | Name des Objekts, leer wenn es nicht mehr da ist |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |
+
+### org_feedback
+
+Rückmeldungen zu einem Projekt (was lief gut, was ändern wir). Die Zeilen können vertraulich sein.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Rückmeldung |
+| `project_id` | ID | ID des Projekts |
+| `project_name` | Text | Name des Projekts |
+| `client_id` | ID | ID, unter der die App den Eintrag angelegt hat |
+| `body` | Text | Text der Rückmeldung (bei sehr langem Text gekürzt) |
+| `category` | Text | `setup`, `technology`, `catering`, `staff`, `process` oder `other` |
+| `importance` | Text | `low`, `normal` oder `high` |
+| `status` | Text | `new`, `adopt`, `later`, `rejected` oder `done` |
+| `phase` | Text | `before`, `during` oder `after`: Phase, in der der Eintrag entstand |
+| `package_id` | ID | ID des Arbeitspakets |
+| `package_name` | Text | Name des Arbeitspakets |
+| `task_id` | ID | ID der Aufgabe |
+| `task_title` | Text | Name der Aufgabe |
+| `shift_id` | ID | ID der Schicht |
+| `shift_label` | Text | Name der Schicht |
+| `merged_into_id` | ID | ID des Eintrags, in den dieser zusammengeführt wurde |
+| `author_id` | ID | ID des Verfassers |
+| `author_name` | Text | Name des Verfassers |
+| `noted_at` | Zeit | Zeitpunkt der Beobachtung |
+| `applied_template_id` | ID | ID der Vorlage, die geändert wurde |
+| `applied_template_name` | Text | Name der Vorlage, die geändert wurde |
+| `applied_at` | Zeit | Zeitpunkt, an dem die Änderung der Vorlage angewendet wurde |
+| `applied_by_id` | ID | ID des Benutzers, der sie angewendet hat |
+| `applied_by_name` | Text | Name des Benutzers, der sie angewendet hat |
+| `applied_change` | Text | Was an der Vorlage geändert wurde, als JSON |
+| `created_at` | Zeit | Zeitpunkt des Anlegens |
+| `updated_at` | Zeit | Zeitpunkt der letzten Änderung |

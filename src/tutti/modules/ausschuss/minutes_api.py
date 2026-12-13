@@ -1,0 +1,579 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""JSON routes for keeping and closing the minutes below ``/api/v1/g/{slug}/committee`` (#595).
+
+``PUT /meetings/{meeting_id}/attendances``, ``POST /meetings/{meeting_id}/status``,
+``GET /meetings/{meeting_id}/checks`` and ``GET /meetings/{meeting_id}/minutes``. Writing the
+attendance and taking a step needs ``ausschuss.schreiben``; closing and reopening needs
+``ausschuss.freigeben`` as well (403 without). Reading is the read permission of the module.
+Closed minutes answer 409, a value that breaks a rule 422 with a German message, an object of
+another group 404. Confidential items are missing for readers without ``ausschuss.vertraulich``.
+"""
+
+import uuid
+from datetime import date, datetime
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from tutti.access import ApiGroupAccess
+from tutti.db import DbSession
+from tutti.i18n import _
+from tutti.models import (
+    AttendanceStatus,
+    CommitteeMeeting,
+    DecisionKind,
+    MeetingKind,
+    MeetingStatus,
+)
+from tutti.modules.ausschuss.access import (
+    CONFIDENTIAL,
+    RELEASE,
+    ApiCommitteeWriteAccess,
+    refuse_assistant,
+)
+from tutti.modules.ausschuss.common import (
+    LOCKED_STATUSES,
+    MAX_NAME,
+    CommitteeError,
+    Person,
+    person_label,
+)
+from tutti.modules.ausschuss.loading import template_in_group
+from tutti.modules.ausschuss.meetings_api import (
+    CommitteeAttendanceOut,
+    CommitteeMeetingOut,
+    MeetingByPath,
+    _not_found,
+    _refused,
+    meeting_out,
+)
+from tutti.modules.ausschuss.minutes import (
+    MAX_ATTENDANCES,
+    AttendanceEntry,
+    NextMeeting,
+    ReleaseRequired,
+    change_status,
+    checks,
+    minutes,
+    set_attendances,
+)
+from tutti.modules.ausschuss.project_links import hide_projects, visible_provider
+from tutti.modules.ausschuss.quorum_api import CommitteeQuorumOut, CommitteeRulesOut
+from tutti.modules.ausschuss.templates import default_template
+
+router = APIRouter(prefix="/api/v1/g/{slug}/committee", tags=["committee"])
+
+
+# --- Inputs ---------------------------------------------------------------------------------
+
+
+class CommitteeAttendanceEntryInput(BaseModel):
+    """One person of the attendance list: a member or a free-text name (a guest)."""
+
+    membership_id: uuid.UUID | None = Field(None, description="Member of the group")
+    name: str | None = Field(
+        None, max_length=MAX_NAME, description="Free-text name when there is no member"
+    )
+    status: AttendanceStatus = Field(
+        description="`expected`, `present`, `online`, `excused`, `absent` or `guest`"
+    )
+
+
+class CommitteeAttendancesInput(BaseModel):
+    """The whole attendance list; people left out are removed."""
+
+    entries: list[CommitteeAttendanceEntryInput] = Field(max_length=MAX_ATTENDANCES)
+
+
+class CommitteeNextMeetingInput(BaseModel):
+    """The next meeting to plan while closing."""
+
+    day: date = Field(description="Day after the day of this meeting")
+    template_id: uuid.UUID | None = Field(
+        None, description="Template of the group; left out, the default template (if any)"
+    )
+
+
+class CommitteeStatusInput(BaseModel):
+    """The wanted status of the minutes."""
+
+    status: MeetingStatus = Field(description="`planned`, `running`, `review` or `final`")
+    reason: str | None = Field(
+        None,
+        max_length=2000,
+        description="Required when reopening: `signing` or `final` to `review`",
+    )
+    next_meeting: CommitteeNextMeetingInput | None = Field(
+        None, description="Plan the next meeting; only when closing (`final`)"
+    )
+
+
+# --- Answers --------------------------------------------------------------------------------
+
+
+class CommitteeCheckOut(BaseModel):
+    """A hint before closing the minutes; hints never block."""
+
+    code: str = Field(
+        description="`items_without_result`, `tasks_without_person` or `no_next_meeting`"
+    )
+    message: str = Field(description="Text for the hint")
+    ids: list[uuid.UUID] = Field(description="Items or tasks the hint is about")
+
+
+class MinutesAssemblyOut(BaseModel):
+    """Periods, publication and head counts of a general meeting (#755)."""
+
+    notice_days: int | None = Field(description="Days before the meeting the invitation is due")
+    notice_form: str | None = Field(description="How the invitation was published")
+    motion_days: int | None = Field(description="Days before the meeting motions are due")
+    extraordinary: bool
+    published_on: date | None = Field(description="Day the invitation was published")
+    voters_present: int | None = Field(description="People entitled to vote who were there")
+    guests: int | None = Field(description="Guests")
+
+
+class MinutesMeetingOut(BaseModel):
+    """Header of the minutes."""
+
+    id: uuid.UUID
+    title: str
+    day: date
+    starts_at: str | None = Field(description="Time of day `HH:MM`")
+    ends_at: str | None = Field(description="Time of day `HH:MM`")
+    location: str | None
+    online_url: str | None
+    chair: str | None = Field(description="Display name")
+    minutes_by: str | None = Field(description="Display name")
+    status: str
+    imported: bool = Field(description="Minutes taken over from before Tutti (#603)")
+    finalised_at: datetime | None = Field(description="Set once the minutes are closed")
+    snapshot_sha256: str | None = Field(description="Checksum of the closed minutes")
+    quorum: CommitteeQuorumOut | None = Field(
+        None,
+        description="Whether the committee was quorate (#754): live while the minutes are open, "
+        "as of closing afterwards; `null` for taken-over minutes and minutes closed before #754",
+    )
+    rules: CommitteeRulesOut | None = Field(
+        None,
+        description="Rules of procedure of the meeting; `null` in minutes closed before #754",
+    )
+    kind: MeetingKind | None = Field(
+        None,
+        description="`committee` or `general_assembly` (#755); `null` in minutes closed before it",
+    )
+    assembly: MinutesAssemblyOut | None = Field(
+        None, description="Periods, publication day and head counts; `null` before #755"
+    )
+
+
+class MinutesAttendanceOut(BaseModel):
+    """One person of the attendance list."""
+
+    name: str | None
+    membership_id: uuid.UUID | None
+    status: str
+
+
+class MinutesItemOut(BaseModel):
+    """An agenda item with preparation and result."""
+
+    id: uuid.UUID
+    number: int = Field(description="From 1 over the items the reader sees")
+    title: str
+    preparation: str | None = Field(None, description="Markdown; missing in old closed minutes")
+    result: str | None = Field(None, description="Markdown; missing in old closed minutes")
+    outcome: str = Field("open", description="`open`, `done` or `deferred`")
+    confidential: bool
+
+
+class MinutesSectionOut(BaseModel):
+    """A rubric of the meeting with its items."""
+
+    id: uuid.UUID
+    name: str
+    position: int
+    blocks: list[str] = Field(default_factory=list)
+    items: list[MinutesItemOut]
+
+
+class MinutesCastingVoteOut(BaseModel):
+    """The deciding vote of the chair as the minutes show it."""
+
+    used: bool
+    result: str | None = Field(description="`accepted` or `rejected`; `null` when not used")
+
+
+class MinutesDecisionOut(BaseModel):
+    """A decision of the meeting."""
+
+    id: uuid.UUID
+    item_id: uuid.UUID | None = Field(None, description="Missing in old closed minutes")
+    item_number: int | None = None
+    number: str | None = Field(
+        description="`year-nnn` (`2026-007`), given on closing; `null` while the minutes are open"
+    )
+    text: str
+    result: str
+    votes_yes: int | None
+    votes_no: int | None
+    votes_abstain: int | None
+    majority: str | None = Field(
+        None,
+        description="`simple`, `two_thirds` or `three_quarters` (#754); `null` in minutes closed "
+        "before #754",
+    )
+    casting_vote: MinutesCastingVoteOut | None = Field(
+        None, description="Deciding vote of the chair; `null` in minutes closed before #754"
+    )
+    quorate: bool | None = Field(
+        None,
+        description="Whether the committee was quorate when the decision was noted; `null` when "
+        "unknown",
+    )
+    kind: DecisionKind | None = Field(
+        None,
+        description="`general`, `discharge` or `bylaw_change` (#755); `null` in minutes closed "
+        "before it",
+    )
+    discharge_body: str | None = Field(None, description="Body that is discharged")
+    announced: bool | None = Field(
+        None, description="Whether the invitation named the change of the statute"
+    )
+    amount: str | None
+    condition: str | None
+    confidential: bool
+
+
+class MinutesAssigneeOut(BaseModel):
+    """A person responsible for a task."""
+
+    name: str | None
+    tentative: bool
+
+
+class MinutesTaskOut(BaseModel):
+    """A task of the meeting or one still open from an earlier meeting."""
+
+    id: uuid.UUID
+    meeting_id: uuid.UUID
+    item_id: uuid.UUID | None = Field(None, description="Missing in old closed minutes")
+    item_number: int | None = None
+    title: str
+    note: str | None = Field(None, description="Missing in old closed minutes")
+    due_on: date | None
+    status: str
+    completed_at: datetime | None
+    assignees: list[MinutesAssigneeOut]
+    confidential: bool
+
+
+class MinutesAppointmentOut(BaseModel):
+    """An appointment ahead of the day of the meeting, as it was when the minutes were made."""
+
+    id: uuid.UUID
+    title: str
+    host: str | None
+    location: str | None
+    starts_on: date
+    ends_on: date | None
+    starts_at: str | None
+    ends_at: str | None
+    meeting_point: str | None
+    meeting_at: str | None
+    origin: str
+    status: str
+    reply_sent: bool | None
+    terms: str | None
+
+
+class MinutesBirthdayOut(BaseModel):
+    """A birthday after the day of the meeting."""
+
+    id: uuid.UUID
+    name: str
+    day: date
+    age: int | None
+    member_kind: str | None
+    gift_amount: str | None
+    serenade: str | None
+    visitors: str | None
+    done: bool | None
+
+
+class MinutesLinkOut(BaseModel):
+    """An object of another module an item links to."""
+
+    item_id: uuid.UUID
+    kind: str
+    ref_id: str | None = Field(
+        description="Id of the object; `null` for a reader without `organisation.lesen` (#772)"
+    )
+    label: str = Field(
+        description="Title when the link was made, `Verknüpftes Projekt` for a reader without "
+        "`organisation.lesen`"
+    )
+    taken_at: datetime | None = Field(description="When the state was taken over (#772)")
+    status_snapshot: dict[str, Any] | None = Field(
+        description="The state of the project taken over (checklists, tasks, milestones, notes, "
+        "see `ProjectStandOut`), kept with the closed minutes; `null` for none or for a reader "
+        "without `organisation.lesen`"
+    )
+    confidential: bool
+
+
+class MinutesDecisionLinkOut(BaseModel):
+    """A project of the organisation a decision is linked to (#772)."""
+
+    decision_id: uuid.UUID
+    kind: str
+    ref_id: str | None = Field(description="`null` for a reader without `organisation.lesen`")
+    label: str = Field(
+        description="Title when the link was made, `Verknüpftes Projekt` for a reader without "
+        "`organisation.lesen`"
+    )
+    confidential: bool
+
+
+class MinutesTopicOut(BaseModel):
+    """A topic of the topic store at the end of the minutes."""
+
+    id: uuid.UUID
+    title: str
+    description: str | None = Field(description="Markdown")
+    rubric: str | None = Field(description="Name of the rubric")
+    requested_by: str | None = Field(description="Who asked for the topic")
+    wanted_for: date | None = Field(description="Day or month it is wanted for")
+    confidential: bool
+
+
+class MinutesCandidateOut(BaseModel):
+    """A candidate of an election."""
+
+    name: str | None = Field(description="Display name")
+    votes: int | None
+    elected: bool
+
+
+class MinutesElectionOut(BaseModel):
+    """The result of one election of a general meeting (#755)."""
+
+    id: uuid.UUID
+    office: str = Field(description="Name of the office as the minutes show it")
+    by_election: bool
+    term_starts_on: date | None
+    accepted: bool | None = Field(description="Whether the elected person accepted")
+    adopted: bool = Field(description="Whether the result was taken over into the line-up")
+    candidates: list[MinutesCandidateOut]
+
+
+class CommitteeMinutesOut(BaseModel):
+    """The minutes in one piece; a closed meeting reads from its snapshot and never changes."""
+
+    meeting: MinutesMeetingOut
+    attendance: list[MinutesAttendanceOut]
+    sections: list[MinutesSectionOut]
+    decisions: list[MinutesDecisionOut]
+    tasks: list[MinutesTaskOut]
+    appointments: list[MinutesAppointmentOut]
+    birthdays: list[MinutesBirthdayOut]
+    links: list[MinutesLinkOut]
+    decision_links: list[MinutesDecisionLinkOut] = Field(
+        default_factory=list,
+        description="Projects the decisions are linked to (#772); empty in minutes closed before",
+    )
+    elections: list[MinutesElectionOut] = Field(
+        default_factory=list,
+        description="Results of the elections of a general meeting (#755); empty otherwise and in "
+        "minutes closed before it",
+    )
+    deferred_topics: list[MinutesTopicOut] = Field(
+        default_factory=list,
+        description="Section `Zurückgestellt`: the topics `deferred` when the minutes were "
+        "closed (live while open); empty in minutes closed before #598",
+    )
+    wanted_topics: list[MinutesTopicOut] = Field(
+        default_factory=list,
+        description="Section `Gewünschte Themen`: the topics `requested`, like `deferred_topics`",
+    )
+
+
+# --- Routes ---------------------------------------------------------------------------------
+
+
+@router.put("/meetings/{meeting_id}/attendances")
+def set_attendances_api(
+    body: CommitteeAttendancesInput,
+    ctx: ApiCommitteeWriteAccess,
+    db: DbSession,
+    meeting: MeetingByPath,
+) -> list[CommitteeAttendanceOut]:
+    """Replaces the attendance list: members and guests with their status; others are removed.
+
+    :param body: The whole list.
+    :param ctx: Group context with ``ausschuss.schreiben``.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: The list as stored, in the order sent.
+    :raises HTTPException: 409 when the minutes are closed, 422 for a person twice, a person
+        without member or name, or a member of another group.
+    """
+    try:
+        stored = set_attendances(
+            db,
+            ctx.group,
+            meeting,
+            [
+                AttendanceEntry(Person(entry.membership_id, entry.name), entry.status)
+                for entry in body.entries
+            ],
+        )
+    except CommitteeError as error:
+        db.rollback()
+        raise _refused(error) from None
+    db.commit()
+    return [
+        CommitteeAttendanceOut(
+            id=entry.id,
+            membership_id=entry.membership_id,
+            name=entry.name,
+            display_name=person_label(db, entry.membership_id, entry.name),
+            status=entry.status,
+        )
+        for entry in stored
+    ]
+
+
+@router.post("/meetings/{meeting_id}/status")
+def change_status_api(
+    body: CommitteeStatusInput,
+    ctx: ApiCommitteeWriteAccess,
+    db: DbSession,
+    meeting: MeetingByPath,
+) -> CommitteeMeetingOut:
+    """Takes the minutes to another status.
+
+    Allowed steps: `planned` to `running` to `review` to `final`, back from `running` to
+    `planned` and from `review` to `running`, and `signing` or `final` to `review` (reopen,
+    `reason` required; every signature is revoked). Closing (`final`) leads to `signing` instead
+    when the meeting names a person for a line to sign (chair, keeper of the minutes): the
+    minutes wait for the signatures (`/signatures`) and become `final` after the last one.
+    Closing and reopening need `ausschuss.freigeben`. Taken-over minutes
+    (`imported`) start in `review`, never go to `planned` or `running` and are closed with
+    `import-close`. Closing writes the snapshot, locks the meeting and plans `next_meeting` if
+    given.
+
+    :param body: The wanted status, the reason for reopening, the next meeting.
+    :param ctx: Group context with ``ausschuss.schreiben``.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: The meeting with its new status.
+    :raises HTTPException: 403 for closing or reopening without the right and always for a call
+        through the MCP server (an assistant never closes, signs or reopens minutes), 404 for a
+        template of another group, 422 for a step that does not exist, a missing reason or a next
+        meeting that breaks a rule.
+    """
+    if body.status in LOCKED_STATUSES or meeting.status in LOCKED_STATUSES:
+        refuse_assistant(ctx, _("Das Abschließen und Wiedereröffnen von Protokollen"))
+    try:
+        next_meeting = None
+        if body.next_meeting is not None:
+            template = (
+                template_in_group(db, ctx.group, body.next_meeting.template_id)
+                if body.next_meeting.template_id is not None
+                else default_template(db, ctx.group)
+            )
+            next_meeting = NextMeeting(body.next_meeting.day, template)
+        change_status(
+            db,
+            ctx.group,
+            meeting,
+            body.status,
+            ctx.user,
+            can_release=ctx.can(RELEASE),
+            reason=body.reason,
+            next_meeting=next_meeting,
+        )
+    except LookupError:
+        db.rollback()
+        raise _not_found() from None
+    except ReleaseRequired as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(error)) from None
+    except CommitteeError as error:
+        db.rollback()
+        raise _refused(error) from None
+    db.commit()
+    db.refresh(meeting)
+    return meeting_out(db, meeting, ctx)
+
+
+@router.get("/meetings/{meeting_id}/checks")
+def get_checks(
+    ctx: ApiGroupAccess, db: DbSession, meeting: MeetingByPath
+) -> list[CommitteeCheckOut]:
+    """Lists the hints before closing: items without result, tasks without person, no next meeting.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: The hints that apply; empty when all is in order.
+    """
+    return [
+        CommitteeCheckOut(code=check.code, message=check.message, ids=list(check.ids))
+        for check in checks(db, meeting, ctx.can(CONFIDENTIAL))
+    ]
+
+
+def minutes_out(
+    db: Session,
+    meeting: CommitteeMeeting,
+    can_confidential: bool,
+    *,
+    for_sync: bool = False,
+    can_see_projects: bool = False,
+) -> CommitteeMinutesOut:
+    """Puts the minutes of a meeting into the answer of the API, for the route and the sync (#601).
+
+    :param db: Database session.
+    :param meeting: The meeting.
+    :param can_confidential: Whether the reader holds ``ausschuss.vertraulich``.
+    :param for_sync: ``True`` for the offline sync: birthdays (data of third persons) stay online
+        and come empty. The topics at the end are checked against today by ``minutes`` for every
+        reader (#795). The links to projects travel (#772), redacted like in the route.
+    :param can_see_projects: Whether the reader may see into the organisation
+        (``organisation.lesen``); without it linked projects keep no title, id or state (#772).
+    :return: Header, attendance, sections with numbered items, decisions, tasks and the rest.
+    """
+    document = minutes(db, meeting, can_confidential)
+    header = document["meeting"]
+    for key in ("starts_at", "ends_at"):
+        header[key] = header[key][:5] if header.get(key) else None
+    header.setdefault("online_url", None)
+    if not can_see_projects:
+        hide_projects(document)
+    if for_sync:
+        document["birthdays"] = []
+    return CommitteeMinutesOut.model_validate(document)
+
+
+@router.get("/meetings/{meeting_id}/minutes")
+def get_minutes(ctx: ApiGroupAccess, db: DbSession, meeting: MeetingByPath) -> CommitteeMinutesOut:
+    """Reads the minutes in one piece for the app or an assistant.
+
+    A closed meeting answers from its snapshot, so later changes of names, rubrics or
+    appointments do not show. Confidential entries are missing without ``ausschuss.vertraulich``.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :param meeting: Meeting from the path.
+    :return: Header, attendance, sections with numbered items, decisions, tasks and the rest.
+    """
+    return minutes_out(
+        db,
+        meeting,
+        ctx.can(CONFIDENTIAL),
+        can_see_projects=visible_provider(ctx) is not None,
+    )

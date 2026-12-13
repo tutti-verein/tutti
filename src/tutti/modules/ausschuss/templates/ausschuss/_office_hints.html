@@ -1,0 +1,13 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Hints on the occupation of the offices (#753): include it where ``hints`` (offices.OfficeHint, may be empty) is in the
+   context. They block nothing; the three rules can be switched off per group on the page "Ämter". #}
+{% if hints %}
+<div class="alert alert-secondary" role="note">
+  <h2 class="fs-6"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ _("Hinweise zur Besetzung") }}</h2>
+  <ul class="mb-0">
+    {% for hint in hints %}
+    <li>{{ hint.message }}{% if hint.people %} <strong>{{ hint.people|join(", ") }}</strong>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

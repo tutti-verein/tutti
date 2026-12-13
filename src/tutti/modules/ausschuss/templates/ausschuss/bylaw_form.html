@@ -1,0 +1,128 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Content of the shared dialog of a version (#752, show_form in bylaw_routes.py), loaded by htmx into
+   ``#bylaw-modal-dialog``. Receives ``form`` (section, paragraph, paste, adopt, force or label), ``page`` (the version),
+   ``has_content``, ``stamp`` (state of the outline, sent back with every change) and what the form needs: ``pos``/``index`` with ``number``, ``heading``, ``text`` (changing; without ``pos``
+   or ``index`` adding), ``section_number``, ``label``, ``today`` and ``decisions`` (id, number, day, text). #}
+{% macro head(title) %}
+<div class="modal-header">
+  <h2 class="modal-title fs-5" id="bylaw-modal-title">{{ title }}</h2>
+  <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+</div>
+{% endmacro %}
+{% macro foot(submit) %}
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+  <button type="submit" class="btn btn-primary">{{ submit }}</button>
+</div>
+{% endmacro %}
+
+{% if form == "section" %}
+<form class="modal-content" method="post" action="{{ page }}/sections{% if pos is defined and pos is not none %}/{{ pos }}{% endif %}">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="stamp" value="{{ stamp }}">
+  {{ head(_("Paragraph bearbeiten") if pos is defined else _("Paragraph hinzufügen")) }}
+  <div class="modal-body">
+    <div class="mb-3">
+      <label class="form-label" for="bylaw-number">{{ _("Nummer") }}</label>
+      <input class="form-control" id="bylaw-number" name="number" value="{{ number }}" maxlength="20" required autofocus>
+      <p class="form-text">{{ _("Ohne Zeichen §, zum Beispiel 8 oder 8a.") }}</p>
+    </div>
+    <div>
+      <label class="form-label" for="bylaw-heading">{{ _("Überschrift") }}</label>
+      <input class="form-control" id="bylaw-heading" name="heading" value="{{ heading }}" maxlength="300">
+    </div>
+  </div>
+  {{ foot(_("Speichern") if pos is defined else _("Hinzufügen")) }}
+</form>
+
+{% elif form == "paragraph" %}
+<form class="modal-content" method="post" action="{{ page }}/sections/{{ pos }}/paragraphs{% if index is defined %}/{{ index }}{% endif %}">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="stamp" value="{{ stamp }}">
+  {{ head(_("Absatz in § %(number)s", number=section_number)) }}
+  <div class="modal-body">
+    <div class="mb-3">
+      <label class="form-label" for="bylaw-number">{{ _("Nummer") }}</label>
+      <input class="form-control" id="bylaw-number" name="number" value="{{ number }}" maxlength="20">
+      <p class="form-text">{{ _("Ohne Klammern, zum Beispiel 1. Leer lassen für einen Absatz ohne Nummer.") }}</p>
+    </div>
+    <div>
+      <label class="form-label" for="bylaw-text">{{ _("Text") }}</label>
+      <textarea class="form-control" id="bylaw-text" name="text" rows="8" maxlength="50000" required autofocus>{{ text }}</textarea>
+      <p class="form-text">{{ _("Aufzählungen beginnen mit „- “ in einer eigenen Zeile.") }}</p>
+    </div>
+  </div>
+  {{ foot(_("Speichern") if index is defined else _("Hinzufügen")) }}
+</form>
+
+{% elif form == "paste" %}
+<div class="modal-content">
+  {{ head(_("Text einfügen")) }}
+  <div class="modal-body">
+    <form hx-post="{{ page }}/paste/preview" hx-target="#bylaw-paste-preview" hx-swap="innerHTML">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="stamp" value="{{ stamp }}">
+      <label class="form-label" for="bylaw-paste-text">{{ _("Text der Ordnung") }}</label>
+      <textarea class="form-control" id="bylaw-paste-text" name="text" rows="10" maxlength="500000" required autofocus></textarea>
+      <p class="form-text">{{ _("Kopiere den Text aus dem PDF oder Word-Dokument hierher. Tutti erkennt „§ 1 Name“, Absätze wie „(1)“ und Aufzählungen. Seitenzahlen und Kopfzeilen bleiben im Text, die Vorschau zeigt sie.") }}</p>
+      <div class="nw-actions">
+        <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-eye" aria-hidden="true"></i> {{ _("Vorschau") }}</button>
+      </div>
+    </form>
+    <div id="bylaw-paste-preview" class="mt-3" aria-live="polite"></div>
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Schließen") }}</button>
+  </div>
+</div>
+
+{% elif form == "adopt" %}
+<form class="modal-content" method="post" action="{{ page }}/adopt">
+  {% include "_csrf.html" %}
+  {{ head(_("Als beschlossen eintragen")) }}
+  <div class="modal-body">
+    <div class="mb-3">
+      <label class="form-label" for="bylaw-adopted-on">{{ _("Beschlossen am") }}</label>
+      <input class="form-control" type="date" id="bylaw-adopted-on" name="adopted_on" value="{{ today }}" required autofocus>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="bylaw-adopted-by">{{ _("Beschlossen von") }}</label>
+      <input class="form-control" id="bylaw-adopted-by" name="adopted_by" maxlength="200" placeholder="{{ _("z. B. Mitgliederversammlung") }}">
+    </div>
+    <div>
+      <label class="form-label" for="bylaw-decision">{{ _("Beschluss (optional)") }}</label>
+      <select class="form-select" id="bylaw-decision" name="decision">
+        <option value="">{{ _("– kein Beschluss verknüpft –") }}</option>
+        {% for id, number, day, text in decisions %}
+        <option value="{{ id }}">{{ number or _("ohne Nummer") }} · {{ day|date_de }} · {{ text|truncate(60) }}</option>
+        {% endfor %}
+      </select>
+      <p class="form-text">{{ _("Danach ist der Text nicht mehr zu bearbeiten. Mitglieder sehen die Fassung erst, wenn sie in Kraft ist.") }}</p>
+    </div>
+  </div>
+  {{ foot(_("Eintragen")) }}
+</form>
+
+{% elif form == "force" %}
+<form class="modal-content" method="post" action="{{ page }}/force">
+  {% include "_csrf.html" %}
+  {{ head(_("In Kraft setzen")) }}
+  <div class="modal-body">
+    <label class="form-label" for="bylaw-in-force">{{ _("In Kraft ab") }}</label>
+    <input class="form-control" type="date" id="bylaw-in-force" name="in_force_from" value="{{ today }}" required autofocus>
+    <p class="form-text">{{ _("Zum Beispiel der Tag der Eintragung ins Vereinsregister. Die bisher geltende Fassung gilt ab diesem Tag als abgelöst.") }}</p>
+  </div>
+  {{ foot(_("In Kraft setzen")) }}
+</form>
+
+{% elif form == "label" %}
+<form class="modal-content" method="post" action="{{ page }}/label">
+  {% include "_csrf.html" %}
+  {{ head(_("Name der Fassung")) }}
+  <div class="modal-body">
+    <label class="form-label" for="bylaw-label">{{ _("Name der Fassung") }}</label>
+    <input class="form-control" id="bylaw-label" name="label" value="{{ label }}" maxlength="200" autofocus placeholder="{{ _("z. B. Fassung 2027") }}">
+  </div>
+  {{ foot(_("Speichern")) }}
+</form>
+{% endif %}

@@ -289,6 +289,35 @@ def test_open_tasks_leading_to_a_milestone(db_session: Session, project) -> None
     ]
 
 
+def test_dependencies_keep_their_order_when_the_clock_stands_still(
+    db_session: Session, project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Entries stored in one go stay in the chosen order even if every timestamp is equal (#780)."""
+    import tutti.models.base as base
+
+    frozen = base.datetime.now(base.UTC)
+
+    class FrozenClock(base.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen
+
+    monkeypatch.setattr(base, "datetime", FrozenClock)
+    gate = milestone(db_session, project, "Plakate gedruckt", 10)
+    for round_number in range(10):
+        refs = [
+            task_ref(make_task(db_session, project, f"Aufgabe {round_number}-{index}"))
+            for index in range(3)
+        ]
+        set_dependencies(db_session, gate, [])
+        set_dependencies(db_session, gate, refs)
+        db_session.commit()
+
+        assert [each.predecessor_task_id for each in dependencies(db_session, gate)] == [
+            ref.id for ref in refs
+        ]
+
+
 def test_event_day_is_a_fixed_milestone(db_session: Session, group: Group) -> None:
     """The event day shows as fixed milestone with the open tasks due up to it."""
     day = today() + timedelta(days=20)

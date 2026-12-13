@@ -586,7 +586,7 @@ def _open_projects(db: DbSession, ctx: GroupContext) -> list[PlanningProject]:
         db.scalars(
             select(PlanningProject)
             .where(PlanningProject.group_id == ctx.group.id)
-            .order_by(PlanningProject.created_at.desc())
+            .order_by(PlanningProject.created_at.desc(), PlanningProject.id.desc())
         )
     )
 

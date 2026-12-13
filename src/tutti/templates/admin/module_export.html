@@ -1,0 +1,12 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Export of one module of the group in its administration (#728). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Export") }} · {{ module_name }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Export") }}: {{ module_name }}</h1>
+  </div>
+</div>
+{% include "_module_export.html" %}
+{% endblock %}

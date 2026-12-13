@@ -1,0 +1,111 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# One regulation in the administration (#752, show_bylaw in bylaw_routes.py). Receives ``bylaw``, ``versions`` (newest first),
+   ``has_draft``, ``has_kept`` (a version beyond a draft exists, so the regulation cannot be deleted), ``kinds``,
+   ``kind_labels``, ``status_labels``, ``base`` (list) and ``page`` (this regulation). Forms are modals (#760). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ bylaw.title }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ bylaw.title }} <span class="nw-badge">{{ kind_labels[bylaw.kind] }}</span></h1>
+    <p><a href="{{ base }}">{{ _("Alle Ordnungen") }}</a></p>
+  </div>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#edit-bylaw-modal"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</button>
+    {% if not has_draft %}
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-version-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Fassung") }}</button>
+    {% endif %}
+  </div>
+</div>
+
+<section class="nw-section" aria-labelledby="versions-heading">
+  <h2 id="versions-heading">{{ _("Fassungen") }}</h2>
+  {% if versions %}
+  <div class="d-grid gap-3">
+    {% for version in versions %}
+    <div class="nw-card" id="version-{{ version.id }}">
+      <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+        <a class="nw-grow" href="{{ page }}/versions/{{ version.id }}"><strong>{{ version.label or _("Fassung ohne Namen") }}</strong></a>
+        <span class="nw-badge {% if version.status.value == 'in_force' %}nw-badge-ok{% elif version.status.value == 'draft' %}nw-badge-warn{% elif version.status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[version.status] }}</span>
+      </div>
+      <p class="nw-muted mb-0 mt-1">
+        {% if version.adopted_on %}{{ _("Beschlossen am") }} {{ version.adopted_on|date_de }}{% if version.adopted_by %} ({{ version.adopted_by }}){% endif %}{% else %}{{ _("Noch nicht beschlossen") }}{% endif %}
+        {% if version.in_force_from %} · {{ _("In Kraft ab") }} {{ version.in_force_from|date_de }}{% endif %}
+      </p>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-journal-text" aria-hidden="true"></i>
+    <strong>{{ _("Noch keine Fassung.") }}</strong>
+    <p>{{ _("Lege eine neue Fassung an und füge den Text der Ordnung ein. Sie bleibt ein Entwurf, bis sie beschlossen und in Kraft gesetzt ist.") }}</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="more-heading">
+  <h2 id="more-heading">{{ _("Weitere Aktionen") }}</h2>
+  <div class="nw-actions nw-card">
+    {% if has_kept %}
+    <p class="nw-muted mb-0">{{ _("Eine Ordnung mit beschlossenen Fassungen bleibt erhalten, sie ist der Nachweis, was galt.") }}</p>
+    {% else %}
+    <form method="post" action="{{ page }}/delete" data-confirm="{{ _("Ordnung „%(title)s“ wirklich löschen? Der Entwurf geht mit verloren.", title=bylaw.title) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Ordnung löschen") }}</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+<div class="modal fade" id="edit-bylaw-modal" tabindex="-1" aria-labelledby="edit-bylaw-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-bylaw-title">{{ _("Ordnung bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="edit-bylaw-kind">{{ _("Art") }}</label>
+          <select class="form-select" id="edit-bylaw-kind" name="kind" required>
+            {% for kind in kinds %}<option value="{{ kind.value }}"{% if kind == bylaw.kind %} selected{% endif %}>{{ kind_labels[kind] }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="edit-bylaw-title-input">{{ _("Titel") }}</label>
+          <input class="form-control" id="edit-bylaw-title-input" name="title" maxlength="200" required value="{{ bylaw.title }}" autofocus>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if not has_draft %}
+<div class="modal fade" id="new-version-modal" tabindex="-1" aria-labelledby="new-version-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page }}/versions">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-version-title">{{ _("Neue Fassung") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="new-version-label">{{ _("Name der Fassung") }}</label>
+        <input class="form-control" id="new-version-label" name="label" maxlength="200" autofocus placeholder="{{ _("z. B. Fassung 2027") }}">
+        <p class="form-text">{{ _("Der Entwurf beginnt als Kopie der geltenden Fassung, ohne geltende Fassung ist er leer.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Entwurf anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

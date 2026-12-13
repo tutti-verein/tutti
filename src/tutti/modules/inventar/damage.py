@@ -181,7 +181,11 @@ def reports_by_item(
             InventoryMaintenance.reported_by_membership_id == membership_id,
             InventoryMaintenance.item_id.in_(list(item_ids)),
         )
-        .order_by(InventoryMaintenance.reported_on.desc(), InventoryMaintenance.created_at.desc())
+        .order_by(
+            InventoryMaintenance.reported_on.desc(),
+            InventoryMaintenance.created_at.desc(),
+            InventoryMaintenance.id.desc(),
+        )
     )
     found: dict[uuid.UUID, list[MyReport]] = {}
     for record in rows:
@@ -219,7 +223,11 @@ def open_reports(db: Session, group: Group) -> list[OpenReport]:
             InventoryMaintenance.report_kind.is_not(None),
             InventoryMaintenance.status.in_(OPEN_STATUSES),
         )
-        .order_by(InventoryMaintenance.reported_on, InventoryMaintenance.created_at)
+        .order_by(
+            InventoryMaintenance.reported_on,
+            InventoryMaintenance.created_at,
+            InventoryMaintenance.id,
+        )
     ).all()
     found = []
     for record, item in rows:

@@ -145,7 +145,7 @@ Response of `GET /server`, without login.
 | `audience` | text | Value the access tokens must carry in `aud` (`OIDC_API_AUDIENCE`) |
 | `scopes` | list of text | Scopes for login, to be requested exactly as given, never hard-coded in the app. The operator configures them (`OIDC_API_SCOPES`, empty = `OIDC_SCOPES`, otherwise the provider default). For PocketID, Authelia and generic providers `openid`, `profile`, `email`, `groups`, for Authentik `openid`, `profile`, `email`, for Entra `openid`, `profile`, `email` and the scope of the own API (e.g. `api://<client-id>/access_as_user`) |
 | `deployment_mode` | text | Always `selfhost`: Tutti only runs on your own server. Kept so that existing apps continue to work |
-| `features` | list of text | Enabled features. Known: `changes` (offline sync via `GET /g/{slug}/changes`), `inventory_changes` (offline sync of the inventory via `GET /g/{slug}/inventory/changes`, where the group has enabled the module), `organisation_changes` (offline sync of planning via `GET /g/{slug}/organisation/changes`, where the group has enabled the module, #451), `quotas` (quotas apply, `409` with `quota_exceeded` is possible), `short_links` (short links in QR codes, `GET /links/{code}`), `calendar_feed` (calendar subscription by secret link via `/me/calendar`, only while the operator has enabled it, #604), `demo` (demo installation: the app shows the demo users from `GET /demo/users` instead of logging in at the provider, see [Login in the demo](ablaeufe.md#signing-in-to-the-demo)). The app ignores unknown values. The former key `app_membership` is gone: the board adds members on the web, the API has no endpoint for it. An app shows no way to join and does not assume a key for it |
+| `features` | list of text | Enabled features. Known: `changes` (offline sync via `GET /g/{slug}/changes`), `inventory_changes` (offline sync of the inventory via `GET /g/{slug}/inventory/changes`, where the group has enabled the module), `organisation_changes` (offline sync of planning via `GET /g/{slug}/organisation/changes`, where the group has enabled the module, #451), `committee_changes` (offline sync of the committee via `GET /g/{slug}/committee/sync`, where the group has enabled the module, #601), `quotas` (quotas apply, `409` with `quota_exceeded` is possible), `short_links` (short links in QR codes, `GET /links/{code}`), `group_slug_redirects` (former slugs of a group redirect to the current one: `/g/{old}/…` and `/api/v1/g/{old}/…` answer authorised users with 302 for GET/HEAD, 307 otherwise, and `Location` with the new slug, everybody else with 404 as for an unknown slug; the app follows the redirect and stores the new slug, #830), `calendar_feed` (calendar subscription by secret link via `/me/calendar`, only while the operator has enabled it, #604), `demo` (demo installation: the app shows the demo users from `GET /demo/users` instead of logging in at the provider, see [Login in the demo](ablaeufe.md#signing-in-to-the-demo)). The app ignores unknown values. The former key `app_membership` is gone: the board adds members on the web, the API has no endpoint for it. An app shows no way to join and does not assume a key for it |
 | `source_url` | text? | Source code of this installation (AGPL), `null` if not given |
 | `short_link_url` | text | Pattern of the short links in QR codes, `{code}` stands for the code (e.g. `https://noten.example.org/l/{code}`). The app uses it to recognize scanned links of this server. New field |
 | `app_redirect_uri` | text | Redirect URI of the native apps, always `tutti://oauth` and the same for every installation. The operator registers it at the identity provider as the redirect URI of the app client, the app may compare it with its own. Authelia does not support it (only allows `http`/`https`), so app login is not possible there. New field |
@@ -310,7 +310,7 @@ The statistics of a group, counts only.
 | `import_unchanged_percent` | number? | Share of the parts the review screen confirmed unchanged, in percent. A running hit rate of the part recognition |
 | `import_average_wait_seconds` | number? | average waiting time of an import in the queue |
 | `import_average_run_seconds` | number? | average processing duration |
-| `modules` | list of [ModuleStatsOut](#modulestatsout) | Figures of the enabled modules that report any (currently `noten` and `inventar`, keys see [Endpoints, noten](endpunkte.md#metrics-of-the-noten-module) and [Endpoints, inventar](endpunkte.md#metrics-of-the-inventar-module)). New field, always present |
+| `modules` | list of [ModuleStatsOut](#modulestatsout) | Figures of the enabled modules that report any (currently `noten`, `inventar`, `organisation`, and `ausschuss`, keys see [Endpoints, noten](endpunkte.md#metrics-of-the-noten-module), [Endpoints, inventar](endpunkte.md#metrics-of-the-inventar-module), [Endpoints, organisation](endpunkte.md#metrics-of-the-organisation-module), and [Endpoints, ausschuss](endpunkte.md#metrics-of-the-ausschuss-module)). New field, always present |
 
 ### ModuleStatsOut
 
@@ -486,6 +486,30 @@ A tile of the overview (#668).
 | `icon` | text | name of a Bootstrap Icons icon without prefix, e.g. `file-music`; the app maps it to a symbol of its own |
 | `path` | text | web path below the group, e.g. `/music` or `/scores?status=incomplete` |
 | `hidden` | boolean | the member hid the tile (#672); only set with `include_hidden=true`, the app shows it in its edit mode |
+
+### PersonalTaskOut
+
+An open task of the member from any module (`tasks` in `PersonalTasksOut`, #597).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `module` | text | key of the module: `organisation` or `ausschuss` |
+| `id` | UUID | id of the task in its module |
+| `title` | text | title |
+| `due_on` | date? | due day |
+| `status` | text | `open` or `in_progress` |
+| `status_label` | text | name of the status in the language of the request |
+| `context` | text | where it comes from, in the language of the request: the project or the day of the meeting, never the text of an agenda item |
+| `path` | text | page of the task below `/g/{slug}` of the web app, where it is worked on |
+| `overdue` | bool | the due day lies before today |
+
+### PersonalTasksOut
+
+Response of `GET /g/{slug}/mine/tasks` (#597).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `tasks` | list of [PersonalTaskOut](#personaltaskout) | the next due first, those without a day last |
 
 ### OverviewPreferencesIn
 
@@ -1120,6 +1144,16 @@ A setlist in a list.
 | `status` | [SetlistStatus](#setliststatus) | planned or played (a folder is always `planned`) |
 | `played_at` | timestamp? | when marked as played |
 | `sort_mode` | [SetlistSortMode](#setlistsortmode) | Order of the pieces. New field |
+| `recordings` | list of [RecordingOut](#recordingout) | Recordings of the setlist, in stored order, empty if none, always empty for a folder (recordings exist only for events). Also in the sync (`GET /changes`). New field |
+
+### RecordingOut
+
+A recording of a setlist (for example a video of the performance).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | text? | Label such as "Part 1", `null` if none |
+| `url` | text | Web address (`http` or `https`), e.g. `https://video.example/performance-1` |
 
 ### SetlistDetail
 
@@ -1163,7 +1197,17 @@ Request of `POST` and `PUT /g/{slug}/setlists…`.
 | `event_date` | date? | no | Day of the event, ignored for a folder |
 | `location` | text? | no | Place, ignored for a folder |
 | `sort_mode` | [SetlistSortMode](#setlistsortmode)? | no | Order of the pieces of a folder. If omitted: keep (`manual` for new ones). Other setlists are always `manual`. New optional field |
-| `entries` | list of [EntryInput](#entryinput)? | no | all entries in order. Omitted or `null`: entries unchanged (when creating: empty). `[]`: remove all |
+| `entries` | list of [EntryInput](#entryinput)? | no | all entries in order. Omitted or `null`: entries unchanged (when creating: empty). `[]`: remove all. Must be absent for a played setlist |
+| `recordings` | list of [RecordingInput](#recordinginput)? | no | all recordings, at most 10. Omitted or `null`: unchanged (when creating: none). `[]`: delete all. Replaces the whole list. Also allowed for played setlists. Events only: non-empty for a folder (`kind` = `repertoire`) gives `422`. To change only the recordings use `PUT …/recordings`. New optional field |
+
+### RecordingInput
+
+A recording when saving a setlist.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `label` | text? | no | Label, at most 100 characters, empty means none |
+| `url` | text | yes | Web address, only `http` or `https` with a host, otherwise `422` |
 
 ### EntryInput
 
@@ -2665,7 +2709,7 @@ Body of `POST /g/{slug}/organisation/projects`.
 |---|---|---|---|
 | `name` | text | yes | 1 to 200 characters |
 | `kind` | [ProjectKind](#projectkind) | no | Default `event` |
-| `description` | text? | no | Description, at most 20000 characters |
+| `description` | text? | no | Description, at most 40000 characters |
 | `location` | text? | no | Location, at most 200 characters |
 | `starts_on`, `ends_on` | date? | no | Planning period, the end not before the start |
 | `event_starts_on`, `event_ends_on` | date? | no | Event days, only for `event`, the end needs a start and is not before it |
@@ -2744,7 +2788,7 @@ Body of `POST /g/{slug}/organisation/projects/{project_id}/packages`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | text | yes | 1 to 200 characters |
-| `description` | text? | no | at most 20000 characters |
+| `description` | text? | no | at most 40000 characters |
 | `assignee_membership_id` | UUID? | no | Membership of the group; the member's name takes precedence over `assignee_name` |
 | `assignee_name` | text? | no | freely entered name for someone without an account, at most 200 characters |
 | `starts_on`, `ends_on` | date? | no | the end not before the start |
@@ -2808,7 +2852,7 @@ Body of `POST /g/{slug}/organisation/projects/{project_id}/tasks`. The task is c
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `title` | text | yes | 1 to 200 characters |
-| `description` | text? | no | at most 20000 characters |
+| `description` | text? | no | at most 40000 characters |
 | `package_id` | UUID? | no | Package of the same project; the task goes to the end |
 | `assignee_membership_id` | UUID? | no | Membership of the group; the member's name takes precedence over `assignee_name` |
 | `assignee_name` | text? | no | freely entered name, at most 200 characters |
@@ -3082,6 +3126,8 @@ A work package as the app keeps it offline, without progress.
 | `ends_on` | date? | last day, set by hand |
 
 ### SyncTaskOut
+
+A task of the planning.
 
 A task as the app keeps it offline. Without `overdue`: that depends on the day and would go stale offline; the app derives it from `status` and `due_on`.
 
@@ -3850,7 +3896,7 @@ Body of `POST /g/{slug}/organisation/projects/{project_id}/notes`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `title` | text | yes | 1 to 200 characters |
-| `body` | text? | no | Plain text with headings, at most 20000 characters |
+| `body` | text? | no | Plain text with headings, at most 40000 characters |
 | `noted_on` | date? | no | Day of the note, empty means today |
 | `package_id` | UUID? | no | Work package of the same project |
 
@@ -3882,7 +3928,7 @@ Body of `PUT /g/{slug}/organisation/projects/{project_id}/review`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `text` | text? | no | Plain text with headings, at most 20000 characters. Empty or `null` removes the review |
+| `text` | text? | no | Plain text with headings, at most 40000 characters. Empty or `null` removes the review |
 
 ### DocumentOut
 
@@ -4067,7 +4113,7 @@ Body of `POST /g/{slug}/organisation/contacts`.
 | `company` | text? | no | at most 200 characters |
 | `phone` | text? | no | at most 50 characters |
 | `email` | text? | no | at most 254 characters |
-| `note` | text? | no | at most 20000 characters |
+| `note` | text? | no | at most 40000 characters |
 
 ### ContactPatch
 
@@ -4155,7 +4201,7 @@ Body of `POST /g/{slug}/organisation/helpers`.
 | `email` | text? | no | at most 254 characters |
 | `circle` | text? | no | Circle of the group, at most 200 characters |
 | `affiliation` | text? | no | at most 200 characters |
-| `note` | text? | no | at most 20000 characters |
+| `note` | text? | no | at most 40000 characters |
 | `archived` | bool | no | Default `false` |
 
 ### HelperPatch
@@ -4170,7 +4216,7 @@ Body of `PATCH /g/{slug}/organisation/helpers/{helper_id}`. All fields optional,
 | `email` | text? | at most 254 characters |
 | `circle` | text? | at most 200 characters |
 | `affiliation` | text? | at most 200 characters |
-| `note` | text? | at most 20000 characters |
+| `note` | text? | at most 40000 characters |
 | `archived` | bool? | archived |
 
 ### MembersInput
@@ -4260,8 +4306,8 @@ Body of `PATCH /g/{slug}/organisation/helper-requests/{helper_request_id}`. All 
 | `requested_by_membership_id` | UUID? | Membership of the group that asked |
 | `requested_on` | date? | Day of the request |
 | `shifts` | number? | promised shifts, 0 to 99 |
-| `wishes` | text? | at most 20000 characters |
-| `note` | text? | at most 20000 characters |
+| `wishes` | text? | at most 40000 characters |
+| `note` | text? | at most 40000 characters |
 
 ### TakeOverOut
 
@@ -4312,7 +4358,7 @@ An entire template. Export file, import file, and API body are the same document
 | `version` | number | no | always `1` |
 | `name` | text | yes | 1 to 200 characters |
 | `kind` | [ProjectKind](#projectkind) | no | Default `event` |
-| `description` | text? | no | at most 20000 characters |
+| `description` | text? | no | at most 40000 characters |
 | `location` | text? | no | Location, at most 200 characters |
 | `event_days` | number? | no | Number of event days, default 1, `null` for `project` |
 | `starts_offset`, `ends_offset` | number? | no | first and last day of planning as an offset; for `project`, `starts_offset` is empty or `0` because the first day is the anchor day |
@@ -4615,3 +4661,2740 @@ Response of `GET /api/v1/g/{slug}/committee`.
 |---|---|---|
 | `module` | text | Key of the module, always `ausschuss` |
 | `enabled` | boolean | always `true`, a group without the module answers `404` |
+
+### CommitteeOrderInput
+
+Body of `POST …/committee/rubrics/order` and `POST …/committee/seats/order`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `ids` | list of UUID | yes | Ids in the wanted order, at most 500, each once. Whatever is missing follows in the previous order |
+
+### RubricOut
+
+A rubric of the agenda (#593).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | Name, unique per group |
+| `position` | number | Place in the order, from 0 |
+| `archived` | bool | archived rubrics are no longer offered for new meetings and templates |
+| `meetings` | number | Sections of meetings that were made from it |
+| `templates` | number | Templates that list it |
+| `responsible_ids` | list of UUID | members responsible for the rubric and all its topics (#842), by name |
+| `responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | the same members with their names |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### RubricInput
+
+Body of `POST /g/{slug}/committee/rubrics`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | 1 to 200 characters |
+
+### RubricPatch
+
+Body of `PATCH /g/{slug}/committee/rubrics/{rubric_id}`. All fields optional, only those sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | new name, no `null` |
+| `archived` | bool | archive or restore, no `null` |
+| `responsible_ids` | list of UUID | members of the group responsible for the rubric and all its topics (at most 50); replaces the list, `[]` empties it, a member of another group and `null` are `422`. Needs `ausschuss.vorlagen` like any change of a rubric |
+
+### CommitteeTemplateSectionIn
+
+A rubric in `CommitteeTemplateInput` and `CommitteeTemplatePatch`; the order of the list is the order of the rubrics.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `rubric_id` | UUID | yes | Rubric of the group, not archived (unless the template already lists it), each at most once |
+| `blocks` | list of text | no | Building blocks: `appointments` (dates and invitations), `birthdays` |
+| `preset` | text? | no | Markdown the preparation of a new item starts with, at most 50000 characters |
+
+### CommitteeTemplateSectionOut
+
+A rubric of a template.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the entry |
+| `rubric_id` | UUID | Rubric |
+| `rubric_name` | text | Current name of the rubric |
+| `position` | number | Place in the template, from 0 |
+| `blocks` | list of text | Building blocks: `appointments`, `birthdays` |
+| `preset` | text? | Text preset |
+
+### CommitteeRulesOut
+
+Rules of procedure of a template or a meeting (#754).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `quorum_mode` | [QuorumMode](#quorummode) | `share`: a share of the members has to be there, `any`: any number is enough |
+| `quorum_numerator` | number | Numerator of the share, default 1 |
+| `quorum_denominator` | number | Denominator of the share, default 2; required are members times numerator over denominator, rounded up |
+| `online_counts` | bool | people taking part online count as present, default `true` |
+| `default_majority` | [Majority](#majority) | majority a new decision starts with, default `simple` |
+| `casting_vote` | bool | the chair decides a tie, default `false` |
+| `chair_from_offices` | bool | the chair comes from the offices, default `false` |
+| `signature_lines` | list of [SignatureRole](#signaturerole) | lines to sign under the minutes, default `[chair, minutes]` |
+
+### CommitteeRulesInput
+
+`rules` in the body of `POST` and `PATCH …/committee/templates`. All fields optional; on creation what is left out takes the default, on change it stays. `null` counts as not sent.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `quorum_mode` | [QuorumMode](#quorummode) | default `share`; for a template of the kind `general_assembly` only `any` (the default of that kind, a sent `share` is `422`) |
+| `quorum_numerator` | number | 1 to 100 |
+| `quorum_denominator` | number | 1 to 100; the share may not exceed 1 or fall below 1/100 (else `422`) |
+| `online_counts` | bool | default `true` |
+| `default_majority` | [Majority](#majority) | default `simple` |
+| `casting_vote` | bool | default `false` |
+| `chair_from_offices` | bool | default `false` |
+| `signature_lines` | list of [SignatureRole](#signaturerole) | each role at most once, default `[chair, minutes]` |
+
+### CommitteeQuorumOut
+
+Quorum of a meeting (#754), `quorum` in `CommitteeMeetingOut` and `MinutesMeetingOut`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `mode` | [QuorumMode](#quorummode) | mode of the rules; always `any` for a general meeting |
+| `members` | number | Members on the day of the meeting: people with a seat at an office that belongs to the committee (`in_committee`), each person once; a group without offices counts every seat |
+| `present` | number | there (`present`, and `online` when `online_counts` is set); for a general meeting the entered number of people entitled to vote |
+| `required` | number | fewest that have to be there: members times numerator over denominator rounded up, at least 1, `0` for the mode `any` (12 members and 1/2: 6) |
+| `met` | bool | `true` when `present` reaches `required`; always `true` for a general meeting (`required` is 0, the app computes no "needed" value) |
+
+### CommitteeCastingVoteOut
+
+Deciding vote of the chair (#754), `casting_vote` in decisions and minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `used` | bool | the chair decided a tie |
+| `result` | [DecisionResult](#decisionresult)? | `accepted` or `rejected`; `null` when not used |
+
+### MinutesCastingVoteOut
+
+Deciding vote of the chair as the minutes show it (#754), `casting_vote` in [MinutesDecisionOut](#minutesdecisionout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `used` | bool | the chair decided a tie |
+| `result` | text? | `accepted` or `rejected`; `null` when not used |
+
+### CommitteeCastingVoteInput
+
+`casting_vote` in the body of a decision (#754).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `used` | bool | default `false`; `true` without `result` answers `422` |
+| `result` | [DecisionResult](#decisionresult)? | needed when `used`; cleared if not |
+
+### CommitteeTemplateOut
+
+A meeting template with its rubrics (#593).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | Name of the template |
+| `title` | text? | Title a meeting made from it starts with |
+| `location` | text? | Place |
+| `starts_at` | text? | Start `HH:MM`, on a quarter of an hour |
+| `ends_at` | text? | End `HH:MM`, on a quarter of an hour |
+| `is_default` | bool | Default template of the group, at most one |
+| `sections` | list of [CommitteeTemplateSectionOut](#committeetemplatesectionout) | Rubrics in order |
+| `rules` | [CommitteeRulesOut](#committeerulesout) | Rules of procedure (#754): quorum, majority, deciding vote, lines to sign; a meeting made from the template copies them |
+| `assembly` | [AssemblyRulesOut](#assemblyrulesout) | Kind of meeting and rules of a general meeting (#755): periods for the invitation and for motions; a meeting made from the template copies them |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeTemplateInput
+
+Body of `POST /g/{slug}/committee/templates`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | 1 to 200 characters |
+| `title` | text? | no | at most 200 characters |
+| `location` | text? | no | at most 200 characters |
+| `starts_at` | time? | no | `HH:MM`, on a quarter of an hour |
+| `ends_at` | time? | no | `HH:MM`, on a quarter of an hour, not before `starts_at` |
+| `is_default` | bool | no | default of the group, default `false`; the first template becomes the default anyway |
+| `sections` | list of [CommitteeTemplateSectionIn](#committeetemplatesectionin) | no | Rubrics in order, at most 50 |
+| `rules` | [CommitteeRulesInput](#committeerulesinput) | no | Rules of procedure; fields left out take the default (half of the members, online counts, simple majority, no deciding vote, chair not from offices, signatures `chair` and `minutes`) |
+| `assembly` | [AssemblyRulesInput](#assemblyrulesinput)? | no | Kind and rules of a general meeting; what is left out takes the default (committee sitting, no periods, not extraordinary) |
+
+### CommitteeTemplatePatch
+
+Body of `PATCH /g/{slug}/committee/templates/{committee_template_id}`. All fields optional, only those sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | new name, no `null` |
+| `title` | text? | new title, `null` or empty removes it |
+| `location` | text? | new place, `null` or empty removes it |
+| `starts_at` | time? | new start, `null` removes it |
+| `ends_at` | time? | new end, `null` removes it |
+| `is_default` | bool | `true` takes the mark from the previous default, `false` leaves the group without a default, no `null` |
+| `sections` | list of [CommitteeTemplateSectionIn](#committeetemplatesectionin) | replaces all rubrics; left out they stay |
+| `rules` | [CommitteeRulesInput](#committeerulesinput) | only the fields sent inside `rules` change; no `null` for the fields |
+| `assembly` | [AssemblyRulesInput](#assemblyrulesinput) | only the fields sent change; periods and form can be emptied with `null` |
+
+### CommitteeTemplateCopyInput
+
+Body of `POST …/committee/templates/{committee_template_id}/copy`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text? | no | Name of the copy, at most 200 characters; without it "<name> (Kopie)" |
+
+### SeatOut
+
+A seat of the line-up of the committee (#593).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `membership_id` | UUID? | Member of the group, `null` for a free-text name |
+| `name` | text? | Free-text name, `null` for a member |
+| `display_name` | text? | Display name of the member or the free text |
+| `short_name` | text? | Nickname for the minutes ("Toni", "Anna B."), unique per group |
+| `function` | text? | Function in the committee, e.g. "Kassier" |
+| `office_id` | UUID? | Office of the seat (`…/offices`), `null` without an office or after the office was deleted |
+| `kind` | [SeatKind](#seatkind) | Kind of seat |
+| `elected_on` | date? | Day of the election or appointment |
+| `elected_until` | date? | End of the term |
+| `position` | number | Place in the order, from 0 |
+| `active_from` | date? | First day |
+| `active_to` | date? | Last day, empty while the seat is held |
+| `current` | bool | `false` once the last day has passed |
+| `lacks_read` | bool? | `true` when the member has no role with `ausschuss.lesen` and cannot open the minutes; `null` for a name, an ended seat, and callers without `ausschuss.vorlagen` |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### SeatInput
+
+Body of `POST /g/{slug}/committee/seats`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `membership_id` | UUID? | no | Member of the same group; wins over `name` |
+| `name` | text? | no | Free-text name without an account, at most 200 characters; required when no member is named |
+| `short_name` | text? | no | Nickname, at most 100 characters, unique per group (case does not matter) |
+| `function` | text? | no | Function, at most 200 characters; empty takes the name of the office, if there is one |
+| `active_from` | date? | no | First day |
+| `active_to` | date? | no | Last day, not before `active_from` |
+| `office_id` | UUID? | no | Office of the same group |
+| `elected_on` | date? | no | Day of the election or appointment |
+| `elected_until` | date? | no | End of the term, not before `elected_on`; empty is suggested from `term_years` with an office and `elected_on` (only for `elected` and `appointed`) |
+| `kind` | [SeatKind](#seatkind) | no | Kind of seat, default `elected` |
+
+### SeatPatch
+
+Body of `PATCH /g/{slug}/committee/seats/{seat_id}`. All fields optional, only those sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `membership_id` | UUID? | new member; sending `membership_id` or `name` replaces the person, only what is sent counts |
+| `name` | text? | new free-text name |
+| `short_name` | text? | new nickname, `null` or empty removes it |
+| `function` | text? | new function, `null` or empty removes it |
+| `active_from` | date? | new first day, `null` removes it |
+| `active_to` | date? | last day; a date lets somebody step down, `null` makes the seat held again |
+| `office_id` | UUID? | new office, `null` detaches the seat from its office |
+| `elected_on` | date? | new day of the election, `null` removes it |
+| `elected_until` | date? | new end of the term, `null` removes it (nothing is suggested when changing) |
+| `kind` | [SeatKind](#seatkind)? | new kind of seat; `null` leaves it unchanged |
+
+### OfficeOut
+
+An office of the committee (#753). Offices grant no permissions.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | Name, unique per group (case does not matter) |
+| `seats_min` | number | Fewest people who hold the office |
+| `seats_max` | number | Most people who hold it |
+| `in_committee` | bool | `false` for offices outside the committee, e.g. auditing |
+| `appointment` | [OfficeAppointment](#officeappointment) | elected or appointed |
+| `term_years` | number | Term in years |
+| `is_chair` | bool | Chair office |
+| `position` | number | Place in the order, from 0 |
+| `bylaw_ref` | text? | Place in the regulations as typed, e.g. "§ 8 Abs. 2" |
+| `held` | number | People who hold it now (seats that have not ended) |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### OfficeInput
+
+Body of `POST /g/{slug}/committee/offices`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | Name, 1 to 200 characters, unique per group |
+| `seats_min` | number | no | Default 1, 0 to 50 |
+| `seats_max` | number | no | Default 1, not below `seats_min`, at most 50 |
+| `in_committee` | bool | no | Default `true` |
+| `appointment` | [OfficeAppointment](#officeappointment) | no | Default `elected` |
+| `term_years` | number | no | Default 2, 1 to 10 |
+| `is_chair` | bool | no | Default `false` |
+| `bylaw_ref` | text? | no | Place in the regulations, short text |
+
+### OfficePatch
+
+Body of `PATCH /g/{slug}/committee/offices/{office_id}`. All fields optional, only those sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text? | new name |
+| `seats_min` | number? | new minimum |
+| `seats_max` | number? | new maximum |
+| `in_committee` | bool? | new |
+| `appointment` | [OfficeAppointment](#officeappointment)? | new |
+| `term_years` | number? | new term |
+| `is_chair` | bool? | new |
+| `bylaw_ref` | text? | new reference, `null` removes it |
+
+### MeetingKind
+
+Kind of a meeting (#755), value of `kind` in the meetings.
+
+| Value | Meaning |
+|---|---|
+| `committee` | sitting of the committee |
+| `general_assembly` | general meeting |
+
+### DecisionKind
+
+Kind of a decision (#755), value of `kind` in the decisions.
+
+| Value | Meaning |
+|---|---|
+| `general` | ordinary decision |
+| `discharge` | discharge of a body (`discharge_body`) |
+| `bylaw_change` | change of the statute; adopts the draft `bylaw_version_id` and is taken over with `POST …/decisions/{decision_id}/adopt-bylaw` |
+
+### AssemblyRulesOut
+
+Kind of a meeting and rules of a general meeting (#755), in templates and meetings.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [MeetingKind](#meetingkind) | `committee` or `general_assembly` |
+| `notice_days` | number? | days before the meeting by which the invitation has to be published; `null`: no period |
+| `notice_form` | text? | form of publication, free text, e.g. "official gazette" |
+| `motion_days` | number? | days before the meeting by which motions of members have to be in; `null`: no period |
+| `extraordinary` | bool | extraordinary general meeting |
+
+### AssemblyRulesInput
+
+Kind and rules of a general meeting in the body; what is left out stays as it is. `notice_days`, `notice_form` and `motion_days` can be emptied with `null`, a `null` for `kind` or `extraordinary` counts as not sent.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | [MeetingKind](#meetingkind)? | no | default `committee` |
+| `notice_days` | number? | no | 0 to 365 |
+| `notice_form` | text? | no | up to 200 characters |
+| `motion_days` | number? | no | 0 to 365 |
+| `extraordinary` | bool? | no | default `false` |
+
+### AssemblyWarningOut
+
+A hint about the preparation of a general meeting; it blocks nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `code` | text | `notice_late` (invitation published too late), `notice_overdue` (no invitation and the period has run out), `late_motion` (motion after the period) or `bylaw_not_announced` (change of the statute the invitation did not name) |
+| `message` | text | text of the hint in the language of the request |
+| `topic_id` | UUID? | motion the hint is about |
+| `decision_id` | UUID? | decision the hint is about |
+
+### AssemblyMotionOut
+
+A motion of a member for the meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `topic_id` | UUID | topic of the motion |
+| `title` | text | title |
+| `motion_by` | text? | who puts the motion |
+| `received_on` | date? | day it came in |
+| `late` | bool | came in after the period for motions (late; Tutti does not judge whether it is admissible) |
+
+### AssemblyTimelineOut
+
+The periods of a general meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting_day` | date | day of the meeting |
+| `notice_deadline` | date? | latest day to publish the invitation: day of the meeting minus `notice_days`; `null` without a period |
+| `motion_deadline` | date? | last day for motions: day of the meeting minus `motion_days` |
+| `published_on` | date? | day the invitation was published |
+| `motions` | list of [AssemblyMotionOut](#assemblymotionout) | motions for the meeting: topics with `is_motion` that are on its agenda or wanted for its day; confidential ones only with `ausschuss.vertraulich` |
+| `warnings` | list of [AssemblyWarningOut](#assemblywarningout) | hints |
+
+### MeetingAssemblyOut
+
+What a general meeting adds to a meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `rules` | [AssemblyRulesOut](#assemblyrulesout) | kind and rules |
+| `published_on` | date? | day the invitation was published |
+| `voters_present` | number? | people entitled to vote present |
+| `guests` | number? | guests |
+| `timeline` | [AssemblyTimelineOut](#assemblytimelineout) | periods with hints |
+
+### ElectionCandidateOut
+
+A candidate of an election.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `membership_id` | UUID? | member of the group |
+| `name` | text? | free-text name, `null` for a member |
+| `display_name` | text? | display name |
+| `votes` | number? | votes |
+| `elected` | bool | the elected person; at most one per election |
+
+### ElectionCandidateInput
+
+A candidate in the body: a member or a name.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `membership_id` | UUID? | no | member of the group |
+| `name` | text? | no | free-text name, up to 200 characters |
+| `votes` | number? | no | votes, from 0 |
+| `elected` | bool | no | default `false` |
+
+### ElectionOut
+
+The result of one election of a general meeting (#755).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `meeting_id` | UUID | meeting |
+| `office_id` | UUID? | office of the group, if there is one |
+| `office_name` | text | name of the office as the minutes show it |
+| `seat_id` | UUID? | seat of the predecessor the election replaces |
+| `by_election` | bool | by-election |
+| `term_starts_on` | date? | first day of the term; `null`: day of the meeting |
+| `accepted` | bool? | whether the elected person accepts; `null`: open |
+| `position` | number | order in the meeting |
+| `adopted_seat_id` | UUID? | seat made by taking the result over; `null` before |
+| `adopted` | bool | whether the result was taken over into the line-up |
+| `candidates` | list of [ElectionCandidateOut](#electioncandidateout) | candidates |
+
+### ElectionInput
+
+Body of `POST …/meetings/{meeting_id}/elections`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `office_id` | UUID? | no | office of the group |
+| `office_name` | text? | no | up to 200 characters; left out: the name of the office |
+| `seat_id` | UUID? | no | seat of the predecessor |
+| `by_election` | bool | no | default `false` |
+| `term_starts_on` | date? | no | first day of the term |
+| `accepted` | bool? | no | whether the elected person accepts |
+| `candidates` | list of [ElectionCandidateInput](#electioncandidateinput) | no | candidates, default empty |
+
+### ElectionPatch
+
+Body of `PATCH …/meetings/{meeting_id}/elections/{election_id}`. All fields optional, only fields sent change; `candidates` replaces the list.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `office_id` | UUID? | office of the group |
+| `office_name` | text? | name of the office, up to 200 characters |
+| `seat_id` | UUID? | seat of the predecessor |
+| `by_election` | bool | by-election |
+| `term_starts_on` | date? | first day of the term |
+| `accepted` | bool? | whether the elected person accepts |
+| `candidates` | list of [ElectionCandidateInput](#electioncandidateinput) | replaces the candidates |
+
+### ElectionPointOut
+
+A seat or place the general meeting has to elect on the day of the meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `seat` (a term ends) or `vacancy` (a place is missing) |
+| `office_id` | UUID? | office |
+| `office_name` | text | name of the office, else the function of the seat |
+| `seat_id` | UUID? | seat, for `seat` |
+| `reason` | text? | why the seat is due, as `reason` in [DueSeatOut](#dueseatout) |
+| `missing` | number? | places missing, for `vacancy` |
+
+### AssemblyOut
+
+Response of `GET …/meetings/{meeting_id}/assembly`: the preparation of a general meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `assembly` | [MeetingAssemblyOut](#meetingassemblyout) | kind, rules, periods and hints |
+| `elections_due` | list of [ElectionPointOut](#electionpointout) | what the point "Elections" has to cover on the day of the meeting |
+| `elections` | list of [ElectionOut](#electionout) | results noted so far |
+
+### AssemblyTemplateOut
+
+Response of `POST …/templates/general-assembly-default`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `created` | bool | `false` when the group had the template already |
+| `template` | [CommitteeTemplateOut](#committeetemplateout) | the template |
+
+### BylawAdoptedOut
+
+Response of `POST …/decisions/{decision_id}/adopt-bylaw`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `version_id` | UUID | adopted version of the regulations |
+| `status` | text | state of the version, here `adopted` |
+| `adopted_on` | date? | day of the decision |
+
+### AssemblySummaryOut
+
+A general meeting in the list for members who read the regulations.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | title |
+| `day` | date | day |
+| `status` | [MeetingStatus](#meetingstatus) | state |
+| `published_on` | date? | day the invitation was published |
+| `extraordinary` | bool | extraordinary |
+| `minutes_available` | bool | whether the closed minutes can be read |
+
+### AssemblyAgendaItemOut
+
+A non-confidential point of the agenda, without preparation text.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | title |
+
+### AssemblyAgendaSectionOut
+
+A heading of the agenda with its points.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | name |
+| `items` | list of [AssemblyAgendaItemOut](#assemblyagendaitemout) | points |
+
+### AssemblyDetailOut
+
+A general meeting a member reads. Plus all fields of [AssemblySummaryOut](#assemblysummaryout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `location` | text? | place |
+| `agenda` | list of [AssemblyAgendaSectionOut](#assemblyagendasectionout)? | headings and non-confidential points; `null` before the invitation was published (readers of the committee see it before) |
+| `minutes` | [CommitteeMinutesOut](#committeeminutesout)? | the closed minutes without confidential items; without `ausschuss.lesen` no tasks, appointments, birthdays, links or topic lists; `null` until they are closed |
+
+### MinutesAssemblyOut
+
+Periods, day of the invitation and head counts of a general meeting in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `extraordinary` | bool | extraordinary |
+| `notice_days` | number? | days before the meeting for the invitation |
+| `notice_form` | text? | form of publication |
+| `motion_days` | number? | days before the meeting for motions |
+| `published_on` | date? | day the invitation was published |
+| `voters_present` | number? | people entitled to vote present |
+| `guests` | number? | guests |
+
+### MinutesCandidateOut
+
+A candidate of an election in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text? | display name |
+| `votes` | number? | votes |
+| `elected` | bool | elected |
+
+### MinutesElectionOut
+
+An election result in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `office` | text | name of the office as the minutes show it |
+| `by_election` | bool | by-election |
+| `term_starts_on` | date? | first day of the term |
+| `accepted` | bool? | whether the elected person accepted |
+| `adopted` | bool | whether the result was taken over into the line-up |
+| `candidates` | list of [MinutesCandidateOut](#minutescandidateout) | candidates |
+
+### ElectionsDueOut
+
+Response of `GET …/committee/elections-due`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cutoff` | date | the cut-off day applied |
+| `source` | text | where it comes from: `given` (parameter `cutoff`), `setting` (setting `next_assembly_on`) or `default` (today plus one year) |
+| `seats` | list of [DueSeatOut](#dueseatout) | seats that are due |
+| `vacancies` | list of [VacancyOut](#vacancyout) | offices below their minimum |
+
+### DueSeatOut
+
+A seat that is up for election.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `seat_id` | UUID | Id of the seat |
+| `office_id` | UUID? | Office, `null` without one |
+| `office_name` | text? | Name of the office, else the function of the seat |
+| `membership_id` | UUID? | Member, `null` for a free-text name |
+| `person` | text? | Name of the person |
+| `kind` | [SeatKind](#seatkind) | Kind of seat |
+| `elected_on` | date? | Day of the election |
+| `elected_until` | date? | End of the term |
+| `reason` | text | `term_ends` (term ends by the cut-off), `by_election` or `acting` (always due) |
+| `overdue` | bool | the term has ended and the person still holds the seat |
+| `appointed` | bool | `true`: the committee appoints the office itself, `false`: the general meeting elects (also without an office) |
+
+### VacancyOut
+
+An office below its minimum.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `office_id` | UUID | Id of the office |
+| `office_name` | text | Name |
+| `held` | number | How many hold it now |
+| `missing` | number | How many are missing up to `seats_min` |
+| `appointed` | bool | `true`: the committee appoints the office itself, `false`: the general meeting elects |
+
+### HintOut
+
+A hint on the occupation of the offices; it blocks nothing.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `code` | text | `many_offices` (people who hold more than two offices), `chair_staffing` (chair offices held by fewer than two people), `auditor_in_committee` (an office outside the committee and one inside it), `no_read` (people on the committee without a role with `ausschuss.lesen`; only for callers with `ausschuss.vorlagen`), `overstaffed` (offices with more current seats than `seats_max`, always active; `people` names the offices) |
+| `message` | text | Message in the language of the request |
+| `people` | list of text | people concerned |
+
+### ChronicleOut
+
+One person in one office for one period, entry of `GET …/offices/history`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `seat_id` | UUID | Id of the seat |
+| `office_id` | UUID? | Office, `null` without one or after it was deleted |
+| `office_name` | text | Name of the office, else the function |
+| `membership_id` | UUID? | Member, `null` for a free-text name |
+| `person` | text? | Name of the person |
+| `kind` | [SeatKind](#seatkind) | Kind of seat |
+| `starts_on` | date? | First day: `active_from` of the seat, else the election day |
+| `ends_on` | date? | Last day, empty while the seat is held |
+| `elected_on` | date? | Day of the election |
+| `elected_until` | date? | End of the term |
+| `current` | bool | the seat is still held |
+
+### OfficeSettingsBody
+
+Settings of the offices of a group, response and body of `…/office-settings`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `next_assembly_on` | date? | no | Day of the next general meeting, by hand; empty means a year from today |
+| `hint_many_offices` | bool | no | Show the hint `many_offices`, default `true` |
+| `hint_chair_staffing` | bool | no | Show the hint `chair_staffing`, default `true` |
+| `hint_auditor_in_committee` | bool | no | Show the hint `auditor_in_committee`, default `true` |
+
+### OfficeAppointment
+
+How an office is filled, `appointment` in `OfficeOut`.
+
+| Value | Meaning |
+|---|---|
+| `elected` | elected by the general meeting |
+| `appointed` | appointed by the committee |
+
+### SeatKind
+
+Kind of seat, `kind` in `SeatOut`, `DueSeatOut` and `ChronicleOut`.
+
+| Value | Meaning |
+|---|---|
+| `elected` | elected |
+| `appointed` | appointed |
+| `by_election` | By-election; holds until the next ordinary general meeting and is due at every one |
+| `acting` | Acting; holds until the next ordinary general meeting and is due at every one |
+
+### MeetingStatus
+
+State of a meeting (#594), value of `status` in `CommitteeMeetingSummaryOut`.
+
+| Value | Meaning |
+|---|---|
+| `planned` | planned |
+| `running` | running |
+| `review` | minutes under review |
+| `signing` | minutes closed, waiting for the signatures (#756); after the last one they become `final` |
+| `final` | final; closed |
+| `cancelled` | cancelled |
+
+In `signing` and `final` the minutes are closed: changes answer `409`. From `signing` the minutes become `final` after the last signature; reopening from either leads to `review` and revokes the signatures. The header of an earlier version (`GET …/versions/{version_id}/minutes`) additionally says `status: superseded`.
+
+### AttendanceStatus
+
+How a person took part in a meeting, `status` in `CommitteeAttendanceOut`.
+
+| Value | Meaning |
+|---|---|
+| `expected` | expected (initial value from the line-up) |
+| `present` | present |
+| `online` | online |
+| `excused` | excused |
+| `absent` | absent |
+| `guest` | guest |
+
+`PUT …/attendance/me` accepts only `present`, `online` and `excused`.
+
+### CommitteePersonOut
+
+A person of the minutes: a member of the group or a free-text name.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `membership_id` | UUID? | member of the group, `null` for a name |
+| `name` | text? | free-text name, `null` for a member |
+| `display_name` | text? | name of the member or the free text |
+
+### CommitteeItemOut
+
+An agenda item (#594).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `section_id` | UUID | section of the meeting |
+| `topic_id` | UUID? | topic of the topic store it deals with |
+| `number` | number | number among the items the caller sees, from 1 (confidential items without `ausschuss.vertraulich` do not count); it orders the items across the whole agenda, without gaps. There is no raw position, it would reveal confidential items as gaps |
+| `title` | text | title |
+| `preparation` | text? | Markdown written before the meeting |
+| `result` | text? | Markdown added in the meeting |
+| `confidential` | bool | confidential; visible only with `ausschuss.vertraulich` |
+| `outcome` | text | outcome: `open`, `done` or `deferred` |
+| `version` | number | counts every change; send it back with a change |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+| `links` | list of [CommitteeProjectLinkOut](#committeeprojectlinkout) | linked projects of the organization (#772), in the order they were made |
+
+### CommitteeSectionOut
+
+A rubric inside a meeting with its items.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the section |
+| `rubric_id` | UUID? | rubric it came from |
+| `name` | text | name, copied from the rubric on creation |
+| `position` | number | place in the order, from 0 |
+| `blocks` | list of text | building blocks: `appointments`, `birthdays` |
+| `appointments` | list of [BlockAppointmentOut](#blockappointmentout) | content of the block `appointments`: the accepted appointments ahead from the day of the meeting and every invitation without a decision; empty without the block. A closed meeting shows the state when it was closed |
+| `birthdays` | list of [BlockBirthdayOut](#blockbirthdayout) | content of the block `birthdays`: from the day of the meeting until the next meeting (six weeks without one); empty without the block |
+| `items` | list of [CommitteeItemOut](#committeeitemout) | the items the caller sees, in order |
+
+### AppointmentOrigin
+
+Origin of an appointment (#596), `origin` in the appointment models.
+
+| Value | Meaning |
+|---|---|
+| `own` | the committee's own appointment; status only `accepted` or `cancelled` |
+| `invitation` | invitation from outside; goes through `open`, `polling`, `accepted`, `declined`, `cancelled` |
+
+### AppointmentStatus
+
+State of an appointment, `status` in the appointment models and filter of `GET …/committee/appointments`.
+
+| Value | Meaning |
+|---|---|
+| `open` | invitation without a decision |
+| `polling` | the committee is still finding out who can come |
+| `accepted` | accepted (own appointment: takes place) |
+| `declined` | declined (invitation only) |
+| `cancelled` | does not take place |
+
+### Serenade
+
+Serenade at a birthday, `serenade` in the birthday models.
+
+| Value | Meaning |
+|---|---|
+| `wanted` | wanted |
+| `unwanted` | not wanted |
+| `unknown` | unknown (default) |
+
+### BlockAppointmentOut
+
+An appointment or invitation in the block `appointments` of a meeting (`CommitteeSectionOut.appointments`). A closed meeting shows the state when it was closed. Times of day as `HH:MM`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | title |
+| `host` | text? | host |
+| `location` | text? | place |
+| `starts_on` | date | first day |
+| `ends_on` | date? | last day |
+| `starts_at` | text? | start `HH:MM` |
+| `ends_at` | text? | end `HH:MM` |
+| `meeting_point` | text? | meeting point |
+| `meeting_at` | text? | time of the meeting `HH:MM` |
+| `origin` | text | [`AppointmentOrigin`](#appointmentorigin) |
+| `status` | text | [`AppointmentStatus`](#appointmentstatus) |
+| `reply_sent` | bool? | reply sent |
+| `terms` | text? | conditions |
+
+### BlockBirthdayOut
+
+A birthday in the block `birthdays` of a meeting (`CommitteeSectionOut.birthdays`).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | name |
+| `day` | date | day |
+| `age` | number? | age that is turned |
+| `member_kind` | text? | `active`, `supporting` or `honorary` (honorary member) |
+| `gift_amount` | text? | amount in euros, e.g. `30.00` |
+| `serenade` | text? | [`Serenade`](#serenade) |
+| `visitors` | text? | who goes there |
+| `done` | bool? | done |
+
+### CommitteeProjectOut
+
+The project of the organisation an appointment belongs to.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the project |
+| `name` | text | name |
+
+### CommitteeAppointmentHintOut
+
+A note that an appointment collides with or lies close to another one.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `overlap` (same day, times cross or are unknown) or `same_weekend` |
+| `appointment_id` | UUID | the other appointment |
+| `title` | text | title of the other appointment |
+
+### CommitteeAppointmentOut
+
+An appointment or invitation (#596). No `version`: the last change wins.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | title |
+| `host` | text? | host |
+| `location` | text? | place |
+| `starts_on` | date | first day |
+| `ends_on` | date? | last day of an appointment over several days |
+| `starts_at` | text? | start `HH:MM` |
+| `ends_at` | text? | end `HH:MM` |
+| `meeting_point` | text? | where the group meets before leaving |
+| `meeting_at` | text? | when the group meets or leaves, `HH:MM` |
+| `origin` | text | [`AppointmentOrigin`](#appointmentorigin) |
+| `status` | text | [`AppointmentStatus`](#appointmentstatus) |
+| `reply_sent` | bool | whether the reply to the invitation was sent; only possible for an accepted or declined invitation, a change of status resets it |
+| `terms` | text? | conditions: fee, discount, return visit (Markdown) |
+| `note` | text? | Markdown |
+| `project` | [CommitteeProjectOut](#committeeprojectout)? | project of the organisation; `null` without one and for callers without `organisation.lesen` |
+| `hints` | list of [CommitteeAppointmentHintOut](#committeeappointmenthintout) | collisions with the other appointments of the same response |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeAppointmentInput
+
+Body of `POST /g/{slug}/committee/appointments`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `title` | text | yes | 1 to 200 characters |
+| `starts_on` | date | yes | first day |
+| `ends_on` | date? | no | last day, not before `starts_on` |
+| `starts_at` | time? | no | `HH:MM`, on a quarter of an hour |
+| `ends_at` | time? | no | `HH:MM`, on a quarter of an hour |
+| `host` | text? | no | at most 200 characters |
+| `location` | text? | no | at most 200 characters |
+| `meeting_point` | text? | no | at most 200 characters |
+| `meeting_at` | time? | no | `HH:MM`, on a quarter of an hour |
+| `origin` | text | no | `own` (default) or `invitation`; cannot change later |
+| `status` | text? | no | default: `accepted` for an own appointment, `open` for an invitation; an own appointment is only `accepted` or `cancelled` |
+| `reply_sent` | bool | no | default `false`; only for an accepted or declined invitation |
+| `terms` | text? | no | Markdown, at most 50000 characters |
+| `note` | text? | no | Markdown, at most 50000 characters |
+| `project_id` | UUID? | no | project of the organisation; needs `organisation.lesen`, otherwise `422` |
+
+### CommitteeAppointmentPatch
+
+Body of `PATCH /g/{slug}/committee/appointments/{appointment_id}`. All fields optional, only the fields sent change; `null` empties the optional fields, `title`, `starts_on` and `reply_sent` do not take it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | 1 to 200 characters |
+| `starts_on` | date | first day |
+| `ends_on` | date? | last day |
+| `starts_at` | time? | `HH:MM`, on a quarter of an hour |
+| `ends_at` | time? | `HH:MM`, on a quarter of an hour |
+| `host` | text? | at most 200 characters |
+| `location` | text? | at most 200 characters |
+| `meeting_point` | text? | at most 200 characters |
+| `meeting_at` | time? | `HH:MM`, on a quarter of an hour |
+| `status` | text | [`AppointmentStatus`](#appointmentstatus); a change resets `reply_sent` unless it is sent too |
+| `reply_sent` | bool | only for an accepted or declined invitation |
+| `terms` | text? | Markdown, at most 50000 characters |
+| `note` | text? | Markdown, at most 50000 characters |
+| `project_id` | UUID? | `null` removes the project; setting one needs `organisation.lesen` |
+
+### CommitteeBirthdayOut
+
+A birthday (#596). No `version`, no history. It is deleted one year after its day.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `name` | text | name |
+| `day` | date | day of the birthday |
+| `age` | number? | age that is turned |
+| `member_kind` | text? | `active`, `supporting` or `honorary` (honorary member) |
+| `gift_amount` | text? | amount for the gift in euros as text with two decimals, e.g. `30.00` |
+| `serenade` | text | [`Serenade`](#serenade) |
+| `visitors` | text? | who goes there |
+| `done` | bool | done |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeBirthdayInput
+
+Body of `POST /g/{slug}/committee/birthdays`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | 1 to 200 characters |
+| `day` | date | yes | day |
+| `age` | number? | no | 0 to 150 |
+| `member_kind` | text? | no | `active`, `supporting` or `honorary`, otherwise `422` |
+| `gift_amount` | decimal? | no | euros, not negative |
+| `serenade` | text | no | `wanted`, `unwanted` or `unknown` (default) |
+| `visitors` | text? | no | at most 50000 characters |
+| `done` | bool | no | default `false` |
+
+### CommitteeBirthdayPatch
+
+Body of `PATCH /g/{slug}/committee/birthdays/{birthday_id}`. All fields optional, only the fields sent change; `null` empties `age`, `member_kind`, `gift_amount` and `visitors`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | 1 to 200 characters |
+| `day` | date | day |
+| `age` | number? | 0 to 150 |
+| `member_kind` | text? | `active`, `supporting` or `honorary` |
+| `gift_amount` | decimal? | euros, not negative |
+| `serenade` | text | `wanted`, `unwanted` or `unknown` |
+| `visitors` | text? | at most 50000 characters |
+| `done` | bool | done |
+
+### CommitteeAttendanceOut
+
+How a person is expected at or took part in a meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the entry |
+| `membership_id` | UUID? | member, `null` for a name |
+| `name` | text? | free-text name |
+| `display_name` | text? | display name |
+| `status` | [AttendanceStatus](#attendancestatus) | attendance |
+
+### CommitteeMeetingSummaryOut
+
+A meeting in the list (#594).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | title |
+| `day` | date | day |
+| `starts_at` | text? | start `HH:MM` |
+| `ends_at` | text? | end `HH:MM` |
+| `location` | text? | place |
+| `online_url` | text? | link for online attendance |
+| `status` | [MeetingStatus](#meetingstatus) | state |
+| `items` | number | items the caller sees |
+| `imported` | bool | taken-over meeting (old minutes, #603): no line-up, the original as a document; while open it has the status `review`, it is closed with `import-close` |
+| `kind` | [MeetingKind](#meetingkind) | Kind of meeting (#755) |
+| `published_on` | date? | Day the invitation to the general meeting was published (#755) |
+| `voters_present` | number? | People entitled to vote who were at the general meeting (#755) |
+| `guests` | number? | Guests of the general meeting, optional (#755) |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeMeetingOut
+
+A meeting with sections, items and attendance. Plus all fields of [CommitteeMeetingSummaryOut](#committeemeetingsummaryout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `template_id` | UUID? | template it came from |
+| `previous_meeting_id` | UUID? | meeting before |
+| `chair` | [CommitteePersonOut](#committeepersonout)? | chair |
+| `minutes_by` | [CommitteePersonOut](#committeepersonout)? | minute-taker |
+| `sections` | list of [CommitteeSectionOut](#committeesectionout) | sections in order |
+| `attendance` | list of [CommitteeAttendanceOut](#committeeattendanceout) | attendance, oldest first |
+| `rules` | [CommitteeRulesOut](#committeerulesout) | Rules of procedure, copied from the template when the meeting was made (#754) |
+| `quorum` | [CommitteeQuorumOut](#committeequorumout)? | Quorum, live from the line-up and the attendance; closed minutes show the state when they were closed. `null` for taken-over minutes and minutes closed before #754 |
+| `assembly` | [MeetingAssemblyOut](#meetingassemblyout)? | Kind and rules of a general meeting with the periods (latest day to publish the invitation, end of the period for motions) and warnings (#755); `null` for a committee sitting |
+
+### CommitteeMeetingInput
+
+Body of `POST /g/{slug}/committee/meetings`. What is left out comes from the template.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `day` | date | yes | day |
+| `title` | text? | no | at most 200 characters; default the title of the template, `422` without either |
+| `template_id` | UUID? | no | template of the group; left out, the default template (if any) |
+| `starts_at` | time? | no | `HH:MM`, on a quarter of an hour |
+| `ends_at` | time? | no | `HH:MM`, on a quarter of an hour, not before `starts_at` |
+| `location` | text? | no | at most 200 characters |
+| `online_url` | text? | no | at most 500 characters, only `http://` or `https://` (else `422`) |
+| `chair_membership_id` | UUID? | no | chair, member of the group |
+| `chair_name` | text? | no | chair as free-text name, at most 200 characters |
+| `minutes_by_membership_id` | UUID? | no | minute-taker, member of the group |
+| `minutes_by_name` | text? | no | minute-taker as free-text name, at most 200 characters |
+| `imported` | bool | no | default `false`; `true` creates a taken-over meeting (#603): status `review`, day not in the future (else `422`), no line-up entered as expected, default template not applied |
+| `assembly` | [AssemblyRulesInput](#assemblyrulesinput)? | no | Kind and rules of a general meeting on top of those of the template; what is left out stays as the template has it (#755) |
+| `published_on` | date? | no | Day the invitation was published |
+| `voters_present` | number? | no | People entitled to vote who were present, from 0 |
+| `guests` | number? | no | Guests, from 0 |
+
+### CommitteeMeetingPatch
+
+Body of `PATCH /g/{slug}/committee/meetings/{meeting_id}`. All fields optional, only those sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `day` | date | moves the meeting, no `null`; only in status `planned` (else `422`) |
+| `title` | text | 1 to 200 characters, no `null` |
+| `starts_at` | time? | start, `null` removes it |
+| `ends_at` | time? | end, `null` removes it |
+| `location` | text? | place, `null` removes it |
+| `online_url` | text? | link (`http://` or `https://`), `null` removes it |
+| `chair_membership_id`, `chair_name` | UUID?, text? | replace the chair; the field not sent is emptied |
+| `minutes_by_membership_id`, `minutes_by_name` | UUID?, text? | replace the minute-taker like the chair |
+| `assembly` | [AssemblyRulesInput](#assemblyrulesinput) | only the fields sent change; periods and form can be emptied with `null` (#755) |
+| `published_on` | date? | day of the invitation, `null` removes it |
+| `voters_present` | number? | people entitled to vote present, `null` removes it |
+| `guests` | number? | guests, `null` removes it |
+
+### CommitteeItemInput
+
+Body of `POST …/committee/meetings/{meeting_id}/items`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `section_id` | UUID | yes | section of the meeting, the item goes to the end |
+| `title` | text | yes | 1 to 200 characters |
+| `preparation` | text? | no | Markdown, at most 50000 characters; left out, the preset of the template |
+| `confidential` | bool | no | default `false`; `true` needs `ausschuss.vertraulich` (`403`) |
+
+### CommitteeItemPatch
+
+Body of `PATCH /g/{slug}/committee/items/{committee_item_id}`. Only the fields sent change.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `version` | number | yes | version the caller saw; another one answers `409` |
+| `title` | text | no | 1 to 200 characters, no `null` |
+| `preparation` | text? | no | Markdown, at most 50000 characters, `null` empties |
+| `result` | text? | no | Markdown, at most 50000 characters, `null` empties |
+| `outcome` | text? | no | outcome: `open`, `done` or `deferred`; `deferred` puts the item into the topic store. Left out, it stays |
+| `confidential` | bool | no | no `null`; `true` needs `ausschuss.vertraulich` (`403`) |
+
+### CommitteeMeetingOrderInput
+
+Body of `POST …/committee/meetings/{meeting_id}/order`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `sections` | list of UUID | no | sections in order, at most 200; those not listed keep their place |
+| `items` | object | no | item ids by section id, in order; an item listed under another section moves there, items not listed stay |
+
+### CommitteeCarryOverOut
+
+An open item of the meeting before that can be taken over.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the item of the meeting before |
+| `section_id` | UUID | its section there |
+| `section_name` | text | name of that section |
+| `title` | text | title |
+| `preparation` | text? | preparation |
+| `confidential` | bool | confidential; such items appear only with `ausschuss.vertraulich` |
+
+### CommitteeCarryOverInput
+
+Body of `POST …/committee/meetings/{meeting_id}/carry-over`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `item_ids` | list of UUID | yes | ids from `GET …/carry-over`, 1 to 200, each once |
+
+### CommitteeOwnAttendanceInput
+
+Body of `PUT …/committee/meetings/{meeting_id}/attendance/me`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `status` | [AttendanceStatus](#attendancestatus) | yes | `present`, `online` or `excused`, otherwise `422` |
+
+### CommitteeSaveAsTemplateInput
+
+Body of `POST …/committee/meetings/{meeting_id}/save-as-template`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | name of the template, 1 to 200 characters |
+
+### CommitteeItemConflictOut
+
+Body of the `409` answer of `PATCH /g/{slug}/committee/items/{committee_item_id}` when the item was changed meanwhile (#595).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `detail` | text | message, German |
+| `current` | [CommitteeItemOut](#committeeitemout) | the item as it is on the server now, with its new `version` |
+| `submitted` | object | the fields the caller sent (without `version`), so the app can show both states |
+
+### CommitteeAttendanceEntryInput
+
+One person of the attendance list of `PUT …/committee/meetings/{meeting_id}/attendances`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `membership_id` | UUID? | no | member of the group |
+| `name` | text? | no | free-text name (guest), at most 200 characters; one of the two is needed |
+| `status` | [AttendanceStatus](#attendancestatus) | yes | attendance |
+
+### CommitteeAttendancesInput
+
+Body of `PUT …/committee/meetings/{meeting_id}/attendances`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `entries` | list of [CommitteeAttendanceEntryInput](#committeeattendanceentryinput) | yes | the whole list, at most 200; whoever is missing is removed; no person twice |
+
+### CommitteeNextMeetingInput
+
+The next meeting to plan while closing.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `day` | date | yes | day after the day of this meeting |
+| `template_id` | UUID? | no | template of the group; left out, the default template (if any) |
+
+### CommitteeStatusInput
+
+Body of `POST …/committee/meetings/{meeting_id}/status`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `status` | [MeetingStatus](#meetingstatus) | yes | wanted status: `planned`, `running`, `review` or `final`; closing (`final`) leads to `signing` when a signature is asked |
+| `reason` | text? | no | at most 2000 characters; required when reopening (`signing` or `final` to `review`) |
+| `next_meeting` | [CommitteeNextMeetingInput](#committeenextmeetinginput)? | no | plan the next meeting; only when closing (`final`) |
+
+### CommitteeCheckOut
+
+A hint before closing; hints never block.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `code` | text | `items_without_result`, `tasks_without_person` or `no_next_meeting` |
+| `message` | text | text of the hint, German |
+| `ids` | list of UUID | items or tasks the hint is about; empty for `no_next_meeting` |
+
+### MinutesMeetingOut
+
+Header of the minutes in [CommitteeMinutesOut](#committeeminutesout).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the meeting |
+| `title` | text | title |
+| `day` | date | day |
+| `starts_at` | text? | time of day `HH:MM` |
+| `ends_at` | text? | time of day `HH:MM` |
+| `location` | text? | place |
+| `online_url` | text? | online link |
+| `chair` | text? | display name of the chair |
+| `minutes_by` | text? | display name of the minute taker |
+| `status` | text | status of the meeting, see [MeetingStatus](#meetingstatus) |
+| `finalised_at` | timestamp? | set once the minutes are closed |
+| `snapshot_sha256` | text? | checksum of the closed minutes |
+| `imported` | bool | taken-over meeting (#603), the original is attached to the meeting as a document |
+| `quorum` | [CommitteeQuorumOut](#committeequorumout)? | Quorum (#754): live while the minutes are open, the state at closing afterwards; `null` for taken-over minutes and minutes closed before #754 |
+| `rules` | [CommitteeRulesOut](#committeerulesout)? | Rules of procedure of the meeting; `null` in minutes closed before #754 |
+| `kind` | [MeetingKind](#meetingkind)? | kind of meeting (#755); `null` in minutes closed earlier |
+| `assembly` | [MinutesAssemblyOut](#minutesassemblyout)? | periods, day of the invitation and head counts of a general meeting; otherwise `null` |
+
+### MinutesAttendanceOut
+
+One person of the attendance list in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text? | name |
+| `membership_id` | UUID? | member, `null` for a guest |
+| `status` | text | attendance, see [AttendanceStatus](#attendancestatus) |
+
+### MinutesItemOut
+
+An item in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `number` | number | from 1 over the items the reader sees |
+| `title` | text | title |
+| `preparation` | text? | Markdown, empty in old closed minutes |
+| `result` | text? | Markdown, empty in old closed minutes |
+| `outcome` | text | `open`, `done` or `deferred` |
+| `confidential` | bool | confidential |
+
+### MinutesSectionOut
+
+A section (rubric) in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the section |
+| `name` | text | name |
+| `position` | number | place in the order |
+| `blocks` | list of text | blocks: `appointments`, `birthdays` |
+| `items` | list of [MinutesItemOut](#minutesitemout) | the visible items in order |
+
+### MinutesDecisionOut
+
+A decision of the meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `item_id` | UUID? | the item it belongs to, empty in old closed minutes |
+| `item_number` | number? | its number in the minutes |
+| `number` | text? | decision number `YYYY-NNN` (e.g. `2026-007`), assigned when the meeting is closed, `null` before |
+| `text` | text | text of the decision |
+| `result` | text | result |
+| `votes_yes` | number? | votes in favour |
+| `votes_no` | number? | votes against |
+| `votes_abstain` | number? | abstentions |
+| `amount` | text? | amount |
+| `condition` | text? | condition |
+| `majority` | text? | `simple`, `two_thirds` or `three_quarters` ([Majority](#majority)); `null` in minutes closed before #754 |
+| `casting_vote` | [MinutesCastingVoteOut](#minutescastingvoteout)? | Deciding vote of the chair; `null` in minutes closed before #754 |
+| `quorate` | bool? | whether the committee was quorate when the decision was noted; `null` when unknown |
+| `kind` | [DecisionKind](#decisionkind)? | kind of the decision (#755); `null` in minutes closed earlier |
+| `discharge_body` | text? | body that is discharged |
+| `announced` | bool? | whether the invitation named the change of the statute |
+| `confidential` | bool | confidential |
+
+### MinutesAssigneeOut
+
+A person responsible for a task in the minutes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text? | name |
+| `tentative` | bool | assigned only tentatively |
+
+### MinutesTaskOut
+
+A task of the meeting or one still open from an earlier meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `meeting_id` | UUID | meeting it arose in |
+| `item_id` | UUID? | the item it belongs to, empty in old closed minutes |
+| `item_number` | number? | its number in the minutes |
+| `title` | text | title |
+| `note` | text? | note, empty in old closed minutes |
+| `due_on` | date? | due on |
+| `status` | text | status of the task |
+| `completed_at` | timestamp? | completed at |
+| `assignees` | list of [MinutesAssigneeOut](#minutesassigneeout) | people responsible |
+| `confidential` | bool | confidential |
+
+### MinutesAppointmentOut
+
+An appointment ahead of the day of the meeting, as it was when the minutes were made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `title` | text | title |
+| `host` | text? | host |
+| `location` | text? | place |
+| `starts_on` | date | start |
+| `ends_on` | date? | end |
+| `starts_at` | text? | time of start |
+| `ends_at` | text? | time of end |
+| `meeting_point` | text? | meeting point |
+| `meeting_at` | text? | time at the meeting point |
+| `origin` | text | origin of the appointment |
+| `status` | text | status of the appointment |
+| `reply_sent` | bool? | reply sent |
+| `terms` | text? | terms |
+
+### MinutesBirthdayOut
+
+A birthday after the day of the meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `name` | text | name |
+| `day` | date | day |
+| `age` | number? | age |
+| `member_kind` | text? | kind of membership |
+| `gift_amount` | text? | amount for the gift |
+| `serenade` | text? | serenade |
+| `visitors` | text? | visitors |
+| `done` | bool? | done |
+
+### MinutesLinkOut
+
+An object of another module an item links to.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `item_id` | UUID | item |
+| `kind` | text | kind of the object |
+| `ref_id` | text? | id of the object; `null` without `organisation.lesen` (#772) |
+| `label` | text | label |
+| `taken_at` | timestamp? | when the state was taken |
+| `status_snapshot` | object? | state of the object back then |
+| `confidential` | bool | confidential |
+
+### MinutesDecisionLinkOut
+
+A project of the organization a decision is linked to (#772).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `decision_id` | UUID | decision |
+| `kind` | text | kind of the object, `organisation.project` |
+| `ref_id` | text? | id of the project; `null` without `organisation.lesen` |
+| `label` | text | name when linked, `Verknüpftes Projekt` without `organisation.lesen` |
+| `confidential` | bool | confidential |
+
+### LinkableProjectOut
+
+A project of the organization that can be linked (#772).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `name` | text | name |
+| `status` | text | `draft`, `planning`, `running`, `done` or `cancelled` |
+| `status_label` | text | translated name of the status |
+| `detail` | text | kind and day of the event, e.g. `Veranstaltung · 12.06.2027` |
+| `path` | text | page of the project below `/g/{slug}` of the web app |
+
+### CommitteeProjectLinkInput
+
+The project to link (#772).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `project_id` | UUID | project of the organization in the group |
+
+### CommitteeProjectLinkOut
+
+A project an item or decision is linked to (#772).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the link (for `…/links/{id}`) |
+| `kind` | text | `organisation.project` |
+| `project_id` | UUID? | id of the project; `null` without `organisation.lesen` |
+| `label` | text | name of the project now, the name kept when linked for a deleted project, `Verknüpftes Projekt` without `organisation.lesen` |
+| `visible` | bool | `false` when the caller may not see into the organization |
+| `gone` | bool | the project was deleted, the link stays |
+| `status` | text? | status of the project; `null` when not `visible` or `gone` |
+| `status_label` | text? | translated status |
+| `detail` | text? | kind and day of the event |
+| `path` | text? | page of the project below `/g/{slug}`, otherwise `null` |
+| `taken_at` | timestamp? | when the state was taken over, `null` if never |
+| `adopted` | [ProjectStandOut](#projectstandout)? | the state taken over (the parts chosen), kept with the minutes; `null` if never or without `organisation.lesen` |
+| `created_at` | timestamp | created |
+
+### ProjectStandOut
+
+The state of a project as the minutes take it over; never helpers, shifts or contacts.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `project_id` | UUID | project |
+| `name` | text | name |
+| `status` | text | status of the project |
+| `status_label` | text | translated status |
+| `since` | timestamp? | moment of the previous meeting that linked the project; `null` without one, then the "since" parts are empty |
+| `checklists` | list of [ChecklistStandOut](#checkliststandout) | checklists with progress |
+| `tasks_done` | number | tasks done; dropped tasks do not count |
+| `tasks_total` | number | tasks that count |
+| `done_tasks` | list of [TaskEntryOut](#taskentryout) | tasks done since `since` |
+| `open_tasks` | list of [TaskEntryOut](#taskentryout) | open tasks, the next due first, at most 15 |
+| `open_tasks_total` | number | all open tasks, also those not listed |
+| `reached_milestones` | list of [MilestoneEntryOut](#milestoneentryout) | milestones reached on or after the day of `since` |
+| `next_milestones` | list of [MilestoneEntryOut](#milestoneentryout) | the next three open milestones |
+| `notes` | list of [NoteEntryOut](#noteentryout) | the newest three notes |
+
+### ChecklistStandOut
+
+How far a checklist of the project is.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | name of the checklist |
+| `checked` | number | items ticked off |
+| `total` | number | all items |
+| `newly_checked` | list of text | titles of the items ticked off since the previous meeting |
+
+### TaskEntryOut
+
+A task of the project, without the person in charge.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | title |
+| `due_on` | date? | due on |
+| `done_on` | date? | local day it was done, `null` for an open task |
+
+### MilestoneEntryOut
+
+A milestone of the project.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | name |
+| `due_on` | date | due on |
+| `reached_on` | date? | reached on |
+
+### NoteEntryOut
+
+A note of the project, cut short.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | title |
+| `noted_on` | date | day of the note |
+| `excerpt` | text | the first characters of the text without Markdown signs, `""` without text |
+
+### CommitteeProjectStatusOut
+
+The state of a linked project now, to look at before taking it over.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `link_id` | UUID | link |
+| `gone` | bool | the project was deleted, `stand` is `null` |
+| `since` | timestamp? | moment of the previous meeting of the group that linked the project |
+| `stand` | [ProjectStandOut](#projectstandout)? | the state |
+
+### CommitteeProjectAdoptInput
+
+What to take over from the state of a project.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `parts` | list of text? | parts to write down: `checklists`, `tasks`, `milestones`, `notes`; left out, all of them |
+| `version` | number? | version of the item the caller saw; another one answers `409` |
+
+### CommitteeProjectAdoptOut
+
+The item with the text taken over and the link with the kept state.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `item` | [CommitteeItemOut](#committeeitemout) | the item with its new result and new `version` |
+| `link` | [CommitteeProjectLinkOut](#committeeprojectlinkout) | the link |
+
+### ProjectDecisionOut
+
+A decision of the committee linked to the project.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `number` | text? | e.g. `2026-007`, `null` while its minutes are open |
+| `text` | text | the beginning of the decision |
+| `result` | text | `accepted` or `rejected` |
+
+### ProjectDiscussionOut
+
+One place in the minutes where the project was dealt with ("Discussed in the committee").
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting_id` | UUID | meeting |
+| `day` | date | day of the meeting |
+| `meeting_title` | text | title of the meeting |
+| `item_id` | UUID? | item linked to the project, `null` when only a decision is |
+| `item_title` | text? | title of the item |
+| `path` | text | page of the item below `/g/{slug}` of the web app |
+| `decisions` | list of [ProjectDecisionOut](#projectdecisionout) | linked decisions |
+
+### CommitteeMinutesOut
+
+The minutes in one piece. A closed meeting reads from its snapshot and never changes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting` | [MinutesMeetingOut](#minutesmeetingout) | header |
+| `attendance` | list of [MinutesAttendanceOut](#minutesattendanceout) | attendance |
+| `sections` | list of [MinutesSectionOut](#minutessectionout) | sections with their items |
+| `decisions` | list of [MinutesDecisionOut](#minutesdecisionout) | decisions |
+| `tasks` | list of [MinutesTaskOut](#minutestaskout) | tasks |
+| `appointments` | list of [MinutesAppointmentOut](#minutesappointmentout) | appointments |
+| `birthdays` | list of [MinutesBirthdayOut](#minutesbirthdayout) | birthdays |
+| `links` | list of [MinutesLinkOut](#minuteslinkout) | links of the items |
+| `decision_links` | list of [MinutesDecisionLinkOut](#minutesdecisionlinkout) | projects the decisions are linked to (#772); empty in minutes closed earlier and in the sync |
+| `deferred_topics` | list of [MinutesTopicOut](#minutestopicout) | section "Deferred": the topics `deferred` when the minutes were closed (live while open); a topic deleted since is missing, one flagged confidential since is missing without `ausschuss.vertraulich` (#795); empty in minutes closed before #598 |
+| `wanted_topics` | list of [MinutesTopicOut](#minutestopicout) | section "Wanted topics": the topics `requested`, like `deferred_topics` |
+| `elections` | list of [MinutesElectionOut](#minuteselectionout) | election results of a general meeting (#755); otherwise and in minutes closed earlier empty |
+
+### ItemOutcome
+
+Outcome of an item (#595), `outcome` in `CommitteeItemOut`, `CommitteeItemPatch` and `MinutesItemOut`.
+
+| Value | Meaning |
+|---|---|
+| `open` | open |
+| `done` | done |
+| `deferred` | postponed; the item lies in the topic store |
+
+### CommitteeTaskStatus
+
+State of a committee task (#597), `status` in `CommitteeTaskOut` and `CommitteeTaskPatch` and filter of `GET …/committee/tasks`.
+
+| Value | Meaning |
+|---|---|
+| `open` | open (default on creation) |
+| `in_progress` | in progress |
+| `done` | done; `completed_at` is set |
+| `dropped` | dropped; does not count as overdue |
+
+### DecisionResult
+
+Result of a decision (#597), `result` in the decision models.
+
+| Value | Meaning |
+|---|---|
+| `accepted` | accepted (default on creation) |
+| `rejected` | rejected |
+
+### QuorumMode
+
+Mode of the quorum (#754), `quorum_mode` and `mode`.
+
+| Value | Meaning |
+|---|---|
+| `share` | a share of the members (`quorum_numerator` over `quorum_denominator`) has to be present |
+| `any` | any number is enough, `required` is 0 |
+
+### Majority
+
+Majority of a decision (#754), `majority` and `default_majority`; the valid votes count, abstentions do not.
+
+| Value | Meaning |
+|---|---|
+| `simple` | simple majority |
+| `two_thirds` | two-thirds majority |
+| `three_quarters` | three-quarters majority |
+
+### SignatureRole
+
+Role of a line to sign (#754), `signature_lines`.
+
+| Value | Meaning |
+|---|---|
+| `chair` | chair |
+| `minutes` | minute-taker |
+| `other` | another person |
+
+
+### CommitteeTaskAssigneeOut
+
+A person responsible for a task (`assignees` in `CommitteeTaskOut`).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | text? | name of the member, the free text or the seat (`Kassier (Anna Beispiel)`); `null` when the member left or the seat was deleted |
+| `tentative` | bool | not settled yet, the minutes write `Max?` |
+| `membership_id` | UUID? | set when the person is a member |
+| `seat_id` | UUID? | set when the person is a seat of the line-up; the task then belongs to whoever holds the seat |
+| `name` | text? | set when the person is a free-text name |
+
+### CommitteeTaskOut
+
+A task that came out of a meeting (#597).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `meeting_id` | UUID | meeting it came out of |
+| `meeting_day` | date | day of that meeting |
+| `item_id` | UUID? | agenda item it came out of |
+| `title` | text | title |
+| `note` | text? | note, Markdown |
+| `due_on` | date? | due day |
+| `suggested_due` | date? | only for an open task without `due_on`: the day of the next meeting as a suggestion, never stored |
+| `status` | [CommitteeTaskStatus](#committeetaskstatus) | state |
+| `overdue` | bool | not done or dropped and the due day lies before today |
+| `completed_at` | timestamp? | done at |
+| `assignees` | list of [CommitteeTaskAssigneeOut](#committeetaskassigneeout) | people responsible |
+| `handover` | [CommitteeTaskHandoverOut](#committeetaskhandoverout)? | set when the task was handed over to a project (then it is `done`) |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeTaskHandoverOut
+
+Where a task was handed over to (`handover` in `CommitteeTaskOut`, #597).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | kind of the new task, `organisation.task` |
+| `id` | UUID | id of the new task in its module |
+| `label` | text? | title and project of the new task; `null` without `organisation.lesen`, while the organisation is off or after the task was deleted there |
+| `path` | text? | page of the new task below `/g/{slug}` of the web app, `null` like `label` |
+
+### CommitteeTaskHandoverInput
+
+Body of `POST /g/{slug}/committee/tasks/{committee_task_id}/handover`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `project_id` | UUID | yes | open project of the organisation in the group |
+
+### CommitteeMyTaskOut
+
+An own task from a meeting (#597): nothing of the minutes besides the day of the meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `title` | text | title |
+| `due_on` | date? | due day |
+| `meeting_day` | date | day of the meeting the task came out of |
+| `status` | [CommitteeTaskStatus](#committeetaskstatus) | state |
+| `note` | text? | note, Markdown |
+| `overdue` | bool | not done or dropped and the due day lies before today |
+| `completed_at` | timestamp? | done at |
+
+### CommitteeMyTasksOut
+
+Response of `GET /g/{slug}/committee/mine/tasks`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `open` | list of [CommitteeMyTaskOut](#committeemytaskout) | open and in progress, the next due first |
+| `recently_done` | list of [CommitteeMyTaskOut](#committeemytaskout) | done in the last 14 days, the latest first |
+
+### CommitteeOverviewItemOut
+
+An item of the agenda of the next meeting (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the item |
+| `number` | number | number among the items the caller sees, from 1 |
+| `title` | text | title |
+| `confidential` | bool | confidential (visible only with `ausschuss.vertraulich`) |
+| `outcome` | text | outcome: `open`, `done` or `deferred` |
+
+### CommitteeOverviewSectionOut
+
+A section (rubric) of the next meeting with the items the caller sees (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the section |
+| `rubric_id` | UUID? | rubric, `null` without |
+| `name` | text | name |
+| `items` | list of [CommitteeOverviewItemOut](#committeeoverviewitemout) | the items of the section |
+
+### CommitteeNextMeetingOut
+
+The next meeting with its agenda (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting` | [CommitteeMeetingSummaryOut](#committeemeetingsummaryout) | the meeting |
+| `sections` | list of [CommitteeOverviewSectionOut](#committeeoverviewsectionout) | all sections in order, also those without an item the caller sees |
+
+### CommitteeOverdueTaskOut
+
+A task of the committee past its due day (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `title` | text | title |
+| `due_on` | date | due day |
+| `meeting_id` | UUID | meeting the task came out of |
+| `meeting_day` | date | day of that meeting |
+| `status` | text | `open` or `in_progress` |
+| `assignees` | list of text | names of the people responsible |
+
+### CommitteeClosedMinutesOut
+
+The latest closed minutes (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting` | [CommitteeMeetingSummaryOut](#committeemeetingsummaryout) | the meeting |
+| `decisions` | number | decisions the caller sees |
+| `tasks` | number | tasks the caller sees |
+
+### CommitteeOverviewOut
+
+Response of `GET /g/{slug}/committee/overview` (#600). Without `ausschuss.vertraulich` everything confidential is missing, also from the totals.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `next_meeting` | [CommitteeNextMeetingOut](#committeenextmeetingout)? | the running meeting, else the next planned one; `null` without |
+| `own_tasks` | list of [CommitteeMyTaskOut](#committeemytaskout) | the caller's own open tasks, the next due first, at most 10; empty without membership |
+| `own_total` | number | number of the caller's own open tasks |
+| `overdue_tasks` | list of [CommitteeOverdueTaskOut](#committeeoverduetaskout) | overdue tasks of the committee, the longest overdue first, at most 10 |
+| `overdue_total` | number | number of overdue tasks the caller sees |
+| `open_total` | number | number of open tasks the caller sees, overdue included |
+| `invitations` | list of [BlockAppointmentOut](#blockappointmentout) | invitations without a decision (`open` or `polling`) whose day has not passed |
+| `birthdays` | list of [BlockBirthdayOut](#blockbirthdayout) | birthdays from today to the day of the next meeting, included |
+| `birthdays_until` | date | last day of that stretch: the day of the next meeting, six weeks from today without one |
+| `last_minutes` | [CommitteeClosedMinutesOut](#committeeclosedminutesout)? | the latest meeting with status `final`; `null` before the first |
+| `drafts` | list of [CommitteeMeetingSummaryOut](#committeemeetingsummaryout) | other meetings that are `running`, in `review` or `signing`, newest first |
+| `topics_requested` | number | topics submitted and not yet on an agenda, as the caller sees them |
+
+### CommitteeExcerptPartOut
+
+A piece of the excerpt of a hit (#600). Never HTML: the client highlights the parts with `marked` itself.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `text` | text | plain text, no HTML and no Markdown syntax (list, heading and quote signs at the start of a line become a separator ` · `, emphasis signs go, a link keeps its text; other characters stay) |
+| `marked` | bool | whether it is a word the search found |
+
+### CommitteeSearchHitOut
+
+A hit of the search (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `item`, `decision`, `task`, `topic` or `bylaw` (paragraph of a regulation in force) |
+| `id` | UUID | id of the item, decision, task, topic or paragraph |
+| `title` | text | title; the beginning of the text for a decision |
+| `title_parts` | list of [CommitteeExcerptPartOut](#committeeexcerptpartout) | the title in parts, found words with `marked: true`; one part if nothing in the title was found |
+| `excerpt` | list of [CommitteeExcerptPartOut](#committeeexcerptpartout) | where the words were found; empty without a text |
+| `year` | number | year of the meeting, of the submission for a topic, of coming into force for a regulation |
+| `meeting_id` | UUID? | meeting; `null` for a topic |
+| `meeting_title` | text? | title of the meeting |
+| `meeting_day` | date? | day of the meeting |
+| `meeting_status` | [MeetingStatus](#meetingstatus)? | status of the meeting (`planned`, `running`, `review`, `signing` or `final`); `null` for a topic |
+| `item_id` | UUID? | the agenda item it is or hangs at |
+| `bylaw_id` | UUID? | the regulation of a hit in the text of a regulation in force (`bylaw`), else `null` |
+| `bylaw_title` | text? | title of that regulation, e.g. `Satzung`, else `null` |
+| `rubric_name` | text? | rubric of the section or of the topic |
+| `path` | text | page of the hit below `/g/{slug}` of the web app, with the anchor `#item-<id>` |
+
+### CommitteeSearchOut
+
+Response of `GET /g/{slug}/committee/search`: one page of hits (#600).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `query` | text | the text searched, blanks collapsed |
+| `total` | number | number of hits the caller may see, over all pages |
+| `limit` | number | hits per page |
+| `offset` | number | hits skipped |
+| `hits` | list of [CommitteeSearchHitOut](#committeesearchhitout) | the best hits first |
+
+### CommitteeMyTaskPatch
+
+Body of `PATCH /g/{slug}/committee/mine/tasks/{committee_task_id}`. Both fields optional, only those sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | [CommitteeTaskStatus](#committeetaskstatus) | only `open`, `in_progress` or `done`; `dropped` and `null` are `422`. A task handed over to a project stays `done` (`422` when reopening) |
+| `note` | text? | Markdown, at most 50000 characters, `null` clears it |
+
+### SignatureRole
+
+Line in which somebody signs the minutes (#756).
+
+| Value | Meaning |
+|---|---|
+| `chair` | chair (for a general assembly "Versammlungsleitung") |
+| `minutes` | keeper of the minutes |
+| `other` | other role; not asked for, only occurs in existing signatures |
+
+### SignatureKind
+
+How a signature was given (#756).
+
+| Value | Meaning |
+|---|---|
+| `drawn` | drawn on the screen, stored as an SVG path |
+| `confirmed` | confirmation without a drawing; only where the group allows it (`sign_without_drawing`) |
+
+### CommitteeSignInput
+
+Body of `POST …/committee/meetings/{meeting_id}/signatures` (#756).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `role` | [SignatureRole](#signaturerole) | yes | the line: `chair` or `minutes` |
+| `kind` | [SignatureKind](#signaturekind) | no | default `drawn` |
+| `svg` | text? | for `drawn` | drawing as SVG path data: only the commands `M L C Q Z` with numbers, no markup, at most 40000 characters; not allowed with `confirmed` |
+| `snapshot_sha256` | text | yes | checksum (64 lowercase hex characters) of the snapshot the person saw; from the minutes or from `GET …/signatures` |
+
+### CommitteeSignatureOut
+
+A signature under the minutes (#756).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `role` | [SignatureRole](#signaturerole) | line |
+| `label` | text | label of the line, e.g. "Versammlungsleitung" |
+| `person` | text? | display name of the person who signed |
+| `membership_id` | UUID? | member; empty for a free-text name |
+| `kind` | [SignatureKind](#signaturekind) | kind |
+| `drawing` | text? | SVG path data of a drawn signature, only for the caller's own signature (own account or given on their own device); `null` for a confirmation, for the signature of another person and always `null` for a call through the MCP server |
+| `snapshot_sha256` | text | checksum of the snapshot that was signed |
+| `signed_at` | timestamp | when it was signed |
+| `on_device_name` | text? | set when the person without an account signed on the device of this member (keeper of the minutes) |
+| `revoked_at` | timestamp? | set when the minutes were reopened (the signature lapsed) |
+| `revoked_reason` | text? | reason for reopening |
+
+### CommitteeRequiredSignatureOut
+
+A line somebody has to sign (#756).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `role` | [SignatureRole](#signaturerole) | `chair` or `minutes` |
+| `label` | text | label of the line |
+| `person` | text | display name of the person who has to sign |
+| `membership_id` | UUID? | member |
+| `name` | text? | free-text name of a person without an account |
+| `signed` | boolean | the line is signed |
+| `can_sign` | boolean | the caller may sign now: the person themselves, or the keeper of the minutes on the device for a person without an account where the group allows it; always `false` for the MCP server and once signed |
+| `on_device` | boolean | the person has no account, the signature is given on a device |
+
+### CommitteeSignaturesOut
+
+State of the signatures of a meeting (#756). Answer of `GET` and `POST …/signatures`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | [MeetingStatus](#meetingstatus) | state of the meeting |
+| `snapshot_sha256` | text? | checksum of the stored snapshot; empty before the minutes are closed |
+| `complete` | boolean | every required signature is there |
+| `required` | list of [CommitteeRequiredSignatureOut](#committeerequiredsignatureout) | the required lines |
+| `signatures` | list of [CommitteeSignatureOut](#committeesignatureout) | valid signatures |
+| `revoked` | list of [CommitteeSignatureOut](#committeesignatureout) | revoked signatures of earlier versions, the latest revoked first; empty for a caller without `ausschuss.lesen` |
+
+### CommitteeVerifySignatureOut
+
+The check of one valid signature (#756).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the signature |
+| `role` | [SignatureRole](#signaturerole) | line |
+| `person` | text? | display name |
+| `snapshot_sha256` | text | checksum stored with the signature |
+| `matches` | boolean | true only if the checksum is that of the snapshot stored now and the checksum over the signature's own fields (role, person, account, device, kind, drawing, time) still holds |
+
+### CommitteeVerifyOut
+
+Answer of `GET …/meetings/{meeting_id}/verify` (#756).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | [MeetingStatus](#meetingstatus) | state of the meeting |
+| `ok` | boolean | true when the minutes are closed, every valid signature fits (`matches`) and, once `final`, none is missing |
+| `snapshot_sha256` | text? | checksum of the snapshot stored now |
+| `signatures` | list of [CommitteeVerifySignatureOut](#committeeverifysignatureout) | result per valid signature |
+| `missing` | list of [SignatureRole](#signaturerole) | lines still to sign |
+
+### CommitteeMeetingVersionOut
+
+An earlier closed version of reopened minutes (#756).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the version |
+| `snapshot_sha256` | text | checksum of the snapshot of the version |
+| `finalised_at` | timestamp? | when it was closed |
+| `reopened_at` | timestamp | when the minutes were reopened |
+| `reopened_reason` | text | reason for reopening |
+| `signatures` | list of [CommitteeSignatureOut](#committeesignatureout) | the signatures given for it, revoked (linked to this version); `drawing` only for the caller's own |
+
+### CommitteeSigningSettingsBody
+
+What the group allows when signing (#756). Answer and body of `GET` and `PUT …/committee/signing-settings`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `sign_without_drawing` | boolean | `false` | a confirmation (`confirmed`) without a drawing is accepted |
+| `sign_on_device` | boolean | `true` | the keeper of the minutes collects the signature of a person without an account on their device |
+
+### CommitteeReminderSettingsBody
+
+Settings of the reminder to the people responsible for topics (#842). Answer and body of `GET` and `PUT …/committee/reminder-settings`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | boolean | `false` | the reminder is sent by email (needs the mail relay) |
+| `days_before` | number | `3` | days before the day of the meeting from which it is due (1 to 14) |
+| `hour` | number | `18` | hour (local time of the instance) from which it is due on that day (0 to 23) |
+
+### CommitteeMySignatureOut
+
+A signature asked of the member (#756). Element of the answer of `GET …/committee/mine/signatures`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting_id` | UUID | meeting |
+| `title` | text | title of the meeting |
+| `meeting_day` | date | day of the meeting |
+| `role` | [SignatureRole](#signaturerole) | line: `chair` or `minutes` |
+| `label` | text | label of the line |
+| `person` | text | who signs: the member themselves or the person named |
+| `on_device` | boolean | the member holds the device for a person without an account |
+
+### CommitteeTaskAssigneeInput
+
+A person responsible in `CommitteeTaskInput` and `CommitteeTaskPatch`: exactly one of `membership_id`, `seat_id` and `name` (otherwise `422`).
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `membership_id` | UUID? | no | member of the group |
+| `seat_id` | UUID? | no | seat of the line-up |
+| `name` | text? | no | free-text name without an account, at most 200 characters |
+| `tentative` | bool | no | default `false`; not settled yet (`Max?`) |
+
+### CommitteeTaskInput
+
+Body of `POST /g/{slug}/committee/tasks`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `item_id` | UUID | yes | agenda item the task comes out of |
+| `title` | text | yes | 1 to 200 characters |
+| `note` | text? | no | Markdown, at most 50000 characters |
+| `due_on` | date? | no | due day; without it the response suggests the next meeting (`suggested_due`) |
+| `assignees` | list of [CommitteeTaskAssigneeInput](#committeetaskassigneeinput) | no | may stay empty, the minutes then hint at it |
+
+### CommitteeTaskPatch
+
+Body of `PATCH /g/{slug}/committee/tasks/{committee_task_id}`. All fields optional, only those sent change; `title`, `status` and `assignees` do not take `null`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | 1 to 200 characters; not after the minutes are closed |
+| `note` | text? | Markdown, at most 50000 characters, `null` clears |
+| `due_on` | date? | due day, `null` clears |
+| `status` | [CommitteeTaskStatus](#committeetaskstatus) | ticking off (`done`) sets `completed_at`, any other status clears it |
+| `assignees` | list of [CommitteeTaskAssigneeInput](#committeetaskassigneeinput) | replaces the people |
+
+### CommitteeDecisionRefOut
+
+An earlier or later decision a decision points to.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the decision |
+| `number` | text? | `2026-007`, `null` while its minutes are open |
+
+### CommitteeDecisionOut
+
+A decision of a meeting (#597).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `meeting_id` | UUID | meeting |
+| `meeting_day` | date | day of the meeting |
+| `item_id` | UUID? | agenda item it belongs to |
+| `item_title` | text? | its title |
+| `rubric_id` | UUID? | rubric of the section of its item |
+| `rubric_name` | text? | name of that section as the minutes show it |
+| `year` | number | year of the meeting |
+| `number` | text? | `YYYY-NNN`, e.g. `2026-007`; assigned when the meeting is closed, `null` before |
+| `text` | text | text of the decision |
+| `result` | [DecisionResult](#decisionresult) | result |
+| `votes_yes` | number? | yes votes |
+| `votes_no` | number? | no votes |
+| `votes_abstain` | number? | abstentions |
+| `amount` | text? | amount in euros with two decimals, e.g. `349.90` |
+| `condition` | text? | condition, e.g. "only after a second quote" |
+| `majority` | [Majority](#majority) | Majority of the valid votes (abstentions do not count) the decision needed (#754) |
+| `casting_vote` | [CommitteeCastingVoteOut](#committeecastingvoteout) | whether the chair broke a tie with the deciding vote, and for which result |
+| `quorate` | bool? | whether the committee was quorate when the decision was noted; a mark only, it never blocks. `null` when unknown (taken-over minutes, decisions before #754) |
+| `kind` | [DecisionKind](#decisionkind) | Kind: `general`, `discharge` or `bylaw_change` (change of the statute), see [DecisionKind](#decisionkind) (#755) |
+| `discharge_body` | text? | body that is discharged, e.g. "Vorstand"; only for `discharge` |
+| `bylaw_version_id` | UUID? | draft of the new version of the regulations a `bylaw_change` adopts; `null` without `ausschuss.vorlagen` (drafts are not for everyone) |
+| `announced` | bool | whether the invitation to the general meeting named the change of the statute; the day of publication of the meeting sets it |
+| `replaced_by` | [CommitteeDecisionRefOut](#committeedecisionrefout)? | the later decision that replaces or revokes this one |
+| `replaces` | list of [CommitteeDecisionRefOut](#committeedecisionrefout) | the earlier decisions this one replaces or revokes |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeDecisionInput
+
+Body of `POST /g/{slug}/committee/items/{committee_item_id}/decisions`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `text` | text | yes | 1 to 50000 characters, kept short |
+| `result` | [DecisionResult](#decisionresult) | no | default `accepted` |
+| `votes_yes` | number? | no | from 0 |
+| `votes_no` | number? | no | from 0 |
+| `votes_abstain` | number? | no | from 0 |
+| `amount` | number? | no | amount in euros, if the decision is about money |
+| `condition` | text? | no | condition, at most 50000 characters |
+| `majority` | [Majority](#majority)? | no | left out, the `default_majority` of the rules of the meeting |
+| `casting_vote` | [CommitteeCastingVoteInput](#committeecastingvoteinput)? | no | Deciding vote of the chair; left out, none |
+| `replaces` | list of UUID | no | earlier decisions this one replaces or revokes |
+| `kind` | [DecisionKind](#decisionkind) | no | default `general`; `bylaw_change` needs `bylaw_version_id` and `ausschuss.vorlagen` (#755) |
+| `discharge_body` | text? | no | body that is discharged, up to 200 characters; only for `discharge` |
+| `bylaw_version_id` | UUID? | no | draft of the new version; only for `bylaw_change` |
+| `announced` | bool | no | named in the invitation, default `false` |
+
+### CommitteeDecisionPatch
+
+Body of `PATCH /g/{slug}/committee/decisions/{decision_id}`. All fields optional, only those sent change; `text`, `result` and `replaces` do not take `null`, the others clear with `null`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `text` | text | 1 to 50000 characters |
+| `result` | [DecisionResult](#decisionresult) | result |
+| `votes_yes` | number? | yes votes, from 0 |
+| `votes_no` | number? | no votes, from 0 |
+| `votes_abstain` | number? | abstentions, from 0 |
+| `amount` | number? | amount in euros |
+| `condition` | text? | condition, at most 50000 characters |
+| `majority` | [Majority](#majority) | Majority, no `null` |
+| `casting_vote` | [CommitteeCastingVoteInput](#committeecastingvoteinput) | Deciding vote, no `null`; `used: false` clears the result |
+| `replaces` | list of UUID | replaces the list of earlier decisions; sent alone it also works after the meeting is closed |
+| `kind` | [DecisionKind](#decisionkind) | kind, as when creating |
+| `discharge_body` | text? | body that is discharged |
+| `bylaw_version_id` | UUID? | draft of the version; without `ausschuss.vorlagen` only unchanged or with the value already set (else `422`) |
+| `announced` | bool | named in the invitation |
+
+### TopicStatus
+
+Status of a topic in the topic store (#598), `status` in `CommitteeTopicOut` and `CommitteeTopicPatch` and filter of `GET …/committee/topics`.
+
+| Value | Meaning |
+|---|---|
+| `requested` | wanted, waits in the topic store |
+| `scheduled` | is on the agenda of a meeting |
+| `deferred` | deferred from a meeting |
+| `done` | done |
+
+### CommitteeResponsibleOut
+
+A member responsible for a rubric or a topic (#842).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `membership_id` | UUID | member of the group |
+| `name` | text | display name of the member |
+
+### CommitteeTopicPersonOut
+
+Who submitted a topic.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `membership_id` | UUID? | member of the group, `null` for a name |
+| `name` | text? | free-text name, `null` for a member |
+| `display_name` | text? | name of the member or the free text |
+
+### CommitteeTopicOut
+
+A topic of the topic store (#598).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `title` | text | title |
+| `description` | text? | Markdown |
+| `rubric_id` | UUID? | rubric the topic belongs to |
+| `status` | [TopicStatus](#topicstatus) | status |
+| `requested_by` | [CommitteeTopicPersonOut](#committeetopicpersonout)? | submitter; `null` for none (e.g. a topic from a deferred item) |
+| `wanted_for` | date? | day of the wanted meeting, or a day of the wanted month (by convention the first); a meeting of that day or month matches |
+| `confidential` | boolean | confidential; visible only with `ausschuss.vertraulich` |
+| `is_motion` | bool | motion of a member for a general meeting (#755) |
+| `motion_by` | text? | who puts the motion, as text |
+| `received_on` | date? | day the motion came in; today for a motion without a day |
+| `responsible_ids` | list of UUID | members responsible for the topic itself, in addition to those of its rubric (#842) |
+| `responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | the same members with their names |
+| `effective_responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | everyone responsible: the members of the rubric plus its own, each once, by name |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeTopicDecisionOut
+
+A decision taken while the topic was on the agenda.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the decision |
+| `number` | text? | `2026-007`; `null` while the minutes are open |
+| `text` | text | text of the decision |
+| `result` | text | `accepted` or `rejected` |
+
+### CommitteeTopicTaskOut
+
+A task that came out of a topic's item.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the task |
+| `title` | text | title |
+| `status` | text | `open`, `in_progress`, `done` or `dropped` |
+| `due_on` | date? | due day |
+
+### CommitteeTopicHistoryOut
+
+What happened with a topic in one meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `meeting_id` | UUID | meeting |
+| `meeting_day` | date | day of the meeting |
+| `meeting_title` | text? | title of the meeting |
+| `section_name` | text | name of the section the item is in |
+| `item_id` | UUID | item |
+| `item_title` | text | title of the item |
+| `outcome` | text | outcome of the item: `open`, `done` or `deferred`, see [ItemOutcome](#itemoutcome) |
+| `preparation` | text? | Markdown |
+| `result` | text? | Markdown |
+| `decisions` | list of [CommitteeTopicDecisionOut](#committeetopicdecisionout) | decisions of the item |
+| `tasks` | list of [CommitteeTopicTaskOut](#committeetopictaskout) | tasks of the item |
+
+### CommitteeTopicDetailOut
+
+A topic with its course through the meetings. All fields of [CommitteeTopicOut](#committeetopicout) and in addition:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `title` | text | title |
+| `description` | text? | Markdown |
+| `rubric_id` | UUID? | rubric the topic belongs to |
+| `status` | [TopicStatus](#topicstatus) | status |
+| `requested_by` | [CommitteeTopicPersonOut](#committeetopicpersonout)? | submitter; `null` for none (e.g. a topic from a deferred item) |
+| `wanted_for` | date? | day of the wanted meeting, or a day of the wanted month (by convention the first); a meeting of that day or month matches |
+| `confidential` | boolean | confidential; visible only with `ausschuss.vertraulich` |
+| `is_motion` | bool | motion of a member for a general meeting (#755) |
+| `motion_by` | text? | who puts the motion, as text |
+| `received_on` | date? | day the motion came in; today for a motion without a day |
+| `responsible_ids` | list of UUID | members responsible for the topic itself, in addition to those of its rubric (#842) |
+| `responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | the same members with their names |
+| `effective_responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | everyone responsible: the members of the rubric plus its own, each once, by name |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+| `history` | list of [CommitteeTopicHistoryOut](#committeetopichistoryout) | every item that dealt with the topic, newest meeting first, with decisions and tasks; confidential items are missing without `ausschuss.vertraulich` |
+
+### CommitteeTopicSuggestionOut
+
+A topic suggested for a meeting. All fields of [CommitteeTopicOut](#committeetopicout) and in addition:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `title` | text | title |
+| `description` | text? | Markdown |
+| `rubric_id` | UUID? | rubric the topic belongs to |
+| `status` | [TopicStatus](#topicstatus) | status |
+| `requested_by` | [CommitteeTopicPersonOut](#committeetopicpersonout)? | submitter; `null` for none (e.g. a topic from a deferred item) |
+| `wanted_for` | date? | day of the wanted meeting, or a day of the wanted month (by convention the first); a meeting of that day or month matches |
+| `confidential` | boolean | confidential; visible only with `ausschuss.vertraulich` |
+| `is_motion` | bool | motion of a member for a general meeting (#755) |
+| `motion_by` | text? | who puts the motion, as text |
+| `received_on` | date? | day the motion came in; today for a motion without a day |
+| `responsible_ids` | list of UUID | members responsible for the topic itself, in addition to those of its rubric (#842) |
+| `responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | the same members with their names |
+| `effective_responsibles` | list of [CommitteeResponsibleOut](#committeeresponsibleout) | everyone responsible: the members of the rubric plus its own, each once, by name |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+| `reason` | text | `wanted` (wanted for the day or month of the meeting), `deferred` or `open` |
+
+### CommitteeTopicInput
+
+Body of `POST /g/{slug}/committee/topics`. The caller is noted as the submitter.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `title` | text | yes | 1 to 200 characters |
+| `description` | text? | no | Markdown |
+| `rubric_id` | UUID? | no | rubric of the group; the agenda item lands in its section |
+| `wanted_for` | date? | no | day of the wanted meeting, or a day (the first) of the wanted month |
+| `confidential` | boolean | no | default `false`; `true` needs `ausschuss.vertraulich` |
+| `is_motion` | bool | no | motion for a general meeting, default `false` (#755) |
+| `motion_by` | text? | no | who puts the motion, up to 200 characters |
+| `received_on` | date? | no | day it came in, default today |
+
+### CommitteeTopicPatch
+
+Body of `PATCH /g/{slug}/committee/topics/{topic_id}`. All fields optional, only those sent change; `title`, `confidential` and `status` take no `null`, the others are cleared with `null`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | text | 1 to 200 characters |
+| `description` | text? | Markdown |
+| `rubric_id` | UUID? | rubric of the group |
+| `wanted_for` | date? | day or month the topic is wanted for |
+| `confidential` | boolean | `true` needs `ausschuss.vertraulich` |
+| `is_motion` | bool | motion or not, no `null` |
+| `motion_by` | text? | who puts the motion |
+| `received_on` | date? | day it came in |
+| `responsible_ids` | list of UUID | members of the group responsible for the topic, in addition to those of its rubric (at most 50); replaces the list, `[]` empties it, a member of another group and `null` are `422` |
+| `status` | [TopicStatus](#topicstatus) | only `requested` (take a finished topic back) or `done` (settle it); `scheduled` and `deferred` come from the agenda, and a `scheduled` topic cannot be changed by hand (`422`) |
+
+### CommitteeTopicsInput
+
+Body of `POST /g/{slug}/committee/meetings/{meeting_id}/topics`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `topic_ids` | list of UUID | yes | at least one topic, in the order they are put on the agenda |
+
+### MinutesTopicOut
+
+A topic of the topic store at the end of the minutes (`deferred_topics`, `wanted_topics` in [CommitteeMinutesOut](#committeeminutesout)).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id of the topic |
+| `title` | text | title |
+| `description` | text? | Markdown |
+| `rubric` | text? | name of the rubric |
+| `requested_by` | text? | name of the submitter |
+| `wanted_for` | text? | day or month the topic is wanted for |
+| `confidential` | boolean | confidential |
+
+### CommitteeDocumentOut
+
+A document, photo or link of a meeting or one of its items (#599).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `meeting_id` | UUID | meeting |
+| `item_id` | UUID? | item of the meeting, `null` for the meeting itself |
+| `confidential` | bool | only for a document of the meeting itself (#603, the original of a takeover): confidential. Without `ausschuss.vertraulich` it is missing from lists, the download answers `404`, and it never appears in the offline sync |
+| `kind` | [AttachmentKind](#attachmentkind) | `photo` or `document`; a link is a `document` |
+| `title` | text? | title, `null` without |
+| `filename` | text | name on download; the title or address of a link |
+| `url` | text? | address of a link, `null` for a file |
+| `content_type` | text | media type of the stored file, `text/uri-list` for a link |
+| `size_bytes` | number | size, `0` for a link |
+| `sha256` | text | checksum of the file, hex; empty for a link |
+| `file_url` | text? | path of the file (`…/documents/{id}/file`), answers `Range`; `null` for a link |
+| `preview_url` | text? | path of the JPEG preview, `null` without one |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeRecipientOut
+
+A person the agenda or minutes can be sent to.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `membership_id` | UUID | membership, sent in `member_ids` of [CommitteeSendInput](#committeesendinput) |
+| `name` | text | name as the line-up shows it |
+
+### CommitteeRecipientsOut
+
+Response of `GET /g/{slug}/committee/meetings/{meeting_id}/recipients`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `what` | text | `agenda` before and during the meeting, else `minutes` |
+| `recipients` | list of [CommitteeRecipientOut](#committeerecipientout) | people of the current line-up with an email address who may read the minutes |
+
+### CommitteeSendInput
+
+Body of `POST /g/{slug}/committee/meetings/{meeting_id}/send`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `member_ids` | list of UUID | yes | at least one membership from `recipients`, one mail per person |
+| `attach_pdf` | boolean | no | default `false`; `true` attaches the PDF without confidential items, otherwise only a link goes |
+
+### CommitteeSendOut
+
+Response of `POST /g/{slug}/committee/meetings/{meeting_id}/send`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `what` | text | `agenda` or `minutes` |
+| `sent` | list of text | names of the people the mail went to |
+| `failed` | list of text | names of the people the mail server did not take it for |
+| `attached` | boolean | whether the PDF was attached |
+
+## Committee: statute and regulations
+
+The statute and regulations of the club with their versions (#752). The routes are below `/g/{slug}/committee/bylaws`.
+
+### BylawKind
+
+Kind of a regulation, `kind` in `CommitteeBylawOut`, `CommitteeBylawCreate` and `CommitteeBylawPatch`.
+
+| Value | Meaning |
+|---|---|
+| `statute` | statute; at most one per group |
+| `procedure` | rules of procedure |
+| `youth` | youth regulation |
+| `fees` | fee regulation |
+| `other` | other regulation |
+
+### BylawStatus
+
+State of a version, `status` in `CommitteeBylawVersionOut` and `CommitteeBylawStatusIn`. The path is `draft` → `adopted` → `in_force` → `superseded`.
+
+| Value | Meaning |
+|---|---|
+| `draft` | draft, can be changed; at most one per regulation |
+| `adopted` | adopted, not in force yet |
+| `in_force` | applies; at most one per regulation |
+| `superseded` | superseded by a newer version in force |
+
+### Change
+
+Kind of change in a comparison, `change` in `CommitteeBylawSectionDiffOut` and `CommitteeBylawParagraphDiffOut`.
+
+| Value | Meaning |
+|---|---|
+| `added` | new in the later version |
+| `changed` | the text differs (for a section: heading or a paragraph) |
+| `removed` | gone in the later version |
+| `moved` | same content in another place |
+| `unchanged` | the same |
+
+### CommitteeBylawOut
+
+A regulation of the club.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `kind` | [BylawKind](#bylawkind) | kind |
+| `title` | text | title |
+| `sort` | number | place in the list |
+| `in_force_version_id` | UUID? | the version with status `in_force`; `null` while there is none |
+| `draft_version_id` | UUID? | the draft; only with `ausschuss.vorlagen`, `null` for every other reader |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeBylawVersionOut
+
+A version of a regulation without its text.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | id |
+| `bylaw_id` | UUID | regulation |
+| `status` | [BylawStatus](#bylawstatus) | state |
+| `label` | text? | name, e.g. “Version 2027” |
+| `adopted_on` | date? | day of the decision; `null` for a draft |
+| `adopted_by` | text? | body that decided, e.g. “general assembly” |
+| `in_force_from` | date? | first day it applies; set once the version is in force |
+| `decision_id` | UUID? | decision of the committee that adopted it; only for readers with `ausschuss.lesen` who may see that decision, else `null` |
+| `based_on_id` | UUID? | version it was copied from |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeBylawParagraphOut
+
+A paragraph of a section.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `number` | text? | “1”, “2a” …; `null` for an unnumbered paragraph |
+| `text` | text | restricted Markdown; lists are Markdown lists inside it |
+
+### CommitteeBylawSectionOut
+
+A section (§) of a version.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `number` | text | number as text: “8”, “8a” |
+| `heading` | text? | heading |
+| `paragraphs` | list of [CommitteeBylawParagraphOut](#committeebylawparagraphout) | paragraphs in order |
+
+### CommitteeBylawVersionDetailOut
+
+A version with its outline. Answer of `GET …/bylaws/{bylaw_id}/at`, `GET`, `PATCH` and `POST …/versions` and of `POST …/status`. All fields of [CommitteeBylawVersionOut](#committeebylawversionout) (`id`, `bylaw_id`, `status`, `label`, `adopted_on`, `adopted_by`, `in_force_from`, `decision_id`, `based_on_id`, `created_at`, `updated_at`, with the same meaning) and in addition:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sections` | list of [CommitteeBylawSectionOut](#committeebylawsectionout) | sections in order |
+
+### CommitteeBylawParagraphDiffOut
+
+A paragraph in a comparison.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `number` | text? | number of the paragraph |
+| `change` | [Change](#change) | kind of change |
+| `before` | text? | text in the earlier version; `null` for `added` |
+| `after` | text? | text in the later version; `null` for `removed` |
+
+### CommitteeBylawSectionDiffOut
+
+A section in a comparison.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `number` | text | number of the section |
+| `change` | [Change](#change) | kind of change (`changed` when the heading or a paragraph differs, `moved` when only the place differs) |
+| `heading_before` | text? | heading in the earlier version |
+| `heading_after` | text? | heading in the later version |
+| `paragraphs` | list of [CommitteeBylawParagraphDiffOut](#committeebylawparagraphdiffout) | paragraphs of the comparison |
+
+### CommitteeBylawDiffOut
+
+Answer of `GET …/versions/{version_id}/diff`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `from_version` | [CommitteeBylawVersionOut](#committeebylawversionout) | the earlier version (the path) |
+| `to_version` | [CommitteeBylawVersionOut](#committeebylawversionout) | the later version (`to`) |
+| `sections` | list of [CommitteeBylawSectionDiffOut](#committeebylawsectiondiffout) | per section number, in the order of the later version; removed sections stand after the one that preceded them |
+
+### CommitteeBylawCreate
+
+Body of `POST …/committee/bylaws`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `kind` | [BylawKind](#bylawkind) | yes | kind; a group has one `statute` (`422` for a second) |
+| `title` | text | yes | title, at most 200 characters |
+| `sort` | number | no | place, 0 to 100000; default last |
+
+### CommitteeBylawPatch
+
+Body of `PATCH …/committee/bylaws/{bylaw_id}`. All fields optional, only the fields sent change; `kind` and `title` take no `null`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [BylawKind](#bylawkind) | kind |
+| `title` | text | title, at most 200 characters |
+| `sort` | number | place, 0 to 100000 |
+
+### CommitteeBylawParagraphIn
+
+A paragraph in the body of `PATCH …/versions/{version_id}`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `number` | text | no | number, at most 20 characters; unique per section |
+| `text` | text | yes | restricted Markdown, not empty |
+
+### CommitteeBylawSectionIn
+
+A section in the body of `PATCH …/versions/{version_id}`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `number` | text | yes | number, at most 20 characters; unique in the version |
+| `heading` | text | no | heading, at most 300 characters |
+| `paragraphs` | list of [CommitteeBylawParagraphIn](#committeebylawparagraphin) | no | paragraphs, at most 200; default empty |
+
+### CommitteeBylawVersionCreate
+
+Body of `POST …/bylaws/{bylaw_id}/versions`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `label` | text | no | name of the version, at most 200 characters |
+
+### CommitteeBylawVersionPatch
+
+Body of `PATCH …/versions/{version_id}`. All fields optional, only the fields sent change.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `label` | text? | name; `null` clears it |
+| `sections` | list of [CommitteeBylawSectionIn](#committeebylawsectionin) | the whole outline; it replaces the existing one, at most 500 sections; no `null` |
+
+### CommitteeBylawParseIn
+
+Body of `POST …/versions/{version_id}/parse`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `text` | text | yes | plain text from a PDF or Word file, at most 500000 characters (`422` above) |
+
+### CommitteeBylawParseOut
+
+Response of `POST …/versions/{version_id}/parse`: the proposal, nothing is stored.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `sections` | list of [CommitteeBylawSectionOut](#committeebylawsectionout) | the recognised outline; `sections` in the body of `PATCH …/versions/{version_id}` accepts it after correction |
+| `warnings` | list of text | hints for the review (German, independent of `Accept-Language`): missing or doubled section numbers, text before the first §, sections without text |
+| `ignored` | text | text before the first `§`, which the proposal leaves out; empty if there is none |
+
+### CommitteeBylawStatusIn
+
+Body of `POST …/versions/{version_id}/status`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `status` | [BylawStatus](#bylawstatus) | yes | only `adopted` (for a draft) and `in_force` (for an adopted version), else `422` |
+| `adopted_on` | date | for `adopted` | day of the decision |
+| `adopted_by` | text | no | for `adopted`: body that decided, at most 200 characters |
+| `decision_id` | UUID | no | for `adopted`: decision of the group that adopted it (`422` for an unknown, foreign or invisible one, also without `ausschuss.lesen`); shown again only to readers with `ausschuss.lesen` |
+| `in_force_from` | date | for `in_force` | first day it applies; after that of the current version |
+
+## Committee: offline sync
+
+### CommitteeChangesOut
+
+Response of `GET /g/{slug}/committee/sync` (#601).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `cursor` | text | Opaque cursor for the next call as `since`. The app stores it only after it has applied the page |
+| `has_more` | bool | Another page follows at once |
+| `full` | bool | The response belongs to a full sync. After its last page (`has_more` false) the app deletes every object of the committee that the full sync did not list |
+| `meetings` | list of [SyncMeetingOut](#syncmeetingout) | New or changed meetings with sections and attendance |
+| `topics` | list of [CommitteeTopicOut](#committeetopicout) | New or changed topics that are not confidential |
+| `items` | list of [SyncItemOut](#syncitemout) | New or changed items that are not confidential |
+| `decisions` | list of [SyncDecisionOut](#syncdecisionout) | New or changed decisions (not those of a confidential item) |
+| `tasks` | list of [CommitteeSyncTaskOut](#committeesynctaskout) | New or changed tasks (not those of a confidential item) |
+| `documents` | list of [CommitteeDocumentOut](#committeedocumentout) | New or changed documents, photos and links as metadata, files through `file_url` |
+| `appointments` | list of [SyncAppointmentOut](#syncappointmentout) | New or changed appointments and invitations |
+| `bylaw_versions` | list of [SyncBylawVersionOut](#syncbylawversionout) | New or changed versions of the regulations in the state `in_force` or `superseded` with their outline; a version that leaves these states comes in `deleted` |
+| `minutes` | list of [CommitteeMinutesOut](#committeeminutesout) | The closed minutes (state `signing` or `final`) of the meetings in `meetings`, without confidential entries, with `birthdays` and `links` empty and `deferred_topics` and `wanted_topics` limited to the topics that are public today. A meeting that is no longer closed comes without minutes; the app then drops the ones it holds |
+| `deleted` | list of [CommitteeDeletedOut](#committeedeletedout) | Deleted objects and those that became confidential; a deleted meeting takes its sections, attendance, items, decisions, tasks, documents and minutes along, an item that became confidential comes with its decisions, tasks and documents one by one; a deleted regulation comes as one `bylaw_version` for each of its versions in force or superseded |
+
+### CommitteeDeletedOut
+
+An object of the committee that was deleted or that the app may no longer keep.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | `meeting`, `topic`, `item`, `decision`, `task`, `document`, `appointment` or `bylaw_version` |
+| `id` | UUID | Id of the object |
+
+### SyncMeetingOut
+
+A meeting with sections and attendance; its items come as entries of their own.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | Title |
+| `day` | date | Day |
+| `starts_at` | text? | Start `HH:MM` |
+| `ends_at` | text? | End `HH:MM` |
+| `location` | text? | Place |
+| `online_url` | text? | Address for joining online |
+| `status` | text | [`MeetingStatus`](#meetingstatus); in `signing` and `final` the minutes come along in `minutes` |
+| `previous_meeting_id` | UUID? | previous meeting |
+| `chair` | [CommitteePersonOut](#committeepersonout)? | chair |
+| `minutes_by` | [CommitteePersonOut](#committeepersonout)? | minute taker |
+| `finalised_at` | timestamp? | when the minutes were closed |
+| `sections` | list of [SyncSectionOut](#syncsectionout) | Sections of the meeting |
+| `attendance` | list of [SyncAttendanceOut](#syncattendanceout) | Attendance |
+| `rules` | [CommitteeRulesOut](#committeerulesout) | Rules of procedure of the meeting (#754); the app counts the quorum from the attendance, or reads it from `minutes.meeting.quorum` of closed minutes |
+| `assembly` | [AssemblyRulesOut](#assemblyrulesout) | kind and rules of a general meeting (#755) |
+| `published_on` | date? | day of the invitation |
+| `voters_present` | number? | people entitled to vote present |
+| `guests` | number? | guests |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### SyncSectionOut
+
+A section inside a meeting, with the name it had when the meeting was made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `rubric_id` | UUID? | Rubric it came from |
+| `name` | text | Name |
+| `position` | number | Place in the order, from 0 |
+| `blocks` | list of text | Building blocks: `appointments` (the app fills it from the appointments it holds) and `birthdays` (birthdays stay online) |
+
+### SyncAttendanceOut
+
+How a person is expected at or took part in a meeting.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `membership_id` | UUID? | Member of the group, `null` for a name |
+| `name` | text? | Free name, `null` for a member |
+| `display_name` | text? | Name of the member or the free text, as at the last change of the meeting |
+| `status` | text | [`AttendanceStatus`](#attendancestatus): `expected`, `present`, `online`, `excused`, `absent` or `guest` |
+
+### SyncItemOut
+
+An agenda item that is not confidential.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `meeting_id` | UUID | Meeting |
+| `section_id` | UUID | Section of the meeting |
+| `topic_id` | UUID? | Topic it deals with; a topic the app does not hold (confidential) is ignored |
+| `position` | number | Place in its section, from 0. With the `position` of the section it gives the order of the agenda, the number is the place among the items the app holds, from 1 |
+| `title` | text | Title |
+| `preparation` | text? | Written before the meeting (Markdown) |
+| `result` | text? | Added in the meeting (Markdown) |
+| `outcome` | text | [`ItemOutcome`](#itemoutcome): `open`, `done` or `deferred` |
+| `version` | number | counts every change; send it back with a change |
+| `links` | list of [CommitteeProjectLinkOut](#committeeprojectlinkout) | linked projects (#772), in the order they were made; redacted without `organisation.lesen` (`label` = `Verknüpftes Projekt`, no `project_id`, `status` or `adopted`). Changing a link does not raise `version`, but renumbers the item in the sync |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### SyncDecisionOut
+
+A decision of a meeting, not one of a confidential item.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `meeting_id` | UUID | Meeting |
+| `item_id` | UUID? | Item |
+| `year` | number | Year of the meeting |
+| `number` | text? | `2026-007`, given on closing; `null` before |
+| `text` | text | Text of the decision |
+| `result` | text | [`DecisionResult`](#decisionresult): `accepted` or `rejected` |
+| `votes_yes` | number? | Yes votes |
+| `votes_no` | number? | No votes |
+| `votes_abstain` | number? | Abstentions |
+| `amount` | text? | Amount in euros, e.g. `349.90` |
+| `condition` | text? | Condition |
+| `majority` | [Majority](#majority) | Majority of the valid votes (abstentions do not count) the decision needed (#754) |
+| `casting_vote` | [CommitteeCastingVoteOut](#committeecastingvoteout) | whether the chair broke a tie with the deciding vote, and for which result |
+| `quorate` | bool? | whether the committee was quorate when the decision was noted; a mark only, it never blocks. `null` when unknown (taken-over minutes, decisions before #754) |
+| `kind` | [DecisionKind](#decisionkind) | kind of the decision (#755) |
+| `discharge_body` | text? | body that is discharged |
+| `announced` | bool | named in the invitation |
+| `replaced_by_id` | UUID? | The later decision that replaces this one; `null` when that one is confidential. What a decision replaces the app finds by this field on the others |
+| `links` | list of [CommitteeProjectLinkOut](#committeeprojectlinkout) | linked projects (#772), in the order they were made; redacted without `organisation.lesen` (`label` = `Verknüpftes Projekt`, no `project_id`, `status` or `adopted`). Changing a link does not raise `version`, but renumbers the decision in the sync |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### CommitteeSyncTaskOut
+
+A task that came out of a meeting, not one of a confidential item.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `meeting_id` | UUID | Meeting it came out of |
+| `item_id` | UUID? | Item |
+| `title` | text | Title |
+| `note` | text? | Note (Markdown) |
+| `due_on` | date? | due on |
+| `status` | text | [`CommitteeTaskStatus`](#committeetaskstatus): `open`, `in_progress`, `done` or `dropped` |
+| `completed_at` | timestamp? | when it was completed |
+| `assignees` | list of [CommitteeTaskAssigneeOut](#committeetaskassigneeout) | responsible people; `label` as at the last change of the task |
+| `handover` | [SyncTaskHandoverOut](#synctaskhandoverout)? | set when the task was handed over to a project (then it is `done`) |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |
+
+### SyncTaskHandoverOut
+
+Where a task was handed over to; the title lies in the other module.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | text | Kind of the new task, `organisation.task` |
+| `id` | UUID | Id of the new task in its module |
+
+### SyncBylawVersionOut
+
+A version of a regulation in the state `in_force` or `superseded` with its outline (#800). All fields of [CommitteeBylawVersionDetailOut](#committeebylawversiondetailout) (`id`, `bylaw_id`, `status`, `label`, `adopted_on`, `adopted_by`, `in_force_from`, `decision_id`, `based_on_id`, `created_at`, `updated_at`, `sections`, with the same meaning; `decision_id` only while the decision enters the sync) and in addition:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `bylaw_kind` | text | [`BylawKind`](#bylawkind) of the regulation: `statute`, `procedure`, `youth`, `fees` or `other` |
+| `bylaw_title` | text | Title of the regulation, e.g. `Satzung` |
+| `bylaw_sort` | number | Place of the regulation in the list |
+
+### SyncAppointmentOut
+
+An appointment or invitation without the figures the pages compute (`hints`, project).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id |
+| `title` | text | Title |
+| `host` | text? | Host |
+| `location` | text? | Place |
+| `starts_on` | date | first day |
+| `ends_on` | date? | last day of a multi-day appointment |
+| `starts_at` | text? | Start `HH:MM` |
+| `ends_at` | text? | End `HH:MM` |
+| `meeting_point` | text? | Meeting point |
+| `meeting_at` | text? | Meeting time `HH:MM` |
+| `origin` | text | [`AppointmentOrigin`](#appointmentorigin): `own` or `invitation` |
+| `status` | text | [`AppointmentStatus`](#appointmentstatus): `open`, `polling`, `accepted`, `declined` or `cancelled` |
+| `reply_sent` | bool | Reply to the invitation sent |
+| `terms` | text? | Terms (Markdown) |
+| `note` | text? | Markdown |
+| `link_kind` | text? | Kind of the linked object, `organisation.project` |
+| `link_id` | UUID? | Id of that object in its module |
+| `created_at` | timestamp | created |
+| `updated_at` | timestamp | last changed |

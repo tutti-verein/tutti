@@ -475,6 +475,9 @@ def test_retire_refuses_a_day_in_the_future(
     response = client.post(f"{LIST}/{item.id}/retire", data={"retired_on": "2999-01-01"})
 
     assert response.status_code == 400
+    # The error page sends modal-retry.js back to the dialog, the message goes to the field (#790)
+    assert "data-nw-form-error=" in response.text
+    assert 'data-field="retired_on"' in response.text
 
 
 def test_detail_offers_the_retire_dialog_with_the_write_permission(

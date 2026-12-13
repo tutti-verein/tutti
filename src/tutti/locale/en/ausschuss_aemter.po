@@ -1,0 +1,383 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the offices of the committee (#753): catalogue, terms, elections due, hints. tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Vorsitz"
+msgstr "Chair"
+
+msgid "Amt"
+msgstr "Office"
+
+msgid "Art der Besetzung"
+msgstr "Kind of seat"
+
+msgid "Gewählt am"
+msgstr "Elected on"
+
+msgid "Gewählt bis"
+msgstr "Elected until"
+
+msgid "Plätze mindestens"
+msgstr "Places at least"
+
+msgid "Plätze höchstens"
+msgstr "Places at most"
+
+msgid "Gehört zum Ausschuss"
+msgstr "Part of the committee"
+
+msgid "Besetzung durch"
+msgstr "Filled by"
+
+msgid "Amtsdauer in Jahren"
+msgstr "Term in years"
+
+msgid "Es gibt schon ein Amt mit diesem Namen."
+msgstr "There already is an office with this name."
+
+msgid "Die Mindestzahl der Plätze liegt zwischen 0 und {limit}."
+msgstr "The minimum number of places is between 0 and {limit}."
+
+msgid "Die Höchstzahl der Plätze liegt zwischen der Mindestzahl und {limit}."
+msgstr "The maximum number of places is between the minimum and {limit}."
+
+msgid "Die Amtsdauer liegt zwischen 1 und {limit} Jahren."
+msgstr "The term is between 1 and {limit} years."
+
+msgid "Der Verweis"
+msgstr "The reference"
+
+msgid "Diese Personen halten mehr als zwei Ämter."
+msgstr "These people hold more than two offices."
+
+msgid "Die Vorsitzämter sind mit weniger als zwei Personen besetzt."
+msgstr "The chair offices are held by fewer than two people."
+
+msgid "Diese Personen halten ein Amt außerhalb des Ausschusses (etwa Kassenprüfung) und zugleich eines im Ausschuss."
+msgstr "These people hold an office outside the committee (such as auditing) and one inside it."
+
+msgid "Diese Personen sitzen im Ausschuss, haben aber keine Rolle mit dem Recht, die Protokolle zu lesen. Ämter vergeben keine Rechte."
+msgstr "These people sit on the committee but have no role that lets them read the minutes. Offices grant no rights."
+
+msgid "1. Vorsitz"
+msgstr "1st chair"
+
+msgid "2. Vorsitz"
+msgstr "2nd chair"
+
+msgid "Kassier"
+msgstr "Treasurer"
+
+msgid "Dirigent"
+msgstr "Conductor"
+
+msgid "Jugendleitung"
+msgstr "Youth leader"
+
+msgid "Beisitzer"
+msgstr "Assessor"
+
+msgid "Kassenprüfer"
+msgstr "Auditor"
+
+msgid "Das Ende der Amtszeit"
+msgstr "The end of the term"
+
+msgid "Dieses Amt gehört nicht zur Gruppe."
+msgstr "This office does not belong to the group."
+
+msgid "Amt {name}"
+msgstr "Office {name}"
+
+msgid "Wahlen"
+msgstr "Elections"
+
+msgid "Ämter"
+msgstr "Offices"
+
+msgid "Die Mindestzahl der Plätze fehlt."
+msgstr "The minimum number of places is missing."
+
+msgid "Die Höchstzahl der Plätze fehlt."
+msgstr "The maximum number of places is missing."
+
+msgid "Die Amtsdauer fehlt."
+msgstr "The term is missing."
+
+msgid "Amt „{name}“ angelegt."
+msgstr "Office “{name}” created."
+
+msgid "{num} Amt angelegt."
+msgid_plural "{num} Ämter angelegt."
+msgstr[0] "{num} office created."
+msgstr[1] "{num} offices created."
+
+msgid "Alle üblichen Ämter gibt es schon."
+msgstr "All the usual offices exist already."
+
+msgid "Amt gespeichert."
+msgstr "Office saved."
+
+msgid "Amt „{name}“ gelöscht."
+msgstr "Office “{name}” deleted."
+
+msgid "Wahl"
+msgstr "Election"
+
+msgid "Bestellung"
+msgstr "Appointment"
+
+msgid "gewählt"
+msgstr "elected"
+
+msgid "bestellt"
+msgstr "appointed"
+
+msgid "Ersatzwahl"
+msgstr "By-election"
+
+msgid "kommissarisch"
+msgstr "Acting"
+
+msgid "Diese Art der Besetzung gibt es nicht."
+msgstr "This kind of seat does not exist."
+
+msgid "Diese Besetzungsart gibt es nicht."
+msgstr "This way of filling an office does not exist."
+
+msgid "Dieses Amt gibt es nicht."
+msgstr "This office does not exist."
+
+msgid "Hinweise zur Besetzung"
+msgstr "Notes on the line-up"
+
+msgid "Vorschlag aus der Amtsdauer des Amts, änderbar."
+msgstr "Suggested from the term of the office, you can change it."
+
+msgid "Ende der Amtszeit. Ersatzwahl und kommissarisch gelten bis zur nächsten Mitgliederversammlung."
+msgstr "End of the term. By-elections and acting seats hold until the next general meeting."
+
+msgid "%(held)s von mindestens %(min)s besetzt"
+msgstr "%(held)s of at least %(min)s filled"
+
+msgid "%(num)s Person fehlt"
+msgid_plural "%(num)s Personen fehlen"
+msgstr[0] "%(num)s person missing"
+msgstr[1] "%(num)s people missing"
+
+msgid "Amtszeit endet"
+msgstr "Term ends"
+
+msgid "Wahlen fällig"
+msgstr "Elections due"
+
+msgid "Was die nächste Mitgliederversammlung entscheiden muss: Ämter, deren Amtszeit bis zum Stichtag endet, Ersatzwahlen und kommissarische Besetzungen sowie Plätze, die niemand hält. Ämter, die der Ausschuss bestellt, stehen getrennt darunter."
+msgstr "What the next general meeting has to decide: offices whose term ends by the cut-off day, by-elections and acting seats, and places nobody holds. Offices the committee appoints are listed separately below."
+
+msgid "Ämterchronik"
+msgstr "Office chronicle"
+
+msgid "Stichtag"
+msgstr "Cut-off day"
+
+msgid "Der Stichtag ist die nächste Mitgliederversammlung aus den Einstellungen."
+msgstr "The cut-off day is the next general meeting from the settings."
+
+msgid "Noch keine Mitgliederversammlung eingetragen, der Stichtag ist ein Jahr ab heute."
+msgstr "No general meeting is entered yet, the cut-off day is a year from today."
+
+msgid "Der Stichtag ist von Hand gewählt."
+msgstr "The cut-off day was chosen by hand."
+
+msgid "Zu den Einstellungen"
+msgstr "To the settings"
+
+msgid "Bis zum %(day)s ist keine Wahl fällig."
+msgstr "No election is due by %(day)s."
+
+msgid "Alle Ämter sind besetzt und keine Amtszeit endet bis dahin."
+msgstr "All offices are filled and no term ends by then."
+
+msgid "Fällige Amtszeiten"
+msgstr "Terms due"
+
+msgid "bis zur nächsten Versammlung"
+msgstr "until the next meeting"
+
+msgid "Unbesetzte Plätze"
+msgstr "Vacant places"
+
+msgid "%(num)s Amtszeit endet"
+msgid_plural "%(num)s Amtszeiten enden"
+msgstr[0] "%(num)s term ends"
+msgstr[1] "%(num)s terms end"
+
+msgid "%(num)s Amt hat zu wenige Personen"
+msgid_plural "%(num)s Ämter haben zu wenige Personen"
+msgstr[0] "%(num)s office has too few people"
+msgstr[1] "%(num)s offices have too few people"
+
+msgid "Von der Mitgliederversammlung zu wählen"
+msgstr "To be elected by the general meeting"
+
+msgid "Vom Ausschuss zu bestellen"
+msgstr "To be appointed by the committee"
+
+msgid "Diese Ämter besetzt der Ausschuss selbst, die Mitgliederversammlung wählt sie nicht."
+msgstr "The committee fills these offices itself, the general meeting does not elect them."
+
+msgid "Fällige Bestellungen"
+msgstr "Appointments due"
+
+msgid "Dazu %(num)s Besetzung, die der Ausschuss selbst bestellt."
+msgid_plural "Dazu %(num)s Besetzungen, die der Ausschuss selbst bestellt."
+msgstr[0] "Plus %(num)s appointment the committee makes itself."
+msgstr[1] "Plus %(num)s appointments the committee makes itself."
+
+msgid "Vorschlag: der Tag der nächsten Mitgliederversammlung aus den Einstellungen, änderbar. Ersatzwahl und kommissarisch gelten bis dahin."
+msgstr "Suggestion: the day of the next general meeting from the settings, can be changed. By-election and acting hold until then."
+
+msgid "Ersatzwahl und kommissarisch gelten bis zur nächsten Mitgliederversammlung. Ihr Tag ist in den Einstellungen noch nicht eingetragen, das Feld kann leer bleiben."
+msgstr "By-election and acting hold until the next general meeting. Its day is not set in the settings yet, the field may stay empty."
+
+msgid "überbesetzt"
+msgstr "overstaffed"
+
+msgid "%(num)s Person über der Höchstzahl"
+msgid_plural "%(num)s Personen über der Höchstzahl"
+msgstr[0] "%(num)s person above the maximum"
+msgstr[1] "%(num)s people above the maximum"
+
+msgid "Diese Ämter haben mehr Personen als Plätze (überbesetzt)."
+msgstr "These offices have more people than places (overstaffed)."
+
+msgid "Zu den Wahlen"
+msgstr "To the elections"
+
+msgid "Bis %(day)s ist keine Wahl fällig."
+msgstr "No election is due by %(day)s."
+
+msgid "Wer welches Amt wann innehatte, auch frühere Amtsinhaber. Grundlage für Jubiläen und Ehrungen."
+msgstr "Who held which office when, former holders included. A basis for anniversaries and honours."
+
+msgid "Alle Ämter"
+msgstr "All offices"
+
+msgid "im Amt"
+msgstr "in office"
+
+msgid "gewählt bis %(day)s"
+msgstr "elected until %(day)s"
+
+msgid "Dazu gibt es keinen Eintrag."
+msgstr "There is no entry for this."
+
+msgid "Alle Ämter zeigen"
+msgstr "Show all offices"
+
+msgid "Noch keine Ämter besetzt."
+msgstr "No office is filled yet."
+
+msgid "Sobald die Besetzung Ämter nennt, steht hier, wer sie wann innehatte."
+msgstr "As soon as the line-up names offices, this shows who held them when."
+
+msgid "Ämterchronik von %(name)s"
+msgstr "Office chronicle of %(name)s"
+
+msgid "Amt „%(name)s“ wirklich löschen? Die Personen bleiben in der Besetzung, ihre Amtszeit bleibt erhalten."
+msgstr "Really delete the office “%(name)s”? The people stay in the line-up and keep their term."
+
+msgid "Noch keine Ämter."
+msgstr "No offices yet."
+
+msgid "Lege die Ämter deiner Satzung an oder starte mit den üblichen: Vorsitz, Kassier, Schriftführung, Dirigent, Jugendleitung, Beisitzer und Kassenprüfer. Alles lässt sich ändern."
+msgstr "Create the offices of your statute or start with the usual ones: chair, treasurer, secretary, conductor, youth leader, assessors and auditors. Everything can be changed."
+
+msgid "Nächste Mitgliederversammlung"
+msgstr "Next general meeting"
+
+msgid "Stichtag für „Wahlen fällig“: Ämter, deren Amtszeit bis dahin endet, stehen dort. Leer: ein Jahr ab heute."
+msgstr "Cut-off day for “Elections due”: offices whose term ends by then are listed there. Empty: a year from today."
+
+msgid "Eine Person hat mehr als zwei Ämter"
+msgstr "A person holds more than two offices"
+
+msgid "Die Vorsitzämter sind mit weniger als zwei Personen besetzt"
+msgstr "The chair offices are filled with fewer than two people"
+
+msgid "Jemand hält ein Amt außerhalb des Ausschusses (etwa Kassenprüfung) und zugleich eines darin"
+msgstr "Somebody holds an office outside the committee (such as audit) and one inside it"
+
+msgid "Hinweise sperren nichts, sie stehen nur auf den Seiten Besetzung und Wahlen fällig."
+msgstr "Notes block nothing, they only appear on the pages Line-up and Elections due."
+
+msgid "z. B. § 8 Abs. 2"
+msgstr "e.g. § 8 para. 2"
+
+msgid "Wo die Satzung das Amt nennt. Mit einer eingetragenen Satzung wird daraus ein Link."
+msgstr "Where the statute names the office. With a statute entered, this becomes a link."
+
+msgid "Die Ämter des Vereins nach der Satzung: wie viele Personen, wie lange die Amtszeit dauert und wer sie besetzt. Die Besetzung ordnet Personen den Ämtern zu. Ämter vergeben keine Rechte, die kommen nur aus Rollen."
+msgstr "The offices of the club by its statute: how many people, how long the term lasts and who fills them. The line-up assigns people to the offices. Offices grant no rights, those come from roles only."
+
+msgid "Übliche Ämter anlegen"
+msgstr "Create the usual offices"
+
+msgid "Neues Amt"
+msgstr "New office"
+
+msgid "Nicht im Ausschuss"
+msgstr "Not in the committee"
+
+msgid "%(min)s–%(max)s Plätze"
+msgstr "%(min)s–%(max)s places"
+
+msgid "Amtsdauer"
+msgstr "Term"
+
+msgid "%(num)s Jahr"
+msgid_plural "%(num)s Jahre"
+msgstr[0] "%(num)s year"
+msgstr[1] "%(num)s years"
+
+msgid "%(num)s Person im Amt"
+msgid_plural "%(num)s Personen im Amt"
+msgstr[0] "%(num)s person in office"
+msgstr[1] "%(num)s people in office"
+
+msgid "%(held)s von %(num)s Platz"
+msgid_plural "%(held)s von %(num)s Plätzen"
+msgstr[0] "%(held)s of %(num)s place"
+msgstr[1] "%(held)s of %(num)s places"
+
+msgid "%(held)s von %(min)s–%(max)s Plätzen"
+msgstr "%(held)s of %(min)s–%(max)s places"
+
+msgid "– kein Amt –"
+msgstr "– no office –"
+
+msgid "Die Ämter legst du unter „Ämter“ in der Verwaltung an."
+msgstr "You create the offices under “Offices” in the administration."
+
+msgid "Leer lassen, wenn der Name des Amts genügt."
+msgstr "Leave empty if the name of the office is enough."
+
+msgid "Amtszeit"
+msgstr "Term of office"
+
+msgid "Von und Bis sind die Zeit im Ausschuss, die Amtszeit steht darüber."
+msgstr "From and To are the time in the committee, the term of office is above."
+
+msgid "Amtszeit abgelaufen"
+msgstr "Term has ended"
+
+msgid "Ohne Amt"
+msgstr "No office"
+
+msgid "im Ausschuss"
+msgstr "in the committee"

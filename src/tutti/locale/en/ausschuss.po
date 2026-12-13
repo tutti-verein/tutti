@@ -32,11 +32,61 @@ msgstr "View and tick off your own tasks from meetings"
 msgid "Sitzungen, Protokolle, Beschlüsse und Aufgaben des Ausschusses."
 msgstr "Meetings, minutes, decisions and tasks of the committee."
 
-msgid "Noch keine Sitzungen."
-msgstr "No meetings yet."
+msgid "Beschluss {name}"
+msgstr "Decision {name}"
 
-msgid "Sitzungen, Tagesordnungen und Protokolle kommen mit den nächsten Ausbaustufen des Moduls."
-msgstr "Meetings, agendas and minutes come with the next stages of the module."
+msgid "Aufgabe {name}"
+msgstr "Task {name}"
 
-msgid "Sitzungen, Protokolle, Beschlüsse und Aufgaben des Vereinsausschusses."
-msgstr "Meetings, minutes, decisions and tasks of the club committee."
+msgid "Unterschrift in {name}"
+msgstr "Signature in {name}"
+
+msgid "Verweis {name}"
+msgstr "Link {name}"
+
+msgid "Termin {name}"
+msgstr "Appointment {name}"
+
+msgid "Geburtstag {name}"
+msgstr "Birthday {name}"
+
+msgid "{num} Dokument oder Foto von Sitzungen übersprungen."
+msgid_plural "{num} Dokumente oder Fotos von Sitzungen übersprungen."
+msgstr[0] "{num} document or photo of meetings skipped."
+msgstr[1] "{num} documents or photos of meetings skipped."
+
+msgid "{label} übersprungen: ungültige Angaben."
+msgstr "{label} skipped: invalid data."
+
+msgid "Rubrik {name}"
+msgstr "Rubric {name}"
+
+msgid "Sitz {name}"
+msgstr "Seat {name}"
+
+msgid "Thema {name}"
+msgstr "Topic {name}"
+
+msgid "Sitzung {name}"
+msgstr "Meeting {name}"
+
+msgid "Anwesenheit in {name}"
+msgstr "Attendance in {name}"
+
+msgid "Punkt {name}"
+msgstr "Item {name}"
+
+msgid "{label} übersprungen: der zugehörige Punkt wurde nicht übernommen."
+msgstr "{label} skipped: the agenda item it belongs to was not imported."
+
+msgid "Vorlage {name} ist nicht mehr die Standardvorlage: es gibt schon eine."
+msgstr "Template {name} is no longer the default template: there already is one."
+
+msgid "Das Protokollabbild von {name} ist zu groß und wurde nicht übernommen."
+msgstr "The snapshot of the minutes of {name} is too large and was not imported."
+
+msgid "Hat eine Gruppe den Ausschuss eingeschaltet, enthält der Export auch dessen vertrauliche Punkte, Beschlüsse und Aufgaben. Er ist den Besitzern des Kontos vorbehalten, gib die Datei nur an Personen weiter, die das lesen dürfen."
+msgstr "If a group has switched on the committee, the export also contains its confidential items, decisions and tasks. It is reserved for the owners of the account, pass the file on only to people who may read it."
+
+msgid "{name}: Das Ziel der Übergabe fehlt im Archiv, der Verweis entfällt."
+msgstr "{name}: The target of the hand-over is missing in the archive, the reference is dropped."

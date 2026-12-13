@@ -79,7 +79,7 @@ Ein Abgleich lohnt sich beim Start, nach dem Zurückkehren aus dem Hintergrund u
 
 1. Anlegen mit `POST /g/{slug}/setlists`, bei Bedarf gleich mit `entries`. Das Stück-Suchfeld nutzt `GET /g/{slug}/scores?q=…`, die `id` des Treffers ist die `score_set_id` des Eintrags.
 2. Speichern mit `PUT /g/{slug}/setlists/{setlist_id}`: Die App schickt Angaben und **die ganze Liste** der Einträge in der Reihenfolge, wie sie sie zeigt. So sind Umsortieren, Hinzufügen und Entfernen ein Aufruf und nie halb gespeichert.
-3. Nach dem Auftritt `POST …/played`. Die Setlist ist danach schreibgeschützt (`409` bei `PUT`), zeigt aber den Stand von damals. Für Korrekturen `POST …/reopen`.
+3. Nach dem Auftritt `POST …/played`. Die Setlist ist danach schreibgeschützt (`409` bei `PUT`), zeigt aber den Stand von damals. Nur die Aufnahmen (`recordings`) lassen sich weiter ändern: `PUT …/recordings` mit der ganzen Liste (oder `PUT` mit den unveränderten Angaben, ohne `entries`). Für Korrekturen `POST …/reopen`.
 4. `GET …/gema.csv` liefert die Musikfolge für die GEMA.
 
 ## Import-Assistent
@@ -343,6 +343,154 @@ Für Veranstaltungen, die jedes Jahr wiederkommen (#448). Die Routen brauchen `o
 4. **Nächstes Mal planen ohne Vorlage:** `POST …/projects/{project_id}/copy` mit `name` und neuem `anchor` kopiert das Projekt auf den neuen Tag, Kontakte und der Infozettel (Texte, Schalter, Ansprechpartner, Orte der Bereiche) kommen mit, Stände und Haken nicht. Eine Vorlage übernimmt Texte und Schalter, nie den Ansprechpartner.
 5. **Verschieben:** `POST …/projects/{project_id}/shift` mit `anchor` (neuer Tag) oder `days` (Anzahl, nicht 0). Alle Tage des Projekts ziehen mit, das Protokoll nennt das Ereignis `shifted`.
 
+## Ausschuss einrichten
+
+Einmal je Gruppe, bevor die erste Sitzung entsteht (#593). Alle Routen brauchen `ausschuss.vorlagen` und das Modul `ausschuss`; sie stehen in der App unter Verwaltung.
+
+1. **Rubriken:** `POST …/committee/rubrics/defaults` legt die üblichen Rubriken an (Vorstand, Musik, Jugend, …) und ergänzt nur, was fehlt. Eigene kommen mit `POST …/committee/rubrics` und `name`, `POST …/committee/rubrics/order` sortiert sie. Eine benutzte Rubrik lässt sich nur archivieren.
+2. **Vorlage:** `POST …/committee/templates` mit `name`, `title`, `location`, Zeiten und `sections` (je Rubrik die Bausteine und eine Textvorgabe). Die erste Vorlage ist der Standard, `is_default` stellt eine andere ein. `POST …/templates/{committee_template_id}/copy` kopiert sie.
+3. **Besetzung:** `POST …/committee/seats` je Person mit `membership_id` (oder freiem `name`), `function` und `short_name`. Daraus entsteht die Teilnehmerliste neuer Sitzungen. Die Besetzung vergibt keine Rechte: Wer die Protokolle lesen soll, braucht eine Rolle mit `ausschuss.lesen`. `PATCH …/seats/{seat_id}` mit `active_to` lässt jemanden ausscheiden.
+
+## Sitzung planen
+
+Vor der Sitzung (#594). Die Einrichtung (Rubriken, Vorlage, Besetzung) steht davor, siehe [Ausschuss einrichten](#ausschuss-einrichten). Lesen braucht `ausschuss.lesen`, alles Planen `ausschuss.schreiben`, Sitzung löschen `ausschuss.freigeben`, Vorlage speichern `ausschuss.vorlagen`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Anlegen:** `POST …/committee/meetings` mit `day`, optional `template_id` (sonst die Standardvorlage). Titel, Ort und Zeiten kommen aus der Vorlage, wo sie fehlen, die Rubriken werden zu Abschnitten, die Besetzung des Tages zur Teilnahme mit Status `expected`. Ohne Titel und ohne Vorlage antwortet der Server mit `422`.
+2. **Punkte:** `POST …/meetings/{meeting_id}/items` mit `section_id` und `title` (die Vorbereitung beginnt mit der Textvorgabe der Vorlage). Ändern und Löschen laufen über `PATCH` und `DELETE …/items/{committee_item_id}` und tragen die `version` des Punkts: Hat jemand ihn inzwischen geändert, antwortet der Server mit `409`; die App lädt die Sitzung neu und zeigt beide Stände.
+3. **Reihenfolge:** `POST …/meetings/{meeting_id}/order` mit `sections` und `items` (je Abschnitt die Punkte in Reihenfolge) sortiert alles in einem Aufruf, ein Punkt unter einem anderen Abschnitt wandert dorthin.
+4. **Offene Punkte übernehmen:** `GET …/meetings/{meeting_id}/carry-over` zeigt die offenen Punkte der vorigen Sitzung, `POST` mit `item_ids` übernimmt die gewählten in den Abschnitt derselben Rubrik.
+5. **Eigene Teilnahme:** `PUT …/meetings/{meeting_id}/attendance/me` mit `present`, `online` oder `excused`. Wer am Tag nicht in der Besetzung sitzt, bekommt `422`; eine Sitzung, die nicht geplant ist oder läuft, ebenso. Dafür genügt `ausschuss.lesen`.
+6. **Absagen und Vorlage:** `POST …/cancel` sagt eine geplante oder laufende Sitzung ab, `POST …/reinstate` setzt sie wieder an. `POST …/save-as-template` mit `name` speichert den Aufbau (ohne Punkte und Personen) als neue Vorlage.
+
+**Vertraulichkeit:** Punkte mit `confidential: true` fehlen ohne `ausschuss.vertraulich` vollständig, auch in den Zählungen (`items`) und in der Nummerierung (`number`); ihre Ids antworten mit `404`. Einen Punkt vertraulich setzen verlangt das Recht (`403`). Ein KI-Assistent über den [MCP-Server](../mcp.md) hat `ausschuss.vertraulich` nie, auch wenn das Mitglied es hat (#602): Für ihn gilt alles hier wie ohne das Recht, auch für `call_api`; kein Header und kein Parameter der Anfrage schaltet das ein oder aus. Ein geschlossenes Protokoll (`signing`, `final`) und eine neuere Version eines Punkts antworten mit `409`.
+
+## Protokoll führen
+
+In und nach der Sitzung (#595). Schreiben braucht `ausschuss.schreiben`, Abschluss und Wieder öffnen zusätzlich `ausschuss.freigeben`, Lesen `ausschuss.lesen`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Starten:** `POST …/meetings/{meeting_id}/status` mit `status: running`. Zurück nach `planned` geht, solange die Sitzung läuft.
+2. **Teilnahme:** `PUT …/meetings/{meeting_id}/attendances` mit `entries` ersetzt die ganze Liste (Mitglieder per `membership_id`, Gäste per `name`, je mit `status`). Wer fehlt, wird entfernt.
+3. **Punkte bearbeiten:** `PATCH …/items/{committee_item_id}` mit `version`, `result` und `outcome` (`open`, `done`, `deferred`). `deferred` legt den Punkt in den Themenspeicher. Bei `409` wegen einer fremden Version enthält die Antwort `detail`, `current` (den Punkt des Servers) und `submitted` (die eigenen Felder): Die App zeigt beide Stände, der Nutzer entscheidet und sendet mit der neuen `version` erneut.
+4. **Zur Durchsicht:** `status: review`; zurück nach `running` geht.
+5. **Prüfen:** `GET …/meetings/{meeting_id}/checks` nennt Punkte ohne Ergebnis, Aufgaben ohne Person und eine fehlende nächste Sitzung. Die Hinweise sperren den Abschluss nie.
+6. **Abschließen:** `status: final` (mit `ausschuss.freigeben`), optional mit `next_meeting` (`day`, `template_id`). Der Server schreibt den Schnappschuss, sperrt das Protokoll (danach `409` bei Änderungen) und legt die nächste Sitzung an. Ist in der Sitzung eine Person für die Leitung oder die Protokollführung eingetragen, ist das Ergebnis `status: signing`, sonst `final`.
+7. **Unterschreiben (nur bei `signing`, #756):** `GET …/meetings/{meeting_id}/signatures` nennt die verlangten Zeilen (`required`, mit `can_sign`), die Prüfsumme `snapshot_sha256` und die schon gegebenen Unterschriften; `GET …/committee/mine/signatures` zeigt, was von einem Mitglied verlangt wird („Wartet auf Unterschrift“). `POST …/meetings/{meeting_id}/signatures` mit `role`, `kind` (`drawn` mit `svg`, oder `confirmed`, wo die Gruppe es erlaubt) und der gesehenen `snapshot_sha256` gibt die eigene Unterschrift (`201`); nur für sich selbst, die Protokollführung unterschreibt für eine Person ohne Konto an ihrem Gerät (`on_device`). Nach der letzten Unterschrift ist das Protokoll `final`. `409` bei einem anderen Status, einer schon unterschriebenen Zeile oder veralteter Prüfsumme (dann das Protokoll neu laden), `403` für fremde Zeilen und immer für den MCP-Server. Alle drei Routen antworten `404`, solange das Protokoll nicht `signing` oder `final` ist (auch `POST` in `review`, nicht `409`). Die Zeichnung (`drawing`) liefert die API nur bei der eigenen Unterschrift. `GET …/verify` prüft die Prüfsummen (auch die über die Felder jeder Unterschrift), die Einstellungen der Gruppe stehen unter `…/committee/signing-settings`.
+8. **Wieder öffnen:** `status: review` mit `reason` (Pflicht, `ausschuss.freigeben`) öffnet ein geschlossenes Protokoll (`signing` oder `final`) wieder und lässt alle Unterschriften verfallen. Die frühere Fassung bleibt unter `…/meetings/{meeting_id}/versions` und `…/versions/{version_id}/minutes` (Kopf-Status `superseded`) lesbar.
+9. **Lesen:** `GET …/meetings/{meeting_id}/minutes` liefert das Protokoll in einem Stück. Eine abgeschlossene Sitzung antwortet aus dem Schnappschuss, eine offene aus den Live-Daten. Vertrauliche Punkte fehlen ohne `ausschuss.vertraulich`.
+
+### Altes Protokoll übernehmen
+
+Ein Protokoll, das vor der App entstand (#603), wird als übernommene Sitzung (`imported: true`) abgelegt. Schreiben braucht `ausschuss.schreiben`, Abschließen `ausschuss.freigeben`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Einfacher Weg:** `POST …/committee/meetings/import` (multipart) mit `day` (nicht in der Zukunft), `title` und `file` (PDF oder Bild), optional `confidential`. Mit `ausschuss.freigeben` ist die Sitzung sofort `final`, sonst ein Entwurf (`planned`). Das Original hängt als Dokument an der Sitzung; `confidential: true` braucht `ausschuss.vertraulich` (`403`), ein voller Speicher antwortet mit `409` (`quota_exceeded`).
+2. **Mit Inhalt:** `POST …/committee/meetings` mit `imported: true` legt die Sitzung ohne erwartete Besetzung und ohne Standardvorlage direkt im Status `review` an (Entwurf, das Protokoll ist sofort beschreibbar; `planned` und `running` sind gesperrt); Punkte, Aufgaben und Beschlüsse laufen über die üblichen Routen.
+3. **Abschließen:** `POST …/meetings/{meeting_id}/import-close` (`ausschuss.freigeben`) setzt die Sitzung aus `review` nach `final`, ohne Mail und ohne Unterschrift. Offene Aufgaben gelten als erledigt (Zeitpunkt: der Tag der Sitzung; eine übernommene Aufgabe lässt sich nicht wieder öffnen, `422`), Beschlüsse werden im Jahr der Sitzung in der Reihenfolge des Abschlusses nummeriert. `status: final` auf eine übernommene Sitzung antwortet mit `422`; eine nicht übernommene oder schon abgeschlossene oder abgesagte Sitzung ebenfalls. Ein KI-Assistent bekommt für `import-close` immer `403`.
+
+## Termine und Geburtstage des Ausschusses
+
+Für die Bausteine einer Sitzung (#596). Lesen braucht `ausschuss.lesen`, Schreiben `ausschuss.schreiben`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Termine:** `POST …/committee/appointments` mit `title` und `starts_on`. Ein eigener Termin (`origin: own`) ist `accepted` oder `cancelled`. Eine Einladung (`origin: invitation`) beginnt als `open`, wird zu `polling`, `accepted`, `declined` oder `cancelled`. `PATCH …/appointments/{appointment_id}` ändert, ein Statuswechsel setzt `reply_sent` zurück. Es gibt keine `version`: Die letzte Änderung gewinnt.
+2. **Projekt:** `project_id` verknüpft ein Projekt der Organisation, `project` in der Antwort nennt es. Beides braucht `organisation.lesen`; ohne das Recht ist `project` immer `null` und `project_id` ergibt `422`.
+3. **Hinweise:** `hints` der Liste zeigen Überschneidungen (`overlap`) und Termine am selben Wochenende (`same_weekend`) unter den Terminen der Antwort. Filter `status`, `from`, `to` verkleinern die Antwort und damit die Hinweise.
+4. **Geburtstage:** `POST …/committee/birthdays` mit `name` und `day`; `member_kind` ist `active`, `supporting` oder `honorary`, `gift_amount` ein Eurobetrag. Ein Geburtstag wird ein Jahr nach seinem Tag gelöscht, einen Verlauf gibt es nicht.
+5. **In der Sitzung:** Hat ein Abschnitt den Baustein `appointments` oder `birthdays`, liefert `GET …/meetings/{meeting_id}` ihren Inhalt je Abschnitt in `appointments` und `birthdays`. Eine abgeschlossene Sitzung zeigt den Stand beim Abschluss.
+
+## Aufgabe aus dem Protokoll anlegen und abhaken
+
+Für Aufgaben, die in einer Sitzung entstehen (#597). Lesen braucht `ausschuss.lesen`, Schreiben `ausschuss.schreiben`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Anlegen:** `POST …/committee/tasks` mit `item_id` (Punkt der Sitzung), `title` und optional `due_on`, `note` und `assignees`. Eine Person ist genau ein Mitglied (`membership_id`), ein Platz der Besetzung (`seat_id`, die Aufgabe gehört dem, der ihn innehat) oder ein freier Name (`name`); `tentative: true` schreibt `Max?` ins Protokoll. Neue Aufgaben gibt es nur, solange das Protokoll offen ist (`409`).
+2. **Frist:** Ohne `due_on` zeigt die Antwort in `suggested_due` den Tag der nächsten Sitzung. Der Wert ist nur ein Vorschlag, die App sendet ihn bei Gefallen als `due_on`.
+3. **Abhaken:** `PATCH …/tasks/{committee_task_id}` mit `status: done`. `completed_at` setzt der Server, jeder andere Status leert es. Status, Frist, Personen und Notiz bleiben auch nach dem Abschluss der Sitzung änderbar, der Titel nicht (`422`); Löschen geht dann nicht mehr (`409`).
+4. **Übersicht:** `GET …/committee/tasks` mit den Filtern `status`, `overdue`, `person`, `name` und `meeting`. Aufgaben vertraulicher Punkte fehlen ohne `ausschuss.vertraulich`, ihre Ids antworten mit `404`.
+
+## Aufgabe an die Organisation übergeben
+
+Eine Aufgabe aus dem Protokoll wird zur Aufgabe eines Projekts (#597). Das braucht `ausschuss.schreiben` und `organisation.schreiben`; ist die Organisation ausgeschaltet, antwortet der Server mit `404`.
+
+1. **Übergeben:** `POST …/committee/tasks/{committee_task_id}/handover` mit `project_id` eines offenen Projekts. Die Aufgabe muss offen sein (`open` oder `in_progress`), darf noch nicht übergeben sein und nicht zu einem vertraulichen Punkt gehören; das Projekt darf nicht abgeschlossen oder abgesagt sein (jeweils `422`). Ohne `organisation.schreiben` antwortet der Server mit `403`.
+2. **Ergebnis:** In der Organisation entsteht eine Aufgabe mit Titel, Frist und der ersten Person der Ausschuss-Aufgabe. Die Ausschuss-Aufgabe wird `done` und trägt `handover` mit `kind`, `id`, `label` und `path`; `label` und `path` sind ohne `organisation.lesen`, bei ausgeschalteter Organisation oder nach dem Löschen der neuen Aufgabe `null`. Einen späteren Abgleich gibt es nicht.
+
+## Alle meine Aufgaben
+
+Eine Liste der eigenen offenen Aufgaben über alle Module (#597). `GET …/mine/tasks` fasst die Aufgaben der Organisation (`organisation.eigene`) und des Ausschusses (`ausschuss.eigene`) zusammen, nach Fälligkeit sortiert, ohne Frist zuletzt. Die Liste ist nur lesend: Die App öffnet die Aufgabe über `path` (Seite der Web-App) oder bearbeitet sie mit den Endpunkten des Moduls (`GET|PATCH …/committee/mine/tasks`, siehe „Organisation: Meine Aufgaben“ für die Organisation). Gibt kein Modul der Gruppe dem Mitglied Aufgaben, antwortet der Server mit `404`.
+
+## Beschlussbuch
+
+Alle Beschlüsse der Sitzungen einer Gruppe, durchsuchbar (#597). Lesen braucht `ausschuss.lesen`, Schreiben `ausschuss.schreiben`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Festhalten:** `POST …/committee/items/{committee_item_id}/decisions` mit `text`, `result` (`accepted`, `rejected`), optional Stimmen, `amount`, `condition`. Solange das Protokoll offen ist, ist `number` `null`; Bearbeiten und Löschen gehen nur bei offenem Protokoll (`409`).
+2. **Nummer:** Beim Abschluss der Sitzung vergibt der Server `JJJJ-NNN` (etwa `2026-007`), fortlaufend je Gruppe und Jahr und auch bei gleichzeitigen Abschlüssen ohne Doppelte. Die Nummer bleibt, auch beim Wieder öffnen.
+3. **Ersetzen:** `replaces` nennt frühere Beschlüsse, die der neue ersetzt oder aufhebt. Beide Seiten verweisen aufeinander (`replaces`, `replaced_by`). `PATCH …/decisions/{decision_id}` mit nur `replaces` geht auch nach dem Abschluss.
+4. **Suchen:** `GET …/committee/decisions` mit `q`, `year`, `rubric`, `amount_min`, `amount_max`, `meeting`, `numbered`. Offene Protokolle stehen zuerst, danach neueste Nummer zuerst.
+5. **Exportieren:** `GET …/committee/decisions.csv` mit denselben Filtern; Semikolon, UTF-8 mit BOM, ohne Angabe nur nummerierte Beschlüsse (`numbered=true`). Beschlüsse vertraulicher Punkte fehlen in Liste und Datei ohne `ausschuss.vertraulich`.
+
+## Themenspeicher
+
+Themen sammeln, vorschlagen und aufnehmen (#598). Lesen braucht `ausschuss.lesen`, Einreichen und Aufnehmen `ausschuss.schreiben` (`403`); das Modul `ausschuss` muss eingeschaltet sein, sonst `404`. Vertrauliche Themen sieht nur, wer `ausschuss.vertraulich` hat (sonst `404`, in Listen fehlen sie), und nur damit lassen sie sich als vertraulich setzen (`403`).
+
+1. **Einreichen:** `POST …/committee/topics` mit `title` und optional `description`, `rubric_id`, `wanted_for` (Tag der Sitzung oder ein Tag, per Konvention der erste, des gewünschten Monats) und `confidential`. Das Thema hat den Stand `requested`; `GET …/committee/topics` listet ohne `status` alles außer `done`, mit `wanted_month=YYYY-MM` nur die für den Monat vorgemerkten.
+2. **Vorschläge:** `GET …/committee/meetings/{meeting_id}/topic-suggestions` nennt die Themen, die zur Sitzung passen: zuerst die für ihren Tag oder Monat gewünschten (`reason` `wanted`), dann `deferred` vor `open`.
+3. **Aufnehmen:** `POST …/committee/meetings/{meeting_id}/topics` mit `topic_ids` macht aus jedem Thema einen Punkt im Abschnitt seiner Rubrik; das Thema hat dann den Stand `scheduled`. Geht nur bei geplanter oder laufender Sitzung (`422`) und offenem Protokoll (`409`), ganz oder gar nicht.
+4. **Verlauf:** `GET …/committee/topics/{topic_id}` liefert in `history` jeden Punkt, der das Thema behandelt hat, mit Beschlüssen und Aufgaben. `PATCH` setzt `status` nur auf `requested` oder `done`; `DELETE` entfernt das Thema, die Punkte bleiben.
+5. **Zurückgestellt:** Setzt ein Punkt `outcome: deferred` (`PATCH …/items/{committee_item_id}`), entsteht das Thema im Stand `deferred` schon in diesem Moment und taucht in den Vorschlägen der nächsten Sitzung auf; der Abschluss der Sitzung sichert nur ab (Punkte ohne Thema, am Ablauf vorbei gesetzte Ergebnisse) und ändert nichts, was eine spätere Sitzung schon behandelt hat. Das Protokoll nennt solche Themen in `deferred_topics`, die gewünschten in `wanted_topics`.
+
+## Sitzung vorbereiten
+
+Was die App einem Mitglied vor der Sitzung zeigt und zulässt (#601). Lesen braucht `ausschuss.lesen`, die eigene Teilnahme genügt damit; Themen einreichen `ausschuss.schreiben`. Das Modul `ausschuss` muss in `modules` von `GET /me` stehen, die Rechte stehen in `permissions` der Gruppe.
+
+1. **Sitzung und Tagesordnung:** `GET …/committee/meetings` (die nächsten zuerst) und `GET …/committee/meetings/{meeting_id}` mit Abschnitten, Punkten, Vorbereitung und Teilnahme. Offline kommt dasselbe aus dem [Abgleich des Ausschusses](#ausschuss-offline-abgleichen).
+2. **Teilnahme melden:** `PUT …/committee/meetings/{meeting_id}/attendance/me` mit `present`, `online` oder `excused`. Wer am Tag nicht in der Besetzung sitzt, bekommt `422`. Ohne Netz merkt sich die App die Antwort und sendet sie später; es gilt die zuletzt gesendete.
+3. **Thema einreichen:** `POST …/committee/topics` mit `title` und optional `description`, `rubric_id` und `wanted_for`. `confidential: true` verlangt `ausschuss.vertraulich` (`403`). Das Thema bekommt den Stand `requested` und taucht in den Vorschlägen der Sitzung auf (`GET …/meetings/{meeting_id}/topic-suggestions`).
+4. **Eigene Aufgaben:** `GET …/committee/mine/tasks` zeigt die offenen und die zuletzt erledigten Aufgaben, siehe [Aufgabe abhaken](#aufgabe-abhaken).
+5. **Unterlagen:** `GET …/committee/meetings/{meeting_id}/documents` nennt die Dokumente und Links, die Datei lädt `file_url` einzeln. Dateien und alles Vertrauliche gibt es nur mit Netz.
+
+## Protokoll mitschreiben
+
+Das Protokoll führen die Nutzer in der Web-App; die erste Fassung der Apps liest es nur (#601). Die Routen stehen für eine spätere Mitschreibe-Ansicht bereit und entsprechen [Protokoll führen](#protokoll-führen). Schreiben braucht `ausschuss.schreiben`, das Abschließen `ausschuss.freigeben`.
+
+1. **Lesen:** `GET …/committee/meetings/{meeting_id}/minutes`. Eine abgeschlossene Sitzung antwortet aus dem Schnappschuss, ein geschlossenes Protokoll liefert auch der [Abgleich](#ausschuss-offline-abgleichen) als Ganzes.
+2. **Ergebnis eines Punkts:** `PATCH …/committee/items/{committee_item_id}` mit `result` und `version`, der `version`, die die App zuletzt gesehen hat. Hat jemand den Punkt inzwischen geändert, antwortet der Server mit `409`; `current` enthält den Stand des Servers, `submitted` die eigenen Felder. Die App zeigt beide, der Nutzer entscheidet und sendet mit der neuen `version` erneut. Ohne Netz gibt es keinen Abgleich der Stände, deshalb schreibt die App Ergebnisse nur online.
+3. **Beschlüsse und Aufgaben:** `POST …/committee/items/{committee_item_id}/decisions` und `POST …/committee/tasks`, beides nur solange das Protokoll offen ist (`409`). Die Nummer `JJJJ-NNN` vergibt der Server beim Abschluss.
+4. **Abschluss:** `POST …/committee/meetings/{meeting_id}/status` mit `final`, nur mit `ausschuss.freigeben`. Das Ergebnis ist `signing`, wenn eine Unterschrift verlangt wird (siehe [Protokoll führen](#protokoll-führen)), sonst `final`. Danach liefern alle Änderungen `409`.
+
+## Aufgabe abhaken
+
+Für Aufgaben, die dem Mitglied aus einer Sitzung zugewiesen sind (#601). Die Routen brauchen `ausschuss.eigene`, `ausschuss.lesen` ist nicht nötig.
+
+1. **Laden:** `GET …/committee/mine/tasks` mit `open` und `recently_done` (die letzten 14 Tage). Die Aufgaben vertraulicher Punkte stehen ohne den Text des Punktes drin, außer für einen KI-Assistenten über den MCP-Server: Er bekommt sie nicht (`404` für ihre Id).
+2. **Abhaken:** `PATCH …/committee/mine/tasks/{committee_task_id}` mit `{"status": "done"}`; `in_progress` und `open` nehmen den Haken zurück oder zeigen den Stand an, `note` hält eine Notiz fest. `dropped` setzt das Mitglied nicht (`422`). Die Aufgabe eines anderen Mitglieds antwortet mit `404`.
+3. **Ohne Netz:** Die App merkt sich den Wechsel und sendet ihn später über dieselbe Route. Es gilt der zuletzt gesendete Stand, wiederholtes Senden schadet nicht. Danach holt sie den [Abgleich](#ausschuss-offline-abgleichen) neu.
+4. **Alle Aufgaben:** `GET …/mine/tasks` fasst die Aufgaben aller Module zusammen, siehe [Alle meine Aufgaben](#alle-meine-aufgaben).
+
+## Satzung ändern
+
+Eine Ordnung des Vereins von der Änderung bis zum Vergleich (#752). Lesen braucht `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`, alles Schreiben `ausschuss.vorlagen`; das Modul `ausschuss` muss eingeschaltet sein, sonst `404`.
+
+1. **Entwurf anlegen:** `POST …/committee/bylaws/{bylaw_id}/versions` (bei einer neuen Ordnung vorher `POST …/committee/bylaws` mit `kind` und `title`). Der Entwurf ist eine Kopie der Fassung `in_force`; je Ordnung gibt es nur einen (`422` beim zweiten).
+2. **Gliederung ersetzen:** `PATCH …/versions/{version_id}` mit `sections`. Die App schickt immer die ganze Gliederung, nicht nur die geänderten Paragraphen. Ein Entwurf lässt sich beliebig oft ändern oder mit `DELETE` verwerfen.
+   Statt die Gliederung abzutippen, fügt die App den kopierten Text ein: `POST …/versions/{version_id}/parse` mit `text` liefert `sections`, `warnings` und `ignored`, speichert aber nichts. Nach der Durchsicht geht `sections` unverändert oder korrigiert per `PATCH` zurück.
+3. **Beschließen:** `POST …/versions/{version_id}/status` mit `status` = `adopted`, `adopted_on` und optional `adopted_by` (etwa „Mitgliederversammlung“) und `decision_id` (Beschluss des Ausschusses). Danach ist die Fassung nicht mehr änderbar. Ein KI-Assistent (MCP) bekommt hier `403`; Beschließen und Inkraftsetzen macht das Mitglied.
+4. **In Kraft setzen:** dieselbe Route mit `status` = `in_force` und `in_force_from`. Die bisherige Fassung wird `superseded`; der Tag muss nach ihrem Inkrafttreten liegen.
+5. **Vergleichen:** `GET …/versions/{version_id}/diff?to=<andere Fassung>` zeigt je Paragraph und Absatz `added`, `changed`, `removed`, `moved` oder `unchanged`. `GET …/bylaws/{bylaw_id}/at?day=<Tag>` liefert die Fassung, die an einem Tag galt.
+
+Mitglieder ohne `ausschuss.vorlagen` sehen nur Fassungen `in_force` und `superseded`; Entwürfe und beschlossene Fassungen antworten für sie mit `404`.
+
+## Ausschuss offline abgleichen
+
+Die App hält den Ausschuss der Gruppe offline vor (#601): Sitzungen mit Rubriken und Teilnahme, Themen, Punkte, Beschlüsse, Aufgaben, die Liste der Dokumente, Termine und die abgeschlossenen Protokolle als Ganzes. Sie braucht `ausschuss.lesen`, das Modul `ausschuss` und `committee_changes` in den `features` des Servers. Der Ablauf entspricht der [Planung](#planung-offline-abgleichen).
+
+1. **Vollabgleich:** `GET /g/{slug}/committee/sync` ohne `since`. Solange `has_more` wahr ist, sofort mit `since=<cursor>` weiter. Nach der letzten Seite löscht die App alles Lokale des Ausschusses, was der Vollabgleich nicht genannt hat, und speichert den letzten `cursor`.
+2. **Delta:** `GET …/committee/sync?since=<cursor>`, seitenweise bis `has_more` falsch ist. Objekte der Antwort ersetzen den gespeicherten Stand ganz, `deleted` entfernt sie. Eine gelöschte Sitzung nimmt ihre Punkte, Beschlüsse, Aufgaben, Dokumente und Protokolle mit. `minutes` ersetzt das gehaltene Protokoll; fehlt es bei einer Sitzung, die nicht mehr geschlossen ist, verwirft die App es.
+3. **`410` mit `cursor_expired`:** Der Cursor ist zu alt (90 Tage), unlesbar, oder die Rechte der Gruppe haben sich geändert. Die App beginnt wieder mit dem Vollabgleich.
+4. **`403`:** Dem Mitglied wurde `ausschuss.lesen` entzogen. Die App löscht alle lokalen Daten des Ausschusses dieser Gruppe und zeigt das Modul nicht mehr. Dasselbe gilt bei `404`, wenn das Modul ausgeschaltet oder die Mitgliedschaft beendet ist.
+5. **Vertrauliches nie offline:** Vertrauliche Punkte und Themen, ihre Beschlüsse, Aufgaben und Dokumente und die vertraulichen Einträge der Protokolle kommen nie in den Abgleich, auch nicht mit `ausschuss.vertraulich`. Wird ein Punkt vertraulich (oder ein Beschluss, eine Aufgabe, ein Dokument auf einen vertraulichen Punkt verschoben), steht er in `deleted`, die App löscht ihn. Geburtstage und Verknüpfungen fehlen in den Protokollen des Abgleichs. Wer sie lesen darf, holt sie nur online (`GET …/committee/meetings/{meeting_id}`, `…/minutes`) und speichert sie nicht auf dem Gerät.
+6. **Dateien nur online:** Der Abgleich nennt Dokumente nur mit Angaben; die Datei lädt die App über `file_url` einzeln und nur mit Netz.
+7. **Abgeleitete Werte:** Nummer eines Punktes, überfällige Aufgaben und Hinweise zu Terminen rechnet die App aus den Zeilen und dem heutigen Tag.
+
+Schreiben bleibt online mit den bestehenden Routen: Aufgaben abhaken, Themen einreichen und die Teilnahme melden darf die App ohne Netz vormerken und später senden, siehe [Aufgabe abhaken](#aufgabe-abhaken) und [Sitzung vorbereiten](#sitzung-vorbereiten).
+
 ## Kalender abonnieren
 
 Aufgaben, Schichten und Veranstaltungstage im Kalender des Telefons (#604). Die App bietet es an, wenn `GET /server` den Schlüssel `calendar_feed` in `features` nennt.
@@ -363,7 +511,7 @@ Für Besitzer eines Kontos (`GET /accounts`):
 2. Die App fragt `GET /accounts/{account_id}/exports` alle paar Sekunden ab, bis der Auftrag `done` oder `failed` ist (`error` nennt den Grund).
 3. Bei `done` lädt `GET …/exports/{export_id}/download` das ZIP. Es liegt sieben Tage bereit (`expires_at`), danach antwortet der Server `404` und die App startet einen neuen Export.
 
-Das ZIP enthält `export.json` (alles, was der Import braucht, Format `tutti-account-export`, Version 3, je Gruppe mit dem Inventar unter `modules.inventar` und der Planung unter `modules.organisation`), CSV-Tabellen unter `metadata/` (u. a. `inventar.csv` und `organisation.csv`) und die PDFs unter `files/<gruppe>/<notensatz>/`. Der Import in eine andere Installation läuft über die Verwaltung im Web.
+Das ZIP enthält `export.json` (alles, was der Import braucht, Format `tutti-account-export`, Version 3, je Gruppe mit dem Inventar unter `modules.inventar` und der Planung unter `modules.organisation` und dem Ausschuss unter `modules.ausschuss`), CSV-Tabellen unter `metadata/` (u. a. `inventar.csv`, `organisation.csv`, `ausschuss.csv` und `ausschuss-beschluesse.csv` mit Nummer, Ergebnis und Ersetzungen aller Beschlüsse) und die PDFs unter `files/<gruppe>/<notensatz>/`. Der Export enthält auch die vertraulichen Punkte des Ausschusses, deshalb bleibt er den Besitzern des Kontos vorbehalten; Löschvermerke des Abgleichs gehören nicht dazu. Der Import in eine andere Installation läuft über die Verwaltung im Web.
 
 ## QR-Code scannen
 

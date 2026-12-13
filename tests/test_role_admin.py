@@ -174,6 +174,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
     # Besides reading, members tick off their own tasks of organisation and committee (#441, #590)
     assert member.roles[0].permission_keys == {
         "ausschuss.eigene",
+        "ausschuss.satzung",
         "noten.lesen",
         "organisation.lesen",
         "organisation.eigene",
@@ -190,6 +191,7 @@ def test_default_is_read_only_and_every_write_right_is_granted(db_session: Sessi
 
     assert {key for role in member.roles for key in role.permission_keys} == {
         "ausschuss.eigene",
+        "ausschuss.satzung",
         "noten.lesen",
         "noten.schreiben",
         "organisation.lesen",
@@ -480,6 +482,7 @@ def test_me_lists_the_permissions_per_group(
 
     assert body["groups"][0]["permissions"] == [
         "ausschuss.eigene",
+        "ausschuss.satzung",
         "noten.lesen",
         "organisation.eigene",
         "organisation.lesen",

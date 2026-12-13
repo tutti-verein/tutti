@@ -361,6 +361,21 @@ def format_money(amount: Decimal) -> str:
     return babel_format_currency(amount, "EUR", locale=babel_locale())
 
 
+def format_money_grouped(amount: Decimal) -> str:
+    """Formats euros for reading with a thousands separator: ``1.250,50 €`` or ``€1,250.50``.
+
+    ``format_money`` keeps the plain notation of the forms; this one is for amounts that are only
+    read, like the amount of a decision, where a long number is hard to take in without it.
+
+    :param amount: Finite amount in euros.
+    :return: Amount with two decimals, the thousands separator of the language and the currency.
+    """
+    if current_language() == "de":
+        plain = f"{amount:,.2f}"
+        return plain.translate(str.maketrans(",.", ".,")) + " €"
+    return babel_format_currency(amount, "EUR", locale=babel_locale())
+
+
 def language_choices() -> Iterable[tuple[str, str]]:
     """Lists the languages for the user menu, each in its own name.
 

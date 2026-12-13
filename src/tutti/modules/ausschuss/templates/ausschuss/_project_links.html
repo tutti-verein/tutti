@@ -1,0 +1,166 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Projects of the organisation linked to agenda items and decisions (#772): the list below an item with the state of the
+   project (collapsible, loaded by htmx when opened, see ``_project_stand.html``), the project names below a decision, and
+   the dialog "Projekt verknüpfen".
+   Import with context: ``from "ausschuss/_project_links.html" import ... with context``. ``plinks`` is
+   ``project_link_views.ProjectLinksPage`` (items and decisions by id as text); ``return_to`` is the local path (with
+   anchor) a form comes back to. The dialog searches by htmx (``project-search``) and is filled by
+   ``static/js/committee-projects.js`` from the button that opens it. A reader without ``organisation.lesen`` gets
+   "Verknüpftes Projekt" without a title, a link or content (the rows are built that way). #}
+
+{# The state of a project: progress of the checklists, tasks, milestones, notes. ``stand`` is a ProjectStand, ``adopted``
+   says it is the state that was taken over (no "since" hint then: it is part of the text) #}
+{% macro stand_body(stand) %}
+<div>
+  {% if stand.since %}<p class="nw-muted small mb-2"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Seit der letzten Sitzung mit diesem Projekt am %(day)s", day=stand.since.date()|date_de) }}</p>
+  {% else %}<p class="nw-muted small mb-2">{{ _("Keine frühere Sitzung mit diesem Projekt: Es gibt kein „seit der letzten Sitzung“.") }}</p>{% endif %}
+  {% if stand.empty %}<p class="nw-muted mb-0">{{ _("Das Projekt hat noch keine Checklisten, Aufgaben, Meilensteine oder Notizen.") }}</p>{% endif %}
+  {% if stand.checklists %}
+  <h6 class="nw-stand-head">{{ _("Checklisten") }}</h6>
+  <ul class="nw-list nw-stand-list">
+    {% for checklist in stand.checklists %}
+    <li class="nw-stand-entry">
+      <div class="d-flex justify-content-between gap-2"><span>{{ checklist.name }}</span><strong>{{ checklist.checked }}/{{ checklist.total }}</strong></div>
+      {% if checklist.total %}<progress class="nw-progress" max="{{ checklist.total }}" value="{{ checklist.checked }}" aria-hidden="true"></progress>{% endif %}
+      {% if checklist.newly_checked %}<small class="d-block nw-muted"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("Seit der letzten Sitzung abgehakt") }}: {{ checklist.newly_checked|join(", ") }}</small>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if stand.tasks_total %}
+  <h6 class="nw-stand-head">{{ _("Aufgaben") }}</h6>
+  <p class="mb-1">{{ _("%(done)s von %(total)s erledigt", done=stand.tasks_done, total=stand.tasks_total) }}</p>
+  {% if stand.done_tasks %}<small class="d-block nw-muted"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("Seit der letzten Sitzung erledigt") }}: {% for task in stand.done_tasks %}{{ task.title }}{{ ", " if not loop.last }}{% endfor %}</small>{% endif %}
+  {% if stand.open_tasks %}
+  <ul class="nw-list nw-stand-list mt-1">
+    {% for task in stand.open_tasks %}<li class="nw-stand-entry"><i class="bi bi-circle" aria-hidden="true"></i> {{ task.title }}{% if task.due_on %} <small class="nw-muted">{{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}</small>{% endif %}</li>{% endfor %}
+  </ul>
+  {% if stand.open_tasks_total > stand.open_tasks|length %}<small class="d-block nw-muted">{{ _("und %(count)s weitere offene Aufgaben", count=stand.open_tasks_total - stand.open_tasks|length) }}</small>{% endif %}
+  {% endif %}
+  {% endif %}
+  {% if stand.reached_milestones or stand.next_milestones %}
+  <h6 class="nw-stand-head">{{ _("Meilensteine") }}</h6>
+  <ul class="nw-list nw-stand-list">
+    {% for milestone in stand.reached_milestones %}<li class="nw-stand-entry"><i class="bi bi-flag-fill" aria-hidden="true"></i> {{ milestone.name }} <small class="nw-muted">{{ _("seit der letzten Sitzung erreicht am %(day)s", day=milestone.reached_on|date_de) }}</small></li>{% endfor %}
+    {% for milestone in stand.next_milestones %}<li class="nw-stand-entry"><i class="bi bi-flag" aria-hidden="true"></i> {{ milestone.name }} <small class="nw-muted">{{ _("fällig %(due_on)s", due_on=milestone.due_on|date_de) }}</small></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if stand.notes %}
+  <h6 class="nw-stand-head">{{ _("Notizen") }}</h6>
+  <ul class="nw-list nw-stand-list">
+    {% for note in stand.notes %}<li class="nw-stand-entry"><strong>{{ note.title }}</strong> <small class="nw-muted">{{ note.noted_on|date_de }}</small>{% if note.excerpt %}<small class="d-block">{{ note.excerpt }}</small>{% endif %}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{# The projects of an agenda item with their state, "Stand übernehmen" and the button "Projekt verknüpfen" #}
+{% macro item_projects(item_id, plinks, return_to, base, meeting_id) %}
+{% set rows = plinks.items.get(item_id|string, []) %}
+{% if rows or plinks.can_link %}
+<div class="nw-item-projects mt-3" data-item-projects>
+  {% if rows %}
+  <h5 class="fs-6">{{ _("Verknüpfte Projekte") }}</h5>
+  <ul class="nw-list mb-2">
+    {% for row in rows %}
+    <li class="nw-project-link" id="project-link-{{ row.id or (item_id ~ '-' ~ loop.index) }}">
+      <div class="nw-row">
+        <i class="bi bi-diagram-3 nw-milestone-icon" aria-hidden="true"></i>
+        <span class="nw-grow">
+          {% if row.path %}<a class="nw-touch-link" href="/g/{{ ctx.group.slug }}{{ row.path }}"><strong>{{ row.label }}</strong></a>{% else %}<strong>{{ row.label }}</strong>{% endif %}
+          {% if row.gone %}<span class="nw-badge nw-badge-muted">{{ _("Projekt nicht mehr vorhanden") }}</span>{% elif row.status_label %}<span class="nw-badge nw-badge-muted">{{ row.status_label }}</span>{% endif %}
+          {% if row.detail %}<small class="d-block nw-muted">{{ row.detail }}</small>{% endif %}
+          {% if row.taken_at %}<small class="d-block nw-muted"><i class="bi bi-clipboard-check" aria-hidden="true"></i> {{ _("Stand übernommen am %(day)s", day=row.taken_at|date_de) }}</small>{% endif %}
+        </span>
+        {% if plinks.can_link and row.id %}
+        <form method="post" action="{{ base }}/meetings/{{ meeting_id }}/items/{{ item_id }}/projects/{{ row.id }}/delete" data-confirm="{{ _("Verknüpfung mit „%(name)s“ lösen? Das Projekt und übernommener Text bleiben.", name=row.label) }}">
+          {% include "_csrf.html" %}
+          <input type="hidden" name="return_to" value="{{ return_to }}">
+          <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("Verknüpfung mit „%(name)s“ lösen", name=row.label) }}" title="{{ _("Lösen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </form>
+        {% endif %}
+      </div>
+      {% if row.live %}
+      {# The state is read when the box is opened (htmx, once), so the page itself reads no project #}
+      <details class="nw-stand-box" data-stand-box data-stand-error="{{ _("Der Stand lässt sich gerade nicht laden.") }}" hx-get="{{ base }}/meetings/{{ meeting_id }}/items/{{ item_id }}/projects/{{ row.id }}/stand?return_to={{ return_to|urlencode }}" hx-trigger="toggle once" hx-target="find .nw-stand-content" hx-swap="innerHTML">
+        <summary>{{ _("Stand des Projekts") }}</summary>
+        <div class="nw-stand-content" aria-live="polite">
+          <p class="nw-muted mb-0">{{ _("Wird geladen …") }}</p>
+        </div>
+      </details>
+      {% endif %}
+      {% if row.adopted %}
+      <details class="nw-stand-box" open>
+        <summary>{{ _("Übernommener Stand") }}</summary>
+        {{ stand_body(row.adopted) }}
+      </details>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if plinks.can_link %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#project-modal" data-project-target="item" data-project-id="{{ item_id }}" data-return="{{ return_to }}"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ _("Projekt verknüpfen") }}</button>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The projects of a decision as a line below its text; the buttons only where the minutes are open. ``base`` is the
+   committee path, ``return_to`` the page to come back to. #}
+{% macro decision_projects(decision_id, plinks, return_to, base, can_change=false) %}
+{% set rows = plinks.decisions.get(decision_id|string, []) if plinks else [] %}
+{% if rows or (can_change and plinks and plinks.can_link) %}
+<div class="nw-decision-projects">
+  {% for row in rows %}
+  <small class="d-block nw-muted"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ _("Projekt") }}:
+    {% if row.path %}<a href="/g/{{ ctx.group.slug }}{{ row.path }}">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}
+    {% if row.gone %}<span class="nw-badge nw-badge-muted">{{ _("Projekt nicht mehr vorhanden") }}</span>{% endif %}
+    {% if can_change and plinks.can_link and row.id %}
+    <form class="d-inline" method="post" action="{{ base }}/decisions/{{ decision_id }}/projects/{{ row.id }}/delete" data-confirm="{{ _("Verknüpfung mit „%(name)s“ lösen?", name=row.label) }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button class="btn btn-link btn-sm p-0 nw-touch-link" aria-label="{{ _("Verknüpfung mit „%(name)s“ lösen", name=row.label) }}" title="{{ _("Lösen") }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+  </small>
+  {% endfor %}
+  {% if can_change and plinks and plinks.can_link %}
+  <button type="button" class="btn btn-link btn-sm p-0 nw-touch-link" data-bs-toggle="modal" data-bs-target="#project-modal" data-project-target="decision" data-project-id="{{ decision_id }}" data-return="{{ return_to }}"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ _("Projekt verknüpfen") }}</button>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The dialog "Projekt verknüpfen": a search field and the projects found, one form each (fragment ``_project_results.html``).
+   One dialog serves every button of the page; ``search_url`` is ``…/meetings/{id}/project-search``. #}
+{% macro project_modal(plinks, search_url) %}
+{% if plinks.can_link %}
+<div class="modal fade" id="project-modal" tabindex="-1" aria-labelledby="project-modal-title" aria-hidden="true" data-project-modal>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="project-modal-title">{{ _("Projekt verknüpfen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <form data-project-search hx-get="{{ search_url }}" hx-trigger="project-load, input delay:300ms, submit" hx-target="#project-results" hx-swap="innerHTML">
+          <input type="hidden" name="target" value="item" data-field="target">
+          <input type="hidden" name="id" value="" data-field="id">
+          <input type="hidden" name="return_to" value="" data-field="return_to">
+          <label class="form-label" for="project-q">{{ _("Projekt suchen") }}</label>
+          <input class="form-control" type="search" id="project-q" name="q" maxlength="100" autocomplete="off" placeholder="{{ _("Name des Projekts") }}">
+          <p class="form-text">{{ _("Laufende Projekte stehen oben. Ein Punkt kann mehrere Projekte haben.") }}</p>
+        </form>
+        <div id="project-results" aria-live="polite"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Schließen") }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endmacro %}

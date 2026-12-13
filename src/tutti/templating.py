@@ -27,8 +27,9 @@ from tutti.groups.role_admin import log_action_label, log_detail
 from tutti.groups.roles import display_role_name
 from tutti.groups.service import visible_groups
 from tutti.history.anonymous import shown_recipient
-from tutti.i18n import _l, format_money
+from tutti.i18n import _l, format_money, format_money_grouped
 from tutti.loans.terms import terms_blocks
+from tutti.markdown_text import render_linked_text, render_markdown, text_linker
 from tutti.models import (
     ASSIGNABLE_ROLES,
     Group,
@@ -131,6 +132,15 @@ def money(amount: Decimal | int | None) -> str:
     return "" if amount is None else format_money(Decimal(amount))
 
 
+def money_grouped(amount: Decimal | int | None) -> str:
+    """Formats euros for reading, with a thousands separator, in the notation of the request.
+
+    :param amount: Amount in euros, ``None`` for none.
+    :return: ``1.250,50 €`` or ``€1,250.50``, empty for ``None``.
+    """
+    return "" if amount is None else format_money_grouped(Decimal(amount))
+
+
 def format_history_value(value: object, amount: bool = False) -> str:
     """Formats a value of the history for reading: ISO dates and amounts as the language writes.
 
@@ -214,6 +224,7 @@ templates.env.globals["today_date"] = today
 templates.env.globals["format_cost"] = format_cost
 # Euros on pages in the notation of the request, forms keep format_cost
 templates.env.filters["money"] = money
+templates.env.filters["money_grouped"] = money_grouped
 templates.env.globals["has_purchase"] = has_purchase
 # Charts of start pages and statistics (_chart.html, #373)
 templates.env.globals["chart_view"] = chart_view
@@ -245,6 +256,10 @@ templates.env.globals["SCORE_STATUS_LABELS"] = SCORE_STATUS_LABELS
 templates.env.globals["SETLIST_KIND_LABELS"] = SETLIST_KIND_LABELS
 templates.env.globals["SETLIST_SORT_LABELS"] = SETLIST_SORT_LABELS
 templates.env.globals["SETLIST_STATUS_LABELS"] = SETLIST_STATUS_LABELS
+# Free texts as Markdown without raw HTML (#594)
+templates.env.filters["markdown"] = render_markdown
+templates.env.filters["linked_text"] = render_linked_text
+templates.env.globals["text_linker"] = text_linker
 templates.env.filters["date_de"] = format_date
 templates.env.filters["datetime_de"] = format_datetime
 templates.env.filters["history_value"] = format_history_value

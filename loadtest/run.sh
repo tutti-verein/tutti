@@ -18,6 +18,8 @@ members=40
 score_sets=100
 parts=8
 items=150
+meetings=24
+meeting_interval_days=14
 instances="1,2,4"
 users=300
 spawn_rate=10
@@ -43,6 +45,9 @@ Options:
   --score-sets N    score sets per group (100)
   --parts N         parts (PDF files) per score set (8)
   --items N         inventory items per group (150)
+  --meetings N      committee meetings per group (24); 200 with --meeting-interval-days 18 are
+                    20 meetings a year for ten years, the size to test the search of the committee
+  --meeting-interval-days N  days between two committee meetings (14)
   --instances LIST  app instances per round, comma separated (1,2,4)
   --users N         simulated users (300)
   --spawn-rate N    users started per second (10)
@@ -98,6 +103,8 @@ while [ $# -gt 0 ]; do
     --score-sets) score_sets="$2"; shift 2 ;;
     --parts) parts="$2"; shift 2 ;;
     --items) items="$2"; shift 2 ;;
+    --meetings) meetings="$2"; shift 2 ;;
+    --meeting-interval-days) meeting_interval_days="$2"; shift 2 ;;
     --instances) instances="$2"; shift 2 ;;
     --users) users="$2"; shift 2 ;;
     --spawn-rate) spawn_rate="$2"; shift 2 ;;
@@ -191,7 +198,8 @@ compose --profile tools run --rm --no-deps seed \
   python -m tutti.loadtest.dex /loadtest/out/dex.json --groups "$groups" --members "$members"
 compose --profile tools run --rm seed \
   python -m tutti.loadtest.seed --out /loadtest/out --groups "$groups" --members "$members" \
-  --score-sets "$score_sets" --parts "$parts" --items "$items"
+  --score-sets "$score_sets" --parts "$parts" --items "$items" \
+  --meetings "$meetings" --meeting-interval-days "$meeting_interval_days"
 
 for count in $(echo "$instances" | tr ',' ' '); do
   label="n$count"

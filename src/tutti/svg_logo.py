@@ -3,14 +3,16 @@
 
 An SVG logo is uploaded without a check and the browser shows it sandboxed, but PyMuPDF (MuPDF)
 resolves references of an SVG itself: an ``<image href>`` may name a local file or a URL. So the
-SVG is never handed to MuPDF as uploaded. ``sanitize_svg`` parses it with ``defusedxml`` (no DTD,
-no entities), removes everything active (scripts, ``foreignObject``, animations, event
-attributes) and every reference that does not stay inside the document (only ``#fragment``
-survives, also inside CSS ``url()``; ``data:`` URIs are dropped, so embedded raster images and
-nested documents are left out of the print logo, a vector logo needs neither). The size is bounded
-too: few elements, few ``<use>``, and no reference whose target multiplies again (nested ``<use>``
-or patterns would draw exponentially often). ``rasterize_svg`` draws the cleaned SVG with a
-capped edge length, so the result is bounded in pixels, never in the uploaded size alone.
+SVG is never handed to MuPDF as uploaded. ``sanitize_svg`` parses it with ``defusedxml`` (a
+``<!DOCTYPE>`` line is allowed, as Illustrator and Affinity write one, but no entity declarations
+and no external DTD; expat never loads it), removes everything active (scripts,
+``foreignObject``, animations, event attributes) and every reference that does not stay inside
+the document (only ``#fragment`` survives, also inside CSS ``url()``; ``data:`` URIs are dropped,
+so embedded raster images and nested documents are left out of the print logo, a vector logo needs
+neither). The size is bounded too: few elements, few ``<use>``, and no reference whose target
+multiplies again (nested ``<use>`` or patterns would draw exponentially often).
+``rasterize_svg`` draws the cleaned SVG with a capped edge length, so the result is bounded in
+pixels, never in the uploaded size alone.
 
 Any problem raises ``UnprintableSvg``; the caller prints without a logo and tells the user.
 """
@@ -203,11 +205,16 @@ def sanitize_svg(content: bytes) -> bytes:
 
     :param content: The uploaded file.
     :return: A cleaned SVG document.
-    :raises UnprintableSvg: When it is no well-formed SVG, has a DTD or entities, or is nested
-        too deeply to read.
+    :raises UnprintableSvg: When it is no well-formed SVG, declares entities, or is nested too
+        deeply to read.
     """
+    # Editors write ``<!DOCTYPE svg PUBLIC …>``, so a DOCTYPE alone is fine (#832). It is harmless:
+    # expat does not fetch the external DTD, entity declarations (the real risk) are still refused,
+    # and ``ET.tostring`` below writes no DOCTYPE, so MuPDF never sees one.
     try:
-        root = SafeET.fromstring(content, forbid_dtd=True, forbid_entities=True)
+        root = SafeET.fromstring(
+            content, forbid_dtd=False, forbid_entities=True, forbid_external=True
+        )
         if local_name(root.tag) != "svg":
             raise UnprintableSvg("not an SVG document")
         clean_element(root)

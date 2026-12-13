@@ -51,6 +51,8 @@
   <script src="{{ url_for('static', path='vendor/htmx.min.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/confirm.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/toasts.js') }}" defer></script>
+  {# After confirm.js (focus on the same event): reopens a refused modal form with its values, #790 #}
+  <script src="{{ url_for('static', path='js/modal-retry.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/suggest.js') }}" defer></script>
   {% block head %}{% endblock %}
   {% block scripts %}{% endblock %}

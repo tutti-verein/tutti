@@ -1,0 +1,36 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Preview of pasted text (#752, preview_paste in bylaw_routes.py), swapped into the dialog by htmx. Receives ``parsed``
+   (bylaw_paste.ParsedBylaw), ``text`` (the pasted text, sent again to take it over), ``has_content`` (the draft has an outline
+   that would be replaced) ``stamp`` and ``page``. Nothing is stored here. #}
+{% if parsed.warnings %}
+<div class="alert alert-warning" role="status">
+  <strong>{{ _("Bitte prüfen") }}</strong>
+  <ul class="mb-0">
+    {% for warning in parsed.warnings %}<li>{{ warning }}</li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% if parsed.sections %}
+<p class="nw-muted">{{ ngettext("%(num)s Paragraph erkannt.", "%(num)s Paragraphen erkannt.", parsed.sections|length) }}</p>
+<div class="d-grid gap-2 mb-3">
+  {% for section in parsed.sections %}
+  <div class="nw-card">
+    <strong>§ {{ section.number }}{% if section.heading %} {{ section.heading }}{% endif %}</strong>
+    {% for paragraph in section.paragraphs %}
+    <div class="nw-prep">{% if paragraph.number %}<span class="nw-badge">({{ paragraph.number }})</span>{% endif %}{{ paragraph.text|markdown }}</div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+<form method="post" action="{{ page }}/paste"{% if has_content %} data-confirm="{{ _("Die bisherige Gliederung des Entwurfs wird ersetzt. Fortfahren?") }}"{% endif %}>
+  {% include "_csrf.html" %}
+  <input type="hidden" name="stamp" value="{{ stamp }}">
+  <textarea name="text" hidden>{{ text }}</textarea>
+  <div class="nw-actions">
+    <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Übernehmen") }}</button>
+  </div>
+  <p class="form-text">{{ _("Nach dem Übernehmen kannst du jeden Paragraphen und Absatz noch ändern.") }}</p>
+</form>
+{% else %}
+<p class="nw-muted">{{ _("Aus diesem Text konnte keine Gliederung erstellt werden. Jeder Paragraph beginnt mit „§“ und seiner Nummer.") }}</p>
+{% endif %}

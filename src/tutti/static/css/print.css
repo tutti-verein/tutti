@@ -222,6 +222,18 @@ tr {
   overflow-wrap: anywhere;
 }
 
+/* Own recordings of the setlist below the table (#778) */
+.setlist-recordings {
+  margin: 4mm 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setlist-recordings .recording-url {
+  font-size: 9pt;
+  overflow-wrap: anywhere;
+}
+
 .heading-row td {
   padding-top: 4mm;
   border-bottom: 0.3mm solid var(--print-accent);
@@ -325,6 +337,14 @@ tr {
 @media screen and (max-width: 800px) {
   .checklist .person {
     width: auto;
+  }
+}
+
+/* Wide table on a narrow screen (#689): the table keeps the width its columns need and scrolls sideways inside this
+   container, so the head of the sheet stays put and nothing is cut off. Paper and wide screens are not affected. */
+@media screen and (max-width: 800px) {
+  .table-scroll {
+    overflow-x: auto;
   }
 }
 
@@ -648,7 +668,6 @@ tr {
     width: auto;
     min-height: 0;
     padding: 16px;
-    overflow-x: auto;
   }
 }
 
@@ -773,3 +792,13 @@ tr {
     content: "× ";
   }
 }
+
+/* Regulations of the club (#752): sections and numbered paragraphs on the sheet, a section does not break after its heading */
+.bylaw-section { margin-top: 5mm; }
+.bylaw-section h2 { margin: 0 0 1.5mm; font-size: 12pt; color: var(--print-accent); break-after: avoid; }
+.bylaw-paragraph { display: grid; grid-template-columns: 11mm minmax(0, 1fr); gap: 2mm; margin-top: 1.5mm; break-inside: avoid; }
+.bylaw-number { color: #555; }
+.bylaw-text > :first-child { margin-top: 0; }
+.bylaw-text p, .bylaw-text ul, .bylaw-text ol { margin: 0 0 1.5mm; }
+.bylaw-warning { margin: 3mm 0 0; font-weight: 700; color: #9b1c1c; }
+.bylaw-facts { margin: 2mm 0 0; color: #555; }

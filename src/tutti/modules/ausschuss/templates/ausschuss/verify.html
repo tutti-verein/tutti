@@ -1,0 +1,93 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Verification page of signed minutes (#756, show_verification in signing_routes.py). Receives ``meeting``, ``page``
+   (signing_views.VerifyPage), ``base`` and ``short_checksum``. It tells who signed when and how, the checksum of the
+   snapshot (shortened, with a button that copies the whole value) and whether the snapshot stored now still has the
+   checksum each signature carries: a change in the database shows in red. The drawings are shown here and in the PDF
+   only; they are path data written into the attribute ``d`` of an SVG ``<path>``, escaped like any value. Earlier
+   versions of reopened minutes list the signatures that lapsed, with the reason. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "ausschuss/_meeting_badge.html" import badge %}
+{% from "ausschuss/_signing.html" import drawing %}
+{% macro signature_card(shown, revoked=false) %}
+{% set signature = shown.signature %}
+<article class="nw-card mb-3 nw-signature-card" id="unterschrift-{{ signature.id }}">
+  <div class="d-flex flex-wrap align-items-start gap-2">
+    <div class="nw-grow">
+      <h3 class="fs-6 mb-1">{{ shown.label }}: {{ shown.person }}</h3>
+      <p class="mb-1 small">{{ _("Unterzeichnet am %(when)s", when=signature.signed_at|datetime_de) }}{% if signature.on_device_name %}, <strong>{{ _("am Gerät von %(name)s", name=signature.on_device_name) }}</strong>{% endif %}</p>
+      <p class="mb-1 small nw-muted">{% if shown.drawn %}{{ _("Art: gezeichnet") }}{% else %}{{ _("Art: bestätigt ohne Zeichnung") }}{% endif %} · {{ _("Prüfsumme") }}: <code class="nw-checksum" title="{{ signature.snapshot_sha256 }}">{{ short_checksum(signature.snapshot_sha256) }}</code></p>
+      {% if revoked %}
+      <p class="mb-0 small"><span class="nw-badge nw-badge-danger"><i class="bi bi-x-circle" aria-hidden="true"></i> {{ _("Verfallen") }}</span>
+        {% if signature.revoked_at %}{{ _("am %(when)s", when=signature.revoked_at|datetime_de) }}{% endif %}{% if signature.revoked_reason %}: {{ signature.revoked_reason }}{% endif %}</p>
+      {% elif shown.matches is true %}
+      <p class="mb-0 small"><span class="nw-badge nw-badge-ok"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("Unverändert") }}</span> {{ _("Prüfsumme passt zum gespeicherten Stand") }}</p>
+      {% elif shown.matches is false %}
+      <p class="mb-0 small"><span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> {{ _("Verändert") }}</span>
+        {% if shown.snapshot_matches is false %}{{ _("Das Protokoll passt nicht zur Prüfsumme der Unterschrift.") }}{% endif %}
+        {% if shown.fields_match is false %}{{ _("Die Angaben der Unterschrift (Person, Zeichnung, Zeitpunkt) passen nicht zu ihrer Prüfsumme.") }}{% endif %}</p>
+      {% endif %}
+    </div>
+    {{ drawing(shown, _("Unterschrift von %(name)s", name=shown.person)) }}
+  </div>
+</article>
+{% endmacro %}
+{% block content %}
+{% set status = meeting.status.value %}
+{% set mismatch = page.valid|rejectattr("matches")|list %}
+{% set mine_path = "/g/" ~ ctx.group.slug ~ "/committee/mine" %}
+{{ back_link(base ~ "/sign", _("Unterschriften")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Prüfseite") }}: {{ meeting.title }}</h1>
+    <p>{{ badge(meeting.status, status_labels, false, (page.valid|length, page.valid|length + page.missing|length)) }} {{ meeting.day|date_de }}</p>
+  </div>
+</div>
+
+{% if mismatch %}
+<div class="alert alert-danger" role="alert" id="pruefung"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i> <strong>{{ _("Der gespeicherte Stand passt nicht zur Prüfsumme.") }}</strong> {{ _("Das Protokoll wurde nach dem Unterzeichnen verändert, oder die Daten sind beschädigt.") }}</div>
+{% elif page.valid and not page.missing %}
+<div class="alert alert-success" role="status" id="pruefung"><i class="bi bi-check-circle" aria-hidden="true"></i> <strong>{{ _("Unverändert.") }}</strong> {{ _("Der gespeicherte Stand passt zur Prüfsumme jeder Unterschrift.") }}</div>
+{% elif page.valid %}
+<div class="alert alert-success" role="status" id="pruefung"><i class="bi bi-check-circle" aria-hidden="true"></i> <strong>{{ _("Unverändert.") }}</strong> {{ _("Der gespeicherte Stand passt zur Prüfsumme der Unterschriften, die vorliegen. Es fehlt noch: %(lines)s.", lines=page.missing|join(", ")) }}</div>
+{% else %}
+<div class="alert alert-secondary" role="status" id="pruefung"><i class="bi bi-hourglass-split" aria-hidden="true"></i> {{ _("Noch keine Unterschrift. Es fehlt: %(lines)s.", lines=page.missing|join(", ")) if page.missing else _("Dieses Protokoll trägt keine Unterschrift.") }}</div>
+{% endif %}
+
+<section class="nw-section" aria-labelledby="summe-heading">
+  <h2 id="summe-heading">{{ _("Prüfsumme des Protokolls") }}</h2>
+  {% if page.checksum %}
+  <p class="mb-2">{{ _("SHA-256 des gespeicherten Protokolls (Snapshot) beim Abschluss") }}: <code class="nw-checksum" title="{{ page.checksum }}">{{ short_checksum(page.checksum) }}</code></p>
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary nw-copy" data-copy="{{ page.checksum }}" data-copied="{{ _("Kopiert") }}"><i class="bi bi-clipboard" aria-hidden="true"></i> <span class="nw-copy-label" aria-live="polite">{{ _("Prüfsumme kopieren") }}</span></button>
+  </div>
+  <details class="mt-2"><summary>{{ _("Vollständig anzeigen") }}</summary><code class="nw-checksum d-block mt-1" id="verify-checksum">{{ page.checksum }}</code></details>
+  <p class="form-text">{{ _("Die Prüfsumme wird aus dem gespeicherten Protokoll neu berechnet und mit der Prüfsumme jeder Unterschrift verglichen.") }}</p>
+  {% else %}<p class="nw-muted">{{ _("Es ist kein Stand gespeichert.") }}</p>{% endif %}
+</section>
+
+<section class="nw-section" aria-labelledby="unterschriften-heading">
+  <h2 id="unterschriften-heading">{{ _("Unterschriften") }}</h2>
+  {% for shown in page.valid %}{{ signature_card(shown) }}
+  {% else %}<p class="nw-muted">{{ _("Noch keine gültige Unterschrift.") }}</p>{% endfor %}
+  {% if page.missing %}<p class="nw-muted">{{ _("Noch offen: %(lines)s", lines=page.missing|join(", ")) }}</p>{% endif %}
+</section>
+
+{% if page.versions or page.revoked %}
+<section class="nw-section" aria-labelledby="fruehere-heading">
+  <h2 id="fruehere-heading">{{ _("Frühere Fassungen und verfallene Unterschriften") }}</h2>
+  <p class="nw-muted">{{ _("Wird ein Protokoll wieder geöffnet, verfallen alle Unterschriften. Die frühere Fassung bleibt mit ihren Unterschriften abrufbar.") }}</p>
+  {% for entry in page.versions %}
+  <div class="nw-card mb-3" id="fassung-{{ entry.version.id }}">
+    <h3 class="fs-6">{{ _("Fassung vom %(when)s", when=entry.version.finalised_at|datetime_de if entry.version.finalised_at else "–") }}</h3>
+    <p class="small mb-1">{{ _("Wieder geöffnet am %(when)s", when=entry.version.reopened_at|datetime_de) }}: {{ entry.version.reopened_reason }}</p>
+    <p class="small nw-muted mb-2">{{ _("Prüfsumme") }}: <code class="nw-checksum" title="{{ entry.version.snapshot_sha256 }}">{{ entry.short }}</code>
+      {% if can_read %} · <a href="{{ base }}/versions/{{ entry.version.id }}">{{ _("Diese Fassung lesen") }}</a>{% endif %}</p>
+    {% for shown in entry.signatures %}{{ signature_card(shown, true) }}
+    {% else %}<p class="nw-muted mb-0">{{ _("Zu dieser Fassung gab es keine Unterschrift.") }}</p>{% endfor %}
+  </div>
+  {% endfor %}
+  {% for shown in page.revoked %}{{ signature_card(shown, true) }}{% endfor %}
+</section>
+{% endif %}
+{% endblock %}

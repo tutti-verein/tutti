@@ -72,6 +72,14 @@
       </tbody>
     </table>
     {% if total_duration and "duration" in options.columns %}<p class="total">{{ _("Gesamtdauer %(duration)s", duration=total_duration|duration) }}</p>{% endif %}
+    {# Own recordings of the event (#778): with the recording option, on the public page only when chosen for the link #}
+    {% if setlist_recordings %}
+    <ul class="setlist-recordings">
+      {% for recording in setlist_recordings %}
+      <li><a class="recording" href="{{ recording.url }}" rel="noopener noreferrer">{{ _("Aufnahme: %(url)s", url=(recording.label or recording.url|display_url)) }}</a>{% if recording.label %} <span class="recording-url">{{ recording.url|display_url }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     </div>
   </main>
 {% endblock %}

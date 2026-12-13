@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the documents and the sending of the committee module "Ausschuss" (#599).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Bitte einen Punkt der Liste wählen."
+msgstr "Please choose an item from the list."
+
+msgid "Bitte entweder Dateien oder einen Link angeben."
+msgstr "Please give either files or a link."
+
+msgid "Bitte eine Datei auswählen oder einen Link eingeben."
+msgstr "Please choose a file or enter a link."
+
+msgid "Dokument gelöscht."
+msgstr "Document deleted."
+
+msgid "Bitte Personen der Liste wählen."
+msgstr "Please choose people from the list."
+
+msgid "Nicht erreicht: {names}"
+msgstr "Not reached: {names}"
+
+msgid "Dieser Punkt gehört nicht zur Sitzung."
+msgstr "This item does not belong to the meeting."
+
+msgid "Eine Sitzung hat höchstens {limit} Dokumente, Fotos und Links."
+msgstr "A meeting has at most {limit} documents, photos and links."
+
+msgid "Der Link"
+msgstr "The link"
+
+msgid "Bitte einen Link eingeben."
+msgstr "Please enter a link."
+
+msgid "Der Link muss mit http:// oder https:// beginnen."
+msgstr "The link must start with http:// or https://."
+
+msgid "Bitte genau eines von Datei und Link angeben."
+msgstr "Please give exactly one of file and link."
+
+msgid "An den Ausschuss gesendet"
+msgstr "Sent to the committee"
+
+msgid "Ausschusssitzung"
+msgstr "Committee meeting"
+
+msgid "Dieses Protokoll ist noch ein Entwurf."
+msgstr "These minutes are still a draft."
+
+msgid "Punkte:"
+msgstr "Items:"
+
+msgid "Beschlüsse:"
+msgstr "Decisions:"
+
+msgid "Zur Sitzung: {link}"
+msgstr "To the meeting: {link}"
+
+msgid "Eine abgesagte Sitzung kann nicht versendet werden."
+msgstr "A cancelled meeting cannot be sent."
+
+msgid "Bitte mindestens eine Person wählen."
+msgstr "Please choose at least one person."
+
+msgid "Mindestens eine gewählte Person kann diese E-Mail nicht bekommen."
+msgstr "At least one chosen person cannot receive this email."
+
+msgid "Der E-Mail-Versand ist nicht eingerichtet."
+msgstr "Sending email is not set up."
+
+msgid "Die E-Mail konnte nicht versendet werden: {reason}"
+msgstr "The email could not be sent: {reason}"
+
+msgid "Link"
+msgstr "Link"
+
+msgid "Art der Dateien"
+msgstr "Kind of files"
+
+msgid "Die Mail enthält das Protokoll und einen Link zur Sitzung."
+msgstr "The email contains the minutes and a link to the meeting."
+
+msgid "Die Mail enthält die Tagesordnung und einen Link zur Sitzung."
+msgstr "The email contains the agenda and a link to the meeting."
+
+msgid "Vertrauliche Punkte werden nie per E-Mail verschickt."
+msgstr "Confidential items are never sent by email."
+
+msgid "Es stehen die Personen der aktuellen Besetzung zur Wahl, die eine E-Mail-Adresse haben und das Protokoll lesen dürfen."
+msgstr "The people of the current line-up who have an email address and may read the minutes can be chosen."
+
+msgid "PDF anhängen"
+msgstr "Attach PDF"
+
+msgid "Ohne Haken enthält die Mail nur den Link. Das PDF ist die Fassung ohne vertrauliche Punkte."
+msgstr "Without the tick the email holds only the link. The PDF is the version without confidential items."
+
+msgid "Niemand in der Besetzung hat eine E-Mail-Adresse und darf das Protokoll lesen."
+msgstr "Nobody in the line-up has an email address and may read the minutes."
+
+msgid "Senden"
+msgstr "Send"
+
+msgid "„%(name)s“ wirklich löschen?"
+msgstr "Really delete “%(name)s”?"
+
+msgid "Dokument hinzufügen"
+msgstr "Add document"
+
+msgid "Noch keine Dokumente. Dokumente einzelner Punkte stehen bei den Punkten."
+msgstr "No documents yet. Documents of single items are shown at the items."
+
+msgid "Dokumente einzelner Punkte stehen bei den Punkten."
+msgstr "Documents of single items are shown at the items."
+
+msgid "An Ausschuss senden"
+msgstr "Send to committee"
+
+msgid "Der ganzen Sitzung"
+msgstr "The whole meeting"
+
+msgid "Dateien"
+msgstr "Files"
+
+msgid "PDF oder Bild. Oder stattdessen ein Link:"
+msgstr "PDF or picture. Or a link instead:"
+
+msgid "An %(names)s"
+msgstr "To %(names)s"
+
+msgid "mit PDF"
+msgstr "with PDF"
+
+msgid "{num} Dokument gespeichert."
+msgid_plural "{num} Dokumente gespeichert."
+msgstr[0] "{num} document saved."
+msgstr[1] "{num} documents saved."
+
+msgid "An {num} Person gesendet."
+msgid_plural "An {num} Personen gesendet."
+msgstr[0] "Sent to {num} person."
+msgstr[1] "Sent to {num} people."
+
+msgid "{action} ist über einen KI-Assistenten nicht möglich. Bitte direkt in Tutti erledigen."
+msgstr "{action} is not possible through an AI assistant. Please do it in Tutti itself."
+
+msgid "Das Senden an den Ausschuss"
+msgstr "Sending to the committee"

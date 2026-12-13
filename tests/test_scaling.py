@@ -438,6 +438,6 @@ def test_worker_process_runs_until_stopped(
     thread.join(timeout=15)
 
     assert alive == 0 and not thread.is_alive()
-    # Two import threads and the export thread (#408) share one deadline
-    assert stopped == [(3, 3)]
+    # Two import threads, the export thread (#408) and the reminder thread (#842) share one deadline
+    assert stopped == [(4, 3)]
     assert not worker.heartbeat_is_fresh(now=time.time() + worker.HEARTBEAT_MAX_AGE_SECONDS + 1)

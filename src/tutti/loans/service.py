@@ -267,7 +267,7 @@ def last_return(db: Session, group_id: uuid.UUID, kind: str, object_id: uuid.UUI
             # Lost units came back to nobody, there is no receipt for them (#483)
             Loan.written_off.is_(False),
         )
-        .order_by(Loan.returned_on.desc(), Loan.created_at.desc())
+        .order_by(Loan.returned_on.desc(), Loan.created_at.desc(), Loan.id.desc())
         .limit(1)
     ).first()
 
@@ -1279,10 +1279,12 @@ def _group_loans_query(
     keys = [kind.key for kind in kinds if module is None or kind.module == module]
     query = select(Loan).where(Loan.group_id == group.id, Loan.kind.in_(keys))
     if returned:
-        query = query.where(Loan.returned_on.is_not(None)).order_by(Loan.returned_on.desc())
+        query = query.where(Loan.returned_on.is_not(None)).order_by(
+            Loan.returned_on.desc(), Loan.created_at.desc(), Loan.id.desc()
+        )
     else:
         query = query.where(Loan.returned_on.is_(None)).order_by(
-            Loan.due_on.asc().nulls_last(), Loan.issued_on
+            Loan.due_on.asc().nulls_last(), Loan.issued_on, Loan.created_at, Loan.id
         )
     if recipient:
         query = query.where(Loan.recipient_name.icontains(recipient, autoescape=True))

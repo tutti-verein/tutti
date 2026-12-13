@@ -10,7 +10,7 @@ not readable answers 404. Groups are invented (Beispielstadt, Musterhausen).
 """
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -68,8 +68,16 @@ ITEM = "inventar.item"
 SETLIST = "noten.setlist"
 ORG = "/g/beispiel/organisation"
 API = "/api/v1/g/beispiel/organisation"
-START = today() + timedelta(days=20)
-END = START + timedelta(days=1)
+
+
+def start() -> date:
+    """Returns the first day of the planned event, 20 days ahead, computed at call time."""
+    return today() + timedelta(days=20)
+
+
+def end() -> date:
+    """Returns the last day of the planned event, a day after ``start()``."""
+    return start() + timedelta(days=1)
 
 
 @pytest.fixture
@@ -144,7 +152,7 @@ def project(db_session: Session, group: Group) -> PlanningProject:
     :param group: The group.
     :return: The project.
     """
-    return make_project(db_session, group, "Sommerfest Beispielstadt", event_starts_on=START)
+    return make_project(db_session, group, "Sommerfest Beispielstadt", event_starts_on=start())
 
 
 @pytest.fixture
@@ -168,8 +176,8 @@ def values(item: InventoryItem, **changes: object) -> ReservationValues:
     fields: dict[str, object] = {
         "kind": ITEM,
         "object_id": item.id,
-        "starts_on": START,
-        "ends_on": END,
+        "starts_on": start(),
+        "ends_on": end(),
     }
     fields.update(changes)
     return ReservationValues(**fields)  # type: ignore[arg-type]
@@ -199,8 +207,8 @@ def test_create_checks_object_period_and_units(
         (values(tent, object_id=None), "object_id"),
         (values(foreign), "object_id"),
         (values(tent, object_id=uuid.uuid4()), "object_id"),
-        (values(tent, ends_on=START - timedelta(days=1)), "ends_on"),
-        (values(tent, ends_on=START + timedelta(days=400)), "ends_on"),
+        (values(tent, ends_on=start() - timedelta(days=1)), "ends_on"),
+        (values(tent, ends_on=start() + timedelta(days=400)), "ends_on"),
         (values(tent, quantity=2), "quantity"),
         (values(chairs, quantity=21), "quantity"),
     ]
@@ -219,7 +227,7 @@ def test_rows_hint_when_the_item_is_out_in_repair_or_reserved_twice(
 ) -> None:
     """Out without return date and in repair are serious; a second reservation only a hint."""
     create_reservation(db_session, ctx, project, values(tent))
-    second = make_project(db_session, group, "Herbstkonzert", event_starts_on=START)
+    second = make_project(db_session, group, "Herbstkonzert", event_starts_on=start())
     create_reservation(db_session, ctx, second, values(tent))
     drum = make_inventory_item(db_session, group, "Große Trommel")
     create_reservation(db_session, ctx, project, values(drum))
@@ -229,7 +237,7 @@ def test_rows_hint_when_the_item_is_out_in_repair_or_reserved_twice(
         loan_kind_for(ctx, ITEM),
         drum.id,
         recipient="Paul Gast",
-        due_on=START - timedelta(days=1),
+        due_on=start() - timedelta(days=1),
     )
     db_session.add(
         InventoryMaintenance(
@@ -283,6 +291,7 @@ def test_shift_moves_reservations_copies_and_templates_leave_them(
     db_session: Session, group: Group, ctx: GroupContext, project: PlanningProject, tent
 ) -> None:
     """Shifting by a week moves the period; copy and template carry no reservation or link."""
+    first_day, last_day = start(), end()
     row = create_reservation(db_session, ctx, project, values(tent))
     add_reference(db_session, ctx, project, SETLIST, make_setlist(db_session, group).id)
     db_session.commit()
@@ -290,11 +299,16 @@ def test_shift_moves_reservations_copies_and_templates_leave_them(
     shift_project(db_session, project, 7)
     db_session.commit()
     db_session.refresh(row)
-    assert (row.starts_on, row.ends_on) == (START + timedelta(days=7), END + timedelta(days=7))
+    assert (row.starts_on, row.ends_on) == (
+        first_day + timedelta(days=7),
+        last_day + timedelta(days=7),
+    )
 
-    copy = copy_project(db_session, group, project, "Sommerfest 2", START + timedelta(days=365))
+    copy = copy_project(db_session, group, project, "Sommerfest 2", first_day + timedelta(days=365))
     template = save_as_template(db_session, group, project, "Fest", {})
-    fresh = project_from_template(db_session, group, template, "Sommerfest 3", START, Assignment())
+    fresh = project_from_template(
+        db_session, group, template, "Sommerfest 3", first_day, Assignment()
+    )
     db_session.commit()
 
     for made in (copy, fresh):
@@ -310,13 +324,16 @@ def test_update_keeps_the_item_and_checks_again(
     db_session: Session, ctx: GroupContext, project: PlanningProject, tent
 ) -> None:
     """A new period is stored, a reversed one refused."""
+    first_day, last_day = start(), end()
     row = create_reservation(db_session, ctx, project, values(tent))
 
-    update_reservation(db_session, ctx, row, values(tent, ends_on=END + timedelta(days=1)))
+    update_reservation(db_session, ctx, row, values(tent, ends_on=last_day + timedelta(days=1)))
     with pytest.raises(PlanningError):
-        update_reservation(db_session, ctx, row, values(tent, ends_on=START - timedelta(days=1)))
+        update_reservation(
+            db_session, ctx, row, values(tent, ends_on=first_day - timedelta(days=1))
+        )
 
-    assert row.ends_on == END + timedelta(days=1)
+    assert row.ends_on == last_day + timedelta(days=1)
 
 
 # --- Service: setlists ----------------------------------------------------------------------------
@@ -409,19 +426,20 @@ def test_reserve_edit_delete_and_checklist_through_the_pages(
     tent,
 ) -> None:
     """Search, reserve, change the period, make the checklist and cancel again."""
+    first_day, last_day = start(), end()
     log_in(client, keeper, settings)
     base = f"{ORG}/projects/{project.id}/reservations"
     found = client.get(f"{base}/new", params={"q": "Festzelt"})
     assert str(tent.id) in found.text
 
-    bad = client.post(base, data={"object_id": str(tent.id), "starts_on": START.isoformat()})
+    bad = client.post(base, data={"object_id": str(tent.id), "starts_on": first_day.isoformat()})
     assert bad.status_code == 400
     created = client.post(
         base,
         data={
             "object_id": str(tent.id),
-            "starts_on": START.isoformat(),
-            "ends_on": END.isoformat(),
+            "starts_on": first_day.isoformat(),
+            "ends_on": last_day.isoformat(),
             "quantity": "1",
         },
         follow_redirects=False,
@@ -433,8 +451,8 @@ def test_reserve_edit_delete_and_checklist_through_the_pages(
     changed = client.post(
         f"{ORG}/reservations/{row.id}",
         data={
-            "starts_on": START.isoformat(),
-            "ends_on": (END + timedelta(days=1)).isoformat(),
+            "starts_on": first_day.isoformat(),
+            "ends_on": (last_day + timedelta(days=1)).isoformat(),
             "quantity": "1",
             "note": "mit Seitenwänden",
         },
@@ -442,7 +460,7 @@ def test_reserve_edit_delete_and_checklist_through_the_pages(
     )
     assert changed.status_code == 303
     db_session.refresh(row)
-    assert (row.ends_on, row.note) == (END + timedelta(days=1), "mit Seitenwänden")
+    assert (row.ends_on, row.note) == (last_day + timedelta(days=1), "mit Seitenwänden")
 
     listed = client.post(f"{base}/checklist", follow_redirects=False)
     assert listed.status_code == 303
@@ -520,6 +538,7 @@ def test_api_reservations_round_trip(
     tent,
 ) -> None:
     """Create, read, list, change, checklist and delete a reservation."""
+    first_day, last_day = start(), end()
     headers = auth(idp, keeper)
     base = f"{API}/projects/{project.id}/reservations"
 
@@ -527,8 +546,8 @@ def test_api_reservations_round_trip(
         base,
         json={
             "object_id": str(tent.id),
-            "starts_on": END.isoformat(),
-            "ends_on": START.isoformat(),
+            "starts_on": last_day.isoformat(),
+            "ends_on": first_day.isoformat(),
         },
         headers=headers,
     )
@@ -536,8 +555,8 @@ def test_api_reservations_round_trip(
         base,
         json={
             "object_id": str(tent.id),
-            "starts_on": START.isoformat(),
-            "ends_on": END.isoformat(),
+            "starts_on": first_day.isoformat(),
+            "ends_on": last_day.isoformat(),
         },
         headers=headers,
     )
@@ -551,7 +570,7 @@ def test_api_reservations_round_trip(
     assert [entry["id"] for entry in client.get(base, headers=headers).json()] == [rid]
     patched = client.patch(f"{API}/reservations/{rid}", json={"note": "mit Boden"}, headers=headers)
     assert patched.json()["note"] == "mit Boden"
-    assert patched.json()["ends_on"] == END.isoformat()
+    assert patched.json()["ends_on"] == last_day.isoformat()
 
     checklist = client.post(f"{base}/checklist", headers=headers)
     assert checklist.status_code == 200
@@ -611,7 +630,11 @@ def test_api_rights_and_modules(
     )
     member = keeper_of_items
     base = f"{API}/projects/{project.id}/reservations"
-    body = {"object_id": str(tent.id), "starts_on": START.isoformat(), "ends_on": END.isoformat()}
+    body = {
+        "object_id": str(tent.id),
+        "starts_on": start().isoformat(),
+        "ends_on": end().isoformat(),
+    }
 
     assert client.get(base, headers=auth(idp, member)).status_code == 200
     assert client.post(base, json=body, headers=auth(idp, member)).status_code == 403

@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Comparison of two versions of a regulation (#752, compare_page in bylaw_read_routes.py). Receives ``bylaw``, ``versions`` (all the
+   reader may see), ``earlier`` and ``later`` (none while fewer than two versions exist), ``sections`` (bylaw_read.CompareSection,
+   words as DiffPiece with ``op`` same/added/removed), ``only_changes``, ``change_labels``, ``status_labels``, ``base``, ``bylaw_url``,
+   ``compare_url``, ``query`` (``from=…&to=…``), ``pdf_url``, ``earlier_url`` and ``later_url``. The marks are ins and del with the
+   words as plain text, escaped like everything else; the kind of change also stands in words, never in colour alone. #}
+{% extends "group_base.html" %}
+{% macro words(pieces) -%}
+{%- for piece in pieces -%}
+{%- if piece.op.value == "added" -%}<ins class="nw-diff-ins">{{ piece.text }}</ins>
+{%- elif piece.op.value == "removed" -%}<del class="nw-diff-del">{{ piece.text }}</del>
+{%- else -%}{{ piece.text }}{%- endif -%}
+{%- endfor -%}
+{%- endmacro %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Vergleich") }}: {{ bylaw.title }}</h1>
+    <p class="nw-bylaw-nav"><a href="{{ bylaw_url }}">{{ _("Zurück zum Text") }}</a></p>
+  </div>
+  {% if pdf_url %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if earlier %}
+<form class="nw-card nw-bylaw-pick" method="get" action="{{ compare_url }}">
+  <div>
+    <label class="form-label" for="compare-from">{{ _("Bisher") }}</label>
+    <select class="form-select" id="compare-from" name="from">
+      {% for each in versions %}<option value="{{ each.id }}"{% if each.id == earlier.id %} selected{% endif %}>{{ each.label or _("Fassung ohne Namen") }} ({{ status_labels[each.status] }})</option>{% endfor %}
+    </select>
+  </div>
+  <div>
+    <label class="form-label" for="compare-to">{{ _("Neu") }}</label>
+    <select class="form-select" id="compare-to" name="to">
+      {% for each in versions %}<option value="{{ each.id }}"{% if each.id == later.id %} selected{% endif %}>{{ each.label or _("Fassung ohne Namen") }} ({{ status_labels[each.status] }})</option>{% endfor %}
+    </select>
+  </div>
+  {% if not only_changes %}<input type="hidden" name="all" value="1">{% endif %}
+  <div class="nw-actions"><button class="btn btn-primary">{{ _("Vergleichen") }}</button></div>
+</form>
+
+<div class="nw-actions mt-3">
+  {% if only_changes %}
+  <span class="btn btn-primary disabled" aria-current="true">{{ _("Nur Änderungen") }}</span>
+  <a class="btn btn-outline-secondary" href="{{ compare_url }}?{{ query }}&amp;all=1">{{ _("Alles zeigen") }}</a>
+  {% else %}
+  <a class="btn btn-outline-secondary" href="{{ compare_url }}?{{ query }}">{{ _("Nur Änderungen") }}</a>
+  <span class="btn btn-primary disabled" aria-current="true">{{ _("Alles zeigen") }}</span>
+  {% endif %}
+</div>
+<p class="nw-muted mt-3">{{ _("Zeichen") }}: <ins class="nw-diff-ins">{{ change_labels["added"] }}</ins> <del class="nw-diff-del">{{ change_labels["removed"] }}</del></p>
+
+{% if sections %}
+<div class="d-grid gap-3">
+  {% for section in sections %}
+  <section class="nw-card" id="{{ section.anchor }}">
+    <h2 class="fs-5 d-flex flex-wrap align-items-baseline gap-2">
+      <span>§ {{ section.number }} {{ words(section.heading) }}</span>
+      <span class="nw-badge {% if section.change.value == 'added' %}nw-badge-ok{% elif section.change.value == 'removed' %}nw-badge-danger{% elif section.change.value == 'changed' %}nw-badge-warn{% else %}nw-badge-muted{% endif %}">{{ change_labels[section.change] }}</span>
+    </h2>
+    {% for paragraph in section.paragraphs %}
+    <div class="nw-bylaw-paragraph">
+      <span class="nw-bylaw-number">{% if paragraph.number %}({{ paragraph.number }}){% endif %}</span>
+      <div class="nw-prep">
+        <span class="nw-badge {% if paragraph.change.value == 'added' %}nw-badge-ok{% elif paragraph.change.value == 'removed' %}nw-badge-danger{% elif paragraph.change.value == 'changed' %}nw-badge-warn{% else %}nw-badge-muted{% endif %}">{{ change_labels[paragraph.change] }}</span>
+        <p class="nw-bylaw-diff">{{ words(paragraph.pieces) }}</p>
+      </div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-check2-circle" aria-hidden="true"></i>
+  <strong>{{ _("Die beiden Fassungen sind gleich.") }}</strong>
+</div>
+{% endif %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+  <strong>{{ _("Es gibt noch nichts zu vergleichen.") }}</strong>
+  <p>{{ _("Ein Vergleich braucht mindestens zwei Fassungen.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,9 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The field "Gewählt bis" of the seat forms (#753; seat_term_end in seat_routes.py). Receives ``prefix`` (checked prefix of the
+   ids), ``value`` (ISO day or empty), ``suggested`` (the day the server suggested, ISO or empty; sent back as ``last_suggestion``
+   so a day typed by hand is not overwritten) and ``mode`` (``term``, ``assembly``, ``assembly_unset`` or ``plain``: which hint). The form asks for
+   this fragment again when the office, the day or the kind changes (htmx), no script computes dates. #}
+<label class="form-label" for="{{ prefix }}-until">{{ _("Gewählt bis") }}</label>
+<input class="form-control" type="date" id="{{ prefix }}-until" name="elected_until" value="{{ value }}">
+<input type="hidden" id="{{ prefix }}-last" name="last_suggestion" value="{{ suggested }}">
+<p class="form-text">{% if mode == "term" %}{{ _("Vorschlag aus der Amtsdauer des Amts, änderbar.") }}{% elif mode == "assembly" %}{{ _("Vorschlag: der Tag der nächsten Mitgliederversammlung aus den Einstellungen, änderbar. Ersatzwahl und kommissarisch gelten bis dahin.") }}{% elif mode == "assembly_unset" %}{{ _("Ersatzwahl und kommissarisch gelten bis zur nächsten Mitgliederversammlung. Ihr Tag ist in den Einstellungen noch nicht eingetragen, das Feld kann leer bleiben.") }}{% else %}{{ _("Ende der Amtszeit. Ersatzwahl und kommissarisch gelten bis zur nächsten Mitgliederversammlung.") }}{% endif %}</p>

@@ -83,7 +83,7 @@ def jsonable(value: Any) -> Any:
 
     :param value: Value of a column.
     :return: Dates and times of day as ISO text, decimals and ids as text, enums as their
-        value, lists item by item, everything else unchanged.
+        value, lists and dicts item by item, everything else unchanged.
     """
     if isinstance(value, Enum):
         return value.value
@@ -93,6 +93,8 @@ def jsonable(value: Any) -> Any:
         return str(value)
     if isinstance(value, list | tuple):
         return [jsonable(item) for item in value]
+    if isinstance(value, dict):
+        return {key: jsonable(item) for key, item in value.items()}
     return value
 
 

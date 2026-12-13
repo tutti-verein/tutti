@@ -14,11 +14,12 @@ Below ``/g/{slug}/organisation``:
   (#614); the sheet to hang up has no marks, the view "Nur offene" prints with them.
 - ``…/shifts/setup`` days and areas, ``…/shifts/new`` and ``/shifts/{shift_id}/edit`` a shift,
   ``…/shifts/roles`` the responsible people, first and last of a day.
-- ``/shifts/{shift_id}/cell`` one cell, ``/shifts/{shift_id}/assign`` the cell to fill (htmx swaps
-  it in place; without JavaScript it is a page of its own), ``/shifts/{shift_id}/assignments``
+- ``/shifts/{shift_id}/assign`` the forms to fill a cell (htmx loads them into the modal of the
+  plan, #764; without JavaScript it is a page of its own), ``/shifts/{shift_id}/assignments``
   adds a person or placeholder, ``/shift-assignments/{shift_assignment_id}`` changes or frees a
-  place. Every change sends the version of the shift the page showed; when somebody else changed
-  the cell meanwhile, the cell comes back fresh with a note instead of overwriting.
+  place. For htmx every change answers with the forms again plus the cell as an out-of-band
+  swap. Every change sends the version of the shift the page showed; when somebody else changed
+  the cell meanwhile, the forms come back fresh with a note instead of overwriting.
 
 Reading needs the read permission of the module (checked by the registry) and shows names only;
 everything that changes the plan needs ``organisation.schichten``. A day, area, shift,
@@ -348,8 +349,9 @@ def cell_context(
     editing: bool = False,
     message: str | None = None,
     warnings: list[Duty] | None = None,
+    in_modal: bool = False,
 ) -> dict[str, object]:
-    """Gives what the partial of a cell needs.
+    """Gives what the partials of a cell need.
 
     :param ctx: Group context.
     :param db: Database session.
@@ -358,6 +360,8 @@ def cell_context(
     :param editing: Whether the cell shows the forms to fill it.
     :param message: Note shown in the cell, e.g. after a conflict.
     :param warnings: Other shifts of the person just assigned that overlap.
+    :param in_modal: Whether the forms are loaded into the modal of the plan (htmx, #764) and answer
+        with the cell as an out-of-band swap; without, they stand on their own page.
     :return: The context.
     """
     taken = {each.assignment.person_id for each in view.entries if each.assignment.person_id}
@@ -368,6 +372,7 @@ def cell_context(
         "ctx": ctx,
         "view": view,
         "editing": editing,
+        "in_modal": in_modal,
         "message": message,
         "warnings": warnings or [],
         "can_shifts": ctx.can(SHIFTS),
@@ -388,14 +393,15 @@ def render_cell(
     message: str | None = None,
     warnings: list[Duty] | None = None,
 ) -> HTMLResponse:
-    """Renders one cell alone, for htmx.
+    """Renders one cell alone, for htmx: the plain box, or with ``editing`` the forms for the modal.
 
     :param request: Current request.
     :param ctx: Group context.
     :param db: Database session.
     :param shift: The shift.
-    :param editing: Whether the forms to fill it are shown.
-    :param message: Note in the cell.
+    :param editing: Whether the forms to fill it are sent (for the modal of the plan, with the cell
+        as an out-of-band swap) and not the plain box.
+    :param message: Note in the forms.
     :param warnings: Overlaps of the person just assigned.
     :return: The partial.
     """
@@ -403,8 +409,8 @@ def render_cell(
     view = shift_view(db, ctx.group, shift)
     return templates.TemplateResponse(
         request,
-        "organisation/_shift_cell.html",
-        cell_context(ctx, db, project, view, editing, message, warnings),
+        "organisation/_shift_assign.html" if editing else "organisation/_shift_cell.html",
+        cell_context(ctx, db, project, view, editing, message, warnings, in_modal=editing),
     )
 
 
@@ -503,26 +509,11 @@ def show_shift_plan(
     )
 
 
-@router.get("/shifts/{shift_id}/cell", response_class=HTMLResponse)
-def shift_cell(
-    request: Request, ctx: GroupAccess, db: DbSession, shift: ShiftByPath
-) -> HTMLResponse:
-    """Sends one cell as it is now, e.g. after "Fertig" or a conflict.
-
-    :param request: Current request.
-    :param ctx: Group context; the registry checked the read permission.
-    :param db: Database session.
-    :param shift: Shift from the path.
-    :return: The partial.
-    """
-    return render_cell(request, ctx, db, shift)
-
-
 @router.get("/shifts/{shift_id}/assign", response_class=HTMLResponse)
 def assign_form(
     request: Request, ctx: OrganisationShiftsAccess, db: DbSession, shift: ShiftByPath
 ) -> HTMLResponse:
-    """Shows the cell with the forms to fill it: in place for htmx, else as a page.
+    """Shows the forms to fill a cell: for htmx the modal content of the plan (#764), else a page.
 
     :param request: Current request.
     :param ctx: Group context with ``organisation.schichten``.

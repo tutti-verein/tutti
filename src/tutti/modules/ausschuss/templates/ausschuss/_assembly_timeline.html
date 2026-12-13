@@ -1,0 +1,66 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Card "Zeitleiste" of a general meeting (#755): the latest day to publish the invitation, the end of the period for
+   motions, the day of the meeting, the warnings and the motions. Included by meeting.html and answered by
+   ``publish_route`` in assembly_routes.py as an htmx fragment, so the root element keeps its id. Receives ``meeting``,
+   ``assembly`` (assembly_views.AssemblyPage), ``base`` (path of the meeting), ``committee_base`` and ``problem`` (message of a refused entry,
+   optional). Warnings only inform, nothing is blocked. #}
+<section class="nw-section" id="assembly-timeline" aria-labelledby="timeline-heading">
+  <h2 id="timeline-heading"><span id="zeitleiste">{{ _("Zeitleiste") }}</span></h2>
+  {% if problem %}<div class="alert alert-danger" role="alert">{{ problem }}</div>{% endif %}
+  <ol class="nw-list">
+    {% for step in assembly.steps %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ step.label }}</strong>
+        <span class="d-block">{% if step.day %}{{ step.day|date_de }}{% else %}–{% endif %}</span>
+      </div>
+      <span class="nw-badge nw-badge-{{ step.tone }}">{{ step.state }}</span>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if meeting.notice_form %}<p class="nw-muted mt-2 mb-0">{{ _("Art der Bekanntmachung") }}: {{ meeting.notice_form }}</p>{% endif %}
+
+  {% for warning in assembly.warnings %}
+  <div class="alert {{ 'alert-danger' if warning.code in ('notice_late', 'notice_overdue') else 'alert-warning' }} mt-3 mb-0" role="alert" data-warning="{{ warning.code }}">
+    <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ warning.message }}
+  </div>
+  {% endfor %}
+
+  {% if assembly.can_write and assembly.editable %}
+  <form method="post" action="{{ base }}/assembly/publish" class="row g-2 align-items-end mt-3" hx-post="{{ base }}/assembly/publish" hx-target="#assembly-timeline" hx-swap="outerHTML">
+    {% include "_csrf.html" %}
+    <div class="col-12 col-sm-auto">
+      <label class="form-label" for="published-on">{{ _("Veröffentlicht am") }}</label>
+      <input class="form-control" type="date" id="published-on" name="published_on" value="{{ meeting.published_on.isoformat() if meeting.published_on else "" }}" max="{{ meeting.day.isoformat() }}">
+    </div>
+    <div class="col-12 col-sm-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit"><i class="bi bi-megaphone" aria-hidden="true"></i> {{ _("Speichern") }}</button>
+    </div>
+    <p class="form-text mb-0">{{ _("Der Tag, an dem die Einladung bekannt gemacht wurde. Mit ihm gelten die Satzungsänderungen der Tagesordnung als angekündigt.") }}</p>
+  </form>
+  {% elif meeting.published_on %}
+  <p class="mt-3 mb-0">{{ _("Veröffentlicht am") }}: <strong>{{ meeting.published_on|date_de }}</strong></p>
+  {% endif %}
+
+  <div class="nw-actions mt-3">
+    <a class="btn btn-outline-secondary" href="{{ base }}/invitation"><i class="bi bi-envelope-paper" aria-hidden="true"></i> {{ _("Einladung (Text und PDF)") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ base }}/invitation.pdf" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Einladung als PDF") }}</a>
+  </div>
+
+  <h3 class="fs-6 fw-semibold mt-4">{{ _("Anträge") }} <span class="nw-badge">{{ assembly.motions|length }}</span></h3>
+  {% if assembly.motions %}
+  <ul class="nw-list">
+    {% for row in assembly.motions %}
+    <li class="nw-row" id="motion-{{ row.topic.id }}">
+      <div class="nw-grow">
+        <a class="nw-touch-link" href="{{ committee_base }}/topics/{{ row.topic.id }}"><strong>{{ row.topic.title }}</strong></a>
+        <small class="d-block nw-muted">{{ _("Antragsteller") }}: {{ row.topic.motion_by or "–" }}{% if row.topic.received_on %} · {{ _("eingegangen am %(day)s", day=row.topic.received_on|date_de) }}{% endif %}</small>
+      </div>
+      {% if row.late %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lightning" aria-hidden="true"></i> {{ _("verspätet") }}</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Noch kein Antrag eingegangen. Anträge entstehen als Thema im Themenspeicher.") }}</p>
+  {% endif %}
+</section>

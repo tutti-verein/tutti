@@ -1,0 +1,138 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Rows of appointments, invitations and birthdays (#596), shared by the pages "Termine" and "Geburtstage" and the
+   building blocks of the meeting and the minutes. Import with context: ``from "ausschuss/_appointments.html" import
+   ... with context``. A row is an ``appointment_views.AppointmentRow`` or ``BirthdayRow``; ``base`` is the committee
+   path of the group, ``return_to`` the local path (with anchor) a button returns to. Buttons show only for ``editable``;
+   the pencil and the bin only on the page itself (``manage``). In a meeting (``task_meeting``) a button makes a task
+   out of the row (#597). #}
+
+{% macro times(row) -%}
+{{ row.starts_on|date_de }}{% if row.ends_on %} – {{ row.ends_on|date_de }}{% endif %}{% if row.starts_at %}, {{ row.starts_at.strftime("%H:%M") }}{% if row.ends_at and not row.ends_on %}–{{ row.ends_at.strftime("%H:%M") }}{% endif %}{% endif %}
+{%- endmacro %}
+
+{% macro status_badge(row, labels) -%}
+{% set tones = {"open": "nw-badge-warn", "polling": "nw-badge-accent", "accepted": "nw-badge-ok", "declined": "nw-badge-muted", "cancelled": "nw-badge-danger"} %}
+<span class="nw-badge {{ tones.get(row.status, 'nw-badge-muted') }}">{% if not row.is_invitation and row.status == "accepted" %}{{ _("Findet statt") }}{% else %}{{ labels[row.status] }}{% endif %}</span>
+{%- endmacro %}
+
+{% macro appointment_li(row, labels, base, return_to, editable=false, manage=false, invitation_buttons=(), own_buttons=(), task_meeting=none) %}
+<li class="nw-row nw-appointment" id="appointment-{{ row.id }}">
+  <div class="nw-grow">
+    <div class="nw-appointment-head">
+      <strong>{{ row.title }}</strong>
+      {{ status_badge(row, labels) }}
+      {% if row.is_invitation %}<span class="nw-badge nw-badge-muted">{{ _("Einladung") }}</span>{% endif %}
+      {% if row.answered %}
+      <span class="nw-badge {{ 'nw-badge-ok' if row.reply_sent else 'nw-badge-warn' }}">{{ _("Antwort verschickt") if row.reply_sent else _("Antwort offen") }}</span>
+      {% endif %}
+      {% for kind, other in row.hints %}
+      <span class="nw-badge nw-badge-warn"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        {% if kind == "overlap" %}{{ _("Überschneidung mit „%(title)s“", title=other) }}{% else %}{{ _("Am selben Wochenende wie „%(title)s“", title=other) }}{% endif %}</span>
+      {% endfor %}
+    </div>
+    <small class="d-block nw-muted">{{ times(row) }}{% if row.location %} · {{ row.location }}{% endif %}{% if row.host %} · {{ row.host }}{% endif %}</small>
+    {% if row.meeting_point or row.meeting_at %}
+    <small class="d-block nw-muted">{{ _("Abfahrt") }}: {{ row.meeting_at.strftime("%H:%M") if row.meeting_at }}{% if row.meeting_point %}{{ " · " if row.meeting_at }}{{ row.meeting_point }}{% endif %}</small>
+    {% endif %}
+    {% if row.project %}<small class="d-block nw-muted"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ row.project }}</small>{% endif %}
+    {% if row.terms %}<div class="nw-prep"><small class="d-block nw-muted">{{ _("Bedingungen") }}</small>{{ row.terms|markdown }}</div>{% endif %}
+    {% if row.note %}<div class="nw-prep"><small class="d-block nw-muted">{{ _("Notiz") }}</small>{{ row.note|markdown }}</div>{% endif %}
+    {% if editable %}
+    <form method="post" action="{{ base }}/appointments/{{ row.id }}/status" class="nw-status-buttons">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <div class="nw-status-choices" role="group" aria-label="{{ _("Status von %(title)s", title=row.title) }}">
+        {% for choice in (invitation_buttons if row.is_invitation else own_buttons) %}
+        {% set chosen = row.status == choice.value %}
+        <button name="status" value="{{ choice.value }}" class="btn {{ 'btn-primary' if chosen else 'btn-outline-secondary' }}" aria-pressed="{{ 'true' if chosen else 'false' }}">{% if not row.is_invitation and choice.value == "accepted" %}{{ _("Findet statt") }}{% else %}{{ labels[choice.value] }}{% endif %}</button>
+        {% endfor %}
+      </div>
+    </form>
+    {% if row.answered %}
+    <form method="post" action="{{ base }}/appointments/{{ row.id }}/status" class="nw-status-buttons">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <input type="hidden" name="reply_sent" value="{{ '0' if row.reply_sent else '1' }}">
+      <button class="btn {{ 'btn-outline-secondary' if row.reply_sent else 'btn-primary' }}"><i class="bi {{ 'bi-x-lg' if row.reply_sent else 'bi-send-check' }}" aria-hidden="true"></i> {{ _("Antwort doch nicht verschickt") if row.reply_sent else _("Antwort verschickt") }}</button>
+    </form>
+    {% endif %}
+    {% if task_meeting %}
+    <form method="post" action="{{ base }}/meetings/{{ task_meeting }}/appointments/{{ row.id }}/task" class="nw-status-buttons">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button class="btn btn-outline-secondary"><i class="bi bi-list-check" aria-hidden="true"></i> {{ _("Aufgabe daraus") }}</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% if manage %}
+  <div class="nw-setup-row-actions">
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-appointment-{{ row.id }}" aria-label="{{ _("%(name)s ändern", name=row.title) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+    <form method="post" action="{{ base }}/appointments/{{ row.id }}/delete" data-confirm="{{ _("Termin „%(name)s“ wirklich löschen?", name=row.title) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=row.title) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </form>
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% macro birthday_li(row, kind_labels, serenade_labels, base, return_to, editable=false, manage=false) %}
+<li class="nw-row nw-appointment" id="birthday-{{ row.id }}">
+  {% if editable or manage %}
+  <form method="post" action="{{ base }}/birthdays/{{ row.id }}/done" class="nw-birthday-tick">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <input type="hidden" name="done" value="{{ '0' if row.done else '1' }}">
+    <button class="btn {{ 'btn-primary' if row.done else 'btn-outline-secondary' }} nw-icon-btn" aria-pressed="{{ 'true' if row.done else 'false' }}" aria-label="{{ _("%(name)s erledigt", name=row.name) }}" title="{{ _("Erledigt") }}"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+  </form>
+  {% endif %}
+  <div class="nw-grow">
+    <div class="nw-appointment-head">
+      <strong>{{ row.name }}</strong>
+      {% if row.age is not none %}<span class="nw-badge nw-badge-accent">{{ _("%(age)s Jahre", age=row.age) }}</span>{% endif %}
+      {% if row.member_kind %}<span class="nw-badge nw-badge-muted">{{ kind_labels[row.member_kind] }}</span>{% endif %}
+      {% if row.done %}<span class="nw-badge nw-badge-ok">{{ _("Erledigt") }}</span>{% endif %}
+    </div>
+    <small class="d-block nw-muted">{{ row.day|date_de }}{% if row.gift_amount is not none %} · {{ _("Geschenk") }} {{ row.gift_amount|money }}{% endif %} · {{ _("Ständchen") }}: {{ serenade_labels[row.serenade] }}</small>
+    {% if row.visitors %}<small class="d-block nw-muted">{{ _("Es gehen") }}: {{ row.visitors }}</small>{% endif %}
+  </div>
+  {% if manage %}
+  <div class="nw-setup-row-actions">
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-birthday-{{ row.id }}" aria-label="{{ _("%(name)s ändern", name=row.name) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+    <form method="post" action="{{ base }}/birthdays/{{ row.id }}/delete" data-confirm="{{ _("Geburtstag von „%(name)s“ wirklich löschen?", name=row.name) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=row.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </form>
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# The building blocks of a section: ``view`` is a BlockView, ``blocks`` the blocks of the section #}
+{% macro section_blocks(blocks, view, return_to) %}
+{% if "appointments" in blocks %}
+<div class="nw-block mt-3" data-block="appointments">
+  <h4 class="fs-6">{{ _("Termine und Einladungen") }}</h4>
+  {% if view.appointments %}
+  <ul class="nw-list">
+    {% for row in view.appointments %}{{ appointment_li(row, view.labels, view.base, return_to ~ "#appointment-" ~ row.id, view.editable, false, view.invitation_buttons, view.own_buttons, view.meeting_id if view.editable else none) }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Keine kommenden Termine und keine offenen Einladungen.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% if "birthdays" in blocks %}
+<div class="nw-block mt-3" data-block="birthdays">
+  <h4 class="fs-6">{{ _("Geburtstage bis zur nächsten Sitzung") }}</h4>
+  {% if view.birthdays %}
+  <ul class="nw-list">
+    {% for row in view.birthdays %}{{ birthday_li(row, view.kind_labels, view.serenade_labels, view.base, return_to ~ "#birthday-" ~ row.id, view.editable, false) }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Keine Geburtstage bis zur nächsten Sitzung.") }}</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}

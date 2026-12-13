@@ -18,7 +18,7 @@ from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.groups.design import clean_logo_name, logo_info
 from tutti.models import Group, User
-from tutti.print_design import print_failed_name, print_logo_name
+from tutti.print_design import PRINT_CHECK_VERSION, print_failed_name, print_logo_name
 
 SVG_VIEWBOX = (
     b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120.4 60">'
@@ -151,7 +151,7 @@ def test_logo_info_reports_a_failed_print_conversion(
     db_session.refresh(group)
     store = file_store(settings)
     store.delete(f"{group.id}/{print_logo_name(group.logo_path)}")
-    store.write_bytes(f"{group.id}/{print_failed_name(group.logo_path)}", b"x")
+    store.write_bytes(f"{group.id}/{print_failed_name(group.logo_path)}", PRINT_CHECK_VERSION)
 
     info = logo_info(store, group)
 

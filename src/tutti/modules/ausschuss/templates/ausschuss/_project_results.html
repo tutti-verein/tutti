@@ -1,0 +1,30 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fragment of the dialog "Projekt verknüpfen" (#772, project_link_routes.search_projects_route): the projects found, one
+   form each that links the project to the item or decision of the dialog. Receives ``projects``
+   (``project_links.kinds.LinkableProject``), ``linked`` (ids already linked), ``action`` (the path to post to),
+   ``return_to`` and ``searched`` (a text was typed). #}
+{% if projects %}
+<ul class="nw-list">
+  {% for project in projects %}
+  <li class="nw-row">
+    <form class="nw-project-pick" method="post" action="{{ action }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="project" value="{{ project.id }}">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <span class="nw-grow">
+        <strong>{{ project.name }}</strong>
+        <span class="nw-badge nw-badge-muted">{{ project.status_label }}</span>
+        {% if project.detail %}<small class="d-block nw-muted">{{ project.detail }}</small>{% endif %}
+      </span>
+      {% if project.id in linked %}
+      <span class="nw-badge nw-badge-ok"><i class="bi bi-check2" aria-hidden="true"></i> {{ _("Verknüpft") }}</span>
+      {% else %}
+      <button class="btn btn-outline-primary btn-sm" aria-label="{{ _("„%(name)s“ verknüpfen", name=project.name) }}"><i class="bi bi-diagram-3" aria-hidden="true"></i> {{ _("Verknüpfen") }}</button>
+      {% endif %}
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="nw-muted mb-0">{% if searched %}{{ _("Kein Projekt passt zur Suche.") }}{% else %}{{ _("Es gibt noch keine Projekte in dieser Gruppe.") }}{% endif %}</p>
+{% endif %}

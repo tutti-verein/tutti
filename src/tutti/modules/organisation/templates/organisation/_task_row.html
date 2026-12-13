@@ -4,7 +4,8 @@
    first), ``overdue``, ``view`` (project, overview or mine) and what ``routes.row_context`` gives. Organisers tick
    every task off, a member only their own one (through the routes of "Meine Aufgaben"), where they also set "in
    Arbeit" and write a note. ``plan`` (optional, #445) names what the task waits for and what of that ends only after
-   it begins; that is only a hint, dates never move by themselves. #}
+   it begins; that is only a hint, dates never move by themselves. "Status und Notiz" and "Reihenfolge" open the one
+   modal of the page (_task_modal.html, #764). #}
 {% set state = task.status.value %}
 {% set closed = state in ("done", "dropped") %}
 {% set own = own_membership_id and task.assignee_membership_id == own_membership_id %}
@@ -46,45 +47,30 @@
     {% endif %}
   </div>
   {% set may_note = own and not own_locked and view != "project" %}
-  {% if notes or may_note or (can_write and view == "project") %}
-  <details class="nw-task-more">
-    <summary>{% if notes %}<i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ ngettext("%(num)s Notiz", "%(num)s Notizen", notes|length) }}{% elif may_note %}<i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("Status und Notiz") }}{% else %}<i class="bi bi-three-dots" aria-hidden="true"></i> {{ _("Reihenfolge") }}{% endif %}</summary>
+  {% set may_order = can_write and view == "project" %}
+  {% if notes or may_note or may_order %}
+  <div class="nw-task-more">
     {% if notes %}
-    <ul class="nw-task-notes">
-      {% for note in notes %}
-      <li><small class="nw-muted">{{ note.occurred_at|datetime_de }} · {{ note.actor_name or _("System") }}</small><p>{{ note.note }}</p></li>
-      {% endfor %}
-    </ul>
+    {# The notes are a list to read; only writing one is a form (modal) #}
+    <details>
+      <summary><i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ ngettext("%(num)s Notiz", "%(num)s Notizen", notes|length) }}</summary>
+      <ul class="nw-task-notes">
+        {% for note in notes %}
+        <li><small class="nw-muted">{{ note.occurred_at|datetime_de }} · {{ note.actor_name or _("System") }}</small><p>{{ note.note }}</p></li>
+        {% endfor %}
+      </ul>
+    </details>
     {% endif %}
-    {% if may_note %}
-    <form method="post" action="{{ org_base }}/mine/{{ task.id }}/status" class="nw-inline nw-task-form">
-      {% include "_csrf.html" %}
-      <input type="hidden" name="view" value="{{ view }}">
-      <label class="form-label" for="status-{{ task.id }}">{{ _("Status") }}</label>
-      <select class="form-select form-select-sm" id="status-{{ task.id }}" name="status">
-        {% for value in own_statuses %}<option value="{{ value }}"{% if value == state %} selected{% endif %}>{{ task_status_labels[value] }}</option>{% endfor %}
-      </select>
-      <button class="btn btn-sm btn-outline-secondary">{{ _("Setzen") }}</button>
-    </form>
-    <form method="post" action="{{ org_base }}/mine/{{ task.id }}/note" class="nw-task-form">
-      {% include "_csrf.html" %}
-      <input type="hidden" name="view" value="{{ view }}">
-      <label class="form-label" for="note-{{ task.id }}">{{ _("Notiz") }}</label>
-      <textarea class="form-control" id="note-{{ task.id }}" name="note" rows="2" maxlength="{{ max_note }}" required placeholder="{{ _("Wie weit bist du, was fehlt noch?") }}"></textarea>
-      <button class="btn btn-sm btn-outline-secondary mt-2">{{ _("Notiz speichern") }}</button>
-    </form>
-    {% endif %}
-    {% if can_write and view == "project" %}
-    <div class="nw-inline nw-task-form">
-      {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
-      <form method="post" action="{{ org_base }}/tasks/{{ task.id }}/move">
-        {% include "_csrf.html" %}
-        <input type="hidden" name="direction" value="{{ direction }}">
-        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
-      </form>
-      {% endfor %}
+    {% if may_note or may_order %}
+    {# One modal per page (_task_modal.html) is filled from these data attributes when it opens (#764) #}
+    <div class="nw-actions nw-actions-flat">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#task-modal" data-task-title="{{ task.title }}" data-view="{{ view }}"
+        {%- if may_note %} data-status="{{ state }}" data-status-url="{{ org_base }}/mine/{{ task.id }}/status" data-note-url="{{ org_base }}/mine/{{ task.id }}/note"{% endif %}
+        {%- if may_order %} data-move-url="{{ org_base }}/tasks/{{ task.id }}/move"{% endif %}>
+        {% if may_note %}<i class="bi bi-chat-left-text" aria-hidden="true"></i> {{ _("Status und Notiz") }}{% else %}<i class="bi bi-arrow-down-up" aria-hidden="true"></i> {{ _("Reihenfolge") }}{% endif %}<span class="visually-hidden">: {{ task.title }}</span>
+      </button>
     </div>
     {% endif %}
-  </details>
+  </div>
   {% endif %}
 </li>

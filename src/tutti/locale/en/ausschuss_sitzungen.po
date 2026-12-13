@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the meeting planning of the committee (#594).
+
+msgid "Ein Punkt ist mehrfach genannt."
+msgstr "An item is listed more than once."
+
+msgid "Dieser Punkt lässt sich nicht übernehmen."
+msgstr "This item cannot be carried over."
+
+msgid "Ein Eintrag ist mehrfach genannt."
+msgstr "An entry is listed more than once."
+
+msgid "Reihenfolge geändert"
+msgstr "Order changed"
+
+msgid "Nur eine geplante Sitzung lässt sich verschieben."
+msgstr "Only a planned meeting can be moved."
+
+msgid "Du kannst nur „Anwesend“, „Online“ oder „Entschuldigt“ wählen."
+msgstr "You can only choose “Present”, “Online” or “Excused”."
+
+msgid "Für diese Sitzung lässt sich die Teilnahme nicht mehr melden."
+msgstr "Attendance can no longer be reported for this meeting."
+
+msgid "Nur Personen der Besetzung können ihre Teilnahme selbst melden."
+msgstr "Only people of the line-up can report their own attendance."
+
+msgid "Für vertrauliche Punkte fehlt das Recht."
+msgstr "The right for confidential items is missing."

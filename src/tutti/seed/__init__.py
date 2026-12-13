@@ -20,6 +20,8 @@ Musterhausen, each with every module switched on and a little of everything the 
 - ``organisation``: in Beispielstadt this year's and last year's summer festival with work packages,
   tasks in every status, times of day, milestones in every state and dependencies with a date
   hint (#445); in Musterhausen a project in draft (#442),
+- ``ausschuss``: a committee with seats, rubrics, a template, two closed, a running and a planned
+  meeting with decisions, tasks and topics (#592),
 - ``importer``: an import job in Beispielstadt waiting for review, the last and optional step,
 - ``figures``: eight weeks of statistics.
 
@@ -52,6 +54,7 @@ from tutti.groups.roles import create_standard_roles
 from tutti.models import Group, Piece
 from tutti.modules import MODULES
 from tutti.quotas.reconcile import refresh_storage
+from tutti.seed.ausschuss import seed_committee
 from tutti.seed.figures import seed_downloads, seed_history
 from tutti.seed.forscore import seed_forscore_sync
 from tutti.seed.importer import seed_import
@@ -141,6 +144,7 @@ def seed_group(
     # So the members with issued items reach "Meine Ausrüstung" and confirm there
     seed_equipment_role(db, group)
     seed_organisation(db, settings, group, members)
+    seed_committee(db, settings, group, members)
     seed_downloads(db, group, rng)
     db.flush()
     return group

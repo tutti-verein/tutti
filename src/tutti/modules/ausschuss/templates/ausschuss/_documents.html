@@ -1,0 +1,196 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Documents, photos and links of a meeting and its items, and the sending to the committee (#599). Imported with
+   context by the page of a meeting and the page "Protokoll führen". ``docs`` is document_views.MeetingDocuments: the
+   documents the reader may see (those of confidential items are missing without the right), whether the reader may add
+   and remove, and the data of the dialog "An Ausschuss senden" (only with a relay). One dialog of each kind serves every
+   button of a page (static/js/committee-documents.js fills the item). Forms are modals (#760). #}
+
+{# One document row: icon, title as link, remove button #}
+{% macro document_li(document, can_remove, base, return_to) %}
+<li class="nw-row nw-document-row">
+  <i class="bi {{ 'bi-link-45deg' if document.url else ('bi-image' if document.content_type.startswith('image/') else 'bi-file-earmark-pdf') }}" aria-hidden="true"></i>
+  <span class="nw-grow">
+    {% if document.url %}
+    <a class="nw-touch-link" href="{{ document.url }}" rel="noopener noreferrer" target="_blank">{{ document.title or document.url|display_url }}</a>
+    {% else %}
+    <a class="nw-touch-link" href="{{ base }}/documents/{{ document.id }}/file" target="_blank" rel="noopener">{{ document.title or document.filename }}</a>
+    <a class="nw-muted nw-touch-link ms-2" href="{{ base }}/documents/{{ document.id }}/file?download=true" download>{{ _("Herunterladen") }}</a>
+    {% endif %}
+    {% if document.confidential %}<span class="nw-badge nw-badge-warn ms-2"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+  </span>
+  {% if can_remove %}
+  <form method="post" action="{{ base }}/documents/{{ document.id }}/delete" data-confirm="{{ _("„%(name)s“ wirklich löschen?", name=document.title or document.filename) }}">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=document.title or document.filename) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+  </form>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# Documents of one item below it, with the button to add one #}
+{% macro item_documents(item_id, docs, return_to, base) %}
+{% set found = docs.by_item.get(item_id|string, []) %}
+{% if found or docs.can_add %}
+<div class="nw-item-documents mt-3" data-item-documents>
+  {% if found %}
+  <h5 class="fs-6">{{ _("Dokumente") }}</h5>
+  <ul class="nw-list mb-2">{% for document in found %}{{ document_li(document, docs.can_add, base, return_to) }}{% endfor %}</ul>
+  {% endif %}
+  {% if docs.can_add %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#document-modal" data-item="{{ item_id }}" data-return="{{ return_to }}"><i class="bi bi-paperclip" aria-hidden="true"></i> {{ _("Dokument hinzufügen") }}</button>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# Section "Dokumente" of the meeting itself, with the buttons "PDF" and the sending #}
+{% macro documents_section(docs, return_to, base) %}
+{% set found = docs.by_item.get("", []) %}
+<section class="nw-section" id="dokumente">
+  <h2>{{ _("Dokumente") }}</h2>
+  {% if found %}
+  <ul class="nw-list mb-3">{% for document in found %}{{ document_li(document, docs.can_add, base, return_to) }}{% endfor %}</ul>
+  {% elif docs.total == 0 %}
+  <p class="nw-muted">{{ _("Noch keine Dokumente. Dokumente einzelner Punkte stehen bei den Punkten.") }}</p>
+  {% else %}
+  <p class="nw-muted">{{ _("Dokumente einzelner Punkte stehen bei den Punkten.") }}</p>
+  {% endif %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#pdf-modal"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</button>
+    {% if docs.can_add %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#document-modal" data-item="" data-return="{{ return_to }}"><i class="bi bi-paperclip" aria-hidden="true"></i> {{ _("Dokument hinzufügen") }}</button>
+    {% endif %}
+    {% if docs.can_send %}
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#send-modal" data-return="{{ return_to }}"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("An Ausschuss senden") }}</button>
+    {% endif %}
+  </div>
+</section>
+{% endmacro %}
+
+{# The dialog "Dokument hinzufügen": files or a link, at the meeting or at an item #}
+{% macro document_modal(docs, base) %}
+{% if docs.can_add %}
+<div class="modal fade" id="document-modal" tabindex="-1" aria-labelledby="document-modal-title" aria-hidden="true" data-document-modal>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/documents" enctype="multipart/form-data">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="" data-field="return_to">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="document-modal-title">{{ _("Dokument hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="document-item">{{ _("Gehört zu") }}</label>
+          <select class="form-select" id="document-item" name="item" data-field="item">
+            <option value="">{{ _("Der ganzen Sitzung") }}</option>
+            {% for id, number, title in docs.items %}<option value="{{ id }}">{{ _("Punkt %(num)s", num=number) }}: {{ title }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="document-files">{{ _("Dateien") }}</label>
+          <input class="form-control" type="file" id="document-files" name="files" multiple accept="application/pdf,image/*">
+          <p class="form-text">{{ _("PDF oder Bild. Oder stattdessen ein Link:") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="document-url">{{ _("Link") }}</label>
+          <input class="form-control" type="url" id="document-url" name="url" maxlength="2000" placeholder="https://">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="document-kind">{{ _("Art der Dateien") }}</label>
+          <select class="form-select" id="document-kind" name="kind">
+            <option value="document">{{ _("Dokument") }}</option>
+            <option value="photo">{{ _("Foto") }}</option>
+          </select>
+        </div>
+        <div class="mb-0">
+          <label class="form-label" for="document-title">{{ _("Titel (optional)") }}</label>
+          <input class="form-control" id="document-title" name="title" maxlength="200">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The dialog "An Ausschuss senden": people from the line-up, PDF on request, never confidential items #}
+{% macro send_modal(docs, base) %}
+{% if docs.can_send %}
+<div class="modal fade" id="send-modal" tabindex="-1" aria-labelledby="send-modal-title" aria-hidden="true" data-document-modal>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/send">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="" data-field="return_to">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="send-modal-title">{{ _("An Ausschuss senden") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p>{% if docs.what == "minutes" %}{{ _("Die Mail enthält das Protokoll und einen Link zur Sitzung.") }}{% else %}{{ _("Die Mail enthält die Tagesordnung und einen Link zur Sitzung.") }}{% endif %}
+          <strong>{{ _("Vertrauliche Punkte werden nie per E-Mail verschickt.") }}</strong></p>
+        {% if docs.recipients %}
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Empfänger") }}</legend>
+          <div class="nw-checks nw-checks-list nw-checks-scroll" role="group" aria-label="{{ _("Empfänger") }}">
+            {% for person in docs.recipients %}
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="send-member-{{ person.membership_id }}" name="members" value="{{ person.membership_id }}" checked><label class="form-check-label" for="send-member-{{ person.membership_id }}">{{ person.name }}</label></div>
+            {% endfor %}
+          </div>
+          <p class="form-text">{{ _("Es stehen die Personen der aktuellen Besetzung zur Wahl, die eine E-Mail-Adresse haben und das Protokoll lesen dürfen.") }}</p>
+        </fieldset>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="send-attach" name="attach_pdf" value="1">
+          <label class="form-check-label" for="send-attach">{{ _("PDF anhängen") }}</label>
+          <p class="form-text">{{ _("Ohne Haken enthält die Mail nur den Link. Das PDF ist die Fassung ohne vertrauliche Punkte.") }}</p>
+        </div>
+        {% else %}
+        <p class="nw-muted mb-0">{{ _("Niemand in der Besetzung hat eine E-Mail-Adresse und darf das Protokoll lesen.") }}</p>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        {% if docs.recipients %}<button class="btn btn-primary"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("Senden") }}</button>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+{# The dialog "PDF": agenda or minutes with the choices; a plain GET form that opens the file in a new tab #}
+{% macro pdf_modal(docs, base) %}
+<div class="modal fade" id="pdf-modal" tabindex="-1" aria-labelledby="pdf-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-fullscreen-sm-down">
+    <form class="modal-content" method="get" action="{{ base }}/minutes.pdf" target="_blank">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="pdf-modal-title">{{ _("PDF") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="nw-checks" role="group" aria-label="{{ _("Optionen") }}">
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="pdf-hide-empty" name="hide_empty" value="1"><label class="form-check-label" for="pdf-hide-empty">{{ _("Leere Rubriken ausblenden") }}</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="pdf-omit-preparation" name="omit_preparation" value="1"><label class="form-check-label" for="pdf-omit-preparation">{{ _("Vorbereitung weglassen") }}</label></div>
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="pdf-signature-lines" name="signature_lines" value="1"><label class="form-check-label" for="pdf-signature-lines">{{ _("Unterschriftszeilen im Protokoll") }}</label></div>
+          {% if docs.can_confidential %}
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="pdf-confidential" name="confidential" value="1"><label class="form-check-label" for="pdf-confidential">{{ _("Fassung mit vertraulichen Punkten") }}</label></div>
+          {% endif %}
+        </div>
+        <p class="form-text mt-2">{% if docs.can_confidential %}{{ _("Ohne Haken fehlen die vertraulichen Punkte mit ihren Aufgaben, Beschlüssen und Dokumenten.") }}{% else %}{{ _("Die PDF enthält keine vertraulichen Punkte.") }}{% endif %} {{ _("Das Protokoll trägt das Wasserzeichen „Entwurf“, bis es abgeschlossen ist.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn {% if docs.what == 'agenda' %}btn-primary{% else %}btn-outline-secondary{% endif %}" formaction="{{ base }}/agenda.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Tagesordnung") }}</button>
+        <button class="btn {% if docs.what == 'agenda' %}btn-outline-secondary{% else %}btn-primary{% endif %}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Protokoll") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}

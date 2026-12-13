@@ -611,9 +611,6 @@ msgstr "– Person from the directory –"
 msgid "%(count)s× eingeteilt"
 msgstr "assigned %(count)s×"
 
-msgid "Platzhalter für eine Gruppe"
-msgstr "Placeholder for a group"
-
 msgid "Gruppe"
 msgstr "Group"
 

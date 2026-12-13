@@ -72,12 +72,22 @@ class Motif:
     :param path: Page path, ``{setlist}`` is replaced by the id of the demo setlist, ``{project}``
         by the id of the demo festival (#446), ``{project_prev}`` by the id of last year's festival
         with its feedback (#620), ``{item}`` by the id of the demo tuba (repair, returned handover,
-        photo).
+        photo), ``{meeting}`` by the id of the planned committee meeting (#594),
+        ``{running}`` by the id of the running one (#595), ``{statute}`` by the id of the statute
+        of the demo committee (#752), ``{assembly}`` by the id of the planned general meeting
+        (#755), ``{signing}`` by the id of the minutes waiting for the signature of the demo user
+        (#756), ``{played}`` by the id of the played demo setlist with its recordings (#778).
     :param device: Device key from ``DEVICES``.
     :param schemes: Color schemes, file name suffix ``hell`` or ``dunkel``.
     :param wait_for: CSS selector that must be visible before the shot, empty for none.
     :param scroll_to: CSS selector of an element scrolled to the top of the viewport before the
         shot, empty to stay at the top of the page.
+    :param click: CSS selector of an element clicked before the shot (a dialog to show), empty for
+        none.
+    :param open_details: CSS selector of closed ``<details>`` elements of which the first is opened
+        before the shot, so content that loads when it opens (htmx) is shown, empty for none.
+    :param draw: CSS selector of a drawing field in which a stroke is drawn with the mouse after
+        the click, empty for none.
     """
 
     name: str
@@ -86,6 +96,9 @@ class Motif:
     schemes: tuple[str, ...] = ("hell", "dunkel")
     wait_for: str = "main"
     scroll_to: str = ""
+    click: str = ""
+    open_details: str = ""
+    draw: str = ""
 
 
 DEVICES = {
@@ -113,7 +126,130 @@ MOTIFS = (
     Motif("ausgabe", f"/g/{GROUP}/inventory/clothing?status=issued", "desktop"),
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "desktop"),
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "handy"),
+    # The recordings of a played setlist (#778): links below the entries, editable after the event
+    Motif(
+        "setlist-aufnahmen",
+        f"/g/{GROUP}/setlists/{{played}}",
+        "desktop",
+        scroll_to="#aufnahmen",
+    ),
+    Motif(
+        "setlist-aufnahmen",
+        f"/g/{GROUP}/setlists/{{played}}",
+        "handy",
+        scroll_to="#aufnahmen",
+    ),
     Motif("verwaltung", f"/g/{GROUP}/admin/members", "desktop"),
+    # Start page of the committee (#600): what is coming up, and the search for a word
+    Motif("ausschuss-uebersicht", f"/g/{GROUP}/committee", "desktop"),
+    Motif("ausschuss-suche", f"/g/{GROUP}/committee/search?q=Sommerfest", "desktop"),
+    # Setup of the committee module in the administration (#593): rubrics, meeting templates and
+    # the line-up with the warning about the person who may not read the minutes
+    Motif("ausschuss-rubriken", f"/g/{GROUP}/committee/rubrics", "desktop"),
+    Motif("ausschuss-vorlagen", f"/g/{GROUP}/committee/templates", "desktop"),
+    Motif("ausschuss-besetzung", f"/g/{GROUP}/committee/seats", "desktop"),
+    # The offices of the statute (#753): the catalogue with places and terms, and "Wahlen fällig"
+    # for the next general meeting with due, overdue and vacant places
+    Motif("ausschuss-aemter", f"/g/{GROUP}/committee/offices", "desktop"),
+    Motif("ausschuss-wahlen", f"/g/{GROUP}/committee/elections", "desktop"),
+    Motif("ausschuss-wahlen", f"/g/{GROUP}/committee/elections", "handy"),
+    # Meetings of the committee (#594): the list and the page of the planned meeting with its agenda
+    Motif("ausschuss-sitzungen", f"/g/{GROUP}/committee/meetings", "desktop"),
+    Motif(
+        "ausschuss-sitzung",
+        f"/g/{GROUP}/committee/meetings/{{meeting}}",
+        "desktop",
+        scroll_to="#tagesordnung",
+    ),
+    # Documents, photos and links of the running meeting with the buttons PDF and Send (#599)
+    Motif(
+        "ausschuss-dokumente",
+        f"/g/{GROUP}/committee/meetings/{{running}}",
+        "desktop",
+        scroll_to="#dokumente",
+    ),
+    # Minutes of the running meeting (#595): attendance and results, and the checklist with the
+    # button to close
+    Motif("ausschuss-protokoll", f"/g/{GROUP}/committee/meetings/{{running}}/minutes", "desktop"),
+    Motif(
+        "ausschuss-protokoll-abschluss",
+        f"/g/{GROUP}/committee/meetings/{{running}}/minutes",
+        "desktop",
+        scroll_to="#abschluss",
+    ),
+    # Projects of the organisation at an item (#772): the linked project with its state, and the way
+    # back, "Besprochen im Ausschuss" on the page of the project
+    Motif(
+        "ausschuss-projekt",
+        f"/g/{GROUP}/committee/meetings/{{running}}/minutes",
+        "desktop",
+        scroll_to=".nw-item-projects:has(.nw-stand-box)",
+        open_details=".nw-item-projects details.nw-stand-box:not([open])",
+    ),
+    Motif(
+        "ausschuss-projekt-rueckweg",
+        f"/g/{GROUP}/organisation/projects/{{project}}",
+        "desktop",
+        scroll_to="#ausschuss",
+    ),
+    # Header "beschlussfähig" with the suggested chair on the minutes of the running meeting (#754)
+    Motif(
+        "ausschuss-sitzung-beschlussfaehigkeit",
+        f"/g/{GROUP}/committee/meetings/{{running}}/minutes",
+        "desktop",
+    ),
+    Motif(
+        "ausschuss-sitzung-beschlussfaehigkeit",
+        f"/g/{GROUP}/committee/meetings/{{running}}/minutes",
+        "handy",
+    ),
+    # Dates and invitations of the committee (#596) with the hint for one weekend, and the birthdays
+    Motif("ausschuss-termine", f"/g/{GROUP}/committee/appointments", "desktop"),
+    Motif("ausschuss-geburtstage", f"/g/{GROUP}/committee/birthdays", "desktop"),
+    # Tasks and the decision book of the committee (#597) and the shared list of the own tasks
+    Motif("ausschuss-aufgaben", f"/g/{GROUP}/committee/tasks", "desktop"),
+    Motif("ausschuss-beschluesse", f"/g/{GROUP}/committee/decisions", "desktop"),
+    # The topic store of the committee (#598)
+    Motif("ausschuss-themen", f"/g/{GROUP}/committee/topics", "desktop"),
+    # The statute of the committee (#752): reading page with the table of contents and the
+    # comparison of the two versions, on desktop and phone
+    Motif("ausschuss-satzung", f"/g/{GROUP}/committee/satzung/{{statute}}", "desktop"),
+    Motif("ausschuss-satzung", f"/g/{GROUP}/committee/satzung/{{statute}}", "handy"),
+    Motif(
+        "ausschuss-satzung-vergleich",
+        f"/g/{GROUP}/committee/satzung/{{statute}}/compare",
+        "desktop",
+    ),
+    Motif(
+        "ausschuss-satzung-vergleich", f"/g/{GROUP}/committee/satzung/{{statute}}/compare", "handy"
+    ),
+    # The general meeting (#755): the planned meeting with its timeline, motions and elections,
+    # and the view of members (phone) with the published meetings
+    Motif(
+        "ausschuss-mitgliederversammlung", f"/g/{GROUP}/committee/meetings/{{assembly}}", "desktop"
+    ),
+    Motif(
+        "ausschuss-mitgliederversammlung", f"/g/{GROUP}/committee/meetings/{{assembly}}", "handy"
+    ),
+    Motif("ausschuss-mitgliederversammlungen", f"/g/{GROUP}/committee/assemblies", "handy"),
+    # Signing the minutes (#756): the page with the drawing field in its dialog, on the phone
+    # and the desktop, and the verification page with the checksum and the drawings
+    Motif(
+        "ausschuss-unterschrift",
+        f"/g/{GROUP}/committee/meetings/{{signing}}/sign",
+        "desktop",
+        click="[data-bs-target='#sign-modal-minutes']",
+        draw=".modal.show [data-signature-pad] svg",
+    ),
+    Motif(
+        "ausschuss-unterschrift",
+        f"/g/{GROUP}/committee/meetings/{{signing}}/sign",
+        "handy",
+        click="[data-bs-target='#sign-modal-minutes']",
+        draw=".modal.show [data-signature-pad] svg",
+    ),
+    Motif("ausschuss-pruefseite", f"/g/{GROUP}/committee/meetings/{{signing}}/verify", "desktop"),
+    Motif("meine-aufgaben", f"/g/{GROUP}/mine/tasks", "desktop"),
     Motif("druckansicht", f"/g/{GROUP}/setlists/{{setlist}}/print", "desktop", ("hell",)),
     # Projects of the organisation module with progress and next milestone (#443)
     Motif("organisation", f"/g/{GROUP}/organisation/projects", "desktop"),
@@ -137,6 +273,8 @@ MOTIFS = (
 
 # Demo setlist shown by the setlist motifs (see src/tutti/seed/noten.py)
 SETLIST_NAME = "Jahreskonzert"
+# Played demo setlist with recordings (#778)
+PLAYED_SETLIST_NAME = "Kirchenkonzert"
 # Demo project shown by the schedule motifs (see src/tutti/seed/organisation.py)
 PROJECT_NAME = "Sommerfest Beispielstadt"
 # Demo item shown by the item motif: it has a photo, a returned handover and an open repair
@@ -292,14 +430,17 @@ def run_step(command: list[str], env: dict[str, str], cwd: Path) -> str:
     return result.stdout
 
 
-def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str, str]:
+def prepare_data(
+    env: dict[str, str], run_dir: Path
+) -> tuple[str, str, str, str, str, str, str, str, str, str, str]:
     """Migrates and seeds the database and creates the signed-in board member.
 
     :param env: Environment from ``app_environment``.
     :param run_dir: Empty working directory, so ``Settings`` finds no ``.env``.
     :raise SystemExit: When a step fails, with the end of its stderr.
     :return: Value of the session cookie and ids (UUID text) of the demo setlist, this year's
-        festival, last year's festival and the demo tuba.
+        festival, last year's festival, the demo tuba, the planned and the running meeting,
+        the statute, the planned general meeting, the minutes to sign and the played setlist.
     """
     # Alembic finds its scripts relative to the repository; the URL comes from DATABASE_URL
     run_step([sys.executable, "-m", "alembic", "upgrade", "head"], env, ROOT)
@@ -309,14 +450,30 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str
         "from sqlalchemy import create_engine, select\n"
         "from sqlalchemy.orm import Session\n"
         "from tutti.config import get_settings\n"
-        "from tutti.models import Group, InventoryItem, PlanningProject, Role, Setlist\n"
+        "from tutti.models import (\n"
+        "    CommitteeMeeting, CommitteeTask, CommitteeTaskAssignee, CommitteeTaskStatus, Group,\n"
+        "    BylawKind, CommitteeBylaw, InventoryItem, MeetingKind, MeetingStatus,\n"
+        "    PlanningProject, PlanningTask, Role, Setlist, TaskStatus,\n"
+        ")\n"
         "from tests.factories import add_member, make_user\n"
         "from tests.helpers import sign_session\n"
         "settings = get_settings()\n"
         "with Session(create_engine(settings.database_url)) as db:\n"
         f"    user = make_user(db, {USER_NAME!r})\n"
         f"    group = db.scalar(select(Group).where(Group.slug == {GROUP!r}))\n"
-        '    add_member(db, group, user, Role.EDITOR, extra_roles=("board",))\n'
+        '    member = add_member(db, group, user, Role.EDITOR, extra_roles=("board",))\n'
+        # "Alle meine Aufgaben" (#597) needs tasks of the user: two open ones of the committee
+        # (one more person beside the others) and two of the festival
+        "    for task in db.scalars(select(CommitteeTask).where(\n"
+        "        CommitteeTask.group_id == group.id,\n"
+        "        CommitteeTask.status == CommitteeTaskStatus.OPEN).limit(2)):\n"
+        "        db.add(CommitteeTaskAssignee(group_id=group.id, task_id=task.id,\n"
+        "            membership_id=member.id))\n"
+        "    for task in db.scalars(select(PlanningTask).where(\n"
+        "        PlanningTask.group_id == group.id,\n"
+        "        PlanningTask.status == TaskStatus.OPEN).limit(2)):\n"
+        "        task.assignee_membership_id, task.assignee_name = member.id, None\n"
+        "    db.commit()\n"
         "    setlist = db.scalar(select(Setlist).where(Setlist.group_id == group.id,\n"
         f"        Setlist.name == {SETLIST_NAME!r}))\n"
         '    session = {"user_id": str(user.id), "csrf_token": "x", "login_at": int(time.time())}\n'
@@ -334,10 +491,37 @@ def prepare_data(env: dict[str, str], run_dir: Path) -> tuple[str, str, str, str
         "        InventoryItem.group_id == group.id,\n"
         f"        InventoryItem.name == {ITEM_NAME!r}))\n"
         "    print(item.id)\n"
+        "    meeting = db.scalar(select(CommitteeMeeting).where(\n"
+        "        CommitteeMeeting.group_id == group.id,\n"
+        "        CommitteeMeeting.status == MeetingStatus.PLANNED,\n"
+        "        CommitteeMeeting.kind == MeetingKind.COMMITTEE))\n"
+        "    print(meeting.id)\n"
+        "    running = db.scalar(select(CommitteeMeeting).where(\n"
+        "        CommitteeMeeting.group_id == group.id,\n"
+        "        CommitteeMeeting.status == MeetingStatus.RUNNING))\n"
+        "    print(running.id)\n"
+        "    statute = db.scalar(select(CommitteeBylaw).where(\n"
+        "        CommitteeBylaw.group_id == group.id, CommitteeBylaw.kind == BylawKind.STATUTE))\n"
+        "    print(statute.id)\n"
+        "    assembly = db.scalar(select(CommitteeMeeting).where(\n"
+        "        CommitteeMeeting.group_id == group.id,\n"
+        "        CommitteeMeeting.status == MeetingStatus.PLANNED,\n"
+        "        CommitteeMeeting.kind == MeetingKind.GENERAL_ASSEMBLY))\n"
+        "    print(assembly.id)\n"
+        # The demo user keeps the minutes waiting for signatures: the open line is his (#756)
+        "    signing = db.scalar(select(CommitteeMeeting).where(\n"
+        "        CommitteeMeeting.group_id == group.id,\n"
+        "        CommitteeMeeting.status == MeetingStatus.SIGNING))\n"
+        "    signing.minutes_by_membership_id, signing.minutes_by_name = member.id, None\n"
+        "    db.commit()\n"
+        "    print(signing.id)\n"
+        "    played = db.scalar(select(Setlist).where(Setlist.group_id == group.id,\n"
+        f"        Setlist.name == {PLAYED_SETLIST_NAME!r}))\n"
+        "    print(played.id)\n"
     )
     output = run_step([sys.executable, "-c", code], env, run_dir)
-    cookie, setlist_id, project_id, previous_id, item_id = output.split()[-5:]
-    return cookie, setlist_id, project_id, previous_id, item_id
+    ids = output.split()[-11:]
+    return tuple(ids)  # type: ignore[return-value]
 
 
 @contextlib.contextmanager
@@ -440,6 +624,30 @@ def take_shot(browser, base: str, cookie: str, motif: Motif, scheme: str, out: P
         theme = page.evaluate("document.documentElement.getAttribute('data-bs-theme')")
         if theme is not None and theme != mode:
             raise RuntimeError(f"{path}: expected theme {mode}, page has {theme}")
+        if motif.click:
+            page.click(motif.click)
+            page.wait_for_selector(".modal.show", state="visible")
+        if motif.open_details:
+            page.locator(motif.open_details).first.locator("summary").click()
+            # The content arrives by htmx a moment after the toggle event
+            page.wait_for_selector(".nw-stand-content .nw-stand-head", state="visible")
+        if motif.draw:
+            box = page.locator(motif.draw).bounding_box()
+            width, height = box["width"], box["height"]
+            stroke = [
+                (0.12, 0.55),
+                (0.25, 0.3),
+                (0.33, 0.7),
+                (0.47, 0.25),
+                (0.6, 0.65),
+                (0.72, 0.35),
+                (0.88, 0.5),
+            ]
+            page.mouse.move(box["x"] + width * stroke[0][0], box["y"] + height * stroke[0][1])
+            page.mouse.down()
+            for x_share, y_share in stroke[1:]:
+                page.mouse.move(box["x"] + width * x_share, box["y"] + height * y_share, steps=8)
+            page.mouse.up()
         if motif.scroll_to:
             page.locator(motif.scroll_to).scroll_into_view_if_needed()
             page.evaluate(
@@ -521,7 +729,19 @@ def main(argv: list[str] | None = None) -> int:
         tempfile.TemporaryDirectory(prefix="tutti-shots-") as tmp,
     ):
         env = app_environment(database_url, Path(tmp), port)
-        cookie, setlist_id, project_id, previous_id, item_id = prepare_data(env, Path(tmp))
+        (
+            cookie,
+            setlist_id,
+            project_id,
+            previous_id,
+            item_id,
+            meeting_id,
+            running_id,
+            statute_id,
+            assembly_id,
+            signing_id,
+            played_id,
+        ) = prepare_data(env, Path(tmp))
         with running_app(env, port, Path(tmp)), sync_playwright() as pw:
             browser = pw.chromium.launch(
                 executable_path=chromium, ignore_default_args=["--hide-scrollbars"]
@@ -533,6 +753,12 @@ def main(argv: list[str] | None = None) -> int:
                         project=project_id,
                         project_prev=previous_id,
                         item=item_id,
+                        meeting=meeting_id,
+                        running=running_id,
+                        statute=statute_id,
+                        assembly=assembly_id,
+                        signing=signing_id,
+                        played=played_id,
                     )
                     for scheme in motif.schemes:
                         take_shot(

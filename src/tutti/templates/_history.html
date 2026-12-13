@@ -64,14 +64,32 @@
       {% elif entry.event == "reset" and data.checklist %}
       {# Every tick of a checklist cleared at once, e.g. for the next day (organisation, #451) #}
       <p>{{ data.checklist }}: {{ ngettext("%(num)s Haken entfernt", "%(num)s Haken entfernt", data.cleared) }}</p>
-      {% elif entry.event == "updated" and data.changes %}
+      {% elif entry.event in ("updated", "ended") and data.changes %}
       <ul class="nw-history-changes">
         {% for field, values in data.changes.items() %}
         <li>{{ kind.field_label(field) }}: {{ values[0]|history_value(field in kind.amounts) }} → {{ values[1]|history_value(field in kind.amounts) }}</li>
         {% endfor %}
       </ul>
-      {% elif entry.event in ("created", "deleted") %}
-      <p>{{ data.archive_number ~ " " if data.archive_number else "" }}{{ data.title or "" }}{% if data.storage_location %} · {{ data.storage_location }}{% endif %}</p>
+      {% elif entry.event == "sections" and data.sections %}
+      {# Rubrics of a committee template before and after (ausschuss, #593) #}
+      <p>{{ data.sections[0]|history_value }} → {{ data.sections[1]|history_value }}</p>
+      {% elif entry.event in ("created", "deleted", "copied", "from_meeting") %}
+      <p>{{ data.archive_number ~ " " if data.archive_number else "" }}{{ data.title or data.name or data.person or "" }}{% if data.storage_location %} · {{ data.storage_location }}{% endif %}</p>
+      {% elif entry.event == "signed" %}
+      {# A line under the minutes was signed (ausschuss, #756) #}
+      {% set role_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
+      <p>{% if data.assembly and data.role == "chair" %}{{ _("Versammlungsleitung") }}{% else %}{{ role_labels.get(data.role, data.role) }}{% endif %}: {{ data.person }}{% if data.on_device_of %} · {{ _("am Gerät von %(name)s", name=data.on_device_of) }}{% endif %}{% if data.kind == "confirmed" %} · {{ _("bestätigt ohne Zeichnung") }}{% endif %}</p>
+      {% elif entry.event == "reopened" and data.revoked %}
+      {# Minutes opened again: the signatures that lapsed (ausschuss, #756) #}
+      {% set role_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
+      <ul class="nw-history-changes">
+        {% for each in data.revoked %}
+        <li>{{ _("Verfallen") }}: {% if each.assembly and each.role == "chair" %}{{ _("Versammlungsleitung") }}{% else %}{{ role_labels.get(each.role, each.role) }}{% endif %}, {{ each.person }}{% if each.on_device_name %} · {{ _("am Gerät von %(name)s", name=each.on_device_name) }}{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% elif entry.event == "sent" %}
+      {# Agenda or minutes sent to the committee by email (ausschuss, #599) #}
+      <p>{{ _("An %(names)s", names=(data.recipients or [])|join(", ")) }}{% if data.attached %} · {{ _("mit PDF") }}{% endif %}</p>
       {% elif data.files %}
       <p>{{ data.files|join(", ") }}</p>
       {% elif entry.event == "lineup_changed" %}

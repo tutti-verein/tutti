@@ -38,7 +38,7 @@ Der Seed legt standardmäßig 300 Gruppen an, jede mit eigenem Konto und allen M
 Mitglied 0 jeder Gruppe ist Notenwart und Besitzer des Kontos, Mitglied 1 Inventarwart. Etwa ein
 Viertel der Instrumente und Bekleidungsteile ist an Mitglieder ausgegeben. Alle Namen und Titel sind
 erfunden, die PDFs sind kleine synthetische Dateien mit dem Instrument als Text in der Kopfzeile.
-Die Mengen ändern `--groups`, `--members`, `--score-sets`, `--parts` und `--items`.
+Die Mengen ändern `--groups`, `--members`, `--score-sets`, `--parts` und `--items`. Für die Suche im Ausschuss (#600) gibt es `--meetings` und `--meeting-interval-days`: `--meetings 200 --meeting-interval-days 18` sind rund 20 Sitzungen im Jahr über zehn Jahre.
 
 Die Testbenutzer heißen `musiker-00000@loadtest.invalid` bis `musiker-11999@loadtest.invalid` und
 haben alle dasselbe Passwort. Der Seed weigert sich, wenn die Datenbank eine Gruppe enthält, die
@@ -110,6 +110,37 @@ Ordner kann danach gelöscht werden.
 Die Messlatte steht in `docs/architektur/skalierung.md`: Die Notenübersicht antwortet im 95.
 Perzentil unter 500 ms. Downloads messen hier den Weg durch App und Speicher, nicht die Bandbreite,
 dafür sind die Test-PDFs zu klein.
+
+## Suche im Ausschuss unter vielen Gruppen (#793)
+
+Gemessen mit dem Seed allein (ohne Locust), 100 Gruppen mit je 200 Sitzungen (`--meetings 200
+--meeting-interval-days 18`, 202.000 Punkte, 80.000 Beschlüsse), Postgres 19 auf demselben Rechner,
+Aufruf von `search()` mit allen Rechten für die erste Gruppe, Median von 7 Aufrufen nach
+`VACUUM ANALYZE`. Die Texte des Seeds sind in allen Gruppen gleich, jeder Begriff kommt also in
+allen 100 Gruppen vor. Mit `--groups 300` (alle Gruppen) dauert der Seed rund anderthalb Stunden, deshalb 100.
+
+Die GIN-Indizes der Suche (Migration `0100`, `0104`) hatten keine `group_id`: Ein Begriff, den die
+Gruppe nur selten hat, lieferte aus dem Index die Zeilen aller Gruppen (Beispiel „Dachsanierung“:
+10.100 Zeilen im Volltext- und im Trigramm-Index für 302 Treffer der Gruppe), erst danach filterte
+Postgres. Migration `0111` ersetzt sie durch `(group_id, <Ausdruck>)` (Erweiterung `btree_gin`).
+
+| Suchbegriff | Treffer | vorher | nachher |
+|---|---|---|---|
+| „Dachsanierung“ (Thema in 15 % der Punkte) | 302 | 28 ms | 18 ms |
+| „Dachsanirung“ (Tippfehler, Trigramme) | 302 | 24,5 ms | 21 ms |
+| „Uniform“ | 204 | 16 ms | 13,5 ms |
+| „121“ (selten, 15 Treffer) | 15 | 8 ms | 7 ms |
+| „Beschluss“ (in fast jedem Punkt der Gruppe) | 2.780 | 92 ms | 92 ms |
+| „Kassier“ (ebenso) | 1.980 | 122 ms | 117 ms |
+
+Das ist ein Gewinn für Begriffe, die in der Gruppe selten, auf der Instanz aber häufig sind, und er
+wächst mit der Zahl der Gruppen (der Index liefert nur noch die Zeilen der eigenen Gruppe). Ein Begriff
+in fast jedem Punkt der Gruppe bleibt gleich teuer: Dort wählt Postgres schon vorher den Index auf
+`group_id` und rechnet dann Rang, `count() over ()` und Auszüge für alle rund 2.000 Treffer der Gruppe;
+die Zeit hängt an der Zahl der Treffer der Gruppe, nicht an der Zahl der Gruppen. Plan vorher
+(„Dachsanierung“, gekürzt): `Bitmap Index Scan on ix_committee_items_search_vector … rows=10100`
+und `… search_trigrams … rows=10100`, danach `Recheck Cond` mit `group_id`; nachher liefern beide
+Scans nur die Zeilen der Gruppe.
 
 ## Grenzen
 

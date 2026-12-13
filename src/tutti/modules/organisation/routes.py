@@ -51,6 +51,7 @@ from tutti.modules.organisation.access import (
 from tutti.modules.organisation.bring import bring_summary
 from tutti.modules.organisation.checklists import checklists
 from tutti.modules.organisation.checklists import progress_of as checklist_progress
+from tutti.modules.organisation.committee_links import committee_places
 from tutti.modules.organisation.contacts import contacts, may_see_details, project_links
 from tutti.modules.organisation.documents import KIND_LABELS, documents, task_titles
 from tutti.modules.organisation.feedback import count_feedback, may_evaluate
@@ -538,6 +539,9 @@ def show_project(
             # while that module is off or not readable, the section is left out then
             "reservations": reservation_rows(db, ctx, project) if reservable_kinds(ctx) else None,
             "references": reference_rows(db, ctx, project) if reference_kinds(ctx) else None,
+            # Where the committee dealt with the project (#772); None while the committee is off or
+            # not readable for the member, the section is left out then
+            "committee_places": committee_places(db, ctx, project),
             "milestone_state_labels": {
                 key.value: label for key, label in MILESTONE_STATE_LABELS.items()
             },

@@ -43,7 +43,11 @@ Five kinds of users, chosen on the command line by class name:
   ties that is partly out, issues a few of its units through the API and takes part of them back
   (#483).
 - ``CommitteeMember`` holds the standard role "committee" (#590) and opens the start page of
-  the committee module in the browser and its info route through the API with a token.
+  the committee module in the browser and its info route through the API with a token. The role
+  includes ``ausschuss.vorlagen``, so it also opens the setup pages (rubrics, templates, line-up)
+  and their API lists (#593), the pages "Termine" and "Geburtstage" and their API lists (#596),
+  its own tasks and the shared list "Alle meine Aufgaben" (#597), the overview and the search of
+  the minutes through the API with changing words, one with a typo and one for a year (#600).
 - ``LoginStorm`` only logs in, again and again, for the login peak of #143 (around 300 logins a
   minute with five users and the default pacing of one second).
 
@@ -80,6 +84,8 @@ APP_SECRET = os.environ.get("LOADTEST_APP_SECRET", "")
 LOGIN_PACING = float(os.environ.get("LOADTEST_LOGIN_PACING", "1"))
 SEARCH_WORDS = ["Marsch", "Polka", "Walzer", "Probe", "Linde", "Beispiel", "Takt", "Suite"]
 USERS = DATA["users"]
+# Words the minutes of the committee talk about (#600); the search looks for them
+COMMITTEE_TERMS = DATA.get("committee_terms") or ["Beschluss"]
 EDITORS = [user for user in USERS if user["editor"]]
 KEEPERS = [user for user in USERS if user.get("inventory")]
 COMMITTEE = [user for user in USERS if user.get("committee")]
@@ -112,6 +118,14 @@ CHECKLIST_CHECK = re.compile(
 FEEDBACK_EDIT = re.compile(r"/organisation/feedback/([0-9a-f-]{36})/edit")
 # Link to the page of a person in the overview "Nach Person" (#433)
 PERSON_LINK = re.compile(r'href="(/g/[^/"]+/loans/people/(?:members|loans)/[0-9a-f-]+)"')
+# Link to the page of a meeting in the list of committee meetings (#594)
+MEETING_LINK = re.compile(r'href="(/g/[^/"]+/committee/meetings/[0-9a-f-]{36})"')
+TOPIC_LINK = re.compile(r'href="(/g/[^/"]+/committee/topics/[0-9a-f-]{36})"')
+# Link to a regulation in the list of the regulations (#752)
+BYLAW_LINK = re.compile(r'href="(/g/[^/"]+/committee/satzung/[0-9a-f-]{36})"')
+# Token and items of the page to keep the minutes: the autosave sends the token as a header (#595)
+MINUTES_CSRF = re.compile(r'data-csrf="([^"]+)"')
+MINUTES_ITEM = re.compile(r'data-item-id="([0-9a-f-]{36})" data-version="(\d+)"')
 # Loan kind of inventory items, for the issue of several at once (#435)
 ITEM_KIND = "inventar.item"
 # Upload size of the import; real parts are larger, the point is the path, not the bandwidth
@@ -1252,6 +1266,8 @@ class CommitteeMember(WebUser):
     weight = 1 if COMMITTEE else 0
     wait_time = between(5, 15)
     token = ""
+    # Cursor of the offline sync of the committee (#601); ``None`` makes the next call a full sync
+    committee_cursor: str | None = None
 
     def choose(self) -> dict:
         """Picks a user with the committee role.
@@ -1278,6 +1294,464 @@ class CommitteeMember(WebUser):
             headers={"Authorization": f"Bearer {self.token}"},
             name="/api/v1/g/[slug]/committee",
         )
+
+    @task(2)
+    def committee_sync(self) -> None:
+        """Syncs the committee for the app: in full at first, then the delta by cursor (#601)."""
+        self.committee_cursor = sync_pages(
+            self.client,
+            f"/api/v1/g/{self.slug}/committee/sync",
+            "/api/v1/g/[slug]/committee/sync",
+            self.token,
+            self.committee_cursor,
+        )
+
+    @task(1)
+    def import_old_minutes(self) -> None:
+        """Takes over old minutes with a small PDF and closes the draft if it is one (#603).
+
+        Rare, like the real use: a committee takes over its old minutes once. The meeting is
+        closed at once for a member with the right to release, otherwise ``import-close`` runs
+        (and answers 403 without the right, so it is only called for a draft).
+        """
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/committee"
+        day = datetime.date.today() - datetime.timedelta(days=random.randint(400, 2000))
+        created = self.client.post(
+            f"{base}/meetings/import",
+            headers=headers,
+            data={"day": day.isoformat(), "title": f"Lasttest {uuid.uuid4().hex[:8]}"},
+            files={"file": ("protokoll.pdf", upload_pdf("Protokoll", 1), "application/pdf")},
+            name="/api/v1/g/[slug]/committee/meetings/import",
+        )
+        if created.status_code != 201 or created.json()["status"] == "final":
+            return
+        self.client.post(
+            f"{base}/meetings/{created.json()['id']}/import-close",
+            headers=headers,
+            name="/api/v1/g/[slug]/committee/meetings/[id]/import-close",
+        )
+
+    @task(1)
+    def setup_pages(self) -> None:
+        """Opens the setup pages of the committee in the administration (#593)."""
+        for part in ("rubrics", "templates", "seats", "offices"):
+            self.page(f"/g/{self.slug}/committee/{part}", name=f"/g/[slug]/committee/{part}")
+
+    @task(1)
+    def setup_lists(self) -> None:
+        """Reads the lists of rubrics, templates, seats and offices through the API (#593, #753)."""
+        for part in ("rubrics", "templates", "seats", "offices"):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/committee/{part}",
+                headers={"Authorization": f"Bearer {self.token}"},
+                name=f"/api/v1/g/[slug]/committee/{part}",
+            )
+
+    @task(2)
+    def election_pages(self) -> None:
+        """Opens "Wahlen fällig", also for a later cut-off, and the chronicle (#753)."""
+        base = f"/g/{self.slug}/committee"
+        later = datetime.date.today() + datetime.timedelta(days=400)
+        self.page(f"{base}/elections", name="/g/[slug]/committee/elections")
+        self.page(
+            f"{base}/elections?cutoff={later.isoformat()}",
+            name="/g/[slug]/committee/elections?cutoff",
+        )
+        self.page(f"{base}/office-history", name="/g/[slug]/committee/office-history")
+
+    @task(1)
+    def election_api(self) -> None:
+        """Reads the elections due, the hints and the chronicle through the API (#753)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        for part in ("elections-due", "offices/hints", "offices/history"):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/committee/{part}",
+                headers=headers,
+                name=f"/api/v1/g/[slug]/committee/{part}",
+            )
+
+    @task(2)
+    def meeting_pages(self) -> None:
+        """Opens the list of meetings and the page of one of them (#594)."""
+        page = self.page(f"/g/{self.slug}/committee/meetings", name="/g/[slug]/committee/meetings")
+        links = MEETING_LINK.findall(page.text)
+        if links:
+            link = random.choice(links)
+            self.page(link, name="/g/[slug]/committee/meetings/[id]")
+            # The header "beschlussfähig" reloads itself while the attendance changes (#754)
+            self.page(f"{link}/quorum", name="/g/[slug]/committee/meetings/[id]/quorum")
+
+    @task(1)
+    def project_links_of_a_meeting(self) -> None:
+        """Opens the minutes with their linked projects and the dialog's search (#772).
+
+        The state of a linked project is read live while the minutes are open; the search answers
+        403 or 404 for a member without ``organisation.lesen`` or the right to write, which is the
+        right answer there and no failure.
+        """
+        page = self.page(f"/g/{self.slug}/committee/meetings", name="/g/[slug]/committee/meetings")
+        links = MEETING_LINK.findall(page.text)
+        if not links:
+            return
+        link = random.choice(links)
+        minutes = self.page(f"{link}/minutes", name="/g/[slug]/committee/meetings/[id]/minutes")
+        item = re.search(
+            r'data-project-target="item" data-project-id="([0-9a-f-]{36})"', minutes.text
+        )
+        if item is None:
+            return
+        with self.client.get(
+            f"{link}/project-search?target=item&id={item.group(1)}&q=",
+            name="/g/[slug]/committee/meetings/[id]/project-search",
+            catch_response=True,
+        ) as answer:
+            if answer.status_code in (403, 404):
+                answer.success()
+
+    @task(1)
+    def assembly_page(self) -> None:
+        """Opens the page of the general meeting with its timeline and elections (#755)."""
+        page = self.page(f"/g/{self.slug}/committee/meetings", name="/g/[slug]/committee/meetings")
+        for link in MEETING_LINK.findall(page.text):
+            meeting = self.page(link, name="/g/[slug]/committee/meetings/[id]")
+            if "Einladung" in meeting.text:
+                self.page(f"{link}/invitation", name="/g/[slug]/committee/meetings/[id]/invitation")
+                return
+
+    @task(1)
+    def meeting_verify_page(self) -> None:
+        """Opens the verification page of signed minutes, which hashes the stored snapshot (#756).
+
+        Only the newest closed meetings carry signatures; the page of any other answers 404, which
+        is the right answer there and no failure. Stops at the first page that renders.
+        """
+        page = self.page(f"/g/{self.slug}/committee/meetings", name="/g/[slug]/committee/meetings")
+        for link in reversed(MEETING_LINK.findall(page.text)):
+            with self.client.get(
+                f"{link}/verify",
+                name="/g/[slug]/committee/meetings/[id]/verify",
+                allow_redirects=False,
+                catch_response=True,
+            ) as answer:
+                if answer.status_code == 404:
+                    answer.success()
+                    continue
+                return
+
+    @task(1)
+    def meeting_sign_page(self) -> None:
+        """Opens the page to sign closed minutes, which hashes the stored snapshot (#756).
+
+        Like the verification page, only the newest closed meetings render; the others answer 404,
+        which is no failure. Stops at the first page that renders.
+        """
+        page = self.page(f"/g/{self.slug}/committee/meetings", name="/g/[slug]/committee/meetings")
+        for link in reversed(MEETING_LINK.findall(page.text)):
+            with self.client.get(
+                f"{link}/sign",
+                name="/g/[slug]/committee/meetings/[id]/sign",
+                allow_redirects=False,
+                catch_response=True,
+            ) as answer:
+                if answer.status_code == 404:
+                    answer.success()
+                    continue
+                return
+
+    @task(1)
+    def signatures_api(self) -> None:
+        """Reads the signatures of closed minutes and the own open lines through the API (#756)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/committee"
+        self.client.get(
+            f"{base}/mine/signatures",
+            headers=headers,
+            name="/api/v1/g/[slug]/committee/mine/signatures",
+        )
+        meetings = self.client.get(
+            f"{base}/meetings", headers=headers, name="/api/v1/g/[slug]/committee/meetings"
+        )
+        if meetings.status_code != 200:
+            return
+        for each in reversed(meetings.json()):
+            with self.client.get(
+                f"{base}/meetings/{each['id']}/signatures",
+                headers=headers,
+                name="/api/v1/g/[slug]/committee/meetings/[id]/signatures",
+                catch_response=True,
+            ) as answer:
+                if answer.status_code == 404:
+                    answer.success()
+                    continue
+                return
+
+    @task(1)
+    def meeting_minutes_pdf(self) -> None:
+        """Draws the PDF of the minutes of one meeting, rarely: it is the costliest page (#599)."""
+        page = self.page(f"/g/{self.slug}/committee/meetings", name="/g/[slug]/committee/meetings")
+        links = MEETING_LINK.findall(page.text)
+        if links:
+            self.page(
+                f"{random.choice(links)}/minutes.pdf",
+                name="/g/[slug]/committee/meetings/[id]/minutes.pdf",
+            )
+
+    @task(2)
+    def meeting_documents_api(self) -> None:
+        """Reads the documents and links of a meeting through the API (#599)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/committee"
+        meetings = self.client.get(
+            f"{base}/meetings", headers=headers, name="/api/v1/g/[slug]/committee/meetings"
+        )
+        if meetings.status_code == 200 and meetings.json():
+            self.client.get(
+                f"{base}/meetings/{random.choice(meetings.json())['id']}/documents",
+                headers=headers,
+                name="/api/v1/g/[slug]/committee/meetings/[id]/documents",
+            )
+
+    @task(1)
+    def tasks_and_decisions_api(self) -> None:
+        """Reads the open tasks, the decision book and its CSV through the API (#597)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        for part, query in (
+            ("tasks", "?overdue=true"),
+            ("decisions", "?q=a"),
+            ("decisions.csv", ""),
+        ):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/committee/{part}{query}",
+                headers=headers,
+                name=f"/api/v1/g/[slug]/committee/{part}",
+            )
+
+    @task(2)
+    def topics_api(self) -> None:
+        """Reads the topic store, a topic with its course and the suggestions (#598)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        base = f"/api/v1/g/{self.slug}/committee"
+        listed = self.client.get(
+            f"{base}/topics", headers=headers, name="/api/v1/g/[slug]/committee/topics"
+        )
+        if listed.status_code == 200 and listed.json():
+            self.client.get(
+                f"{base}/topics/{random.choice(listed.json())['id']}",
+                headers=headers,
+                name="/api/v1/g/[slug]/committee/topics/[id]",
+            )
+        meetings = self.client.get(
+            f"{base}/meetings", headers=headers, name="/api/v1/g/[slug]/committee/meetings"
+        )
+        if meetings.status_code == 200 and meetings.json():
+            self.client.get(
+                f"{base}/meetings/{random.choice(meetings.json())['id']}/topic-suggestions",
+                headers=headers,
+                name="/api/v1/g/[slug]/committee/meetings/[id]/topic-suggestions",
+            )
+
+    @task(2)
+    def topic_pages(self) -> None:
+        """Opens the page "Themen", filtered, and one topic with its course (#598)."""
+        base = f"/g/{self.slug}/committee"
+        page = self.page(f"{base}/topics", name="/g/[slug]/committee/topics")
+        self.page(f"{base}/topics?status=all", name="/g/[slug]/committee/topics?status=all")
+        links = TOPIC_LINK.findall(page.text)
+        if links:
+            self.page(random.choice(links), name="/g/[slug]/committee/topics/[id]")
+
+    @task(3)
+    def regulation_pages(self) -> None:
+        """Reads the statute: now, as of an old day (an old minute) and compared."""
+        page = self.page(f"/g/{self.slug}/committee/satzung", name="/g/[slug]/committee/satzung")
+        links = BYLAW_LINK.findall(page.text)
+        if not links:
+            return
+        link = random.choice(links)
+        self.page(link, name="/g/[slug]/committee/satzung/[id]")
+        self.page(f"{link}?at=2021-06-01", name="/g/[slug]/committee/satzung/[id]?at")
+        self.page(f"{link}/compare", name="/g/[slug]/committee/satzung/[id]/compare")
+
+    @task(2)
+    def regulations_api(self) -> None:
+        """Reads the list of the regulations through the API (#752)."""
+        self.client.get(
+            f"/api/v1/g/{self.slug}/committee/bylaws",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/committee/bylaws",
+        )
+
+    @task(1)
+    def regulations_maintenance(self) -> None:
+        """Opens the maintenance of the regulations in the administration, rarely (#752)."""
+        self.page(f"/g/{self.slug}/committee/bylaws", name="/g/[slug]/committee/bylaws")
+
+    @task(3)
+    def overview_api(self) -> None:
+        """Reads the overview of the committee through the API (#600)."""
+        self.client.get(
+            f"/api/v1/g/{self.slug}/committee/overview",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/committee/overview",
+        )
+
+    @task(4)
+    def search_api(self) -> None:
+        """Searches the minutes for a changing word, once with a typo and once for a year (#600)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        term = random.choice(COMMITTEE_TERMS)
+        name = "/api/v1/g/[slug]/committee/search"
+        base = f"/api/v1/g/{self.slug}/committee/search"
+        self.client.get(f"{base}?q={term}", headers=headers, name=name)
+        # A letter missing, like a typo; and a year of the last ten, page two
+        self.client.get(f"{base}?q={term[:-2]}{term[-1:]}", headers=headers, name=name + "?typo")
+        year = datetime.date.today().year - random.randint(0, 9)
+        self.client.get(
+            f"{base}?q={term}&year={year}&limit=10&offset=10", headers=headers, name=name + "?year"
+        )
+
+    @task(3)
+    def search_pages(self) -> None:
+        """Opens the page "Suche" for a changing word: plain, with a typo, and for a year (#600)."""
+        term = random.choice(COMMITTEE_TERMS)
+        name = "/g/[slug]/committee/search"
+        base = f"/g/{self.slug}/committee/search"
+        self.page(f"{base}?q={term}", name=name)
+        self.page(f"{base}?q={term[:-2]}{term[-1:]}", name=name + "?typo")
+        year = datetime.date.today().year - random.randint(0, 9)
+        self.page(f"{base}?q={term}&year={year}&page=2", name=name + "?year")
+
+    @task(2)
+    def my_tasks_pages(self) -> None:
+        """Opens "Aufgaben aus Sitzungen" and the shared list "Alle meine Aufgaben" (#597)."""
+        self.page(f"/g/{self.slug}/committee/mine", name="/g/[slug]/committee/mine")
+        self.page(f"/g/{self.slug}/mine/tasks", name="/g/[slug]/mine/tasks")
+
+    @task(2)
+    def task_and_decision_pages(self) -> None:
+        """Opens the pages "Aufgaben" and "Beschlüsse" and the CSV of the book (#597)."""
+        base = f"/g/{self.slug}/committee"
+        self.page(f"{base}/tasks", name="/g/[slug]/committee/tasks")
+        self.page(f"{base}/tasks?status=all", name="/g/[slug]/committee/tasks?status=all")
+        self.page(f"{base}/decisions", name="/g/[slug]/committee/decisions")
+        self.page(f"{base}/decisions?q=Beschluss", name="/g/[slug]/committee/decisions?q=")
+        self.client.get(f"{base}/decisions.csv", name="/g/[slug]/committee/decisions.csv")
+
+    @task(2)
+    def my_tasks_api(self) -> None:
+        """Reads the own committee tasks and the shared list through the API (#597)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        for path in ("committee/mine/tasks", "mine/tasks"):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/{path}",
+                headers=headers,
+                name=f"/api/v1/g/[slug]/{path}",
+            )
+
+    @task(2)
+    def meetings_api(self) -> None:
+        """Reads the list of meetings and one meeting through the API (#594)."""
+        headers = {"Authorization": f"Bearer {self.token}"}
+        listed = self.client.get(
+            f"/api/v1/g/{self.slug}/committee/meetings",
+            headers=headers,
+            name="/api/v1/g/[slug]/committee/meetings",
+        )
+        if listed.status_code != 200 or not listed.json():
+            return
+        meeting_id = random.choice(listed.json())["id"]
+        self.client.get(
+            f"/api/v1/g/{self.slug}/committee/meetings/{meeting_id}",
+            headers=headers,
+            name="/api/v1/g/[slug]/committee/meetings/[id]",
+        )
+
+    @task(2)
+    def appointment_pages(self) -> None:
+        """Opens the pages "Termine" and "Geburtstage" of the committee (#596)."""
+        for part in ("appointments", "birthdays"):
+            self.page(f"/g/{self.slug}/committee/{part}", name=f"/g/[slug]/committee/{part}")
+
+    @task(2)
+    def appointment_lists(self) -> None:
+        """Reads the appointments and birthdays of the committee through the API (#596)."""
+        for part in ("appointments", "birthdays"):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/committee/{part}",
+                headers={"Authorization": f"Bearer {self.token}"},
+                name=f"/api/v1/g/[slug]/committee/{part}",
+            )
+
+    def running_meeting(self) -> str | None:
+        """Finds the running meeting of the group through the API.
+
+        :return: Its id, or none when no meeting runs.
+        """
+        listed = self.client.get(
+            f"/api/v1/g/{self.slug}/committee/meetings",
+            headers={"Authorization": f"Bearer {self.token}"},
+            name="/api/v1/g/[slug]/committee/meetings",
+        )
+        if listed.status_code != 200:
+            return None
+        running = [entry["id"] for entry in listed.json() if entry["status"] == "running"]
+        return running[0] if running else None
+
+    @task(2)
+    def minutes_page(self) -> None:
+        """Opens the page to keep the minutes of the running meeting (#595)."""
+        meeting_id = self.running_meeting()
+        if meeting_id is None:
+            return
+        self.page(
+            f"/g/{self.slug}/committee/meetings/{meeting_id}/minutes",
+            name="/g/[slug]/committee/meetings/[id]/minutes",
+        )
+
+    @task(2)
+    def minutes_api(self) -> None:
+        """Reads the minutes and the checklist of the running meeting through the API (#595)."""
+        meeting_id = self.running_meeting()
+        if meeting_id is None:
+            return
+        headers = {"Authorization": f"Bearer {self.token}"}
+        for part in ("minutes", "checks"):
+            self.client.get(
+                f"/api/v1/g/{self.slug}/committee/meetings/{meeting_id}/{part}",
+                headers=headers,
+                name=f"/api/v1/g/[slug]/committee/meetings/[id]/{part}",
+            )
+
+    @task(1)
+    def autosave_result(self) -> None:
+        """Saves the result of an item as the autosave of the page does (#595).
+
+        The text is always the same short line, so the minutes do not grow. Several users may
+        write the same item at once: the answer 409 (somebody saved first) is the conflict
+        handling of the app and no error.
+        """
+        meeting_id = self.running_meeting()
+        if meeting_id is None:
+            return
+        page = self.page(
+            f"/g/{self.slug}/committee/meetings/{meeting_id}/minutes",
+            name="/g/[slug]/committee/meetings/[id]/minutes",
+        )
+        csrf = MINUTES_CSRF.search(page.text)
+        items = MINUTES_ITEM.findall(page.text)
+        if csrf is None or not items:
+            return
+        item_id, version = random.choice(items)
+        with self.client.post(
+            f"/g/{self.slug}/committee/meetings/{meeting_id}/minutes/items/{item_id}",
+            data={"result": "- Lasttest", "version": version},
+            headers={"X-CSRF-Token": csrf.group(1), "Accept": "application/json"},
+            name="POST /g/[slug]/committee/meetings/[id]/minutes/items/[id]",
+            catch_response=True,
+        ) as response:
+            if response.status_code == 409:
+                response.success()
 
 
 class InventoryKeeper(WebUser):

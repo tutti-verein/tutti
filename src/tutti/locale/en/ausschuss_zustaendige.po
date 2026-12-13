@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss": responsibles of rubrics and topics (#842). One file per area keeps
+# parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Zuständige geändert"
+msgstr "Responsibles changed"
+
+msgid "Zuständige gespeichert."
+msgstr "Responsibles saved."
+
+
+msgid "Niemand"
+msgstr "Nobody"
+
+msgid "Verantwortliche"
+msgstr "Responsibles"
+
+msgid "Die Gruppe hat noch keine Mitglieder."
+msgstr "The group has no members yet."
+
+
+msgid "Verantwortliche von %(name)s"
+msgstr "Responsibles of %(name)s"
+
+msgid "Verantwortliche: %(name)s"
+msgstr "Responsibles: %(name)s"
+
+msgid "Verantwortliche: %(title)s"
+msgstr "Responsibles: %(title)s"
+
+msgid "Die Verantwortlichen einer Rubrik gelten automatisch für alle ihre Themen."
+msgstr "The responsibles of a rubric automatically apply to all its topics."
+
+msgid "Die Verantwortlichen der Rubrik gelten automatisch auch für dieses Thema."
+msgstr "The responsibles of the rubric automatically apply to this topic too."

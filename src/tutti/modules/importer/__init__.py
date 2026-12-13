@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from tutti.config import Settings
 from tutti.i18n import _l
 from tutti.modules import ModuleRole, ModuleSpec, NavEntry, OverviewArea, OverviewTile
+from tutti.modules.importer.export_tables import IMPORT_TABLE_SCHEMAS, import_tables
 from tutti.permissions import Permission
 
 
@@ -113,4 +114,8 @@ MODULE = ModuleSpec(
         ),
     ),
     template_dir=Path(__file__).parent / "templates",
+    table_export=import_tables,
+    # Whoever uses the import assistant may export its jobs (#728)
+    export_permission="import.verwenden",
+    table_schemas=IMPORT_TABLE_SCHEMAS,
 )

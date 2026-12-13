@@ -45,11 +45,13 @@ class ImportedGroup:
 class ArchiveWriter(Protocol):
     """Puts stored files of a module into the export archive (#203)."""
 
-    def add(self, key: str, name: str) -> str:
+    def add(self, key: str, name: str, path: str = "") -> str:
         """Copies a file of the store into the archive, below the folder of group and module.
 
         :param key: Key of the file in the store.
         :param name: Readable file name in the archive; the writer keeps names unique.
+        :param path: Optional path below the folder of the group instead (as the module's tables
+            name the file, ``stored_file_path``), so the archive holds the file once.
         :return: Path of the entry for ``export.json``, empty when the file is missing.
         """
 
@@ -94,6 +96,7 @@ class AccountTransfer:
     :param import_account: Runs once after all groups exist, with every imported group, the
         objects and the notes; ``None`` when the module needs no such step.
     :param csv: Table of the module for people, ``None`` for none.
+    :param extra_csv: Further tables of the module for people, each below ``metadata/``.
     :param export_files: Adds files to the archive after ``export_group``: gets session, group,
         the module's part (to note the paths in) and an ``ArchiveWriter``; ``None`` for none.
     :param import_files: Stores the files after ``import_group``: gets session, settings, the
@@ -107,6 +110,7 @@ class AccountTransfer:
     import_group: Callable[[Session, Group, dict[str, Any], Objects, list[str]], Any]
     import_account: Callable[[Session, list[ImportedGroup], Objects, list[str]], None] | None = None
     csv: CsvTable | None = None
+    extra_csv: tuple[CsvTable, ...] = ()
     export_files: Callable[[Session, Group, dict[str, Any], ArchiveWriter], None] | None = None
     import_files: (
         Callable[[Session, Settings, ImportedGroup, Objects, ArchiveReader, list[str]], None] | None

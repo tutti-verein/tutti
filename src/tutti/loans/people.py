@@ -206,7 +206,9 @@ def recipients(
     )
     overdue_count = func.count().filter(late)
     # The newest loan, so the address of a free-text person lasts as long as possible
-    newest = array_agg(aggregate_order_by(Loan.id, Loan.issued_on.desc(), Loan.created_at.desc()))
+    newest = array_agg(
+        aggregate_order_by(Loan.id, Loan.issued_on.desc(), Loan.created_at.desc(), Loan.id.desc())
+    )
     query = (
         select(
             Loan.recipient_membership_id,

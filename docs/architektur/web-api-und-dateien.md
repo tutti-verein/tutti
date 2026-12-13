@@ -39,7 +39,7 @@ API, MCP-Server, Anmeldeanbieter, Verwaltung, Oberfläche, Speicher und Dateiabl
   und Schmuckschrift unter `DATA_DIR/<group_id>/`, Importe unter `DATA_DIR/<group_id>/imports/<job_id>/`,
   zusammengebaute Mappen unter `DATA_DIR/<group_id>/cache/folders/`, Stimmen mit Metadaten unter `DATA_DIR/<group_id>/cache/parts/`, forScore-Exporte unter `DATA_DIR/<group_id>/cache/forscore/`, Profilbilder unter `DATA_DIR/users/<user_id>/` (nur vom Host des IdP oder mit `GRAVATAR_FALLBACK` von `www.gravatar.com`, am Inhalt geprüft), Anhänge im Inventar unter `DATA_DIR/<group_id>/inventory/<item_id>/`, Kontoexporte unter
   `DATA_DIR/accounts/<id>/exports`. Schriften werden am Inhalt geprüft und immer als WOFF2 neu geschrieben.
-  Druckdesign der Gruppe (Logo, Schmuckschrift, Hauptfarbe) in gedruckten PDFs: nur über `src/tutti/print_design.py` (`hex_to_rgb`, `logo_png`, `heading_font_ttf`, `heading_measure`, `fit_heading`, `embed_heading_font`, `HEADING_FONT`). Seit #606 liegen dort auch die Bausteine für neue Drucksachen: `load_print_design(store, group)` liest `PrintDesign` (Logo als PNG; ein SVG-Logo wird über sein Druck-PNG gedruckt (`ensure_print_logo`, `print_logo_name`, Umwandlung und Prüfung in `src/tutti/svg_logo.py`, #681), nie ungeprüft an MuPDF übergeben (eingebettete Rasterbilder `data:` werden für den Druck weggelassen, Elemente, `<use>` und verschachtelte Verweise sind begrenzt; scheitert die Umwandlung, merkt die Marker-Datei `<Logo>.print.failed` das); Hauptfarbe; Schmuckschrift) einmal je Zeichnung, `SheetFonts` bettet Inter und Schmuckschrift je Seite ein und schreibt Zeilen in der Schmuckschrift (sonst fette Inter), `draw_letterhead(page, fonts, box, group_name=…, title=…, design=…, layout=…)` zeichnet den Briefkopf in einen beliebigen Ausschnitt einer Seite (ganze Breite A4/A3, eine A5-Hälfte, eine Karte), `HeadLayout` setzt die Maße, `HeadLayout.scaled` verkleinert oder vergrößert sie. Das Inhaltsverzeichnis der Setlists (`modules/noten/setlists/toc.py`), die Scheine (`loans/slip_render.draw_head`) und der Schichtplan (`modules/organisation/shift_pdf.py`) nutzen es; Infozettel (#607), Kuchenzettel (#608) und weitere PDFs mit Druckdesign nehmen es von dort.
+  Druckdesign der Gruppe (Logo, Schmuckschrift, Hauptfarbe) in gedruckten PDFs: nur über `src/tutti/print_design.py` (`hex_to_rgb`, `logo_png`, `heading_font_ttf`, `heading_measure`, `fit_heading`, `embed_heading_font`, `HEADING_FONT`). Seit #606 liegen dort auch die Bausteine für neue Drucksachen: `load_print_design(store, group)` liest `PrintDesign` (Logo als PNG; ein SVG-Logo wird über sein Druck-PNG gedruckt (`ensure_print_logo`, `print_logo_name`, Umwandlung und Prüfung in `src/tutti/svg_logo.py`, #681), nie ungeprüft an MuPDF übergeben (eingebettete Rasterbilder `data:` werden für den Druck weggelassen, Elemente, `<use>` und verschachtelte Verweise sind begrenzt; scheitert die Umwandlung, merkt die Marker-Datei `<Logo>.print.failed` das, mit `PRINT_CHECK_VERSION` als Inhalt; ein Marker einer älteren Prüfung zählt nicht); Hauptfarbe; Schmuckschrift) einmal je Zeichnung, `SheetFonts` bettet Inter und Schmuckschrift je Seite ein und schreibt Zeilen in der Schmuckschrift (sonst fette Inter), `draw_letterhead(page, fonts, box, group_name=…, title=…, design=…, layout=…)` zeichnet den Briefkopf in einen beliebigen Ausschnitt einer Seite (ganze Breite A4/A3, eine A5-Hälfte, eine Karte), `HeadLayout` setzt die Maße, `HeadLayout.scaled` verkleinert oder vergrößert sie. Das Inhaltsverzeichnis der Setlists (`modules/noten/setlists/toc.py`), die Scheine (`loans/slip_render.draw_head`) und der Schichtplan (`modules/organisation/shift_pdf.py`) nutzen es; Infozettel (#607), Kuchenzettel (#608) und weitere PDFs mit Druckdesign nehmen es von dort.
 
 ## Druckansichten
 
@@ -70,8 +70,10 @@ steht zentral in `static/css/layout.css` (Kommentar „Button rows on a phone“
 Formulare, die auf einer Seite eine Aktion öffnen (Hinzufügen, Hochladen, Bearbeiten), sind Bootstrap-Modals und keine
 aufklappenden `<details>` (Entscheidung vom 11.12.2026, #760). So behalten die Knöpfe ihre Position, und es ist immer nur
 ein Formular offen. Vorbild ist `#retire-modal` in `inventory/detail.html`, ein Beispiel mit mehreren Formularen ist
-`scores/_parts.html`. Ältere aufklappende Formulare im Inventar und in der Organisation werden umgestellt (#763, #764),
-bis dahin sind sie kein Vorbild.
+`scores/_parts.html`. Die Organisation ist umgestellt (#764, Abschnitt am Ende).
+Im Inventar sind sie umgestellt (#763): ein Dialog je Anhang (`attachment-<id>`, Titelbild, Beleg und Löschen als
+eigene Formulare daneben, per `form=`-Attribut ausgelöst) und ein gemeinsamer Dialog je Inventur (`inventory-count.js`,
+Gegenstand und Werte aus den `data-*` des Knopfs, `return_to` für das Wiederöffnen nach einer Ablehnung).
 
 - **Auslöser:** ein `<button type="button" data-bs-toggle="modal" data-bs-target="#id">` in einer `.nw-actions`-Reihe
   (auf dem Handy volle Breite). Ist der Auslöser ein reiner Icon-Button (etwa der Stift je Datei), behält er sein
@@ -84,8 +86,54 @@ bis dahin sind sie kein Vorbild.
 - **Fokus:** das erste Feld trägt `autofocus`, `static/js/confirm.js` setzt den Fokus beim Öffnen (`shown.bs.modal`).
 - **Ohne JavaScript** tun die Auslöser nichts, wie bei den übrigen Modals und Menüs der App (Bootstrap-JS ist
   Voraussetzung der Oberfläche).
-- **Fehler** zeigen die Routen wie bisher als Toast nach dem Redirect oder als Fehlerseite, das Modal wird nicht
-  erneut geöffnet. Prüft eine Route ein Feld und rendert die Seite selbst neu, muss sie das Modal dafür öffnen.
+- **Fehler (#790).** Lehnt der Server einen Eintrag ab, öffnet `static/js/modal-retry.js` das Modal wieder mit den
+  eingegebenen Werten. Die Route muss dafür nichts Besonderes tun, es genügt der gewohnte Weg:
+  - Redirect mit rotem Toast (`flash(request, msg, "danger")`, in den Modulen etwa `refuse(...)`): die Meldung
+    steht danach im Modal. Nur Toasts mit `data-nw-refused` zählen, das setzt `flash` für jede `danger`-Meldung
+    selbst. Eine `danger`-Meldung, die keine abgelehnte Eingabe meldet (Export gescheitert, Test-Mail nicht
+    zugestellt), bekommt `refused=False` und öffnet nichts. Fehlt das Modal auf der Seite, bleibt der Toast stehen. Nennt der Fehler sein Feld (`flash(..., field="<name>")`, `CommitteeError.field`), steht sie
+    mit `is-invalid` und `invalid-feedback` am Feld und das Feld bekommt den Fokus, sonst als Alert oben im Modal.
+  - Fehlerseite 400, 409 oder 422 (`HTTPException`, `FieldError(status, text, feld)` aus `tutti.errors`, ungültige
+    Formularwerte): die Seite führt sofort zur Seite des Formulars zurück, dort öffnet sich das Modal mit der Meldung.
+  - Erfolg (kein roter Toast): nichts wird wiederhergestellt.
+
+  Warum im Browser und nicht in der Session: Die Session ist ein signiertes Cookie von rund 4 KB, eine
+  Beschreibung passt oft nicht hinein, Passwörter und Dateien dürften nie auf dem Weg liegen, und jede Route müsste
+  die Werte selbst ablegen. Stattdessen merkt sich das Skript beim Absenden die Werte des Formulars (Text, Auswahl,
+  Häkchen, Mehrfachauswahl) mit Modal-Id und Seite in `sessionStorage` (nur dieser Tab). Passwort-, Datei- und
+  Token-Felder (Name enthält `passw`, `secret`, `token`, `csrf` oder endet auf `pin`) fehlen immer. Der nächste Seitenaufruf nimmt den Eintrag in jedem Fall
+  heraus, er wird also höchstens einmal benutzt und nach zwei Minuten ignoriert. Das Modal muss auf der Seite stehen,
+  zu der die Route zurückführt (gleicher Pfad und Query), sonst bleibt es zu; kam die Meldung von einer Fehlerseite,
+  zeigt das Skript sie dann als Toast. Rücksprungziel, Aktion des Formulars und `formaction` des Knopfs müssen zur
+  eigenen Herkunft gehören (`new URL(…).origin`). Ein Eintrag, den kein Seitenaufruf abholt (Download), verfällt nach
+  zwei Minuten. Die Werte gehen nur in Felder des
+  Formulars im Modal, Fehlertexte setzt das Skript als Text ein.
+  - Ein Dialog, den ein Skript je Zeile füllt (Thema, Aufgabe), bekommt Aktion und Titel mitgespeichert, dazu die
+    `data-*` des Knopfs, der ihn geöffnet hat. Was `show.bs.modal` sonst aus dem Auslöser einstellt (Modus,
+    Schreibschutz, Auswahl der Kandidaten), stellt ein Modul über das Ereignis `nw:modal-restored` her
+    (`event.detail.trigger`), ohne die wiederhergestellten Werte zu überschreiben (Vorbild `committee-work.js`).
+  - `data-nw-no-retry` am Formular schaltet es ab. Das Skript schickt keine Ereignisse `input`/`change` beim
+    Füllen, damit abhängige Felder die Eingabe nicht wieder ändern. Was beim Wiederöffnen zusätzlich in das Modal
+    kam (Meldungen, `is-invalid`, `aria-invalid`, der Eintrag in `aria-describedby`), nimmt es beim Schließen
+    wieder heraus.
+  - Die Formulare im Inventar (#763) und in der Organisation (#764) haben es seit ihrer Umstellung auf Modals.
+- **Prüft eine Route ein Feld und rendert die Seite selbst neu,** muss sie das Modal dafür selbst öffnen.
+- **Organisation (#764).** `static/js/organisation-modals.js` füllt die Modals, die eine Seite für viele Zeilen teilt, aus
+  den `data-*` des Knopfs (Auslöser und `nw:modal-restored`, damit #790 nur Titel, Routen und Teile setzt, nicht die
+  eingegebenen Werte):
+  - Aufgabenzeilen (`_task_row.html`): ein Modal `#task-modal` je Seite (`_task_modal.html`) mit Status, Notiz und
+    Reihenfolge in einem Formular, die Knöpfe senden per `formaction` an die Route ihres Teils; nicht erlaubte Teile sind
+    versteckt und deaktiviert. Die Notizen selbst bleiben eine aufklappende Liste, sie sind kein Formular.
+  - Arbeitspakete (`project.html`): Menü „Weitere Aktionen“ mit den Links (Bearbeiten, Aufgabe, Checkliste, die Seiten
+    sind eigene Formulare) und Verschieben, Löschen im Bestätigungs-Modal `#package-delete-modal`.
+  - Dokumente, Fotos und Kontakte eines Projekts (`_project_records.html`): `#document-modal`, `#contact-link-modal`
+    und je ein Bestätigungs-Modal zum Löschen bzw. Entfernen (ohne Wiederherstellung, `data-nw-no-retry`).
+  - Schichtplan (`shifts.html`, `_shift_cell.html`): „Einteilen“ lädt per htmx `_shift_assign.html` in `#shift-assign-modal`.
+    Jedes Formular darin antwortet mit dem Formular und der Zelle des Plans als Out-of-Band-Tausch, die Tabelle springt
+    nicht. Ohne JavaScript führt der Link zur Seite `shift_assign.html` mit denselben Formularen. Die Formulare im Modal
+    tragen `data-nw-no-retry`, Fehler stehen als Hinweis im Formular.
+  - Bleiben aufklappend, weil Liste statt Formular: „N zusammengeführte Einträge“ mit einem „Trennen“-Knopf je Eintrag
+    (`_feedback_row.html`) und die Notizen eines Projekts (`_project_records.html`, nur ein Link „Bearbeiten“).
 
 ## Zwischenspeicher für Oberfläche und Dateien
 

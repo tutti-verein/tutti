@@ -1,0 +1,279 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss" appointments and birthdays (#596). One file per area keeps parallel
+# changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Abfahrt"
+msgstr "Departure"
+
+msgid "Abfrage läuft"
+msgstr "Polling in progress"
+
+msgid "Aktiv"
+msgstr "Active"
+
+msgid "Antwort verschickt"
+msgstr "Reply sent"
+
+msgid "Bedingungen"
+msgstr "Terms"
+
+msgid "Beginn (Tag)"
+msgstr "Start (day)"
+
+msgid "Das Alter liegt zwischen 0 und {max}."
+msgstr "The age must be between 0 and {max}."
+
+msgid "Der Betrag ist nicht gültig."
+msgstr "The amount is not valid."
+
+msgid "Der Treffpunkt"
+msgstr "The meeting point"
+
+msgid "Der Veranstalter"
+msgstr "The host"
+
+msgid "Die Art der Mitgliedschaft ist aktiv, fördernd oder Ehrenmitglied."
+msgstr "The kind of membership is active, supporting or honorary member."
+
+msgid "Die Bedingungen"
+msgstr "The terms"
+
+msgid "Dieses Projekt gibt es in der Gruppe nicht."
+msgstr "This project does not exist in the group."
+
+msgid "Ehrenmitglied"
+msgstr "Honorary member"
+
+msgid "Eigener Termin"
+msgstr "Own date"
+
+msgid "Ein eigener Termin ist zugesagt oder findet nicht statt."
+msgstr "An own date is confirmed or does not take place."
+
+msgid "Eine Antwort gibt es nur zu einer Einladung, über die entschieden ist."
+msgstr "A reply only exists for an invitation that has been decided on."
+
+msgid "Einladung"
+msgstr "Invitation"
+
+msgid "Ende (Tag)"
+msgstr "End (day)"
+
+msgid "Findet nicht statt"
+msgstr "Does not take place"
+
+msgid "Fördernd"
+msgstr "Supporting"
+
+msgid "Projekte lassen sich nur mit dem Recht zum Lesen der Organisation verknüpfen."
+msgstr "Projects can only be linked with the right to read the organisation."
+
+msgid "Treffpunkt"
+msgstr "Meeting point"
+
+msgid "Veranstalter"
+msgstr "Host"
+
+msgid "Wer hingeht"
+msgstr "Who goes"
+
+msgid "Dieses Projekt gibt es nicht."
+msgstr "This project does not exist."
+
+msgid "Bitte Termin oder Einladung wählen."
+msgstr "Please choose date or invitation."
+
+msgid "Bitte den Tag angeben."
+msgstr "Please enter the day."
+
+msgid "Das Alter muss eine ganze Zahl sein."
+msgstr "The age must be a whole number."
+
+msgid "Das Ständchen ist offen, gewünscht oder nicht gewünscht."
+msgstr "The serenade is open, wanted or not wanted."
+
+msgid "Termin angelegt."
+msgstr "Date added."
+
+msgid "Termin gespeichert."
+msgstr "Date saved."
+
+msgid "Status gespeichert."
+msgstr "Status saved."
+
+msgid "Termin gelöscht."
+msgstr "Date deleted."
+
+msgid "Geburtstag angelegt."
+msgstr "Birthday added."
+
+msgid "Geburtstag gespeichert."
+msgstr "Birthday saved."
+
+msgid "Geburtstag erledigt."
+msgstr "Birthday done."
+
+msgid "Haken entfernt."
+msgstr "Tick removed."
+
+msgid "Geburtstag gelöscht."
+msgstr "Birthday deleted."
+
+msgid "Ab heute"
+msgstr "From today"
+
+msgid "Nächste drei Monate"
+msgstr "Next three months"
+
+msgid "Alles"
+msgstr "Everything"
+
+msgid "Gewünscht"
+msgstr "Wanted"
+
+msgid "Nicht gewünscht"
+msgstr "Not wanted"
+
+msgid "Keine kommenden Termine und keine offenen Einladungen."
+msgstr "No upcoming dates and no open invitations."
+
+msgid "Geburtstage bis zur nächsten Sitzung"
+msgstr "Birthdays until the next meeting"
+
+msgid "Keine Geburtstage bis zur nächsten Sitzung."
+msgstr "No birthdays until the next meeting."
+
+msgid "Findet statt"
+msgstr "Takes place"
+
+msgid "Antwort offen"
+msgstr "Reply pending"
+
+msgid "Überschneidung mit „%(title)s“"
+msgstr "Overlaps with “%(title)s”"
+
+msgid "Am selben Wochenende wie „%(title)s“"
+msgstr "Same weekend as “%(title)s”"
+
+msgid "Status von %(title)s"
+msgstr "Status of %(title)s"
+
+msgid "Antwort doch nicht verschickt"
+msgstr "Reply not sent after all"
+
+msgid "Termin „%(name)s“ wirklich löschen?"
+msgstr "Really delete the date “%(name)s”?"
+
+msgid "%(name)s erledigt"
+msgstr "%(name)s done"
+
+msgid "%(age)s Jahre"
+msgstr "%(age)s years"
+
+msgid "Geschenk"
+msgstr "Gift"
+
+msgid "Ständchen"
+msgstr "Serenade"
+
+msgid "Es gehen"
+msgstr "Going"
+
+msgid "Geburtstag von „%(name)s“ wirklich löschen?"
+msgstr "Really delete the birthday of “%(name)s”?"
+
+msgid "%(num)s Einladung ohne Entscheidung"
+msgid_plural "%(num)s Einladungen ohne Entscheidung"
+msgstr[0] "%(num)s invitation without a decision"
+msgstr[1] "%(num)s invitations without a decision"
+
+msgid "%(num)s Termin"
+msgid_plural "%(num)s Termine"
+msgstr[0] "%(num)s date"
+msgstr[1] "%(num)s dates"
+
+msgid "Kommende Termine"
+msgstr "Upcoming dates"
+
+msgid "Vergangene Termine"
+msgstr "Past dates"
+
+msgid "Keine Termine gefunden."
+msgstr "No dates found."
+
+msgid "Trage den ersten Termin oder die erste Einladung ein."
+msgstr "Enter the first date or invitation."
+
+msgid "Ein eigener Termin steht fest. Eine Einladung beginnt offen und wird zu- oder abgesagt."
+msgstr "An own date is fixed. An invitation starts open and is accepted or declined."
+
+msgid "Termin ändern"
+msgstr "Change date"
+
+msgid "Nur bei mehreren Tagen."
+msgstr "Only for several days."
+
+msgid "Ende (Uhrzeit)"
+msgstr "End (time)"
+
+msgid "Gage, Nachlass, Gegenbesuch."
+msgstr "Fee, discount, return visit."
+
+msgid "Keins"
+msgstr "None"
+
+msgid "Eigene Termine und Einladungen, die der Ausschuss beantwortet."
+msgstr "Own dates and invitations the committee answers."
+
+msgid "Neuer Termin"
+msgstr "New date"
+
+msgid "Keine Geburtstage gefunden."
+msgstr "No birthdays found."
+
+msgid "Trage Geburtstage von Hand ein, am besten für runde Jubiläen."
+msgstr "Enter birthdays by hand, preferably for round anniversaries."
+
+msgid "Geburtstag ändern"
+msgstr "Change birthday"
+
+msgid "Der Geburtstag dieses Jahres, ohne Geburtsjahr."
+msgstr "This year's birthday, without the year of birth."
+
+msgid "Alter"
+msgstr "Age"
+
+msgid "Art der Mitgliedschaft"
+msgstr "Kind of membership"
+
+msgid "Nicht angegeben"
+msgstr "Not given"
+
+msgid "Betrag in Euro"
+msgstr "Amount in euros"
+
+msgid "Wer geht hin"
+msgstr "Who goes"
+
+msgid "Daten Dritter: Ein Geburtstag wird ein Jahr nach seinem Tag gelöscht."
+msgstr "Data of third persons: a birthday is deleted a year after its day."
+
+msgid "Neuer Geburtstag"
+msgstr "New birthday"
+
+msgid "%(num)s Geburtstag"
+msgid_plural "%(num)s Geburtstage"
+msgstr[0] "%(num)s birthday"
+msgstr[1] "%(num)s birthdays"
+
+msgid "Kommende Geburtstage"
+msgstr "Upcoming birthdays"
+
+msgid "Vergangene Geburtstage"
+msgstr "Past birthdays"

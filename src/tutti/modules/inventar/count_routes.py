@@ -75,6 +75,8 @@ class EntryForm(BaseModel):
     with the quantity entered, else its target), ``reset`` undoes the check, ``save`` takes the
     quantity as entered (empty means unchecked). ``show`` keeps the filter of the list. The quick
     buttons send neither condition nor remark, so both stay as entered before (``None``).
+    ``return_to`` is the page the dialog "Zustand und Bemerkung" was opened on (#763), where a
+    refused entry leads back to so that the dialog opens again (see ``_refusal_path``).
     """
 
     action: str = "save"
@@ -82,6 +84,7 @@ class EntryForm(BaseModel):
     condition: str | None = None
     note: str | None = None
     show: str = "all"
+    return_to: str = ""
 
 
 class ScanForm(BaseModel):
@@ -145,6 +148,33 @@ def _back(
         query["at"] = "entry"
     text = "?" + "&".join(f"{key}={value}" for key, value in query.items()) if query else ""
     return f"{count_path(ctx, count)}{text}{f'#e-{entry_id}' if entry_id else ''}"
+
+
+def _refusal_path(
+    ctx: InventoryWriteAccess,
+    count: InventoryCount,
+    shown: str,
+    entry_id: uuid.UUID,
+    return_to: str,
+) -> str:
+    """Builds the address a refused entry leads back to.
+
+    modal-retry.js (#790) reopens the dialog only on the page it was sent from (same path and
+    query), so the page the dialog reported as ``return_to`` is used, if it is a page of this
+    count. Anything else (empty, another path) falls back to the checklist with the filter.
+
+    :param ctx: Group context.
+    :param count: The count.
+    :param shown: Filter of the list.
+    :param entry_id: Entry to jump to.
+    :param return_to: Path and query sent by the dialog, untrusted.
+    :return: The path with the anchor of the entry.
+    """
+    base = count_path(ctx, count)
+    own_page = return_to == base or return_to.startswith(base + "?")
+    if not own_page or any(char in return_to for char in "#\\\r\n"):
+        return _back(ctx, count, shown, entry_id)
+    return f"{return_to}#e-{entry_id}"
 
 
 def _names(db: DbSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]:
@@ -395,14 +425,17 @@ def scan_route(
     :param db: Database session of the request.
     :param count: Count from the path.
     :param form: The number and the filter of the list.
-    :return: Redirect to the scan input (to the entry for a stock), or the checklist with the error.
+    :return: Redirect to the scan input (to the entry for a stock); a refused number leads back
+        to the checklist with a red toast (Post/Redirect/Get, #763).
     """
     shown = _shown(form.show)
     try:
         entry, outcome = scan(db, count, form.number, ctx.user.id)
     except InventoryError as error:
         db.rollback()
-        return render_count(request, ctx, db, count, shown, str(error))
+        # The scan form is no modal, so a refused number must not reopen a dialog (refused=False)
+        flash(request, str(error), "danger", refused=False)
+        return redirect_to(_back(ctx, count, shown))
     db.commit()
     messages = {
         SCAN_FOUND: _("{number} gefunden.").format(number=entry.number),
@@ -470,7 +503,7 @@ def check_entry_route(
     :param count: Count from the path.
     :param count_entry_id: Entry from the path, of this count.
     :param form: Button, quantity, condition, remark and filter.
-    :return: Redirect to the entry, or the checklist with the error.
+    :return: Redirect to the entry; a refused entry leads back to the checklist with a red toast.
     :raises HTTPException: 404 for an entry of another count.
     """
     lock_count(db, count)
@@ -483,9 +516,11 @@ def check_entry_route(
         check_entry(entry, _entry_values(form, entry), ctx.user.id)
     except InventoryError as error:
         db.rollback()
-        return render_count(
-            request, ctx, db, count, shown, f"{entry.number}: {error}", focus_scan=False
-        )
+        # Redirect with a refusal toast, so the dialog "Zustand und Bemerkung" opens again with the
+        # entry (modal-retry.js, #790). The toast always names the entry by its number, as the
+        # dialog title may not be in view any more.
+        flash(request, f"{entry.number}: {error}", "danger", field=error.field)
+        return redirect_to(_refusal_path(ctx, count, shown, entry.id, form.return_to))
     db.commit()
     return redirect_to(_back(ctx, count, shown, entry.id))
 

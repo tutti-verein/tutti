@@ -1,0 +1,43 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The header "beschlussfähig · 7 von 12 (nötig 6)" of a meeting and the suggestion for its chair (#754). Import with
+   context: ``from "ausschuss/_quorum.html" import quorum_box with context``. ``view`` is ``quorum_views.QuorumView``
+   (``none`` shows nothing). An open meeting reloads the box from ``view.url`` (htmx) when the page fires the event
+   ``attendance-changed`` (``committee-minutes.js`` after a click on an attendance button) and, while it runs, every
+   30 seconds, so the people who look at the page see it change. Closed minutes show the quorum frozen in their
+   snapshot and never reload. A missing quorum is only shown, nothing is blocked. #}
+{% macro quorum_box(view) %}
+{% if view and view.quorum %}
+{% set q = view.quorum %}
+<div class="nw-quorum" id="quorum-status" role="status" aria-live="polite"
+  {%- if not view.frozen %} hx-get="{{ view.url }}" hx-trigger="attendance-changed from:body{% if view.live %}, every 30s{% endif %}" hx-swap="outerHTML"{% endif %}>
+  {% if q.mode.value == "any" %}
+  <span class="nw-badge nw-badge-ok"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("beschlussfähig · ohne Rücksicht auf die Zahl") }}</span>
+  {% elif view.assembly and q.met %}
+  <span class="nw-badge nw-badge-ok"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("beschlussfähig · %(present)s Stimmberechtigte anwesend (nötig %(required)s)", present=q.present, required=q.required) }}</span>
+  {% elif view.assembly %}
+  <span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("nicht beschlussfähig · %(present)s Stimmberechtigte anwesend (nötig %(required)s)", present=q.present, required=q.required) }}</span>
+  {% elif q.met %}
+  <span class="nw-badge nw-badge-ok"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ _("beschlussfähig · %(present)s von %(members)s (nötig %(required)s)", present=q.present, members=q.members, required=q.required) }}</span>
+  {% else %}
+  <span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("nicht beschlussfähig · %(present)s von %(members)s (nötig %(required)s)", present=q.present, members=q.members, required=q.required) }}</span>
+  {% endif %}
+  {% if view.frozen %}<small class="nw-muted">{{ _("beim Abschluss festgehalten") }}</small>{% endif %}
+  {% if view.chair %}
+  {% if view.chair.person %}
+  <div class="nw-quorum-chair">
+    <small class="nw-muted">{{ _("Vorschlag für die Leitung") }}: <strong>{{ view.chair_label }}</strong>{% if view.chair.office %} ({{ view.chair.office }}){% endif %}</small>
+    {% if view.can_adopt %}
+    <form method="post" action="{{ view.chair_url }}" class="d-inline">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ view.return_to }}">
+      <button class="btn btn-outline-secondary btn-sm">{{ _("übernehmen") }}</button>
+    </form>
+    {% elif view.adopted %}<span class="nw-badge nw-badge-muted">{{ _("übernommen") }}</span>{% endif %}
+  </div>
+  {% elif view.chair.hint %}
+  <div class="nw-quorum-chair"><small class="nw-muted"><i class="bi bi-info-circle" aria-hidden="true"></i> {{ view.chair.hint }}</small></div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}

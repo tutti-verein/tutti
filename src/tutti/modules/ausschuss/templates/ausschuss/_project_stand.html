@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Content of the box "Stand des Projekts" below an agenda item (#772), loaded by htmx when the box is opened
+   (``project_link_routes.project_stand_route``). Context: ``viewed`` (``project_links.StandView``), ``link``,
+   ``can_adopt``, ``parts``, ``part_labels``, ``action`` (form to take the state over), ``return_to``. #}
+{% from "ausschuss/_project_links.html" import stand_body with context %}
+{% if viewed.stand %}
+{{ stand_body(viewed.stand) }}
+{% if can_adopt and not viewed.stand.empty %}
+<form class="nw-stand-adopt" method="post" action="{{ action }}">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="return_to" value="{{ return_to }}">
+  <fieldset>
+    <legend class="form-label fs-6">{{ _("Übernehmen") }}</legend>
+    <div class="nw-checks nw-checks-one" role="group">
+      {% for part in parts %}
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="adopt-{{ link.id }}-{{ part }}" name="part" value="{{ part }}" checked><label class="form-check-label" for="adopt-{{ link.id }}-{{ part }}">{{ part_labels[part] }}</label></div>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <p class="form-text mb-2">{{ _("Der Text kommt unter das Ergebnis des Punkts und lässt sich bearbeiten. Der Stand wird mit dem Protokoll festgehalten.") }}</p>
+  <p class="form-text mb-2">{{ _("Der Text wird Teil des Protokolls und ist für alle sichtbar, die das Protokoll lesen dürfen.") }}</p>
+  <button class="btn btn-outline-primary"><i class="bi bi-clipboard-check" aria-hidden="true"></i> {{ _("Stand übernehmen") }}</button>
+</form>
+{% endif %}
+{% else %}
+<p class="nw-muted mb-0">{{ _("Das Projekt gibt es nicht mehr.") }}</p>
+{% endif %}

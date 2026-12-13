@@ -39,6 +39,7 @@ def run_notes(
     prs: dict[int, dict] | None = None,
     issues: dict[int, dict] | None = None,
     style: str = "forgejo",
+    merges: list[tuple[str, str]] | None = None,
 ) -> Notes:
     """Runs the script with cached API answers.
 
@@ -47,6 +48,7 @@ def run_notes(
     :param prs: Pull request number to API object (``labels``, ``body``).
     :param issues: Issue number to API object.
     :param style: ``forgejo`` or ``github``, which list ends up in ``stdout`` (both are written).
+    :param merges: ``(hash, subject)`` pairs of merge commits, passed as RELEASE_NOTES_MERGES.
     :return: Notes with ``stdout`` (the chosen list), ``github`` (always the github list),
         ``stderr`` and ``lookups``.
     """
@@ -58,12 +60,17 @@ def run_notes(
     changes_file = tmp_path / "changes.txt"
     changes_file.write_text("\n".join(f"{h}{SEP}{s}" for h, s in changes))
     out_f, out_g = tmp_path / "forgejo.md", tmp_path / "github.md"
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "RELEASE_NOTES_CACHE": str(cache)}
+    if merges is not None:
+        merges_file = tmp_path / "merges.txt"
+        merges_file.write_text("\n".join(f"{h}{SEP}{s}" for h, s in merges))
+        env["RELEASE_NOTES_MERGES"] = str(merges_file)
     result = subprocess.run(
         ["sh", str(SCRIPT), str(changes_file), "https://forge.invalid", "o/r", "NO_TOKEN"]
         + [str(out_f), str(out_g)],
         capture_output=True,
         text=True,
-        env={"PATH": "/usr/bin:/bin:/usr/local/bin", "RELEASE_NOTES_CACHE": str(cache)},
+        env=env,
         check=True,
     )
     log = cache / "fetched.log"
@@ -311,3 +318,83 @@ def test_flat_fallback_writes_no_categories_file(tmp_path: Path) -> None:
     )
 
     assert not cats.exists()
+
+
+SERVER = "https://forge.invalid"
+
+
+def test_squash_pr_with_release_notes_section_becomes_highlight(tmp_path: Path) -> None:
+    """The section text stands before the categories, the PR stays in its category."""
+    body = (
+        "Fixes #5\n\n## Warum\n\nx\n\n## Release-Notes\n\nNeuer Export.\n* Punkt A\n\n"
+        "## Geprüft\n\nok\n"
+    )
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add export (#1)"), ("a2", "Fix typo (#2)")],
+        prs={
+            1: {"labels": labels("Kind/Feature"), "body": body},
+            2: {"labels": labels("Kind/Bug"), "body": "## Warum\n\nx\n"},
+        },
+    )
+    assert result.stdout == (
+        "### ✨ Neu: Add export\n\nNeuer Export.\n* Punkt A\n\n"
+        "### 🚀 Features\n\n* Add export (#1) (a1)\n\n"
+        "### 🐛 Bug fixes\n\n* Fix typo (#2) (a2)\n"
+    )
+    assert "Release-Notes" not in result.stdout.split("### 🚀")[0].replace("Neu", "")
+
+
+def test_module_merge_commit_gives_highlight_from_its_pr(tmp_path: Path) -> None:
+    """A merge commit "Merge pull request" of a module is read, release merges are ignored."""
+    body = "## Release-Notes\n\n<!-- Kommentar -->\nNeues Modul Protokolle.\n"
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add list (#1)")],
+        prs={
+            1: {"labels": labels("Kind/Feature"), "body": ""},
+            9: {"title": "Add protocol module", "labels": [], "body": body},
+            10: {"title": "Release 2026.12.10", "labels": [], "body": body},
+        },
+        merges=[
+            ("m1", "Merge pull request 'Add protocol module' (#9) from module/x into develop"),
+            ("m2", "Merge pull request 'Release 2026.12.10' (#10) from develop into main"),
+            ("m3", "Merge develop into feature/x"),
+        ],
+    )
+    head = "### ✨ Neu: Add protocol module\n\nNeues Modul Protokolle.\n\n### 🚀"
+    assert result.stdout.startswith(head)
+    assert "Release 2026" not in result.stdout
+    assert "pr-10" not in result.lookups
+    assert "Add protocol module" not in result.stdout.split("### 🚀")[1]
+
+
+def test_pr_without_section_gives_no_highlight(tmp_path: Path) -> None:
+    """No "## Release-Notes" section, an empty one or one with only a comment: no highlight."""
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add a (#1)"), ("a2", "Add b (#2)")],
+        prs={
+            1: {"labels": labels("Kind/Feature"), "body": "## Warum\n\nx\n"},
+            2: {"labels": labels("Kind/Feature"), "body": "## Release-Notes\n\n<!-- leer -->\n"},
+        },
+    )
+    assert "Neu" not in result.stdout
+
+
+def test_github_highlight_has_no_numbers_or_forgejo_links(tmp_path: Path) -> None:
+    """The public list drops "#<nr>", Forgejo URLs and "Fixes" lines."""
+    body = (
+        "## Release-Notes\n\n### Überblick\n\nSiehe #12 und [Doku]({s}/o/r/issues/3) "
+        "oder {s}/o/r/pulls/4 (#5).\nFixes #7\n"
+    ).replace("{s}", SERVER)
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add thing (#1)")],
+        prs={1: {"labels": labels("Kind/Feature"), "body": body}},
+        style="github",
+    )
+    head = "### ✨ Neu: Add thing\n\n**Überblick**\n\nSiehe und Doku oder .\n\n###"
+    assert result.github.startswith(head)
+    assert "#" not in result.github.split("### 🚀")[0].replace("### ✨", "").replace("###", "")
+    assert SERVER not in result.github

@@ -1,0 +1,145 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Tab "Geburtstage" of the committee (#596, list_birthdays_page in appointment_routes.py). Receives ``upcoming`` and
+   ``past`` (appointment_views.BirthdayRow), ``period``, the label maps and ``base`` (committee path). Birthdays hold
+   data of third persons and are deleted a year after their day. Forms are modals (#760). #}
+{% extends "group_base.html" %}
+{% from "ausschuss/_appointments.html" import birthday_li with context %}
+{% block content %}
+{% set can_write = ctx.can("ausschuss.schreiben") %}
+{% set page_url = base ~ "/birthdays" %}
+{# Actions return to this page with the filter in place #}
+{% set return_url = page_url ~ ("?" ~ request.url.query if request.url.query else "") %}
+{% macro fields(prefix, row=none) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-name">{{ _("Name") }}</label>
+  <input class="form-control" id="{{ prefix }}-name" name="name" maxlength="200" value="{{ row.name if row }}" required>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-12 col-sm-8">
+    <label class="form-label" for="{{ prefix }}-day">{{ _("Tag") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-day" name="day" value="{{ row.day.isoformat() if row }}" required>
+    <p class="form-text">{{ _("Der Geburtstag dieses Jahres, ohne Geburtsjahr.") }}</p>
+  </div>
+  <div class="col-12 col-sm-4">
+    <label class="form-label" for="{{ prefix }}-age">{{ _("Alter") }}</label>
+    <input class="form-control" type="number" min="0" max="150" inputmode="numeric" id="{{ prefix }}-age" name="age" value="{{ row.age if row and row.age is not none }}">
+  </div>
+  <div class="col-12 col-sm-6">
+    <label class="form-label" for="{{ prefix }}-kind">{{ _("Art der Mitgliedschaft") }}</label>
+    <select class="form-select" id="{{ prefix }}-kind" name="member_kind">
+      <option value="">{{ _("Nicht angegeben") }}</option>
+      {% for key, label in kind_labels.items() %}<option value="{{ key }}" {{ "selected" if row and row.member_kind == key }}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="col-12 col-sm-6">
+    <label class="form-label" for="{{ prefix }}-amount">{{ _("Betrag in Euro") }}</label>
+    <input class="form-control" inputmode="decimal" id="{{ prefix }}-amount" name="gift_amount" value="{{ row.gift_amount if row and row.gift_amount is not none }}">
+  </div>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-serenade">{{ _("Ständchen") }}</label>
+  <select class="form-select" id="{{ prefix }}-serenade" name="serenade">
+    {% for choice in serenade_choices %}<option value="{{ choice.value }}" {{ "selected" if row and row.serenade == choice.value }}>{{ serenade_labels[choice] }}</option>{% endfor %}
+  </select>
+</div>
+<div>
+  <label class="form-label" for="{{ prefix }}-visitors">{{ _("Wer geht hin") }}</label>
+  <textarea class="form-control" id="{{ prefix }}-visitors" name="visitors" rows="2">{{ row.visitors or '' if row }}</textarea>
+</div>
+{% endmacro %}
+
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Geburtstage") }}</h1>
+    <p>{{ _("Daten Dritter: Ein Geburtstag wird ein Jahr nach seinem Tag gelöscht.") }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-birthday-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neuer Geburtstag") }}</button>
+  </div>
+  {% endif %}
+</div>
+
+<nav aria-label="{{ _("Bereiche") }}">
+  <ul class="nw-area-tabs">
+    <li><a href="{{ base }}/appointments"><i class="bi bi-calendar-check" aria-hidden="true"></i> {{ _("Termine") }}</a></li>
+    <li><a href="{{ page_url }}" aria-current="page"><i class="bi bi-gift" aria-hidden="true"></i> {{ _("Geburtstage") }}</a></li>
+  </ul>
+</nav>
+
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="birthday-period">{{ _("Zeitraum") }}</label>
+      <select class="form-select" id="birthday-period" name="period">
+        {% for key, label in period_labels.items() %}<option value="{{ key }}" {{ "selected" if key == period }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+<p class="nw-count">{{ ngettext("%(num)s Geburtstag", "%(num)s Geburtstage", total) }}</p>
+{% if upcoming %}
+<section class="nw-section">
+  <h2>{{ _("Kommende Geburtstage") }}</h2>
+  <ul class="nw-list">
+    {% for row in upcoming %}{{ birthday_li(row, kind_labels, serenade_labels, base, return_url ~ "#birthday-" ~ row.id, can_write, can_write) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if past %}
+<details class="nw-section nw-fold">
+  <summary><h2 class="fs-4 d-inline">{{ _("Vergangene Geburtstage") }}</h2> <span class="nw-badge nw-badge-muted">{{ past|length }}</span></summary>
+  <ul class="nw-list mt-2">
+    {% for row in past %}{{ birthday_li(row, kind_labels, serenade_labels, base, return_url ~ "#birthday-" ~ row.id, can_write, can_write) }}{% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% if not total %}
+<div class="nw-empty">
+  <i class="bi bi-gift" aria-hidden="true"></i>
+  <strong>{{ _("Keine Geburtstage gefunden.") }}</strong>
+  {% if can_write %}<p>{{ _("Trage Geburtstage von Hand ein, am besten für runde Jubiläen.") }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if can_write %}
+<div class="modal fade" id="new-birthday-modal" tabindex="-1" aria-labelledby="new-birthday-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page_url }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-birthday-title">{{ _("Neuer Geburtstag") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("new-birthday") }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% for row in upcoming + past %}
+<div class="modal fade" id="edit-birthday-{{ row.id }}" tabindex="-1" aria-labelledby="edit-birthday-title-{{ row.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page_url }}/{{ row.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-birthday-title-{{ row.id }}">{{ _("Geburtstag ändern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("edit-b-" ~ row.id, row) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

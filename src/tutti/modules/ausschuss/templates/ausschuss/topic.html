@@ -1,0 +1,138 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page of one topic (#598, show_topic in topic_routes.py). Receives ``members`` (membership id and name of the group, for the dialog of the responsibles #842), ``topic``, ``detail`` (topic_views.TopicDetail: the
+   topic as a row, its course through the meetings, choices of the dialog), ``base``, ``list_path``, ``page_url`` and
+   ``status_labels``. The course lists every item that dealt with the topic, newest meeting first, with its decisions
+   and tasks; confidential items are not in ``detail`` for a reader without the right. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "ausschuss/_topics.html" import topic_li, topic_modal with context %}
+{% from "ausschuss/_responsibles.html" import responsibles_text, responsibles_modal with context %}
+{% block scripts %}{% if detail.page.can_write %}<script src="{{ url_for('static', path='js/committee-topics.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set can_write = detail.page.can_write %}
+{{ back_link(list_path, _("Themen")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ topic.title }}</h1>
+    <p>
+      <span class="nw-badge {{ 'nw-badge-warn' if topic.status.value == 'deferred' else ('nw-badge-ok' if topic.status.value == 'done' else ('nw-badge-accent' if topic.status.value == 'scheduled' else 'nw-badge-muted')) }}">{{ detail.status }}</span>
+      {% if topic.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+    </p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#topic-responsibles-modal"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Verantwortliche") }}</button>
+    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#topic-modal" data-topic="{{ detail.row.payload|tojson|forceescape }}" data-return="{{ page_url }}"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Ändern") }}</button>
+  </div>
+  {% endif %}
+</div>
+
+<dl class="nw-facts">
+  {% if detail.row.rubric_name %}<div><dt>{{ _("Rubrik") }}</dt><dd>{{ detail.row.rubric_name }}</dd></div>{% endif %}
+  <div><dt>{{ _("Verantwortlich") }}</dt><dd>{{ responsibles_text(detail.row.responsibles, detail.row.responsibles|map(attribute="membership_id")|reject("in", detail.row.own_ids)|list) }}</dd></div>
+  <div><dt>{{ _("Eingereicht von") }}</dt><dd>{{ detail.row.requested_by or "–" }}</dd></div>
+  <div><dt>{{ _("Gewünscht für") }}</dt><dd>{{ detail.row.wanted or "–" }}</dd></div>
+  <div><dt>{{ _("Eingereicht am") }}</dt><dd>{{ topic.created_at|date_de }}</dd></div>
+  {% if topic.is_motion %}
+  <div><dt>{{ _("Antrag") }}</dt><dd>{{ _("von %(name)s", name=topic.motion_by or "–") }}{% if topic.received_on %}, {{ _("eingegangen am %(day)s", day=topic.received_on|date_de) }}{% endif %}</dd></div>
+  {% endif %}
+</dl>
+{% if topic.description %}<div class="nw-prep mb-3">{{ topic.description|markdown(text_linker(bylaw_links, none)) }}</div>{% endif %}
+
+{% if can_write %}
+<div class="nw-actions mb-3">
+  {% if topic.status.value != "done" %}
+  <form method="post" action="{{ base }}/topics/{{ topic.id }}/status">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="return_to" value="{{ page_url }}">
+    <input type="hidden" name="status" value="done">
+    <button class="btn btn-outline-secondary"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Erledigt") }}</button>
+  </form>
+  {% else %}
+  <form method="post" action="{{ base }}/topics/{{ topic.id }}/status">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="return_to" value="{{ page_url }}">
+    <input type="hidden" name="status" value="requested">
+    <button class="btn btn-outline-secondary"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> {{ _("Wieder öffnen") }}</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{{ base }}/topics/{{ topic.id }}/delete" data-confirm="{{ _("Thema „%(title)s“ wirklich löschen?", title=topic.title) }}">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="return_to" value="{{ list_path }}">
+    <button class="btn btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+  </form>
+</div>
+{% if topic.status.value in ("requested", "deferred") and detail.takeable %}
+<form method="post" action="{{ base }}/topics/take" class="nw-card mb-3">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="return_to" value="{{ page_url }}">
+  <input type="hidden" name="topic_ids" value="{{ topic.id }}">
+  <h2 class="fs-5">{{ _("In Sitzung aufnehmen") }}</h2>
+  <label class="form-label" for="take-meeting">{{ _("Sitzung") }}</label>
+  <select class="form-select mb-3" id="take-meeting" name="meeting" required>
+    {% for id, day, title in detail.takeable %}<option value="{{ id }}">{{ day|date_de }}{% if title %} · {{ title }}{% endif %}</option>{% endfor %}
+  </select>
+  <div class="nw-actions">
+    <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufnehmen") }}</button>
+  </div>
+</form>
+{% endif %}
+{% endif %}
+
+<section class="nw-section" id="verlauf">
+  <h2>{{ _("Verlauf") }}</h2>
+  {% if detail.history %}
+  <ol class="nw-list">
+    {% for entry in detail.history %}
+    {% set item = entry.entry.item %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <a class="nw-touch-link" href="{{ base }}/meetings/{{ entry.entry.meeting.id }}#item-{{ item.id }}"><strong>{{ _("Sitzung vom %(day)s", day=entry.entry.meeting.day|date_de) }}</strong></a>
+        {% if entry.entry.meeting.title %}<small class="d-block nw-muted">{{ entry.entry.meeting.title }}</small>{% endif %}
+        <span class="nw-task-badges">
+          <span class="nw-badge nw-badge-muted">{{ entry.outcome }}</span>
+          {% if item.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+        </span>
+        <small class="d-block nw-muted">{{ _("Punkt „%(title)s“ in der Rubrik %(section)s", title=item.title, section=entry.entry.section.name) }}</small>
+        {% if item.preparation %}<div class="nw-prep"><small class="d-block nw-muted">{{ _("Vorbereitung") }}</small>{{ item.preparation|markdown(text_linker(bylaw_links, entry.entry.meeting.day)) }}</div>{% endif %}
+        {% if item.result %}<div class="nw-prep"><small class="d-block nw-muted">{{ _("Ergebnis") }}</small>{{ item.result|markdown(text_linker(bylaw_links, entry.entry.meeting.day)) }}</div>{% endif %}
+        {% if entry.entry.decisions %}
+        <h3 class="fs-6 mt-2 mb-1">{{ _("Beschlüsse") }}</h3>
+        <ul class="nw-list">
+          {% for decision in entry.entry.decisions %}
+          <li class="nw-row"><span class="nw-grow">{% if entry.numbers[decision.id] %}<strong>{{ entry.numbers[decision.id] }}</strong> {% endif %}{{ decision.text|linked_text(text_linker(bylaw_links, entry.entry.meeting.day)) }}
+            <span class="nw-badge {{ 'nw-badge-ok' if decision.result.value == 'accepted' else 'nw-badge-danger' }}">{{ _("Angenommen") if decision.result.value == "accepted" else _("Abgelehnt") }}</span></span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if entry.entry.tasks %}
+        <h3 class="fs-6 mt-2 mb-1">{{ _("Aufgaben") }}</h3>
+        <ul class="nw-list">
+          {% for task in entry.entry.tasks %}
+          <li class="nw-row"><span class="nw-grow">{{ task.title }}
+            <small class="nw-muted">{% if task.due_on %}{{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}{% else %}{{ _("ohne Frist") }}{% endif %}</small>
+            {% if task.status.value == "done" %}<span class="nw-badge nw-badge-ok">{{ _("Erledigt") }}</span>{% elif task.status.value == "dropped" %}<span class="nw-badge nw-badge-muted">{{ _("Entfällt") }}</span>{% elif task.status.value == "in_progress" %}<span class="nw-badge nw-badge-accent">{{ _("In Arbeit") }}</span>{% else %}<span class="nw-badge nw-badge-muted">{{ _("Offen") }}</span>{% endif %}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="nw-muted">{{ _("Dieses Thema war noch in keiner Sitzung.") }}</p>
+  {% endif %}
+</section>
+
+{% if can_write %}
+{{ topic_modal(detail.page, base) }}
+{{ responsibles_modal(
+  "topic-responsibles-modal",
+  _("Verantwortliche: %(title)s", title=topic.title),
+  base ~ "/topics/" ~ topic.id ~ "/responsibles",
+  members,
+  detail.row.own_ids,
+  _("Die Verantwortlichen der Rubrik gelten automatisch auch für dieses Thema."),
+  page_url) }}
+{% endif %}
+{% endblock %}

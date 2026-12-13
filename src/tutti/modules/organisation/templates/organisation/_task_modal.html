@@ -1,0 +1,47 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The modal of the task rows of a page (#764): status, note and order of the task whose button opened it. One form, the
+   buttons send it to the route of their kind (``formaction``), static/js/organisation-modals.js fills the title, the
+   routes and the current status from the ``data-*`` of the button and shows only the parts that task allows: a member
+   sets the status and writes a note for their own task (view "mine"), organisers move a task up or down (view
+   "project", the project page, which includes the modal only for them). After a refused entry modal-retry.js opens it again and the script sets only the parts again,
+   not the typed note. Context: ``own_statuses``, ``task_status_labels``, ``max_note``. Included once per page after the
+   list of tasks, outside of any list. #}
+<div class="modal fade" id="task-modal" tabindex="-1" aria-labelledby="task-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" data-task-form>
+      {% include "_csrf.html" %}
+      <input type="hidden" name="view" value="project">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="task-modal-title" data-title-fallback="{{ _("Aufgabe") }}">{{ _("Aufgabe") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <section data-task-part="status" hidden>
+          <label class="form-label" for="task-modal-status">{{ _("Status") }}</label>
+          <div class="d-flex flex-column flex-sm-row gap-2">
+            <select class="form-select" id="task-modal-status" name="status" disabled>
+              {% for value in own_statuses %}<option value="{{ value }}">{{ task_status_labels[value] }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-outline-secondary flex-shrink-0" formnovalidate data-formaction="status-url">{{ _("Setzen") }}</button>
+          </div>
+        </section>
+        <section class="mt-3" data-task-part="note" hidden>
+          <label class="form-label" for="task-modal-note">{{ _("Notiz") }}</label>
+          <textarea class="form-control" id="task-modal-note" name="note" rows="3" maxlength="{{ max_note }}" required disabled placeholder="{{ _("Wie weit bist du, was fehlt noch?") }}"></textarea>
+          <button class="btn btn-outline-secondary mt-2" data-formaction="note-url">{{ _("Notiz speichern") }}</button>
+        </section>
+        <section data-task-part="order" hidden>
+          <p class="form-label" id="task-modal-order">{{ _("Reihenfolge im Arbeitspaket") }}</p>
+          <div class="nw-actions nw-actions-flat" role="group" aria-labelledby="task-modal-order">
+            {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
+            <button class="btn btn-outline-secondary" name="direction" value="{{ direction }}" formnovalidate data-formaction="move-url" disabled><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Schließen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>

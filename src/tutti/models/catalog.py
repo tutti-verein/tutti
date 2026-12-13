@@ -150,7 +150,7 @@ class ScoreSet(Base):
     comments: Mapped[list["ScoreSetComment"]] = relationship(
         back_populates="score_set",
         cascade="all, delete-orphan",
-        order_by="ScoreSetComment.created_at",
+        order_by="(ScoreSetComment.created_at, ScoreSetComment.id)",
     )
     files: Mapped[list["ScoreFile"]] = relationship(
         back_populates="score_set", cascade="all, delete-orphan"

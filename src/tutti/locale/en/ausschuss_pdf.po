@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the PDF of the agenda and the minutes of the committee module "Ausschuss" (#599).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Bedingung: {condition}"
+msgstr "Condition: {condition}"
+
+msgid "Eingeladen"
+msgstr "Invited"
+
+msgid "Geschenk {amount}"
+msgstr "Gift {amount}"
+
+msgid "Gäste"
+msgstr "Guests"
+
+msgid "Ja / Nein / Enth."
+msgstr "Yes / No / Abst."
+
+msgid "Schriftführung"
+msgstr "Minute taker"
+
+msgid "Sitzungsleitung"
+msgstr "Chair"
+
+msgid "Unterschriften"
+msgstr "Signatures"
+
+msgid "Vollständige Fassung mit vertraulichen Punkten, nicht weitergeben."
+msgstr "Full version with confidential items, do not pass on."
+
+msgid "gewünscht für {day}"
+msgstr "wanted for {day}"
+
+msgid "vertraulich"
+msgstr "confidential"
+
+msgid "von {name}"
+msgstr "from {name}"
+
+msgid "{age} Jahre"
+msgstr "{age} years"
+
+msgid "{times} Uhr"
+msgstr "{times}"
+
+msgid "Das Protokoll trägt das Wasserzeichen „Entwurf“, bis es abgeschlossen ist."
+msgstr "The minutes carry the watermark \"Draft\" until they are closed."
+
+msgid "Die PDF enthält keine vertraulichen Punkte."
+msgstr "The PDF holds no confidential items."
+
+msgid "Fassung mit vertraulichen Punkten"
+msgstr "Version with confidential items"
+
+msgid "Leere Rubriken ausblenden"
+msgstr "Hide empty rubrics"
+
+msgid "Ohne Haken fehlen die vertraulichen Punkte mit ihren Aufgaben, Beschlüssen und Dokumenten."
+msgstr "Without the tick, confidential items are left out with their tasks, decisions and documents."
+
+msgid "Optionen"
+msgstr "Options"
+
+msgid "Unterschriftszeilen im Protokoll"
+msgstr "Signature lines in the minutes"
+
+msgid "Vorbereitung weglassen"
+msgstr "Leave out preparation"

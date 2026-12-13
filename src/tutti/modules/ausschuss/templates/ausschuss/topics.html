@@ -1,0 +1,95 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Themen" of the committee (#598, show_topics in topic_routes.py). Receives ``page`` (topic_views.TopicsPage: topics
+   by rubric, counts, filters, choices of the dialog), ``base``, ``page_url``, ``return_url``, ``filter_labels`` and
+   ``status_labels``. Submitting and changing are the shared modal (#760) filled by committee-topics.js; ticked topics go
+   onto the agenda of a planned or running meeting through the form ``take-form`` below the list. A reader without
+   ``ausschuss.schreiben`` sees the list only. Confidential topics are not in ``page`` for a reader without the right. #}
+{% extends "group_base.html" %}
+{% from "ausschuss/_topics.html" import topic_li, topic_modal with context %}
+{% block scripts %}{% if page.can_write %}<script src="{{ url_for('static', path='js/committee-topics.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Themen") }}</h1>
+    <p>{{ _("Der Themenspeicher des Ausschusses: was gewünscht, zurückgestellt oder für später vorgemerkt ist.") }}</p>
+  </div>
+  {% if page.can_write %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#topic-modal" data-new-topic data-return="{{ return_url }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Thema einreichen") }}</button>
+  </div>
+  {% endif %}
+</div>
+
+<p class="nw-count">
+  <span class="nw-badge nw-badge-accent">{{ ngettext("%(num)s offen", "%(num)s offen", page.counts.open) }}</span>
+  {% if page.counts.deferred %}<span class="nw-badge nw-badge-warn">{{ ngettext("%(num)s zurückgestellt", "%(num)s zurückgestellt", page.counts.deferred) }}</span>{% endif %}
+</p>
+
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="topic-filter-status">{{ _("Stand") }}</label>
+      <select class="form-select" id="topic-filter-status" name="status">
+        {% for key in status_filters %}<option value="{{ key }}" {{ "selected" if key == page.status }}>{{ filter_labels[key] }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="topic-filter-rubric">{{ _("Rubrik") }}</label>
+      <select class="form-select" id="topic-filter-rubric" name="rubric">
+        <option value="">{{ _("Alle Rubriken") }}</option>
+        {% for id, name in page.rubrics %}<option value="{{ id }}" {{ "selected" if page.rubric == id|string }}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="topic-filter-month">{{ _("Vorgemerkt für") }}</label>
+      <input class="form-control" type="month" id="topic-filter-month" name="month" value="{{ page.month }}">
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+{% if page.problem %}<div class="alert alert-warning mt-3" role="status">{{ page.problem }}</div>{% endif %}
+
+<p class="nw-count mt-3">{{ ngettext("%(num)s Thema gefunden", "%(num)s Themen gefunden", page.found) }}</p>
+{% if page.groups %}
+{% for rubric_name, rows in page.groups %}
+<section class="nw-section">
+  <h2 class="fs-5">{{ rubric_name or _("Ohne Rubrik") }}</h2>
+  <ul class="nw-list">
+    {% for row in rows %}{{ topic_li(row, return_url, page.can_write, true, base) }}{% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-bookmarks" aria-hidden="true"></i>
+  <strong>{{ _("Keine Themen gefunden.") }}</strong>
+  <p>{{ _("Themen entstehen, wenn jemand eines einreicht oder ein Punkt zurückgestellt wird.") }}</p>
+</div>
+{% endif %}
+
+{% if page.can_write %}
+{% if page.groups %}
+<form method="post" action="{{ base }}/topics/take" id="take-form" class="nw-card mt-3">
+  {% include "_csrf.html" %}
+  <input type="hidden" name="return_to" value="{{ return_url }}">
+  <h2 class="fs-5">{{ _("In Sitzung aufnehmen") }}</h2>
+  {% if page.takeable %}
+  <p class="nw-muted">{{ _("Hake oben die Themen an und wähle die Sitzung. Jedes Thema wird ein Punkt in seiner Rubrik.") }}</p>
+  <label class="form-label" for="take-meeting">{{ _("Sitzung") }}</label>
+  <select class="form-select mb-3" id="take-meeting" name="meeting" required>
+    {% for id, day, title in page.takeable %}<option value="{{ id }}">{{ day|date_de }}{% if title %} · {{ title }}{% endif %}</option>{% endfor %}
+  </select>
+  <div class="nw-actions">
+    <button type="submit" class="btn btn-primary" data-topic-take disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufnehmen") }}</button>
+  </div>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Es gibt keine geplante oder laufende Sitzung, die Themen aufnehmen kann.") }}</p>
+  {% endif %}
+</form>
+{% endif %}
+{{ topic_modal(page, base) }}
+{% endif %}
+{% endblock %}

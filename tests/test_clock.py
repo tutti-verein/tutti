@@ -6,6 +6,7 @@
 the local day differ from the day in UTC at almost any hour.
 """
 
+import ast
 import re
 import time
 from collections.abc import Iterator
@@ -94,6 +95,131 @@ def test_code_takes_days_and_zones_only_from_the_clock() -> None:
         if path.name != "clock.py" or path.parent != SOURCE
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
         if FORBIDDEN.search(line) and not line.lstrip().startswith("#")
+    ]
+
+    assert offenders == []
+
+
+CLOCK_NAMES = {"today", "now", "utc_now"}
+
+
+def import_time_clock_calls(tree: ast.Module) -> list[int]:
+    """Finds calls of ``today``/``now``/``utc_now`` that run while a test module is imported.
+
+    Function and lambda bodies run later and are skipped; decorators (``parametrize``), default
+    values (of functions and lambdas), class bodies and module constants run at import, i.e. while
+    pytest collects.
+
+    Limits: a call counts when its name is ``today``/``now``/``utc_now`` (plain or as attribute,
+    e.g. ``clock.today()``, ``datetime.now()``) or an alias made by ``from ... import today as x``.
+    A function defined at the top level of the same file whose body reads the clock counts as a
+    clock call itself (one level; a helper that only calls another helper is not followed).
+    Helpers imported from other modules, calls through variables and ``getattr`` are not seen.
+
+    :param tree: Parsed test module.
+    :return: Line numbers of the calls, in the order found.
+    """
+    clock_names = set(CLOCK_NAMES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            clock_names.update(
+                alias.asname for alias in node.names if alias.name in CLOCK_NAMES and alias.asname
+            )
+
+    def called_name(call: ast.Call) -> str:
+        callee = call.func
+        return callee.attr if isinstance(callee, ast.Attribute) else getattr(callee, "id", "")
+
+    helpers = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and any(
+            isinstance(inner, ast.Call) and called_name(inner) in clock_names
+            for statement in node.body
+            for inner in ast.walk(statement)
+        )
+    }
+    lines: list[int] = []
+
+    def visit(node: ast.AST) -> None:
+        """Walks the parts of ``node`` that run at import and records clock calls."""
+        if isinstance(node, ast.Lambda):
+            for default in [*node.args.defaults, *node.args.kw_defaults]:
+                if default is not None:
+                    visit(default)
+            return
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            for part in [*node.decorator_list, *node.args.defaults, *node.args.kw_defaults]:
+                if part is not None:
+                    visit(part)
+            return
+        if isinstance(node, ast.Call):
+            name = called_name(node)
+            is_helper = isinstance(node.func, ast.Name) and name in helpers
+            if name in clock_names or is_helper:
+                lines.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(tree)
+    return lines
+
+
+FUTURE_HELPER = """
+from tutti.clock import today
+def future_day():
+    return today() + 1
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("X = today()", [1]),
+        ("@pytest.mark.parametrize('d', [today()])\ndef test_a(d): pass", [1]),
+        ("def test_a(d=today()): pass", [1]),
+        ("class Samples:\n    day = today()", [2]),
+        ("X = clock.today()", [1]),
+        ("X = date.today()", [1]),
+        ("X = datetime.now()", [1]),
+        ("from tutti.stats.daily import today as heute\nX = heute()", [2]),
+        ("f = lambda d=today(): d", [1]),
+        (FUTURE_HELPER + "FUTURE = future_day()", [5]),
+        ("def test_a():\n    return today()", []),
+        ("f = lambda: today()", []),
+        (FUTURE_HELPER + "def test_a():\n    return future_day()", []),
+    ],
+    ids=[
+        "constant",
+        "parametrize",
+        "default-argument",
+        "class-body",
+        "clock-attribute",
+        "date-today",
+        "datetime-now",
+        "alias-import",
+        "lambda-default",
+        "helper-constant",
+        "function-body",
+        "lambda-body",
+        "helper-in-function",
+    ],
+)
+def test_the_import_time_check_finds_clock_calls_in_snippets(
+    source: str, expected: list[int]
+) -> None:
+    """The collecting check flags what runs at import and leaves what runs inside tests alone."""
+    assert import_time_clock_calls(ast.parse(source)) == expected
+
+
+def test_tests_do_not_read_the_clock_while_collecting() -> None:
+    """A day computed at import (constant, ``parametrize``) is stale after midnight (#807)."""
+    tests = Path(__file__).parent
+    offenders = [
+        f"{path.relative_to(tests)}:{number}"
+        for path in sorted(tests.rglob("*.py"))
+        for number in import_time_clock_calls(ast.parse(path.read_text(encoding="utf-8")))
     ]
 
     assert offenders == []

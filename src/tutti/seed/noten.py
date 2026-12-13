@@ -442,6 +442,7 @@ SETLIST_TEXTS = {
     "break": "Pause",
     "repeat": "mit Wiederholung",
     "awards": "Ehrungen",
+    "recording": "Konzertmitschnitt",
 }
 SETLIST_TEXTS_EN = {
     "spring": "Annual Concert",
@@ -451,6 +452,7 @@ SETLIST_TEXTS_EN = {
     "break": "Intermission",
     "repeat": "with repeat",
     "awards": "Awards",
+    "recording": "Concert recording",
 }
 
 
@@ -479,6 +481,12 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
         location=texts["autumn_place"],
         kind=SetlistKind.CONCERT,
     )
+    # Own recordings of the concert that was played (#778), under the reserved domain ".example"
+    # so no link leads to a real page; the second line has no label, so both forms show
+    autumn.recordings = [
+        {"label": texts["recording"], "url": "https://video.example/watch?v=kirchenkonzert"},
+        {"label": None, "url": "https://video.example/playlist?list=kirchenkonzert"},
+    ]
     db.add_all([spring, autumn])
     db.flush()
     plans = {

@@ -1,0 +1,317 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of signing the minutes in the committee module "Ausschuss" (#756): messages of the
+# service and the API, the event of the history, the pages to sign and verify, the PDF.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Unterschrieben"
+msgstr "Signed"
+
+msgid "Das Protokoll ist abgeschlossen und wartet auf die Unterschriften."
+msgstr "The minutes are closed and wait for the signatures."
+
+msgid "Die Unterschrift fehlt."
+msgstr "The signature is missing."
+
+msgid "Die Unterschrift ist zu groß."
+msgstr "The signature is too large."
+
+msgid "Die Unterschrift ist keine gültige Zeichnung."
+msgstr "The signature is not a valid drawing."
+
+msgid "Ein KI-Assistent kann keine Unterschrift geben. Bitte direkt in Tutti erledigen."
+msgstr "An AI assistant cannot sign. Please do it in Tutti itself."
+
+msgid "Das Protokoll wartet nicht auf Unterschriften."
+msgstr "The minutes are not waiting for signatures."
+
+msgid "Für diese Rolle ist keine Unterschrift vorgesehen."
+msgstr "No signature is planned for this role."
+
+msgid "Du kannst nur für dich selbst unterschreiben."
+msgstr "You can only sign for yourself."
+
+msgid "Diese Zeile ist schon unterschrieben."
+msgstr "This line is signed already."
+
+msgid "Das Protokoll hat sich geändert. Bitte die aktuelle Fassung ansehen."
+msgstr "The minutes have changed. Please look at the current version."
+
+msgid "In dieser Gruppe wird das Protokoll mit einer Zeichnung unterschrieben."
+msgstr "In this group the minutes are signed with a drawing."
+
+msgid "Eine Bestätigung trägt keine Zeichnung."
+msgstr "A confirmation carries no drawing."
+
+msgid "Das Unterschreiben von Protokollen"
+msgstr "Signing minutes"
+
+msgid "Frühere Fassung von {name}"
+msgstr "Earlier version of {name}"
+
+msgid "%(done)s von %(total)s"
+msgstr "%(done)s of %(total)s"
+
+msgid "%(name)s unterzeichnet an diesem Gerät"
+msgstr "%(name)s signs on this device"
+
+msgid "Alle Unterschriften liegen vor. Das Protokoll ist abgeschlossen."
+msgstr "All signatures are in. The minutes are closed."
+
+msgid "Art: bestätigt ohne Zeichnung"
+msgstr "Kind: confirmed without a drawing"
+
+msgid "Art: gezeichnet"
+msgstr "Kind: drawn"
+
+msgid "Beim Wieder-Öffnen verfallen alle Unterschriften (%(count)s). Sie bleiben mit der jetzigen Fassung im Verlauf und auf der Prüfseite sichtbar. Danach muss das Protokoll erneut abgeschlossen und unterzeichnet werden."
+msgstr "Reopening makes all signatures lapse (%(count)s). They stay visible with the present version in the history and on the verification page. Afterwards the minutes have to be closed and signed again."
+
+msgid "Bestätigung ohne Zeichnung erlauben („Ich bestätige das Protokoll“)"
+msgstr "Allow a confirmation without a drawing (\"I confirm the minutes\")"
+
+msgid "Bitte eine Zeile zum Unterschreiben wählen."
+msgstr "Please choose a line to sign."
+
+msgid "Bitte im Feld unterschreiben."
+msgstr "Please sign in the field."
+
+msgid "Danach wird das Protokoll unterzeichnet, jede Person auf der Seite „Protokoll unterzeichnen“, am eigenen Gerät oder die ohne Konto am Gerät der Protokollführung. Bis alle unterzeichnet haben, steht es auf „Wartet auf Unterschriften“."
+msgstr "Afterwards the minutes are signed, each person on the page \"Sign the minutes\", on their own device, or those without an account on the device of the keeper of the minutes. Until everybody has signed, they stay on \"Waiting for signatures\"."
+
+msgid "Das Protokoll hat sich geändert, seit du die Seite geöffnet hast. Unten steht die aktuelle Fassung. Bitte lies sie und unterzeichne noch einmal."
+msgstr "The minutes have changed since you opened the page. The current version is below. Please read it and sign again."
+
+msgid "Das Protokoll ist abgeschlossen. Alle Unterschriften liegen vor."
+msgstr "The minutes are closed. All signatures are in."
+
+msgid "Das Protokoll wartet auf Unterschriften (%(done)s von %(total)s). Bis alle unterzeichnet haben, ist es gesperrt."
+msgstr "The minutes wait for signatures (%(done)s of %(total)s). They are locked until everybody has signed."
+
+msgid "Das Protokoll wartet auf Unterschriften (%(done)s von %(total)s). Lies es unten ganz durch, bevor du unterzeichnest."
+msgstr "The minutes wait for signatures (%(done)s of %(total)s). Read them through below before you sign."
+
+msgid "Das Protokoll wurde nach dem Unterzeichnen verändert, oder die Daten sind beschädigt."
+msgstr "The minutes were changed after signing, or the data is damaged."
+
+msgid "Der gespeicherte Stand passt nicht zur Prüfsumme."
+msgstr "The stored state does not match the checksum."
+
+msgid "Der gespeicherte Stand passt zur Prüfsumme der Unterschriften, die vorliegen. Es fehlt noch: %(lines)s."
+msgstr "The stored state matches the checksum of the signatures given. Still missing: %(lines)s."
+
+msgid "Der gespeicherte Stand passt zur Prüfsumme jeder Unterschrift."
+msgstr "The stored state matches the checksum of every signature."
+
+msgid "Die Prüfsumme wird aus dem gespeicherten Protokoll neu berechnet und mit der Prüfsumme jeder Unterschrift verglichen."
+msgstr "The checksum is calculated again from the stored minutes and compared with the checksum of every signature."
+
+msgid "Die Unterschrift ist gespeichert."
+msgstr "The signature is saved."
+
+msgid "Die Unterschrift ist zu lang. Bitte lösche sie und unterschreibe kürzer."
+msgstr "The signature is too long. Please clear it and sign shorter."
+
+msgid "Diese Fassung lesen"
+msgstr "Read this version"
+
+msgid "Dieses Protokoll trägt keine Unterschrift."
+msgstr "These minutes carry no signature."
+
+msgid "Du hast hier nichts zu unterzeichnen. Die Seite zeigt den Stand."
+msgstr "You have nothing to sign here. The page shows the state."
+
+msgid "Es ist kein Stand gespeichert."
+msgstr "No state is stored."
+
+msgid "Fassung vom %(when)s"
+msgstr "Version of %(when)s"
+
+msgid "Fassung vom %(when)s, wieder geöffnet am %(reopened)s"
+msgstr "Version of %(when)s, reopened on %(reopened)s"
+
+msgid "Feld für die Unterschrift"
+msgstr "Field for the signature"
+
+msgid "Frühere Fassung"
+msgstr "Earlier version"
+
+msgid "Frühere Fassungen und verfallene Unterschriften"
+msgstr "Earlier versions and lapsed signatures"
+
+msgid "Für %(names)s kann niemand unterzeichnen: Die Person hat kein Konto, und die Protokollführung ist ebenfalls ohne Konto oder die Gruppe erlaubt das Unterzeichnen am Gerät nicht. Ändere vor dem Abschluss die Person im Kopf des Protokolls."
+msgstr "Nobody can sign for %(names)s: the person has no account, and the keeper of the minutes has none either or the group does not allow signing on the device. Change the person in the header of the minutes before closing."
+
+msgid "Für %(names)s kann niemand unterzeichnen: Die Person hat kein Konto, und die Protokollführung ist ebenfalls ohne Konto oder die Gruppe erlaubt das Unterzeichnen am Gerät nicht."
+msgstr "Nobody can sign for %(names)s: the person has no account, and the keeper of the minutes has none either or the group does not allow signing on the device."
+
+msgid "Für dieses Protokoll ist keine Unterschrift vorgesehen, es ist sofort abgeschlossen."
+msgstr "No signature is planned for these minutes, they are closed at once."
+
+msgid "Für dieses Protokoll ist keine Unterschrift vorgesehen."
+msgstr "No signature is planned for these minutes."
+
+msgid "Gib das Gerät an %(name)s. Die Unterschrift wird mit dem Vermerk „am Gerät von %(keeper)s“ gespeichert."
+msgstr "Hand the device to %(name)s. The signature is saved with the note \"on the device of %(keeper)s\"."
+
+msgid "Ich bestätige das Protokoll"
+msgstr "I confirm the minutes"
+
+msgid "Mit deiner Unterschrift bestätigst du das Protokoll in der Fassung mit der Prüfsumme %(sum)s."
+msgstr "With your signature you confirm the minutes in the version with the checksum %(sum)s."
+
+msgid "Nicht unterzeichnet"
+msgstr "Not signed"
+
+msgid "Noch keine Unterschrift. Es fehlt: %(lines)s."
+msgstr "No signature yet. Missing: %(lines)s."
+
+msgid "Noch keine gültige Unterschrift."
+msgstr "No valid signature yet."
+
+msgid "Noch offen: %(lines)s"
+msgstr "Still open: %(lines)s"
+
+msgid "Protokoll unterzeichnen"
+msgstr "Sign the minutes"
+
+msgid "Protokoll unterzeichnen: {title}"
+msgstr "Sign the minutes: {title}"
+
+msgid "Protokolle unterzeichnen"
+msgstr "Signing the minutes"
+
+msgid "Protokolle, die du unterzeichnen sollst."
+msgstr "Minutes you are asked to sign."
+
+msgid "Prüfseite"
+msgstr "Verification page"
+
+msgid "Prüfsumme des Protokolls"
+msgstr "Checksum of the minutes"
+
+msgid "Prüfsumme kopieren"
+msgstr "Copy checksum"
+
+msgid "Verändert"
+msgstr "Changed"
+
+msgid "Unverändert"
+msgstr "Unchanged"
+
+msgid "Das Protokoll passt nicht zur Prüfsumme der Unterschrift."
+msgstr "The minutes do not match the checksum of the signature."
+
+msgid "Die Angaben der Unterschrift (Person, Zeichnung, Zeitpunkt) passen nicht zu ihrer Prüfsumme."
+msgstr "The details of the signature (person, drawing, time) do not match its checksum."
+
+msgid "Prüfsumme passt zum gespeicherten Stand"
+msgstr "Checksum matches the stored state"
+
+msgid "SHA-256 des gespeicherten Protokolls (Snapshot) beim Abschluss"
+msgstr "SHA-256 of the stored minutes (snapshot) at closing"
+
+msgid "Sitzungsleitung und Protokollführung unterzeichnen das Protokoll nach dem Abschluss mit einer Zeichnung am Bildschirm. Ohne Konto geht das nur am Gerät der Protokollführung, die dafür angemeldet sein muss. Die Zeichnung ist eine einfache elektronische Signatur, keine qualifizierte."
+msgstr "The chair and the keeper of the minutes sign the minutes after closing with a drawing on the screen. Without an account this works only on the device of the keeper of the minutes, who has to be logged in for it. The drawing is a simple electronic signature, not a qualified one."
+
+msgid "Unterschreibe mit Finger, Stift oder Maus im Feld."
+msgstr "Sign in the field with a finger, a pen or the mouse."
+
+msgid "Unterschrift im Feld. Mit „Löschen“ beginnst du neu."
+msgstr "Signature in the field. \"Clear\" starts again."
+
+msgid "Unterschrift von %(name)s"
+msgstr "Signature of %(name)s"
+
+msgid "Unterschriften ansehen"
+msgstr "View signatures"
+
+msgid "Unterzeichnen als %(role)s"
+msgstr "Sign as %(role)s"
+
+msgid "Unterzeichnen ohne Konto am Gerät der Protokollführung erlauben"
+msgstr "Allow signing without an account on the device of the keeper of the minutes"
+
+msgid "Unterzeichnen"
+msgstr "Sign"
+
+msgid "Unterzeichnet am %(when)s"
+msgstr "Signed on %(when)s"
+
+msgid "Unterzeichnet von {people}. Prüfsumme (SHA-256): {checksum}"
+msgstr "Signed by {people}. Checksum (SHA-256): {checksum}"
+
+msgid "Unterzeichnet"
+msgstr "Signed"
+
+msgid "Unverändert."
+msgstr "Unchanged."
+
+msgid "Verfallen"
+msgstr "Lapsed"
+
+msgid "Vertrauliche Punkte siehst du nicht. Mit deiner Unterschrift bestätigst du das Protokoll in der Fassung, die der Ausschuss abgeschlossen hat."
+msgstr "You do not see confidential items. With your signature you confirm the minutes in the version the committee closed."
+
+msgid "Vollständig anzeigen"
+msgstr "Show in full"
+
+msgid "Wartet auf Unterschrift ({count})"
+msgstr "Waiting for signature ({count})"
+
+msgid "Wartet auf Unterschrift"
+msgstr "Waiting for signature"
+
+msgid "Wer Protokolle freigeben darf, muss das Protokoll wieder öffnen und die Person ändern."
+msgstr "Whoever may release minutes has to reopen the minutes and change the person."
+
+msgid "Wieder geöffnet am %(when)s"
+msgstr "Reopened on %(when)s"
+
+msgid "Wird ein Protokoll wieder geöffnet, verfallen alle Unterschriften. Die frühere Fassung bleibt mit ihren Unterschriften abrufbar."
+msgstr "When minutes are reopened, all signatures lapse. The earlier version stays available with its signatures."
+
+msgid "Zu dieser Fassung gab es keine Unterschrift."
+msgstr "There was no signature for this version."
+
+msgid "Zum Protokoll"
+msgstr "To the minutes"
+
+msgid "Zum Zeichnen braucht die Seite JavaScript."
+msgstr "The page needs JavaScript for drawing."
+
+msgid "am %(when)s"
+msgstr "on %(when)s"
+
+msgid "am Gerät von %(name)s"
+msgstr "on the device of %(name)s"
+
+msgid "am Gerät von {name}"
+msgstr "on the device of {name}"
+
+msgid "bestätigt ohne Zeichnung"
+msgstr "confirmed without a drawing"
+
+msgid "hat kein Konto, unterzeichnet am Gerät der Protokollführung"
+msgstr "has no account, signs on the device of the keeper of the minutes"
+
+msgid "unterzeichnet am {when}"
+msgstr "signed on {when}"
+
+msgid "{label}, Sitzung vom {day}"
+msgstr "{label}, meeting of {day}"
+
+msgid "{label}, am Gerät für {person}"
+msgstr "{label}, on the device for {person}"
+
+msgid "{name} ({label}) am {when}"
+msgstr "{name} ({label}) on {when}"
+
+msgid "Öffne das Protokoll wieder und ändere die Person im Kopf des Protokolls."
+msgstr "Reopen the minutes and change the person in the header of the minutes."
+
+msgid "Überholt"
+msgstr "Superseded"

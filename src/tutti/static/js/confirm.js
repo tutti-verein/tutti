@@ -3,6 +3,8 @@
 // handlers like onsubmit="return confirm(...)":
 // - data-confirm asks before the form is sent, e.g. deleting a setlist or score set
 // - data-warn-unsaved asks before leaving the page with changes that were not saved
+// - logout deletes the drafts of the committee minutes (tutti-minutes:*) that committee-minutes.js keeps in
+//   localStorage, so they do not stay on a shared browser
 // - shown.bs.modal focuses the [autofocus] field of the opened modal
 (function () {
   "use strict";
@@ -10,6 +12,20 @@
     const form = event.target.closest("form[data-confirm]");
     if (form && !window.confirm(form.dataset.confirm)) {
       event.preventDefault();
+    }
+  });
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.matches || !form.matches("form[action='/auth/logout']")) {
+      return;
+    }
+    try {
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith("tutti-minutes:"))
+        .forEach((key) => window.localStorage.removeItem(key));
+    } catch (error) {
+      // Storage blocked: nothing was kept
     }
   });
 

@@ -1,8 +1,10 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# "Alle offenen Aufgaben" (#444, all_open_tasks in task_routes.py): the tasks still to do of all projects that are
    not over, grouped by the responsible person, the person with the most tasks first. ``people`` are
-   ``tasks.PersonTasks``, ``all_notes`` the notes by task. A short table on top tells who carries how much. #}
+   ``tasks.PersonTasks``, ``all_notes`` the notes by task. A short table on top tells who carries how much. "Status und Notiz" of an own task opens the modal of
+   _task_modal.html (#764). #}
 {% extends "group_base.html" %}
+{% block scripts %}<script src="{{ url_for('static', path='js/organisation-modals.js') }}" defer></script>{% endblock %}
 {% block content %}
 <div class="nw-page-head">
   <div>
@@ -47,4 +49,5 @@
 {% else %}
 <div class="nw-empty"><i class="bi bi-list-check" aria-hidden="true"></i><strong>{{ _("Keine offenen Aufgaben.") }}</strong><p>{{ _("In den laufenden Projekten ist gerade alles erledigt oder noch nichts verteilt.") }}</p></div>
 {% endif %}
+{% if own_membership_id %}{% include "organisation/_task_modal.html" %}{% endif %}
 {% endblock %}

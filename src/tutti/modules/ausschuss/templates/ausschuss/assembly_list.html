@@ -1,0 +1,40 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# General meetings of the club for members (#755, list_assemblies_page in assembly_member_routes.py). Receives ``meetings``
+   (the ones the reader may see, the latest first) and ``base``. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Mitgliederversammlungen") }}</h1>
+    <p>{{ _("Einladungen, Tagesordnungen und Protokolle der Mitgliederversammlungen des Vereins.") }}</p>
+  </div>
+</div>
+
+{% if meetings %}
+<div class="d-grid gap-3">
+  {% for meeting in meetings %}
+  <div class="nw-card" id="assembly-{{ meeting.id }}">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+      <a class="nw-grow" href="{{ base }}/{{ meeting.id }}"><strong>{{ meeting.title }}</strong></a>
+      <span>
+        <span class="nw-badge nw-badge-muted">{{ _("außerordentlich") if meeting.extraordinary else _("ordentlich") }}</span>
+        {% if meeting.status.value == "final" %}<span class="nw-badge nw-badge-ok">{{ _("Protokoll liegt vor") }}</span>{% endif %}
+      </span>
+    </div>
+    <p class="nw-muted mb-2 mt-1">
+      {{ meeting.day|date_de }}{% if meeting.published_on %} · {{ _("eingeladen am %(day)s", day=meeting.published_on|date_de) }}{% endif %}
+    </p>
+    <div class="nw-actions">
+      <a class="btn btn-sm btn-primary" href="{{ base }}/{{ meeting.id }}"><i class="bi bi-book" aria-hidden="true"></i> {{ _("Ansehen") }}<span class="visually-hidden"> {{ meeting.title }}</span></a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-people" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Mitgliederversammlung veröffentlicht.") }}</strong>
+  <p>{{ _("Sobald eine Einladung veröffentlicht ist, findest du die Tagesordnung hier.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

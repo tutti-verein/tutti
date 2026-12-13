@@ -1,0 +1,277 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Line-up of the committee in the administration (#593, list_seats in seat_routes.py). Receives ``groups``
+   (office_views.SeatGroup: the current seats by office, in the order of the offices, seats without one last), ``current`` and
+   ``past`` (office_views.SeatRow), ``unread`` (rows of members without the right to read the minutes), ``show_ended``, ``members``
+   (id, name), ``offices``, ``kind_labels``, ``interim_kinds``, ``hints`` (offices.OfficeHint, #753), ``today``, ``base`` and
+   ``history_url`` (history of one seat, or none). The line-up grants no rights; forms are modals (#760). #}
+{% extends "admin/group_base.html" %}
+{% block admin_title %}{{ _("Besetzung") }}{% endblock %}
+
+{% macro fields(prefix, seat=none, office_name=none) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-member">{{ _("Mitglied") }}</label>
+  <select class="form-select" id="{{ prefix }}-member" name="membership">
+    <option value="">{{ _("– kein Mitglied (freier Name) –") }}</option>
+    {% for member_id, member_name in members %}
+    <option value="{{ member_id }}"{% if seat and seat.membership_id == member_id %} selected{% endif %}>{{ member_name }}</option>
+    {% endfor %}
+  </select>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-name">{{ _("Freier Name") }}</label>
+  <input class="form-control" id="{{ prefix }}-name" name="name" value="{{ seat.name or "" if seat else "" }}" maxlength="200">
+  <p class="form-text">{{ _("Nur für Personen, die kein Mitglied der Gruppe sind. Ein gewähltes Mitglied hat Vorrang.") }}</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-office">{{ _("Amt") }}</label>
+  <select class="form-select" id="{{ prefix }}-office" name="office">
+    <option value="">{{ _("– kein Amt –") }}</option>
+    {% for office in offices %}
+    <option value="{{ office.id }}"{% if seat and seat.office_id == office.id %} selected{% endif %}>{{ office.name }}</option>
+    {% endfor %}
+  </select>
+  {% if not offices %}<p class="form-text">{{ _("Die Ämter legst du unter „Ämter“ in der Verwaltung an.") }}</p>{% endif %}
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-function">{{ _("Funktion") }}</label>
+  <input class="form-control" id="{{ prefix }}-function" name="function" value="{{ "" if not seat or seat.function == office_name else seat.function or "" }}" maxlength="200" placeholder="{{ _("z. B. Kassier") }}">
+  <p class="form-text">{{ _("Leer lassen, wenn der Name des Amts genügt.") }}</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-short">{{ _("Rufname") }}</label>
+  <input class="form-control" id="{{ prefix }}-short" name="short_name" value="{{ seat.short_name or "" if seat else "" }}" maxlength="100" placeholder="{{ _("z. B. Toni oder Anna B.") }}">
+  <p class="form-text">{{ _("So steht die Person im Protokoll. Jeden Rufnamen gibt es nur einmal.") }}</p>
+</div>
+{# The end of the term is asked from the server when the office, the day or the kind changes (htmx) #}
+<fieldset class="mb-3" hx-get="{{ base }}/term-end?prefix={{ prefix }}" hx-trigger="change from:#{{ prefix }}-office, change from:#{{ prefix }}-kind, change from:#{{ prefix }}-on" hx-include="#{{ prefix }}-office, #{{ prefix }}-kind, #{{ prefix }}-on, #{{ prefix }}-until, #{{ prefix }}-last" hx-target="#{{ prefix }}-until-field" hx-swap="innerHTML">
+  <legend class="form-label fs-6">{{ _("Amtszeit") }}</legend>
+  <div class="mb-3">
+    <label class="form-label" for="{{ prefix }}-kind">{{ _("Art") }}</label>
+    <select class="form-select" id="{{ prefix }}-kind" name="kind">
+      {% for kind, kind_label in kind_labels.items() %}
+      <option value="{{ kind.value }}"{% if (seat.kind if seat else none) == kind %} selected{% endif %}>{{ kind_label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="row g-3">
+    <div class="col-6">
+      <label class="form-label" for="{{ prefix }}-on">{{ _("Gewählt am") }}</label>
+      <input class="form-control" type="date" id="{{ prefix }}-on" name="elected_on" value="{{ seat.elected_on.isoformat() if seat and seat.elected_on else "" }}">
+    </div>
+    <div class="col-6" id="{{ prefix }}-until-field">
+      <label class="form-label" for="{{ prefix }}-until">{{ _("Gewählt bis") }}</label>
+      <input class="form-control" type="date" id="{{ prefix }}-until" name="elected_until" value="{{ seat.elected_until.isoformat() if seat and seat.elected_until else "" }}">
+      <p class="form-text">{{ _("Ende der Amtszeit. Ersatzwahl und kommissarisch gelten bis zur nächsten Mitgliederversammlung.") }}</p>
+    </div>
+  </div>
+</fieldset>
+<div class="row g-3">
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-from">{{ _("Von") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-from" name="active_from" value="{{ seat.active_from.isoformat() if seat and seat.active_from else "" }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-to">{{ _("Bis") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-to" name="active_to" value="{{ seat.active_to.isoformat() if seat and seat.active_to else "" }}">
+  </div>
+</div>
+<p class="form-text">{{ _("Von und Bis sind die Zeit im Ausschuss, die Amtszeit steht darüber.") }}</p>
+{% endmacro %}
+
+{% macro seat_row(row, ended, first, last, show_office=false) %}
+{% set seat = row.seat %}
+<li class="nw-row nw-setup-row" id="seat-{{ seat.id }}">
+  <div class="nw-grow">
+    <strong>{{ row.label }}</strong>
+    {% if seat.short_name %}<span class="nw-muted">„{{ seat.short_name }}“</span>{% endif %}
+    <span class="nw-badge {{ 'nw-badge-accent' if seat.kind in interim_kinds else 'nw-badge-muted' }}">{{ kind_labels[seat.kind] }}</span>
+    {% if row.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("Amtszeit abgelaufen") }}</span>{% endif %}
+    {% if row.without_read %}<span class="nw-badge nw-badge-warn">{{ _("Kein Leserecht") }}</span>{% endif %}
+    {% set parts = [] %}
+    {% if show_office %}{% set parts = parts + [row.office_name or seat.function or _("Ohne Amt")] %}
+    {% elif seat.function and seat.function != row.office_name %}{% set parts = parts + [seat.function] %}
+    {% elif not row.office_name %}{% set parts = parts + [_("Ohne Funktion")] %}{% endif %}
+    {% if seat.elected_on or seat.elected_until %}{% set parts = parts + [_("Amtszeit") ~ " " ~ (seat.elected_on|date_de if seat.elected_on else "…") ~ " – " ~ (seat.elected_until|date_de if seat.elected_until else "…")] %}{% endif %}
+    {% if seat.active_from or seat.active_to %}{% set parts = parts + [_("im Ausschuss") ~ " " ~ (seat.active_from|date_de if seat.active_from else "…") ~ " – " ~ (seat.active_to|date_de if seat.active_to else _("heute"))] %}{% endif %}
+    {% if parts %}<small class="d-block nw-muted">{{ parts|join(" · ") }}</small>{% endif %}
+  </div>
+  <div class="nw-setup-row-actions">
+    {% if first %}
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-up"></i></button>
+    {% else %}
+    <form method="post" action="{{ base }}/{{ seat.id }}/move">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="direction" value="up">
+      <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach oben", name=row.label) }}" title="{{ _("Nach oben") }}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+    {% if last %}
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" disabled aria-hidden="true" tabindex="-1"><i class="bi bi-arrow-down"></i></button>
+    {% else %}
+    <form method="post" action="{{ base }}/{{ seat.id }}/move">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="direction" value="down">
+      <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("%(name)s nach unten", name=row.label) }}" title="{{ _("Nach unten") }}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+    <a class="btn btn-outline-secondary nw-icon-btn" href="{{ base }}?history={{ seat.id }}{% if ended %}&amp;ended=1{% endif %}#verlauf" aria-label="{{ _("Verlauf von %(name)s", name=row.label) }}" title="{{ _("Verlauf") }}"><i class="bi bi-clock-history" aria-hidden="true"></i></a>
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#edit-seat-{{ seat.id }}" aria-label="{{ _("%(name)s bearbeiten", name=row.label) }}" title="{{ _("Bearbeiten") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+    {% if not ended %}
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#end-seat-{{ seat.id }}" aria-label="{{ _("%(name)s scheidet aus", name=row.label) }}" title="{{ _("Ausscheiden") }}"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button>
+    {% endif %}
+    <form method="post" action="{{ base }}/{{ seat.id }}/delete" data-confirm="{{ _("„%(name)s“ wirklich aus der Besetzung löschen? Alte Protokolle bleiben unverändert.", name=row.label) }}">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("%(name)s löschen", name=row.label) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </form>
+  </div>
+</li>
+{% endmacro %}
+
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Besetzung") }}</h1>
+    <p>{{ _("Wer zum Ausschuss gehört. Daraus entsteht die Teilnehmerliste neuer Sitzungen. Die Besetzung vergibt keine Rechte, die kommen nur aus Rollen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/committee/office-history"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Ämterchronik") }}</a>
+    <a class="btn btn-outline-secondary" href="/g/{{ ctx.group.slug }}/committee/elections"><i class="bi bi-person-check" aria-hidden="true"></i> {{ _("Wahlen fällig") }}</a>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-seat-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Person hinzufügen") }}</button>
+  </div>
+</div>
+
+{% if unread %}
+<div class="alert alert-warning" role="note">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  {{ ngettext("%(num)s Person der Besetzung darf die Protokolle nicht lesen (ihnen fehlt das Leserecht für den Ausschuss):", "%(num)s Personen der Besetzung dürfen die Protokolle nicht lesen (ihnen fehlt das Leserecht für den Ausschuss):", unread|length) }}
+  <ul class="mb-0">
+    {% for row in unread %}
+    <li>{{ row.label }}{% if ctx.can("gruppe.rollen") %} · <a href="/g/{{ ctx.group.slug }}/admin/members/{{ row.seat.membership_id }}/roles">{{ _("Rollen bearbeiten") }}<span class="visually-hidden"> {{ _("von %(name)s", name=row.label) }}</span></a>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if not ctx.can("gruppe.rollen") %}<small class="d-block">{{ _("Rollen vergeben die Besitzer der Gruppe.") }}</small>{% endif %}
+</div>
+{% endif %}
+
+{% include "ausschuss/_office_hints.html" %}
+
+<section class="nw-section" aria-labelledby="current-heading">
+  <h2 id="current-heading">{{ _("Aktuell") }}</h2>
+  {% if current or groups|selectattr("office")|list %}
+  {% for group in groups %}
+  {% set office = group.office %}
+  <div id="{{ "office-" ~ office.id if office else "no-office" }}">
+    <h3 class="fs-6 mt-3 mb-2">
+      {% if office %}
+      <span>{{ office.name }}</span>
+      <span class="nw-badge nw-badge-muted">{{ appointment_labels[office.appointment] }}</span>
+      <span class="nw-muted">{% if office.seats_min == office.seats_max %}{{ ngettext("%(held)s von %(num)s Platz", "%(held)s von %(num)s Plätzen", office.seats_max, held=group.rows|length) }}{% else %}{{ _("%(held)s von %(min)s–%(max)s Plätzen", held=group.rows|length, min=office.seats_min, max=office.seats_max) }}{% endif %}</span>
+      {% if group.excess %}<span class="nw-badge nw-badge-warn" title="{{ ngettext("%(num)s Person über der Höchstzahl", "%(num)s Personen über der Höchstzahl", group.excess) }}">{{ _("überbesetzt") }}</span>{% endif %}
+      {% if group.missing %}<span class="nw-badge nw-badge-warn">{{ ngettext("%(num)s Person fehlt", "%(num)s Personen fehlen", group.missing) }}</span>{% endif %}
+      {% else %}
+      <span>{{ _("Ohne Amt") }}</span>
+      {% endif %}
+    </h3>
+    {% if group.rows %}
+    <ol class="nw-list">
+      {% for row in group.rows %}{{ seat_row(row, false, loop.first, loop.last) }}{% endfor %}
+    </ol>
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="nw-empty">
+    <i class="bi bi-people" aria-hidden="true"></i>
+    <strong>{{ _("Noch niemand in der Besetzung.") }}</strong>
+    <p>{{ _("Füge die Mitglieder des Ausschusses mit ihrer Funktion hinzu.") }}</p>
+  </div>
+  {% endif %}
+</section>
+
+{% if past %}
+<section class="nw-section" aria-labelledby="past-heading">
+  <div class="nw-section-head">
+    <h2 id="past-heading">{{ _("Ausgeschieden") }}</h2>
+    <div class="nw-actions nw-actions-flat">
+      {% if show_ended %}
+      <a class="btn btn-outline-secondary" href="{{ base }}">{{ _("Ausblenden") }}</a>
+      {% else %}
+      <a class="btn btn-outline-secondary" href="{{ base }}?ended=1#past-heading">{{ _("Ausgeschiedene anzeigen (%(num)s)", num=past|length) }}</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if show_ended %}
+  <ol class="nw-list">
+    {% for row in past %}{{ seat_row(row, true, loop.first, loop.last, true) }}{% endfor %}
+  </ol>
+  {% endif %}
+</section>
+{% endif %}
+
+{# New seat #}
+<div class="modal fade" id="new-seat-modal" tabindex="-1" aria-labelledby="new-seat-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-seat-title">{{ _("Person hinzufügen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("new-seat") }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Hinzufügen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{# One edit dialog and one dialog for stepping down per seat #}
+{% for row in current + (past if show_ended else []) %}
+{% set seat = row.seat %}
+<div class="modal fade" id="edit-seat-{{ seat.id }}" tabindex="-1" aria-labelledby="edit-seat-title-{{ seat.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/{{ seat.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-seat-title-{{ seat.id }}">{{ row.label }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("edit-seat-" ~ seat.id, seat, row.office_name) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% if row in current %}
+<div class="modal fade" id="end-seat-{{ seat.id }}" tabindex="-1" aria-labelledby="end-seat-title-{{ seat.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ seat.id }}/end">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="end-seat-title-{{ seat.id }}">{{ _("%(name)s scheidet aus", name=row.label) }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="end-seat-day-{{ seat.id }}">{{ _("Letzter Tag") }}</label>
+        <input class="form-control" type="date" id="end-seat-day-{{ seat.id }}" name="active_to" value="{{ today.isoformat() }}" required autofocus>
+        <p class="form-text">{{ _("Alte Protokolle bleiben unverändert, die Person zählt nur nicht mehr für neue Sitzungen.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Eintragen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endfor %}
+{% if history_url %}
+{# Placeholder, replaced completely by templates/_history.html #}
+<div id="verlauf" hx-get="{{ history_url }}" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
+{% endif %}
+{% endblock %}

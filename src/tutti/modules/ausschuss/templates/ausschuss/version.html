@@ -1,0 +1,22 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# An earlier closed version of reopened minutes, read-only (#756, show_version in signing_routes.py). Receives ``meeting``,
+   ``version`` (the stored version), ``document`` (its snapshot as ``minutes.document_of_snapshot`` returns it, without
+   confidential items for a reader without the right), ``base`` and the label maps. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% from "ausschuss/_signing.html" import snapshot_read %}
+{% block content %}
+{{ back_link(base ~ "/verify", _("Prüfseite")) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Frühere Fassung") }}: {{ meeting.title }}</h1>
+    <p><span class="nw-badge nw-badge-muted">{{ _("Überholt") }}</span> {{ meeting.day|date_de }}</p>
+  </div>
+</div>
+<div class="alert alert-secondary" role="note">
+  <i class="bi bi-clock-history" aria-hidden="true"></i>
+  {{ _("Fassung vom %(when)s, wieder geöffnet am %(reopened)s", when=version.finalised_at|datetime_de if version.finalised_at else "–", reopened=version.reopened_at|datetime_de) }}: {{ version.reopened_reason }}
+  <br><small>{{ _("Prüfsumme") }}: <code class="nw-checksum" title="{{ version.snapshot_sha256 }}">{{ short_checksum(version.snapshot_sha256) }}</code></small>
+</div>
+{{ snapshot_read(document, attendance_labels, outcome_labels) }}
+{% endblock %}

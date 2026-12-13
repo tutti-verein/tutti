@@ -118,7 +118,9 @@ def notes(db: Session, project: PlanningProject) -> list[PlanningNote]:
         db.scalars(
             select(PlanningNote)
             .where(PlanningNote.project_id == project.id)
-            .order_by(PlanningNote.noted_on.desc(), PlanningNote.created_at.desc())
+            .order_by(
+                PlanningNote.noted_on.desc(), PlanningNote.created_at.desc(), PlanningNote.id.desc()
+            )
         )
     )
 

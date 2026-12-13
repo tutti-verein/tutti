@@ -574,7 +574,8 @@ def info_sheets_pdf(
             lambda: sheet_image(db, sheets),
         )
     except PlanningError as error:
-        flash(request, str(error), "danger")
+        # The printout failed, no entry of a form was refused
+        flash(request, str(error), "danger", refused=False)
         return redirect_to(f"{org_path(ctx)}/projects/{project.id}/info-sheets")
     record_prints(db, sheets, people)
     db.commit()

@@ -1,0 +1,23 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The invitation to a general meeting as text for the gazette or the website (#755, invitation_page in
+   assembly_document_routes.py). Receives ``meeting``, ``text`` (assembly_invitation.invitation_text), ``base`` (path of
+   the meeting), ``pdf_url`` and ``txt_url``. The text holds no confidential point. committee-assembly.js copies it. #}
+{% extends "group_base.html" %}
+{% from "_back.html" import back_link %}
+{% block scripts %}<script src="{{ url_for('static', path='js/committee-assembly.js') }}" defer></script>{% endblock %}
+{% block content %}
+{{ back_link(base, meeting.title) }}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Einladung") }}: {{ meeting.title }}</h1>
+    <p>{{ _("Der Text für Amtsblatt oder Website. Vertrauliche Punkte stehen nie darin.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-primary" href="{{ pdf_url }}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ txt_url }}"><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als Textdatei") }}</a>
+    <button type="button" class="btn btn-outline-secondary" data-copy="invitation-text"><i class="bi bi-clipboard" aria-hidden="true"></i> {{ _("Text kopieren") }} <span data-copied hidden>· {{ _("kopiert") }}</span></button>
+  </div>
+</div>
+<label class="form-label visually-hidden" for="invitation-text">{{ _("Text der Einladung") }}</label>
+<textarea class="form-control font-monospace" id="invitation-text" rows="22" readonly>{{ text }}</textarea>
+{% endblock %}

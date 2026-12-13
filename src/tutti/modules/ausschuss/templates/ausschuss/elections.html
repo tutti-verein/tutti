@@ -1,0 +1,125 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Elections due (#753, elections_page in election_routes.py): what the next general meeting has to decide. Receives ``view``
+   (office_views.ElectionsView: ``due.cutoff`` with its source, ``assembly_rows`` / ``committee_rows`` = seats whose term ends by then plus by-elections and acting
+   seats, split by who fills the office, ``assembly_vacancies`` / ``committee_vacancies`` = offices below their minimum), ``from_setting`` and ``from_default`` (where the cut-off came from), ``kind_labels``,
+   ``interim_kinds``, ``hints`` (offices.OfficeHint), ``can_setup`` (may open the setup pages) and ``base``. Everyday page of the
+   module menu, readable with ``ausschuss.lesen``. #}
+{% extends "group_base.html" %}
+{% macro status(row) %}
+{% set due = row.due %}
+{% if due.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>
+{% elif due.reason.value == "term_ends" %}<span class="nw-badge nw-badge-muted">{{ _("Amtszeit endet") }}</span>{% endif %}
+{% if due.seat.kind in interim_kinds %}<span class="nw-badge nw-badge-accent">{{ kind_labels[due.seat.kind] }}</span>{% endif %}
+{% endmacro %}
+{% block content %}
+{% set cutoff = view.due.cutoff %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Wahlen fällig") }}</h1>
+    <p>{{ _("Was die nächste Mitgliederversammlung entscheiden muss: Ämter, deren Amtszeit bis zum Stichtag endet, Ersatzwahlen und kommissarische Besetzungen sowie Plätze, die niemand hält. Ämter, die der Ausschuss bestellt, stehen getrennt darunter.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/office-history"><i class="bi bi-clock-history" aria-hidden="true"></i> {{ _("Ämterchronik") }}</a>
+    {% if can_setup %}<a class="btn btn-outline-secondary" href="{{ base }}/seats"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Besetzung") }}</a>{% endif %}
+  </div>
+</div>
+
+<form method="get" action="{{ base }}/elections" class="nw-filters">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-auto">
+      <label class="form-label" for="cutoff">{{ _("Stichtag") }}</label>
+      <input class="form-control" type="date" id="cutoff" name="cutoff" value="{{ cutoff.isoformat() }}" required>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Anzeigen") }}</button>
+    </div>
+  </div>
+  <p class="form-text mb-0">
+    {% if from_setting %}{{ _("Der Stichtag ist die nächste Mitgliederversammlung aus den Einstellungen.") }}
+    {% elif from_default %}{{ _("Noch keine Mitgliederversammlung eingetragen, der Stichtag ist ein Jahr ab heute.") }}
+    {% else %}{{ _("Der Stichtag ist von Hand gewählt.") }}{% endif %}
+    {% if can_setup %}<a href="{{ base }}/offices#settings-heading">{{ _("Zu den Einstellungen") }}</a>{% endif %}
+  </p>
+</form>
+
+{% include "ausschuss/_office_hints.html" %}
+
+{% if not view.total %}
+<div class="nw-empty">
+  <i class="bi bi-person-check" aria-hidden="true"></i>
+  <strong>{{ _("Bis zum %(day)s ist keine Wahl fällig.", day=cutoff|date_de) }}</strong>
+  <p>{{ _("Alle Ämter sind besetzt und keine Amtszeit endet bis dahin.") }}</p>
+</div>
+{% endif %}
+
+{% macro terms(rows, heading_id, title) %}
+<section class="nw-section" aria-labelledby="{{ heading_id }}">
+  <h3 class="fs-6 fw-semibold" id="{{ heading_id }}">{{ title }} <span class="nw-badge">{{ rows|length }}</span></h3>
+  <div class="nw-table d-none d-lg-block">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">{{ _("Amt") }}</th>
+          <th scope="col">{{ _("Person") }}</th>
+          <th scope="col">{{ _("Gewählt bis") }}</th>
+          <th scope="col">{{ _("Stand") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><strong>{{ row.office_name }}</strong></td>
+          <td>{{ row.person }}</td>
+          <td>{{ row.due.seat.elected_until|date_de if row.due.seat.elected_until else (_("bis zur nächsten Versammlung") if row.due.seat.kind in interim_kinds else "–") }}</td>
+          <td>{{ status(row) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <ul class="nw-list d-lg-none">
+    {% for row in rows %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ row.office_name }}</strong> {{ status(row) }}
+        <small class="d-block nw-muted">{{ row.person }} · {{ row.due.seat.elected_until|date_de if row.due.seat.elected_until else _("bis zur nächsten Versammlung") }}</small>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endmacro %}
+{% macro vacant(vacancies, heading_id, title) %}
+<section class="nw-section" aria-labelledby="{{ heading_id }}">
+  <h3 class="fs-6 fw-semibold" id="{{ heading_id }}">{{ title }} <span class="nw-badge nw-badge-warn">{{ vacancies|length }}</span></h3>
+  <ul class="nw-list">
+    {% for vacancy in vacancies %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ vacancy.office.name }}</strong>
+        <small class="d-block nw-muted">{{ _("%(held)s von mindestens %(min)s besetzt", held=vacancy.held, min=vacancy.office.seats_min) }}</small>
+      </div>
+      <span class="nw-badge nw-badge-warn">{{ ngettext("%(num)s Person fehlt", "%(num)s Personen fehlen", vacancy.missing) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endmacro %}
+
+{% if view.assembly_rows or view.assembly_vacancies %}
+<section class="nw-section" aria-labelledby="assembly-heading">
+  <h2 id="assembly-heading">{{ _("Von der Mitgliederversammlung zu wählen") }}</h2>
+  {% if view.assembly_rows %}{{ terms(view.assembly_rows, "due-heading", _("Fällige Amtszeiten")) }}{% endif %}
+  {% if view.assembly_vacancies %}{{ vacant(view.assembly_vacancies, "vacant-heading", _("Unbesetzte Plätze")) }}{% endif %}
+</section>
+{% endif %}
+
+{% if view.committee_rows or view.committee_vacancies %}
+<section class="nw-section" aria-labelledby="committee-heading">
+  <h2 id="committee-heading">{{ _("Vom Ausschuss zu bestellen") }}</h2>
+  <p class="nw-muted">{{ _("Diese Ämter besetzt der Ausschuss selbst, die Mitgliederversammlung wählt sie nicht.") }}</p>
+  {% if view.committee_rows %}{{ terms(view.committee_rows, "committee-due-heading", _("Fällige Bestellungen")) }}{% endif %}
+  {% if view.committee_vacancies %}{{ vacant(view.committee_vacancies, "committee-vacant-heading", _("Unbesetzte Plätze")) }}{% endif %}
+</section>
+{% endif %}
+{% endblock %}

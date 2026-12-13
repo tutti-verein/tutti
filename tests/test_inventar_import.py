@@ -54,8 +54,11 @@ from tutti.table_import import (
     sheets_from_json,
 )
 
-TODAY = today()
-FUTURE = (TODAY + timedelta(days=5)).isoformat()
+
+def future_day() -> str:
+    """Returns a day five days ahead as ISO text, computed at call time and not while collecting."""
+    return (today() + timedelta(days=5)).isoformat()
+
 
 HEAD = ["Inventar-Nr.", "Kategorie", "Unterkategorie", "Gegenstand"]
 LOAN_HEAD = [
@@ -514,7 +517,7 @@ def test_amount_and_dates_are_read_in_german_and_iso_form(db_session, group):
 
 def test_a_purchase_date_in_the_future_is_an_error(db_session, group):
     """The purchase date must not lie in the future."""
-    report = run(db_session, group, values_sheet(("Anschaffungsdatum", FUTURE)))
+    report = run(db_session, group, values_sheet(("Anschaffungsdatum", future_day())))
 
     item = only(report)
     assert item.action == "error"
@@ -553,7 +556,7 @@ def test_condition_retired_retires_the_item_on_apply(db_session, group):
         select(InventoryItem).where(InventoryItem.number == "IN-0001")
     ).one()
     assert outcome.retired == 1
-    assert stored.retired_on == TODAY
+    assert stored.retired_on == today()
 
 
 def test_a_missing_name_is_an_error_but_the_kind_can_replace_it(db_session, group):
@@ -1032,7 +1035,7 @@ def test_loan_rows_of_a_retired_item_are_skipped_even_when_returned(db_session, 
 def test_loan_rows_of_an_item_retired_in_tutti_are_skipped(db_session, group):
     """An item already retired in Tutti takes no loans from the loan sheet."""
     item = make_inventory_item(db_session, group, "Posaune", number="IN-0500")
-    retire_item(db_session, item, TODAY, "defekt")
+    retire_item(db_session, item, today(), "defekt")
     db_session.commit()
 
     report = run(
@@ -1075,10 +1078,10 @@ def test_retiring_an_imported_item_anonymises_the_free_text_recipient(db_session
     """After the return, ``retire_item`` removes the name from the loan and the ``loaned`` event."""
     item, loan = imported_loan(db_session, group)
     assert loan.recipient_name == "Erika Muster"
-    loan.returned_on = TODAY
+    loan.returned_on = today()
     db_session.commit()
 
-    retire_item(db_session, item, TODAY, "defekt")
+    retire_item(db_session, item, today(), "defekt")
     db_session.commit()
 
     db_session.expire_all()
@@ -1139,11 +1142,11 @@ def test_quantity_with_a_real_fraction_is_an_error(text):
 
 def test_two_digit_years_up_to_this_year_are_20xx_and_later_ones_19xx():
     """ "1.1.99" is 1999; this year's two digits are 20xx, the next ones are 19xx."""
-    this_year = TODAY.year % 100
+    this_year = today().year % 100
     assert _day("1.1.99", "Datum") == date(1999, 1, 1)
     assert _day("1.1.00", "Datum") == date(2000, 1, 1)
-    assert _day(f"1.1.{this_year:02d}", "Datum", past=False) == date(TODAY.year, 1, 1)
-    assert _day(f"1.1.{this_year + 1:02d}", "Datum") == date(TODAY.year - 99, 1, 1)
+    assert _day(f"1.1.{this_year:02d}", "Datum", past=False) == date(today().year, 1, 1)
+    assert _day(f"1.1.{this_year + 1:02d}", "Datum") == date(today().year - 99, 1, 1)
 
 
 # --- location "Musiker" and faulty assignments (review fixes) -----------------------------------
@@ -1230,10 +1233,10 @@ def test_an_item_issued_in_tutti_to_the_same_person_keeps_its_location(db_sessio
     assert item.values.location == "Probenraum"
 
 
-@pytest.mark.parametrize("issued", ["morgen", FUTURE])
-def test_a_faulty_issue_date_of_an_assignment_only_warns(db_session, group, issued):
+@pytest.mark.parametrize("make_issued", [lambda: "morgen", future_day], ids=["text", "future-day"])
+def test_a_faulty_issue_date_of_an_assignment_only_warns(db_session, group, make_issued):
     """ "morgen" or a future day: the item is created, without a loan, with a warning."""
-    report = run(db_session, group, musiker_sheet(issued=issued))
+    report = run(db_session, group, musiker_sheet(issued=make_issued()))
 
     item = only(report)
     assert item.errors == []

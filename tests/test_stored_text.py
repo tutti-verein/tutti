@@ -324,6 +324,25 @@ def test_money_filter_writes_euros_in_the_page_language(language: str, expected:
         reset_language(token)
 
 
+@pytest.mark.parametrize(
+    ("language", "expected"), [("de", "1.234.567,50 €"), ("en", "€1,234,567.50")]
+)
+def test_money_grouped_filter_writes_a_thousands_separator(language: str, expected: str) -> None:
+    """The amount of a decision is read, so it gets the separator of the language (#597)."""
+    from decimal import Decimal
+
+    from tutti.i18n import reset_language, set_language
+    from tutti.templating import money_grouped
+
+    token = set_language(language)
+    try:
+        assert money_grouped(Decimal("1234567.5")) == expected
+        assert money_grouped(Decimal("12.5")) == ("12,50 €" if language == "de" else "€12.50")
+        assert money_grouped(None) == ""
+    finally:
+        reset_language(token)
+
+
 # --- Language-neutral values (#586) -----------------------------------------------------------
 
 

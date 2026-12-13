@@ -1,0 +1,190 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Termine" of the committee (#596, list_appointments_page in appointment_routes.py). Receives ``upcoming`` and
+   ``past`` (appointment_views.AppointmentRow), the filter (``chosen``, ``period``), the label maps, ``projects`` (only
+   for readers of the organisation) and ``base``. Forms are modals (#760); a reader without ``ausschuss.schreiben``
+   sees no buttons. #}
+{% extends "group_base.html" %}
+{% from "ausschuss/_appointments.html" import appointment_li with context %}
+{% block content %}
+{% set can_write = ctx.can("ausschuss.schreiben") %}
+{% set page_url = base ~ "/appointments" %}
+{# Actions return to this page with the filter in place #}
+{% set return_url = page_url ~ ("?" ~ request.url.query if request.url.query else "") %}
+{% macro fields(prefix, row=none) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-title">{{ _("Titel") }}</label>
+  <input class="form-control" id="{{ prefix }}-title" name="title" maxlength="200" value="{{ row.title if row }}" required>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-12 col-sm-6">
+    <label class="form-label" for="{{ prefix }}-starts-on">{{ _("Beginn (Tag)") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-starts-on" name="starts_on" value="{{ row.starts_on.isoformat() if row }}" required>
+  </div>
+  <div class="col-12 col-sm-6">
+    <label class="form-label" for="{{ prefix }}-ends-on">{{ _("Ende (Tag)") }}</label>
+    <input class="form-control" type="date" id="{{ prefix }}-ends-on" name="ends_on" value="{{ row.ends_on.isoformat() if row and row.ends_on }}">
+    <p class="form-text">{{ _("Nur bei mehreren Tagen.") }}</p>
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-starts-at">{{ _("Beginn (Uhrzeit)") }}</label>
+    <input class="form-control" type="time" step="900" id="{{ prefix }}-starts-at" name="starts_at" value="{{ row.starts_at.strftime('%H:%M') if row and row.starts_at }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-ends-at">{{ _("Ende (Uhrzeit)") }}</label>
+    <input class="form-control" type="time" step="900" id="{{ prefix }}-ends-at" name="ends_at" value="{{ row.ends_at.strftime('%H:%M') if row and row.ends_at }}">
+  </div>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-host">{{ _("Veranstalter") }}</label>
+  <input class="form-control" id="{{ prefix }}-host" name="host" maxlength="200" value="{{ row.host or '' if row }}">
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-location">{{ _("Ort") }}</label>
+  <input class="form-control" id="{{ prefix }}-location" name="location" maxlength="200" value="{{ row.location or '' if row }}">
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-12 col-sm-8">
+    <label class="form-label" for="{{ prefix }}-point">{{ _("Treffpunkt") }}</label>
+    <input class="form-control" id="{{ prefix }}-point" name="meeting_point" maxlength="200" value="{{ row.meeting_point or '' if row }}">
+  </div>
+  <div class="col-12 col-sm-4">
+    <label class="form-label" for="{{ prefix }}-meeting-at">{{ _("Abfahrt") }}</label>
+    <input class="form-control" type="time" step="900" id="{{ prefix }}-meeting-at" name="meeting_at" value="{{ row.meeting_at.strftime('%H:%M') if row and row.meeting_at }}">
+  </div>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-terms">{{ _("Bedingungen") }}</label>
+  <textarea class="form-control" id="{{ prefix }}-terms" name="terms" rows="3">{{ row.terms or '' if row }}</textarea>
+  <p class="form-text">{{ _("Gage, Nachlass, Gegenbesuch.") }}</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-note">{{ _("Notiz") }}</label>
+  <textarea class="form-control" id="{{ prefix }}-note" name="note" rows="3">{{ row.note or '' if row }}</textarea>
+</div>
+{% if can_see_projects %}
+<div>
+  <label class="form-label" for="{{ prefix }}-project">{{ _("Projekt") }}</label>
+  <select class="form-select" id="{{ prefix }}-project" name="project">
+    <option value="">{{ _("Keins") }}</option>
+    {% for project_id, name in projects %}<option value="{{ project_id }}" {{ "selected" if row and row.project_id == project_id }}>{{ name }}</option>{% endfor %}
+  </select>
+</div>
+{% endif %}
+{% endmacro %}
+
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Termine") }}</h1>
+    <p>{{ _("Eigene Termine und Einladungen, die der Ausschuss beantwortet.") }}</p>
+  </div>
+  {% if can_write %}
+  <div class="nw-actions">
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-appointment-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neuer Termin") }}</button>
+  </div>
+  {% endif %}
+</div>
+
+<nav aria-label="{{ _("Bereiche") }}">
+  <ul class="nw-area-tabs">
+    <li><a href="{{ page_url }}" aria-current="page"><i class="bi bi-calendar-check" aria-hidden="true"></i> {{ _("Termine") }}</a></li>
+    <li><a href="{{ base }}/birthdays"><i class="bi bi-gift" aria-hidden="true"></i> {{ _("Geburtstage") }}</a></li>
+  </ul>
+</nav>
+
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="appointment-status">{{ _("Status") }}</label>
+      <select class="form-select" id="appointment-status" name="status">
+        <option value="">{{ _("Alle Status") }}</option>
+        {% for key, label in status_labels.items() %}<option value="{{ key.value }}" {{ "selected" if key.value == chosen }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="appointment-period">{{ _("Zeitraum") }}</label>
+      <select class="form-select" id="appointment-period" name="period">
+        {% for key, label in period_labels.items() %}<option value="{{ key }}" {{ "selected" if key == period }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+{% if undecided %}
+<p class="nw-count"><span class="nw-badge nw-badge-warn">{{ ngettext("%(num)s Einladung ohne Entscheidung", "%(num)s Einladungen ohne Entscheidung", undecided) }}</span></p>
+{% endif %}
+<p class="nw-count">{{ ngettext("%(num)s Termin", "%(num)s Termine", total) }}</p>
+
+{% if upcoming %}
+<section class="nw-section">
+  <h2>{{ _("Kommende Termine") }}</h2>
+  <ul class="nw-list">
+    {% for row in upcoming %}{{ appointment_li(row, status_labels, base, return_url ~ "#appointment-" ~ row.id, can_write, can_write, invitation_buttons, own_buttons) }}{% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if past %}
+<details class="nw-section nw-fold">
+  <summary><h2 class="fs-4 d-inline">{{ _("Vergangene Termine") }}</h2> <span class="nw-badge nw-badge-muted">{{ past|length }}</span></summary>
+  <ul class="nw-list mt-2">
+    {% for row in past %}{{ appointment_li(row, status_labels, base, return_url ~ "#appointment-" ~ row.id, false, can_write, invitation_buttons, own_buttons) }}{% endfor %}
+  </ul>
+</details>
+{% endif %}
+{% if not total %}
+<div class="nw-empty">
+  <i class="bi bi-calendar-check" aria-hidden="true"></i>
+  <strong>{{ _("Keine Termine gefunden.") }}</strong>
+  {% if can_write %}<p>{{ _("Trage den ersten Termin oder die erste Einladung ein.") }}</p>{% endif %}
+</div>
+{% endif %}
+
+{% if can_write %}
+<div class="modal fade" id="new-appointment-modal" tabindex="-1" aria-labelledby="new-appointment-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page_url }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-appointment-title">{{ _("Neuer Termin") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="new-appointment-origin">{{ _("Art") }}</label>
+          <select class="form-select" id="new-appointment-origin" name="origin">
+            <option value="own">{{ _("Eigener Termin") }}</option>
+            <option value="invitation">{{ _("Einladung") }}</option>
+          </select>
+          <p class="form-text">{{ _("Ein eigener Termin steht fest. Eine Einladung beginnt offen und wird zu- oder abgesagt.") }}</p>
+        </div>
+        {{ fields("new-appointment") }}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% for row in upcoming + past %}
+<div class="modal fade" id="edit-appointment-{{ row.id }}" tabindex="-1" aria-labelledby="edit-appointment-title-{{ row.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ page_url }}/{{ row.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="edit-appointment-title-{{ row.id }}">{{ _("Termin ändern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">{{ fields("edit-" ~ row.id, row) }}</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

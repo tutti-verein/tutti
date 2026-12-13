@@ -364,3 +364,42 @@ msgstr "Besides the usual ingredients, the example asks for the main allergens t
 
 msgid "Zettelvorlage {name}"
 msgstr "Slip template {name}"
+
+msgid "%(v)s bearbeiten"
+msgstr "Edit %(v)s"
+
+msgid "%(v)s löschen"
+msgstr "Delete %(v)s"
+
+msgid "Rolle von %(row_name)s ändern"
+msgstr "Change the role of %(row_name)s"
+
+msgid "Rolle ändern"
+msgstr "Change role"
+
+msgid "%(row_name)s aus dem Projekt entfernen"
+msgstr "Remove %(row_name)s from the project"
+
+msgid "Dokument bearbeiten"
+msgstr "Edit document"
+
+msgid "Dokument löschen"
+msgstr "Delete document"
+
+msgid "Oder Platzhalter für eine Gruppe"
+msgstr "Or a placeholder for a group"
+
+msgid "Reihenfolge im Arbeitspaket"
+msgstr "Order in the work package"
+
+msgid "Weitere Aktionen: Arbeitspaket „%(package_name)s“"
+msgstr "More actions: work package “%(package_name)s”"
+
+msgid "Arbeitspaket löschen"
+msgstr "Delete work package"
+
+msgid "Seine Aufgaben bleiben im Projekt."
+msgstr "Its tasks stay in the project."
+
+msgid "Die Schicht konnte nicht geladen werden. Bitte schließe das Fenster und versuche es erneut."
+msgstr "The shift could not be loaded. Please close the window and try again."

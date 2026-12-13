@@ -1,0 +1,50 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Regulations of the club for members (#752, list_regulations_page in bylaw_read_routes.py). Receives ``rows`` (regulation,
+   version in force or none, draft or none, superseded versions), ``kind_labels``, ``base``, ``maintainer`` and ``setup_url``.
+   Drafts are named for ``ausschuss.vorlagen`` only. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Satzung") }}</h1>
+    <p>{{ _("Satzung und Ordnungen des Vereins in der geltenden Fassung.") }}</p>
+  </div>
+  {% if maintainer %}
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ setup_url }}"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Pflegen") }}</a>
+  </div>
+  {% endif %}
+</div>
+
+{% if rows %}
+<div class="d-grid gap-3">
+  {% for bylaw, in_force, draft, superseded in rows %}
+  <div class="nw-card" id="bylaw-{{ bylaw.id }}">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+      <a class="nw-grow" href="{{ base }}/{{ bylaw.id }}"><strong>{{ bylaw.title }}</strong></a>
+      <span class="nw-badge">{{ kind_labels[bylaw.kind] }}</span>
+    </div>
+    <p class="nw-muted mb-2 mt-1">
+      {% if in_force %}
+      {{ in_force.label or _("Geltende Fassung") }}{% if in_force.in_force_from %}, {{ _("in Kraft seit") }} {{ in_force.in_force_from|date_de }}{% endif %}
+      {% else %}
+      {{ _("Keine Fassung in Kraft.") }}
+      {% endif %}
+      {% if superseded %} · {{ ngettext("%(num)s frühere Fassung", "%(num)s frühere Fassungen", superseded|length) }}{% endif %}
+      {% if draft %} · <span class="nw-badge nw-badge-warn">{{ _("Entwurf vorhanden") }}</span>{% endif %}
+    </p>
+    <div class="nw-actions">
+      <a class="btn btn-sm btn-primary" href="{{ base }}/{{ bylaw.id }}"><i class="bi bi-book" aria-hidden="true"></i> {{ _("Lesen") }}<span class="visually-hidden"> {{ bylaw.title }}</span></a>
+      {% if in_force %}<a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ bylaw.id }}/versions/{{ in_force.id }}.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}<span class="visually-hidden"> {{ bylaw.title }}</span></a>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Satzung eingetragen.") }}</strong>
+  <p>{{ _("Sobald der Verein eine Fassung in Kraft gesetzt hat, kannst du sie hier lesen.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

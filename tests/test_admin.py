@@ -269,7 +269,9 @@ def test_settings_show_the_slug_read_only_and_a_print_preview(
     preview = client.get("/g/beispiel/admin/settings/preview")
 
     assert 'id="slug" value="beispiel" readonly' in page
-    assert 'name="slug"' not in page
+    # Only the rename modal has a slug field; the settings form does not submit the readonly one
+    assert page.count('name="slug"') == 1 and 'id="rename-slug-modal"' in page
+    assert "/g/neuer-kurzname/" in page
     assert 'src="/g/beispiel/admin/settings/preview"' in page
     assert preview.status_code == 200
     assert "/g/beispiel/design.css" in preview.text

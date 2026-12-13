@@ -27,7 +27,7 @@ docker compose exec -T db pg_dump -U <POSTGRES_USER> -Fc <POSTGRES_DB> > tutti.d
 
 **Not needed:** Valkey (cache only), the reverse proxy's certificates (they are re-created), and all caches.
 
-The account export (ZIP on the account page) helps with moving groups, but it is not a backup.
+The account export (ZIP on the account page) helps with moving groups, but it is not a backup. Besides the data for the import, it contains readable tables (XLSX and CSV), see [Table export](export.md).
 
 ## Procedure and retention
 

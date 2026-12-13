@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the regulations of the club in the committee module (#752): statute, rules of
+# procedure and more. tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Satzung und Ordnungen des Vereins lesen (geltende und frühere Fassungen)"
+msgstr "Read the statute and regulations of the club (versions in force and earlier ones)"
+
+msgid "Die Gruppe hat schon eine Satzung."
+msgstr "The group already has a statute."
+
+msgid "Eine Ordnung mit beschlossenen Fassungen kann nicht gelöscht werden."
+msgstr "A regulation with adopted versions cannot be deleted."
+
+msgid "Nur ein Entwurf kann bearbeitet werden. Für Änderungen eine neue Fassung anlegen."
+msgstr "Only a draft can be edited. Create a new version to make changes."
+
+msgid "Der Name der Fassung"
+msgstr "The name of the version"
+
+msgid "Es gibt schon einen Entwurf. Bitte den vorhandenen bearbeiten."
+msgstr "There is a draft already. Please edit the existing one."
+
+msgid "{label} ist zu lang (höchstens {limit} Zeichen)."
+msgstr "{label} is too long (at most {limit} characters)."
+
+msgid "Es sind höchstens {limit} Paragraphen möglich."
+msgstr "At most {limit} sections are possible."
+
+msgid "Die Nummer eines Paragraphen"
+msgstr "The number of a section"
+
+msgid "Die Paragraphennummer {number} kommt doppelt vor."
+msgstr "The section number {number} occurs twice."
+
+msgid "Ein Paragraph hat höchstens {limit} Absätze."
+msgstr "A section has at most {limit} paragraphs."
+
+msgid "Die Nummer eines Absatzes"
+msgstr "The number of a paragraph"
+
+msgid "Die Absatznummer {number} kommt in § {section} doppelt vor."
+msgstr "The paragraph number {number} occurs twice in § {section}."
+
+msgid "Ein Absatz darf nicht leer sein."
+msgstr "A paragraph must not be empty."
+
+msgid "Ein Absatz ist zu lang."
+msgstr "A paragraph is too long."
+
+msgid "Das Datum des Beschlusses fehlt."
+msgstr "The day of the decision is missing."
+
+msgid "Eine Fassung ohne Paragraphen kann nicht beschlossen werden."
+msgstr "A version without sections cannot be adopted."
+
+msgid "Das Organ"
+msgstr "The body"
+
+msgid "Nur eine beschlossene Fassung kann in Kraft gesetzt werden."
+msgstr "Only an adopted version can be put in force."
+
+msgid "Das Datum des Inkrafttretens fehlt."
+msgstr "The day it comes into force is missing."
+
+msgid "Die Fassung muss nach der bisherigen (ab {day}) in Kraft treten."
+msgstr "The version must come into force after the current one (from {day})."
+
+msgid "Titel und Art dürfen nicht leer sein."
+msgstr "Title and kind must not be empty."
+
+msgid "Die Gliederung darf nicht leer sein."
+msgstr "The outline must not be empty."
+
+msgid "Der Beschluss wurde nicht gefunden."
+msgstr "The decision was not found."
+
+msgid "Möglich sind nur die Status „beschlossen“ und „in Kraft“."
+msgstr "Only the statuses “adopted” and “in force” are possible."
+
+msgid "Gliederung geändert"
+msgstr "Outline changed"
+
+msgid "Ordnung"
+msgstr "Regulation"
+
+msgid "Fassung einer Ordnung"
+msgstr "Version of a regulation"
+
+msgid "Name der Fassung"
+msgstr "Name of the version"
+
+msgid "Ordnung {title}"
+msgstr "Regulation {title}"
+
+msgid "Fassung {label} der Ordnung {title}"
+msgstr "Version {label} of the regulation {title}"

@@ -17,6 +17,10 @@ from sqlalchemy.orm import Session
 from tests.factories import (
     add_member,
     add_piece_entry,
+    make_committee_item,
+    make_committee_meeting,
+    make_committee_section,
+    make_committee_topic,
     make_group,
     make_inventory_item,
     make_score_set,
@@ -44,6 +48,9 @@ from tutti.models import (
     AccountState,
     AccountUsage,
     AttachmentKind,
+    CommitteeItem,
+    CommitteeMeeting,
+    CommitteeTopic,
     ExportState,
     Group,
     ImportJob,
@@ -157,6 +164,10 @@ def fill_account(db: Session, settings: Settings, account: Account, tag: str) ->
             note="Hinweis",
         )
         add_import_job(db, group, ImportJobStatus.DONE)
+        # The minutes of the committee (#592): meetings, items and decisions all cascade
+        meeting = make_committee_meeting(db, group)
+        make_committee_item(db, group, make_committee_section(db, group, meeting))
+        make_committee_topic(db, group)
         # Loan terms (#419) go with the group through ON DELETE CASCADE
         db.add(
             LoanTerms(group_id=group.id, scope="noten", text="Bedingungen", updated_by_id=member.id)
@@ -220,6 +231,9 @@ def rows_of(db: Session, account_id: uuid.UUID, group_ids: list[uuid.UUID]) -> d
         "inventory": count(InventoryItem, InventoryItem.group_id.in_(group_ids)),
         "events": count(ObjectEvent, ObjectEvent.group_id.in_(group_ids)),
         "loan_terms": count(LoanTerms, LoanTerms.group_id.in_(group_ids)),
+        "committee_meetings": count(CommitteeMeeting, CommitteeMeeting.group_id.in_(group_ids)),
+        "committee_items": count(CommitteeItem, CommitteeItem.group_id.in_(group_ids)),
+        "committee_topics": count(CommitteeTopic, CommitteeTopic.group_id.in_(group_ids)),
     }
 
 

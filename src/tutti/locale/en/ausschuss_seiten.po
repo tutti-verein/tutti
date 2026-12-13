@@ -1,0 +1,261 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the setup pages of the committee module "Ausschuss" (#593): rubrics,
+# meeting templates and line-up in the administration.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Rubriken"
+msgstr "Rubrics"
+
+msgid "Sitzungsvorlagen"
+msgstr "Meeting templates"
+
+msgid "Rubrik „{name}“ angelegt."
+msgstr "Rubric “{name}” created."
+
+msgid "{num} Rubrik angelegt."
+msgid_plural "{num} Rubriken angelegt."
+msgstr[0] "{num} rubric created."
+msgstr[1] "{num} rubrics created."
+
+msgid "Alle üblichen Rubriken gibt es schon."
+msgstr "All the usual rubrics exist already."
+
+msgid "Rubrik umbenannt."
+msgstr "Rubric renamed."
+
+msgid "Rubrik archiviert."
+msgstr "Rubric archived."
+
+msgid "Rubrik wiederhergestellt."
+msgstr "Rubric restored."
+
+msgid "Rubrik „{name}“ gelöscht."
+msgstr "Rubric “{name}” deleted."
+
+msgid "Dieses Mitglied gibt es nicht."
+msgstr "This member does not exist."
+
+msgid "Platz in der Besetzung angelegt."
+msgstr "Seat added to the line-up."
+
+msgid "Ausscheiden eingetragen."
+msgstr "Stepping down recorded."
+
+msgid "Platz aus der Besetzung gelöscht."
+msgstr "Seat removed from the line-up."
+
+msgid "„{name}“ ist jetzt die Standardvorlage."
+msgstr "“{name}” is now the default template."
+
+msgid "Vorlage kopiert."
+msgstr "Template copied."
+
+msgid "Bitte eine Rubrik wählen."
+msgstr "Please choose a rubric."
+
+msgid "Rubrik „{name}“ hinzugefügt."
+msgstr "Rubric “{name}” added."
+
+msgid "Rubrik gespeichert."
+msgstr "Rubric saved."
+
+msgid "Rubrik entfernt."
+msgstr "Rubric removed."
+
+msgid "Termine und Einladungen"
+msgstr "Appointments and invitations"
+
+msgid "Geburtstage"
+msgstr "Birthdays"
+
+msgid "Titel der Sitzung"
+msgstr "Meeting title"
+
+msgid "Als Standardvorlage verwenden"
+msgstr "Use as default template"
+
+msgid "z. B. Ausschusssitzung"
+msgstr "e.g. Committee meeting"
+
+msgid "Die Überschriften der Tagesordnung, zum Beispiel „Vorstand“ oder „Finanzen“. Sitzungen übernehmen den Namen, Umbenennen ändert vergangene Sitzungen nicht."
+msgstr "The headings of the agenda, for example “Board” or “Finances”. Meetings copy the name, so renaming does not change past meetings."
+
+msgid "Rubrik umbenennen"
+msgstr "Rename rubric"
+
+msgid "Vergangene Sitzungen behalten den bisherigen Namen."
+msgstr "Past meetings keep the previous name."
+
+msgid "Übliche Rubriken anlegen"
+msgstr "Add the usual rubrics"
+
+msgid "Neue Rubrik"
+msgstr "New rubric"
+
+msgid "in %(num)s Sitzung"
+msgid_plural "in %(num)s Sitzungen"
+msgstr[0] "in %(num)s meeting"
+msgstr[1] "in %(num)s meetings"
+
+msgid "in %(num)s Vorlage"
+msgid_plural "in %(num)s Vorlagen"
+msgstr[0] "in %(num)s template"
+msgstr[1] "in %(num)s templates"
+
+msgid "Noch nicht verwendet"
+msgstr "Not used yet"
+
+msgid "Wird verwendet, daher nur archivierbar."
+msgstr "In use, so it can only be archived."
+
+msgid "%(name)s umbenennen"
+msgstr "Rename %(name)s"
+
+msgid "%(name)s wiederherstellen"
+msgstr "Restore %(name)s"
+
+msgid "Wiederherstellen"
+msgstr "Restore"
+
+msgid "%(name)s archivieren"
+msgstr "Archive %(name)s"
+
+msgid "Archivieren"
+msgstr "Archive"
+
+msgid "Rubrik „%(name)s“ wirklich löschen?"
+msgstr "Really delete the rubric “%(name)s”?"
+
+msgid "%(name)s löschen"
+msgstr "Delete %(name)s"
+
+msgid "Noch keine Rubriken."
+msgstr "No rubrics yet."
+
+msgid "Lege eigene Rubriken an oder starte mit den üblichen: Vorstand, Musik, Jugend, Organisation, Finanzen, Marketing, Veranstaltungen und Sonstiges."
+msgstr "Create your own rubrics or start with the usual ones: Board, Music, Youth, Organisation, Finances, Marketing, Events and Other."
+
+msgid "%(num)s Person der Besetzung darf die Protokolle nicht lesen (ihnen fehlt das Leserecht für den Ausschuss):"
+msgid_plural "%(num)s Personen der Besetzung dürfen die Protokolle nicht lesen (ihnen fehlt das Leserecht für den Ausschuss):"
+msgstr[0] "%(num)s person in the line-up may not read the minutes (they lack the right to read the committee):"
+msgstr[1] "%(num)s people in the line-up may not read the minutes (they lack the right to read the committee):"
+
+msgid "Rollen vergeben die Besitzer der Gruppe."
+msgstr "The owners of the group assign roles."
+
+msgid "Aktuell"
+msgstr "Current"
+
+msgid "– kein Mitglied (freier Name) –"
+msgstr "– no member (free name) –"
+
+msgid "Noch niemand in der Besetzung."
+msgstr "Nobody in the line-up yet."
+
+msgid "Füge die Mitglieder des Ausschusses mit ihrer Funktion hinzu."
+msgstr "Add the members of the committee with their function."
+
+msgid "Ausblenden"
+msgstr "Hide"
+
+msgid "Ausgeschiedene anzeigen (%(num)s)"
+msgstr "Show those who stepped down (%(num)s)"
+
+msgid "Freier Name"
+msgstr "Free name"
+
+msgid "Letzter Tag"
+msgstr "Last day"
+
+msgid "Alte Protokolle bleiben unverändert, die Person zählt nur nicht mehr für neue Sitzungen."
+msgstr "Old minutes stay unchanged, the person just no longer counts for new meetings."
+
+msgid "Nur für Personen, die kein Mitglied der Gruppe sind. Ein gewähltes Mitglied hat Vorrang."
+msgstr "Only for people who are not members of the group. A chosen member takes precedence."
+
+msgid "z. B. Toni oder Anna B."
+msgstr "e.g. Toni or Anna B."
+
+msgid "So steht die Person im Protokoll. Jeden Rufnamen gibt es nur einmal."
+msgstr "This is how the person appears in the minutes. Each nickname exists only once."
+
+msgid "Kein Leserecht"
+msgstr "No right to read"
+
+msgid "Ohne Funktion"
+msgstr "No function"
+
+msgid "heute"
+msgstr "today"
+
+msgid "%(name)s bearbeiten"
+msgstr "Edit %(name)s"
+
+msgid "%(name)s scheidet aus"
+msgstr "%(name)s steps down"
+
+msgid "Ausscheiden"
+msgstr "Step down"
+
+msgid "„%(name)s“ wirklich aus der Besetzung löschen? Alte Protokolle bleiben unverändert."
+msgstr "Really delete “%(name)s” from the line-up? Old minutes stay unchanged."
+
+msgid "Wer zum Ausschuss gehört. Daraus entsteht die Teilnehmerliste neuer Sitzungen. Die Besetzung vergibt keine Rechte, die kommen nur aus Rollen."
+msgstr "Who belongs to the committee. The attendance list of new meetings is made from it. The line-up grants no rights, those come from roles only."
+
+msgid "Alle Sitzungsvorlagen"
+msgstr "All meeting templates"
+
+msgid "Bausteine"
+msgstr "Building blocks"
+
+msgid "Textvorgabe"
+msgstr "Text preset"
+
+msgid "Mit diesem Text (Markdown) beginnt die Vorbereitung eines neuen Punkts dieser Rubrik."
+msgstr "The preparation of a new item of this rubric starts with this text (Markdown)."
+
+msgid "Rubrik hinzufügen"
+msgstr "Add rubric"
+
+msgid "%(name)s aus der Vorlage entfernen"
+msgstr "Remove %(name)s from the template"
+
+msgid "Noch keine Rubriken in dieser Vorlage."
+msgstr "No rubrics in this template yet."
+
+msgid "Füge Rubriken in der Reihenfolge der Tagesordnung hinzu."
+msgstr "Add rubrics in the order of the agenda."
+
+msgid "Lege zuerst unter „Rubriken“ die Rubriken des Ausschusses an."
+msgstr "First create the rubrics of the committee under “Rubrics”."
+
+msgid "Vorlage „%(name)s“ wirklich löschen? Sitzungen, die daraus entstanden sind, bleiben unverändert."
+msgstr "Really delete the template “%(name)s”? Meetings made from it stay unchanged."
+
+msgid "Vorlage kopieren"
+msgstr "Copy template"
+
+msgid "Der Aufbau einer Sitzung: Titel, Ort, Uhrzeit und die Rubriken der Tagesordnung. Eine Vorlage ist der Standard für neue Sitzungen."
+msgstr "The structure of a meeting: title, place, time and the rubrics of the agenda. One template is the default for new meetings."
+
+msgid "%(num)s Rubrik"
+msgid_plural "%(num)s Rubriken"
+msgstr[0] "%(num)s rubric"
+msgstr[1] "%(num)s rubrics"
+
+msgid "Als Standard"
+msgstr "Make default"
+
+msgid "Lege eine Vorlage an und füge ihr danach die Rubriken deiner Tagesordnung hinzu. Die erste Vorlage ist automatisch der Standard."
+msgstr "Create a template and then add the rubrics of your agenda to it. The first template is the default automatically."
+
+msgid "Die Rubriken fügst du auf der nächsten Seite hinzu."
+msgstr "You add the rubrics on the next page."
+
+msgid "Verlauf von %(name)s"
+msgstr "History of %(name)s"

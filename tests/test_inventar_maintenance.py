@@ -10,6 +10,7 @@ and tenant isolation). Dates are computed from ``tutti.stats.daily.today``. Grou
 """
 
 import uuid
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -308,21 +309,21 @@ def test_finished_repair_does_not_touch_last_checked_on(db_session: Session, gro
 
 
 @pytest.mark.parametrize(
-    ("changes", "field"),
+    ("make_changes", "field"),
     [
-        ({"description": "   "}, "description"),
-        ({"reported_on": today() + timedelta(days=1)}, "reported_on"),
-        ({"status": MaintenanceStatus.DONE}, "done_on"),
-        ({"status": MaintenanceStatus.OPEN, "done_on": today()}, "done_on"),
+        (lambda: {"description": "   "}, "description"),
+        (lambda: {"reported_on": today() + timedelta(days=1)}, "reported_on"),
+        (lambda: {"status": MaintenanceStatus.DONE}, "done_on"),
+        (lambda: {"status": MaintenanceStatus.OPEN, "done_on": today()}, "done_on"),
         (
-            {
+            lambda: {
                 "status": MaintenanceStatus.DONE,
                 "reported_on": today() - timedelta(days=2),
                 "done_on": today() - timedelta(days=5),
             },
             "done_on",
         ),
-        ({"cost": Decimal("-0.01")}, "cost"),
+        (lambda: {"cost": Decimal("-0.01")}, "cost"),
     ],
     ids=[
         "empty-description",
@@ -334,13 +335,16 @@ def test_finished_repair_does_not_touch_last_checked_on(db_session: Session, gro
     ],
 )
 def test_create_record_rejects_invalid_values_naming_the_field(
-    db_session: Session, group: Group, changes: dict[str, object], field: str
+    db_session: Session, group: Group, make_changes: Callable[[], dict[str, object]], field: str
 ) -> None:
-    """Each invalid value raises ``InventoryError`` for its field and stores nothing."""
+    """Each invalid value raises ``InventoryError`` for its field and stores nothing.
+
+    The changes are built per test run, not while collecting, so a run across midnight stays valid.
+    """
     item = make_inventory_item(db_session, group, "Tuba")
 
     with pytest.raises(InventoryError) as raised:
-        create_record(db_session, item, values(**changes))
+        create_record(db_session, item, values(**make_changes()))
 
     assert raised.value.field == field
     assert db_session.scalars(select(InventoryMaintenance)).all() == []
@@ -682,13 +686,13 @@ def test_api_get_lists_open_records_first(
 
 
 @pytest.mark.parametrize(
-    "changes",
+    "make_changes",
     [
-        {"description": ""},
-        {"status": "done"},
-        {"cost": "-1"},
-        {"reported_on": (today() + timedelta(days=2)).isoformat()},
-        {"kind": "nonsense"},
+        lambda: {"description": ""},
+        lambda: {"status": "done"},
+        lambda: {"cost": "-1"},
+        lambda: {"reported_on": (today() + timedelta(days=2)).isoformat()},
+        lambda: {"kind": "nonsense"},
     ],
     ids=["empty-description", "done-without-day", "negative-cost", "future", "unknown-kind"],
 )
@@ -698,13 +702,15 @@ def test_api_post_with_invalid_values_is_422_and_stores_nothing(
     db_session: Session,
     group: Group,
     keeper: User,
-    changes: dict[str, object],
+    make_changes: Callable[[], dict[str, object]],
 ) -> None:
-    """Invalid values are rejected with 422 and no record is created."""
+    """Invalid values are rejected with 422 and no record is created (dates built at run time)."""
     item = make_inventory_item(db_session, group, "Tuba")
 
     response = client.post(
-        f"{API}/items/{item.id}/maintenance", json=post_body(**changes), headers=auth(idp, keeper)
+        f"{API}/items/{item.id}/maintenance",
+        json=post_body(**make_changes()),
+        headers=auth(idp, keeper),
     )
 
     assert response.status_code == 422

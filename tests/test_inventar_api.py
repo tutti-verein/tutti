@@ -28,7 +28,11 @@ from tutti.modules.inventar.sharing import set_grant
 
 BASE = "/api/v1/g/stadt/inventory"
 YOUTH_BASE = "/api/v1/g/jugend/inventory"
-FUTURE = (today() + timedelta(days=3)).isoformat()
+
+
+def future_day() -> str:
+    """Returns a day three days ahead as ISO text, computed at call time, not while collecting."""
+    return (today() + timedelta(days=3)).isoformat()
 
 
 @pytest.fixture
@@ -380,19 +384,21 @@ def test_post_item_with_a_category_of_another_area_answers_422(
 
 
 @pytest.mark.parametrize(
-    "payload",
+    "make_payload",
     [
-        {"area": "instrument", "name": ""},
-        {"area": "instrument", "name": "   "},
-        {"area": "boats", "name": "Kahn"},
-        {"area": "instrument", "name": "Tuba", "last_checked_on": FUTURE},
-        {"area": "instrument", "name": "Tuba", "purchase": {"purchase_date": FUTURE}},
+        lambda: {"area": "instrument", "name": ""},
+        lambda: {"area": "instrument", "name": "   "},
+        lambda: {"area": "boats", "name": "Kahn"},
+        lambda: {"area": "instrument", "name": "Tuba", "last_checked_on": future_day()},
+        lambda: {"area": "instrument", "name": "Tuba", "purchase": {"purchase_date": future_day()}},
     ],
     ids=["empty-name", "blank-name", "unknown-area", "checked-in-future", "purchase-in-future"],
 )
-def test_post_item_rejects_invalid_values_with_422(client, db_session, group, keeper, api, payload):
+def test_post_item_rejects_invalid_values_with_422(
+    client, db_session, group, keeper, api, make_payload
+):
     """A missing name, unknown area or a day in the future answers 422 and stores nothing."""
-    response = client.post(f"{BASE}/items", json=payload, headers=api)
+    response = client.post(f"{BASE}/items", json=make_payload(), headers=api)
 
     assert response.status_code == 422
     assert db_session.scalars(select(InventoryItem)).all() == []
@@ -562,7 +568,7 @@ def test_retire_with_a_day_in_the_future_answers_422(client, db_session, group, 
     item = make_inventory_item(db_session, group, "Tuba")
 
     response = client.post(
-        f"{BASE}/items/{item.id}/retire", json={"retired_on": FUTURE}, headers=api
+        f"{BASE}/items/{item.id}/retire", json={"retired_on": future_day()}, headers=api
     )
 
     assert response.status_code == 422

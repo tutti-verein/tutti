@@ -197,3 +197,25 @@ def planning_file_key(group_id: uuid.UUID, project_id: uuid.UUID, stored_name: s
     :return: Key ``<group_id>/organisation/<project_id>/<stored_name>``.
     """
     return f"{planning_project_prefix(group_id, project_id)}/{stored_name}"
+
+
+def committee_meeting_prefix(group_id: uuid.UUID, meeting_id: uuid.UUID) -> str:
+    """Builds the key prefix of the documents and photos of a committee meeting (#592).
+
+    :param group_id: Group of the meeting.
+    :param meeting_id: The meeting.
+    :return: Key prefix ``<group_id>/ausschuss/<meeting_id>``; below the group prefix, so
+        deleting an account removes the files with the group.
+    """
+    return f"{group_id}/ausschuss/{meeting_id}"
+
+
+def committee_file_key(group_id: uuid.UUID, meeting_id: uuid.UUID, stored_name: str) -> str:
+    """Builds the key of one file of a committee document, original or preview (#592).
+
+    :param group_id: Group of the meeting.
+    :param meeting_id: The meeting.
+    :param stored_name: Generated name of the file.
+    :return: Key ``<group_id>/ausschuss/<meeting_id>/<stored_name>``.
+    """
+    return f"{committee_meeting_prefix(group_id, meeting_id)}/{stored_name}"

@@ -374,7 +374,15 @@ a.nw-card:hover { background: var(--nw-bg-2); border-color: var(--nw-accent-bord
   margin-bottom: 8px;
   font-size: 14px;
 }
-.nw-crumbs a { text-decoration: none; }
+/* A touch target of 44 px: the negative margin takes back the extra height, so the pages below do not move */
+.nw-crumbs a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  min-height: var(--nw-touch);
+  margin-block: calc((1lh - var(--nw-touch)) / 2);
+  text-decoration: none;
+}
 
 .nw-muted { color: var(--nw-text-muted); }
 .nw-count { color: var(--nw-text-muted); font-size: 14px; margin: 16px 0 8px; }
@@ -518,6 +526,48 @@ textarea.form-control { min-height: auto; }
   text-decoration: none;
 }
 .nw-list > li > a:hover { background: var(--nw-bg-2); }
+/* Own recordings of a setlist (#778): the links are list rows, the dialog has one line per recording
+   (label and address side by side, stacked on a phone), the symbol in the setlist list sits before the badge */
+.nw-recordings .nw-grow { overflow-wrap: anywhere; }
+.nw-recordings-mark { flex: none; color: var(--nw-text-muted); font-size: 1.2rem; line-height: 1; }
+.nw-recording-rows { display: flex; flex-direction: column; gap: 16px; }
+.nw-recording-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding-bottom: 16px; border-bottom: 1px solid var(--nw-border); }
+.nw-recording-rows > .nw-recording-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.nw-recording-field { flex: 1 1 10rem; min-width: 0; }
+.nw-recording-url { flex-basis: 16rem; }
+.nw-recording-row .nw-icon-btn { flex: none; min-width: var(--nw-touch); min-height: var(--nw-touch); }
+/* Rows of the setup lists of the committee (#593): the name takes the space it needs, the icon buttons wrap below it on a
+   narrow screen instead of squeezing it */
+.nw-setup-row { flex-wrap: wrap; }
+.nw-setup-row > .nw-grow { flex: 1 1 12rem; overflow-wrap: anywhere; }
+.nw-setup-row-actions { display: flex; flex: none; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.nw-setup-row-actions > * { flex: none; }
+.nw-setup-row-actions .nw-icon-btn { min-width: var(--nw-touch); }
+.nw-setup-row-actions form { margin: 0; }
+/* Election rows of the general assembly (#755): below tablet width the name and the candidates keep the full line and the
+   actions (edit, delete, adopt into the line-up) wrap below them, so the adopt button is never cut off and the text column
+   never shrinks to one character per line */
+.nw-nowrap { white-space: nowrap; }
+.nw-election-row { flex-wrap: wrap; }
+.nw-election-row > .nw-grow { flex: 1 1 100%; }
+.nw-election-row .nw-election-actions { margin-left: 0; width: 100%; }
+.nw-election-row .nw-election-actions form:has(.btn-primary) { flex: 1 1 auto; }
+.nw-election-row .nw-election-actions .btn-primary { width: 100%; white-space: normal; text-align: left; }
+@media (min-width: 768px) {
+  .nw-election-row > .nw-grow { flex: 1 1 16rem; }
+  .nw-election-row .nw-election-actions { margin-left: auto; width: auto; }
+  .nw-election-row .nw-election-actions .btn-primary { width: auto; }
+}
+/* Agenda of a committee meeting (#594): the number sits left of the title, the preparation keeps its line breaks */
+.nw-agenda-number { flex: none; min-width: 1.75rem; font-weight: 600; color: var(--nw-text-muted); }
+/* The remove button of an empty rubric is as wide as the other icon buttons */
+.nw-agenda-head .nw-icon-btn { min-width: var(--nw-touch); }
+.nw-prep { margin: 4px 0 0; overflow-wrap: anywhere; }
+.nw-prep small { margin-bottom: 2px; }
+.nw-prep p, .nw-prep ul, .nw-prep ol { margin: 0 0 6px; }
+.nw-prep ul, .nw-prep ol { padding-left: 1.4em; }
+.nw-prep > :last-child { margin-bottom: 0; }
+.nw-prep p strong, .nw-prep li strong { display: inline; }
 /* Cards with a checkbox (#435): the box sits in its own 44 px tap area beside the link, never
    inside it; a row without a box keeps the same space so the cards stay aligned */
 .nw-list > li.nw-list-pick { display: flex; align-items: stretch; }
@@ -612,6 +662,7 @@ textarea.form-control { min-height: auto; }
 .nw-parts-add { margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { .nw-parts-chevron { transition: none; } }
 .nw-grow strong { display: block; font-weight: 600; }
+.nw-grow .nw-inline-strong { display: inline; font-weight: 600; }
 .nw-grow small { display: block; color: var(--nw-text-muted); }
 .nw-note { padding: 10px 14px; }
 .nw-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--nw-text-muted); }
@@ -730,6 +781,15 @@ textarea.form-control { min-height: auto; }
   .nw-facts-compact dd { text-align: left; font-size: 1.1rem; font-weight: 600; }
 }
 
+/* Facts with short values side by side (regulation head, #752): label above the value in as many equal columns as fit, so a
+   fact never slips under the first column of a half-filled row; values wrap at word boundaries (the default of .nw-facts
+   breaks anywhere, which cuts "Mitgliederversammlung" in the middle of the word in a narrow column) and only a word that
+   is longer than the column is broken. */
+.nw-facts-stacked { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.nw-facts-stacked > div { flex-direction: column; justify-content: flex-start; gap: 0; }
+.nw-facts-stacked dt { font-size: 13px; }
+.nw-facts-stacked dd { text-align: left; overflow-wrap: break-word; }
+
 /* Empty state with a hint to the next step */
 .nw-empty {
   display: grid;
@@ -740,7 +800,8 @@ textarea.form-control { min-height: auto; }
   border: 1px dashed var(--nw-border);
   border-radius: 12px;
 }
-.nw-empty .bi { font-size: 32px; color: var(--nw-accent-text); }
+/* Only the icon of the state itself: icons inside its buttons keep the color of the button */
+.nw-empty > .bi { font-size: 32px; color: var(--nw-accent-text); }
 .nw-empty p { margin: 0; max-width: 42ch; color: var(--nw-text-muted); }
 
 /* Forms in cards with a legend as heading. The legend floats like in Bootstrap, so it sits inside the
@@ -768,7 +829,7 @@ textarea.form-control { min-height: auto; }
 .nw-icon { color: var(--nw-accent-text); font-size: 20px; flex: none; }
 .nw-entry-heading { background: var(--nw-bg-2); }
 /* Brief highlight of a piece that was added twice in a folder */
-.nw-entry-flash { background: var(--nw-accent-subtle); outline: 2px solid var(--nw-accent); outline-offset: -2px; }
+.nw-entry-flash { background: var(--nw-accent-subtle); outline: 2px solid var(--nw-accent-text); outline-offset: -2px; }
 .nw-entry-heading strong { text-transform: uppercase; letter-spacing: 0.04em; font-size: 13px; color: var(--nw-text-muted); }
 .nw-entry-text { display: flex; gap: 8px; padding: 0 14px 10px 48px; }
 .nw-drag {
@@ -916,6 +977,8 @@ textarea.form-control { min-height: auto; }
 .nw-checks-list .form-check-input { margin-top: 2px; }
 .nw-checks-list .form-check-label { padding: 0; }
 .nw-check-text { flex: 1; min-width: 0; }
+/* One checkbox per row in a modal or a settings block (offices of the committee); the rows keep their 44 px */
+.nw-checks-one { grid-template-columns: 1fr; gap: 0; }
 
 /* Tiles of the start page and the group overview: whole tile is the link, at least 56 px high */
 .nw-tiles { display: grid; grid-template-columns: 1fr; gap: 12px; list-style: none; padding: 0; margin: 0; }
@@ -1030,6 +1093,8 @@ a.nw-figure:hover { background: var(--nw-bg-3); color: var(--nw-text); }
   color: var(--nw-text);
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
 }
+/* Error and warning toasts hidden while a modal is open (toasts.js, #786), shown again after it */
+.nw-toast-parked { display: none; }
 .nw-toast-success { --nw-toast-color: var(--bs-success); }
 .nw-toast-info { --nw-toast-color: var(--nw-accent); }
 .nw-toast-warning { --nw-toast-color: var(--bs-warning); }
@@ -1043,6 +1108,32 @@ a.nw-figure:hover { background: var(--nw-bg-3); color: var(--nw-text); }
 }
 .nw-toast-body .bi { flex: none; color: var(--nw-toast-color); }
 .nw-toast-body > span { flex: 1; }
+
+/* Close cross (.btn-close) of modals, offcanvas panels, toasts and alerts (#788): Bootstrap makes it 32 px,
+   below the touch target. The hit area is --nw-touch square, the icon stays 14 px. The colour and the
+   dark-mode inversion come from Bootstrap's own filter variable, which is left alone. The negative
+   margins keep the header as high as before and the cross at its old place (16 px header padding,
+   the 44 px button reaches 2 px from the edge). */
+.btn-close {
+  box-sizing: border-box;
+  width: var(--nw-touch);
+  height: var(--nw-touch);
+  min-width: var(--nw-touch);
+  padding: 0;
+  background-size: 14px auto;
+}
+.modal-header .btn-close, .offcanvas-header .btn-close {
+  padding: 0;
+  margin: -0.5rem -0.875rem -0.5rem auto;
+}
+.toast-header .btn-close, .nw-toast-body .btn-close {
+  margin: -8px -8px -8px 0;
+}
+.alert-dismissible .btn-close {
+  padding: 0;
+  top: 0.25rem;
+  right: 0.25rem;
+}
 
 /* ---------- Sidebar ----------
    Desktop (from 1200 px): a fixed column, always expanded (256 px). Tablet: the icon rail (72 px),
@@ -1562,8 +1653,6 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 /* Inventory photos and documents (#203) */
 .nw-att-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .nw-att-tile { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-/* An open management panel takes the whole row, a narrow tile would squeeze the form */
-.nw-att-tile:has(details[open]) { grid-column: 1 / -1; }
 .nw-att-thumb {
   display: flex;
   align-items: center;
@@ -1577,7 +1666,6 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
   font-size: 2rem;
 }
 .nw-att-thumb:hover { border-color: var(--nw-accent); }
-.nw-att-tile:has(details[open]) .nw-att-thumb { max-width: 200px; width: 100%; }
 .nw-att-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .nw-att-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .nw-att-name { overflow-wrap: anywhere; }
@@ -1596,8 +1684,9 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
   font-size: 1.4rem;
 }
 .nw-att-doc-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.nw-att-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 8px; }
-.nw-att-actions form { margin: 0; }
+/* Cover, receipt and delete in the manage dialog of an attachment (#763): the buttons keep touch size and wrap */
+.nw-att-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-att-actions .btn { min-height: var(--nw-touch); }
 .nw-att-upload { height: 100%; }
 
 /* Cover thumbnail in the inventory list (#203): a fixed box, so rows without a photo keep the column */
@@ -1639,9 +1728,8 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-count-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .nw-count-actions .btn, .nw-count-actions .form-control { min-height: var(--nw-touch); }
 .nw-count-qty { width: 7rem; flex: none; }
-.nw-count-more { margin-top: 8px; }
-.nw-count-more summary { min-height: var(--nw-touch); display: flex; align-items: center; cursor: pointer; color: var(--nw-accent-text); }
-.nw-count-more .btn { min-height: var(--nw-touch); }
+/* Opens the dialog "Zustand und Bemerkung" (#763): a link-style button of touch size */
+.nw-count-more { display: inline-flex; align-items: center; min-height: var(--nw-touch); margin-top: 4px; padding-left: 0; color: var(--nw-accent-text); }
 .nw-count-pick { margin: 0 0 12px; padding: 0; list-style: none; }
 .nw-count-pick li { min-height: var(--nw-touch); display: flex; align-items: center; gap: 8px; }
 .nw-count-pick .form-check { padding-left: 0; margin: 0; }
@@ -1714,7 +1802,7 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-gantt-name-group { font-weight: 600; }
 .nw-gantt-name-dropped a { color: var(--nw-text-muted); text-decoration: line-through; }
 .nw-gantt-scroll { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
-.nw-gantt-scroll:focus-visible { outline: 2px solid var(--nw-accent); outline-offset: -2px; }
+.nw-gantt-scroll:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: -2px; }
 .nw-gantt-svg { max-width: none; }
 .nw-gantt-stripe { fill: var(--nw-bg-2); }
 .nw-gantt-weekend { fill: var(--nw-bg-3); fill-opacity: 0.6; }
@@ -1794,7 +1882,7 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-role-choices { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .nw-role-choice { display: flex; align-items: flex-start; gap: 12px; min-height: var(--nw-touch); margin: 0; padding: 10px 12px; border: 1px solid var(--nw-border); border-radius: 10px; cursor: pointer; }
 .nw-role-choice:hover { background: var(--nw-accent-subtle); }
-.nw-role-choice:focus-within { outline: 2px solid var(--nw-accent); outline-offset: 2px; }
+.nw-role-choice:focus-within { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; }
 .nw-role-choice .form-check-input { flex: none; margin: 2px 0 0; width: 1.25rem; height: 1.25rem; float: none; }
 .nw-role-choice .form-check-input:checked { background-color: var(--nw-accent); border-color: var(--nw-accent); }
 .nw-role-choice .nw-check-text { display: flex; flex-direction: column; gap: 2px; }
@@ -1858,14 +1946,12 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-task-badges:empty { display: none; }
 .nw-task-edit { flex: none; }
 .nw-task-more { padding: 0 14px 8px var(--nw-touch); }
-.nw-task-more > summary { cursor: pointer; color: var(--nw-text-muted); font-size: 14px; min-height: 32px; }
+.nw-task-more .nw-actions { margin-top: 4px; }
+.nw-task-more summary { cursor: pointer; color: var(--nw-text-muted); font-size: 14px; min-height: 32px; }
 .nw-task-notes { margin: 4px 0 8px; padding: 0; list-style: none; }
 .nw-task-notes li { padding: 6px 0; border-bottom: 1px solid var(--nw-border); }
 .nw-task-notes li:last-child { border-bottom: 0; }
 .nw-task-notes p { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
-.nw-task-form { margin-top: 8px; align-items: center; }
-.nw-task-form .form-label { margin: 0; }
-.nw-task-form .form-select { width: auto; }
 .nw-task-filter > div { min-width: 0; }
 .nw-task-filter .form-select { width: auto; max-width: 100%; }
 /* "wartet auf" under a task or milestone (#445) */
@@ -1944,11 +2030,10 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-shift-free { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .nw-shift-free span { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; border: 1px dashed var(--nw-border); border-radius: 6px; color: var(--nw-text-muted); font-weight: 600; }
 .nw-shift-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.nw-shift-editing { border-color: var(--nw-accent-text); }
-.nw-shift-editing .nw-shift-entry { justify-content: space-between; }
 .nw-shift-entry-forms { display: flex; flex-wrap: wrap; gap: 4px; }
-.nw-shift-add { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--nw-border); }
-.nw-shift-add .form-control, .nw-shift-add .form-select { min-height: 36px; }
+.nw-shift-add { display: grid; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--nw-border); }
+.nw-shift-assign .nw-shift-entry { justify-content: space-between; }
+.nw-shift-assign fieldset.nw-shift-times legend { grid-column: 1 / -1; margin: 0; }
 .nw-shift-times { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .nw-shift-overlap { color: var(--bs-warning-text-emphasis); }
 /* Setup of days and areas: each row a form whose fields wrap on phones */
@@ -2140,3 +2225,236 @@ html[data-nw-sidebar="collapsed"] .nw-sidebar { width: var(--nw-side-rail); }
 .nw-rank-count { color: var(--nw-text-muted); font-variant-numeric: tabular-nums; }
 .nw-rank-bar { grid-column: 1 / -1; display: block; width: 100%; height: 6px; }
 .nw-rank-track { fill: var(--nw-bg-3); }
+
+/* Minutes of a committee meeting (#595): attendance buttons, jump bar, result fields, save conflict */
+.nw-attendance-row { flex-wrap: wrap; gap: 8px 12px; }
+.nw-attendance-name { min-width: 8rem; font-weight: 600; }
+.nw-attendance-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-attendance-choices .btn:not(.nw-icon-btn) { min-width: 5.5rem; }
+.nw-attendance-choices .nw-icon-btn { min-width: var(--nw-touch); }
+/* Buttons below the header facts and the attendance list keep a gap on every width */
+.nw-minute-actions { margin-top: 12px; }
+/* Documents and links of one agenda item (#599): a quiet block below the text of the item */
+.nw-item-documents { padding-top: 8px; border-top: 1px solid var(--nw-border); }
+/* Four facts of the header in two rows of two from tablet up, so every cell has its line (three columns left a gap) */
+@media (min-width: 1200px) {
+  .nw-facts-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.nw-jumpbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.nw-jumpbar .btn { display: inline-flex; align-items: center; gap: 6px; min-width: var(--nw-touch); justify-content: center; }
+.nw-jump-dot { width: 10px; height: 10px; border: 2px solid var(--nw-text-muted); border-radius: 50%; }
+.nw-jumpbar [data-done] .nw-jump-dot { background: var(--nw-accent); border-color: var(--nw-accent); }
+.nw-jump-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.nw-minute-item { scroll-margin-top: calc(var(--nw-header-height) + 72px); }
+.nw-minute-item textarea { min-height: 8rem; font-size: 16px; }
+.nw-outcome-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-outcome-choices .btn { min-height: var(--nw-touch); }
+/* The chosen outcome shows in the accent like a primary button, not in Bootstrap's grey (#755): grey read as "disabled" */
+.nw-outcome-choices .btn-check:checked + .btn { background-color: var(--nw-accent); border-color: var(--nw-accent); color: #fff; }
+.nw-checksum { overflow-wrap: anywhere; color: var(--nw-text); }
+#minutes-status[data-state="offline"], #minutes-status[data-state="failed"], #minutes-status[data-state="conflict"] { color: var(--bs-danger-text-emphasis); font-weight: 600; }
+.nw-conflict { padding: 12px; border: 1px solid var(--nw-border); border-left: 4px solid var(--bs-warning); border-radius: var(--nw-radius); background: var(--nw-bg-1); }
+.nw-conflict-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 768px) {
+  .nw-conflict-grid { grid-template-columns: 1fr 1fr; }
+}
+.nw-minute-text { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 10px; border: 1px solid var(--nw-border); border-radius: var(--nw-radius); background: var(--nw-bg); color: var(--nw-text); }
+@media (max-width: 575.98px) {
+  .nw-attendance-choices { width: 100%; }
+  .nw-attendance-choices .btn:not(.nw-icon-btn) { flex: 1 1 40%; }
+}
+
+/* Tasks and decisions of the committee (#597): the lists below an agenda item, the checkbox lists of the dialogs
+   (people, earlier decisions) that scroll instead of growing the dialog, and the text of a decision */
+.nw-item-work { padding-top: 12px; border-top: 1px solid var(--nw-border); }
+.nw-checks-scroll { max-height: 14rem; overflow-y: auto; padding: 4px 12px; border: 1px solid var(--nw-border); border-radius: var(--nw-radius); }
+.nw-checks-list.nw-checks-scroll .form-check { align-items: center; min-height: var(--nw-touch); padding: 0; }
+.nw-checks-list.nw-checks-scroll .form-check-label { padding: 10px 0; overflow-wrap: anywhere; }
+.nw-checks .form-check[hidden] { display: none; }
+/* On a phone the dialog itself scrolls: no second scroll area inside it */
+@media (max-width: 767.98px) {
+  .nw-checks-scroll { max-height: none; overflow-y: visible; }
+}
+.nw-decision { flex-wrap: wrap; }
+.nw-decision > .nw-grow { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+/* Reading text of a decision: no field look, it is not an input */
+.nw-decision-text { margin: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nw-decision-number { font-variant-numeric: tabular-nums; }
+
+/* Projects of the organisation linked to agenda items and decisions (#772): the list below an item, the collapsible state
+   of a project and the dialog that searches projects */
+.nw-item-projects { padding-top: 12px; border-top: 1px solid var(--nw-border); }
+.nw-project-link { margin-bottom: 8px; }
+.nw-project-link > .nw-row { flex-wrap: wrap; }
+.nw-project-link > .nw-row > .nw-grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.nw-stand-box { margin: 4px 14px 8px; padding: 8px 12px; border: 1px solid var(--nw-border); border-radius: var(--nw-radius); background: var(--nw-bg); }
+.nw-stand-box > summary { min-height: var(--nw-touch); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.nw-stand-content { min-height: 1.5rem; }
+.nw-stand-head { margin: 12px 0 4px; font-size: 0.95rem; }
+.nw-stand-list { margin-bottom: 4px; }
+.nw-stand-entry { padding: 4px 0; overflow-wrap: anywhere; }
+.nw-stand-adopt { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--nw-border); }
+.nw-project-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.nw-project-pick > .nw-grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.nw-decision-projects { margin-top: 4px; }
+/* Touch targets (#772): "Lösen", the name of a project and the links of "Besprochen im Ausschuss" are at least 44 px high */
+.nw-project-link .nw-icon-btn { min-width: var(--nw-touch); min-height: var(--nw-touch); }
+.nw-project-link a.nw-touch-link, .nw-place-link { display: inline-flex; align-items: center; min-height: var(--nw-touch); }
+/* Inside the inline-flex link the blanks around the dot collapse, so the separator carries its own space */
+.nw-place-sep { margin-inline: .35em; }
+
+/* Quorum and rules of procedure of the committee (#754): the header "beschlussfähig · 7 von 12" wraps, the suggestion
+   for the chair sits on its own line; the field "Stichentscheid" of the dialog "Beschluss" only shows on a tie the
+   fragment under the votes reports (data-tie) */
+.nw-quorum { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 12px 0; }
+.nw-quorum-chair { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.nw-quorum .btn { min-height: var(--nw-touch); min-width: var(--nw-touch); }
+.nw-proposal { overflow-wrap: anywhere; }
+.nw-proposal-box:empty { display: none; }
+.nw-casting-vote { display: none; }
+.modal-content:has([data-tie]) .nw-casting-vote { display: block; }
+
+/* Candidates of a result (#755): tick, name and votes run as one line of text; the name is a span, not a `strong`, because
+   `.nw-grow strong` would make it a block of its own */
+.nw-candidates li { overflow-wrap: anywhere; }
+.nw-candidates .nw-candidate-name { font-weight: 600; }
+.nw-candidates .bi { color: var(--nw-accent-text); }
+
+/* Meeting templates (#755): the title wraps beside its badges instead of running under them; a button row marked
+   `nw-actions-stack` has one button per row on a phone because its labels are long words that do not fit half the width
+   (!important: the rules for button rows above are more specific) */
+.nw-template-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 575.98px) {
+  .nw-actions.nw-actions-stack { grid-template-columns: minmax(0, 1fr) !important; }
+  .nw-actions.nw-actions-stack > * { grid-column: auto !important; }
+}
+
+/* Appointments, invitations and birthdays of the committee (#596): the badges wrap beside the title, the status
+   buttons keep the 44 px tap size and wrap as a group instead of overflowing */
+.nw-appointment { flex-wrap: wrap; align-items: flex-start; }
+.nw-appointment > .nw-grow { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.nw-appointment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.nw-status-buttons { margin-top: 8px; }
+.nw-status-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.nw-status-buttons .btn { min-height: var(--nw-touch); }
+.nw-birthday-tick { flex: none; margin: 0; }
+.nw-birthday-tick .nw-icon-btn { min-width: var(--nw-touch); }
+/* Folded list of past entries: the summary is a full-size tap target */
+.nw-fold > summary { display: flex; align-items: center; gap: 8px; min-height: var(--nw-touch); cursor: pointer; }
+.nw-fold > summary h2 { margin: 0; }
+.nw-fold > summary:focus-visible { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; }
+/* A long hint ("Am selben Wochenende wie …") wraps inside its badge instead of running out of the row */
+.nw-appointment-head .nw-badge { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+/* "Ersetzt durch ...": one line with an ellipsis, the full text is the tooltip */
+.nw-appointment-head .nw-badge-replaced { display: inline-block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; max-width: min(100%, 22rem); }
+.nw-block h4 { margin-bottom: 8px; }
+
+/* Topic store of the committee (#598): the box to pick a topic keeps a touch target (its label covers the whole area),
+   long titles wrap at the word and the icon buttons wrap below the text on a narrow screen instead of squeezing it */
+.nw-topic-pick { position: relative; display: flex; align-items: center; justify-content: center; min-width: var(--nw-touch); min-height: var(--nw-touch); margin: 0; padding: 0; }
+.nw-topic-pick .form-check-input { float: none; margin: 0; width: 1.4rem; height: 1.4rem; }
+.nw-topic-pick-label { position: absolute; inset: 0; margin: 0; font-size: 0; cursor: pointer; }
+.nw-topic-title { overflow-wrap: break-word; }
+.nw-topic { align-items: flex-start; flex-wrap: wrap; }
+.nw-topic > .nw-grow { flex: 1 1 12rem; min-width: 0; }
+/* On a phone the links of the topic store are touch targets of the full height (#598) */
+@media (max-width: 767.98px), (pointer: coarse) {
+  .nw-touch-link { display: inline-flex; align-items: center; min-height: var(--nw-touch); }
+}
+/* Documents of a meeting (#599): the remove button is a full touch target, the rows wrap their links on a narrow screen */
+.nw-document-row { flex-wrap: wrap; }
+.nw-document-row > .nw-grow { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.nw-document-row .nw-icon-btn { min-width: var(--nw-touch); min-height: var(--nw-touch); }
+/* Start page and search of the committee (#600): cards in one column on a phone, two from the desktop on, the wide card
+   (next meeting) over both. Cards may shrink so a long title wraps instead of widening the page. */
+.nw-committee-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 24px; }
+.nw-committee-cards > .nw-card { min-width: 0; overflow-wrap: anywhere; }
+.nw-committee-cards .nw-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.nw-committee-cards .nw-card-title .bi { color: var(--nw-accent-text); }
+@media (min-width: 992px) {
+  .nw-committee-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nw-committee-cards > .nw-card-wide { grid-column: 1 / -1; }
+}
+/* A hit of the search: kind and status as badges, the excerpt in the text colour with the found words marked */
+.nw-hit > a { align-items: flex-start; }
+.nw-hit .nw-grow { min-width: 0; overflow-wrap: anywhere; }
+.nw-hit-badges { margin: 0 0 4px; }
+.nw-hit-excerpt { color: var(--nw-text); }
+.nw-hit mark { padding: 0 0.15em; border-radius: 3px; background: var(--nw-accent-subtle); color: inherit; font-weight: 600; }
+.nw-hit > a > .bi { align-self: center; }
+
+/* Regulations of the club (#752): a paragraph with its number in a narrow column, anchors that stop below the top bar,
+   the table of contents in one column on a phone and two from the tablet on, the pickers of the comparison stacked */
+.nw-bylaw-section, .nw-bylaw-paragraph { scroll-margin-top: calc(var(--nw-topbar-height) + 16px); }
+.nw-bylaw-paragraph { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr); gap: 8px; padding: 4px 0; }
+.nw-bylaw-paragraph:target, .nw-bylaw-section:target { outline: 2px solid var(--nw-accent-text); outline-offset: 2px; border-radius: 6px; }
+.nw-bylaw-number { color: var(--nw-text-muted); text-decoration: none; font-variant-numeric: tabular-nums; }
+.nw-bylaw-link { color: var(--nw-text-muted); text-decoration: none; margin-left: 4px; }
+.nw-bylaw-toc { margin: 0; padding-left: 1.6rem; display: grid; gap: 4px; }
+.nw-bylaw-toc a { overflow-wrap: anywhere; }
+/* Touch targets of the reading page on a phone: links of the contents, the way back and the list of versions are at least
+   44 px high (#752); links inside the text of a paragraph stay inline. */
+@media (max-width: 767.98px) {
+  .nw-bylaw-toc { gap: 0; }
+  .nw-bylaw-toc a, .nw-bylaw-nav a, .nw-bylaw-versions .nw-grow a { display: inline-flex; align-items: center; min-height: 44px; }
+  .nw-bylaw-toc a { display: flex; }
+}
+@media (min-width: 768px) { .nw-bylaw-toc { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; } }
+.nw-bylaw-pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: end; }
+@media (min-width: 768px) { .nw-bylaw-pick { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; } }
+.nw-bylaw-diff { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+/* Marks of the comparison: the subtle success and danger colours, readable on light and dark; the strike and the
+   underline carry the meaning where colour is not seen */
+.nw-diff-ins { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis); text-decoration: underline; text-decoration-thickness: 1px; border-radius: 3px; padding: 0 2px; }
+.nw-diff-del { background: var(--bs-danger-bg-subtle); color: var(--bs-danger-text-emphasis); text-decoration: line-through; border-radius: 3px; padding: 0 2px; }
+
+/* Signing the minutes (#756): the drawing field in the dialog and the stored drawings. The drawing area is 600 units wide
+   and as tall as the field is (committee-signature.js reads the shape and sets the viewBox), so the field may take the
+   room the dialog has: a tall field on a phone held upright, a wide one sideways. Where the dialog fills the screen (a
+   phone upright, a phone sideways) the field takes the height that is left and the buttons stay in view; elsewhere it
+   has a fixed height. touch-action: none only on the field, so the page scrolls everywhere else. Strokes take the colour
+   of the text, so a drawing stored without a colour reads in both themes. */
+.nw-signature-modal .modal-body { display: flex; flex-direction: column; min-height: 0; }
+.nw-signature-pad {
+  width: 100%;
+  height: clamp(180px, 40vh, 320px);
+  margin-inline: auto;
+  border: 1px dashed var(--nw-text-muted);
+  border-radius: var(--nw-radius);
+  background: var(--nw-bg-1);
+  overflow: hidden;
+}
+.nw-signature-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.nw-signature-baseline { stroke: var(--nw-border); stroke-width: 1.5; stroke-dasharray: 6 6; }
+.nw-signature-path { fill: none; stroke: var(--nw-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.nw-signature-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.nw-signature-view { width: 100%; max-width: 280px; height: auto; max-height: 120px; color: var(--nw-text); }
+.nw-signature-view .nw-signature-path { stroke-width: 2.5; }
+.nw-signature-row { flex-wrap: wrap; }
+.nw-signature-card { overflow-wrap: anywhere; }
+@media (max-width: 575.98px) {
+  .nw-signature-row .btn { width: 100%; }
+  .nw-signature-view { max-width: 100%; }
+}
+@media (max-width: 575.98px) {
+  .nw-signature-pad { flex: 1 1 auto; height: auto; min-height: 180px; }
+}
+/* A phone held sideways: the dialog fills the screen, the explanation above the field goes, the field takes what is left */
+@media (orientation: landscape) and (max-height: 500px) {
+  .nw-signature-modal .modal-dialog { max-width: none; width: 100%; height: 100%; margin: 0; }
+  .nw-signature-modal .modal-content { height: 100%; border-radius: 0; border: 0; }
+  .nw-signature-modal .modal-header, .nw-signature-modal .modal-footer { padding-block: 6px; }
+  .nw-signature-modal .modal-body { flex: 1 1 auto; padding-block: 8px; overflow: auto; }
+  .nw-signature-modal .nw-signature-intro { display: none; }
+  .nw-signature-pad { flex: 1 1 auto; height: auto; min-height: 90px; }
+}
+

@@ -35,6 +35,12 @@ IMMUTABLE = "public, max-age=31536000, immutable"
 #: Header value for everything that must be revalidated before use.
 REVALIDATE = "no-cache"
 
+#: CSP for SVG files under ``/static``. The favicons carry an inline ``<style>`` for the dark mode
+#: (Safari applies the page-wide CSP to them and would block it), so ``style-src 'unsafe-inline'``
+#: is allowed; ``sandbox`` and ``default-src 'none'`` keep scripts and external loads out when
+#: somebody opens the file directly. Same policy as the group logos (``LOGO_HEADERS``).
+SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+
 #: Directory mounted at ``/static``.
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -119,7 +125,10 @@ def install_versioned_url_for(env: Any, static_dir: Path) -> None:
 
 
 class VersionedStaticFiles(StaticFiles):
-    """``StaticFiles`` that sets ``Cache-Control`` by whether the URL carries the current hash."""
+    """``StaticFiles`` that sets ``Cache-Control`` by whether the URL carries the current hash.
+
+    SVG files additionally get :data:`SVG_CSP` (#829).
+    """
 
     def file_response(
         self,
@@ -128,13 +137,13 @@ class VersionedStaticFiles(StaticFiles):
         scope: Scope,
         status_code: int = 200,
     ) -> Response:
-        """Builds the response and sets ``Cache-Control``, also on a 304.
+        """Builds the response and sets ``Cache-Control`` (and the CSP of SVGs), also on a 304.
 
         :param full_path: File to serve.
         :param stat_result: Result of ``os.stat`` for the file.
         :param scope: ASGI scope, its query string holds ``v``.
         :param status_code: Status of the full response.
-        :return: File response or 304 with the cache header set.
+        :return: File response or 304 with the cache header set, SVGs with their own CSP.
         """
         response = super().file_response(full_path, stat_result, scope, status_code)
         # latin-1 never fails on raw bytes, same as Starlette's query parsing
@@ -143,6 +152,9 @@ class VersionedStaticFiles(StaticFiles):
         current = file_hash(Path(full_path))
         immutable = bool(requested) and requested == current
         response.headers["Cache-Control"] = IMMUTABLE if immutable else REVALIDATE
+        if str(full_path).lower().endswith(".svg"):
+            # the security middleware only fills in a CSP when the response has none
+            response.headers["Content-Security-Policy"] = SVG_CSP
         return response
 
 

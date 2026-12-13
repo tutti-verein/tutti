@@ -1,0 +1,85 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Meeting templates of the committee in the administration (#593, list_templates in template_routes.py). Receives
+   ``rows`` (template, number of rubrics; the default first), ``base`` and ``committee_base``. A template is the blueprint a meeting is
+   made from; changing it never touches a meeting. #}
+{% extends "admin/group_base.html" %}
+{% from "ausschuss/_template_fields.html" import fields %}
+{% block admin_title %}{{ _("Sitzungsvorlagen") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Sitzungsvorlagen") }}</h1>
+    <p>{{ _("Der Aufbau einer Sitzung: Titel, Ort, Uhrzeit und die Rubriken der Tagesordnung. Eine Vorlage ist der Standard für neue Sitzungen.") }}</p>
+  </div>
+  <div class="nw-actions nw-actions-stack">
+    {# The preset of a general meeting (#755); pressing it twice adds nothing #}
+    <form method="post" action="{{ committee_base }}/assembly-template">
+      {% include "_csrf.html" %}
+      <button class="btn btn-outline-secondary"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Vorlage Mitgliederversammlung anlegen") }}</button>
+    </form>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#new-template-modal"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Neue Vorlage") }}</button>
+  </div>
+</div>
+
+{% if rows %}
+<div class="d-grid gap-3">
+  {% for template, count in rows %}
+  <div class="nw-card" id="template-{{ template.id }}">
+    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+      <a class="nw-grow nw-template-title nw-touch-link" href="{{ base }}/{{ template.id }}"><strong>{{ template.name }}</strong></a>
+      <span>{% if template.kind.value == "general_assembly" %}<span class="nw-badge nw-badge-accent">{{ _("Mitgliederversammlung") }}</span> {% endif %}{% if template.is_default %}<span class="nw-badge nw-badge-accent">{{ _("Standard") }}</span>{% endif %}</span>
+    </div>
+    <p class="nw-muted mb-2 mt-1">
+      {{ ngettext("%(num)s Rubrik", "%(num)s Rubriken", count) }}
+      {% if template.title %} · {{ template.title }}{% endif %}
+      {% if template.location %} · {{ template.location }}{% endif %}
+      {% if template.starts_at %} · {{ template.starts_at.strftime("%H:%M") }}{% if template.ends_at %}–{{ template.ends_at.strftime("%H:%M") }}{% endif %}{% endif %}
+    </p>
+    <div class="nw-actions">
+      <form method="post" action="{{ base }}/{{ template.id }}/delete" data-confirm="{{ _("Vorlage „%(name)s“ wirklich löschen? Sitzungen, die daraus entstanden sind, bleiben unverändert.", name=template.name) }}">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}<span class="visually-hidden"> {{ template.name }}</span></button>
+      </form>
+      <form method="post" action="{{ base }}/{{ template.id }}/copy">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-copy" aria-hidden="true"></i> {{ _("Kopieren") }}<span class="visually-hidden"> {{ template.name }}</span></button>
+      </form>
+      {% if not template.is_default %}
+      <form method="post" action="{{ base }}/{{ template.id }}/default">
+        {% include "_csrf.html" %}
+        <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-star" aria-hidden="true"></i> {{ _("Als Standard") }}<span class="visually-hidden"> {{ template.name }}</span></button>
+      </form>
+      {% endif %}
+      <a class="btn btn-sm btn-primary" href="{{ base }}/{{ template.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-files" aria-hidden="true"></i>
+  <strong>{{ _("Noch keine Vorlagen.") }}</strong>
+  <p>{{ _("Lege eine Vorlage an und füge ihr danach die Rubriken deiner Tagesordnung hinzu. Die erste Vorlage ist automatisch der Standard.") }}</p>
+</div>
+{% endif %}
+
+<div class="modal fade" id="new-template-modal" tabindex="-1" aria-labelledby="new-template-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-template-title">{{ _("Neue Vorlage") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {{ fields("new-template") }}
+        <p class="form-text mt-3">{{ _("Die Rubriken fügst du auf der nächsten Seite hinzu.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Anlegen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

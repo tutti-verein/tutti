@@ -10,10 +10,13 @@ description, the permissions and an empty start page; tables get the prefix
 imported when the app asks for them.
 """
 
+from collections.abc import Callable
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
+from sqlalchemy.orm import Session
 
+from tutti.config import Settings
 from tutti.i18n import _l
 from tutti.modules import ModuleSpec, NavEntry, OverviewArea, OverviewTile
 from tutti.modules.ausschuss.access import (
@@ -21,9 +24,17 @@ from tutti.modules.ausschuss.access import (
     OWN,
     READ,
     RELEASE,
+    SATZUNG,
     TEMPLATES,
     WRITE,
 )
+from tutti.modules.ausschuss.export_restrict import restrict_committee
+from tutti.modules.ausschuss.history import HISTORY_KINDS
+from tutti.modules.ausschuss.personal import MINE_PATH, PERSONAL_TASKS, personal_tiles
+from tutti.modules.ausschuss.project_links import PROJECT_DISCUSSIONS
+from tutti.modules.ausschuss.stats import STAT_FIGURES, overview_figures, stat_snapshot
+from tutti.modules.ausschuss.table_export import TABLE_SCHEMAS, committee_tables
+from tutti.modules.ausschuss.transfer import ACCOUNT_TRANSFER
 from tutti.permissions import Permission
 
 
@@ -32,9 +43,91 @@ def _load_routers() -> list[APIRouter]:
 
     :return: routers below ``/g/{slug}/committee``
     """
+    from tutti.modules.ausschuss.appointment_routes import router as appointment_router
+    from tutti.modules.ausschuss.assembly_document_routes import router as assembly_document_router
+    from tutti.modules.ausschuss.assembly_result_routes import router as assembly_result_router
+    from tutti.modules.ausschuss.assembly_routes import router as assembly_router
+    from tutti.modules.ausschuss.bylaw_routes import router as bylaw_router
+    from tutti.modules.ausschuss.decision_routes import router as decision_router
+    from tutti.modules.ausschuss.document_routes import router as document_router
+    from tutti.modules.ausschuss.election_routes import router as election_router
+    from tutti.modules.ausschuss.import_routes import router as import_router
+    from tutti.modules.ausschuss.meeting_routes import router as meeting_router
+    from tutti.modules.ausschuss.minutes_routes import router as minutes_router
+    from tutti.modules.ausschuss.office_routes import router as office_router
+    from tutti.modules.ausschuss.pdf_routes import router as pdf_router
+    from tutti.modules.ausschuss.project_link_routes import router as project_link_router
+    from tutti.modules.ausschuss.quorum_routes import router as quorum_router
+    from tutti.modules.ausschuss.reminder_routes import router as reminder_router
     from tutti.modules.ausschuss.routes import router
+    from tutti.modules.ausschuss.rubric_routes import router as rubric_router
+    from tutti.modules.ausschuss.seat_routes import router as seat_router
+    from tutti.modules.ausschuss.signing_routes import (
+        settings_router as signing_settings_page_router,
+    )
+    from tutti.modules.ausschuss.task_routes import router as task_router
+    from tutti.modules.ausschuss.template_routes import router as template_router
+    from tutti.modules.ausschuss.topic_routes import router as topic_router
 
-    return [router]
+    return [
+        router,
+        # Before the template router: ``/assembly-template`` must not be read as a template id
+        assembly_router,
+        assembly_result_router,
+        assembly_document_router,
+        meeting_router,
+        minutes_router,
+        rubric_router,
+        template_router,
+        bylaw_router,
+        seat_router,
+        office_router,
+        election_router,
+        appointment_router,
+        task_router,
+        decision_router,
+        project_link_router,
+        topic_router,
+        document_router,
+        import_router,
+        pdf_router,
+        quorum_router,
+        signing_settings_page_router,
+        reminder_router,
+    ]
+
+
+def _load_personal_routers() -> list[APIRouter]:
+    """Imports and returns the page routers about the member's own tasks (#597).
+
+    :return: the router below ``/g/{slug}/committee/mine``
+    """
+    from tutti.modules.ausschuss.assembly_member_routes import router as assembly_member_router
+    from tutti.modules.ausschuss.bylaw_read_routes import router as bylaw_read_router
+    from tutti.modules.ausschuss.mine_routes import router
+    from tutti.modules.ausschuss.signing_routes import router as signing_router
+
+    # The regulations are read by every member (#752): the router names its rights itself; so does
+    # the signing of minutes (#756), open to the people asked to sign (``ausschuss.eigene`` alone)
+    return [router, bylaw_read_router, assembly_member_router, signing_router]
+
+
+def _load_personal_api_routers() -> list[APIRouter]:
+    """Imports and returns the JSON routers of the member's own things (#597, #752).
+
+    :return: the routers below ``/api/v1/g/{slug}/committee/mine`` and ``…/bylaws``
+    """
+    from tutti.modules.ausschuss.assembly_member_api import router as assembly_member_router
+    from tutti.modules.ausschuss.bylaw_pdf_api import router as bylaw_pdf_router
+    from tutti.modules.ausschuss.bylaws_api import router as bylaws_router
+    from tutti.modules.ausschuss.mine_api import router
+    from tutti.modules.ausschuss.signing_api import personal_router as signing_router
+
+    # The signatures of minutes are asked of people who may hold ``ausschuss.eigene`` alone (#756)
+    # The regulations are open to members without ``ausschuss.lesen`` (#752): every route names
+    # its right, the registry checks the module switch only
+    # The PDF routes come first: ``…/versions/{id}.pdf`` would match ``…/versions/{id}`` otherwise
+    return [router, signing_router, bylaw_pdf_router, bylaws_router, assembly_member_router]
 
 
 def _load_api_routers() -> list[APIRouter]:
@@ -43,8 +136,80 @@ def _load_api_routers() -> list[APIRouter]:
     :return: routers below ``/api/v1/g/{slug}/committee``
     """
     from tutti.modules.ausschuss.api import router
+    from tutti.modules.ausschuss.appointments_api import router as appointments_router
+    from tutti.modules.ausschuss.assembly_api import router as assembly_router
+    from tutti.modules.ausschuss.decisions_api import router as decisions_router
+    from tutti.modules.ausschuss.documents_api import router as documents_router
+    from tutti.modules.ausschuss.import_api import router as import_api_router
+    from tutti.modules.ausschuss.meetings_api import router as meetings_router
+    from tutti.modules.ausschuss.minutes_api import router as minutes_router
+    from tutti.modules.ausschuss.offices_api import router as offices_router
+    from tutti.modules.ausschuss.overview_api import router as overview_router
+    from tutti.modules.ausschuss.pdf_api import router as pdf_api_router
+    from tutti.modules.ausschuss.project_links_api import router as project_links_router
+    from tutti.modules.ausschuss.reminders_api import router as reminders_router
+    from tutti.modules.ausschuss.search_api import router as search_router
+    from tutti.modules.ausschuss.setup_api import router as setup_router
+    from tutti.modules.ausschuss.signing_api import router as signing_settings_router
+    from tutti.modules.ausschuss.sync_api import router as sync_router
+    from tutti.modules.ausschuss.tasks_api import router as tasks_router
+    from tutti.modules.ausschuss.topics_api import router as topics_router
 
-    return [router]
+    return [
+        router,
+        setup_router,
+        offices_router,
+        meetings_router,
+        assembly_router,
+        minutes_router,
+        appointments_router,
+        tasks_router,
+        decisions_router,
+        project_links_router,
+        topics_router,
+        documents_router,
+        import_api_router,
+        pdf_api_router,
+        overview_router,
+        search_router,
+        sync_router,
+        signing_settings_router,
+        reminders_router,
+    ]
+
+
+def _start_workers(app: FastAPI) -> Callable[[], None] | None:
+    """Starts the thread that sends the reminders to the responsibles of topics (#842).
+
+    It follows ``IMPORT_WORKER`` like the other background jobs: with several instances it runs in
+    the worker process (``python -m tutti.worker``) instead. Several threads at once are safe, the
+    record of sent reminders keeps each person to one mail per meeting.
+
+    :param app: The app, its state holds the settings and the session factory.
+    :return: Function that stops the thread, ``None`` when ``IMPORT_WORKER`` is off.
+    """
+    from tutti.modules.ausschuss.reminders import ReminderWorker
+
+    if not app.state.settings.import_worker:
+        return None
+    worker = ReminderWorker(app.state.session_factory, app.state.settings)
+    worker.start()
+    return worker.stop
+
+
+def _housekeeping(db: Session, settings: Settings) -> int:
+    """Deletes birthdays a year after their day (#596), data of third persons.
+
+    :param db: Database session.
+    :param settings: Settings of the app.
+    :return: Number of birthdays deleted.
+    """
+    from tutti.clock import today
+    from tutti.modules.ausschuss.birthdays import purge_old_birthdays
+
+    deleted = purge_old_birthdays(db, today())
+    db.commit()
+    return deleted
 
 
 MODULE = ModuleSpec(
@@ -56,6 +221,14 @@ MODULE = ModuleSpec(
     ),
     load_routers=_load_routers,
     load_api_routers=_load_api_routers,
+    load_personal_routers=_load_personal_routers,
+    load_personal_api_routers=_load_personal_api_routers,
+    personal_tiles=personal_tiles,
+    personal_tasks=PERSONAL_TASKS,
+    # The organisation shows "Besprochen im Ausschuss" at a project (#772)
+    project_discussions=PROJECT_DISCUSSIONS,
+    start_workers=_start_workers,
+    housekeeping=_housekeeping,
     # No module role of its own: the standard role "Ausschuss" of the core (key ``committee``,
     # #658) already holds every module right, releasing and confidential items included, and a
     # second role of the same name is refused (``uq_roles_group_id_name``)
@@ -72,8 +245,16 @@ MODULE = ModuleSpec(
                 "Vertrauliche Punkte (Personal, Minderjährige, Finanzen Einzelner) "
                 "sehen und schreiben"
             ),
+            # Opt-out for AI assistants (#602): the MCP server delivers to the model provider
+            assistant_blocked=True,
         ),
         Permission(TEMPLATES, _l("Vorlagen, Rubriken und Besetzung des Ausschusses pflegen")),
+        # The regulations are for every member, the minutes are not (#752, decision of 12.12.2026)
+        Permission(
+            SATZUNG,
+            _l("Satzung und Ordnungen des Vereins lesen (geltende und frühere Fassungen)"),
+            for_members=True,
+        ),
         # Tasks also go to musicians outside the committee, who tick them off (11.12.2026)
         Permission(
             OWN,
@@ -83,8 +264,100 @@ MODULE = ModuleSpec(
         ),
     ),
     read_permission=READ,
-    # Further entries (meetings, topics, tasks, decisions; administration) come with their pages
-    nav=(NavEntry("ausschuss", _l("Übersicht"), "grid", "/committee", exact=True),),
+    nav=(
+        NavEntry("ausschuss", _l("Übersicht"), "grid", "/committee", exact=True),
+        NavEntry("ausschuss-search", _l("Suche"), "search", "/committee/search"),
+        NavEntry("ausschuss-meetings", _l("Sitzungen"), "calendar-event", "/committee/meetings"),
+        # Birthdays are a tab of the same page, so the entry stays active there (#596)
+        NavEntry(
+            "ausschuss-appointments",
+            _l("Termine"),
+            "calendar-check",
+            "/committee/appointments",
+            also_active=("/committee/birthdays",),
+        ),
+        NavEntry("ausschuss-topics", _l("Themen"), "bookmarks", "/committee/topics"),
+        NavEntry("ausschuss-tasks", _l("Aufgaben"), "list-check", "/committee/tasks"),
+        NavEntry("ausschuss-decisions", _l("Beschlüsse"), "journal-check", "/committee/decisions"),
+        # Elections due and the chronicle of the offices are one area (#753); the chronicle opens
+        # from the page of the elections
+        NavEntry(
+            "ausschuss-elections",
+            _l("Wahlen"),
+            "person-check",
+            "/committee/elections",
+            also_active=("/committee/office-history",),
+        ),
+        # The regulations are for every member, also without the read permission of the module
+        # (#752); whoever reads the module or maintains the regulations sees the entry as well
+        NavEntry(
+            "ausschuss-satzung",
+            _l("Satzung"),
+            "journal-bookmark",
+            "/committee/satzung",
+            permission=SATZUNG,
+            any_of=(READ, TEMPLATES),
+            standalone=True,
+        ),
+        # The general meetings of the club for members (#755), same rights as the regulations
+        NavEntry(
+            "ausschuss-assemblies",
+            _l("Mitgliederversammlungen"),
+            "people",
+            "/committee/assemblies",
+            permission=SATZUNG,
+            any_of=(READ, TEMPLATES),
+            standalone=True,
+        ),
+        # The member's own tasks from the minutes (#597), also for those who may not read them
+        NavEntry(
+            "ausschuss-mine",
+            _l("Sitzungsaufgaben"),
+            "check2-square",
+            MINE_PATH,
+            permission=OWN,
+            mine=True,
+            description=_l("Aufgaben, die dir im Ausschuss zugeteilt sind."),
+        ),
+    ),
+    # The setup of the committee belongs to the administration (decision of 07.12.2026, #593)
+    admin_nav=(
+        NavEntry(
+            "ausschuss-templates",
+            _l("Sitzungsvorlagen"),
+            "files",
+            "/committee/templates",
+            permission=TEMPLATES,
+        ),
+        NavEntry(
+            "ausschuss-rubrics",
+            _l("Rubriken"),
+            "tags",
+            "/committee/rubrics",
+            permission=TEMPLATES,
+        ),
+        NavEntry(
+            "ausschuss-bylaws",
+            _l("Satzung und Ordnungen"),
+            "journal-bookmark",
+            "/committee/bylaws",
+            permission=TEMPLATES,
+        ),
+        NavEntry(
+            "ausschuss-seats",
+            _l("Besetzung"),
+            "people",
+            "/committee/seats",
+            permission=TEMPLATES,
+        ),
+        NavEntry(
+            "ausschuss-offices",
+            _l("Ämter"),
+            "award",
+            "/committee/offices",
+            permission=TEMPLATES,
+        ),
+    ),
     nav_icon="journal-text",
     overview_areas=(OverviewArea("ausschuss", _l("Ausschuss"), "journal-text"),),
     tiles=(
@@ -98,4 +371,18 @@ MODULE = ModuleSpec(
         ),
     ),
     template_dir=Path(__file__).parent / "templates",
+    history_kinds=HISTORY_KINDS,
+    account_transfer=ACCOUNT_TRANSFER,
+    # Everything the committee stores as tables for the readable export (#728)
+    table_export=committee_tables,
+    # The setup right of the committee (#728); without the right for confidential items the
+    # export leaves those out, as pages and API do (``export_restrict.py``)
+    export_permission=TEMPLATES,
+    export_rights=(CONFIDENTIAL,),
+    export_restrict=restrict_committee,
+    table_schemas=TABLE_SCHEMAS,
+    # Counts only, never people and never what is confidential (#600)
+    stat_figures=STAT_FIGURES,
+    stat_snapshot=stat_snapshot,
+    overview_figures=overview_figures,
 )

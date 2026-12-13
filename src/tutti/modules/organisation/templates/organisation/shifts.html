@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# Shift plan of a project (#541, shift_routes.show_shift_plan): a tab per day (set-up, event days, tear-down), the
    figures of the day, first and last of the whole event, then the grid like the old spreadsheet: a column per area
-   with its responsible people, first and last, a row per shift block, in each cell the shifts (_shift_cell.html).
+   with its responsible people, first and last, a row per shift block, in each cell the shifts (_shift_cell.html); "Einteilen" opens the modal below the grid (#764).
    "Nur offene" keeps only cells with open places (the project page links there, also per area) and prints the
    working copy with gaps and people not asked yet marked (#614); otherwise print and PDF are the sheet to hang up. With
    organisation.schichten the page offers setup, new shifts, duties, the info sheets (#607) and "Einteilen" per cell;
@@ -9,6 +9,7 @@
    base, org_base and the labels. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% block scripts %}{% if can_shifts %}<script src="{{ url_for('static', path='js/organisation-modals.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 {{ back_link(project_url, project.name) }}
 <div class="nw-page-head">
@@ -103,7 +104,6 @@
         {% for area in grid.areas %}
         <td>
           {% for view in cells.get(area.id, []) %}
-          {% set editing = false %}{% set message = none %}{% set warnings = [] %}
           {% include "organisation/_shift_cell.html" %}
           {% endfor %}
         </td>
@@ -113,6 +113,20 @@
     </tbody>
   </table>
 </div>
+{% if can_shifts %}
+{# "Einteilen" (#764): the forms of the clicked shift come per htmx (_shift_assign.html); without JavaScript the link leads to the page of the cell #}
+<div class="modal fade" id="shift-assign-modal" tabindex="-1" aria-labelledby="shift-assign-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="shift-assign-title">{{ _("Einteilen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body" id="shift-assign-body" data-loading="{{ _("Wird geladen …") }}" data-error="{{ _("Die Schicht konnte nicht geladen werden. Bitte schließe das Fenster und versuche es erneut.") }}"><p class="nw-muted mb-0">{{ _("Wird geladen …") }}</p></div>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% else %}
 <div class="nw-empty">
   <i class="bi bi-calendar3-week" aria-hidden="true"></i>

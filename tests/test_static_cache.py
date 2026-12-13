@@ -13,6 +13,7 @@ from tutti.static_assets import (
     IMMUTABLE,
     REVALIDATE,
     STATIC_DIR,
+    SVG_CSP,
     VersionedStaticFiles,
     asset_hash,
     file_hash,
@@ -84,6 +85,28 @@ def test_not_modified_answer_keeps_the_cache_header(client: TestClient) -> None:
     bare = client.get(f"/static/{CSS}", headers={"If-None-Match": first.headers["etag"]})
     assert bare.status_code == 304
     assert bare.headers["cache-control"] == REVALIDATE
+
+
+def test_svg_files_get_their_own_csp(client: TestClient) -> None:
+    """A favicon keeps its inline style: the SVG policy replaces the general one (#829)."""
+    csp = "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+    assert csp == SVG_CSP
+    first = client.get("/static/icons/blue/favicon.svg")
+    assert first.status_code == 200
+    assert first.headers["content-security-policy"] == csp
+    again = client.get(
+        "/static/icons/blue/favicon.svg", headers={"If-None-Match": first.headers["etag"]}
+    )
+    assert again.status_code == 304
+    assert again.headers["content-security-policy"] == csp
+
+
+def test_other_static_files_keep_the_general_csp(client: TestClient) -> None:
+    """CSS and JS under ``/static`` still get the CSP of the security middleware."""
+    assert "default-src 'self'" in client.get(f"/static/{CSS}").headers["content-security-policy"]
+    script = next(p for p in (STATIC_DIR / "js").glob("*.js")).name
+    response = client.get(f"/static/js/{script}")
+    assert "default-src 'self'" in response.headers["content-security-policy"]
 
 
 def test_html_pages_are_revalidated(client: TestClient) -> None:

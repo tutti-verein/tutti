@@ -338,8 +338,8 @@ def test_group_administration_is_split_into_sections() -> None:
     sections = group_admin_sections(board, "/g/beispiel/admin/members")
 
     assert admin_outline(sections) == [
-        ("Gruppe", ["Allgemein", "Mitglieder", "Rollen"]),
-        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich"]),
+        ("Gruppe", ["Allgemein", "Mitglieder", "Rollen", "Export"]),
+        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich", "Export"]),
         ("Ausleihe", ["Leihbedingungen"]),
         ("Einkauf", ["Shops & Händler"]),
         ("Auswertung", ["Statistik", "Verbrauch"]),
@@ -349,9 +349,11 @@ def test_group_administration_is_split_into_sections() -> None:
         "/g/beispiel/admin/settings",
         "/g/beispiel/admin/members",
         "/g/beispiel/admin/roles",
+        "/g/beispiel/admin/export/allgemein",
         "/g/beispiel/admin/instruments",
         "/g/beispiel/admin/stock-import",
         "/g/beispiel/admin/forscore",
+        "/g/beispiel/admin/export/noten",
         "/g/beispiel/admin/loan-terms",
         "/g/beispiel/admin/shops",
         "/g/beispiel/admin/stats",
@@ -366,7 +368,7 @@ def test_tutti_sees_only_the_sections_of_the_score_archive() -> None:
     sections = group_admin_sections(context(Role.EDITOR), "/g/beispiel/admin")
 
     assert admin_outline(sections) == [
-        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich"]),
+        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich", "Export"]),
         ("Ausleihe", ["Leihbedingungen"]),
         ("Einkauf", ["Shops & Händler"]),
         ("Auswertung", ["Statistik"]),
@@ -390,7 +392,7 @@ def test_modules_add_sections_to_the_group_administration(monkeypatch) -> None:
 
     # Without the score archive the instruments stay with the group
     assert admin_outline(sections) == [
-        ("Gruppe", ["Allgemein", "Mitglieder", "Rollen", "Instrumente & Stimmen"]),
+        ("Gruppe", ["Allgemein", "Mitglieder", "Rollen", "Instrumente & Stimmen", "Export"]),
         ("Test", ["Einrichtung"]),
         ("Auswertung", ["Statistik", "Verbrauch"]),
     ]
@@ -413,7 +415,7 @@ def test_inventory_setup_lives_in_the_administration() -> None:
     assert "/loans?module=inventar" not in " ".join(work)
     assert (
         "Inventar",
-        ["Kategorien", "Standorte", "Freigaben", "Import der Inventarliste"],
+        ["Kategorien", "Standorte", "Freigaben", "Import der Inventarliste", "Export"],
     ) in (admin_outline(sections))
 
 

@@ -3,6 +3,7 @@
    rarely used actions sit in the menu "Weitere Aktionen". Played setlists show their snapshot. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% from "setlists/_recordings.html" import recordings_section, recordings_modal with context %}
 {% block content %}
 {% set planned = setlist.status.value == "planned" %}
 {% set base_url = "/g/" ~ ctx.group.slug ~ "/setlists/" ~ setlist.id %}
@@ -78,6 +79,13 @@
 
 {% include "setlists/_entries.html" %}
 
+{# Own recordings (#778): the links for everybody, the dialog for editors, also once played #}
+{# Only events have recordings, not repertoire folders #}
+{% if not is_repertoire %}
+{{ recordings_section(ctx, setlist, editor) }}
+{% if editor %}{{ recordings_modal(ctx, setlist, max_recordings) }}{% endif %}
+{% endif %}
+
 {% if editor %}
 <section class="nw-section" id="teilen" aria-labelledby="share-heading">
   <h2 id="share-heading">{{ _("Öffentlicher Link") }}</h2>
@@ -85,6 +93,7 @@
     <p class="nw-muted">{% if is_repertoire %}{{ _("Zeigt nur diese Mappe, ohne Noten, Archivnummern und Kommentare. Eine Anmeldung ist nicht nötig.") }}{% else %}{{ _("Zeigt nur diese Setlist, ohne Noten, Archivnummern und Kommentare. Eine Anmeldung ist nicht nötig.") }}{% endif %}</p>
     {% if setlist.share_token %}
     <p class="nw-share"><code>{{ request.app.state.settings.base_url.rstrip("/") }}/s/{{ setlist.share_token }}</code></p>
+    {% if setlist.recordings %}<p class="nw-muted">{% if setlist.share_show_recordings %}<i class="bi bi-play-circle" aria-hidden="true"></i> {{ _("Die öffentliche Seite zeigt die Aufnahmen.") }}{% else %}{{ _("Die öffentliche Seite zeigt die Aufnahmen nicht.") }}{% endif %}</p>{% endif %}
     {% if setlist.share_expires_at %}<p class="nw-muted">{{ _("Gültig bis %(date)s", date=setlist.share_expires_at|date_de) }}</p>{% endif %}
     <form method="post" action="{{ base_url }}/share/revoke">
       {% include "_csrf.html" %}
@@ -96,8 +105,20 @@
     <form method="post" action="{{ base_url }}/share">
       {% include "_csrf.html" %}
       <label class="form-label" for="expires_on">{{ _("Gültig bis (optional)") }}</label>
-      <div class="nw-inline">
-        <input class="form-control" id="expires_on" name="expires_on" type="date">
+      <input class="form-control mb-3" id="expires_on" name="expires_on" type="date">
+      {# Off by default: a recording can be unlisted on the video platform (#778); folders have none #}
+      {% if not is_repertoire %}
+      <div class="nw-checks nw-checks-list mb-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="show_recordings" id="show_recordings" value="1" aria-describedby="show-recordings-hint">
+          <div class="nw-check-text">
+            <label class="form-check-label" for="show_recordings">{{ _("Aufnahmen auf der öffentlichen Seite zeigen") }}</label>
+            <div class="form-text" id="show-recordings-hint">{{ _("Jeder mit dem Link sieht dann die Links zu den Aufnahmen, auch zu nicht gelisteten Videos.") }}</div>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+      <div class="nw-actions">
         <button class="btn btn-outline-secondary"><i class="bi bi-link-45deg" aria-hidden="true"></i> {{ _("Link erzeugen") }}</button>
       </div>
     </form>

@@ -29,12 +29,14 @@ from pydantic import Field, ValidationError
 
 from tutti.api.schema import build_schema
 from tutti.loans.api import ExtendInput, LoanInput, ReturnInput
+from tutti.mcp_server.committee_tools import register_committee_tools
 from tutti.mcp_server.feedback_tools import register_feedback_tools
 from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
 from tutti.mcp_server.organisation_tools import register_organisation_tools
 from tutti.mcp_server.shift_tools import register_shift_tools
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
-from tutti.modules.noten.api import ScoreSetInput
+from tutti.modules.noten.api import RecordingInput, ScoreSetInput
+from tutti.modules.noten.setlists.recordings import MAX_RECORDINGS
 
 # Key in the ASGI scope state where the auth middleware leaves the member of the request
 USER_STATE_KEY = "mcp_user"
@@ -88,8 +90,15 @@ def unpack(answer: ApiAnswer) -> Any:
 
     :param answer: Answer of the API.
     :return: The JSON body; for an empty body the status, for a file only its type and size.
-    :raises ToolError: For an error status, with the message of the API.
+    :raises ToolError: For an error status, with the message of the API, and for a redirect:
+        the gateway follows none, the group has been renamed (#830).
     """
+    if 300 <= answer.status < 400:
+        target = answer.location or "dem neuen Kurznamen"
+        raise ToolError(
+            f"Die Gruppe wurde umbenannt (Weiterleitung nach {target}). "
+            "Gruppenliste neu laden (list_groups) und den neuen Kurznamen verwenden."
+        )
     if not answer.ok:
         detail = answer.data.get("detail") if isinstance(answer.data, dict) else None
         message = (
@@ -464,6 +473,32 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         """Get one setlist or repertoire folder with its pieces in order."""
         return await call(ctx, group, "GET", f"/setlists/{setlist_id}")
 
+    @server.tool(annotations=WRITE)
+    async def set_setlist_recordings(
+        ctx: Context,
+        setlist_id: IdArg,
+        recordings: Annotated[
+            list[RecordingInput],
+            Field(
+                max_length=MAX_RECORDINGS,
+                description="All own recordings of the event in display order, replacing the "
+                "stored ones; an empty list removes them all. Each has an http or https "
+                "address and optionally a label such as 'Teil 1'.",
+            ),
+        ],
+        group: GroupArg = None,
+    ) -> Any:
+        """Set the own recordings of a setlist, e.g. the concert video on YouTube, so the
+        members find programme and recording in one place. Also works for a setlist that was
+        already played (the recordings are the one thing that stays editable then); the
+        pieces and details stay as they are. Only for events, not for repertoire folders. Read the
+        current list with get_setlist first and send it back with your change, since the whole
+        list is replaced."""
+        # Own narrow endpoint: the details are not sent back, so a concurrent change of them
+        # cannot be overwritten with a stale copy
+        body = [line.model_dump(mode="json") for line in recordings]
+        return await call(ctx, group, "PUT", f"/setlists/{setlist_id}/recordings", body=body)
+
     @server.tool(annotations=READ)
     async def list_loans(
         ctx: Context,
@@ -610,6 +645,8 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
     register_shift_tools(server, call, require)
     # Feedback of events: note, evaluate, carry into the template (#620)
     register_feedback_tools(server, call, require, user_of)
+    # Meetings, minutes, tasks and decisions of the committee, reading and writing (#602)
+    register_committee_tools(server, call)
 
     @server.tool(annotations=READ)
     async def get_statistics(ctx: Context, group: GroupArg = None) -> Any:

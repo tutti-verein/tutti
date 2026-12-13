@@ -3,35 +3,16 @@
    Notes show their plain text with headings and paragraphs through the macro terms_text (#437), never as HTML.
    Documents follow the attachments of the inventory (#203): photos as tiles with previews, documents as rows; the
    upload, the title and the task of a document for organisation.schreiben. Contacts show name, company and role in
-   the project for everyone who reads; phone and email only with organisation.helfer (show_contact_details). #}
+   the project for everyone who reads; phone and email only with organisation.helfer (show_contact_details). Changing or
+   deleting a document and changing or removing a contact are modals (#764) at the end of this file, one of each kind
+   for the page, filled by static/js/organisation-modals.js from the ``data-*`` of the button. Notes stay folding: they
+   are text to read with a link to the form page, no form. #}
 {% from "_terms.html" import terms_text %}
 {% macro file_size(a) %}{% if a.size_bytes >= 1048576 %}{{ _("%(size)s MB", size=format_number(a.size_bytes / 1048576, 1)) }}{% else %}{{ _("%(size)s KB", size=((a.size_bytes / 1024)|round(0, "ceil"))|int) }}{% endif %}{% endmacro %}
 {% macro document_manage(a) %}
-{# Title and task of one document and its removal, in a native details element (no JS) #}
-<details class="nw-file-edit">
-  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("%(v)s verwalten", v=a.title or a.filename) }}"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Verwalten") }}</span></summary>
-  <form method="post" action="{{ org_base }}/documents/{{ a.id }}" class="nw-file-edit-form">
-    {% include "_csrf.html" %}
-    <label class="form-label" for="doc_title_{{ a.id }}">{{ _("Titel") }}</label>
-    <input class="form-control" id="doc_title_{{ a.id }}" name="title" maxlength="200" value="{{ a.title or '' }}" placeholder="{{ a.filename }}">
-    {% if task_names %}
-    <label class="form-label mt-3" for="doc_task_{{ a.id }}">{{ _("Aufgabe") }}</label>
-    <select class="form-select" id="doc_task_{{ a.id }}" name="task_id">
-      <option value="">{{ _("– keine –") }}</option>
-      {% for task_id, title in task_names.items() %}<option value="{{ task_id }}"{% if task_id == a.task_id %} selected{% endif %}>{{ title }}</option>{% endfor %}
-    </select>
-    {% endif %}
-    <div class="nw-actions mt-3">
-      <button class="btn btn-primary">{{ _("Speichern") }}</button>
-    </div>
-  </form>
-  <div class="nw-att-actions">
-    <form method="post" action="{{ org_base }}/documents/{{ a.id }}/delete" data-confirm="{{ _("„%(v)s“ löschen?", v=a.title or a.filename) }}">
-      {% include "_csrf.html" %}
-      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
-    </form>
-  </div>
-</details>
+{# Title and task of one document and its removal: buttons for the modals at the end of the file (#764) #}
+<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#document-modal" aria-label="{{ _("%(v)s bearbeiten", v=a.title or a.filename) }}" data-document-url="{{ org_base }}/documents/{{ a.id }}" data-document-name="{{ a.title or a.filename }}" data-document-filename="{{ a.filename }}" data-document-title="{{ a.title or '' }}" data-document-task="{{ a.task_id or '' }}"><i class="bi bi-pencil" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Bearbeiten") }}</span></button>
+<button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#document-delete-modal" aria-label="{{ _("%(v)s löschen", v=a.title or a.filename) }}" data-delete-url="{{ org_base }}/documents/{{ a.id }}/delete" data-delete-name="{{ a.title or a.filename }}"><i class="bi bi-trash" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Löschen") }}</span></button>
 {% endmacro %}
 
 <section class="nw-section" id="notizen" aria-labelledby="notes-heading">
@@ -103,7 +84,7 @@
       <div class="nw-att-caption">
         <span class="nw-att-name">{{ photo.title or photo.filename }}</span>
       </div>
-      {% if can_write %}{{ document_manage(photo) }}{% endif %}
+      {% if can_write %}<div class="nw-att-actions">{{ document_manage(photo) }}</div>{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -177,23 +158,8 @@
         {% endif %}
       </span>
       {% if can_write %}
-      <details class="nw-file-edit">
-        <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("Rolle von %(row_name)s ändern oder entfernen", row_name=row.name) }}"><i class="bi bi-three-dots" aria-hidden="true"></i></summary>
-        <form method="post" action="{{ org_base }}/contact-links/{{ row.link.id }}" class="nw-file-edit-form">
-          {% include "_csrf.html" %}
-          <label class="form-label" for="link_role_{{ row.link.id }}">{{ _("Rolle im Projekt") }}</label>
-          <input class="form-control" id="link_role_{{ row.link.id }}" name="role" maxlength="200" value="{{ row.link.role or '' }}">
-          <div class="nw-actions mt-3">
-            <button class="btn btn-primary">{{ _("Speichern") }}</button>
-          </div>
-        </form>
-        <div class="nw-att-actions">
-          <form method="post" action="{{ org_base }}/contact-links/{{ row.link.id }}/delete">
-            {% include "_csrf.html" %}
-            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Aus dem Projekt entfernen") }}</button>
-          </form>
-        </div>
-      </details>
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#contact-link-modal" aria-label="{{ _("Rolle von %(row_name)s ändern", row_name=row.name) }}" title="{{ _("Rolle ändern") }}" data-link-url="{{ org_base }}/contact-links/{{ row.link.id }}" data-link-name="{{ row.name }}" data-link-role="{{ row.link.role or '' }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#contact-link-remove-modal" aria-label="{{ _("%(row_name)s aus dem Projekt entfernen", row_name=row.name) }}" title="{{ _("Aus dem Projekt entfernen") }}" data-delete-url="{{ org_base }}/contact-links/{{ row.link.id }}/delete" data-delete-name="{{ row.name }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
       {% endif %}
     </li>
     {% endfor %}
@@ -223,3 +189,86 @@
   {% endif %}
   {% endif %}
 </section>
+
+{% if can_write %}
+{# The modals of documents and contacts (#764): one of each kind for the page, outside of the lists #}
+<div class="modal fade" id="document-modal" tabindex="-1" aria-labelledby="document-modal-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="document-modal-title">{{ _("Dokument bearbeiten") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted" data-document-filename></p>
+        <label class="form-label" for="document-modal-name">{{ _("Titel") }}</label>
+        <input class="form-control" id="document-modal-name" name="title" maxlength="200" autofocus>
+        {% if task_names %}
+        <label class="form-label mt-3" for="document-modal-task">{{ _("Aufgabe") }}</label>
+        <select class="form-select" id="document-modal-task" name="task_id">
+          <option value="">{{ _("– keine –") }}</option>
+          {% for task_id, title in task_names.items() %}<option value="{{ task_id }}">{{ title }}</option>{% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="document-delete-modal" tabindex="-1" aria-labelledby="document-delete-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="document-delete-title">{{ _("Dokument löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0"><strong data-delete-name></strong></p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-danger" autofocus><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="contact-link-modal" tabindex="-1" aria-labelledby="contact-link-modal-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="contact-link-modal-title">{{ _("Rolle im Projekt") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted" data-link-name></p>
+        <label class="form-label" for="contact-link-modal-role">{{ _("Rolle im Projekt") }}</label>
+        <input class="form-control" id="contact-link-modal-role" name="role" maxlength="200" autofocus>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="contact-link-remove-modal" tabindex="-1" aria-labelledby="contact-link-remove-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="contact-link-remove-title">{{ _("Aus dem Projekt entfernen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body"><p class="mb-0"><strong data-delete-name></strong></p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-danger" autofocus><i class="bi bi-x-lg" aria-hidden="true"></i> {{ _("Entfernen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}

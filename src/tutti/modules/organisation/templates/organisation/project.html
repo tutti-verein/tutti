@@ -7,6 +7,7 @@
    feedback.html) is always in the head, with the number of new entries for whoever evaluates them. #}
 {% extends "group_base.html" %}
 {% from "_back.html" import back_link %}
+{% block scripts %}{% if can_write %}<script src="{{ url_for('static', path='js/organisation-modals.js') }}" defer></script>{% endif %}{% endblock %}
 {% block content %}
 {% set closed = project.status in closed_statuses %}
 {% set status_class = "nw-status-" ~ project.status.value %}
@@ -186,25 +187,25 @@
         {% if package and package.assignee_name %}<small class="nw-muted"><i class="bi bi-person" aria-hidden="true"></i> {{ package.assignee_name }}</small>{% endif %}
       </div>
       {% if can_write and package %}
-      <details class="nw-file-edit">
-        <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("Arbeitspaket „%(package_name)s“ bearbeiten oder verschieben", package_name=package.name) }}"><i class="bi bi-three-dots" aria-hidden="true"></i></summary>
-        <div class="nw-inline">
-          <a class="btn btn-sm btn-outline-secondary" href="{{ org_base }}/packages/{{ package.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Bearbeiten") }}</a>
-          <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/tasks/new?package={{ package.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufgabe") }}</a>
-          <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/checklists/new?package={{ package.id }}"><i class="bi bi-ui-checks" aria-hidden="true"></i> {{ _("Checkliste") }}</a>
+      {# Links and the order in a menu like the other modules (#764); deleting asks in a modal (#package-delete-modal) #}
+      <div class="dropdown">
+        <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="{{ _("Weitere Aktionen: Arbeitspaket „%(package_name)s“", package_name=package.name) }}" title="{{ _("Weitere Aktionen") }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+        <div class="dropdown-menu dropdown-menu-end nw-menu">
+          <a class="dropdown-item" href="{{ org_base }}/packages/{{ package.id }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i>{{ _("Bearbeiten") }}</a>
+          <a class="dropdown-item" href="{{ base }}/tasks/new?package={{ package.id }}"><i class="bi bi-plus-lg" aria-hidden="true"></i>{{ _("Aufgabe") }}</a>
+          <a class="dropdown-item" href="{{ base }}/checklists/new?package={{ package.id }}"><i class="bi bi-ui-checks" aria-hidden="true"></i>{{ _("Checkliste") }}</a>
+          <div class="dropdown-divider"></div>
           {% for direction, label, icon in [("up", _("Nach oben"), "arrow-up"), ("down", _("Nach unten"), "arrow-down")] %}
           <form method="post" action="{{ org_base }}/packages/{{ package.id }}/move">
             {% include "_csrf.html" %}
             <input type="hidden" name="direction" value="{{ direction }}">
-            <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-{{ icon }}" aria-hidden="true"></i> {{ label }}</button>
+            <button class="dropdown-item"><i class="bi bi-{{ icon }}" aria-hidden="true"></i>{{ label }}</button>
           </form>
           {% endfor %}
-          <form method="post" action="{{ org_base }}/packages/{{ package.id }}/delete" data-confirm="{{ _("Arbeitspaket „%(package_name)s“ löschen? Seine Aufgaben bleiben im Projekt.", package_name=package.name) }}">
-            {% include "_csrf.html" %}
-            <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
-          </form>
+          <div class="dropdown-divider"></div>
+          <button type="button" class="dropdown-item nw-danger-item" data-bs-toggle="modal" data-bs-target="#package-delete-modal" data-delete-url="{{ org_base }}/packages/{{ package.id }}/delete" data-delete-name="{{ package.name }}"><i class="bi bi-trash" aria-hidden="true"></i>{{ _("Löschen") }}</button>
         </div>
-      </details>
+      </div>
       {% endif %}
     </div>
     {% if group.progress.total %}
@@ -232,6 +233,32 @@
   </div>
   {% endfor %}
 </section>
+
+{% if can_write %}
+{# Modals of the task section (#764): status, note and order of a task; confirming to delete a work package #}
+{% include "organisation/_task_modal.html" %}
+{% endif %}
+{% if can_write %}
+<div class="modal fade" id="package-delete-modal" tabindex="-1" aria-labelledby="package-delete-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="package-delete-title">{{ _("Arbeitspaket löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p><strong data-delete-name></strong></p>
+        <p class="mb-0">{{ _("Seine Aufgaben bleiben im Projekt.") }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button class="btn btn-danger" autofocus><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 <section class="nw-section" id="checklisten" aria-labelledby="checklists-heading">
   <div class="nw-section-head">
@@ -449,6 +476,30 @@
   </ul>
   {% else %}
   <p class="nw-card nw-muted mb-0">{{ _("Noch keine Setlist.") }}{% if can_write %} {{ _("Verknüpfe das Programm des Konzerts, dann führt ein Klick zur Setlist und zur Mappe.") }}{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{# Where the committee dealt with the project (#772): day of the meeting, the agenda item with a link, linked decisions.
+   ``committee_places`` is None while the committee is off or the member may not read it; confidential items never show. #}
+{% if committee_places is not none %}
+<section class="nw-section" id="ausschuss" aria-labelledby="committee-heading">
+  <h2 id="committee-heading">{{ _("Besprochen im Ausschuss") }}</h2>
+  {% if committee_places %}
+  <ul class="nw-list">
+    {% for place in committee_places %}
+    <li class="nw-row">
+      <i class="bi bi-journal-text nw-milestone-icon" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <a class="nw-place-link" href="/g/{{ ctx.group.slug }}{{ place.path }}"><span class="fw-semibold">{{ _("Sitzung vom %(day)s", day=place.day|date_de) }}</span>{% if place.item_title %}<span class="nw-place-sep" aria-hidden="true">·</span>{{ place.item_title }}{% endif %}</a>
+        <small class="d-block nw-muted">{{ place.meeting_title }}</small>
+        {% for decision in place.decisions %}<small class="d-block"><i class="bi bi-journal-check" aria-hidden="true"></i> {% if decision.number %}<span class="fw-semibold">{{ decision.number }}</span> {% endif %}{{ decision.text }} <span class="nw-badge {{ 'nw-badge-ok' if decision.result == 'accepted' else 'nw-badge-danger' }}">{{ _("Angenommen") if decision.result == "accepted" else _("Abgelehnt") }}</span></small>{% endfor %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-card nw-muted mb-0">{{ _("Noch nicht im Ausschuss besprochen.") }}</p>
   {% endif %}
 </section>
 {% endif %}

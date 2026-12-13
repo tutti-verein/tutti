@@ -18,7 +18,6 @@ As in ``tools.py`` the docstring of each tool is its description for the assista
 ``:param`` lines; the parameters are described in the ``Field`` of each argument.
 """
 
-import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import date, time
@@ -29,6 +28,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
+from tutti.mcp_server.people import People, fold, member_person, person_fields
 from tutti.models import ProjectKind, TaskPriority, TaskStatus
 from tutti.modules.organisation.service import (
     MAX_DESCRIPTION,
@@ -201,119 +201,6 @@ def template_parts(document: dict[str, Any]) -> dict[str, Any]:
     if bring.get("categories"):
         parts["bring_list"] = {"categories": len(bring["categories"])}
     return parts
-
-
-def fold(text: str) -> str:
-    """Brings a name into the form names are compared in: no accents, no case, single spaces.
-
-    :param text: A name.
-    :return: The folded name.
-    """
-    decomposed = unicodedata.normalize("NFKD", text)
-    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return " ".join(plain.casefold().split())
-
-
-def match_members(name: str, members: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Finds the members a name stands for.
-
-    The whole name wins; otherwise every word of the name has to be a word of the member's
-    name, so "Anna" finds "Anna Beispiel" but not "Annabell Muster".
-
-    :param name: Name as the user or the text gives it.
-    :param members: Answer of ``GET /organisation/members``.
-    :return: The members that fit, none, one or several.
-    """
-    wanted = fold(name)
-    exact = [member for member in members if fold(member["name"]) == wanted]
-    if exact:
-        return exact
-    words = set(wanted.split())
-    return [member for member in members if words <= set(fold(member["name"]).split())]
-
-
-def member_person(membership_id: str, name: str | None, match: str = "member") -> dict[str, Any]:
-    """Describes a member as a resolved person.
-
-    :param membership_id: Membership in the group.
-    :param name: Name of the member.
-    :param match: How it was found: ``member`` or ``suggestion``.
-    :return: ``membership_id``, ``name`` and ``match``.
-    """
-    return {"membership_id": membership_id, "name": name, "match": match}
-
-
-class People:
-    """Turns names into persons of the API and collects the names that fit several members.
-
-    :param members: Answer of ``GET /organisation/members``.
-    """
-
-    def __init__(self, members: list[dict[str, Any]]) -> None:
-        """Keeps the members of the group.
-
-        :param members: Answer of ``GET /organisation/members``.
-        """
-        self.members = members
-        self.ambiguous: list[dict[str, Any]] = []
-
-    def resolve(self, name: str | None, membership_id: uuid.UUID | None) -> dict[str, Any] | None:
-        """Turns a name or a membership into the person fields of the API.
-
-        :param name: Name given, empty text for nobody, ``None`` for not given.
-        :param membership_id: Membership given, wins over the name.
-        :return: ``membership_id``, ``name`` and ``match`` (member, text or none); ``None`` when
-            nothing was given or the name fits several members (then noted in ``ambiguous``).
-        :raises ToolError: For a membership that is not one of the group.
-        """
-        if membership_id is not None:
-            found = [m for m in self.members if m["membership_id"] == str(membership_id)]
-            if not found:
-                raise ToolError(f"{membership_id} ist keine Mitgliedschaft dieser Gruppe.")
-            return member_person(str(membership_id), found[0]["name"])
-        if name is None:
-            return None
-        if not name.strip():
-            return {"membership_id": None, "name": None, "match": "none"}
-        found = match_members(name, self.members)
-        if len(found) == 1:
-            return member_person(found[0]["membership_id"], found[0]["name"])
-        if not found:
-            return {"membership_id": None, "name": name.strip(), "match": "text"}
-        if not any(entry["name"] == name for entry in self.ambiguous):
-            self.ambiguous.append({"name": name, "candidates": found})
-        return None
-
-    def question(self) -> dict[str, Any] | None:
-        """Builds the question for names that fit several members.
-
-        :return: The answer of a tool that wrote nothing, ``None`` when every name was clear.
-        """
-        if not self.ambiguous:
-            return None
-        names = ", ".join(f'"{entry["name"]}"' for entry in self.ambiguous)
-        return {
-            "written": False,
-            "question": f"Mehrere Mitglieder passen zu {names}. Welches Mitglied ist gemeint? "
-            "Rufe das Tool noch einmal mit der membership_id auf (assignee_membership_id) "
-            "oder mit dem vollen Namen.",
-            "ambiguous": self.ambiguous,
-        }
-
-
-def person_fields(person: dict[str, Any] | None, prefix: str) -> dict[str, Any]:
-    """Writes a resolved person as the fields of a body.
-
-    :param person: Result of ``People.resolve`` or ``None``.
-    :param prefix: ``assignee`` or ``lead``.
-    :return: ``<prefix>_membership_id`` and ``<prefix>_name``; empty for ``None``.
-    """
-    if person is None:
-        return {}
-    return {
-        f"{prefix}_membership_id": person["membership_id"],
-        f"{prefix}_name": None if person["membership_id"] else person["name"],
-    }
 
 
 def compact_task(task: dict[str, Any]) -> dict[str, Any]:

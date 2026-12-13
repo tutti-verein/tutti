@@ -2,6 +2,7 @@
 """Tests for the assignment of pages to parts: synonyms, numbering, follow-up pages, confidence."""
 
 import io
+import logging
 import uuid
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from tutti.models import (
     PageTextSource,
     Role,
 )
+from tutti.modules.importer import assignment as assignment_module
 from tutti.modules.importer.assignment import (
     CONFIDENCE_THRESHOLD,
     Candidate,
@@ -28,6 +30,7 @@ from tutti.modules.importer.assignment import (
     load_candidates,
     marks_continuation,
     match_text,
+    normalize,
     split_numbering,
     tuning_near,
 )
@@ -164,6 +167,43 @@ def test_numbers_are_split_off_in_slash_form() -> None:
     line, numbers = split_numbering("1./2. Trompete")
 
     assert line == "trompete" and [n for n, _ in numbers] == [1, 2]
+
+
+@pytest.mark.parametrize("dotted", ["\u0131", "\u0130", "\u0131\u0131"])
+def test_dotless_and_dotted_capital_i_are_no_roman_numeral(dotted: str) -> None:
+    # #834: Unicode case folding let "i" match these, and ROMAN has no entry for them
+    line, numbers = split_numbering(f"Horn {dotted}")
+
+    assert numbers == []
+    assert line == normalize(f"Horn {dotted}")
+
+
+def test_ascii_roman_numerals_still_count() -> None:
+    line, numbers = split_numbering("Horn II")
+
+    assert line == "horn" and [n for n, _ in numbers] == [2]
+
+
+def test_a_failing_page_is_left_unassigned_and_the_others_survive(
+    candidates: list[Candidate], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    original = assignment_module.match_text
+
+    def flaky(lines, cands):
+        if any("Posaune" in line for line in lines):
+            raise KeyError("boom")
+        return original(lines, cands)
+
+    monkeypatch.setattr(assignment_module, "match_text", flaky)
+
+    with caplog.at_level(logging.ERROR):
+        result = assign_pages(pages("Trompete 1", "Posaune", "Horn"), candidates)
+
+    assert [a.page_number for a in result] == [1, 2, 3]
+    assert result[1].instrument_id is None and result[1].uncertain
+    assert name_of(candidates, result[0].instrument_id) == "Trompete"
+    assert name_of(candidates, result[2].instrument_id) == "Horn"
+    assert "Page 2 could not be assigned" in caplog.text
 
 
 def test_score_has_no_part_number(candidates: list[Candidate]) -> None:

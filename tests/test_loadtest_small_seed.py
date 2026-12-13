@@ -34,6 +34,7 @@ from tutti.loadtest.seed import (
     seed,
 )
 from tutti.models import (
+    CommitteeDocument,
     Group,
     InventoryItem,
     Loan,
@@ -149,6 +150,14 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         )
         == 2 * 3
     )
+    # Every second setlist has an own recording (#778)
+    recordings = db_session.scalars(
+        select(Setlist.recordings)
+        .where(Setlist.group_id == group.id, Setlist.kind != SetlistKind.REPERTOIRE)
+        .order_by(Setlist.event_date)
+    ).all()
+    assert [bool(lines) for lines in recordings] == [True, False]
+    assert recordings[0][0]["url"].startswith("https://video.example/")
     # One repertoire folder with every piece in categories, sorted by title within each (#408)
     folder = db_session.scalars(
         select(Setlist).where(Setlist.group_id == group.id, Setlist.kind == SetlistKind.REPERTOIRE)
@@ -169,9 +178,15 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         select(PlanningAttachment.size_bytes).where(PlanningAttachment.group_id == group.id)
     ).all()
     assert documents
+    # ... and the documents of the meetings (#599), the links among them hold no bytes
+    meeting_documents = db_session.scalars(
+        select(CommitteeDocument).where(CommitteeDocument.group_id == group.id)
+    ).all()
+    assert any(row.url for row in meeting_documents)
+    assert any(not row.url for row in meeting_documents)
     assert current(db_session, group.account_id, QuotaMetric.STORAGE) == sum(
         row[0].size_bytes for row in files
-    ) + sum(documents)
+    ) + sum(documents) + sum(row.size_bytes for row in meeting_documents)
 
     assert sorted(data["groups"]) == ["lastgruppe-000", "lastgruppe-001"]
     assert len(data["groups"]["lastgruppe-000"]["score_sets"]) == 4
@@ -484,3 +499,256 @@ def test_seed_gives_calendar_links_locust_can_fetch(
     response = client.get(f"/calendar/{tokens[0]}.ics")
     assert response.status_code == 200
     assert response.text.startswith("BEGIN:VCALENDAR")
+
+
+def test_seed_gives_every_group_offices_with_terms_due(db_session: Session, seeded: dict) -> None:
+    """Each group has the usual offices, seats with terms and entries for "Wahlen fällig" (#753)."""
+    from tutti.modules.ausschuss.offices import elections_due, offices_of
+
+    groups = db_session.scalars(select(Group)).all()
+    assert len(groups) == SMALL.groups
+    for group in groups:
+        assert len(offices_of(db_session, group)) == 8
+        due = elections_due(db_session, group)
+        assert due.source.value == "setting"
+        # The second seat's term has ended, the third one's ends before the general meeting
+        assert sum(each.overdue for each in due.seats) == 1
+        assert len(due.seats) == 2
+        assert due.vacancies
+
+
+def test_seed_signs_the_newest_closed_minutes(db_session: Session, seeded: dict) -> None:
+    """The newest closed meetings carry a snapshot and both signatures that match it (#756)."""
+    from tutti.models import CommitteeMeeting, CommitteeSignature, MeetingKind, MeetingStatus
+    from tutti.modules.ausschuss.snapshot import snapshot_checksum
+
+    for group in db_session.scalars(select(Group)):
+        signed = db_session.scalars(
+            select(CommitteeMeeting).where(
+                CommitteeMeeting.group_id == group.id,
+                CommitteeMeeting.kind == MeetingKind.COMMITTEE,
+                CommitteeMeeting.status == MeetingStatus.FINAL,
+                CommitteeMeeting.snapshot.is_not(None),
+            )
+        ).all()
+        assert signed
+        for meeting in signed:
+            checksums = {
+                each.snapshot_sha256
+                for each in db_session.scalars(
+                    select(CommitteeSignature).where(CommitteeSignature.meeting_id == meeting.id)
+                )
+            }
+            assert checksums == {snapshot_checksum(meeting.snapshot)}
+
+
+def test_seed_gives_every_group_a_committee(db_session: Session, seeded: dict) -> None:
+    """Each group holds rubrics and meetings in every state with their minutes (#592)."""
+    from tutti.models import (
+        CommitteeDecision,
+        CommitteeElection,
+        CommitteeItem,
+        CommitteeMeeting,
+        CommitteeRubric,
+        CommitteeSection,
+        CommitteeTaskAssignee,
+        MeetingKind,
+        MeetingStatus,
+    )
+
+    groups = db_session.scalars(select(Group)).all()
+    assert len(groups) == SMALL.groups
+    for group in groups:
+        meetings = db_session.scalars(
+            select(CommitteeMeeting)
+            .where(
+                CommitteeMeeting.group_id == group.id,
+                CommitteeMeeting.kind == MeetingKind.COMMITTEE,
+            )
+            .order_by(CommitteeMeeting.day)
+        ).all()
+        assert len(meetings) == SMALL.meetings
+        # The general meeting (#755) is the one more, with its elections and candidates
+        assembly = db_session.scalars(
+            select(CommitteeMeeting).where(
+                CommitteeMeeting.group_id == group.id,
+                CommitteeMeeting.kind == MeetingKind.GENERAL_ASSEMBLY,
+            )
+        ).one()
+        assert assembly.published_on is not None
+        assert (
+            db_session.scalar(
+                select(func.count())
+                .select_from(CommitteeElection)
+                .where(CommitteeElection.meeting_id == assembly.id)
+            )
+            == SMALL.assembly_elections
+        )
+        assert meetings[-1].status == MeetingStatus.PLANNED
+        assert meetings[-2].status == MeetingStatus.RUNNING
+        assert meetings[1].previous_meeting_id == meetings[0].id
+        for model in (CommitteeRubric, CommitteeSection, CommitteeItem, CommitteeTaskAssignee):
+            assert db_session.scalar(
+                select(func.count()).select_from(model).where(model.group_id == group.id)
+            )
+        items = db_session.scalar(
+            select(func.count())
+            .select_from(CommitteeItem)
+            .where(CommitteeItem.group_id == group.id)
+        )
+        assert items == SMALL.meetings * SMALL.agenda_items
+        assert db_session.scalar(
+            select(func.count())
+            .select_from(CommitteeDecision)
+            .where(CommitteeDecision.group_id == group.id)
+        )
+
+
+def test_seed_links_agenda_items_and_decisions_to_projects(
+    db_session: Session, seeded: dict
+) -> None:
+    """Every meeting links its first items to projects of the group, decisions follow (#772)."""
+    from tutti.models import CommitteeDecisionLink, CommitteeItemLink, PlanningProject
+
+    for group in db_session.scalars(select(Group)).all():
+        links = db_session.scalars(
+            select(CommitteeItemLink).where(CommitteeItemLink.group_id == group.id)
+        ).all()
+        assert len(links) == SMALL.meetings * SMALL.project_links
+        project_ids = set(
+            db_session.scalars(
+                select(PlanningProject.id).where(PlanningProject.group_id == group.id)
+            )
+        )
+        assert {link.ref_id for link in links} <= project_ids
+        assert db_session.scalar(
+            select(func.count())
+            .select_from(CommitteeDecisionLink)
+            .where(CommitteeDecisionLink.group_id == group.id)
+        )
+
+
+def test_seed_links_items_to_topics_in_every_status(db_session: Session, seeded: dict) -> None:
+    """Items deal with topics, so the course of a topic has data; the statuses fit (#598)."""
+    from tutti.models import CommitteeItem, CommitteeTopic, TopicStatus
+
+    for group in db_session.scalars(select(Group)).all():
+        topics = {
+            topic.id: topic
+            for topic in db_session.scalars(
+                select(CommitteeTopic).where(CommitteeTopic.group_id == group.id)
+            )
+        }
+        linked = db_session.scalars(
+            select(CommitteeItem).where(
+                CommitteeItem.group_id == group.id, CommitteeItem.topic_id.is_not(None)
+            )
+        ).all()
+        assert linked
+        touched = {topics[item.topic_id].status for item in linked}
+        assert TopicStatus.SCHEDULED in touched
+        assert touched <= {TopicStatus.SCHEDULED, TopicStatus.DEFERRED, TopicStatus.DONE}
+
+
+def test_seed_gives_every_group_appointments_and_birthdays(
+    db_session: Session, seeded: dict
+) -> None:
+    """Each group holds dates, invitations, birthdays and the blocks of the first rubric (#596)."""
+    from tutti.models import (
+        AppointmentOrigin,
+        CommitteeAppointment,
+        CommitteeBirthday,
+        CommitteeSection,
+    )
+    from tutti.modules.ausschuss.appointments import SAME_WEEKEND, overlap_hints
+
+    for group in db_session.scalars(select(Group)).all():
+        appointments = db_session.scalars(
+            select(CommitteeAppointment).where(CommitteeAppointment.group_id == group.id)
+        ).all()
+        assert len(appointments) == SMALL.appointments
+        assert {a.origin for a in appointments} == set(AppointmentOrigin)
+        assert any(a.ends_on for a in appointments)
+        assert any(hint.kind == SAME_WEEKEND for hint in overlap_hints(list(appointments)))
+        assert (
+            db_session.scalar(
+                select(func.count())
+                .select_from(CommitteeBirthday)
+                .where(CommitteeBirthday.group_id == group.id)
+            )
+            == SMALL.birthdays
+        )
+        sections = db_session.scalars(
+            select(CommitteeSection).where(
+                CommitteeSection.group_id == group.id, CommitteeSection.position == 0
+            )
+        ).all()
+        assert sections
+        assert all(section.blocks == ["appointments", "birthdays"] for section in sections)
+
+
+def test_seed_gives_the_minutes_words_to_search_for(db_session: Session, seeded: dict) -> None:
+    """data.json names words of the minutes that the committee search finds (#600)."""
+    from tutti.modules.ausschuss.search import search
+
+    group = db_session.scalars(select(Group)).first()
+    terms = seeded["committee_terms"]
+
+    assert terms
+    for term in terms[:3]:
+        page = search(db_session, group, False, term)
+        assert page.total >= 1
+        assert page.hits
+    # The typo of a term still finds it
+    assert search(db_session, group, False, f"{terms[0][:-2]}{terms[0][-1]}").total >= 1
+
+
+def test_seed_spreads_meetings_by_the_interval_asked_for(
+    db_session: Session, settings: Settings
+) -> None:
+    """``meeting_interval_days`` sets the days between two meetings (#600)."""
+    from datetime import timedelta
+
+    from tests.factories import add_member, make_group, make_user
+    from tutti.loadtest.seed import SeedSize, seed_committee
+    from tutti.models import CommitteeMeeting
+
+    group = make_group(db_session, "intervall")
+    members = [(add_member(db_session, group, user), user) for user in (make_user(db_session),)]
+    seed_committee(db_session, group, 30, 2, members, interval_days=18)
+    db_session.commit()
+
+    days = db_session.scalars(
+        select(CommitteeMeeting.day)
+        .where(CommitteeMeeting.group_id == group.id)
+        .order_by(CommitteeMeeting.day)
+    ).all()
+    assert {later - earlier for earlier, later in zip(days, days[1:], strict=False)} == {
+        timedelta(days=18)
+    }
+    assert SeedSize().meeting_interval_days == 14
+
+
+def test_seed_writes_the_statute_in_three_versions(db_session: Session, settings: Settings) -> None:
+    """``seed_regulations`` writes three versions, two superseded and one in force, and the
+    agenda items refer to a section (#752)."""
+    from tests.factories import make_group
+    from tutti.loadtest.seed import seed_regulations
+    from tutti.models import BylawStatus, CommitteeBylawSection, CommitteeBylawVersion
+
+    group = make_group(db_session, "satzungslast")
+    seed_regulations(db_session, group, 4)
+    db_session.commit()
+
+    versions = db_session.scalars(
+        select(CommitteeBylawVersion).where(CommitteeBylawVersion.group_id == group.id)
+    ).all()
+    assert sorted(each.status for each in versions) == [
+        BylawStatus.IN_FORCE,
+        BylawStatus.SUPERSEDED,
+        BylawStatus.SUPERSEDED,
+    ]
+    sections = db_session.scalars(
+        select(CommitteeBylawSection).where(CommitteeBylawSection.group_id == group.id)
+    ).all()
+    assert len(sections) == 12

@@ -34,7 +34,7 @@ from tutti.groups.account_export import EXPORT_FORMAT, LEGACY_EXPORT_FORMATS, RE
 from tutti.groups.accounts import create_account
 from tutti.groups.module_order import clean_module_order
 from tutti.groups.roles import BOARD_KEY, create_standard_roles
-from tutti.groups.service import slugify
+from tutti.groups.service import slug_is_taken, slugify
 from tutti.groups.transfer_kinds import ImportedGroup, Objects
 from tutti.history.service import suspended
 from tutti.i18n import N_, _
@@ -74,6 +74,7 @@ from tutti.modules import MODULES, all_terms_scopes
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.lineup import MAX_PART_COUNT, parts_from_count
 from tutti.modules.noten.setlists.ordering import sort_entries
+from tutti.modules.noten.setlists.recordings import safe_recordings
 from tutti.modules.noten.setlists.references import REFERENCE_KIND as SETLIST_REFERENCE
 from tutti.modules.noten.setlists.service import SetlistDetails, apply_details
 from tutti.musical_keys import MusicalKey, check_tempo, clean_time_signature
@@ -235,7 +236,7 @@ def _free_slug(db: Session, wanted: str, taken: set[str]) -> str:
     """
     base = slugify(wanted) or "gruppe"
     candidate, number = base, 1
-    while candidate in taken or db.scalar(select(Group.id).where(Group.slug == candidate)):
+    while candidate in taken or slug_is_taken(db, candidate):
         number += 1
         candidate = f"{base}-{number}"
     taken.add(candidate)
@@ -1192,6 +1193,9 @@ def _import_setlists(
             setlist.status = SetlistStatus(setlist_data.get("status", SetlistStatus.PLANNED.value))
             setlist.played_at = _when(setlist_data.get("played_at"))
             setlist.played_snapshot = setlist_data.get("played_snapshot")
+        # Since #778; exports from before have none, broken lines are dropped
+        setlist.recordings = safe_recordings(setlist_data.get("recordings"))
+        setlist.share_show_recordings = setlist_data.get("share_show_recordings") is True
         db.add(setlist)
         db.flush()
         listed: set[uuid.UUID] = set()

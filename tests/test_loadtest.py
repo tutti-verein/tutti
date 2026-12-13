@@ -25,6 +25,7 @@ from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
 from tutti.forscore import read_setlist_export
+from tutti.groups.roles import COMMITTEE_KEY, standard_permissions
 from tutti.loadtest.dex import APP_CLIENT, WEB_CLIENT, dex_config
 from tutti.loadtest.dex import main as dex_main
 from tutti.loadtest.identities import (
@@ -144,11 +145,48 @@ def test_seed_refuses_a_database_with_other_groups(db_session: Session, settings
     assert db_session.scalar(select(func.count()).select_from(Group)) == 1
 
 
+# Tests that only check settings of the groups leave out the bulk of the other modules; with the
+# defaults every group gets meetings with snapshots, shift plans and more, and twelve groups ran
+# past the timeout in the CI (#826).
+GROUP_SETTINGS_ONLY = {
+    "setlists": 0,
+    "entries": 0,
+    "returns": 0,
+    "reserved": 0,
+    "stocks": 0,
+    "projects": 0,
+    "tasks": 0,
+    "checklist_items": 0,
+    "notes": 0,
+    "contacts": 0,
+    "documents": 0,
+    "helpers": 0,
+    "shifts": 0,
+    "full_day": 0,
+    "pledges": 0,
+    "reservations": 0,
+    "linked_setlists": 0,
+    "feedback": 0,
+    "calendar_feeds": 0,
+    "meetings": 0,
+    "regulation_sections": 0,
+    "office_seats": 0,
+    "assembly_elections": 0,
+    "agenda_items": 0,
+    "meeting_documents": 0,
+    "project_links": 0,
+    "appointments": 0,
+    "birthdays": 0,
+}
+
+
 def test_seed_gives_part_of_the_groups_loan_terms_the_inventory_keeper_may_change(
     db_session: Session, settings: Settings
 ) -> None:
     """Some groups have terms for scores, instruments and clothing, others none (#419)."""
-    size = SeedSize(groups=6, members=2, score_sets=0, parts=1, items=0, repertoire=0)
+    size = SeedSize(
+        groups=6, members=2, score_sets=0, parts=1, items=0, repertoire=0, **GROUP_SETTINGS_ONLY
+    )
     seed(db_session, settings, size)
 
     found = [
@@ -171,7 +209,9 @@ def test_seed_gives_part_of_the_groups_lines_to_sign_on_the_slip(
     db_session: Session, settings: Settings
 ) -> None:
     """Some groups sign their slips, others do not; the guardian line only with signatures."""
-    size = SeedSize(groups=12, members=2, score_sets=0, parts=1, items=0, repertoire=0)
+    size = SeedSize(
+        groups=12, members=2, score_sets=0, parts=1, items=0, repertoire=0, **GROUP_SETTINGS_ONLY
+    )
     seed(db_session, settings, size)
 
     found = {
@@ -1071,3 +1111,126 @@ def test_locustfile_committee_user_opens_both_routes_of_the_committee_module() -
 
     assert '"/g/[slug]/committee"' in text
     assert '"/api/v1/g/[slug]/committee"' in text
+
+
+def test_locustfile_committee_user_syncs_the_committee_in_full_and_by_cursor() -> None:
+    """The committee user pulls /committee/sync with ``sync_pages`` and keeps the cursor (#601)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'f"/api/v1/g/{self.slug}/committee/sync"' in text
+    assert '"/api/v1/g/[slug]/committee/sync"' in text
+    assert "self.committee_cursor = sync_pages(" in text
+    assert "committee_cursor: str | None = None" in text
+
+
+def test_locustfile_committee_user_opens_the_meetings_through_page_and_api() -> None:
+    """The committee user opens the meeting list and one meeting, in browser and API (#594)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/meetings"' in text
+    assert 'name="/g/[slug]/committee/meetings/[id]"' in text
+    assert 'name="/api/v1/g/[slug]/committee/meetings"' in text
+    assert 'name="/api/v1/g/[slug]/committee/meetings/[id]"' in text
+    assert "MEETING_LINK" in text
+
+
+def test_locustfile_committee_user_opens_the_verification_page_of_signed_minutes() -> None:
+    """The committee user opens the verification page; a 404 of unsigned minutes is no failure."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/meetings/[id]/verify"' in text
+    assert "answer.status_code == 404" in text
+
+
+def test_locustfile_committee_user_opens_the_signing_page_and_the_signature_routes() -> None:
+    """The committee user opens ``/sign``, ``GET …/signatures`` and ``mine/signatures`` (#756)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/meetings/[id]/sign"' in text
+    assert 'name="/api/v1/g/[slug]/committee/meetings/[id]/signatures"' in text
+    assert 'name="/api/v1/g/[slug]/committee/mine/signatures"' in text
+
+
+def test_locustfile_committee_user_takes_over_old_minutes_and_closes_the_draft() -> None:
+    """The committee user posts a small PDF to ``meetings/import`` and closes a draft (#603)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'f"{base}/meetings/import"' in text
+    assert '"/api/v1/g/[slug]/committee/meetings/import"' in text
+    assert '"/api/v1/g/[slug]/committee/meetings/[id]/import-close"' in text
+    assert 'created.json()["status"] == "final"' in text
+
+
+def test_locustfile_committee_user_opens_appointments_and_birthdays() -> None:
+    """The committee user opens the pages and reads the API lists of dates and birthdays (#596)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name=f"/g/[slug]/committee/{part}"' in text
+    assert '("appointments", "birthdays")' in text
+    assert 'name=f"/api/v1/g/[slug]/committee/{part}"' in text
+
+
+def test_locustfile_committee_user_keeps_the_minutes_of_the_running_meeting() -> None:
+    """The committee user opens, reads and autosaves the minutes of the running meeting (#595)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/meetings/[id]/minutes"' in text
+    assert 'name=f"/api/v1/g/[slug]/committee/meetings/[id]/{part}"' in text
+    assert '"minutes", "checks"' in text
+    assert 'name="POST /g/[slug]/committee/meetings/[id]/minutes/items/[id]"' in text
+    assert '"Accept": "application/json"' in text
+    assert "MINUTES_ITEM" in text
+
+
+def test_locustfile_committee_user_opens_the_setup_pages_and_lists() -> None:
+    """The committee user (right ``ausschuss.vorlagen``) calls setup pages and API lists (#593)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'f"/g/{self.slug}/committee/{part}"' in text
+    assert 'name=f"/g/[slug]/committee/{part}"' in text
+    assert 'name=f"/api/v1/g/[slug]/committee/{part}"' in text
+    assert "ausschuss.vorlagen" in standard_permissions(COMMITTEE_KEY)
+
+
+def test_locustfile_committee_user_draws_the_minutes_pdf_rarely() -> None:
+    """The committee user now and then opens the PDF of the minutes of a meeting (#599)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/meetings/[id]/minutes.pdf"' in text
+    assert "def meeting_minutes_pdf" in text
+
+
+def test_locustfile_committee_user_reads_the_overview_and_searches_with_changing_words() -> None:
+    """The committee user calls the overview and the search with a typo and a year (#600)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/api/v1/g/[slug]/committee/overview"' in text
+    assert 'name = "/api/v1/g/[slug]/committee/search"' in text
+    assert 'name = "/g/[slug]/committee/search"' in text
+    assert "random.choice(COMMITTEE_TERMS)" in text
+    assert 'DATA.get("committee_terms")' in text
+    assert "--meetings" in (ROOT / "loadtest" / "run.sh").read_text()
+
+
+def test_locustfile_committee_user_reads_the_regulations() -> None:
+    """The committee user reads the statute, as of an old day and compared, through the page and
+    the API, and opens the maintenance rarely (#752)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/satzung"' in text
+    assert 'name="/g/[slug]/committee/satzung/[id]?at"' in text
+    assert 'name="/g/[slug]/committee/satzung/[id]/compare"' in text
+    assert 'name="/api/v1/g/[slug]/committee/bylaws"' in text
+    assert 'name="/g/[slug]/committee/bylaws"' in text
+
+
+def test_locustfile_committee_user_opens_the_offices_through_page_and_api() -> None:
+    """The committee user opens the offices, the elections due and the chronicle (#753)."""
+    text = (ROOT / "loadtest" / "locustfile.py").read_text()
+
+    assert 'name="/g/[slug]/committee/elections"' in text
+    assert 'name="/g/[slug]/committee/elections?cutoff"' in text
+    assert 'name="/g/[slug]/committee/office-history"' in text
+    assert 'f"/api/v1/g/{self.slug}/committee/{part}"' in text
+    assert '"elections-due", "offices/hints", "offices/history"' in text
+    assert '("rubrics", "templates", "seats", "offices")' in text

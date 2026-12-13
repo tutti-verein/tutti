@@ -684,6 +684,37 @@ def test_web_detail_shows_photos_and_documents_to_a_writer(client, db_session, i
     assert f"{WEB}/{item.id}/attachments" in page
 
 
+def test_web_detail_has_a_manage_dialog_per_attachment_with_the_unchanged_routes(
+    client, db_session, item, web
+):
+    """Each attachment has a "Verwalten" button and a dialog with the unchanged routes (#763)."""
+    web_upload(client, item, [("a.jpg", jpeg_bytes())], title="Ansicht")
+    web_upload(client, item, [("b.jpg", jpeg_bytes((10, 200, 10)))])
+    web_upload(client, item, [("beleg.pdf", pdf_bytes())], kind="document", title="Kaufbeleg")
+    photos = [a for a in stored(db_session, item) if a.kind.value == "photo"]
+    (document,) = [a for a in stored(db_session, item) if a.kind.value == "document"]
+    base = f"{WEB}/{item.id}/attachments"
+
+    page = client.get(f"{WEB}/{item.id}").text
+
+    assert "nw-file-edit" not in page
+    for attachment in (*photos, document):
+        assert f'data-bs-target="#attachment-{attachment.id}"' in page
+        assert f'id="attachment-{attachment.id}"' in page
+        assert f'action="{base}/{attachment.id}"' in page
+        assert f'action="{base}/{attachment.id}/delete"' in page
+    assert f'action="{base}/{document.id}/receipt"' in page
+    assert f'action="{base}/{document.id}/cover"' not in page
+    # The first photo is the cover, the second can become it
+    second = sorted(photos, key=lambda a: a.created_at)[1]
+    assert f'action="{base}/{second.id}/cover"' in page
+    delete_form = (
+        f'id="att-delete-{document.id}" method="post" action="{base}/{document.id}/delete"'
+    )
+    assert delete_form in page
+    assert f"{delete_form} data-nw-no-retry data-confirm=" in page
+
+
 def test_web_detail_hides_documents_from_a_reader(client, settings, db_session, group, item, web):
     """A member with read access sees photos, not the documents or the upload form."""
     web_upload(client, item, [("a.jpg", jpeg_bytes())], title="Ansicht")

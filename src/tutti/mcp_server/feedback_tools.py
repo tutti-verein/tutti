@@ -45,8 +45,8 @@ from tutti.mcp_server.organisation_tools import (
     GroupArg,
     ProjectIdArg,
     find_template,
-    fold,
 )
+from tutti.mcp_server.people import fold
 from tutti.mcp_server.shift_tools import Require
 from tutti.modules.organisation.feedback import MAX_TEXT
 from tutti.modules.organisation.service import MAX_NAME

@@ -1,0 +1,27 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Print view of a version of a regulation (#752, ``?print=1``, print/base.html): head of the group, facts, every section with
+   its paragraphs. Receives what bylaw_read.html receives, plus ``group``, ``design_url``, ``logo_url`` and ``back_url``. #}
+{% extends "print/base.html" %}
+{% from "print/_sheet_head.html" import sheet_head with context %}
+{% block title %}{{ bylaw.title }} · {{ group.name }}{% endblock %}
+{% block content %}
+  <main class="sheet">
+    <div class="sheet-body">
+    {% call sheet_head(group, logo_url, bylaw.title) %}{{ version.label or kind_labels[bylaw.kind] }}{% if version.in_force_from %} · {{ _("In Kraft ab") }} {{ version.in_force_from|date_de }}{% endif %}{% endcall %}
+    {% if version.status.value == "superseded" %}<p class="bylaw-warning">{{ _("Diese Fassung ist nicht mehr gültig.") }}</p>
+    {% elif version.status.value != "in_force" %}<p class="bylaw-warning">{{ _("Diese Fassung gilt noch nicht.") }}</p>{% endif %}
+    {% if version.adopted_on or version.adopted_by %}<p class="bylaw-facts">{% if version.adopted_on %}{{ _("Beschlossen am") }} {{ version.adopted_on|date_de }}{% endif %}{% if version.adopted_on and version.adopted_by %} · {% endif %}{% if version.adopted_by %}{{ _("Beschlossen von") }} {{ version.adopted_by }}{% endif %}</p>{% endif %}
+    {% for section in sections %}
+    <section class="bylaw-section" id="{{ section.anchor }}">
+      <h2>§ {{ section.number }}{% if section.heading %} {{ section.heading }}{% endif %}</h2>
+      {% for paragraph in section.paragraphs %}
+      <div class="bylaw-paragraph" id="{{ paragraph.anchor }}">
+        <span class="bylaw-number">{% if paragraph.number %}({{ paragraph.number }}){% endif %}</span>
+        <div class="bylaw-text">{{ paragraph.text|markdown }}</div>
+      </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+    </div>
+  </main>
+{% endblock %}

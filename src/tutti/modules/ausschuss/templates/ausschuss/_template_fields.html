@@ -1,0 +1,31 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fields of a meeting template (#593), shared by the dialog "Neue Vorlage" and the dialog "Bearbeiten". Call
+   ``fields(prefix, template)`` inside a form; ``template`` is ``none`` for a new one. Times go in steps of 15 minutes. #}
+{% macro fields(prefix, template=none) %}
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-name">{{ _("Name der Vorlage") }}</label>
+  <input class="form-control" id="{{ prefix }}-name" name="name" value="{{ template.name if template else "" }}" maxlength="200" required autofocus placeholder="{{ _("z. B. Ausschusssitzung") }}">
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-title">{{ _("Titel der Sitzung") }}</label>
+  <input class="form-control" id="{{ prefix }}-title" name="title" value="{{ template.title or "" if template else "" }}" maxlength="200">
+</div>
+<div class="mb-3">
+  <label class="form-label" for="{{ prefix }}-location">{{ _("Ort") }}</label>
+  <input class="form-control" id="{{ prefix }}-location" name="location" value="{{ template.location or "" if template else "" }}" maxlength="200">
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-starts">{{ _("Beginn") }}</label>
+    <input class="form-control" type="time" step="900" id="{{ prefix }}-starts" name="starts_at" value="{{ template.starts_at.strftime("%H:%M") if template and template.starts_at else "" }}">
+  </div>
+  <div class="col-6">
+    <label class="form-label" for="{{ prefix }}-ends">{{ _("Ende") }}</label>
+    <input class="form-control" type="time" step="900" id="{{ prefix }}-ends" name="ends_at" value="{{ template.ends_at.strftime("%H:%M") if template and template.ends_at else "" }}">
+  </div>
+</div>
+<div class="form-check">
+  <input class="form-check-input" type="checkbox" id="{{ prefix }}-default" name="is_default" value="1"{% if template and template.is_default %} checked{% endif %}>
+  <label class="form-check-label" for="{{ prefix }}-default">{{ _("Als Standardvorlage verwenden") }}</label>
+</div>
+{% endmacro %}

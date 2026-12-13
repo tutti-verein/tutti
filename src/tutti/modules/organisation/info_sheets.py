@@ -167,7 +167,7 @@ def image_choices(db: Session, project: PlanningProject) -> list[PlanningAttachm
                 PlanningAttachment.kind == AttachmentKind.PHOTO,
                 PlanningAttachment.content_type.in_(IMAGE_TYPES),
             )
-            .order_by(PlanningAttachment.created_at.desc())
+            .order_by(PlanningAttachment.created_at.desc(), PlanningAttachment.id.desc())
         )
     )
 

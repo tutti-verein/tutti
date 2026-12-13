@@ -37,8 +37,10 @@ VARIANT_COLUMNS = {
 
 DEFAULT_VARIANT = "orga"
 
-# The public share link never shows archive numbers, publisher or work numbers, nor recordings:
-# they are an option of whoever prints the list (#530)
+# The public share link never shows archive numbers, publisher or work numbers, nor the recording
+# links of the pieces: those are an option of whoever prints the list (#530). The own recordings
+# of the setlist are the one exception, shown when the link was created with
+# `share_show_recordings` (#778)
 PUBLIC_COLUMNS = frozenset({"composer", "arranger", "duration"})
 
 # Columns that get their own table column; composer and arranger share the line under the title

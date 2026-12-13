@@ -1,0 +1,55 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Responsibles of rubrics and topics of the committee (#842). Import with context:
+   ``from "ausschuss/_responsibles.html" import responsibles_text, responsibles_modal``. #}
+
+{# The names of the responsibles as one line; ``entries`` are ``responsibles.Responsible``. Names in ``from_rubric``
+   (a set of membership ids) get a small "(Rubrik)" mark. Without any entry the line says nobody. #}
+{% macro responsibles_text(entries, from_rubric=none) %}
+{%- if entries -%}
+{%- for who in entries -%}
+{{ who.name }}{% if from_rubric is not none and who.membership_id in from_rubric %} <span class="small nw-muted">({{ _("Rubrik") }})</span>{% endif %}{{ ", " if not loop.last }}
+{%- endfor -%}
+{%- else -%}
+<span class="nw-muted">{{ _("Niemand") }}</span>
+{%- endif -%}
+{% endmacro %}
+
+{# A dialog with one checkbox per member of the group; ``selected`` is the set of membership ids that are ticked now.
+   ``members`` are (membership id, name) pairs. No tick at all empties the list. ``return_to`` (optional) is sent as the
+   page to come back to. ``hint`` is shown under the list. #}
+{% macro responsibles_modal(modal_id, title, action, members, selected, hint="", return_to="") %}
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ action }}">
+      {% include "_csrf.html" %}
+      {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="{{ modal_id }}-title">{{ title }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        {% if hint %}<p class="form-text mt-0">{{ hint }}</p>{% endif %}
+        {% if members %}
+        <fieldset>
+          <legend class="visually-hidden">{{ _("Verantwortliche") }}</legend>
+          <div class="nw-checks nw-checks-one">
+            {% for member_id, member_name in members %}
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="membership_id" value="{{ member_id }}" id="{{ modal_id }}-{{ member_id }}"{% if member_id in selected %} checked{% endif %}>
+              <label class="form-check-label" for="{{ modal_id }}-{{ member_id }}">{{ member_name }}</label>
+            </div>
+            {% endfor %}
+          </div>
+        </fieldset>
+        {% else %}
+        <p class="nw-muted mb-0">{{ _("Die Gruppe hat noch keine Mitglieder.") }}</p>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}

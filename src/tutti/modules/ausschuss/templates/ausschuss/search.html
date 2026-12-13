@@ -1,0 +1,90 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Search of the committee (#600; committee_search_page in routes.py). Receives ``view`` (search_views.SearchView: text, filters,
+   years and rubrics to choose from, page of hits), ``base`` (committee path), ``status_labels``, ``kind_labels`` and
+   ``max_query``. An excerpt is a list of parts ``{text, marked}``: the template wraps the marked parts in ``<mark>`` and
+   escapes every text, nothing is ever output as HTML. Without ``ausschuss.vertraulich`` confidential hits are neither in the
+   list nor in the number. A plain GET form, since searching is no action on the page. #}
+{% extends "group_base.html" %}
+{% block content %}
+{% set result = view.result %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Suche") }}</h1>
+    <p>{{ _("Findet, was der Ausschuss besprochen hat: in Punkten, Ergebnissen, Beschlüssen, Aufgaben und Themen, dazu der Text der geltenden Satzung und Ordnungen.") }}</p>
+  </div>
+</div>
+
+<form method="get" action="{{ base }}/search" class="nw-filters" role="search">
+  <div class="nw-search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <label class="visually-hidden" for="committee-q">{{ _("Suchbegriff") }}</label>
+    <input class="form-control" id="committee-q" name="q" type="search" value="{{ view.query }}" maxlength="{{ max_query }}" placeholder="{{ _("Suchbegriff, auch mehrere Wörter oder „genaue Phrase“") }}">
+  </div>
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="committee-year">{{ _("Jahr") }}</label>
+      <select class="form-select" id="committee-year" name="year">
+        <option value="">{{ _("Alle Jahre") }}</option>
+        {% for year in view.years %}<option value="{{ year }}" {{ "selected" if view.year == year|string }}>{{ year }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-5">
+      <label class="form-label" for="committee-rubric">{{ _("Rubrik") }}</label>
+      <select class="form-select" id="committee-rubric" name="rubric">
+        <option value="">{{ _("Alle Rubriken") }}</option>
+        {% for id, name in view.rubrics %}<option value="{{ id }}" {{ "selected" if view.rubric == id|string }}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <button class="btn btn-primary w-100" type="submit"><i class="bi bi-search" aria-hidden="true"></i> {{ _("Suchen") }}</button>
+    </div>
+  </div>
+</form>
+
+{% if view.problem %}<div class="alert alert-warning mt-3" role="status">{{ view.problem }}</div>{% endif %}
+
+{% if not result %}
+<div class="nw-empty mt-3">
+  <i class="bi bi-search" aria-hidden="true"></i>
+  <strong>{{ _("Was suchst du?") }}</strong>
+  <p>{{ _("Gib einen Begriff ein, etwa den Namen eines Vorhabens. Ein kleiner Tippfehler macht nichts.") }}</p>
+</div>
+{% elif result.total == 0 %}
+<div class="nw-empty mt-3">
+  <i class="bi bi-search" aria-hidden="true"></i>
+  <strong>{{ _("Nichts gefunden.") }}</strong>
+  <p>{{ _("Zu „%(query)s“ gibt es keinen Treffer. Probiere ein anderes Wort oder nimm einen Filter heraus.", query=view.query) }}</p>
+</div>
+{% else %}
+<p class="nw-count" role="status">{{ ngettext("%(num)s Treffer", "%(num)s Treffer", result.total) }}</p>
+<ul class="nw-list">
+  {% for hit in result.hits %}
+  <li class="nw-hit">
+    <a href="/g/{{ ctx.group.slug }}{{ hit.path }}">
+      <span class="nw-grow">
+        <span class="nw-task-badges nw-hit-badges">
+          <span class="nw-badge nw-badge-accent">{{ kind_labels[hit.kind] }}</span>
+          {% if hit.meeting_status %}<span class="nw-badge nw-badge-muted">{{ status_labels[hit.meeting_status] }}</span>{% endif %}
+        </span>
+        <strong class="d-block">{% for part in hit.title_parts %}{% if part.marked %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}</strong>
+        {% if hit.excerpt %}<span class="d-block nw-hit-excerpt">{% for part in hit.excerpt %}{% if part.marked %}<mark>{{ part.text }}</mark>{% else %}{{ part.text }}{% endif %}{% endfor %}</span>{% endif %}
+        <small class="d-block nw-muted">
+          {%- if hit.meeting_day %}{{ hit.meeting_day|date_de }}{% elif hit.bylaw_title %}{{ hit.bylaw_title }}{% else %}{{ hit.year }}{% endif -%}
+          {%- if hit.meeting_title %} · {{ hit.meeting_title }}{% endif -%}
+          {%- if hit.rubric_name %} · {{ hit.rubric_name }}{% endif -%}
+        </small>
+      </span>
+      <i class="bi bi-chevron-right" aria-hidden="true"></i>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if view.pages > 1 %}
+<nav class="nw-pager" aria-label="{{ _("Seiten") }}">
+  {% if view.number > 1 %}<a class="btn btn-outline-secondary" href="?{{ view.query_string }}&page={{ view.number - 1 }}"><i class="bi bi-chevron-left" aria-hidden="true"></i> {{ _("Zurück") }}</a>{% endif %}
+  <span class="nw-pager-info">{{ _("Seite %(page)s von %(count)s", page=view.number, count=view.pages) }}</span>
+  {% if view.number < view.pages %}<a class="btn btn-outline-secondary" href="?{{ view.query_string }}&page={{ view.number + 1 }}">{{ _("Weiter") }} <i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}
+{% endblock %}

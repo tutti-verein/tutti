@@ -320,6 +320,7 @@ def folder_index(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRespo
             Setlist.status.desc(),
             nulls_last(Setlist.event_date.desc()),
             Setlist.created_at.desc(),
+            Setlist.id.desc(),
         )
     ).all()
     return templates.TemplateResponse(

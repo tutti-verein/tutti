@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tests for the toasts shown after an action (``tutti.flash``)."""
 
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -9,6 +12,8 @@ from tests.factories import add_member, make_group, make_user
 from tests.helpers import log_in
 from tutti.config import Settings
 from tutti.models import Group, Role, User
+
+STATIC = Path(__file__).parent.parent / "src" / "tutti" / "static"
 
 
 @pytest.fixture
@@ -125,3 +130,68 @@ def test_deleting_a_setlist_confirms_on_the_list(
     client.post(f"/g/beispiel/setlists/{setlist.id}/delete", follow_redirects=False)
 
     assert "Setlist gelöscht." in client.get("/g/beispiel/setlists").text
+
+
+def test_message_names_its_field_and_escapes_it(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, app
+) -> None:
+    """A refusal carries the form field for ``modal-retry.js`` (#790), once, and as safe text."""
+    from fastapi import Request
+
+    from tutti.flash import flash
+
+    @app.get("/_test/flash-field")
+    def queue(request: Request) -> str:
+        flash(request, "Falsch", "danger", field='x"><b>')
+        flash(request, "Ohne Feld", "danger")
+        flash(request, "Kein Eintrag", "danger", refused=False)
+        flash(request, "Fertig")
+        return "ok"
+
+    log_in(client, member_with_role(db_session, group, Role.MEMBER), settings)
+    client.get("/_test/flash-field")
+
+    page = client.get("/g/beispiel").text
+    assert 'data-field="x&#34;&gt;&lt;b&gt;"' in page
+    assert page.count("data-field=") == 1
+    # Every danger message is a refusal unless the route says otherwise (#790)
+    assert page.count("data-nw-refused") == 2
+    assert "data-field=" not in client.get("/g/beispiel").text
+
+
+def test_refused_value_error_page_marks_the_form_refusal(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, app
+) -> None:
+    """400, 409 and 422 pages tell ``modal-retry.js`` to go back, 404 does not (#790)."""
+    from fastapi import HTTPException
+
+    from tutti.errors import FieldError
+
+    @app.get("/_test/field-error")
+    def refuse_field() -> None:
+        raise FieldError(400, 'Falsch <script>"', "retired_on")
+
+    @app.get("/_test/plain-404")
+    def missing() -> None:
+        raise HTTPException(404)
+
+    log_in(client, member_with_role(db_session, group, Role.MEMBER), settings)
+
+    refused = client.get("/_test/field-error")
+    assert refused.status_code == 400
+    assert 'data-nw-form-error="Falsch &lt;script&gt;&#34;"' in refused.text
+    assert 'data-field="retired_on"' in refused.text
+    assert "data-nw-form-error" not in client.get("/_test/plain-404").text
+
+
+def test_toasts_script_closes_confirmations_and_parks_errors_while_a_modal_is_open() -> None:
+    """A toast must not cover an open modal (#786), but an error must not get lost either."""
+    script = (STATIC / "js" / "toasts.js").read_text()
+    css = (STATIC / "css" / "layout.css").read_text()
+
+    assert 'addEventListener("show.bs.modal"' in script
+    assert 'addEventListener("hidden.bs.modal"' in script
+    assert ".hide()" in script
+    assert 'dataset.bsAutohide === "false"' in script
+    assert "nw-toast-parked" in script
+    assert re.search(r"\.nw-toast-parked \{\s*display: none;", css)

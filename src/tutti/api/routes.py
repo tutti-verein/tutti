@@ -6,7 +6,7 @@ Modules bring their own endpoints; the core only has what the app needs before a
 
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -18,6 +18,8 @@ from tutti.access import (
     ApiUser,
     GroupContext,
     all_permission_keys,
+    is_assistant_call,
+    without_assistant_blocked,
 )
 from tutti.api.schemas import (
     AvatarOut,
@@ -69,9 +71,18 @@ def server_features(settings: Settings) -> list[str]:
     """
     # The delta sync of the offline folder (GET /api/v1/g/{slug}/changes), that of the inventory
     # (GET /api/v1/g/{slug}/inventory/changes, where the group has the module), that of the planning
-    # (GET /api/v1/g/{slug}/organisation/changes, #451) and short links in
-    # QR codes (GET /api/v1/links/{code})
-    features = {"changes", "inventory_changes", "organisation_changes", "short_links"}
+    # (GET /api/v1/g/{slug}/organisation/changes, #451), the committee sync
+    # (GET /api/v1/g/{slug}/committee/sync, #601) and short links in QR codes
+    # (GET /api/v1/links/{code})
+    features = {
+        "changes",
+        "committee_changes",
+        # Old group slugs redirect to the current one (302 for reading, 307 otherwise, #830)
+        "group_slug_redirects",
+        "inventory_changes",
+        "organisation_changes",
+        "short_links",
+    }
     # Limits apply with quotas and on a demo installation, 409 quota_exceeded is possible then
     if limits_enforced(settings):
         features.add("quotas")
@@ -281,7 +292,12 @@ def reset_overview_preferences(
 
 
 @router.get("/me")
-def me(request: Request, user: ApiUser, db: DbSession) -> Me:
+def me(
+    request: Request,
+    user: ApiUser,
+    db: DbSession,
+    assistant: Annotated[bool, Depends(is_assistant_call)],
+) -> Me:
     """Describes the signed-in user: profile, groups with roles and the modules of each group.
 
     The app builds its navigation from this, like the web builds it from the same registry. Only
@@ -291,6 +307,9 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
     :param request: Current request, its app holds the installation default of the accent.
     :param user: User of the Bearer token.
     :param db: Database session of the request.
+    :param assistant: Whether the call comes through the MCP server (never in the app users
+        reach): the permissions are those of an assistant, without the confidential items of the
+        committee (#602).
     :return: The profile.
     """
     memberships = {
@@ -311,6 +330,8 @@ def me(request: Request, user: ApiUser, db: DbSession) -> Me:
             held = sorted({key for r in membership.roles for key in r.permission_keys})
         else:
             held = []
+        if assistant:
+            held = without_assistant_blocked(held)
         groups.append(
             GroupInfo(
                 slug=group.slug,

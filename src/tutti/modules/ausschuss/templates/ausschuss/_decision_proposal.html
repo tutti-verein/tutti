@@ -1,0 +1,26 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Fragment of the dialog "Beschluss" (#754, decision_proposal in quorum_routes.py): the result the votes suggest after
+   the chosen majority, the hint on a tie, and the warning that the committee is not quorate. Receives ``proposal``
+   (``quorum_views.ProposalView``). The wrapper carries ``data-tie`` on a tie the chair decides: layout.css then shows
+   the field "Stichentscheid" of the dialog. The button "übernehmen" is handled by committee-work.js. #}
+{% set after = {"simple": _("einfacher Mehrheit"), "two_thirds": _("2/3-Mehrheit"), "three_quarters": _("3/4-Mehrheit")} %}
+<div{% if proposal.tie %} data-tie{% endif %}>
+  {% if proposal.counted %}
+  <p class="nw-proposal mb-2">
+    {% if proposal.tie and proposal.result is none %}
+    <i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Stimmengleichheit (%(yes)s Ja : %(no)s Nein). Die Leitung entscheidet mit dem Stichentscheid.", yes=proposal.yes, no=proposal.no) }}
+    {% else %}
+    {% set accepted = proposal.result.value == "accepted" %}
+    <i class="bi bi-lightbulb" aria-hidden="true"></i>
+    {% if proposal.yes + proposal.no == 0 %}{{ _("Vorschlag: abgelehnt, es gibt keine gültigen Stimmen.") }}
+    {% elif proposal.tie %}{{ _("Vorschlag: %(result)s durch Stichentscheid der Leitung (%(yes)s Ja : %(no)s Nein).", result=_("angenommen") if accepted else _("abgelehnt"), yes=proposal.yes, no=proposal.no) }}
+    {% elif proposal.majority.value == "simple" and proposal.yes == proposal.no %}{{ _("Vorschlag: abgelehnt bei Stimmengleichheit (%(yes)s Ja : %(no)s Nein).", yes=proposal.yes, no=proposal.no) }}
+    {% else %}{{ _("Vorschlag: %(result)s nach %(majority)s (%(yes)s Ja : %(no)s Nein).", result=_("angenommen") if accepted else _("abgelehnt"), majority=after[proposal.majority.value], yes=proposal.yes, no=proposal.no) }}{% endif %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-apply-result="{{ proposal.result.value }}">{{ _("übernehmen") }}</button>
+    {% endif %}
+  </p>
+  {% endif %}
+  {% if proposal.not_quorate %}
+  <div class="alert alert-warning py-2 mb-2" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Bei diesem Beschluss ist das Gremium nicht beschlussfähig. Der Beschluss bleibt möglich und wird markiert.") }}</div>
+  {% endif %}
+</div>

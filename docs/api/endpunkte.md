@@ -26,6 +26,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `DELETE /me/calendar` | angemeldet | Kern |
 | `GET /g/{slug}/ping` | Mitglied | Kern |
 | `GET /g/{slug}/overview` | Mitglied | Kern |
+| `GET /g/{slug}/mine/tasks` | Mitglied (404, wenn kein Modul Aufgaben gibt) | Kern |
 | `PUT /g/{slug}/overview/preferences` | Mitglied | Kern |
 | `DELETE /g/{slug}/overview/preferences` | Mitglied | Kern |
 | `GET /accounts` | Konto-Besitzer | Kern |
@@ -90,6 +91,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/setlists` | Notenwart | noten |
 | `GET /g/{slug}/setlists/{setlist_id}` | Mitglied | noten |
 | `PUT /g/{slug}/setlists/{setlist_id}` | Notenwart | noten |
+| `PUT /g/{slug}/setlists/{setlist_id}/recordings` | Notenwart | noten |
 | `DELETE /g/{slug}/setlists/{setlist_id}` | Notenwart | noten |
 | `POST /g/{slug}/setlists/{setlist_id}/played` | Notenwart | noten |
 | `POST /g/{slug}/setlists/{setlist_id}/reopen` | Notenwart | noten |
@@ -168,6 +170,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.lesen` | organisation |
 | `PATCH /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.schreiben` | organisation |
 | `DELETE /g/{slug}/organisation/projects/{project_id}` | Mitglied mit `organisation.schreiben` | organisation |
+| `GET /g/{slug}/organisation/projects/{project_id}/committee` | Mitglied mit `organisation.lesen` | organisation |
 | `GET /g/{slug}/organisation/projects/{project_id}/packages` | Mitglied mit `organisation.lesen` | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/packages` | Mitglied mit `organisation.schreiben` | organisation |
 | `PATCH /g/{slug}/organisation/packages/{package_id}` | Mitglied mit `organisation.schreiben` | organisation |
@@ -292,6 +295,143 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/organisation/mine/info-sheet.pdf` | Mitglied mit `organisation.eigene` | organisation |
 | `GET /g/{slug}/organisation/changes` | Mitglied mit `organisation.lesen` | organisation |
 | `GET /g/{slug}/committee` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/overview` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/search` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/rubrics` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics/order` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/rubrics/defaults` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/rubrics/{rubric_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/rubrics/{rubric_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/rubrics/{rubric_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/templates` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/templates` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/templates/{committee_template_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/templates/{committee_template_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/templates/{committee_template_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/templates/{committee_template_id}/copy` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/templates/general-assembly-default` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/seats` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/seats` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/seats/order` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/seats/{seat_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/seats/{seat_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/seats/{seat_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/offices` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/offices` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/offices/defaults` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/offices/history` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/offices/hints` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/offices/{office_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/offices/{office_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/elections-due` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/office-settings` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/office-settings` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/meetings` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/import` | Mitglied mit `ausschuss.schreiben` (Abschluss sofort: `ausschuss.freigeben`) | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/import-close` | Mitglied mit `ausschuss.freigeben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/meetings/{meeting_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/meetings/{meeting_id}` | Mitglied mit `ausschuss.freigeben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/cancel` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/reinstate` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/save-as-template` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/items` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/items/{committee_item_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/items/{committee_item_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/linkable-projects` | Mitglied mit `ausschuss.lesen` und `organisation.lesen` | ausschuss |
+| `GET /g/{slug}/committee/items/{committee_item_id}/links` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/items/{committee_item_id}/links` | Mitglied mit `ausschuss.schreiben` und `organisation.lesen` | ausschuss |
+| `DELETE /g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}` | Mitglied mit `ausschuss.schreiben` und `organisation.lesen` | ausschuss |
+| `GET /g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status` | Mitglied mit `ausschuss.lesen` und `organisation.lesen` | ausschuss |
+| `POST /g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status/adopt` | Mitglied mit `ausschuss.schreiben` und `organisation.lesen` | ausschuss |
+| `GET /g/{slug}/committee/decisions/{decision_id}/links` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/decisions/{decision_id}/links` | Mitglied mit `ausschuss.schreiben` und `organisation.lesen` | ausschuss |
+| `DELETE /g/{slug}/committee/decisions/{decision_id}/links/{committee_decision_link_id}` | Mitglied mit `ausschuss.schreiben` und `organisation.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/order` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/carry-over` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/carry-over` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PUT /g/{slug}/committee/meetings/{meeting_id}/attendance/me` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/meetings/{meeting_id}/attendances` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/status` | Mitglied mit `ausschuss.schreiben` (Abschluss und Wieder öffnen: `ausschuss.freigeben`) | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/checks` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/assembly` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/elections` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/elections` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/elections/prepare` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}/adopt` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/agenda.pdf` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/minutes.pdf` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/documents` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/documents` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/documents/{committee_document_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `DELETE /g/{slug}/committee/documents/{committee_document_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/documents/{committee_document_id}/file` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/documents/{committee_document_id}/preview` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/recipients` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/send` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/appointments` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/appointments` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/appointments/{appointment_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/appointments/{appointment_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/birthdays` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/birthdays` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/birthdays/{birthday_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/birthdays/{birthday_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/tasks` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/tasks` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/tasks/{committee_task_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/tasks/{committee_task_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/tasks/{committee_task_id}/handover` | Mitglied mit `ausschuss.schreiben` und `organisation.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/mine/tasks` | Mitglied mit `ausschuss.eigene` | ausschuss |
+| `PATCH /g/{slug}/committee/mine/tasks/{committee_task_id}` | Mitglied mit `ausschuss.eigene` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/signatures` | Mitglied mit `ausschuss.lesen` oder als Unterzeichnende Person betroffen (auch nur `ausschuss.eigene`) | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/signatures` | Mitglied mit `ausschuss.lesen` oder als Unterzeichnende Person betroffen; nie über den MCP-Server | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/verify` | Mitglied mit `ausschuss.lesen` oder als Unterzeichnende Person betroffen | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/versions` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/versions/{meeting_version_id}/minutes` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/signing-settings` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/signing-settings` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/reminder-settings` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PUT /g/{slug}/committee/reminder-settings` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/mine/signatures` | Mitglied mit `ausschuss.eigene` | ausschuss |
+| `GET /g/{slug}/committee/decisions` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/decisions.csv` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/items/{committee_item_id}/decisions` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `PATCH /g/{slug}/committee/decisions/{decision_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/decisions/{decision_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `POST /g/{slug}/committee/decisions/{decision_id}/adopt-bylaw` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/topics` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/topics` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/topics/{topic_id}` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `PATCH /g/{slug}/committee/topics/{topic_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `DELETE /g/{slug}/committee/topics/{topic_id}` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/meetings/{meeting_id}/topic-suggestions` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `POST /g/{slug}/committee/meetings/{meeting_id}/topics` | Mitglied mit `ausschuss.schreiben` | ausschuss |
+| `GET /g/{slug}/committee/bylaws` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `PATCH /g/{slug}/committee/bylaws/{bylaw_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/bylaws/{bylaw_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/at` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `PATCH /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `DELETE /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/parse` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/status` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/sync` | Mitglied mit `ausschuss.lesen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/assemblies/{meeting_id}` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/organisation/projects/{project_id}/feedback` | Mitglied mit `organisation.lesen` oder `organisation.eigene` und im Projekt eingeteilt; ohne `organisation.feedback` und Projektleitung nur eigene Einträge | organisation |
 | `POST /g/{slug}/organisation/projects/{project_id}/feedback` | wie `GET` | organisation |
 | `GET /g/{slug}/organisation/feedback/{feedback_id}` | wie `GET` | organisation |
@@ -394,6 +534,7 @@ Der Einstieg der App: Profil, Gruppen mit Rollen und Modulen. Die App baut ihre 
 
 - **Antwort `200`:** [`Me`](modelle.md#me). `groups` enthält nur Gruppen, in denen der Benutzer Mitglied ist, sortiert nach Name (deutsche Sortierung), ohne Gruppen aus Konten im Zustand `deletion` (die antworten ohnehin mit `404`). Eine Gruppe, in der man nicht Mitglied ist, taucht nirgends auf. **App-Admins** (`is_admin`) sehen dagegen alle Gruppen der Instanz (ohne Konten im Zustand `deletion`), auch ohne Mitgliedschaft. Je Gruppe haben sie alle Berechtigungen in `permissions`, und `role` ist `editor`, wenn keine Mitgliedschaft besteht.
 - `role_names` nennt je Gruppe die Rollen des Benutzers zum Anzeigen (seit 05.12.2026, #535): zuerst Vorstand, dann die Rollen der Module, dann eigene Rollen nach Name, „Mitglied“ nur ohne andere Rolle. `role` ist nur die Stufe `editor`/`member` und kennt weder den Vorstand noch Modulrollen, die App zeigt deshalb `role_names`.
+- Im MCP-Server (KI-Assistent, #602) fehlen in `groups[].permissions` die Berechtigungen, die ein Assistent nie hält (`ausschuss.vertraulich`), auch für den App-Admin; in der App und der API ohne Assistenten stehen sie wie gewohnt da.
 - `accent` ist die Akzentfarbe des Benutzers aus der festen Palette (`petrol`, `red`, `orange`, `yellow`, `blue`, `purple`). Hat er keine gewählt, gilt die der Installation, unbekannte Werte werden zu `petrol`.
 - `score_columns` sind die Felder, die der Benutzer in der Notenliste neben dem Titel sieht: eine Liste aus `composer`, `arranger`, `publisher`, `genre`, `difficulty`, `gema_work_number`, `duration`, `status`, `archive_number`, `storage_location`. `null` heißt Standard (Komponist und Status), eine leere Liste heißt „nur der Titel“.
 - `show_recordings` sagt, ob „Meine Mappe“ zu jedem Stück den Link zur Aufnahme zeigt (#530). Der Benutzer wählt das auf der Mappenseite im Web, die Wahl gilt auf allen Geräten.
@@ -506,6 +647,14 @@ Setzt die eigene Anordnung der Übersicht dieser Gruppe auf den Standard zurück
 - **Rolle:** Mitglied. **Modul:** Kern.
 - **Antwort `200`:** [`OverviewAreaOut`](modelle.md#overviewareaout), wie `GET /g/{slug}/overview?include_hidden=true`. Ohne gespeicherte Anordnung ändert sich nichts.
 - **Fehler:** `401`, `404` wie bei `PUT`.
+
+### GET /api/v1/g/{slug}/mine/tasks
+
+Listet die eigenen offenen Aufgaben des Mitglieds aus allen Modulen der Gruppe in einer Liste (#597): Aufgaben der Organisation und des Ausschusses. Die Liste ist nach Fälligkeit sortiert, Aufgaben ohne Frist stehen zuletzt. Sie liest nur; Abhaken und Notizen bleiben bei dem Modul, dem die Aufgabe gehört (`path` nennt dessen Seite, `module` und `id` bezeichnen die Aufgabe für Endpunkte des Moduls). Ein Modul trägt nur bei, wenn die Gruppe es eingeschaltet hat und das Mitglied sein eigenes Recht hat: `organisation.eigene` für die Organisation, `ausschuss.eigene` für den Ausschuss. Aus dem Ausschuss kommt nie der Text eines Tagesordnungspunkts.
+
+- **Rolle:** jedes Mitglied der Gruppe. **Modul:** Kern.
+- **Antwort `200`:** [`PersonalTasksOut`](modelle.md#personaltasksout)
+- **Fehler:** `401`, `404` ohne Mitgliedschaft (auch für den App-Admin und Service-Benutzer ohne Mitgliedschaft) und wenn kein Modul der Gruppe dem Mitglied Aufgaben gibt (Modul ausgeschaltet oder das eigene Recht fehlt).
 
 ### Konten
 
@@ -785,7 +934,7 @@ Die Statistik zählt nur: Bestand, Nutzung, Downloads und Importe je Gruppe. Wer
 Die Statistik der Gruppe.
 
 - **Rolle:** Gruppenverwalter (Berechtigung `gruppe.verwalten`) oder wer in mindestens einem eingeschalteten Modul ein Schreibrecht hat (jedes Recht des Moduls außer Leserecht, Rechten der Standardrolle Mitglied und rein persönlichen Rechten wie `inventar.eigene`, #666). **Modul:** Kern.
-- **Antwort `200`:** [`StatsOut`](modelle.md#statsout). Vor der ersten Nacht ist `snapshot_day` `null` und die Werte sind leer. `modules` enthält Kennzahlen der eingeschalteten Module, die welche anmelden (derzeit melden `noten`, `inventar` und `organisation` welche an, siehe [Kennzahlen des Moduls noten](#kennzahlen-des-moduls-noten), [Kennzahlen des Moduls inventar](#kennzahlen-des-moduls-inventar) und [Kennzahlen des Moduls organisation](#kennzahlen-des-moduls-organisation)); `current` und `last_30_days` bleiben die Kernkennzahlen. Wer die Gruppe nicht verwaltet, bekommt nur die Zahlen der Module, in denen er schreiben darf: `modules` ohne die anderen, Bestand und Downloads der Noten (`sets_*`, `parts`, `storage_bytes`, `setlists`, `downloads`, `top_score_sets`) nur mit einem Schreibrecht im Modul `noten`, die `import_*`-Zahlen nur mit einem im Modul `import`; Mitglieder- und Aktivitätszahlen bekommen alle.
+- **Antwort `200`:** [`StatsOut`](modelle.md#statsout). Vor der ersten Nacht ist `snapshot_day` `null` und die Werte sind leer. `modules` enthält Kennzahlen der eingeschalteten Module, die welche anmelden (derzeit melden `noten`, `inventar`, `organisation` und `ausschuss` welche an, siehe [Kennzahlen des Moduls noten](#kennzahlen-des-moduls-noten), [Kennzahlen des Moduls inventar](#kennzahlen-des-moduls-inventar), [Kennzahlen des Moduls organisation](#kennzahlen-des-moduls-organisation) und [Kennzahlen des Moduls ausschuss](#kennzahlen-des-moduls-ausschuss)); `current` und `last_30_days` bleiben die Kernkennzahlen. Wer die Gruppe nicht verwaltet, bekommt nur die Zahlen der Module, in denen er schreiben darf: `modules` ohne die anderen, Bestand und Downloads der Noten (`sets_*`, `parts`, `storage_bytes`, `setlists`, `downloads`, `top_score_sets`) nur mit einem Schreibrecht im Modul `noten`, die `import_*`-Zahlen nur mit einem im Modul `import`; Mitglieder- und Aktivitätszahlen bekommen alle.
 - **Fehler:** `403` ohne die Berechtigung (Mitglieder und reine Leser)
 
 #### Kennzahlen des Moduls noten
@@ -846,6 +995,17 @@ In `modules` der Statistik meldet `organisation` (#450, alle Art `snapshot`). Ge
 | `organisation.tasks_overdue` | davon überfällige (Fälligkeit vor heute) |
 | `organisation.milestones_next` | nicht erreichte Meilensteine von heute bis in 30 Tagen |
 | `organisation.tasks_done_month` | im laufenden Monat erledigte Aufgaben |
+
+#### Kennzahlen des Moduls ausschuss
+
+In `modules` der Statistik meldet `ausschuss` (#600, alle Art `snapshot`). Gezählt werden nur Sitzungen, Aufgaben und Beschlüsse, nie Personen: Wer eine Aufgabe trägt oder wie jemand abgestimmt hat, steht in keiner Kennzahl. Vertrauliches zählt nicht mit: Aufgaben und Beschlüsse vertraulicher Punkte fehlen für alle. Abgesagte Sitzungen zählen nie. Ist das Modul ausgeschaltet, fehlt es in `modules`.
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `ausschuss.meetings_year` | Sitzungen im laufenden Jahr (ohne abgesagte) |
+| `ausschuss.tasks_open` | offene Aufgaben aus Sitzungen (offen oder in Arbeit) |
+| `ausschuss.tasks_overdue` | davon überfällige (Frist vor heute) |
+| `ausschuss.decisions_year` | Beschlüsse im laufenden Jahr |
 
 ### GET /api/v1/accounts/{account_id}/stats
 
@@ -1181,12 +1341,22 @@ Eine Setlist mit allen Zeilen.
 
 ### PUT /api/v1/g/{slug}/setlists/{setlist_id}
 
-Speichert Angaben und, wenn mitgeschickt, **alle** Einträge in einem Schritt.
+Speichert Angaben und, wenn mitgeschickt, **alle** Einträge und **alle** Aufnahmen in einem Schritt. Bei einer gespielten Setlist gehen nur die Aufnahmen (siehe `409`).
 
 - **Rolle:** Notenwart. **Modul:** `noten`.
-- **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` weggelassen (oder `null`) lässt die Einträge unverändert, eine leere Liste entfernt alle, eine Liste ersetzt alle (Reihenfolge = Reihenfolge der Liste). Alles wird ganz oder gar nicht gespeichert.
+- **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` weggelassen (oder `null`) lässt die Einträge unverändert, eine leere Liste entfernt alle, eine Liste ersetzt alle (Reihenfolge = Reihenfolge der Liste). `recordings` weggelassen (oder `null`) lässt die Aufnahmen unverändert, eine leere Liste löscht alle, eine Liste ersetzt alle (höchstens 10). Alles wird ganz oder gar nicht gespeichert. Jede Änderung erhöht den Sync-Stand (`GET /changes` liefert die Setlist neu).
+- **Gespielte Setlist:** Erlaubt sind nur die Aufnahmen. `name`, `kind`, `event_date`, `location` (und `sort_mode`, falls angegeben) müssen den gespeicherten Werten entsprechen, `entries` muss fehlen. So kann die App die Setlist unverändert zurückschicken und nur `recordings` ändern, ohne vorher `reopen` aufzurufen.
 - **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
-- **Fehler:** `400` (ungültiger Eintrag, nichts wird geändert), `409` (die Setlist ist gespielt, erst `reopen`), `422` (kein Name, oder die Setlist würde zur Mappe bzw. eine Mappe zur Setlist: `kind` ist fest). Bei einer Mappe `400` auch bei Dubletten (ein Notensatz doppelt in `entries`)
+- **Fehler:** `400` (ungültiger Eintrag, nichts wird geändert), `409` (die Setlist ist gespielt und die Anfrage ändert mehr als die Aufnahmen: andere Angaben oder `entries`, sonst erst `reopen`), `422` (kein Name, eine Aufnahme ohne gültige Webadresse (nur `http` oder `https` mit Host), mehr als 10 Aufnahmen, eine Bezeichnung über 100 Zeichen, nicht leere `recordings` bei einer Mappe (Aufnahmen gibt es nur für Auftritte), oder die Setlist würde zur Mappe bzw. eine Mappe zur Setlist: `kind` ist fest). Bei einer Mappe `400` auch bei Dubletten (ein Notensatz doppelt in `entries`)
+
+### PUT /api/v1/g/{slug}/setlists/{setlist_id}/recordings
+
+Ersetzt nur die Aufnahmen einer Setlist (#778). Der schmale Weg für Clients, die nur Aufnahmen bearbeiten: Angaben und Einträge werden nicht mitgeschickt und so auch nicht überschrieben, wenn sie sich gleichzeitig geändert haben.
+
+- **Rolle:** Notenwart. **Modul:** `noten` (ausgeschaltet: `404`).
+- **Body:** JSON-Liste von [`RecordingInput`](modelle.md#recordinginput), höchstens 10, in Anzeigereihenfolge. Die Liste ersetzt alle gespeicherten Aufnahmen, eine leere Liste löscht alle. Funktioniert auch bei einer gespielten Setlist. Gilt nur für Auftritte, nicht für Mappen (`kind` = `repertoire`). Die Änderung erhöht den Sync-Stand (`GET /changes` liefert die Setlist neu).
+- **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
+- **Fehler:** `404` (Setlist unbekannt oder einer anderen Gruppe), `422` (eine Aufnahme ohne gültige Webadresse (nur `http` oder `https` mit Host), mehr als 10 Aufnahmen, eine Bezeichnung über 100 Zeichen, oder die Setlist ist eine Mappe). Bei einem Fehler bleibt alles unverändert.
 
 ### DELETE /api/v1/g/{slug}/setlists/{setlist_id}
 
@@ -1468,6 +1638,8 @@ Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `clothing`, `off
 **Brechende Änderung (05.12.2026, #527):** Die Einheit eines Gegenstands (`unit`) ist kein Freitext mehr, sondern eine geschlossene Liste je Kategorie (`value_options.unit`). „Stück“ (oder leer) ist immer erlaubt. Eine andere Einheit gibt beim Anlegen und Ändern (`POST` und `PATCH …/inventory/items`) `422` am Feld `unit`, außer die Kategorie nennt `unit` in `free_fields` („Andere Einheiten erlauben“) oder der Gegenstand hatte genau diese Einheit schon. Ohne Kategorie ist nur „Stück“ möglich. Der Server speichert die Einheit in der Schreibweise der Liste (`paar` wird `Paar`). Kontoexporte tragen die Liste mit, ältere Exporte lassen sich weiter importieren. Tutti ist in der Alpha, die Änderung geschah mit ausdrücklicher Erlaubnis ausnahmsweise innerhalb von `/api/v1`.
 
 **Brechende Änderung (11.12.2026, #735):** Die Reihenfolge der Bereiche der Übersicht ist fest und folgt der Seitenleiste („Für mich“, die Module in Modulreihenfolge, „Ausleihe“, „Weiteres“); ein Mitglied kann sie nicht mehr ändern. Das Feld `areas` von `PUT /g/{slug}/overview/preferences` entfällt (`OverviewPreferencesIn`); ein weiterhin gesendetes Feld wird ignoriert (kein `422`), eine früher gespeicherte Reihenfolge der Bereiche wirkt nicht mehr. Kacheln lassen sich weiter ordnen und ausblenden. Neu ist der Bereich `loans` („Ausleihe“) mit den Kacheln `loans` und `loan-people`, sichtbar wie das Menü gleichen Namens. Tutti ist in der Alpha, die Änderung geschah ausnahmsweise innerhalb von `/api/v1`.
+
+**Brechende Änderung (12.12.2026, #756):** Der Abschluss eines Protokolls (`POST /g/{slug}/committee/meetings/{meeting_id}/status` mit `final`) liefert jetzt `status: signing` statt `final`, wenn in der Sitzung eine Person für die Unterschriftszeile Leitung oder Protokollführung eingetragen ist; erst die letzte Unterschrift (`POST …/signatures`) setzt `final`. Ohne eingetragene Person bleibt es bei `final`. Clients, die nach dem Abschluss `final` erwarten, müssen `signing` als geschlossenen Stand behandeln (Änderungen antworten wie bisher mit `409`). Wieder öffnen geht auch aus `signing` und lässt alle Unterschriften verfallen. Neu sind die Routen unter `…/signatures`, `…/verify`, `…/versions`, `…/signing-settings` und `…/mine/signatures` sowie die frühere Fassung mit Status `superseded` im Kopf des Protokolls. Tutti ist in der Alpha, die Änderung geschah ausnahmsweise innerhalb von `/api/v1`.
 
 Allgemeine Regeln für alle Endpunkte dieses Abschnitts:
 
@@ -2499,7 +2671,7 @@ Hakt einen Punkt ab oder nimmt den Haken zurück. Der Haken trägt Zeit und Pers
 
 Notizen und der Rückblick eines Projekts (#449). Es gelten die Regeln des Abschnitts „Organisation: Projekte“ (Modul ausgeschaltet oder Nicht-Mitglied `404`, fremdes Projekt oder fremde Notiz `404`, `403` ohne Berechtigung, `422` mit deutscher Meldung in `detail`). Lesen braucht `organisation.lesen`, Schreiben `organisation.schreiben`.
 
-- **Texte:** `body` und `text` sind Klartext: eine Leerzeile trennt Absätze, eine Zeile mit `# ` am Anfang ist eine Überschrift (wie bei den Leihbedingungen). Die App zeichnet sie selbst, der Server liefert nie HTML. Höchstens 20000 Zeichen.
+- **Texte:** `body` und `text` sind Klartext: eine Leerzeile trennt Absätze, eine Zeile mit `# ` am Anfang ist eine Überschrift (wie bei den Leihbedingungen). Die App zeichnet sie selbst, der Server liefert nie HTML. Höchstens 40000 Zeichen.
 - **Notiz oder Aufgabennotiz:** Diese Notizen gehören zum Projekt oder einem Arbeitspaket. Die Notizen einer Aufgabe (`…/tasks/{task_id}/notes`) sind etwas anderes.
 
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/notes
@@ -3500,6 +3672,14 @@ Storniert die Vormerkung, der Gegenstand ist im Zeitraum wieder frei.
 - **Antwort `204`:** leer
 - **Fehler:** `404` für eine unbekannte oder fremde Vormerkung und bei ausgeschaltetem Inventar, `403` ohne `organisation.schreiben`.
 
+### GET /api/v1/g/{slug}/organisation/projects/{project_id}/committee
+
+„Besprochen im Ausschuss“ (#772): Listet, wo das Protokoll des Ausschusses das Projekt behandelt hat, neueste Sitzung zuerst, mit dem Punkt und den Beschlüssen, die mit Punkt oder Projekt verknüpft sind. Vertrauliche Punkte und ihre Beschlüsse erscheinen nie. Ohne `ausschuss.lesen` oder bei ausgeschaltetem Modul `ausschuss` ist die Liste leer, ohne Fehler.
+
+- **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`.
+- **Antwort `200`:** Liste von [`ProjectDiscussionOut`](modelle.md#projectdiscussionout)
+- **Fehler:** `403` ohne `organisation.lesen`, `404` für ein unbekanntes oder fremdes Projekt.
+
 ### GET /api/v1/g/{slug}/organisation/projects/{project_id}/setlists
 
 Listet die mit dem Projekt verknüpften Setlists nach ihrem Tag, mit den Pfaden von Setlist und Mappe.
@@ -3693,6 +3873,7 @@ Was sich in der Planung der Gruppe seit dem letzten Abgleich geändert hat (#451
 - **Rolle:** Mitglied mit `organisation.lesen`. **Modul:** `organisation`. Ist das Modul in der Gruppe ausgeschaltet, antwortet der Server mit `404`.
 - **Query:** `since` = Cursor aus der vorigen Antwort (weggelassen oder leer: vollständiger Abgleich), `limit` = Einträge je Seite, 1 bis 1000, Standard 200 (Objekte aller Arten und Löschungen zusammen).
 - **Antwort `200`:** [`OrganisationChangesOut`](modelle.md#organisationchangesout). Die Objekte kommen als einfache Zeilen ohne die Zahlen, die die Seiten berechnen (Fortschritt, nächster Meilenstein, Zustand eines Meilensteins, überfällige Aufgaben, Konflikte im Zeitplan); die App rechnet sie aus den Zeilen, die sie hält. Aufgaben und Meilensteine tragen in `depends_on`, worauf sie warten. Punkte einer Checkliste stehen in `checklist_items`, Dokumente in `documents` wie bei `GET …/projects/{project_id}/documents`, die Dateien lädt die App über `file_url`. Der Schichtplan steht in `shift_days`, `shift_areas`, `shifts`, `shift_assignments` und `shift_roles`; Schichten tragen ihre `version` wie bei `PATCH …/shifts/{shift_id}`, damit die App Änderungen nach dem Festtag mit Konfliktprüfung senden kann. Plätze und Verantwortliche tragen den angezeigten Namen (`name`): bei einer Person aus der Helferkartei, die mit einem Mitglied verbunden ist, dessen aktuellen Anzeigenamen, sonst Vor- und Nachname, bei einem Platzhalter die Gruppe; eine gelöschte Person steht als `kind` = `deleted` mit „Person gelöscht“. Ändert sich ein Name (Helferkartei oder Anzeigename des Mitglieds), kommen die betroffenen Plätze und Verantwortlichen wieder. Ein Objekt steht höchstens einmal je Seite mit seinem aktuellen Stand. `has_more` wahr heißt: sofort mit `cursor` weiter abfragen.
+  - **Fassungen der Ordnungen** (#800, `bylaw_versions`): Nur Fassungen im Stand `in_force` und `superseded` kommen in den Abgleich, mit ihrer Gliederung aus Paragraphen und Absätzen in der Form der [Satzungs-API](modelle.md#committeebylawversiondetailout) und mit `bylaw_kind`, `bylaw_title` und `bylaw_sort` der Ordnung, damit die App die Satzung offline anzeigt. Entwürfe und beschlossene, noch nicht geltende Fassungen bleiben online. `decision_id` nennt den Beschluss, der die Fassung beschlossen hat, nur solange er im Abgleich vorkommt (nicht der eines vertraulichen Punktes). Eine Fassung, die diese Stände verlässt, und jede gelöschte Fassung, auch beim Löschen der Ordnung, steht als `bylaw_version` in `deleted`; wird die Ordnung umbenannt, kommen ihre Fassungen neu. Der Abgleich verlangt `ausschuss.lesen`, und dieses Recht schließt das Lesen der Satzung ein; wer ihn aufrufen darf, bekommt die Fassungen. Die Route prüft das Recht zusätzlich als Absicherung (ohne Leserecht der Satzung kämen weder Fassungen noch Löschvermerke), heute filtert sie damit nicht. Fassungen, die schon vor Migration `0112` galten, bringt das nächste Delta jeder App.
   - **Vollabgleich** (ohne `since`): Art für Art (Projekte, Pakete, Aufgaben, Meilensteine, Checklisten, Punkte, Notizen, Dokumente, Feedback, Schichttage, Bereiche, Schichten, Plätze, Verantwortliche), jede nach `id`, `full` ist auf allen Seiten wahr.
   - **Delta** (mit `since`): Einträge in der Reihenfolge ihrer Änderung. Ein Objekt kommt wieder, wenn es selbst geändert wird. Dazu kommt eine Aufgabe oder ein Meilenstein wieder, wenn eine Abhängigkeit dazukommt oder wegfällt oder ein Vorgänger gelöscht wird, und alles, was in einem gelöschten Arbeitspaket lag (Aufgaben, Meilensteine, Checklisten, Notizen, dann ohne Paket), sowie die Dokumente einer gelöschten Aufgabe. `deleted` nennt gelöschte Objekte mit ihrer Art. Ein gelöschtes Projekt nimmt alles mit, was darin lag, eine gelöschte Checkliste ihre Punkte; diese stehen nicht einzeln in `deleted`. Zeilen des Schichtplans stehen dagegen immer einzeln in `deleted`, auch wenn ein Tag, ein Bereich, eine Schicht oder das ganze Projekt sie mitnimmt.
 - **Fehler:** `410` mit `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}`, wenn der Cursor unlesbar ist, aus der Zukunft stammt, älter ist als der Stand, ab dem die Gruppe Löschungen noch kennt (90 Tage), oder sich die Rechte der Gruppe geändert haben (`rights_version`). Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs. `401` ohne gültiges Token, `403` ohne `organisation.lesen`, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul.
@@ -3701,7 +3882,9 @@ Was sich in der Planung der Gruppe seit dem letzten Abgleich geändert hat (#451
 
 ## Ausschuss
 
-Sitzungen und Protokolle des Vereinsausschusses (#590). Bisher gibt es nur die Modulinfo, Sitzungen, Beschlüsse und Aufgaben folgen mit den nächsten Issues des Meilensteins „Ausschuss“.
+Sitzungen und Protokolle des Vereinsausschusses (#590). Dazu die Einrichtung (#593): Rubriken, Sitzungsvorlagen und die Besetzung des Ausschusses. Dazu die Sitzungen mit Tagesordnung (#594). Beschlüsse und Aufgaben folgen mit den nächsten Issues des Meilensteins „Ausschuss“. Lesen braucht `ausschuss.lesen`, Einrichtung und Vorlagen `ausschuss.vorlagen`, Sitzungen und Punkte planen `ausschuss.schreiben`, eine Sitzung löschen `ausschuss.freigeben`.
+
+**Vertrauliche Punkte:** Ohne `ausschuss.vertraulich` fehlen sie vollständig: Sie stehen weder in Listen noch in Zählungen (`items`) noch in der Nummerierung (`number`), ihre Ids antworten mit `404`. Einen Punkt vertraulich setzen (`confidential: true`) braucht das Recht (`403`). Ein geschlossenes Protokoll (`signing`, `final`) und eine neuere Version eines Punkts antworten mit `409`, ein Wert, der eine Regel verletzt, mit `422`. Fremde Gruppen und ein ausgeschaltetes Modul antworten mit `404`.
 
 ### GET /api/v1/g/{slug}/committee
 
@@ -3710,3 +3893,1205 @@ Meldet, dass die Gruppe das Modul nutzt, und dient Clients als Prüfung, ob das 
 - **Rolle:** Mitglied mit `ausschuss.lesen` (Standardrolle Ausschuss und Vorstand, nicht „Mitglied“). **Modul:** `ausschuss`.
 - **Antwort `200`:** [`CommitteeInfoOut`](modelle.md#committeeinfoout).
 - **Fehler:** `403` ohne `ausschuss.lesen`, `404`, wenn die Gruppe das Modul ausgeschaltet hat oder das Token kein Mitglied der Gruppe ist.
+
+### GET /api/v1/g/{slug}/committee/overview
+
+Die Startseite des Ausschusses (#600): die laufende oder nächste Sitzung mit ihrer Tagesordnung, die eigenen offenen Aufgaben, die überfälligen Aufgaben des Ausschusses, Einladungen ohne Entscheidung, Geburtstage bis zur nächsten Sitzung, das zuletzt abgeschlossene Protokoll und die Protokolle in Arbeit. Ohne `ausschuss.vertraulich` erscheint nichts Vertrauliches: kein Punkt, keine Aufgabe und kein Beschluss eines vertraulichen Punkts, weder in den Listen noch in den Summen (`open_total`, `overdue_total`, `own_total`, `items`, `decisions`, `tasks`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeOverviewOut`](modelle.md#committeeoverviewout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder für ein Token ohne Mitgliedschaft in der Gruppe.
+
+### GET /api/v1/g/{slug}/committee/search
+
+Sucht in allem, was der Ausschuss behandelt hat (#600): Punkte (Titel, Vorbereitung, Ergebnis), Beschlüsse (Text, Bedingung), Aufgaben (Titel, Notiz), Themen und den Text der geltenden Fassungen der Ordnungen (Trefferart `bylaw`, nur für Leser der Satzung, `can_read_bylaws`; Entwürfe und abgelöste Fassungen werden nicht durchsucht). Die Suche ist eine deutsche Volltextsuche mit der Schreibweise einer Websuche: Mehrere Wörter müssen alle vorkommen (UND), `or` verknüpft alternativ, `-wort` schließt ein Wort aus, `"genaue Phrase"` sucht die Wortfolge. Ohne solche Operatoren findet sie zusätzlich ähnliche Schreibweisen, ein Tippfehler trifft das Wort also trotzdem. Nicht durchsucht werden abgesagte Sitzungen und hochgeladene Dateien. Ohne `ausschuss.vertraulich` werden vertrauliche Punkte samt ihren Beschlüssen und Aufgaben und vertrauliche Themen weder gefunden noch gezählt: `total` und die Seiten sind, als gäbe es sie nicht. Die besten Treffer stehen zuerst.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `q` (Text, ja, 1 bis 200 Zeichen): der Suchtext; Leerzeichen am Rand werden vor der Prüfung entfernt, ein Text aus Leerzeichen ist leer. `year` (Zahl, nein, 1900 bis 2200): Jahr der Sitzung, bei Themen das Jahr der Einreichung, bei Ordnungen das Jahr des Inkrafttretens. `rubric_id` (UUID, nein): nur diese Rubrik (Punkte, Beschlüsse, Aufgaben, Themen); Treffer in Ordnungen entfallen dabei; eine Rubrik einer anderen Gruppe findet nichts. `limit` (Zahl, nein, 1 bis 50, Standard 20): Treffer je Seite. `offset` (Zahl, nein, ab 0, Standard 0): übersprungene Treffer.
+- **Antwort `200`:** [`CommitteeSearchOut`](modelle.md#committeesearchout). Titel (`title_parts`) und Ausschnitt eines Treffers (`excerpt`) bestehen aus Teilen, nie aus HTML; die gefundenen Wörter tragen `marked: true`. `path` ist die Seite des Treffers unterhalb von `/g/{slug}` der Web-App, mit dem Anker `#item-<id>`. Bei `kind` = `bylaw` ist `id` die Id des Absatzes, der Titel `§ 8 Überschrift`, `bylaw_id` und `bylaw_title` nennen die Ordnung, `path` ist `/committee/satzung/{bylaw_id}#p8_5` (bzw. `#p8` ohne Absatznummer), `year` das Jahr des Inkrafttretens, die `meeting_*`-Felder sind `null`.
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul, fremder Gruppe oder für ein Token ohne Mitgliedschaft, `422` bei fehlendem oder leerem `q` und bei ungültigen Parametern.
+
+### GET /api/v1/g/{slug}/committee/rubrics
+
+Listet die Rubriken der Tagesordnung in ihrer Reihenfolge, mit der Zahl der Sitzungen und Vorlagen, die sie nutzen (#593).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `include_archived` (Bool, nein, Standard `true`): `false` lässt archivierte Rubriken weg.
+- **Antwort `200`:** Liste von [`RubricOut`](modelle.md#rubricout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied.
+
+### POST /api/v1/g/{slug}/committee/rubrics
+
+Legt eine Rubrik am Ende der Reihenfolge an.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`RubricInput`](modelle.md#rubricinput). Pflicht ist `name`.
+- **Antwort `201`:** [`RubricOut`](modelle.md#rubricout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `422` bei leerem oder zu langem Namen oder wenn die Gruppe schon eine Rubrik mit diesem Namen hat (Groß- und Kleinschreibung zählt nicht).
+
+### POST /api/v1/g/{slug}/committee/rubrics/order
+
+Sortiert die Rubriken: Die genannten Ids stehen danach vorn in dieser Reihenfolge, alle übrigen folgen in ihrer bisherigen.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeOrderInput`](modelle.md#committeeorderinput)
+- **Antwort `200`:** Liste aller Rubriken der Gruppe in der neuen Reihenfolge, [`RubricOut`](modelle.md#rubricout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Rubrik, `422` bei einer Id, die doppelt vorkommt.
+
+### POST /api/v1/g/{slug}/committee/rubrics/defaults
+
+Legt die üblichen Rubriken eines Vereins an, die der Gruppe noch fehlen: Vorstand, Musik, Jugend, Organisation, Finanzen, Marketing, Veranstaltungen, Sonstiges. Das passiert nur auf diesen Aufruf, nie von selbst. Die Namen folgen der Sprache der Anfrage (`Accept-Language`); eine vorhandene Rubrik, auch eine archivierte, zählt als vorhanden, wenn ihr Name dem deutschen oder englischen Namen entspricht.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste der neu angelegten Rubriken, [`RubricOut`](modelle.md#rubricout); leer, wenn schon alle da sind
+- **Fehler:** `403` ohne `ausschuss.vorlagen`.
+
+### GET /api/v1/g/{slug}/committee/rubrics/{rubric_id}
+
+Liest eine Rubrik.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`RubricOut`](modelle.md#rubricout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Rubrik.
+
+### PATCH /api/v1/g/{slug}/committee/rubrics/{rubric_id}
+
+Benennt eine Rubrik um, archiviert sie oder setzt ihre Zuständigen (`responsible_ids`, #842: sie gelten für alle Themen der Rubrik; die Themen bekommen eine neue Änderungsnummer für den Abgleich der App). Vergangene Sitzungen behalten den Namen, den sie beim Anlegen kopiert haben.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`RubricPatch`](modelle.md#rubricpatch)
+- **Antwort `200`:** [`RubricOut`](modelle.md#rubricout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Rubrik, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `name`, `archived` oder `responsible_ids` und für ein Mitglied einer anderen Gruppe.
+
+### DELETE /api/v1/g/{slug}/committee/rubrics/{rubric_id}
+
+Löscht eine Rubrik, die keine Sitzung und keine Vorlage nutzt. Sonst bleibt nur das Archivieren.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Rubrik, `422`, solange eine Sitzung oder eine Vorlage die Rubrik nutzt (`meetings` oder `templates` in `RubricOut` größer als 0).
+
+### GET /api/v1/g/{slug}/committee/templates
+
+Listet die Sitzungsvorlagen der Gruppe mit ihren Rubriken, die Standardvorlage zuerst, dann nach Name.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Fehler:** `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/templates
+
+Legt eine Vorlage an. Die erste Vorlage einer Gruppe wird ihr Standard; `is_default` macht eine weitere zum Standard und nimmt die Markierung der bisherigen. `rules` legt die Regeln der Ordnung fest (Beschlussfähigkeit, Mehrheit, Stichentscheid, Unterschriftszeilen, #754); Weggelassenes nimmt den Standard (Anteil `share`: Hälfte der Mitglieder, Online zählt, einfache Mehrheit, kein Stichentscheid, Leitung nicht aus Ämtern, `chair` und `minutes` unterschreiben). `assembly` legt die Art der Sitzung und die Fristen einer Mitgliederversammlung fest (`kind`, `notice_days`, `notice_form`, `motion_days`, `extraordinary`, #755); Weggelassenes nimmt den Standard (Ausschusssitzung, keine Fristen). Für eine Vorlage der Art `general_assembly` gilt in `rules` nur `quorum_mode` `any` (eine Mitgliederversammlung zählt keinen Anteil, die Satzung entscheidet über ihre Beschlussfähigkeit); bei dieser Art ist der Standard deshalb `any`, nur ein ausdrücklich gesendetes `share` ist `422`.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTemplateInput`](modelle.md#committeetemplateinput). Pflicht ist `name`.
+- **Antwort `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine Rubrik einer anderen Gruppe, `422` bei leerem oder zu langem Namen, Uhrzeiten außerhalb der Viertelstunden, einem Ende vor dem Beginn, einer Rubrik, die zweimal oder archiviert genannt wird, einem unbekannten Baustein, mehr als 50 Rubriken einem Anteil in `rules` über 1 oder unter 1/100 oder `rules.quorum_mode` `share` bei der Art `general_assembly`.
+
+### GET /api/v1/g/{slug}/committee/templates/{committee_template_id}
+
+Liest eine Vorlage mit ihren Rubriken.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Vorlage.
+
+### PATCH /api/v1/g/{slug}/committee/templates/{committee_template_id}
+
+Ändert eine Vorlage, nur die gesendeten Felder. `sections` ersetzt alle Rubriken in der genannten Reihenfolge, ohne `sections` bleiben sie. `is_default: true` nimmt die Markierung der bisherigen Standardvorlage, `false` lässt die Gruppe ohne Standard. Sitzungen, die aus der Vorlage entstanden sind, ändern sich nie, auch nicht in ihren Regeln. Bei der Art `general_assembly` bleibt `rules.quorum_mode` `any`; `share` ist `422`, auch wenn die Art erst im selben Aufruf auf `general_assembly` wechselt. In `rules` ändern sich nur die gesendeten Felder. In `assembly` ändern sich nur die gesendeten Felder; die Fristen lassen sich mit `null` leeren.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTemplatePatch`](modelle.md#committeetemplatepatch)
+- **Antwort `200`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Vorlage oder Rubrik, `422` wie beim Anlegen, dazu bei einem gesendeten `null` für `name` oder `is_default`. Eine archivierte Rubrik darf bleiben, wenn die Vorlage sie schon hatte.
+
+### DELETE /api/v1/g/{slug}/committee/templates/{committee_template_id}
+
+Löscht eine Vorlage. Sitzungen, die daraus entstanden sind, bleiben ohne die Verknüpfung bestehen.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Vorlage.
+
+### POST /api/v1/g/{slug}/committee/templates/{committee_template_id}/copy
+
+Kopiert eine Vorlage mit Rubriken, Bausteinen und Textvorgaben. Die Kopie ist nie der Standard.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTemplateCopyInput`](modelle.md#committeetemplatecopyinput), darf `{}` sein
+- **Antwort `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Vorlage, `422` bei einem zu langen Namen.
+
+### POST /api/v1/g/{slug}/committee/templates/general-assembly-default
+
+Legt die Vorlage „Mitgliederversammlung“ mit den festen Punkten einer Tagesordnung an (#755): Rubriken, Bausteine und `assembly` mit `kind` `general_assembly`. Idempotent über die Art: Hat die Gruppe schon eine Vorlage der Art `general_assembly`, gleich unter welchem Namen, kommt sie unverändert zurück und `created` ist `false`. Die Vorlage wird nie zum Standard. Gibt es dagegen eine Vorlage gleichen Namens einer anderen Art (z. B. eine Sitzungsvorlage „Mitgliederversammlung“), wird nichts angelegt und die Antwort ist `422`.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`AssemblyTemplateOut`](modelle.md#assemblytemplateout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für eine fremde Gruppe, `422`, wenn die Vorlage nicht angelegt werden kann (die Meldung nennt den Grund).
+
+### GET /api/v1/g/{slug}/committee/seats
+
+Listet die Besetzung des Ausschusses in ihrer Reihenfolge. Die Besetzung vergibt keine Rechte, sie ist eine Liste von Personen; Rechte kommen nur aus Rollen.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `current` (Bool, nein, Standard `false`): `true` lässt Plätze weg, deren letzter Tag vorbei ist.
+- **Antwort `200`:** Liste von [`SeatOut`](modelle.md#seatout)
+- **Fehler:** `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/seats
+
+Fügt einen Platz am Ende der Besetzung hinzu. Mit `office_id` gehört der Platz zu einem Amt (siehe `…/offices`): Eine leere `function` nimmt dann den Namen des Amts, und ein leeres `elected_until` wird bei `elected_on` aus der Amtsdauer (`term_years`) des Amts vorgeschlagen, aber nur bei `kind` `elected` oder `appointed`. Ersatzwahl und kommissarisch (`by_election`, `acting`) bekommen kein vorgeschlagenes Ende. Liegt das vorgeschlagene Ende im Jahr über 9999, wird keins vorgeschlagen (kein Fehler).
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`SeatInput`](modelle.md#seatinput). Pflicht ist `membership_id` oder `name`.
+- **Antwort `201`:** [`SeatOut`](modelle.md#seatout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `422` ohne Mitglied und Namen, bei einem Mitglied einer anderen Gruppe, einem Amt einer anderen Gruppe, einem Rufnamen, den die Gruppe schon vergeben hat (Groß- und Kleinschreibung zählt nicht), einem Ende vor dem Beginn, einem Ende der Amtszeit (`elected_until`) vor `elected_on` oder zu langen Texten.
+
+### POST /api/v1/g/{slug}/committee/seats/order
+
+Sortiert die Besetzung wie `POST …/rubrics/order`.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeOrderInput`](modelle.md#committeeorderinput)
+- **Antwort `200`:** Liste aller Plätze der Gruppe in der neuen Reihenfolge, [`SeatOut`](modelle.md#seatout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für einen unbekannten oder fremden Platz, `422` bei einer Id, die doppelt vorkommt.
+
+### GET /api/v1/g/{slug}/committee/seats/{seat_id}
+
+Liest einen Platz.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`SeatOut`](modelle.md#seatout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für einen unbekannten oder fremden Platz.
+
+### PATCH /api/v1/g/{slug}/committee/seats/{seat_id}
+
+Ändert einen Platz, nur die gesendeten Felder. Wer ausscheidet, bekommt ein Enddatum in `active_to`; der Platz bleibt, damit alte Protokolle stimmen. Wer `membership_id` oder `name` sendet, ersetzt die Person: Es zählt nur, was gesendet wird (`name` mit `membership_id: null` macht aus einem Mitglied einen freien Namen). Sendet die Anfrage `office_id` ohne `function` und entsprach die Funktion dem Namen des alten Amts, folgt sie dem Namen des neuen Amts; eine eigene Funktion bleibt.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`SeatPatch`](modelle.md#seatpatch)
+- **Antwort `200`:** [`SeatOut`](modelle.md#seatout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für einen unbekannten oder fremden Platz, `422` wie beim Hinzufügen.
+
+### DELETE /api/v1/g/{slug}/committee/seats/{seat_id}
+
+Löscht einen Platz. Protokolle behalten die Namen, die sie zeigen. Wer nur ausscheidet, bekommt besser ein Enddatum.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für einen unbekannten oder fremden Platz.
+
+### GET /api/v1/g/{slug}/committee/offices
+
+Listet die Ämter des Ausschusses in ihrer Reihenfolge (Vorsitz, Kassier, Kassenprüfung …). Ämter vergeben keine Rechte.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`OfficeOut`](modelle.md#officeout)
+- **Fehler:** `403` ohne `ausschuss.lesen`.
+
+### POST /api/v1/g/{slug}/committee/offices
+
+Legt ein Amt am Ende der Reihenfolge an.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`OfficeInput`](modelle.md#officeinput)
+- **Antwort `201`:** [`OfficeOut`](modelle.md#officeout) mit `held` 0
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `422` bei einem Namen, den die Gruppe schon vergeben hat (Groß- und Kleinschreibung zählt nicht), `seats_min` außerhalb von 0 bis 50, `seats_max` unter `seats_min` oder über 50, `term_years` außerhalb von 1 bis 10 oder zu langen Texten.
+
+### POST /api/v1/g/{slug}/committee/offices/defaults
+
+Legt die üblichen Ämter eines Vereins an, die der Gruppe noch fehlen: 1. Vorsitz, 2. Vorsitz, Kassier, Schriftführung, Dirigent (bestellt), Jugendleitung, Beisitzer (0 bis 4 Plätze) und Kassenprüfer (2 Plätze, außerhalb des Ausschusses). Das passiert nur auf diesen Aufruf. Die Namen folgen der Sprache der Anfrage (`Accept-Language`); ein Amt mit dem deutschen oder englischen Namen zählt als vorhanden.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste der neu angelegten Ämter, [`OfficeOut`](modelle.md#officeout); leer, wenn schon alle da sind
+- **Fehler:** `403` ohne `ausschuss.vorlagen`.
+
+### GET /api/v1/g/{slug}/committee/offices/history
+
+Die Chronik: wer wann welches Amt hielt, beendete Plätze eingeschlossen. Sortiert nach Beginn (ohne Datum zuerst), dann nach der Reihenfolge der Besetzung. Plätze ohne Amt und ohne Funktion fehlen.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `office_id` (UUID, nein): nur dieses Amt. `membership_id` (UUID, nein): nur Plätze dieses Mitglieds.
+- **Antwort `200`:** Liste von [`ChronicleOut`](modelle.md#chronicleout)
+- **Fehler:** `403` ohne `ausschuss.lesen`.
+
+### GET /api/v1/g/{slug}/committee/offices/hints
+
+Hinweise zur Besetzung der Ämter. Sie sperren nichts. Welche Hinweise erscheinen, steuert `GET …/office-settings`. Der Code `overstaffed` (Ämter mit mehr laufenden Plätzen als `seats_max`; `people` nennt die Namen der Ämter) ist immer aktiv.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. Der Code `no_read` (Personen im Ausschuss ohne Rolle, die Protokolle zu lesen) erscheint nur für Aufrufer mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`HintOut`](modelle.md#hintout); leer, wenn alles in Ordnung ist
+- **Fehler:** `403` ohne `ausschuss.lesen`.
+
+### PATCH /api/v1/g/{slug}/committee/offices/{office_id}
+
+Ändert ein Amt, nur die gesendeten Felder. `bylaw_ref: null` entfernt den Verweis, bei den übrigen Feldern lässt `null` den Wert unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`OfficePatch`](modelle.md#officepatch)
+- **Antwort `200`:** [`OfficeOut`](modelle.md#officeout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für ein unbekanntes oder fremdes Amt, `422` wie beim Anlegen.
+
+### DELETE /api/v1/g/{slug}/committee/offices/{office_id}
+
+Löscht ein Amt. Die Plätze bleiben bestehen, verlieren das Amt (`office_id` wird `null`) und behalten dessen Namen als `function`, damit die Chronik lesbar bleibt (eine vorhandene `function` bleibt).
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für ein unbekanntes oder fremdes Amt.
+
+### GET /api/v1/g/{slug}/committee/elections-due
+
+Was die nächste Mitgliederversammlung entscheiden muss: Plätze, deren Amtszeit bis zum Stichtag endet, und Ämter unter ihrer Mindestzahl. Der Stichtag ist der Parameter `cutoff`, sonst die Einstellung `next_assembly_on`, sonst heute plus ein Jahr (`source` sagt, welcher gilt). Ersatzwahlen (`by_election`) und kommissarische Plätze (`acting`) sind immer fällig. Nur laufende Plätze zählen. `vacancies` nennt Ämter mit weniger Besetzten als `seats_min`. Ämter, die der Ausschuss selbst bestellt, sind getrennt ausgewiesen: Jeder Eintrag in `seats` und `vacancies` hat das Feld `appointed` (`true` = der Ausschuss bestellt das Amt, `false` = die Mitgliederversammlung wählt).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `cutoff` (Datum, nein): Tag der Versammlung.
+- **Antwort `200`:** [`ElectionsDueOut`](modelle.md#electionsdueout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `422` bei einem ungültigen Datum.
+
+### GET /api/v1/g/{slug}/committee/office-settings
+
+Liest die Einstellungen der Ämter der Gruppe; solange nichts gesetzt wurde, gelten die Standardwerte.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`OfficeSettingsBody`](modelle.md#officesettingsbody)
+- **Fehler:** `403` ohne `ausschuss.lesen`.
+
+### PUT /api/v1/g/{slug}/committee/office-settings
+
+Ersetzt die Einstellungen der Ämter. Fehlende Felder nehmen ihren Standardwert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`OfficeSettingsBody`](modelle.md#officesettingsbody)
+- **Antwort `200`:** [`OfficeSettingsBody`](modelle.md#officesettingsbody), wie gespeichert
+- **Fehler:** `403` ohne `ausschuss.vorlagen`.
+
+### GET /api/v1/g/{slug}/committee/meetings
+
+Listet die Sitzungen der Gruppe: erst die kommenden, die nächste zuerst, dann die vergangenen, die jüngste zuerst. Vertrauliche Punkte fehlen ohne `ausschuss.vertraulich` vollständig (nicht aufgeführt, nicht gezählt, nicht nummeriert).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `status` ([`MeetingStatus`](modelle.md#meetingstatus), nein): nur Sitzungen in diesem Status. `year` (Zahl 1900 bis 2200, nein): nur Sitzungen dieses Jahres.
+- **Antwort `200`:** Liste von [`CommitteeMeetingSummaryOut`](modelle.md#committeemeetingsummaryout); `items` zählt nur die Punkte, die der Aufrufer sieht.
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder für ein Nicht-Mitglied, `422` bei ungültigem `status` oder `year`.
+
+### POST /api/v1/g/{slug}/committee/meetings
+
+Legt eine Sitzung an und trägt die Besetzung des Tages als erwartete Teilnehmer ein. Ohne `template_id` gilt die Standardvorlage der Gruppe, falls es eine gibt. Titel, Ort und Zeiten kommen aus der Vorlage, wo sie fehlen, dazu ihre Rubriken als Abschnitte. Mit `imported: true` (#603) entsteht eine übernommene Sitzung für ein altes Protokoll: Der Tag darf nicht in der Zukunft liegen, die Besetzung wird nicht als erwartet eingetragen und die Standardvorlage nicht angewandt. Abgeschlossen wird sie mit `import-close`, nicht mit `status`. `assembly` ergänzt die Regeln der Vorlage für diese Sitzung (Art `general_assembly`, Fristen, außerordentlich); `published_on`, `voters_present` und `guests` (#755) halten Tag der Einladung und Zahlen fest. Bei einer Mitgliederversammlung zeigt `assembly` der Antwort die Fristen mit Warnungen, sonst ist es `null`. `kind` und Fristen kopiert die Sitzung aus der Vorlage.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeMeetingInput`](modelle.md#committeemeetinginput)
+- **Antwort `201`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout). Pflicht ist `day`.
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine Vorlage einer anderen Gruppe, `422` bei einem Wert, der eine Regel verletzt, etwa ohne Titel und ohne Vorlage, Uhrzeiten außerhalb der Viertelstunden oder einem Ende vor dem Beginn.
+
+### POST /api/v1/g/{slug}/committee/meetings/import
+
+Übernimmt ein altes Protokoll (#603) auf dem einfachen Weg: Der Server legt eine übernommene Sitzung (`imported: true`) ohne Abschnitte, Besetzung und Aufgaben an und hängt das Original als Dokument der Sitzung an. Wer `ausschuss.freigeben` hat und kein KI-Assistent ist, bekommt die Sitzung sofort abgeschlossen (`status: final`), sonst bleibt sie ein Entwurf (`status: review`), den jemand mit dem Recht über `import-close` abschließt. Der Upload zählt zum Speicher des Kontos.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`; der sofortige Abschluss braucht zusätzlich `ausschuss.freigeben`. **Modul:** `ausschuss`.
+- **Body:** `multipart/form-data`
+
+  | Feld | Typ | Pflicht | Bedeutung |
+  |---|---|---|---|
+  | `day` | Datum | ja | Tag der Sitzung, heute oder früher |
+  | `title` | Text | ja | Titel, 1 bis 200 Zeichen |
+  | `file` | Datei | ja | das Original, ein PDF oder ein Bild, höchstens `MAX_UPLOAD_MB` des Servers; der Server prüft den Inhalt, nicht den Namen |
+  | `confidential` | bool | nein | Standard `false`; `true` macht das Original vertraulich und braucht `ausschuss.vertraulich` |
+
+- **Antwort `201`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` und für `confidential` ohne `ausschuss.vertraulich` (ein KI-Assistent hat das Recht nie), `404` bei ausgeschaltetem Modul oder für ein Token ohne Mitgliedschaft in der Gruppe, `409` mit Fehlercode `quota_exceeded` (Speicher des Kontos voll, siehe [README, Fehler](README.md#fehler)), `422` für einen Tag in der Zukunft, eine falsche Datei (Typ, Inhalt, Größe) oder einen Titel, der eine Regel verletzt, `429` beim Limit „upload“.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/import-close
+
+Schließt eine übernommene Sitzung ab („Übernahme abschließen“, #603). Die Sitzung geht aus `review`, wo übernommene Sitzungen beginnen, unmittelbar nach `final`: ohne Unterschrift, ohne Mail und ohne Benachrichtigung. Ihre offenen Aufgaben werden auf erledigt gesetzt, ihre Beschlüsse bekommen die nächsten freien Nummern im Jahr der Sitzung, in der Reihenfolge des Abschlusses.
+
+- **Rolle:** Mitglied mit `ausschuss.freigeben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) mit `status: final`
+- **Fehler:** `403` ohne `ausschuss.freigeben` und immer für einen Aufruf über den MCP-Server (KI-Assistent, #602: ein Assistent bewahrt das Original nur auf, eine Person schließt ab), `404` für eine unbekannte oder fremde Sitzung und bei ausgeschaltetem Modul, `422`, wenn die Sitzung nicht übernommen wurde (`imported: false`) oder schon abgeschlossen oder abgesagt ist.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}
+
+Liest eine Sitzung mit Abschnitten, Punkten und Teilnahme. Vertrauliche Punkte fehlen ohne `ausschuss.vertraulich` vollständig (nicht aufgeführt, nicht gezählt, nicht nummeriert). Die Nummern der Punkte zählen nur die sichtbaren. Ein Abschnitt mit den Bausteinen `appointments` oder `birthdays` trägt deren Inhalt in `appointments` und `birthdays` (#596); eine abgeschlossene Sitzung zeigt den Stand beim Abschluss.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout); `rules` ist die Kopie der Regeln aus der Vorlage, `quorum` die Beschlussfähigkeit (#754): live aus Besetzung und Teilnahme, bei abgeschlossenem Protokoll der Stand beim Abschluss, `null` bei übernommenen und vor #754 abgeschlossenen Protokollen. Sie ist eine Anzeige und sperrt nichts.
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung.
+
+### PATCH /api/v1/g/{slug}/committee/meetings/{meeting_id}
+
+Ändert eine Sitzung, nur die gesendeten Felder. `day` verschiebt sie auf einen anderen Tag. Wer `chair_membership_id` oder `chair_name` sendet, ersetzt die Leitung (das nicht gesendete Feld wird geleert), ebenso `minutes_by_*` beim Protokoll. `assembly`, `published_on`, `voters_present` und `guests` (#755) gelten wie beim Anlegen; in `assembly` ändern sich nur die gesendeten Felder.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeMeetingPatch`](modelle.md#committeemeetingpatch)
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `409`, wenn das Protokoll geschlossen ist (`signing`, `final`), `422` bei einem gesendeten `null` für `day` oder `title`, bei einem neuen `day` einer Sitzung, die nicht `planned` ist, und bei einem Wert, der eine Regel verletzt.
+
+### DELETE /api/v1/g/{slug}/committee/meetings/{meeting_id}
+
+Löscht eine Sitzung mit ihren Punkten, Beschlüssen, Aufgaben, Dokumenten und ihrem Verlauf. Themen des Themenspeichers bleiben.
+
+- **Rolle:** Mitglied mit `ausschuss.freigeben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.freigeben`, `404` für eine unbekannte oder fremde Sitzung, `409`, solange das Protokoll in `signing` oder `final` steht.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/cancel
+
+Sagt eine geplante oder laufende Sitzung ab. Themen, die nur sie eingeplant hatte, werden wieder offen.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) mit `status` `cancelled`
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `422` aus jedem anderen Status.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/reinstate
+
+Setzt eine abgesagte Sitzung wieder an (Status `planned`); ihre Themen sind wieder eingeplant.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) mit `status` `planned`
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `422`, wenn sie nicht abgesagt ist.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/save-as-template
+
+Speichert den Aufbau einer Sitzung als neue Vorlage: Ort, Zeiten, Abschnitte und Bausteine. Kein Punkt, kein Text, keine Person, kein Beschluss und keine Teilnahme wird kopiert. Die Vorlage ist nie der Standard.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeSaveAsTemplateInput`](modelle.md#committeesaveastemplateinput)
+- **Antwort `201`:** [`CommitteeTemplateOut`](modelle.md#committeetemplateout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` für eine unbekannte oder fremde Sitzung, `422` bei leerem oder zu langem Namen.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/items
+
+Fügt einen Punkt am Ende eines Abschnitts der Sitzung hinzu. Ohne `preparation` beginnt die Vorbereitung mit der Textvorgabe der Vorlage. `confidential: true` braucht zusätzlich `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeItemInput`](modelle.md#committeeiteminput)
+- **Antwort `201`:** [`CommitteeItemOut`](modelle.md#committeeitemout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder bei `confidential` ohne `ausschuss.vertraulich`, `404` für eine unbekannte oder fremde Sitzung und für einen Abschnitt, der nicht zur Sitzung gehört, `409`, wenn das Protokoll geschlossen ist, `422` bei einem Wert, der eine Regel verletzt, etwa leerem Titel.
+
+### PATCH /api/v1/g/{slug}/committee/items/{committee_item_id}
+
+Ändert einen Punkt, nur die gesendeten Felder. `version` ist Pflicht und muss die Version sein, die der Aufrufer gesehen hat; `preparation` und `result` lassen sich mit `null` leeren. Die Antwort trägt die neue Version.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeItemPatch`](modelle.md#committeeitempatch)
+- **Antwort `200`:** [`CommitteeItemOut`](modelle.md#committeeitemout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder bei `confidential` ohne `ausschuss.vertraulich`, `404` für einen unbekannten oder fremden Punkt und für einen vertraulichen Punkt ohne `ausschuss.vertraulich`, `409` bei einer anderen (neueren) Version oder geschlossenem Protokoll, `422` bei einem Wert, der eine Regel verletzt, auch bei `null` für `title` oder `confidential`.
+- **Ausgang:** `outcome` (`open`, `done`, `deferred`) ändert sich zusammen mit dem Text unter derselben Versionsprüfung; `deferred` legt den Punkt in den Themenspeicher. Mit `outcome` im Body wird der Ausgang gesetzt, ohne ihn bleibt er.
+- **`409` bei fremder Version:** Der Body ist [`CommitteeItemConflictOut`](modelle.md#committeeitemconflictout) mit `detail`, `current` (der Punkt, wie er auf dem Server jetzt steht, mit neuer `version`) und `submitted` (die gesendeten Felder), damit die App beide Stände zeigen kann. Bei geschlossenem Protokoll bleibt es bei `{detail}`.
+
+### DELETE /api/v1/g/{slug}/committee/items/{committee_item_id}
+
+Löscht einen Punkt. Ein Thema, das nur er eingeplant hatte, wird wieder offen.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Parameter:** `version` (Zahl, ja, Query): die Version, die der Aufrufer gesehen hat.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Punkt und für einen vertraulichen Punkt ohne `ausschuss.vertraulich`, `409` bei einer anderen Version oder geschlossenem Protokoll, `422` bei einem vertraulichen Punkt, der noch Beschlüsse, Aufgaben oder Dokumente hat.
+
+### GET /api/v1/g/{slug}/committee/linkable-projects
+
+Sucht Projekte der Organisation, die sich mit einem Punkt oder Beschluss verknüpfen lassen (#772). Laufende Projekte stehen vorn, höchstens 20 Treffer.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen` und `organisation.lesen`. **Modul:** `ausschuss`.
+- **Parameter (Query):** `q` (Text, höchstens 100 Zeichen, nein): Teil des Namens, leer für die wahrscheinlichsten.
+- **Antwort `200`:** Liste von [`LinkableProjectOut`](modelle.md#linkableprojectout)
+- **Fehler:** `403` ohne `organisation.lesen`, `404`, wenn das Modul `organisation` der Gruppe ausgeschaltet ist, `422` bei zu langem `q`.
+
+### GET /api/v1/g/{slug}/committee/items/{committee_item_id}/links
+
+Listet die Projekte, mit denen ein Punkt verknüpft ist, in der Reihenfolge der Anlage. Ohne `organisation.lesen` (oder bei ausgeschalteter Organisation) tragen sie keinen Namen, kein Projekt und keinen Stand: `label` ist `Verknüpftes Projekt`, `project_id` ist `null`, `visible` ist `false`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für einen unbekannten oder fremden Punkt und für einen vertraulichen Punkt ohne `ausschuss.vertraulich`.
+
+### POST /api/v1/g/{slug}/committee/items/{committee_item_id}/links
+
+Verknüpft einen Punkt mit einem Projekt der Organisation. Ein Punkt kann mehrere Projekte haben, höchstens 10.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `organisation.lesen`. **Modul:** `ausschuss`; das Modul `organisation` muss eingeschaltet sein.
+- **Body:** [`CommitteeProjectLinkInput`](modelle.md#committeeprojectlinkinput)
+- **Antwort `201`:** [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `organisation.lesen`, `404` für einen unbekannten oder fremden Punkt, für ein Projekt einer anderen Gruppe und bei ausgeschalteter Organisation, `409`, wenn das Protokoll geschlossen ist, `422`, wenn das Projekt schon verknüpft ist oder der Punkt schon 10 Projekte hat.
+
+### DELETE /api/v1/g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}
+
+Löst die Verknüpfung. Text, der schon aus dem Stand des Projekts ins Ergebnis des Punkts übernommen wurde, bleibt stehen. Wie beim Verknüpfen braucht es `organisation.lesen`: Wer das Projekt nicht sehen darf, löst es auch nicht.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `organisation.lesen`. **Modul:** `ausschuss`; das Modul `organisation` muss eingeschaltet sein.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `organisation.lesen`, `404` für eine Verknüpfung eines anderen Punkts, einen unbekannten Punkt und bei ausgeschalteter Organisation, `409`, wenn das Protokoll geschlossen ist.
+
+### GET /api/v1/g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status
+
+Liest den Stand des verknüpften Projekts jetzt, zum Ansehen vor dem Übernehmen. Der Stand besteht aus Checklisten (Fortschritt und was seit der letzten Sitzung abgehakt wurde), Aufgaben, Meilensteinen und Notizen, nie aus Helfern, Schichten oder Kontakten. „Seit“ ist die vorherige gehaltene Sitzung der Gruppe, in der dasselbe Projekt an einem nicht vertraulichen Punkt verknüpft war (`since`); ohne eine solche bleiben die Teile „seit“ leer. Ein gelöschtes Projekt antwortet mit `gone: true` und `stand: null`, kein Fehler.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen` und `organisation.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeProjectStatusOut`](modelle.md#committeeprojectstatusout)
+- **Fehler:** `403` ohne `organisation.lesen`, `404` für eine Verknüpfung eines anderen Punkts, einen unbekannten Punkt und bei ausgeschalteter Organisation.
+
+### POST /api/v1/g/{slug}/committee/items/{committee_item_id}/links/{committee_item_link_id}/status/adopt
+
+Übernimmt den Stand des Projekts ins Protokoll: Die gewählten Teile hängen als Markdown unter das Ergebnis des Punkts (danach frei bearbeitbar, die Version des Punkts steigt um 1), und der Stand wird am Link gespeichert (`taken_at`, `adopted`), sodass das geschlossene Protokoll ihn behält, was später mit dem Projekt geschieht. Erneutes Übernehmen hängt einen neuen Block an. Ohne `parts` kommen alle Teile. Übernommen wird nur, solange die Sitzung läuft (`running`) oder der Entwurf geprüft wird (`review`), wie in der Oberfläche. Der Text steht danach im Ergebnis und ist für alle sichtbar, die das Protokoll lesen dürfen; Notizen stehen als Klartext ohne Markdown-Zeichen.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `organisation.lesen`. **Modul:** `ausschuss`; das Modul `organisation` muss eingeschaltet sein.
+- **Body:** [`CommitteeProjectAdoptInput`](modelle.md#committeeprojectadoptinput)
+- **Antwort `200`:** [`CommitteeProjectAdoptOut`](modelle.md#committeeprojectadoptout) mit dem Punkt (neues Ergebnis, neue `version`) und der Verknüpfung
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `organisation.lesen`, `404` für eine Verknüpfung eines anderen Punkts und bei ausgeschalteter Organisation, `409`, wenn das Protokoll geschlossen ist oder `version` nicht die aktuelle des Punkts ist, `422` für eine Sitzung, die weder läuft noch im Entwurf geprüft wird, für ein gelöschtes Projekt, unbekannte Teile oder wenn nichts zu übernehmen ist.
+
+### GET /api/v1/g/{slug}/committee/decisions/{decision_id}/links
+
+Listet die Projekte, mit denen ein Beschluss verknüpft ist, verborgen wie bei einem Punkt ohne `organisation.lesen`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für einen unbekannten oder fremden Beschluss und für den eines vertraulichen Punkts ohne `ausschuss.vertraulich`.
+
+### POST /api/v1/g/{slug}/committee/decisions/{decision_id}/links
+
+Verknüpft einen Beschluss mit einem Projekt; er erscheint dann unter „Besprochen im Ausschuss“ des Projekts. Höchstens 10 Projekte je Beschluss.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `organisation.lesen`. **Modul:** `ausschuss`; das Modul `organisation` muss eingeschaltet sein.
+- **Body:** [`CommitteeProjectLinkInput`](modelle.md#committeeprojectlinkinput)
+- **Antwort `201`:** [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `organisation.lesen`, `404` für einen unbekannten oder fremden Beschluss, für ein Projekt einer anderen Gruppe und bei ausgeschalteter Organisation, `409`, wenn das Protokoll geschlossen ist, `422`, wenn das Projekt schon verknüpft ist oder der Beschluss schon 10 Projekte hat.
+
+### DELETE /api/v1/g/{slug}/committee/decisions/{decision_id}/links/{committee_decision_link_id}
+
+Löst die Verknüpfung eines Beschlusses mit einem Projekt. Wie beim Verknüpfen braucht es `organisation.lesen`.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `organisation.lesen`. **Modul:** `ausschuss`; das Modul `organisation` muss eingeschaltet sein.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `organisation.lesen`, `404` für eine Verknüpfung eines anderen Beschlusses, einen unbekannten Beschluss und bei ausgeschalteter Organisation, `409`, wenn das Protokoll geschlossen ist.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/order
+
+Sortiert Abschnitte und Punkte einer Sitzung in einem Aufruf. Nicht genannte Abschnitte behalten ihren Platz. Ein Punkt unter einem anderen Abschnitt wandert dorthin, nicht genannte Punkte bleiben, wo sie sind; vertrauliche Punkte, die der Aufrufer nicht sieht, bewegen sich so nie.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeMeetingOrderInput`](modelle.md#committeemeetingorderinput)
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) in der neuen Reihenfolge
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine Id, die kein Abschnitt oder sichtbarer Punkt der Sitzung ist, `409`, wenn das Protokoll geschlossen ist, `422` bei einer Id, die doppelt vorkommt.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/carry-over
+
+Listet die offenen Punkte der vorigen Sitzung, die sich übernehmen lassen. Die vorige Sitzung ist die letzte frühere, die nicht abgesagt ist. Punkte, die schon auf dieser Tagesordnung stehen (übernommen oder aus ihrem Thema eingeplant), fehlen. Vertrauliche Punkte erscheinen nur mit `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeCarryOverOut`](modelle.md#committeecarryoverout) in der Reihenfolge der vorigen Tagesordnung; leer ohne vorige Sitzung
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/carry-over
+
+Übernimmt gewählte offene Punkte der vorigen Sitzung. Jeder neue Punkt landet im Abschnitt derselben Rubrik (ein Abschnitt wird ergänzt, wenn es keinen gibt) und verweist auf dasselbe Thema, damit er nicht erneut angeboten wird.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeCarryOverInput`](modelle.md#committeecarryoverinput)
+- **Antwort `201`:** Liste von [`CommitteeItemOut`](modelle.md#committeeitemout) in der Reihenfolge der Ids
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `409`, wenn das Protokoll geschlossen ist, `422` für eine Id, die kein Kandidat ist (unbekannt, schon übernommen oder vertraulich für den Aufrufer, nicht zu unterscheiden) oder doppelt vorkommt.
+
+### PUT /api/v1/g/{slug}/committee/meetings/{meeting_id}/attendance/me
+
+Beantwortet die Einladung für sich selbst: kommt, kommt online oder entschuldigt. Der Aufrufer muss am Tag der Sitzung in der Besetzung sitzen; sein Eintrag in der Teilnahme erhält den Status.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`; ein App-Admin ohne Mitgliedschaft in der Gruppe bekommt `404`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeOwnAttendanceInput`](modelle.md#committeeownattendanceinput)
+- **Antwort `200`:** [`CommitteeAttendanceOut`](modelle.md#committeeattendanceout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung, `409`, wenn das Protokoll geschlossen ist, `422` bei einem anderen Status als `present`, `online` oder `excused`, bei einer Sitzung, die nicht `planned` oder `running` ist, und wenn der Aufrufer am Tag keinen Platz in der Besetzung hat.
+
+### PUT /api/v1/g/{slug}/committee/meetings/{meeting_id}/attendances
+
+Ersetzt die ganze Teilnehmerliste einer Sitzung: Mitglieder und Gäste (freier Name) mit ihrem Status. Wer nicht in der Liste steht, wird entfernt, Gäste also durch Weglassen. Jede Änderung steht im Verlauf der Sitzung.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeAttendancesInput`](modelle.md#committeeattendancesinput), höchstens 200 Einträge
+- **Antwort `200`:** Liste von [`CommitteeAttendanceOut`](modelle.md#committeeattendanceout) in der gesendeten Reihenfolge
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung (auch bei ausgeschaltetem Modul), `409`, wenn das Protokoll geschlossen ist, `422`, wenn eine Person doppelt vorkommt, ein Eintrag weder `membership_id` noch `name` hat oder ein Mitglied zu einer anderen Gruppe gehört.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/status
+
+Setzt das Protokoll auf einen anderen Status. Erlaubt sind `planned` nach `running` nach `review` nach `final`, zurück von `running` nach `planned` und von `review` nach `running`, sowie `signing` oder `final` nach `review` (Wieder öffnen). Eine übernommene Sitzung (`imported`) beginnt in `review`; `planned`, `running` und `final` antworten für sie mit `422`, sie wird mit `import-close` abgeschlossen. Der Abschluss (`review` nach `final`) schreibt den Schnappschuss des Protokolls, sperrt die Sitzung und legt auf Wunsch die nächste Sitzung an, alles in einer Transaktion. Der Abschluss führt nach `signing` (#756), wenn in der Sitzung eine Person für eine Unterschriftszeile (`chair`, `minutes`) eingetragen ist: Das Protokoll ist dann geschlossen und wartet auf die Unterschriften ([`POST …/signatures`](#post-apiv1gslugcommitteemeetingsmeeting_idsignatures)), nach der letzten wird es `final`. Ohne eingetragene Person führt der Abschluss wie bisher direkt nach `final`. Wieder öffnen (aus `signing` oder `final`) lässt alle Unterschriften verfallen; die bisherige Fassung bleibt unter `…/versions` lesbar.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`; Abschluss und Wieder öffnen brauchen zusätzlich `ausschuss.freigeben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeStatusInput`](modelle.md#committeestatusinput). Pflicht ist `status`; `reason` ist beim Wieder öffnen Pflicht, `next_meeting` nur beim Abschluss erlaubt.
+- **Antwort `200`:** [`CommitteeMeetingOut`](modelle.md#committeemeetingout) mit dem neuen `status`; beim Abschluss `signing` oder `final`, je nachdem, ob eine Unterschrift verlangt wird
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent), wenn der Schritt `final` oder `signing` ist oder die Sitzung abgeschlossen ist (#602: ein Assistent schließt, unterzeichnet und öffnet Protokolle nicht), `403` für Abschluss oder Wieder öffnen ohne `ausschuss.freigeben` oder ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung und für eine Vorlage einer anderen Gruppe in `next_meeting`, `422` für einen Schritt, den es nicht gibt (etwa `planned` nach `review`), den Schritt `final` bei einer übernommenen Sitzung (dafür gilt `import-close`), ein Wieder öffnen ohne `reason`, `next_meeting` bei einem anderen Schritt als dem Abschluss oder eine nächste Sitzung, die nicht nach dem Tag dieser Sitzung liegt.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures
+
+Liest, wer das Protokoll unterschreiben muss, wer es getan hat und welche Unterschriften verfallen sind (#756). `required` nennt die Zeilen, für die in der Sitzung eine Person eingetragen ist (`chair`, `minutes`), in der Reihenfolge der Unterschriftszeilen, mit `can_sign` für den Aufrufer. `snapshot_sha256` ist die Prüfsumme des gespeicherten Schnappschusses; genau sie sendet eine Unterschrift mit. `signatures` sind die gültigen, `revoked` die verfallenen Unterschriften früherer Fassungen (die zuletzt verfallene zuerst); `revoked` ist für einen Aufrufer ohne `ausschuss.lesen` (nur `ausschuss.eigene`) leer. `drawing` ist nur bei der eigenen Unterschrift des Aufrufers gesetzt (eigenes Konto als Unterzeichnender, oder die am eigenen Gerät geleistete), sonst `null`, und über den MCP-Server immer `null`; die Zeichnung anderer steht nur im PDF, auf der Prüfseite und im Gruppen- und Kontoexport (Umzug). Das Protokoll muss `signing` oder `final` sein.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`, oder eine Person, von der eine Unterschrift verlangt wird (auch mit `ausschuss.eigene` allein), einschließlich der Protokollführung, die für eine Person ohne Konto am Gerät unterschreibt. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeSignaturesOut`](modelle.md#committeesignaturesout)
+- **Fehler:** `404` für eine unbekannte oder fremde Sitzung, für einen Aufrufer ohne `ausschuss.lesen`, der nicht als Unterzeichnender betroffen ist, für ein Protokoll, das nicht `signing` oder `final` ist (wie im Web), und bei ausgeschaltetem Modul.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/signatures
+
+Gibt die eigene Unterschrift unter das Protokoll (#756). Unterschreiben kann nur die eingetragene Person, angemeldet mit dem eigenen Konto. Eine Person ohne Konto (Name als Freitext) unterschreibt am Gerät der Protokollführung, die angemeldet ist; die Unterschrift trägt dann `on_device_name`. Die Gruppe kann das ausschalten und `confirmed` ohne Zeichnung erlauben ([`GET …/signing-settings`](#get-apiv1gslugcommitteesigning-settings)). Nach der letzten fehlenden Unterschrift wechselt das Protokoll von `signing` nach `final`.
+
+- **Rolle:** wie bei `GET …/signatures`; unterschrieben wird immer nur für sich selbst. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeSignInput`](modelle.md#committeesigninput)
+- **Antwort `201`:** [`CommitteeSignaturesOut`](modelle.md#committeesignaturesout) nach dieser Unterschrift
+- **Fehler:** `403` für die Zeile einer anderen Person (außer die Protokollführung am Gerät, wo die Gruppe es erlaubt) und immer für einen Aufruf über den MCP-Server (ein KI-Assistent unterschreibt nie), `404` für eine unbekannte oder fremde Sitzung, einen unbeteiligten Aufrufer, ein Protokoll, das nicht `signing` oder `final` ist (etwa in `review`, dort also `404` statt `409`), und bei ausgeschaltetem Modul, `409`, wenn das Protokoll nicht mehr im Status `signing` steht (also `final`), die Zeile schon unterschrieben ist oder `snapshot_sha256` nicht die Prüfsumme des gespeicherten Schnappschusses ist (das Protokoll hat sich geändert, die aktuelle Fassung ansehen), `422` bei einer Zeichnung, die kein einfacher Pfad ist (erlaubt sind nur die Befehle `M L C Q Z` mit Zahlen, höchstens 40000 Zeichen), bei fehlender Zeichnung für `drawn`, bei einer Zeichnung für `confirmed`, bei `confirmed`, wenn die Gruppe es nicht erlaubt, und bei einer Rolle ohne Unterschriftszeile.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/verify
+
+Prüft die bei den Unterschriften gespeicherten Prüfsummen gegen den Schnappschuss, wie er jetzt gespeichert ist (#756). `matches` je Signatur ist nur `true`, wenn der Schnappschuss passt und zusätzlich die Prüfsumme über die eigenen Felder der Unterschrift (Rolle, Person, Konto, Gerät, Art, Zeichnung, Zeitpunkt) noch stimmt; `ok` folgt daraus. Eine Änderung des Schnappschusses oder einer Unterschrift in der Datenbank zeigt sich als `ok: false` und `matches: false`.
+
+- **Rolle:** wie bei `GET …/signatures`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeVerifyOut`](modelle.md#committeeverifyout)
+- **Fehler:** `404` wie bei `GET …/signatures`, auch für ein Protokoll, das nicht `signing` oder `final` ist.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/versions
+
+Listet die früheren geschlossenen Fassungen eines wieder geöffneten Protokolls (#756), die neueste Wiedereröffnung zuerst, je mit ihren verfallenen Unterschriften. Die Unterschriften gehören über eine feste Verknüpfung zu genau einer Fassung: Wurde ein Protokoll mehrfach mit unverändertem Text abgeschlossen und wieder geöffnet, bleiben die Fassungen und ihre Unterschriften getrennt. `drawing` ist nur bei der eigenen Unterschrift des Aufrufers gesetzt, sonst `null`, über den MCP-Server immer `null`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeMeetingVersionOut`](modelle.md#committeemeetingversionout); leer, solange das Protokoll nie wieder geöffnet wurde
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung oder ein ausgeschaltetes Modul.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/versions/{meeting_version_id}/minutes
+
+Liest eine frühere Fassung des Protokolls, wie sie damals war (#756). Die Antwort hat das Layout von `GET …/minutes`, im Kopf steht `status: superseded`, `imported` ist `false`, `finalised_at` und `snapshot_sha256` stammen aus der Fassung. Vertrauliche Einträge fehlen ohne `ausschuss.vertraulich`, verknüpfte Projekte behalten ohne `organisation.lesen` weder Titel noch Stand (wie in `GET …/minutes`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMinutesOut`](modelle.md#committeeminutesout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung, für eine Fassung einer anderen Sitzung und bei ausgeschaltetem Modul.
+
+### GET /api/v1/g/{slug}/committee/signing-settings
+
+Liest, was die Gruppe beim Unterschreiben erlaubt (#756). Solange nichts gesetzt wurde, gelten die Standardwerte (`sign_without_drawing: false`, `sign_on_device: true`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul.
+
+### PUT /api/v1/g/{slug}/committee/signing-settings
+
+Setzt die Einstellungen der Gruppe zum Unterschreiben (#756); der Body ersetzt alle Einstellungen.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody)
+- **Antwort `200`:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody) wie gespeichert
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, `422` bei einem Wert, der kein Wahrheitswert ist.
+
+### GET /api/v1/g/{slug}/committee/reminder-settings
+
+Liest, ob und wann die Zuständigen der Themen vor einer Sitzung eine Erinnerung per E-Mail bekommen (#842). Solange nichts gesetzt wurde, gelten die Standardwerte (`enabled: false`, `days_before: 3`, `hour: 18`). Die Mail braucht das E-Mail-Relais der Instanz (`SMTP_HOST`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeReminderSettingsBody`](modelle.md#committeeremindersettingsbody)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul.
+
+### PUT /api/v1/g/{slug}/committee/reminder-settings
+
+Setzt die Einstellungen der Erinnerung (#842); der Body ersetzt alle Einstellungen. Die Erinnerung geht ab `days_before` Tagen vor dem Sitzungstag um `hour` Uhr (Ortszeit der Instanz) an jede Person, die für ein Thema der Tagesordnung zuständig ist (Thema und Rubrik zusammen), einmal je Sitzung und Person. Vertrauliche Punkte und Themen erscheinen nur bei Personen mit `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeReminderSettingsBody`](modelle.md#committeeremindersettingsbody)
+- **Antwort `200`:** [`CommitteeReminderSettingsBody`](modelle.md#committeeremindersettingsbody) wie gespeichert
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, `422` bei `days_before` außerhalb 1 bis 14, `hour` außerhalb 0 bis 23 oder einem Wert, der kein Wahrheitswert ist.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/checks
+
+Listet die Hinweise vor dem Abschluss. Sie sperren nie: `items_without_result` (Punkte ohne Ergebnis, ausgenommen verschobene), `tasks_without_person` (offene Aufgaben ohne Person) und `no_next_meeting` (keine spätere Sitzung geplant). Vertrauliche Punkte und ihre Aufgaben zählen nur mit `ausschuss.vertraulich`, die Liste verrät sie sonst nicht.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeCheckOut`](modelle.md#committeecheckout); leer, wenn alles in Ordnung ist
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/minutes
+
+Liest das Protokoll in einem Stück für die App oder einen Assistenten. `meeting.quorum` und `meeting.rules` zeigen Beschlussfähigkeit und Regeln, je Beschluss stehen `majority`, `casting_vote` und `quorate` (#754); in vor #754 abgeschlossenen Protokollen sind sie `null`. Der Schnappschuss hat die Version 6. Eine abgeschlossene Sitzung (`signing`, `final`) antwortet aus ihrem Schnappschuss, spätere Änderungen von Namen, Rubriken oder Terminen erscheinen nicht. Jede andere liefert dasselbe Layout aus den Live-Daten. Vertrauliche Punkte, Beschlüsse, Aufgaben und Verknüpfungen fehlen ohne `ausschuss.vertraulich`; die Nummern der Punkte zählen nur die sichtbaren, ohne Lücke. Für eine Mitgliederversammlung (#755) stehen `meeting.kind`, `meeting.assembly` (Fristen, Tag der Einladung, Anwesende), je Beschluss `kind`, `discharge_body` und `announced` sowie die Wahlergebnisse in `elections` im Protokoll; in früher abgeschlossenen Protokollen sind sie `null` bzw. leer. Verknüpfte Projekte (#772) stehen in `links` (Punkte) und `decision_links` (Beschlüsse, neu in Version 6; in früheren Schnappschüssen leer); ohne `organisation.lesen` ist `ref_id` `null` und `label` `Verknüpftes Projekt`, und `status_snapshot` fehlt. Im Sync-Abruf stehen `links` und `decision_links` wie hier, ohne `organisation.lesen` geschwärzt. `deferred_topics` und `wanted_topics` werden gegen den heutigen Stand der Themen geprüft (#795): ein seitdem gelöschtes Thema fehlt, ein seitdem vertrauliches ohne `ausschuss.vertraulich` (gilt auch für `…/versions/{id}/minutes`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMinutesOut`](modelle.md#committeeminutesout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/agenda.pdf
+
+Druckt die Tagesordnung der Sitzung als PDF (#599). Die Antwort ist die Datei (`application/pdf`), `Content-Disposition: inline` mit dem Dateinamen `2027_05_12_Ausschusssitzung.pdf` (Datum der Sitzung); die Fassung ohne Vertrauliches heißt `2027_05_12_Ausschusssitzung_ohne_Vertrauliches.pdf`. Die Fassung ohne Vertrauliches lässt vertrauliche Punkte samt Aufgaben, Beschlüssen und Dokumenten weg, die Nummerierung der Punkte bleibt ohne Lücke. Die Sprache des PDFs folgt der Anfrage (`Accept-Language`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter (Query):**
+
+  | Name | Typ | Standard | Bedeutung |
+  |---|---|---|---|
+  | `confidential` | Wahrheitswert | `false` | Vollfassung mit vertraulichen Punkten; braucht `ausschuss.vertraulich` |
+  | `hide_empty` | Wahrheitswert | `false` | Rubriken ohne Inhalt weglassen |
+  | `omit_preparation` | Wahrheitswert | `false` | Vorbereitung der Punkte weglassen |
+  | `signature_lines` | Wahrheitswert | `false` | bei der Tagesordnung ohne Wirkung |
+
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** `403` ohne `ausschuss.lesen` oder bei `confidential=true` ohne `ausschuss.vertraulich`, `404` für eine unbekannte oder fremde Sitzung oder ein ausgeschaltetes Modul, `429` beim Rate-Limit `committee_pdf` (30 je 60 Sekunden und Benutzer, gemeinsam mit dem Protokoll-PDF und der Weboberfläche).
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/minutes.pdf
+
+Druckt das Protokoll der Sitzung als PDF (#599). Antwort, Dateiname, Fassung ohne Vertrauliches und Sprache wie bei `agenda.pdf`. Solange die Sitzung nicht den Status `final` hat, trägt jede Seite das Wasserzeichen „Entwurf“.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter (Query):** `confidential` (Standard `false`, Vollfassung, braucht `ausschuss.vertraulich`), `hide_empty` (Rubriken ohne Inhalt weglassen), `omit_preparation` (Vorbereitung weglassen) und `signature_lines` (Standard `false`, fügt Unterschriftszeilen für Leitung und Protokollführung hinzu).
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** wie bei `agenda.pdf`.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/assembly
+
+Liest die Vorbereitung einer Mitgliederversammlung (#755): die Fristen mit Warnungen (`assembly`), was am Sitzungstag zu wählen ist (`elections_due`: Plätze, deren Amtszeit endet, und fehlende Plätze) und die bisher erfassten Wahlergebnisse (`elections`). Die Warnungen sperren nichts. Die Anträge in `assembly.timeline.motions` enthalten vertrauliche Themen nur mit `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`AssemblyOut`](modelle.md#assemblyout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung und bei ausgeschaltetem Modul, `422` für eine Ausschusssitzung (`kind` `committee`).
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections
+
+Listet die Wahlergebnisse einer Sitzung in ihrer Reihenfolge.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`ElectionOut`](modelle.md#electionout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections
+
+Hält das Ergebnis einer Wahl fest. `office_id` nennt ein Amt der Gruppe; ohne Amt steht `office_name` als Name. `seat_id` ist der Platz der Vorgängerin oder des Vorgängers, den die Wahl ablöst. Je Wahl wird höchstens eine Person als gewählt (`elected`) markiert; Kandidaten sind Mitglieder (`membership_id`) oder freie Namen (`name`).
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`ElectionInput`](modelle.md#electioninput)
+- **Antwort `201`:** [`ElectionOut`](modelle.md#electionout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung und für ein Amt, einen Platz oder ein Mitglied einer anderen Gruppe, `409` bei abgeschlossenem Protokoll, `422` für eine Ausschusssitzung oder eine verletzte Regel (die Meldung nennt sie).
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/prepare
+
+Legt für jeden Platz und jedes fehlende Amt, das die Sitzung zu wählen hat (`elections_due`), eine leere Ergebniszeile an. Idempotent: Wer schon eine Zeile hat, bekommt keine zweite.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`ElectionOut`](modelle.md#electionout), nur die jetzt angelegten Zeilen (leer, wenn nichts fehlt)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `409` bei abgeschlossenem Protokoll, `422` für eine Ausschusssitzung.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}
+
+Liest ein Wahlergebnis.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`ElectionOut`](modelle.md#electionout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte Wahl, eine Wahl einer anderen Sitzung oder Gruppe.
+
+### PATCH /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}
+
+Ändert ein Wahlergebnis, das noch nicht übernommen ist; nur gesendete Felder ändern sich, `candidates` ersetzt die ganze Liste.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`ElectionPatch`](modelle.md#electionpatch)
+- **Antwort `200`:** [`ElectionOut`](modelle.md#electionout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Wahl und für ein Amt, einen Platz oder ein Mitglied einer anderen Gruppe, `409` bei abgeschlossenem Protokoll, `422` für ein übernommenes Ergebnis (`adopted`) oder eine verletzte Regel.
+
+### DELETE /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}
+
+Löscht ein Wahlergebnis, das noch nicht übernommen ist.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Wahl, `409` bei abgeschlossenem Protokoll, `422` für ein übernommenes Ergebnis.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/elections/{election_id}/adopt
+
+Übernimmt ein angenommenes Ergebnis in die Besetzung der Ämter: Es entsteht ein Platz (`adopted_seat_id`), der den Platz der Vorgängerin oder des Vorgängers ablöst. Idempotent: Ein schon übernommenes Ergebnis gibt denselben Platz zurück. Ein KI-Assistent über den MCP-Server darf das nicht, eine Person macht es in Tutti.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`ElectionOut`](modelle.md#electionout) mit `adopted` `true`
+- **Fehler:** `403` ohne `ausschuss.vorlagen` und für einen Aufruf über den MCP-Server, `404` für eine unbekannte oder fremde Sitzung oder Wahl, `422`, wenn die Sitzung noch nicht stattgefunden hat, niemand gewählt ist, die gewählte Person nicht angenommen hat (`accepted` nicht `true`) oder der Platz inzwischen gelöscht wurde.
+
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/documents
+
+Listet die Dokumente, Fotos und Links einer Sitzung und ihrer Punkte (#599), nach Anlage. Dokumente vertraulicher Punkte fehlen ohne `ausschuss.vertraulich` in der Liste.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeDocumentOut`](modelle.md#committeedocumentout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung oder ein ausgeschaltetes Modul.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/documents
+
+Legt ein Dokument, Foto oder einen Link an der Sitzung oder an einem ihrer Punkte an. Genau eines von `file` und `url` ist zu senden. Ein Foto wird aufgerichtet und ohne Metadaten neu geschrieben (HEIC wird zu JPEG), ein Dokument ist ein PDF oder ein Bild. Der Upload zählt zum Speicher des Kontos.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** `multipart/form-data`
+
+  | Feld | Typ | Pflicht | Bedeutung |
+  |---|---|---|---|
+  | `file` | Datei | eines von `file`, `url` | Höchstens `MAX_UPLOAD_MB` des Servers. Der Server prüft den Inhalt, nicht den Namen |
+  | `kind` | `photo` oder `document` | nein | [`AttachmentKind`](modelle.md#attachmentkind), Standard `document`, gilt nur für eine Datei |
+  | `url` | Text | eines von `file`, `url` | Adresse eines Links, `http` oder `https` |
+  | `title` | Text | nein | Titel statt des Dateinamens oder der Adresse, höchstens 200 Zeichen |
+  | `item_id` | UUID | nein | Punkt derselben Sitzung, zu dem das Dokument gehört; ohne: die Sitzung selbst |
+
+- **Antwort `201`:** [`CommitteeDocumentOut`](modelle.md#committeedocumentout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung und für einen Punkt einer anderen Gruppe oder einen vertraulichen ohne `ausschuss.vertraulich`, `409` für eine abgeschlossene Sitzung (`signing`, `final`) und mit Fehlercode `quota_exceeded` (Speicher des Kontos voll, siehe [README, Fehler](README.md#fehler)), `422` bei falscher Datei (Typ, Inhalt, Größe), ungültigem Link, einem Punkt einer anderen Sitzung, zu vielen Dokumenten oder wenn beide oder keines von `file` und `url` gesendet werden, `429` beim Limit „upload“.
+
+### GET /api/v1/g/{slug}/committee/documents/{committee_document_id}
+
+Liest die Angaben zu einem Dokument.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeDocumentOut`](modelle.md#committeedocumentout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für ein unbekanntes oder fremdes Dokument und für eines eines vertraulichen Punkts ohne `ausschuss.vertraulich`.
+
+### DELETE /api/v1/g/{slug}/committee/documents/{committee_document_id}
+
+Löscht ein Dokument oder einen Link mit Datei und Vorschau. Der Speicher des Kontos wird frei.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` wie beim Lesen, `409` bei abgeschlossener Sitzung.
+
+### GET /api/v1/g/{slug}/committee/documents/{committee_document_id}/file
+
+Lädt die Datei eines Dokuments. Die Route beantwortet `Range` mit `206`, die Antwort darf einen Tag lang privat zwischengespeichert werden (`Cache-Control: private, max-age=86400`).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200` oder `206`:** die Datei mit `Content-Type` und Dateinamen
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` wie beim Lesen, für einen Link (er hat keine Datei) oder wenn die Datei fehlt.
+
+### GET /api/v1/g/{slug}/committee/documents/{committee_document_id}/preview
+
+Lädt die JPEG-Vorschau eines Dokuments (`inline`), nur da, wenn `preview_url` in [`CommitteeDocumentOut`](modelle.md#committeedocumentout) gesetzt ist. Beantwortet ebenfalls `Range`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200` oder `206`:** `image/jpeg`
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` wie beim Lesen oder ohne Vorschau.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/recipients
+
+Nennt, was ein Versand verschicken würde, und wer es bekommen kann: die Personen der aktuellen Besetzung mit E-Mail-Adresse, die das Protokoll lesen dürfen. Adressen nennt die Antwort nie.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeRecipientsOut`](modelle.md#committeerecipientsout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `409` mit Fehlercode `mail_not_configured`, solange kein Mailserver eingerichtet ist.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/send
+
+Verschickt die Tagesordnung (vor und während der Sitzung) oder das Protokoll (danach) per E-Mail, je Person eine Mail. Vertrauliche Punkte stehen nie in der Mail oder im PDF-Anhang, auch nicht mit `ausschuss.vertraulich`. Die Sitzung bekommt einen Verlaufseintrag `sent` mit dem Namen des Absenders, dem Zeitpunkt und den Namen der Empfänger, nie mit Adressen.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeSendInput`](modelle.md#committeesendinput)
+- **Antwort `200`:** [`CommitteeSendOut`](modelle.md#committeesendout)
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent; #602: ein Assistent sendet nichts an den Ausschuss), `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung, `409` mit Fehlercode `mail_not_configured`, solange kein Mailserver eingerichtet ist, `422` für eine Person, die kein Empfänger ist, oder eine abgesagte Sitzung, `502`, wenn der Mailserver keine der Mails angenommen hat, `429` beim Rate-Limit `committee_mail` (10 je Stunde und Benutzer, gemeinsam mit der Weboberfläche, `Retry-After` nennt die Sekunden).
+
+### GET /api/v1/g/{slug}/committee/appointments
+
+Listet die Termine und Einladungen des Ausschusses nach erstem Tag und Uhrzeit (#596). Termine über mehrere Tage und über den Jahreswechsel gehören dazu. `hints` vergleichen die Termine dieser Antwort miteinander: `overlap` (gleicher Tag, Zeiten überschneiden sich oder fehlen) und `same_weekend`. Das Projekt (`project`) nennt nur, wer auch `organisation.lesen` hat, sonst ist es `null`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `status` (Text, nein): nur dieser Status, siehe [`AppointmentStatus`](modelle.md#appointmentstatus). `from` (Datum, nein): nur Termine, die an diesem Tag oder später noch laufen. `to` (Datum, nein): nur Termine, die an diesem Tag oder früher beginnen.
+- **Antwort `200`:** Liste von [`CommitteeAppointmentOut`](modelle.md#committeeappointmentout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter.
+
+### POST /api/v1/g/{slug}/committee/appointments
+
+Legt einen eigenen Termin oder eine Einladung an. Termine haben keine `version`: Die letzte Änderung gewinnt.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeAppointmentInput`](modelle.md#committeeappointmentinput)
+- **Antwort `201`:** [`CommitteeAppointmentOut`](modelle.md#committeeappointmentout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` bei ausgeschaltetem Modul, `422` bei einer verletzten Regel mit deutscher Meldung: ein eigener Termin, der nicht `accepted` oder `cancelled` ist, ein Ende vor dem Beginn, `reply_sent` bei einem eigenen Termin oder einer Einladung ohne Entscheidung, ein `project_id`, das es in der Gruppe nicht gibt oder ohne `organisation.lesen` verknüpft wird.
+
+### PATCH /api/v1/g/{slug}/committee/appointments/{appointment_id}
+
+Ändert einen Termin; nur gesendete Felder ändern sich. Die Herkunft (`origin`) lässt sich nicht ändern. Ein Statuswechsel setzt `reply_sent` zurück, außer es wird mitgesendet. Eine zugesagte Einladung erscheint ohne weiteren Schritt unter den kommenden Terminen. `null` leert die optionalen Felder; `title`, `starts_on` und `reply_sent` nehmen kein `null`. `project_id` auf `null` entfernt das Projekt, ein Projekt setzen braucht `organisation.lesen`. Ohne `organisation.lesen` bleibt die Verknüpfung unverändert, ein gesendetes `project_id` wird still ignoriert.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeAppointmentPatch`](modelle.md#committeeappointmentpatch)
+- **Antwort `200`:** [`CommitteeAppointmentOut`](modelle.md#committeeappointmentout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Termin, `422` bei einer verletzten Regel oder `null` in einem Feld, das nicht leer sein darf (die Meldung nennt die Felder).
+
+### DELETE /api/v1/g/{slug}/committee/appointments/{appointment_id}
+
+Löscht einen Termin. Abgeschlossene Protokolle behalten ihn in ihrem Schnappschuss.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Termin.
+
+### GET /api/v1/g/{slug}/committee/birthdays
+
+Listet die Geburtstage nach Tag und Name (#596). Ein Geburtstag ist ein einzelner Tag ohne Geburtsjahr; das Alter ist eine freie Angabe. Geburtstage ohne Verlauf: Es gibt kein Änderungsprotokoll. Ein Geburtstag verfällt ein Jahr nach seinem Tag und wird dann gelöscht.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `from` (Datum, nein): nur dieser Tag oder später. `to` (Datum, nein): nur dieser Tag oder früher.
+- **Antwort `200`:** Liste von [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter.
+
+### POST /api/v1/g/{slug}/committee/birthdays
+
+Legt einen Geburtstag an. Er hat keine `version`: Die letzte Änderung gewinnt.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBirthdayInput`](modelle.md#committeebirthdayinput)
+- **Antwort `201`:** [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` bei ausgeschaltetem Modul, `422` bei einer verletzten Regel: unbekannte `member_kind`, Alter außerhalb von 0 bis 150, ungültiger `gift_amount` (negativ oder zu groß).
+
+### PATCH /api/v1/g/{slug}/committee/birthdays/{birthday_id}
+
+Ändert einen Geburtstag; nur gesendete Felder ändern sich. `age`, `member_kind`, `gift_amount` und `visitors` nehmen `null` zum Leeren.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBirthdayPatch`](modelle.md#committeebirthdaypatch)
+- **Antwort `200`:** [`CommitteeBirthdayOut`](modelle.md#committeebirthdayout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Geburtstag, `422` bei einer verletzten Regel oder `null` in einem Feld, das nicht leer sein darf.
+
+### DELETE /api/v1/g/{slug}/committee/birthdays/{birthday_id}
+
+Löscht einen Geburtstag. Abgeschlossene Protokolle behalten ihn in ihrem Schnappschuss.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Geburtstag.
+
+### GET /api/v1/g/{slug}/committee/tasks
+
+Listet die Aufgaben des Ausschusses nach Fälligkeit, solche ohne Frist zuletzt (#597). Eine Aufgabe entsteht an einem Tagesordnungspunkt; `suggested_due` schlägt für eine offene Aufgabe ohne Frist den Tag der nächsten Sitzung vor und wird nie gespeichert. Aufgaben vertraulicher Punkte fehlen ohne `ausschuss.vertraulich` in jeder Liste. Die eigenen Aufgaben eines Mitglieds ohne `ausschuss.lesen` sind Sache der persönlichen Endpunkte. Offene Aufgaben übernommener Sitzungen (#603, ein Entwurf, in dem eine Aufgabe wieder geöffnet wurde) fehlen in jeder Liste, Zählung und Überfälligkeit, außer die Liste ist auf ihre Sitzung (`meeting`) beschränkt.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `status` (Text, nein): nur dieser Status, siehe [`CommitteeTaskStatus`](modelle.md#committeetaskstatus). `overdue` (Bool, nein, Standard `false`): nur offene Aufgaben, deren Frist vor heute liegt. `person` (UUID, nein): nur Aufgaben dieser Mitgliedschaft, auch die der Plätze, die sie heute besetzt. `name` (Text, nein): nur Aufgaben einer Person mit diesem freien Namen. `meeting` (UUID, nein): nur Aufgaben aus dieser Sitzung.
+- **Antwort `200`:** Liste von [`CommitteeTaskOut`](modelle.md#committeetaskout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter.
+
+### POST /api/v1/g/{slug}/committee/tasks
+
+Legt eine Aufgabe an einem Tagesordnungspunkt an, Status `open`, in einer übernommenen Sitzung (#603) gleich `done` (`completed_at` ist der Tag der Sitzung, mittags UTC, `completed_by` der Aufrufer). Es geht nie eine Mail oder Benachrichtigung hinaus. Ohne `due_on` nennt die Antwort in `suggested_due` den Tag der nächsten Sitzung.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTaskInput`](modelle.md#committeetaskinput). Pflicht sind `item_id` und `title`.
+- **Antwort `201`:** [`CommitteeTaskOut`](modelle.md#committeetaskout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Punkt oder einen vertraulichen ohne `ausschuss.vertraulich`, `409` bei abgeschlossenem Protokoll (neue Aufgaben nur in offenen Sitzungen), `422` bei einer verletzten Regel mit deutscher Meldung: eine Person, die nicht genau eines von Mitglied, Platz oder Name ist, ein Mitglied oder Platz einer anderen Gruppe.
+
+### PATCH /api/v1/g/{slug}/committee/tasks/{committee_task_id}
+
+Ändert eine Aufgabe; nur gesendete Felder ändern sich. Auch nach Abschluss der Sitzung änderbar sind Status, Frist (`due_on`), Personen (`assignees`, ersetzt die ganze Liste) und Notiz; der Titel nicht. `status` `done` setzt `completed_at`, jeder andere Status leert es.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTaskPatch`](modelle.md#committeetaskpatch)
+- **Antwort `200`:** [`CommitteeTaskOut`](modelle.md#committeetaskout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Aufgabe oder die eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `422` bei einer verletzten Regel, etwa ein neuer Titel nach Abschluss des Protokolls, `null` für `title`, `status` oder `assignees` (die Meldung nennt die Felder) oder ein anderer Stand als `done` bei einer an ein Projekt übergebenen Aufgabe oder ein anderer Stand als `done` oder `dropped` bei einer Aufgabe einer übernommenen Sitzung.
+
+### DELETE /api/v1/g/{slug}/committee/tasks/{committee_task_id}
+
+Löscht eine Aufgabe mit ihren Personen. Abgeschlossene Protokolle behalten sie in ihrem Schnappschuss.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Aufgabe oder die eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `409` wenn das Protokoll der Sitzung abgeschlossen ist.
+
+### POST /api/v1/g/{slug}/committee/tasks/{committee_task_id}/handover
+
+Übergibt eine offene Aufgabe an ein offenes Projekt der Organisation (#597). In der Organisation entsteht eine neue Aufgabe mit demselben Titel und derselben Frist; ihre eine Person ist die erste der Ausschuss-Aufgabe (ein Mitglied, ein freier Name oder, bei einem Platz, wer ihn heute innehat). Die Ausschuss-Aufgabe wird `done` und trägt in `handover` den Verweis auf die neue Aufgabe. Danach gibt es keinen Abgleich: Änderungen an der neuen Aufgabe kommen nicht zurück.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben` und `organisation.schreiben`. **Modul:** `ausschuss`; die Organisation muss eingeschaltet sein.
+- **Body:** `CommitteeTaskHandoverInput` mit `project_id` (UUID, Pflicht): offenes Projekt der Organisation in der Gruppe.
+- **Antwort `200`:** [`CommitteeTaskOut`](modelle.md#committeetaskout) mit gesetztem `handover`
+- **Fehler:** `403` ohne `ausschuss.schreiben` oder ohne `organisation.schreiben`, `404` für eine unbekannte oder fremde Aufgabe, eine vertrauliche ohne `ausschuss.vertraulich`, bei ausgeschalteter Organisation oder für ein unbekanntes oder fremdes Projekt, `422` für eine Aufgabe, die nicht offen ist (`open` oder `in_progress`), schon übergeben wurde oder zu einem vertraulichen Punkt gehört, und für ein abgeschlossenes oder abgesagtes Projekt (Meldung auf Deutsch in `detail`).
+
+### GET /api/v1/g/{slug}/committee/mine/tasks
+
+Listet die eigenen Aufgaben des Mitglieds aus Sitzungen (#597): die offenen und die in den letzten 14 Tagen erledigten, damit sich ein versehentliches Abhaken zurücknehmen lässt. Die Antwort enthält nur Titel, Frist, Sitzungstag, Status und Notiz, nie den Text des Tagesordnungspunkts. Eine Aufgabe eines vertraulichen Punkts bleibt für die zuständige Person sichtbar.
+
+- **Rolle:** Mitglied mit `ausschuss.eigene`, `ausschuss.lesen` ist nicht nötig. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeMyTasksOut`](modelle.md#committeemytasksout)
+- **Fehler:** `403` ohne `ausschuss.eigene`, `404` ohne Mitgliedschaft (App-Admin, Service-Benutzer) oder bei ausgeschaltetem Modul.
+
+### PATCH /api/v1/g/{slug}/committee/mine/tasks/{committee_task_id}
+
+Setzt Status und Notiz einer eigenen Aufgabe (#597); nur gesendete Felder ändern sich, mehr kann ein Mitglied hier nicht ändern.
+
+- **Rolle:** Mitglied mit `ausschuss.eigene`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeMyTaskPatch`](modelle.md#committeemytaskpatch)
+- **Antwort `200`:** [`CommitteeMyTaskOut`](modelle.md#committeemytaskout)
+- **Fehler:** `403` ohne `ausschuss.eigene`, `404` für die Aufgabe eines anderen Mitglieds, einer anderen Gruppe oder eine unbekannte, ohne Mitgliedschaft und bei ausgeschaltetem Modul, `422` für `status` `dropped` (das setzt der Ausschuss), `null` als `status`, eine verworfene Aufgabe, eine an die Organisation übergebene Aufgabe, die wieder geöffnet werden soll, und eine zu lange Notiz.
+
+### GET /api/v1/g/{slug}/committee/mine/signatures
+
+Listet die Unterschriften, die vom Mitglied verlangt werden, unter Protokollen im Status `signing` (#756, Übersicht „Wartet auf Unterschrift“): die eigenen Zeilen und, für die Protokollführung, die Zeilen von Personen ohne Konto, solange die Gruppe das Unterschreiben am Gerät erlaubt. Die Antwort enthält vom Protokoll nur Titel und Tag. Für einen Aufruf über den MCP-Server ist sie immer leer, ein KI-Assistent unterschreibt nie.
+
+- **Rolle:** Mitglied mit `ausschuss.eigene`, `ausschuss.lesen` ist nicht nötig. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeMySignatureOut`](modelle.md#committeemysignatureout), die neueste Sitzung zuerst
+- **Fehler:** `403` ohne `ausschuss.eigene`, `404` ohne Mitgliedschaft (App-Admin, Service-Benutzer) oder bei ausgeschaltetem Modul.
+
+### GET /api/v1/g/{slug}/committee/decisions
+
+Durchsucht das Beschlussbuch, neueste zuerst (#597): zuerst die Beschlüsse offener Protokolle (ohne Nummer), dann nach Jahr und Nummer absteigend. Beschlüsse vertraulicher Punkte fehlen ohne `ausschuss.vertraulich`, auch in `replaces` und `replaced_by`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `q` (Text, nein): Text im Beschluss oder seiner Bedingung, ohne Beachtung der Groß- und Kleinschreibung. `year` (Zahl, nein, 1900 bis 9999): Jahr der Sitzung. `rubric` (UUID, nein): Rubrik des Abschnitts, in dem der Punkt steht. `amount_min`, `amount_max` (Zahl, nein): kleinster und größter Betrag in Euro. `meeting` (UUID, nein): nur diese Sitzung. `numbered` (Bool, nein, Standard `false`): nur Beschlüsse abgeschlossener Protokolle, die eine Nummer haben.
+- **Antwort `200`:** Liste von [`CommitteeDecisionOut`](modelle.md#committeedecisionout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter.
+
+### GET /api/v1/g/{slug}/committee/decisions.csv
+
+Das Beschlussbuch als Datei (CSV, Semikolon als Trenner, UTF-8 mit BOM, Dateiname `Beschlussbuch_{slug}.csv`, `Cache-Control: private, no-store`). Es gelten dieselben Filter und Rechte wie bei der Liste; Beschlüsse vertraulicher Punkte fehlen ohne `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** wie `GET …/committee/decisions`: `q`, `year`, `rubric`, `amount_min`, `amount_max`, `meeting` und `numbered`. Anders als dort hat `numbered` den Standard `true`: Ohne Angabe enthält die Datei nur Beschlüsse mit Nummer.
+- **Antwort `200`:** `text/csv; charset=utf-8` als Download.
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter.
+
+### POST /api/v1/g/{slug}/committee/items/{committee_item_id}/decisions
+
+Hält einen Beschluss an einem Tagesordnungspunkt fest. Die Nummer (`JJJJ-NNN`, etwa `2026-007`) vergibt der Server erst beim Abschluss der Sitzung, fortlaufend und eindeutig je Gruppe und Jahr, auch wenn Sitzungen gleichzeitig abgeschlossen werden; bis dahin ist `number` `null`. `replaces` nennt frühere Beschlüsse, die dieser ersetzt oder aufhebt; beide Seiten verweisen aufeinander (`replaces` und `replaced_by`). `majority` nimmt ohne Angabe die `default_majority` der Regeln der Sitzung; `casting_vote` hält den Stichentscheid der Leitung fest (`used` ohne `result` ist `422`, nicht `used` leert `result`). `casting_vote` mit `used` gilt nur bei Gleichstand der Stimmen unter einfacher Mehrheit, wenn die Regeln der Sitzung den Stichentscheid vorsehen, und `result` muss dem Stichentscheid entsprechen, sonst `422`. `quorate` hält fest, ob der Ausschuss beim Erfassen beschlussfähig war; es wird nur beim Anlegen und bei geänderten Stimmen oder geänderter Mehrheit neu gezählt. Das markiert nur, ein Beschluss ohne Beschlussfähigkeit wird nie abgelehnt. `kind` (#755) ist `general` (Standard), `discharge` (Entlastung, mit `discharge_body`) oder `bylaw_change` (Satzungsänderung mit `bylaw_version_id`, dem Entwurf einer Fassung der Ordnung); eine `bylaw_change` braucht zusätzlich `ausschuss.vorlagen`, für einen Entwurf ohne dieses Recht gilt `422` wie für einen unbekannten Entwurf. `announced` hält fest, ob die Einladung die Änderung nannte.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeDecisionInput`](modelle.md#committeedecisioninput). Pflicht ist `text`.
+- **Antwort `201`:** [`CommitteeDecisionOut`](modelle.md#committeedecisionout) mit `number` `null`
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Punkt oder frühere Beschlüsse einer anderen Gruppe oder eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `409` bei abgeschlossenem Protokoll, `422` bei einer verletzten Regel mit deutscher Meldung (etwa ein Beschluss, der sich selbst ersetzt, oder ein Stichentscheid `used` ohne `result`).
+
+### PATCH /api/v1/g/{slug}/committee/decisions/{decision_id}
+
+Ändert einen Beschluss; nur gesendete Felder ändern sich, die Nummer bleibt. `replaces` (ersetzt die ganze Liste; Verweise auf Beschlüsse vertraulicher Punkte, die der Aufrufer ohne `ausschuss.vertraulich` nicht sieht, bleiben stehen) allein gesendet geht auch nach Abschluss der Sitzung; jedes andere Feld braucht ein offenes Protokoll. `kind`, `discharge_body`, `bylaw_version_id` und `announced` (#755) gelten wie beim Anlegen. Ohne `ausschuss.vorlagen` darf `bylaw_version_id` unverändert bleiben oder mit dem schon gesetzten Wert wiederholt werden; nur eine andere oder neue Entwurfs-Id wird abgelehnt (`422` wie für einen nicht gefundenen Entwurf).
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeDecisionPatch`](modelle.md#committeedecisionpatch)
+- **Antwort `200`:** [`CommitteeDecisionOut`](modelle.md#committeedecisionout)
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Beschluss, ebenso für einen früheren Beschluss einer anderen Gruppe oder eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `409` bei abgeschlossenem Protokoll und anderen Feldern als `replaces`, `422` bei einer verletzten Regel, bei `null` für `text`, `result`, `replaces`, `majority` oder `casting_vote` (die Meldung nennt die Felder), bei `casting_vote` mit `used` ohne `result` oder mit einem Stichentscheid, der nicht zu Stimmen, Mehrheit, Regeln und `result` passt, oder wenn der Beschluss sich selbst ersetzen würde.
+
+### DELETE /api/v1/g/{slug}/committee/decisions/{decision_id}
+
+Löscht einen Beschluss. Abgeschlossene Protokolle behalten ihn in ihrem Schnappschuss.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für einen unbekannten oder fremden Beschluss oder den eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `409` wenn das Protokoll der Sitzung abgeschlossen ist oder der Beschluss schon eine Nummer hat (er wird aufgehoben oder ersetzt, nicht gelöscht).
+
+### POST /api/v1/g/{slug}/committee/decisions/{decision_id}/adopt-bylaw
+
+Macht den Entwurf einer angenommenen Satzungsänderung zur beschlossenen Fassung (#755). Der Beschluss muss `kind` `bylaw_change` haben, einen Entwurf (`bylaw_version_id`), das Ergebnis `accepted` und mindestens eine Zweidrittelmehrheit erreichen; die Fassung gilt als beschlossen am Tag der Sitzung. In Kraft setzen ist ein eigener Schritt (`POST …/bylaws/versions/{id}/put-in-force`). Ein KI-Assistent über den MCP-Server darf das nicht.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`BylawAdoptedOut`](modelle.md#bylawadoptedout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen` und für einen Aufruf über den MCP-Server, `404` für einen unbekannten oder fremden Beschluss und für einen Beschluss eines vertraulichen Punkts ohne `ausschuss.vertraulich`, `422`, wenn der Beschluss keine Satzungsänderung ist, der Entwurf fehlt oder keiner mehr ist, der Beschluss nicht angenommen wurde oder die Mehrheit nicht reicht.
+
+
+### GET /api/v1/g/{slug}/committee/topics
+
+Listet den Themenspeicher der Gruppe (#598): Themen, die jemand für eine Sitzung vorschlägt oder die aus einer Sitzung zurückgestellt wurden. Sortiert nach gewünschtem Tag, Themen ohne Wunsch zuletzt. Vertrauliche Themen fehlen ohne `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Parameter:** `status` ([`TopicStatus`](modelle.md#topicstatus), nein): nur dieser Stand; ohne Angabe alles außer `done`. `rubric` (UUID, nein): nur Themen dieser Rubrik. `wanted_month` (Text, nein, `YYYY-MM`): nur Themen, die für diesen Monat vorgemerkt sind. `limit` (Zahl, nein): Themen je Seite, 1 bis 500, Standard 100. `offset` (Zahl, nein): Themen überspringen, Standard 0.
+- **Antwort `200`:** Liste von [`CommitteeTopicOut`](modelle.md#committeetopicout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` bei ausgeschaltetem Modul oder fremder Gruppe, `422` bei einem ungültigen Parameter (etwa `wanted_month` ohne das Format `YYYY-MM`).
+
+### POST /api/v1/g/{slug}/committee/topics
+
+Legt ein Thema im Themenspeicher an, Stand `requested`. Wer es anlegt, steht als Einreicher (`requested_by`); ein App-Admin ohne Mitgliedschaft wird nicht gespeichert. Einreichen können vorerst nur Mitglieder mit `ausschuss.schreiben`. Mit `is_motion` ist das Thema ein Antrag eines Mitglieds für eine Mitgliederversammlung (#755); `motion_by` nennt, wer ihn stellt, `received_on` den Tag des Eingangs (Standard heute). Ein Antrag nach der Antragsfrist wird in der Vorbereitung der Versammlung als verspätet (`late_motion`) gewarnt.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTopicInput`](modelle.md#committeetopicinput). Pflicht ist `title`.
+- **Antwort `201`:** [`CommitteeTopicOut`](modelle.md#committeetopicout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` und für `confidential: true` ohne `ausschuss.vertraulich`, `404` für eine Rubrik einer anderen Gruppe, `422` bei einer verletzten Regel.
+
+### GET /api/v1/g/{slug}/committee/topics/{topic_id}
+
+Liest ein Thema mit seinem Verlauf durch die Sitzungen: jeder Punkt, der das Thema behandelt hat, neueste Sitzung zuerst, mit Beschlüssen und Aufgaben. Vertrauliche Punkte fehlen im Verlauf ohne `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeTopicDetailOut`](modelle.md#committeetopicdetailout)
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für ein unbekanntes oder fremdes Thema und für ein vertrauliches ohne `ausschuss.vertraulich`.
+
+### PATCH /api/v1/g/{slug}/committee/topics/{topic_id}
+
+Ändert ein Thema; nur gesendete Felder ändern sich. `status` darf nur `requested` (ein erledigtes Thema zurücknehmen) oder `done` (abschließen) sein; `scheduled` und `deferred` ergeben sich aus der Tagesordnung, ein eingeplantes Thema (`scheduled`) lässt sich nicht von Hand ändern (`422`). `is_motion`, `motion_by` und `received_on` (#755) gelten wie beim Anlegen. `responsible_ids` (#842) ersetzt die Zuständigen des Themas, die der Rubrik bleiben; `effective_responsibles` der Antwort nennt beide zusammen.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTopicPatch`](modelle.md#committeetopicpatch)
+- **Antwort `200`:** [`CommitteeTopicOut`](modelle.md#committeetopicout)
+- **Fehler:** `403` ohne `ausschuss.schreiben` und für `confidential: true` ohne `ausschuss.vertraulich`, `404` für ein unbekanntes oder fremdes Thema, ein vertrauliches ohne `ausschuss.vertraulich` und eine Rubrik einer anderen Gruppe, `422` bei `null` für `title`, `confidential` oder `status`, bei `null` für `responsible_ids` oder einem Mitglied einer anderen Gruppe, bei einem `status` außer `requested` und `done` oder einer anderen verletzten Regel.
+
+### DELETE /api/v1/g/{slug}/committee/topics/{topic_id}
+
+Löscht ein Thema. Tagesordnungspunkte, die es behandelt haben, bleiben, nur ohne den Verweis.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Antwort `204`:** ohne Inhalt.
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für ein unbekanntes oder fremdes Thema oder ein vertrauliches ohne `ausschuss.vertraulich`.
+
+### GET /api/v1/g/{slug}/committee/meetings/{meeting_id}/topic-suggestions
+
+Schlägt Themen für die Tagesordnung einer Sitzung vor. Zuerst die Themen, die für den Tag oder den Monat der Sitzung gewünscht sind (`reason` `wanted`), dann die übrigen wartenden: `deferred` vor `open`, das am längsten wartende zuerst. Themen, die für einen späteren Monat gewünscht sind, werden noch nicht vorgeschlagen. Vertrauliche Themen erscheinen nur mit `ausschuss.vertraulich`.
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeTopicSuggestionOut`](modelle.md#committeetopicsuggestionout) in der Reihenfolge zum Anzeigen
+- **Fehler:** `403` ohne `ausschuss.lesen`, `404` für eine unbekannte oder fremde Sitzung.
+
+### POST /api/v1/g/{slug}/committee/meetings/{meeting_id}/topics
+
+Nimmt Themen auf die Tagesordnung einer geplanten oder laufenden Sitzung auf, auch mehrere auf einmal. Jedes Thema wird ein Punkt am Ende des Abschnitts seiner Rubrik (ohne Rubrik `Sonstiges`; ein Abschnitt wird ergänzt, wenn die Sitzung keinen hat) und hat danach den Stand `scheduled`. Ganz oder gar nicht.
+
+- **Rolle:** Mitglied mit `ausschuss.schreiben`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeTopicsInput`](modelle.md#committeetopicsinput)
+- **Antwort `201`:** Liste von [`CommitteeItemOut`](modelle.md#committeeitemout) in der Reihenfolge der Ids
+- **Fehler:** `403` ohne `ausschuss.schreiben`, `404` für eine unbekannte oder fremde Sitzung und für ein Thema einer anderen Gruppe oder ein vertrauliches ohne `ausschuss.vertraulich`, `409`, wenn das Protokoll geschlossen ist, `422`, wenn die Sitzung weder geplant noch laufend ist, eine Id doppelt vorkommt oder ein Thema schon auf einer Tagesordnung steht oder erledigt ist.
+
+### GET /api/v1/g/{slug}/committee/bylaws
+
+Listet die Satzung und die Ordnungen des Vereins (Geschäftsordnung, Jugendordnung, Beitragsordnung …), die Satzung zuerst (#752). Wer nur lesen darf, sieht nur Ordnungen mit mindestens einer Fassung `in_force` oder `superseded`; Ordnungen, die noch nur Entwürfe oder beschlossene Fassungen haben, fehlen. `draft_version_id` nennt den Entwurf nur mit `ausschuss.vorlagen`, sonst ist es `null`.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. `ausschuss.satzung` haben alle Mitglieder (Standardrolle „Mitglied“), die übrigen Routen des Moduls bleiben ihnen verschlossen. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe.
+
+### POST /api/v1/g/{slug}/committee/bylaws
+
+Legt eine Ordnung ohne Fassungen an.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBylawCreate`](modelle.md#committeebylawcreate). Pflicht sind `kind` und `title`.
+- **Antwort `201`:** [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422` bei leerem Titel oder wenn die Gruppe schon eine Satzung (`kind` = `statute`) hat.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}
+
+Liest eine Ordnung.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; ohne `ausschuss.vorlagen` auch für eine Ordnung ohne Fassung `in_force` oder `superseded`.
+
+### PATCH /api/v1/g/{slug}/committee/bylaws/{bylaw_id}
+
+Ändert Titel, Art oder Platz einer Ordnung. Nur gesendete Felder ändern sich.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBylawPatch`](modelle.md#committeebylawpatch)
+- **Antwort `200`:** [`CommitteeBylawOut`](modelle.md#committeebylawout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422` bei einem gesendeten `null` für `title` oder `kind`, leerem Titel oder einer zweiten Satzung.
+
+### DELETE /api/v1/g/{slug}/committee/bylaws/{bylaw_id}
+
+Löscht eine Ordnung samt ihren Entwürfen. Eine Ordnung mit beschlossenen, geltenden oder abgelösten Fassungen bleibt bestehen.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422`, solange eine Fassung `adopted`, `in_force` oder `superseded` ist.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/at
+
+Die Fassung, die an einem Tag galt, mit ihrer Gliederung: die neueste Fassung `in_force` oder `superseded`, deren `in_force_from` nicht nach dem Tag liegt. Entwürfe und beschlossene Fassungen zählen nie.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Query:** `day` (Datum `JJJJ-MM-TT`, nein): der Tag, Standard heute.
+- **Antwort `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; `404` auch, wenn an dem Tag noch keine Fassung galt. `422` bei einem ungültigen Datum.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions
+
+Listet die Fassungen einer Ordnung, die neueste zuerst, ohne Gliederung. Wer nur lesen darf, sieht nur `in_force` und `superseded`; Entwurf und beschlossene Fassungen (`draft`, `adopted`) nur mit `ausschuss.vorlagen`. `decision_id` nennt den Beschluss nur, wer `ausschuss.lesen` hat und diesen Beschluss sehen darf (vertrauliche Punkte nur mit `ausschuss.vertraulich`), sonst `null`.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`CommitteeBylawVersionOut`](modelle.md#committeebylawversionout)
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; ohne `ausschuss.vorlagen` auch für eine Ordnung ohne öffentliche Fassung.
+
+### POST /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions
+
+Beginnt einen Entwurf als Kopie der Fassung `in_force` (leer, wenn es keine gibt). Je Ordnung gibt es höchstens einen Entwurf.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBylawVersionCreate`](modelle.md#committeebylawversioncreate), `label` ist optional.
+- **Antwort `201`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422`, wenn die Ordnung schon einen Entwurf hat.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}
+
+Liest eine Fassung mit Paragraphen und Absätzen in ihrer Reihenfolge.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; `404` auch für eine Fassung einer anderen Ordnung und ohne `ausschuss.vorlagen` für einen Entwurf oder eine beschlossene Fassung.
+
+### PATCH /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}
+
+Ändert Name und Gliederung eines Entwurfs. `sections` ersetzt die ganze Gliederung: Wer sie sendet, schickt jeden Paragraphen, was fehlt, entfällt. Ohne `sections` bleibt sie unverändert.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBylawVersionPatch`](modelle.md#committeebylawversionpatch)
+- **Antwort `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422`, wenn die Fassung kein Entwurf ist, `sections` = `null` gesendet wird oder die Gliederung eine Regel verletzt (Paragraphennummer doppelt, Absatznummer doppelt innerhalb eines Paragraphen, leerer oder zu langer Absatz, zu viele Paragraphen oder Absätze).
+
+### DELETE /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}
+
+Löscht einen Entwurf.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `204`:** leer
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422`, wenn die Fassung kein Entwurf ist.
+
+### POST /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/parse
+
+Macht aus eingefügtem Text (aus einem PDF oder Word-Dokument kopiert) den Vorschlag einer Gliederung. Erkannt werden Paragraphen (`§ 1 Name`, auch `§ 8a`), Absätze (`(1) …`, `1. …`) und Aufzählungen (`a) …`, `- …`, als Markdown-Liste im Absatz); Zeilenumbrüche mitten im Satz und Silbentrennung werden geglättet. Seitenzahlen und Kopfzeilen werden nicht erraten, sie bleiben im Text. **Speichert nichts**: Den Vorschlag, bei Bedarf korrigiert, speichert `PATCH …/versions/{version_id}` mit `sections`.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBylawParseIn`](modelle.md#committeebylawparsein)
+- **Antwort `200`:** [`CommitteeBylawParseOut`](modelle.md#committeebylawparseout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422`, wenn die Fassung kein Entwurf ist oder `text` länger als 500000 Zeichen ist.
+
+### POST /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/status
+
+Der nächste Schritt einer Fassung: ein Entwurf wird `adopted` (beschlossen), eine beschlossene Fassung `in_force` (in Kraft). Wer eine Fassung in Kraft setzt, löst die bisherige Fassung `in_force` ab (sie wird `superseded`). Der Weg ist `draft` → `adopted` → `in_force` → `superseded`; zurück geht es nicht.
+
+- **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Body:** [`CommitteeBylawStatusIn`](modelle.md#committeebylawstatusin). Für `adopted` ist `adopted_on` Pflicht, für `in_force` `in_force_from`.
+- **Antwort `200`:** [`CommitteeBylawVersionDetailOut`](modelle.md#committeebylawversiondetailout)
+- **Fehler:** `403` ohne `ausschuss.vorlagen` und für einen KI-Assistenten am MCP-Server (Beschließen und Inkraftsetzen bleiben beim Mitglied, #602), `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe, `422` bei einem Ziel außer `adopted` und `in_force`, einem Schritt, der nicht der nächste ist, fehlendem Tag, einer Fassung ohne Paragraphen (kann nicht beschlossen werden), einem Inkrafttreten, das nicht nach dem der bisherigen Fassung liegt, oder einer `decision_id`, die unbekannt ist, zu einer anderen Gruppe gehört oder die der Aufrufer nicht sehen darf. `decision_id` verknüpfen darf, wer `ausschuss.vorlagen` und `ausschuss.lesen` hat und den Beschluss sehen darf (vertrauliche Punkte nur mit `ausschuss.vertraulich`); ohne `ausschuss.lesen` antwortet die API wie bei einem unbekannten Beschluss mit `422`. Die Antwort zeigt ihn nur mit `ausschuss.lesen`.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff
+
+Vergleicht zwei Fassungen derselben Ordnung je Paragraph und Absatz. Der Pfad nennt die frühere, `to` die spätere Fassung.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Query:** `to` (UUID, ja): die zweite Fassung derselben Ordnung.
+- **Antwort `200`:** [`CommitteeBylawDiffOut`](modelle.md#committeebylawdiffout). Die Paragraphen stehen in der Reihenfolge der Fassung `to`, entfallene hinter dem, der ihnen voranging. `change` ist `added`, `changed`, `removed`, `moved` (gleicher Text an anderer Stelle) oder `unchanged`.
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; `404` auch, wenn `to` keine Fassung dieser Ordnung ist oder der Aufrufer sie nicht sehen darf (Entwurf, beschlossene Fassung ohne `ausschuss.vorlagen`). `422` bei fehlendem oder ungültigem `to`.
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf
+
+Druckt eine Fassung der Ordnung als PDF (#752). Die Antwort ist die Datei (`application/pdf`), `Content-Disposition: inline` mit einem Dateinamen aus Titel der Ordnung und Name der Fassung (etwa `Satzung_Fassung_2027.pdf`), `Cache-Control: private, no-store`. Das PDF trägt das Design der Gruppe (Briefkopf, Logo, Farbe). Eine Fassung, die nicht in Kraft ist, trägt auf jeder Seite ein Wasserzeichen: „Entwurf“ für Entwurf und beschlossene Fassung, „Abgelöst“ für eine abgelöste. Die Sprache des PDFs folgt der Anfrage (`Accept-Language`).
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; `404` auch für eine Fassung einer anderen Ordnung und ohne `ausschuss.vorlagen` für einen Entwurf oder eine beschlossene Fassung. `429` beim Rate-Limit `committee_pdf` (30 je 60 Sekunden und Benutzer, gemeinsam mit den Sitzungs-PDFs und der Weboberfläche).
+
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf
+
+Druckt den Vergleich zweier Fassungen als PDF (#752), gedacht als Anhang der Einladung zur Mitgliederversammlung. Inhalt wie [`GET …/diff`](#get-apiv1gslugcommitteebylawsbylaw_idversionsversion_iddiff), Antwort, Design der Gruppe, Wasserzeichen und Sprache wie bei `….pdf`. Der Dateiname enthält den Titel der Ordnung, „Vergleich“ und die Namen beider Fassungen. Der Pfad nennt die frühere, `to` die spätere Fassung.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Query:** `to` (UUID, ja): die zweite Fassung derselben Ordnung.
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** wie bei `….pdf`; `404` auch, wenn `to` keine Fassung dieser Ordnung ist oder der Aufrufer sie nicht sehen darf. `422` bei fehlendem oder ungültigem `to`.
+
+### GET /api/v1/g/{slug}/committee/assemblies
+
+Listet die Mitgliederversammlungen für Mitglieder, die die Ordnungen lesen (#755), die jüngste zuerst. Ohne `ausschuss.lesen` erscheinen nur Versammlungen, deren Einladung veröffentlicht ist (`published_on` erreicht) oder deren Protokoll abgeschlossen ist; mit `ausschuss.lesen` jede, die nicht abgesagt ist. Ausschusssitzungen kommen hier nie vor.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** Liste von [`AssemblySummaryOut`](modelle.md#assemblysummaryout)
+- **Fehler:** `403` ohne eines dieser Rechte, `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul.
+
+### GET /api/v1/g/{slug}/committee/assemblies/{meeting_id}
+
+Liest eine Mitgliederversammlung: die Tagesordnung, sobald die Einladung veröffentlicht ist (mit `ausschuss.lesen` schon vorher), und das Protokoll, sobald es abgeschlossen ist. Vertrauliche Punkte fehlen immer, auch mit `ausschuss.vertraulich`. Wer nur die Ordnungen liest (ohne `ausschuss.lesen`), bekommt vom Protokoll nur den Verlauf der Versammlung: `tasks`, `appointments`, `birthdays`, `links`, `deferred_topics` und `wanted_topics` sind leer.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** [`AssemblyDetailOut`](modelle.md#assemblydetailout)
+- **Fehler:** `403` ohne eines dieser Rechte, `404` für eine unbekannte oder fremde Sitzung, eine Ausschusssitzung, eine abgesagte Versammlung und für eine nicht veröffentlichte Versammlung ohne `ausschuss.lesen` (Ausnahme: abgeschlossene Protokolle), bei ausgeschaltetem Modul und für ein Nicht-Mitglied.
+
+
+### GET /api/v1/g/{slug}/committee/sync
+
+Was sich im Ausschuss der Gruppe seit dem letzten Abgleich geändert hat (#601): Sitzungen mit Rubriken und Teilnahme, Themen, Punkte, Beschlüsse, Aufgaben, Dokumente (nur die Angaben, die Datei lädt die App einzeln über `file_url`), Termine, die lesbaren Fassungen der Ordnungen und die abgeschlossenen Protokolle, dazu Einträge, die gelöscht wurden oder die die App nicht mehr halten darf. Die Grundlage der Offline-Ansicht des Ausschusses in der App. Gleich gebaut wie [`GET …/organisation/changes`](#get-apiv1gslugorganisationchanges): Cursor, Vollabgleich ohne `since`, Deltas mit `since`. Punkte und Beschlüsse tragen `links`, ihre Verknüpfungen mit Projekten der Organisation (#772, [`CommitteeProjectLinkOut`](modelle.md#committeeprojectlinkout)); ohne `organisation.lesen` sind sie geschwärzt (`Verknüpftes Projekt`, ohne `project_id`, Stand und Übernahme), auch in `minutes` (`links`, `decision_links`). Wird eine Verknüpfung angelegt, geändert oder gelöscht, kommt der Punkt bzw. Beschluss neu im Abgleich. Sitzungen tragen zusätzlich `assembly`, `published_on`, `voters_present` und `guests`, Beschlüsse `kind`, `discharge_body` und `announced` (#755).
+
+- **Rolle:** Mitglied mit `ausschuss.lesen`. **Modul:** `ausschuss`. Ist das Modul in der Gruppe ausgeschaltet, antwortet der Server mit `404`.
+- **Query:** `since` = Cursor aus der vorigen Antwort (weggelassen oder leer: vollständiger Abgleich), `limit` = Einträge je Seite, 1 bis 1000, Standard 200 (Objekte aller Arten und Löschungen zusammen; die Protokolle der Sitzungen auf der Seite kommen zusätzlich).
+- **Antwort `200`:** [`CommitteeChangesOut`](modelle.md#committeechangesout). Sitzungen kommen mit `rules`, Beschlüsse mit `majority`, `casting_vote` und `quorate` (#754); die Beschlussfähigkeit einer offenen Sitzung zählt die App aus Teilnahme und Regeln, bei geschlossenen steht sie in `minutes`. Die Arten sind `meeting` (mit `sections` und `attendance`), `topic`, `item`, `decision`, `task`, `document`, `appointment` und `bylaw_version`; Eltern stehen vor ihren Kindern (Sitzungen und Themen vor Punkten, Punkte vor Beschlüssen, Aufgaben und Dokumenten). Die Objekte kommen als einfache Zeilen: Zahlen, die die Seiten berechnen (Nummer eines Punktes, überfällig, der Tag, den eine Aufgabe vorschlägt, Hinweise zu Terminen), rechnet die App aus den Zeilen, die sie hält. Die Nummer eines Punktes ergibt sich aus `position` der Rubrik und `position` des Punktes (Platz unter den Punkten, die die App hält, ab 1). `minutes` enthält die abgeschlossenen Protokolle (Sitzung im Stand `signing` oder `final`) als Ganzes im Modell von `GET …/meetings/{meeting_id}/minutes`, gelesen aus dem Schnappschuss beim Abschluss und ohne vertrauliche Einträge; die App zeigt sie ohne weiteren Aufruf. Eine Sitzung, die nicht mehr geschlossen ist (Protokoll wieder geöffnet), kommt ohne Protokoll, die App verwirft dann das gehaltene. Namen (`display_name`, `label`) stehen so, wie sie bei der letzten Änderung des Objekts waren: Verlässt ein Mitglied die Gruppe, kommen die betroffenen Objekte neu, eine Umbenennung eines Mitglieds oder die neue Besetzung eines Sitzes erneuert sie erst beim nächsten Vollabgleich. Ein Verweis auf ein Objekt, das die App nicht hat (etwa `topic_id` eines vertraulichen Themas), wird ignoriert. Ein Objekt steht höchstens einmal je Seite mit seinem aktuellen Stand; stehen ein Löschvermerk und eine Änderung desselben Objekts auf einer Seite, gilt die Änderung. `has_more` wahr heißt: sofort mit `cursor` weiter abfragen.
+  - **Vertrauliches kommt nie in den Abgleich**, auch nicht für Aufrufer mit `ausschuss.vertraulich`; es bleibt online abrufbar. Das betrifft vertrauliche Punkte und Themen, die Beschlüsse, Aufgaben und Dokumente eines vertraulichen Punktes und die vertraulichen Einträge der Protokolle. Wird ein Punkt (samt seinen Beschlüssen, Aufgaben und Dokumenten) oder ein Thema vertraulich, steht er für alle in `deleted`, die App löscht ihn. Wird er wieder öffentlich, kommt er als Änderung. Das gilt auch für einen Beschluss, eine Aufgabe oder ein Dokument, das auf einen vertraulichen Punkt verschoben wird, und für ein Objekt, das zwischen Auflisten und Laden vertraulich wurde (`deleted`). Online bleiben außerdem Geburtstage und der Verlauf: In `minutes` ist `birthdays` leer, `deferred_topics` und `wanted_topics` nennen nur Themen, die heute nicht vertraulich und noch vorhanden sind (der Abschluss-Stand der Online-Ansicht bleibt unverändert). Wird ein Punkt vertraulich oder wieder öffentlich, kommen die Beschlüsse, die einer seiner Beschlüsse ersetzt hat, neu, weil sich ihr `replaced_by_id` ändert.
+  - **Vollabgleich** (ohne `since`): Art für Art in der Reihenfolge der Eltern vor den Kindern, jede nach `id`, `full` ist auf allen Seiten wahr. Nach der letzten Seite (`has_more` falsch) löscht die App alle Objekte des Ausschusses, die der Vollabgleich nicht genannt hat.
+  - **Delta** (mit `since`): Einträge in der Reihenfolge ihrer Änderung. `deleted` nennt gelöschte Objekte mit ihrer Art. Eine gelöschte Sitzung nimmt ihre Rubriken, Teilnahme, Punkte, Beschlüsse, Aufgaben, Dokumente und Protokolle mit; ein Punkt, der vertraulich wurde, kommt mit seinen Beschlüssen, Aufgaben und Dokumenten einzeln.
+  - **Rechte:** Jede Änderung der Rechte der Gruppe (Rollen, Rollenrechte, Mitgliedschaften) macht alle Cursor ungültig, die App macht dann einen Vollabgleich.
+- **Fehler:** `410` mit `detail` = `{"code": "cursor_expired", "message": "Der Stand ist zu alt. Bitte alles neu abgleichen."}`, wenn der Cursor unlesbar ist, aus der Zukunft stammt, älter ist als der Stand, ab dem die Gruppe Löschungen noch kennt (90 Tage), oder sich die Rechte der Gruppe geändert haben. Die App macht dann einen vollständigen Abgleich ohne `since`. `422` für ein `limit` außerhalb des Bereichs. `401` ohne gültiges Token. `403` ohne `ausschuss.lesen`, etwa wenn dem Mitglied das Recht entzogen wurde: Die App löscht dann ihre Daten dieses Moduls für die Gruppe. `404` für ein Nicht-Mitglied und bei ausgeschaltetem Modul.

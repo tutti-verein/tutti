@@ -653,7 +653,7 @@ def leave(request: Request, ctx: GroupAccessForLeaving, db: DbSession) -> Respon
     try:
         leave_group(db, ctx.group, ctx.membership)
     except RoleError as error:
-        flash(request, error.message, "danger")
+        flash(request, error.message, "danger", refused=False)
         return redirect_to(f"/g/{ctx.group.slug}/profile")
     db.commit()
     if still_open.total:

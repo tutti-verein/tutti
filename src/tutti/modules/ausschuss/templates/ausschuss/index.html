@@ -1,12 +1,227 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
-{# Start page of the committee module (#590, committee_index in routes.py): empty until the meetings arrive. #}
+{# Start page of the committee module (#590, #600; committee_index in routes.py): what is coming up. Receives ``view``
+   (overview.Overview: next meeting with its agenda, own tasks, overdue tasks, invitations, birthdays, latest closed minutes,
+   drafts, number of submitted topics), ``elections`` (offices.ElectionsDue: the card counts seats and vacancies, #753), ``base`` (committee path), ``status_labels``, ``appointment_labels``, ``max_query``
+   and ``dialog`` (topic_views.TopicsPage for the modal "Thema einreichen", ``None`` without ``ausschuss.schreiben``).
+   Nothing confidential is in ``view`` for a reader without ``ausschuss.vertraulich``. The modal is the one of the page
+   "Themen" (``_topics.html``, ``committee-topics.js``) and returns here. #}
 {% extends "group_base.html" %}
+{% from "ausschuss/_meeting_badge.html" import badge, imported_badge %}
+{% from "ausschuss/_topics.html" import topic_modal with context %}
+{% block scripts %}{% if dialog %}<script src="{{ url_for('static', path='js/committee-topics.js') }}" defer></script>{% endif %}{% endblock %}
+{% macro meeting_href(meeting) -%}
+{{ base }}/meetings/{{ meeting.id }}{{ "" if meeting.status.value == "planned" else "/minutes" }}
+{%- endmacro %}
 {% block content %}
+{% set next = view.next_meeting %}
 <div class="nw-page-head">
   <div>
     <h1>{{ _("Ausschuss") }}</h1>
-    <p>{{ _("Sitzungen, Protokolle, Beschlüsse und Aufgaben des Vereinsausschusses.") }}</p>
+    <p>{{ _("Was ansteht: die nächste Sitzung, Aufgaben, Einladungen und das letzte Protokoll.") }}</p>
   </div>
 </div>
-<div class="nw-empty"><i class="bi bi-journal-text" aria-hidden="true"></i><strong>{{ _("Noch keine Sitzungen.") }}</strong><p>{{ _("Sitzungen, Tagesordnungen und Protokolle kommen mit den nächsten Ausbaustufen des Moduls.") }}</p></div>
+
+<form method="get" action="{{ base }}/search" class="nw-filters" role="search">
+  <div class="row g-2">
+    <div class="col-12 col-md">
+      <div class="nw-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <label class="visually-hidden" for="committee-q">{{ _("Im Ausschuss suchen") }}</label>
+        <input class="form-control" id="committee-q" name="q" type="search" maxlength="{{ max_query }}" placeholder="{{ _("Im Ausschuss suchen") }}">
+      </div>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Suchen") }}</button>
+    </div>
+  </div>
+</form>
+
+<div class="nw-committee-cards">
+  <section class="nw-card nw-card-wide" aria-labelledby="next-heading">
+    <h2 class="nw-card-title" id="next-heading"><i class="bi bi-calendar-event" aria-hidden="true"></i> {{ _("Nächste Sitzung") }}</h2>
+    {% if next %}
+    {% set meeting = next.meeting %}
+    <p class="mb-2">
+      <a class="nw-touch-link" href="{{ meeting_href(meeting) }}"><strong>{{ meeting.title }}</strong></a>
+      {{ badge(meeting.status, status_labels) }}
+      <small class="d-block nw-muted">{{ meeting.day|date_de }}{% if meeting.starts_at %} · {{ meeting.starts_at.strftime("%H:%M") }}{% endif %}{% if meeting.location %} · {{ meeting.location }}{% endif %}</small>
+    </p>
+    {% if next.items %}
+    {% for section in next.sections if section.items %}
+    <h3 class="fs-6 mt-3">{{ section.name }}</h3>
+    <ul class="nw-list">
+      {% for item in section.items %}
+      <li>
+        <a href="{{ meeting_href(meeting) }}#item-{{ item.id }}">
+          <span class="nw-agenda-number">{{ item.number }}</span>
+          <span class="nw-grow">{{ item.title }}</span>
+          {% if item.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    {% else %}
+    <p class="nw-muted">{{ _("Auf der Tagesordnung steht noch kein Punkt.") }}</p>
+    {% endif %}
+    {% else %}
+    <div class="nw-empty">
+      <i class="bi bi-calendar-event" aria-hidden="true"></i>
+      <strong>{{ _("Keine Sitzung geplant.") }}</strong>
+      <p>{% if ctx.can("ausschuss.schreiben") %}{{ _("Lege die nächste Sitzung an, am besten aus einer Vorlage.") }}{% else %}{{ _("Sobald eine Sitzung geplant ist, steht sie hier mit ihrer Tagesordnung.") }}{% endif %}</p>
+    </div>
+    {% endif %}
+    <div class="nw-actions mt-3">
+      {% if next %}<a class="btn btn-outline-secondary" href="{{ meeting_href(next.meeting) }}">{{ _("Zur Sitzung") }}</a>{% else %}<a class="btn btn-outline-secondary" href="{{ base }}/meetings">{{ _("Zu den Sitzungen") }}</a>{% endif %}
+      {% if dialog %}<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#topic-modal" data-new-topic data-return="{{ base }}"><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Thema einreichen") }}</button>{% endif %}
+    </div>
+  </section>
+
+  <section class="nw-card" aria-labelledby="own-heading">
+    <h2 class="nw-card-title" id="own-heading"><i class="bi bi-check2-square" aria-hidden="true"></i> {{ _("Meine offenen Aufgaben") }}{% if view.own_total %} <span class="nw-badge">{{ view.own_total }}</span>{% endif %}</h2>
+    {% if view.own_tasks %}
+    <ul class="nw-list">
+      {% for task in view.own_tasks %}
+      <li>
+        <a href="{{ base }}/tasks#task-{{ task.id }}">
+          <span class="nw-grow">
+            <strong>{{ task.title }}</strong>
+            <small class="d-block nw-muted">{% if task.due_on %}{{ _("fällig %(due_on)s", due_on=task.due_on|date_de) }}{% else %}{{ _("ohne Frist") }}{% endif %} · {{ _("Sitzung vom %(day)s", day=task.meeting_day|date_de) }}</small>
+          </span>
+          {% if task.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("überfällig") }}</span>{% endif %}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if view.own_total > view.own_tasks|length %}<p class="nw-muted mt-2 mb-0">{{ ngettext("und %(num)s weitere Aufgabe", "und %(num)s weitere Aufgaben", view.own_total - view.own_tasks|length) }}</p>{% endif %}
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Dir ist gerade keine offene Aufgabe aus einer Sitzung zugeteilt.") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="nw-card" aria-labelledby="overdue-heading">
+    <h2 class="nw-card-title" id="overdue-heading"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ _("Überfällige Aufgaben") }}{% if view.overdue_total %} <span class="nw-badge nw-badge-danger">{{ view.overdue_total }}</span>{% endif %}</h2>
+    {% if view.overdue_tasks %}
+    <ul class="nw-list">
+      {% for entry in view.overdue_tasks %}
+      <li>
+        <a href="{{ base }}/tasks#task-{{ entry.task.id }}">
+          <span class="nw-grow">
+            <strong>{{ entry.task.title }}</strong>
+            <small class="d-block nw-muted">{{ _("fällig seit %(due_on)s", due_on=entry.task.due_on|date_de) }}{% if entry.assignees %} · {{ entry.assignees|join(", ") }}{% endif %}</small>
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="mt-2 mb-0">
+      {% if view.overdue_total > view.overdue_tasks|length %}{{ ngettext("und %(num)s weitere Aufgabe", "und %(num)s weitere Aufgaben", view.overdue_total - view.overdue_tasks|length) }} · {% endif %}
+      <a class="nw-touch-link" href="{{ base }}/tasks">{{ _("Alle Aufgaben") }}</a>
+    </p>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Keine Aufgabe ist überfällig.") }}{% if view.open_total %} {{ ngettext("%(num)s Aufgabe ist noch offen.", "%(num)s Aufgaben sind noch offen.", view.open_total) }} <a class="nw-touch-link" href="{{ base }}/tasks">{{ _("Alle Aufgaben") }}</a>{% endif %}</p>
+    {% endif %}
+  </section>
+
+  <section class="nw-card" aria-labelledby="invitations-heading">
+    <h2 class="nw-card-title" id="invitations-heading"><i class="bi bi-envelope" aria-hidden="true"></i> {{ _("Einladungen ohne Entscheidung") }}{% if view.invitations %} <span class="nw-badge">{{ view.invitations|length }}</span>{% endif %}</h2>
+    {% if view.invitations %}
+    <ul class="nw-list">
+      {% for appointment in view.invitations %}
+      <li>
+        <a href="{{ base }}/appointments#appointment-{{ appointment.id }}">
+          <span class="nw-grow">
+            <strong>{{ appointment.title }}</strong>
+            <small class="d-block nw-muted">{{ appointment.starts_on|date_de }}{% if appointment.host %} · {{ appointment.host }}{% endif %}</small>
+          </span>
+          <span class="nw-badge nw-badge-muted">{{ appointment_labels[appointment.status] }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Alle Einladungen sind beantwortet.") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="nw-card" aria-labelledby="birthdays-heading">
+    <h2 class="nw-card-title" id="birthdays-heading"><i class="bi bi-gift" aria-hidden="true"></i> {{ _("Geburtstage") }}</h2>
+    <p class="nw-muted">{{ _("Bis %(day)s", day=view.birthdays_until|date_de) }}</p>
+    {% if view.birthdays %}
+    <ul class="nw-list">
+      {% for birthday in view.birthdays %}
+      <li>
+        <a href="{{ base }}/birthdays#birthday-{{ birthday.id }}">
+          <span class="nw-grow">
+            <strong>{{ birthday.name }}</strong>
+            <small class="d-block nw-muted">{{ birthday.day|date_de }}{% if birthday.age is not none %} · {{ _("%(age)s Jahre", age=birthday.age) }}{% endif %}</small>
+          </span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("In dieser Zeit hat niemand Geburtstag.") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="nw-card" aria-labelledby="minutes-heading">
+    <h2 class="nw-card-title" id="minutes-heading"><i class="bi bi-journal-check" aria-hidden="true"></i> {{ _("Letztes Protokoll") }}</h2>
+    {% if view.last_minutes %}
+    {% set last = view.last_minutes %}
+    <a class="nw-touch-link" href="{{ meeting_href(last.meeting) }}"><strong>{{ last.meeting.title }}</strong></a>
+    <small class="d-block nw-muted">{{ last.meeting.day|date_de }}{% if last.meeting.imported %} {{ imported_badge() }}{% endif %}</small>
+    <p class="nw-muted mt-2 mb-0">{{ ngettext("%(num)s Punkt", "%(num)s Punkte", last.items) }} · {{ ngettext("%(num)s Beschluss", "%(num)s Beschlüsse", last.decisions) }} · {{ ngettext("%(num)s Aufgabe", "%(num)s Aufgaben", last.tasks) }}</p>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Noch kein Protokoll ist abgeschlossen.") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="nw-card" aria-labelledby="drafts-heading">
+    <h2 class="nw-card-title" id="drafts-heading"><i class="bi bi-pencil-square" aria-hidden="true"></i> {{ _("Offene Entwürfe") }}{% if view.drafts %} <span class="nw-badge">{{ view.drafts|length }}</span>{% endif %}</h2>
+    {% if view.drafts %}
+    <ul class="nw-list">
+      {% for draft in view.drafts %}
+      <li>
+        <a href="{{ meeting_href(draft) }}">
+          <span class="nw-grow">
+            <strong>{{ draft.title }}</strong>
+            <small class="d-block nw-muted">{{ draft.day|date_de }}</small>
+          </span>
+          {{ badge(draft.status, status_labels) }}
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Alle Protokolle sind abgeschlossen.") }}</p>
+    {% endif %}
+  </section>
+
+  <section class="nw-card" aria-labelledby="topics-heading">
+    <h2 class="nw-card-title" id="topics-heading"><i class="bi bi-bookmarks" aria-hidden="true"></i> {{ _("Eingereichte Themen") }}{% if view.topics_requested %} <span class="nw-badge">{{ view.topics_requested }}</span>{% endif %}</h2>
+    {% if view.topics_requested %}
+    <p class="mb-2">{{ ngettext("%(num)s Thema wartet auf die Tagesordnung.", "%(num)s Themen warten auf die Tagesordnung.", view.topics_requested) }}</p>
+    <a class="nw-touch-link" href="{{ base }}/topics">{{ _("Zu den Themen") }}</a>
+    {% else %}
+    <p class="nw-muted mb-0">{{ _("Es wartet kein eingereichtes Thema.") }} <a class="nw-touch-link" href="{{ base }}/topics">{{ _("Zu den Themen") }}</a></p>
+    {% endif %}
+  </section>
+
+  {% set due_total = elections.assembly_seats|length + elections.assembly_vacancies|length %}
+  {% set appoint_total = elections.committee_seats|length + elections.committee_vacancies|length %}
+  <section class="nw-card" aria-labelledby="elections-heading">
+    <h2 class="nw-card-title" id="elections-heading"><i class="bi bi-person-check" aria-hidden="true"></i> {{ _("Wahlen fällig") }}{% if due_total %} <span class="nw-badge nw-badge-warn">{{ due_total }}</span>{% endif %}</h2>
+    {% if due_total %}
+    <p class="mb-2">{{ _("Bis %(day)s", day=elections.cutoff|date_de) }}: {{ ngettext("%(num)s Amtszeit endet", "%(num)s Amtszeiten enden", elections.assembly_seats|length) }}{% if elections.assembly_vacancies %}, {{ ngettext("%(num)s Amt hat zu wenige Personen", "%(num)s Ämter haben zu wenige Personen", elections.assembly_vacancies|length) }}{% endif %}.</p>
+    {% else %}
+    <p class="nw-muted mb-2">{{ _("Bis %(day)s ist keine Wahl fällig.", day=elections.cutoff|date_de) }}</p>
+    {% endif %}
+    {% if appoint_total %}
+    <p class="nw-muted mb-2">{{ ngettext("Dazu %(num)s Besetzung, die der Ausschuss selbst bestellt.", "Dazu %(num)s Besetzungen, die der Ausschuss selbst bestellt.", appoint_total) }}</p>
+    {% endif %}
+    <a class="nw-touch-link" href="{{ base }}/elections">{{ _("Zu den Wahlen") }}</a>
+  </section>
+</div>
+{% if dialog %}{{ topic_modal(dialog, base) }}{% endif %}
 {% endblock %}

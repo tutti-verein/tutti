@@ -79,7 +79,7 @@ A sync is worthwhile at startup, after returning from the background, and before
 
 1. Create with `POST /g/{slug}/setlists`, if needed directly with `entries`. The piece search field uses `GET /g/{slug}/scores?q=…`; the `id` of the hit is the `score_set_id` of the entry.
 2. Save with `PUT /g/{slug}/setlists/{setlist_id}`: The app sends details and **the whole list** of entries in the order in which it shows them. This makes reordering, adding, and removing a single call and never half-saved.
-3. After the performance `POST …/played`. The setlist is then read-only (`409` on `PUT`) but shows the state as it was then. For corrections `POST …/reopen`.
+3. After the performance `POST …/played`. The setlist is then read-only (`409` on `PUT`) but shows the state as it was then. Only the recordings (`recordings`) can still be changed: `PUT …/recordings` with the whole list (or `PUT` with the unchanged details and without `entries`). For corrections `POST …/reopen`.
 4. `GET …/gema.csv` returns the music sequence for GEMA.
 
 ## Import wizard
@@ -343,6 +343,154 @@ For events that return every year (#448). The routes need `organisation.vorlagen
 4. **Plan next time without a template:** `POST …/projects/{project_id}/copy` with `name` and a new `anchor` copies the project to the new day; contacts and the info sheet (texts, switches, contact, places of the areas) come along, states and checks do not. A template takes over texts and switches, never the contact.
 5. **Shift:** `POST …/projects/{project_id}/shift` with `anchor` (new day) or `days` (number, not 0). All days of the project move along; the history names the event `shifted`.
 
+## Setting up the committee
+
+Once per group, before the first meeting is created (#593). All routes need `ausschuss.vorlagen` and the module `ausschuss`; in the app they sit in the administration.
+
+1. **Rubrics:** `POST …/committee/rubrics/defaults` creates the usual rubrics (board, music, youth, …) and adds only what is missing. Own ones come with `POST …/committee/rubrics` and `name`, `POST …/committee/rubrics/order` sorts them. A rubric in use can only be archived.
+2. **Template:** `POST …/committee/templates` with `name`, `title`, `location`, times and `sections` (per rubric the building blocks and a text preset). The first template is the default, `is_default` sets another one. `POST …/templates/{committee_template_id}/copy` copies it.
+3. **Line-up:** `POST …/committee/seats` per person with `membership_id` (or a free `name`), `function` and `short_name`. New meetings take their attendee list from it. The line-up grants no rights: whoever should read the minutes needs a role with `ausschuss.lesen`. `PATCH …/seats/{seat_id}` with `active_to` lets somebody step down.
+
+## Planning a meeting
+
+Before the meeting (#594). The setup (rubrics, template, line-up) comes first, see [Setting up the committee](#setting-up-the-committee). Reading needs `ausschuss.lesen`, all planning `ausschuss.schreiben`, deleting a meeting `ausschuss.freigeben`, saving a template `ausschuss.vorlagen`; the module `ausschuss` must be on, otherwise `404`.
+
+1. **Create:** `POST …/committee/meetings` with `day`, optionally `template_id` (otherwise the default template). Title, place and times come from the template where they are left out, the rubrics become sections, the line-up of the day becomes the attendance with status `expected`. Without a title and without a template the server answers `422`.
+2. **Items:** `POST …/meetings/{meeting_id}/items` with `section_id` and `title` (the preparation starts with the preset of the template). Changing and deleting go through `PATCH` and `DELETE …/items/{committee_item_id}` and carry the `version` of the item: if somebody changed it meanwhile, the server answers `409`; the app reloads the meeting and shows both states.
+3. **Order:** `POST …/meetings/{meeting_id}/order` with `sections` and `items` (the items of each section in order) sorts everything in one call, an item listed under another section moves there.
+4. **Taking over open items:** `GET …/meetings/{meeting_id}/carry-over` shows the open items of the meeting before, `POST` with `item_ids` takes the chosen ones into the section of the same rubric.
+5. **Own attendance:** `PUT …/meetings/{meeting_id}/attendance/me` with `present`, `online` or `excused`. Whoever holds no seat on the day gets `422`; so does a meeting that is neither planned nor running. `ausschuss.lesen` is enough for this.
+6. **Cancelling and template:** `POST …/cancel` cancels a planned or running meeting, `POST …/reinstate` sets it again. `POST …/save-as-template` with `name` saves the structure (without items and people) as a new template.
+
+**Confidentiality:** Items with `confidential: true` are missing entirely without `ausschuss.vertraulich`, also in the counts (`items`) and in the numbering (`number`); their ids answer `404`. Marking an item confidential needs the right (`403`). An AI assistant through the [MCP server](../mcp.md) never holds `ausschuss.vertraulich`, even if the member does (#602): everything here applies to it as without the right, for `call_api` too; no header and no parameter of the request switches that on or off. Closed minutes (`signing`, `final`) and a newer version of an item answer `409`.
+
+## Keeping the minutes
+
+During and after the meeting (#595). Writing needs `ausschuss.schreiben`, closing and reopening also `ausschuss.freigeben`, reading `ausschuss.lesen`; the module `ausschuss` must be on, otherwise `404`.
+
+1. **Start:** `POST …/meetings/{meeting_id}/status` with `status: running`. Going back to `planned` works while the meeting is running.
+2. **Attendance:** `PUT …/meetings/{meeting_id}/attendances` with `entries` replaces the whole list (members by `membership_id`, guests by `name`, each with a `status`). Whoever is missing is removed.
+3. **Editing items:** `PATCH …/items/{committee_item_id}` with `version`, `result` and `outcome` (`open`, `done`, `deferred`). `deferred` puts the item into the topic store. On a `409` for another version the answer holds `detail`, `current` (the item of the server) and `submitted` (the caller's own fields): the app shows both states, the user decides and sends again with the new `version`.
+4. **For review:** `status: review`; going back to `running` works.
+5. **Check:** `GET …/meetings/{meeting_id}/checks` names items without a result, tasks without a person and a missing next meeting. The hints never block closing.
+6. **Close:** `status: final` (with `ausschuss.freigeben`), optionally with `next_meeting` (`day`, `template_id`). The server writes the snapshot, locks the minutes (changes then answer `409`) and plans the next meeting. If a person is named on the meeting for the chair or the keeper of the minutes, the result is `status: signing`, otherwise `final`.
+7. **Sign (only in `signing`, #756):** `GET …/meetings/{meeting_id}/signatures` lists the required lines (`required`, with `can_sign`), the checksum `snapshot_sha256` and the signatures given; `GET …/committee/mine/signatures` shows what is asked of a member ("Wartet auf Unterschrift"). `POST …/meetings/{meeting_id}/signatures` with `role`, `kind` (`drawn` with `svg`, or `confirmed` where the group allows it) and the `snapshot_sha256` seen gives the own signature (`201`); only for oneself, the keeper of the minutes signs for a person without an account on their device (`on_device`). After the last signature the minutes are `final`. `409` for another status, an already signed line or an outdated checksum (reload the minutes then), `403` for other people's lines and always for the MCP server. All three routes answer `404` while the minutes are not `signing` or `final` (also `POST` in `review`, not `409`). The API returns the drawing (`drawing`) only for the caller's own signature. `GET …/verify` checks the checksums (also the one over the fields of each signature), the settings of the group are under `…/committee/signing-settings`.
+8. **Reopen:** `status: review` with `reason` (required, `ausschuss.freigeben`) opens closed minutes (`signing` or `final`) again and revokes all signatures. The earlier version stays readable under `…/meetings/{meeting_id}/versions` and `…/versions/{version_id}/minutes` (header status `superseded`).
+9. **Read:** `GET …/meetings/{meeting_id}/minutes` returns the minutes in one piece. A closed meeting answers from the snapshot, an open one from the live data. Confidential items are missing without `ausschuss.vertraulich`.
+
+### Taking over old minutes
+
+Minutes that predate the app (#603) are filed as a taken-over meeting (`imported: true`). Writing needs `ausschuss.schreiben`, closing `ausschuss.freigeben`; the `ausschuss` module must be on, otherwise `404`.
+
+1. **Simple way:** `POST …/committee/meetings/import` (multipart) with `day` (not in the future), `title` and `file` (PDF or image), optionally `confidential`. With `ausschuss.freigeben` the meeting is `final` at once, otherwise a draft (`planned`). The original is attached to the meeting as a document; `confidential: true` needs `ausschuss.vertraulich` (`403`), a full storage answers `409` (`quota_exceeded`).
+2. **With content:** `POST …/committee/meetings` with `imported: true` creates the meeting without an expected line-up and without the default template directly in status `review` (a draft, the minutes are writable at once; `planned` and `running` are blocked); items, tasks and decisions use the usual routes.
+3. **Closing:** `POST …/meetings/{meeting_id}/import-close` (`ausschuss.freigeben`) sets the meeting from `review` to `final`, without mail and without signature. Open tasks count as done (dated to the day of the meeting; a task of a taken-over meeting cannot be reopened, `422`), decisions are numbered in the year of the meeting in the order of closing. `status: final` on a taken-over meeting answers `422`, as does a meeting that was not taken over or is closed or cancelled already. An AI assistant always gets `403` for `import-close`.
+
+## Appointments and birthdays of the committee
+
+For the blocks of a meeting (#596). Reading needs `ausschuss.lesen`, writing `ausschuss.schreiben`; the module `ausschuss` must be on, otherwise `404`.
+
+1. **Appointments:** `POST …/committee/appointments` with `title` and `starts_on`. An own appointment (`origin: own`) is `accepted` or `cancelled`. An invitation (`origin: invitation`) starts as `open` and becomes `polling`, `accepted`, `declined` or `cancelled`. `PATCH …/appointments/{appointment_id}` changes it, a change of status resets `reply_sent`. There is no `version`: the last change wins.
+2. **Project:** `project_id` links a project of the organisation, `project` in the response names it. Both need `organisation.lesen`; without the right `project` is always `null` and `project_id` answers `422`.
+3. **Hints:** `hints` of the list show collisions (`overlap`) and appointments on the same weekend (`same_weekend`) among the appointments of the response. The filters `status`, `from`, `to` shrink the response and with it the hints.
+4. **Birthdays:** `POST …/committee/birthdays` with `name` and `day`; `member_kind` is `active`, `supporting` or `honorary`, `gift_amount` an amount in euros. A birthday is deleted one year after its day, there is no history.
+5. **In the meeting:** If a section has the block `appointments` or `birthdays`, `GET …/meetings/{meeting_id}` returns their content per section in `appointments` and `birthdays`. A closed meeting shows the state when it was closed.
+
+## Creating a task from the minutes and checking it off
+
+For tasks that come out of a meeting (#597). Reading needs `ausschuss.lesen`, writing `ausschuss.schreiben`; the module `ausschuss` must be switched on, otherwise `404`.
+
+1. **Create:** `POST …/committee/tasks` with `item_id` (item of the meeting), `title` and optionally `due_on`, `note` and `assignees`. A person is exactly one member (`membership_id`), one seat of the line-up (`seat_id`, the task belongs to whoever holds it) or one free-text name (`name`); `tentative: true` writes `Max?` into the minutes. New tasks exist only while the minutes are open (`409`).
+2. **Due day:** Without `due_on` the response shows the day of the next meeting in `suggested_due`. The value is only a suggestion; the app sends it as `due_on` if the user agrees.
+3. **Check off:** `PATCH …/tasks/{committee_task_id}` with `status: done`. The server sets `completed_at`, any other status clears it. Status, due day, people and note stay changeable after the meeting is closed, the title does not (`422`); deleting is then no longer possible (`409`).
+4. **Overview:** `GET …/committee/tasks` with the filters `status`, `overdue`, `person`, `name` and `meeting`. Tasks of confidential items are missing without `ausschuss.vertraulich`, their ids answer `404`.
+
+## Handing a task over to the organisation
+
+A task from the minutes becomes a task of a project (#597). This needs `ausschuss.schreiben` and `organisation.schreiben`; if the organisation is switched off, the server answers `404`.
+
+1. **Hand over:** `POST …/committee/tasks/{committee_task_id}/handover` with the `project_id` of an open project. The task must be open (`open` or `in_progress`), must not be handed over yet and must not belong to a confidential item; the project must not be finished or cancelled (each `422`). Without `organisation.schreiben` the server answers `403`.
+2. **Result:** A task with title, due day and the first person of the committee task is created in the organisation. The committee task becomes `done` and carries `handover` with `kind`, `id`, `label` and `path`; `label` and `path` are `null` without `organisation.lesen`, while the organisation is off or after the new task was deleted. There is no later reconciliation.
+
+## All my tasks
+
+One list of the member's own open tasks across all modules (#597). `GET …/mine/tasks` combines the tasks of the organisation (`organisation.eigene`) and of the committee (`ausschuss.eigene`), sorted by due day, those without a day last. The list only reads: the app opens the task through `path` (page of the web app) or works on it with the endpoints of the module (`GET|PATCH …/committee/mine/tasks`, see "Organization: My Tasks" for the organisation). If no module of the group gives the member tasks, the server answers `404`.
+
+## Decision book
+
+All decisions of the meetings of a group, searchable (#597). Reading needs `ausschuss.lesen`, writing `ausschuss.schreiben`; the module `ausschuss` must be switched on, otherwise `404`.
+
+1. **Record:** `POST …/committee/items/{committee_item_id}/decisions` with `text`, `result` (`accepted`, `rejected`), optionally votes, `amount`, `condition`. While the minutes are open, `number` is `null`; editing and deleting work only with open minutes (`409`).
+2. **Number:** When the meeting is closed the server assigns `YYYY-NNN` (e.g. `2026-007`), consecutive per group and year and without duplicates even when closings happen at the same time. The number stays, also on reopening.
+3. **Replace:** `replaces` names earlier decisions the new one replaces or revokes. Both sides point at each other (`replaces`, `replaced_by`). `PATCH …/decisions/{decision_id}` with only `replaces` also works after closing.
+4. **Search:** `GET …/committee/decisions` with `q`, `year`, `rubric`, `amount_min`, `amount_max`, `meeting`, `numbered`. Open minutes come first, then the newest number first.
+5. **Export:** `GET …/committee/decisions.csv` with the same filters; semicolon, UTF-8 with BOM, by default only numbered decisions (`numbered=true`). Decisions of confidential items are missing from list and file without `ausschuss.vertraulich`.
+
+## Topic store
+
+Collecting, suggesting and taking up topics (#598). Reading needs `ausschuss.lesen`, submitting and taking up `ausschuss.schreiben` (`403`); the module `ausschuss` must be on, otherwise `404`. Only those with `ausschuss.vertraulich` see confidential topics (otherwise `404`, they are missing from lists), and only with it can a topic be flagged confidential (`403`).
+
+1. **Submit:** `POST …/committee/topics` with `title` and optionally `description`, `rubric_id`, `wanted_for` (day of the meeting or a day, by convention the first, of the wanted month) and `confidential`. The topic has the status `requested`; without `status`, `GET …/committee/topics` lists everything except `done`, with `wanted_month=YYYY-MM` only those noted for the month.
+2. **Suggestions:** `GET …/committee/meetings/{meeting_id}/topic-suggestions` names the topics that fit the meeting: first those wanted for its day or month (`reason` `wanted`), then `deferred` before `open`.
+3. **Take up:** `POST …/committee/meetings/{meeting_id}/topics` with `topic_ids` turns every topic into an item in the section of its rubric; the topic then has the status `scheduled`. Only for a planned or running meeting (`422`) and open minutes (`409`), all or none.
+4. **Course:** `GET …/committee/topics/{topic_id}` returns in `history` every item that dealt with the topic, with decisions and tasks. `PATCH` sets `status` only to `requested` or `done`; `DELETE` removes the topic, the items stay.
+5. **Deferred:** When an item gets `outcome: deferred` (`PATCH …/items/{committee_item_id}`), the topic with the status `deferred` is created right then and shows up in the suggestions of the next meeting; closing the meeting only backs this up (items without a topic, outcomes set around the flow) and changes nothing that a later meeting already dealt with. The minutes list such topics in `deferred_topics` and the wanted ones in `wanted_topics`.
+
+## Preparing a meeting
+
+What the app shows and allows a member before the meeting (#601). Reading needs `ausschuss.lesen`, which also covers one's own attendance; submitting topics needs `ausschuss.schreiben`. The module `ausschuss` must be in `modules` of `GET /me`, the rights are in `permissions` of the group.
+
+1. **Meeting and agenda:** `GET …/committee/meetings` (upcoming first) and `GET …/committee/meetings/{meeting_id}` with sections, items, preparation and attendance. Offline the same comes from the [committee sync](#syncing-the-committee-offline).
+2. **Report attendance:** `PUT …/committee/meetings/{meeting_id}/attendance/me` with `present`, `online` or `excused`. Someone who is not in the line-up that day gets `422`. Without a network the app keeps the answer and sends it later; the last one sent wins.
+3. **Submit a topic:** `POST …/committee/topics` with `title` and optionally `description`, `rubric_id` and `wanted_for`. `confidential: true` needs `ausschuss.vertraulich` (`403`). The topic gets the state `requested` and shows up in the suggestions of the meeting (`GET …/meetings/{meeting_id}/topic-suggestions`).
+4. **Own tasks:** `GET …/committee/mine/tasks` shows the open and recently done tasks, see [Ticking off a task](#ticking-off-a-task).
+5. **Documents:** `GET …/committee/meetings/{meeting_id}/documents` lists the documents and links, `file_url` loads the file on its own. Files and anything confidential are only available online.
+
+## Taking the minutes
+
+Users keep the minutes in the web app; the first version of the apps only reads them (#601). The routes are ready for a later view for taking minutes and correspond to [Keeping the minutes](#keeping-the-minutes). Writing needs `ausschuss.schreiben`, closing needs `ausschuss.freigeben`.
+
+1. **Reading:** `GET …/committee/meetings/{meeting_id}/minutes`. A closed meeting answers from the snapshot, and the [sync](#syncing-the-committee-offline) also delivers closed minutes as a whole.
+2. **Result of an item:** `PATCH …/committee/items/{committee_item_id}` with `result` and `version`, the `version` the app saw last. If somebody has changed the item meanwhile, the server answers `409`; `current` holds the state of the server, `submitted` the own fields. The app shows both, the user decides and sends again with the new `version`. Offline there is no merging of states, so the app writes results only online.
+3. **Decisions and tasks:** `POST …/committee/items/{committee_item_id}/decisions` and `POST …/committee/tasks`, both only while the minutes are open (`409`). The server gives the number `YYYY-NNN` when the meeting is closed.
+4. **Closing:** `POST …/committee/meetings/{meeting_id}/status` with `final`, only with `ausschuss.freigeben`. The result is `signing` when a signature is asked (see [Keeping the minutes](#keeping-the-minutes)), otherwise `final`. Afterwards every change answers `409`.
+
+## Ticking off a task
+
+For tasks that a meeting assigned to the member (#601). The routes need `ausschuss.eigene`, `ausschuss.lesen` is not needed.
+
+1. **Loading:** `GET …/committee/mine/tasks` with `open` and `recently_done` (the last 14 days). Tasks of confidential items come without the text of the item, except for an AI assistant through the MCP server: it does not get them (`404` for their id).
+2. **Ticking off:** `PATCH …/committee/mine/tasks/{committee_task_id}` with `{"status": "done"}`; `in_progress` and `open` take the tick back or show the state, `note` keeps a note. The member does not set `dropped` (`422`). The task of another member answers `404`.
+3. **Offline:** The app keeps the change and sends it later through the same route. The last state sent wins, sending it twice does no harm. Afterwards it fetches the [sync](#syncing-the-committee-offline) again.
+4. **All tasks:** `GET …/mine/tasks` combines the tasks of all modules, see [All my tasks](#all-my-tasks).
+
+## Amending the statute
+
+A regulation of the club from the change to the comparison (#752). Reading needs `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`, all writing `ausschuss.vorlagen`; the module `ausschuss` must be on, else `404`.
+
+1. **Create a draft:** `POST …/committee/bylaws/{bylaw_id}/versions` (for a new regulation first `POST …/committee/bylaws` with `kind` and `title`). The draft is a copy of the version `in_force`; a regulation has only one (`422` for a second).
+2. **Replace the outline:** `PATCH …/versions/{version_id}` with `sections`. The app always sends the whole outline, not only the changed sections. A draft can be changed as often as needed or discarded with `DELETE`.
+   Instead of typing the outline, the app pastes the copied text: `POST …/versions/{version_id}/parse` with `text` returns `sections`, `warnings` and `ignored` but stores nothing. After the review, `sections` goes back unchanged or corrected by `PATCH`.
+3. **Adopt:** `POST …/versions/{version_id}/status` with `status` = `adopted`, `adopted_on` and optionally `adopted_by` (e.g. “general assembly”) and `decision_id` (decision of the committee). After that the version can no longer be changed. An AI assistant (MCP) gets `403` here; adopting and putting in force stay with the member.
+4. **Put in force:** the same route with `status` = `in_force` and `in_force_from`. The version in force until now becomes `superseded`; the day must be after the day it came into force.
+5. **Compare:** `GET …/versions/{version_id}/diff?to=<other version>` shows `added`, `changed`, `removed`, `moved` or `unchanged` per section and paragraph. `GET …/bylaws/{bylaw_id}/at?day=<day>` returns the version that applied on a day.
+
+Members without `ausschuss.vorlagen` see only versions `in_force` and `superseded`; drafts and adopted versions answer `404` for them.
+
+## Syncing the committee offline
+
+The app keeps the committee of the group available offline (#601): meetings with rubrics and attendance, topics, items, decisions, tasks, the list of documents, appointments and the closed minutes as a whole. It needs `ausschuss.lesen`, the module `ausschuss` and `committee_changes` in the `features` of the server. The flow corresponds to the [planning](#syncing-planning-offline).
+
+1. **Full sync:** `GET /g/{slug}/committee/sync` without `since`. While `has_more` is true, continue at once with `since=<cursor>`. After the last page the app deletes everything local of the committee that the full sync did not name, and stores the last `cursor`.
+2. **Delta:** `GET …/committee/sync?since=<cursor>`, page by page until `has_more` is false. Objects in the answer replace the stored state entirely, `deleted` removes them. A deleted meeting takes its items, decisions, tasks, documents and minutes along. `minutes` replaces the minutes held; if it is missing for a meeting that is no longer closed, the app drops them.
+3. **`410` with `cursor_expired`:** The cursor is too old (90 days), unreadable, or the rights of the group changed. The app starts again with the full sync.
+4. **`403`:** The member lost `ausschuss.lesen`. The app deletes all local data of the committee of this group and no longer shows the module. The same applies to `404` when the module is switched off or the membership has ended.
+5. **Confidential never offline:** Confidential items and topics, their decisions, tasks and documents and the confidential entries of the minutes never come with the sync, not even with `ausschuss.vertraulich`. When an item becomes confidential (or a decision, task or document is moved to a confidential item) it appears in `deleted` and the app deletes it. Birthdays and links are missing from the minutes of the sync. Those who may read them fetch them only online (`GET …/committee/meetings/{meeting_id}`, `…/minutes`) and do not store them on the device.
+6. **Files only online:** The sync names documents with their details only; the app loads the file through `file_url`, one by one and only with a network.
+7. **Derived values:** The app computes the number of an item, overdue tasks and the hints on appointments from the rows and today's date.
+
+Writing stays online with the existing routes: the app may queue ticking off tasks, submitting topics and reporting attendance without a network and send them later, see [Ticking off a task](#ticking-off-a-task) and [Preparing a meeting](#preparing-a-meeting).
+
 ## Subscribing to the calendar
 
 Tasks, shifts and event days in the calendar of the phone (#604). The app offers it when `GET /server` lists the key `calendar_feed` in `features`.
@@ -363,7 +511,7 @@ For owners of an account (`GET /accounts`):
 2. The app queries `GET /accounts/{account_id}/exports` every few seconds until the job is `done` or `failed` (`error` gives the reason).
 3. On `done`, `GET …/exports/{export_id}/download` downloads the ZIP. It is available for seven days (`expires_at`); afterwards the server responds `404` and the app starts a new export.
 
-The ZIP contains `export.json` (everything the import needs, format `tutti-account-export`, version 3, per group with the inventory under `modules.inventar` and the planning under `modules.organisation`), CSV tables under `metadata/` (including `inventar.csv` and `organisation.csv`), and the PDFs under `files/<gruppe>/<notensatz>/`. The import into another installation runs via the administration on the web.
+The ZIP contains `export.json` (everything the import needs, format `tutti-account-export`, version 3, per group with the inventory under `modules.inventar` the planning under `modules.organisation` and the committee under `modules.ausschuss`), CSV tables under `metadata/` (including `inventar.csv`, `organisation.csv`, `ausschuss.csv` and `ausschuss-beschluesse.csv` with number, result and replacements of all decisions), and the PDFs under `files/<gruppe>/<notensatz>/`. The export also contains the confidential items of the committee, so it stays reserved for the owners of the account; the deletion records of the sync are not part of it. The import into another installation runs via the administration on the web.
 
 ## Scanning a QR code
 

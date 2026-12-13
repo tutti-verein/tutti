@@ -1,0 +1,617 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the general meeting in the committee module (#755). tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Das Ergebnis wurde übernommen, der Sitz wurde seitdem gelöscht."
+msgstr "The result was adopted, but the seat has been deleted since."
+
+msgid "Ein Wahlergebnis wird erst übernommen, wenn die Versammlung begonnen hat."
+msgstr "An election result is only adopted once the meeting has started."
+
+msgid "Es ist keine Person gewählt."
+msgstr "Nobody is elected."
+
+msgid "Die gewählte Person hat die Wahl noch nicht angenommen."
+msgstr "The elected person has not accepted the election yet."
+
+msgid "Dieser Beschluss ist keine Satzungsänderung."
+msgstr "This decision is not a change of the statute."
+
+msgid "Dieser Entwurf wurde nicht gefunden."
+msgstr "This draft was not found."
+
+msgid "Eine Satzungsänderung wird erst angenommen, wenn die Versammlung begonnen hat."
+msgstr "A change of the statute is only adopted once the meeting has started."
+
+msgid "Nur ein angenommener Beschluss ändert die Satzung."
+msgstr "Only an accepted decision changes the statute."
+
+msgid "Eine Satzungsänderung braucht mindestens eine 2/3-Mehrheit."
+msgstr "A change of the statute needs at least a 2/3 majority."
+
+msgid "Die Stimmen erreichen die nötige Mehrheit nicht."
+msgstr "The votes do not reach the required majority."
+
+msgid "Begrüßung und Feststellung der Einberufung"
+msgstr "Welcome and confirmation of the notice"
+
+msgid "- Begrüßung\n- Feststellung der ordnungsgemäßen Einberufung\n- Feststellung der anwesenden Stimmberechtigten"
+msgstr "- Welcome\n- Confirmation that the meeting was called properly\n- Confirmation of the voters present"
+
+msgid "Berichte"
+msgstr "Reports"
+
+msgid "- Bericht des Vorstands\n- Bericht des Kassiers\n- Bericht der Kassenprüfer\n- Berichte weiterer Ämter"
+msgstr "- Report of the board\n- Report of the treasurer\n- Report of the auditors\n- Reports of further offices"
+
+msgid "Entlastung"
+msgstr "Discharge"
+
+msgid "Anträge"
+msgstr "Motions"
+
+msgid "Verschiedenes"
+msgstr "Any other business"
+
+msgid "Mitgliederversammlung"
+msgstr "General meeting"
+
+msgid "Ordentliche Mitgliederversammlung"
+msgstr "Ordinary general meeting"
+
+msgid "Die Einladung wurde am {published} bekannt gemacht, spätestens am {deadline} wäre nötig gewesen ({days} Tage vor der Versammlung)."
+msgstr "The invitation was published on {published}; it was due by {deadline} at the latest ({days} days before the meeting)."
+
+msgid "Die Frist für die Bekanntmachung ({days} Tage vor der Versammlung) ist am {deadline} abgelaufen und ist nicht mehr einzuhalten."
+msgstr "The period for the notice ({days} days before the meeting) ran out on {deadline} and can no longer be kept."
+
+msgid "Der Antrag „{title}“ ging am {received} ein, nach dem Ende der Antragsfrist ({deadline})."
+msgstr "The motion \"{title}\" came in on {received}, after the motion period ended ({deadline})."
+
+msgid "Die Satzungsänderung ist nicht als angekündigt markiert."
+msgstr "The change of the statute is not marked as announced."
+
+msgid "{label} muss zwischen 0 und {limit} liegen."
+msgstr "{label} must be between 0 and {limit}."
+
+msgid "Die Einladung kann nicht nach der Versammlung bekannt gemacht werden."
+msgstr "The invitation cannot be published after the meeting."
+
+msgid "Die Zahl der Anwesenden"
+msgstr "The number of people present"
+
+msgid "Die Zahl der Gäste"
+msgstr "The number of guests"
+
+msgid "Das Ergebnis wurde schon in die Besetzung übernommen und kann nicht mehr geändert werden."
+msgstr "The result was already adopted into the line-up and can no longer be changed."
+
+msgid "Eine Wahl hat höchstens {limit} Kandidaten."
+msgstr "An election has at most {limit} candidates."
+
+msgid "Es kann nur eine Person gewählt sein."
+msgstr "Only one person can be elected."
+
+msgid "Eine Person steht nur einmal zur Wahl."
+msgstr "A person can stand only once."
+
+msgid "Dieses Amt besetzt der Ausschuss selbst, die Versammlung wählt es nicht."
+msgstr "The committee itself fills this office, the assembly does not elect it."
+
+msgid "Dieser Sitz gehört zu einem anderen Amt."
+msgstr "This seat belongs to another office."
+
+msgid "Das Amt"
+msgstr "The office"
+
+msgid "Das Amt fehlt."
+msgstr "The office is missing."
+
+msgid "Die Annahme setzt eine gewählte Person voraus."
+msgstr "Acceptance needs an elected person."
+
+msgid "Das gibt es nur bei einer Mitgliederversammlung."
+msgstr "This exists only for a general meeting."
+
+msgid "Das Übernehmen eines Wahlergebnisses"
+msgstr "Adopting an election result"
+
+msgid "Das Annehmen einer Satzungsänderung"
+msgstr "Accepting a change of the statute"
+
+msgid "Die Frist muss zwischen 0 und {limit} Tagen liegen."
+msgstr "The period must be between 0 and {limit} days."
+
+msgid "Die Art der Bekanntmachung"
+msgstr "The form of publication"
+
+msgid "Das Gremium"
+msgstr "The body"
+
+msgid "Eine Satzungsänderung braucht den Entwurf der neuen Fassung."
+msgstr "A change of the statute needs the draft of the new version."
+
+msgid "Nur der Entwurf einer neuen Fassung kann beschlossen werden."
+msgstr "Only the draft of a new version can be adopted."
+
+msgid "Nachwahl"
+msgstr "By-election"
+
+msgid "Amtsbeginn"
+msgstr "Start of term"
+
+msgid "Wahl angenommen"
+msgstr "Election accepted"
+
+msgid "Kandidaten"
+msgstr "Candidates"
+
+msgid "In die Besetzung übernommen"
+msgstr "Adopted into the line-up"
+
+msgid "Art der Sitzung"
+msgstr "Kind of meeting"
+
+msgid "Bekannt gemacht am"
+msgstr "Published on"
+
+msgid "Anwesende Stimmberechtigte"
+msgstr "Voters present"
+
+msgid "Einberufungsfrist in Tagen"
+msgstr "Notice period in days"
+
+msgid "Art der Bekanntmachung"
+msgstr "Form of publication"
+
+msgid "Antragsfrist in Tagen"
+msgstr "Motion period in days"
+
+msgid "Außerordentlich"
+msgstr "Extraordinary"
+
+msgid "Antrag eines Mitglieds"
+msgstr "Motion of a member"
+
+msgid "Eingegangen am"
+msgstr "Received on"
+
+msgid "Antragsteller"
+msgstr "Proposer"
+
+msgid "Art des Beschlusses"
+msgstr "Kind of decision"
+
+msgid "Entlastung für"
+msgstr "Discharge for"
+
+msgid "Satzungsfassung"
+msgstr "Version of the statute"
+
+msgid "Angekündigt"
+msgstr "Announced"
+
+msgid "Satzungsänderung"
+msgstr "Change of the statute"
+
+msgid "Der Antragsteller"
+msgstr "The proposer"
+
+msgid "Wahl {name}"
+msgstr "Election {name}"
+
+msgid "Mitgliederversammlungen"
+msgstr "General meetings"
+
+msgid "Es gibt schon eine Vorlage für die Mitgliederversammlung."
+msgstr "There is a template for the general meeting already."
+
+msgid "Bitte die Art der Sitzung wählen."
+msgstr "Please choose the kind of meeting."
+
+msgid "Regeln gespeichert. Bereits angelegte Sitzungen behalten ihre."
+msgstr "Rules saved. Meetings made earlier keep theirs."
+
+msgid "Veröffentlichung gespeichert."
+msgstr "Publication saved."
+
+msgid "Es ist keine weitere Wahl fällig."
+msgstr "No further election is due."
+
+msgid "Bekanntmachung spätestens"
+msgstr "Invitation published by"
+
+msgid "keine Frist"
+msgstr "no deadline"
+
+msgid "bekannt gemacht am {day}"
+msgstr "published on {day}"
+
+msgid "nicht mehr zu halten"
+msgstr "can no longer be met"
+
+msgid "noch offen, {num} Tage Zeit"
+msgstr "still open, {num} days left"
+
+msgid "Ende der Antragsfrist"
+msgstr "End of the period for motions"
+
+msgid "abgelaufen"
+msgstr "expired"
+
+msgid "noch {num} Tage"
+msgstr "{num} days left"
+
+msgid "Versammlung"
+msgstr "Meeting"
+
+msgid "hat stattgefunden"
+msgstr "took place"
+
+msgid "abgesagt"
+msgstr "cancelled"
+
+msgid "Bitte die Art des Beschlusses wählen."
+msgstr "Please choose the kind of decision."
+
+msgid "Teilnahme eintragen"
+msgstr "Enter attendance"
+
+msgid "Eingetragen wird nur die Zahl, keine Namensliste. Gäste sind freiwillig."
+msgstr "Only the number is entered, no list of names. Guests are optional."
+
+msgid "bisher: %(name)s"
+msgstr "so far: %(name)s"
+
+msgid "Platz ist frei"
+msgstr "Place is free"
+
+msgid "noch nicht vorbereitet"
+msgstr "not prepared yet"
+
+msgid "Zum Tag der Versammlung ist keine Wahl fällig."
+msgstr "No election is due on the day of the meeting."
+
+msgid "außerordentlich"
+msgstr "extraordinary"
+
+msgid "ordentlich"
+msgstr "ordinary"
+
+msgid "Wahlen vorbereiten"
+msgstr "Prepare elections"
+
+msgid "Veröffentlicht am"
+msgstr "Published on"
+
+msgid "Der Tag, an dem die Einladung bekannt gemacht wurde. Mit ihm gelten die Satzungsänderungen der Tagesordnung als angekündigt."
+msgstr "The day the invitation was published. From then on the changes of the statute on the agenda count as announced."
+
+msgid "eingegangen am %(day)s"
+msgstr "received on %(day)s"
+
+msgid "verspätet"
+msgstr "late"
+
+msgid "Noch kein Antrag eingegangen. Anträge entstehen als Thema im Themenspeicher."
+msgstr "No motion received yet. Motions are made as a topic in the topic store."
+
+msgid "Zeitleiste"
+msgstr "Timeline"
+
+msgid "beschlussfähig · %(present)s Stimmberechtigte anwesend (nötig %(required)s)"
+msgstr "quorate · %(present)s people entitled to vote present (needed %(required)s)"
+
+msgid "nicht beschlussfähig · %(present)s Stimmberechtigte anwesend (nötig %(required)s)"
+msgstr "not quorate · %(present)s people entitled to vote present (needed %(required)s)"
+
+msgid "Das Thema ist ein Antrag an die Mitgliederversammlung"
+msgstr "The topic is a motion to the general meeting"
+
+msgid "Leer: heute. Ein Antrag, der nach Ablauf der Antragsfrist eingeht, wird als verspätet gekennzeichnet."
+msgstr "Empty: today. A motion that comes in after the period for motions is marked as late."
+
+msgid "Antrag"
+msgstr "Motion"
+
+msgid "Wer wird entlastet?"
+msgstr "Who is discharged?"
+
+msgid "z. B. Vorstand"
+msgstr "e.g. board"
+
+msgid "Entwurf der neuen Fassung"
+msgstr "Draft of the new version"
+
+msgid "Entwurf wählen"
+msgstr "Choose a draft"
+
+msgid "Mit der Annahme wird der Entwurf später die beschlossene Fassung. Wähle die Mehrheit, die eure Satzung für Satzungsänderungen verlangt."
+msgstr "Once accepted, the draft later becomes the adopted version. Choose the majority your statute demands for changes of the statute."
+
+msgid "In der Einladung angekündigt"
+msgstr "Named in the invitation"
+
+msgid "Es gibt keinen Entwurf, oder du darfst keine Entwürfe sehen. Lege ihn zuerst unter „Satzung und Ordnungen“ an."
+msgstr "There is no draft, or you may not see drafts. Create it first under "Statute and regulations"."
+
+msgid "nicht angekündigt"
+msgstr "not announced"
+
+msgid "Vergleich mit der geltenden Fassung"
+msgstr "Comparison with the version in force"
+
+msgid "Protokoll liegt vor"
+msgstr "Minutes available"
+
+msgid "eingeladen am %(day)s"
+msgstr "invited on %(day)s"
+
+msgid "Noch keine Mitgliederversammlung veröffentlicht."
+msgstr "No general meeting published yet."
+
+msgid "Sobald eine Einladung veröffentlicht ist, findest du die Tagesordnung hier."
+msgstr "Once an invitation is published, you find the agenda here."
+
+msgid "Einladungen, Tagesordnungen und Protokolle der Mitgliederversammlungen des Vereins."
+msgstr "Invitations, agendas and minutes of the general meetings of the club."
+
+msgid "Eingeladen am %(day)s"
+msgstr "Invited on %(day)s"
+
+msgid "Die Tagesordnung ist noch leer."
+msgstr "The agenda is still empty."
+
+msgid "Noch nichts veröffentlicht."
+msgstr "Nothing published yet."
+
+msgid "Regeln der Mitgliederversammlung"
+msgstr "Rules of the general meeting"
+
+msgid "Tage vor der Versammlung, zum Beispiel 14 und 7. Leer: keine Frist."
+msgstr "Days before the meeting, for example 14 and 7. Empty: no deadline."
+
+msgid "z. B. Amtsblatt, Website"
+msgstr "e.g. gazette, website"
+
+msgid "Außerordentliche Mitgliederversammlung"
+msgstr "Extraordinary general meeting"
+
+msgid "Sitzung des Ausschusses"
+msgstr "Committee meeting"
+
+msgid "Ordentlich oder außerordentlich"
+msgstr "Ordinary or extraordinary"
+
+msgid "Einberufungsfrist"
+msgstr "Period of notice"
+
+msgid "Frist für Anträge"
+msgstr "Period for motions"
+
+msgid "Vorlage Mitgliederversammlung anlegen"
+msgstr "Create general meeting template"
+
+msgid "{num} Wahl vorbereitet."
+msgid_plural "{num} Wahlen vorbereitet."
+msgstr[0] "{num} election prepared."
+msgstr[1] "{num} elections prepared."
+
+msgid "%(num)s Platz fehlt"
+msgid_plural "%(num)s Plätze fehlen"
+msgstr[0] "%(num)s place missing"
+msgstr[1] "%(num)s places missing"
+
+msgid "%(num)s Tag vor der Versammlung"
+msgid_plural "%(num)s Tage vor der Versammlung"
+msgstr[0] "%(num)s day before the meeting"
+msgstr[1] "%(num)s days before the meeting"
+
+msgid "Einladung zur außerordentlichen Mitgliederversammlung"
+msgstr "Invitation to the extraordinary general meeting"
+
+msgid "Einladung zur ordentlichen Mitgliederversammlung"
+msgstr "Invitation to the ordinary general meeting"
+
+msgid "Die Tagesordnung folgt."
+msgstr "The agenda follows."
+
+msgid "Anträge von Mitgliedern bis spätestens {day}."
+msgstr "Motions of members by {day} at the latest."
+
+msgid "Entwurf der neuen Fassung „{version}“"
+msgstr "Draft of the new version “{version}”"
+
+msgid "Bekannt gemacht am {day}"
+msgstr "Announced on {day}"
+
+msgid "Pro Kandidat entweder ein Mitglied wählen oder einen Namen eintragen."
+msgstr "For each candidate, either pick a member or enter a name."
+
+msgid "Dieses Amt wurde nicht gefunden."
+msgstr "This office was not found."
+
+msgid "Wahlergebnis gespeichert."
+msgstr "Election result saved."
+
+msgid "Wahlergebnis gelöscht."
+msgstr "Election result deleted."
+
+msgid "„{office}“ ist im Ämterverzeichnis eingetragen, Amtszeit bis {until}."
+msgstr "“{office}” is entered in the list of offices, term until {until}."
+
+msgid "Neue Fassung beschlossen: {label}."
+msgstr "New version adopted: {label}."
+
+msgid "Dieses Mitglied wurde nicht gefunden."
+msgstr "This member was not found."
+
+msgid "Die gewählte Person steht nicht in der Liste der Kandidaten."
+msgstr "The elected person is not in the list of candidates."
+
+msgid "Einberufung"
+msgstr "Convening"
+
+msgid "Versammlungsleitung"
+msgstr "Chair of the meeting"
+
+msgid "eingeladen am {day}"
+msgstr "invited on {day}"
+
+msgid "{present} Stimmberechtigte"
+msgstr "{present} voters"
+
+msgid "festgestellt, ohne Rücksicht auf die Zahl"
+msgstr "established, regardless of the number"
+
+msgid "Amtszeit ab {day}"
+msgstr "term from {day}"
+
+msgid "Kandidaten (Stimmen)"
+msgstr "Candidates (votes)"
+
+msgid "Gewählt"
+msgstr "Elected"
+
+msgid "Entlastung: {body}"
+msgstr "Discharge: {body}"
+
+msgid "angekündigt"
+msgstr "announced"
+
+msgid "Das Ergebnis für „%(name)s“ ins Ämterverzeichnis übernehmen? Der bisherige Sitz endet am Tag vor der neuen Amtszeit."
+msgstr "Take the result for “%(name)s” into the list of offices? The previous seat ends the day before the new term."
+
+msgid "Ins Ämterverzeichnis übernehmen"
+msgstr "Take into the list of offices"
+
+msgid "Wahl hinzufügen"
+msgstr "Add election"
+
+msgid "Wahlergebnis eintragen"
+msgstr "Enter election result"
+
+msgid "Kein Amt aus der Liste"
+msgstr "No office from the list"
+
+msgid "Oder freie Bezeichnung"
+msgstr "Or a free name"
+
+msgid "Oder Name"
+msgstr "Or name"
+
+msgid "Niemand gewählt"
+msgstr "Nobody elected"
+
+msgid "Hat die gewählte Person die Wahl angenommen?"
+msgstr "Did the elected person accept the election?"
+
+msgid "Noch offen"
+msgstr "Still open"
+
+msgid "Ja, angenommen"
+msgstr "Yes, accepted"
+
+msgid "Nein, nicht angenommen"
+msgstr "No, not accepted"
+
+msgid "Beginn der Amtszeit"
+msgstr "Start of the term"
+
+msgid "Leer: der Tag der Versammlung."
+msgstr "Empty: the day of the meeting."
+
+msgid "Ersatzwahl (ein Platz wird vorzeitig besetzt)"
+msgstr "By-election (a place is filled early)"
+
+msgid "Beschlossene Fassung"
+msgstr "Adopted version"
+
+msgid "Fassung ansehen"
+msgstr "View version"
+
+msgid "Noch nicht zu beschließen"
+msgstr "Cannot be adopted yet"
+
+msgid "Den Entwurf „%(label)s“ als beschlossene Fassung eintragen? In Kraft setzt du sie danach unter „Satzung und Ordnungen“."
+msgstr "Enter the draft “%(label)s” as the adopted version? You put it in force afterwards under “Statute and rules”."
+
+msgid "Neue Fassung beschließen"
+msgstr "Adopt new version"
+
+msgid "Wahlen und Ergebnisse"
+msgstr "Elections and results"
+
+msgid "nicht angenommen"
+msgstr "not accepted"
+
+msgid "Noch kein Ergebnis eingetragen."
+msgstr "No result entered yet."
+
+msgid "Ins Ämterverzeichnis übernommen"
+msgstr "Taken into the list of offices"
+
+msgid "Amtszeit bis %(day)s"
+msgstr "Term until %(day)s"
+
+msgid "Zur Besetzung"
+msgstr "To the line-up"
+
+msgid "Noch nicht zu übernehmen"
+msgstr "Cannot be taken over yet"
+
+msgid "Wahlergebnis „%(name)s“ eintragen"
+msgstr "Enter election result “%(name)s”"
+
+msgid "Ergebnis eintragen"
+msgstr "Enter result"
+
+msgid "Wahl „%(name)s“ wirklich löschen?"
+msgstr "Really delete election “%(name)s”?"
+
+msgid "Wahl „%(name)s“ löschen"
+msgstr "Delete election “%(name)s”"
+
+msgid "Einladung (Text und PDF)"
+msgstr "Invitation (text and PDF)"
+
+msgid "Einladung als PDF"
+msgstr "Invitation as PDF"
+
+msgid "Der Text für Amtsblatt oder Website. Vertrauliche Punkte stehen nie darin."
+msgstr "The text for the gazette or website. Confidential items are never in it."
+
+msgid "Als Textdatei"
+msgstr "As text file"
+
+msgid "Text kopieren"
+msgstr "Copy text"
+
+msgid "kopiert"
+msgstr "copied"
+
+msgid "Text der Einladung"
+msgstr "Text of the invitation"
+
+msgid "Einladung (PDF)"
+msgstr "Invitation (PDF)"
+
+msgid "Protokoll (PDF)"
+msgstr "Minutes (PDF)"
+
+msgid "Es gibt schon eine Vorlage „{name}“ einer anderen Art. Benenne sie zuerst um."
+msgstr "There is already a template “{name}” of another kind. Rename it first."
+
+msgid "Für eine Mitgliederversammlung gilt „ohne Rücksicht auf die Zahl“. Tutti rechnet keinen Anteil der Anwesenden aus."
+msgstr "A general meeting uses “regardless of the number”. Tutti does not work out a share of those present."
+
+msgid "Kandidat hinzufügen"
+msgstr "Add candidate"
+
+msgid "Die Ergebnisse stehen im Abschnitt „Wahlen“ weiter unten."
+msgstr "The results are in the section \"Elections\" below."

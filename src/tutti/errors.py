@@ -10,6 +10,11 @@ from starlette.exceptions import HTTPException
 from tutti.i18n import N_, _
 from tutti.templating import templates
 
+# A refused entry of a form: after one of these, ``modal-retry.js`` takes the user back to the
+# page of the form and opens its modal again with the message (#790). Other errors (403, 404, ...)
+# are no refusals of an entry.
+FORM_REFUSAL_STATUSES = frozenset({400, 409, 422})
+
 DEFAULT_MESSAGES = {
     403: N_("Dafür fehlt dir die Berechtigung."),
     404: N_("Diese Seite gibt es nicht."),
@@ -23,6 +28,22 @@ def is_api_request(request: Request) -> bool:
     :return: ``True`` below ``/api/``.
     """
     return request.url.path.startswith("/api/")
+
+
+class FieldError(HTTPException):
+    """A refused form value that names its form field.
+
+    Raised like any ``HTTPException``. A form in a modal shows the message at the field when it
+    opens again (``modal-retry.js``, #790), other callers see an ordinary error.
+
+    :param status_code: HTTP status, ``400`` for a value the server cannot take.
+    :param detail: German message for the user.
+    :param field: ``name`` of the form field the message belongs to.
+    """
+
+    def __init__(self, status_code: int, detail: str, field: str) -> None:
+        super().__init__(status_code, detail)
+        self.field = field
 
 
 async def render_http_error(request: Request, error: HTTPException) -> Response:
@@ -50,7 +71,11 @@ async def render_http_error(request: Request, error: HTTPException) -> Response:
     return templates.TemplateResponse(
         request,
         "error.html",
-        {"message": message},
+        {
+            "message": message,
+            "refused_form": error.status_code in FORM_REFUSAL_STATUSES,
+            "refused_field": getattr(error, "field", None),
+        },
         status_code=error.status_code,
         headers=error.headers,
     )
@@ -74,6 +99,9 @@ async def render_validation_error(request: Request, error: RequestValidationErro
     return templates.TemplateResponse(
         request,
         "error.html",
-        {"message": _("Die Eingabe ist ungültig. Bitte prüfe das Formular.")},
+        {
+            "message": _("Die Eingabe ist ungültig. Bitte prüfe das Formular."),
+            "refused_form": True,
+        },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )

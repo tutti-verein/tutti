@@ -1,0 +1,92 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Own recordings of a setlist or folder (#778): the links of the section "Aufnahmen" and the
+   dialog that edits them as a whole. The links open in a new tab and there is no player; the
+   addresses were checked to be http or https when they were saved (tutti.web_links). #}
+
+{# The links of the recordings, one row each; used on the setlist page and in "Meine Mappe" #}
+{% macro recording_links(recordings) -%}
+<ul class="nw-list nw-recordings">
+  {% for recording in recordings %}
+  <li>
+    <a href="{{ recording.url }}" target="_blank" rel="noopener noreferrer">
+      <i class="bi bi-play-circle nw-icon" aria-hidden="true"></i>
+      <span class="nw-grow">
+        <strong>{{ recording.label or recording.url|display_url }}</strong>
+        {% if recording.label %}<small>{{ recording.url|display_url }}</small>{% endif %}
+      </span>
+      <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span class="visually-hidden"> {{ _("(öffnet in neuem Tab)") }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
+{# One line of the form: label and address, a button that removes it (shown by the script) #}
+{% macro recording_row(index, label="", url="") -%}
+<div class="nw-recording-row" data-recording-row>
+  <div class="nw-recording-field">
+    <label class="form-label" for="recording-label-{{ index }}">{{ pgettext("recording", "Bezeichnung") }}</label>
+    <input class="form-control" type="text" id="recording-label-{{ index }}" name="label" value="{{ label }}" maxlength="100"{% if index == 0 %} autofocus{% endif %} placeholder="{{ _("z. B. Teil 1 (optional)") }}" autocomplete="off">
+  </div>
+  <div class="nw-recording-field nw-recording-url">
+    <label class="form-label" for="recording-url-{{ index }}">{{ _("Webadresse") }}</label>
+    <input class="form-control" type="url" id="recording-url-{{ index }}" name="url" value="{{ url }}" maxlength="2000" placeholder="https://" autocomplete="off">
+  </div>
+  <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-recording-remove hidden aria-label="{{ _("Zeile entfernen") }}" title="{{ _("Zeile entfernen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+</div>
+{%- endmacro %}
+
+{# The section on the page of a setlist or folder; people with the right to write also get the
+   button that opens the dialog, even for a played setlist #}
+{% macro recordings_section(ctx, setlist, editor) -%}
+{% if setlist.recordings or editor %}
+<section class="nw-section" id="aufnahmen" aria-labelledby="recordings-heading">
+  <div class="nw-section-head">
+    <h2 id="recordings-heading">{{ _("Aufnahmen") }}</h2>
+    {% if editor %}
+    <div class="nw-actions">
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#recordings-modal">
+        {% if setlist.recordings %}<i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Aufnahmen bearbeiten") }}{% else %}<i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufnahme hinzufügen") }}{% endif %}
+      </button>
+    </div>
+    {% endif %}
+  </div>
+  {% if setlist.recordings %}
+  {{ recording_links(setlist.recordings) }}
+  {% else %}
+  <p class="nw-muted">{{ _("Noch keine Aufnahmen. Hier lassen sich Links zu Videos oder Audio des Auftritts eintragen.") }}</p>
+  {% endif %}
+</section>
+{% endif %}
+{%- endmacro %}
+
+{# The dialog: the saved lines and one empty one, so it works without the script as well; with it
+   the buttons add and remove lines. One POST replaces the whole list. #}
+{% macro recordings_modal(ctx, setlist, max_lines) -%}
+<div class="modal fade" id="recordings-modal" tabindex="-1" aria-labelledby="recordings-modal-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="/g/{{ ctx.group.slug }}/setlists/{{ setlist.id }}/recordings" data-recordings-form data-max-lines="{{ max_lines }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="recordings-modal-title">{{ _("Aufnahmen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-hint">{{ _("Links zu Aufnahmen des Auftritts, etwa dem Konzertvideo. Eine leere Zeile wird nicht gespeichert, ohne Zeilen gibt es keine Aufnahmen.") }}</p>
+        <div class="nw-recording-rows" data-recording-rows>
+          {% for recording in setlist.recordings %}{{ recording_row(loop.index0, recording.label or "", recording.url) }}{% endfor %}
+          {{ recording_row(setlist.recordings|length) }}
+        </div>
+        <template data-recording-template>{{ recording_row("__INDEX__") }}</template>
+        <button type="button" class="btn btn-outline-secondary mt-3" data-recording-add hidden><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Zeile hinzufügen") }}</button>
+        <p class="nw-hint mt-2 mb-0" data-recording-limit hidden>{{ ngettext("Es ist höchstens %(num)s Aufnahme möglich.", "Es sind höchstens %(num)s Aufnahmen möglich.", max_lines) }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script src="{{ url_for('static', path='js/setlist-recordings.js') }}" defer></script>
+{%- endmacro %}

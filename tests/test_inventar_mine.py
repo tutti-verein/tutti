@@ -231,7 +231,16 @@ def test_detail_shows_member_fields_and_hides_internal_ones(
         "<dd>Gebraucht</dd>",
     ):
         assert shown in response.text
-    for hidden in ("1234", "1.234", "Geheime Bemerkung", "Kellerregal Nord"):
+    # Price forms keep a separator: a bare digit run like "1234" can occur by chance in
+    # UUIDs, nonces or tokens and made this test flaky.
+    for hidden in (
+        "1234,56",
+        "1234.56",
+        "1.234,56",
+        "1,234.56",
+        "Geheime Bemerkung",
+        "Kellerregal Nord",
+    ):
         assert hidden not in response.text
 
 

@@ -232,46 +232,66 @@
 
 {# Photos and documents (#203): everyone who sees the item sees its photos; documents and upload only with inventar.schreiben (``may_attach``) #}
 {% macro attachment_manage(a) %}
-{# Management of one attachment in a native details element (no JS): edit, cover, receipt, delete #}
-<details class="nw-file-edit">
-  <summary class="btn btn-sm btn-outline-secondary" aria-label="{{ _("%(title)s verwalten", title=a.title or a.filename) }}"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Verwalten") }}</span></summary>
-  <form method="post" action="{{ item_path }}/attachments/{{ a.id }}" class="nw-file-edit-form">
-    {% include "_csrf.html" %}
-    <label class="form-label" for="att_title_{{ a.id }}">{{ _("Titel") }}</label>
-    <input class="form-control" id="att_title_{{ a.id }}" name="title" maxlength="200" value="{{ a.title or '' }}" placeholder="{{ a.filename }}">
-    {% if may_maintain and records %}
-    <label class="form-label mt-3" for="att_maint_{{ a.id }}">{{ _("Wartungseintrag") }}</label>
-    <select class="form-select" id="att_maint_{{ a.id }}" name="maintenance_id">
-      <option value="">{{ _("Keiner") }}</option>
-      {% for record in records %}
-      <option value="{{ record.id }}"{% if record.id == a.maintenance_id %} selected{% endif %}>{{ record.reported_on|date_de if record.reported_on else "" }} · {{ kind_labels[record.kind] }}{% if record.description %}: {{ record.description|truncate(40) }}{% endif %}</option>
-      {% endfor %}
-    </select>
-    {% endif %}
-    <div class="nw-actions mt-3">
-      <button class="btn btn-primary">{{ _("Speichern") }}</button>
-    </div>
-  </form>
-  <div class="nw-att-actions">
-    {% if a.kind.value == "photo" and not a.is_cover and a.maintenance_id not in report_records %}
-    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/cover">
+{# Trigger of the manage dialog of one attachment (#763); the dialog itself stands below the section, outside the list #}
+<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#attachment-{{ a.id }}" aria-label="{{ _("%(title)s verwalten", title=a.title or a.filename) }}"><i class="bi bi-three-dots" aria-hidden="true"></i><span class="nw-label-md"> {{ _("Verwalten") }}</span></button>
+{% endmacro %}
+{% macro attachment_modal(a) %}
+{# Dialog "Verwalten" of one attachment (#763, one per attachment like edit-file-<id> in scores/_parts.html): edit title and
+   maintenance record in the dialog form, cover, receipt and delete as their own forms (siblings of it, as forms cannot nest)
+   triggered by buttons with the form attribute. The edit form comes first so that modal-retry.js (#790) restores it. #}
+{% set shown_title = a.title or a.filename %}
+<div class="modal fade" id="attachment-{{ a.id }}" tabindex="-1" aria-labelledby="attachment-title-{{ a.id }}" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ item_path }}/attachments/{{ a.id }}">
       {% include "_csrf.html" %}
-      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-star" aria-hidden="true"></i> {{ _("Als Titelbild") }}</button>
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="attachment-title-{{ a.id }}">{{ shown_title }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="att_title_{{ a.id }}">{{ _("Titel") }}</label>
+          <input class="form-control" id="att_title_{{ a.id }}" name="title" maxlength="200" value="{{ a.title or '' }}" placeholder="{{ a.filename }}" autofocus>
+        </div>
+        {% if may_maintain and records %}
+        <div class="mb-3">
+          <label class="form-label" for="att_maint_{{ a.id }}">{{ _("Wartungseintrag") }}</label>
+          <select class="form-select" id="att_maint_{{ a.id }}" name="maintenance_id">
+            <option value="">{{ _("Keiner") }}</option>
+            {% for record in records %}
+            <option value="{{ record.id }}"{% if record.id == a.maintenance_id %} selected{% endif %}>{{ record.reported_on|date_de if record.reported_on else "" }} · {{ kind_labels[record.kind] }}{% if record.description %}: {{ record.description|truncate(40) }}{% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        <div class="nw-att-actions">
+          {% if a.kind.value == "photo" and not a.is_cover and a.maintenance_id not in report_records %}
+          <button type="submit" class="btn btn-outline-secondary" form="att-cover-{{ a.id }}"><i class="bi bi-star" aria-hidden="true"></i> {{ _("Als Titelbild") }}</button>
+          {% endif %}
+          {% if a.kind.value == "document" %}
+          <button type="submit" class="btn btn-outline-secondary" form="att-receipt-{{ a.id }}"><i class="bi bi-receipt" aria-hidden="true"></i> {{ _("Nicht mehr als Rechnung des Kaufs") if a.purchase_receipt else _("Als Rechnung des Kaufs") }}</button>
+          {% endif %}
+          <button type="submit" class="btn btn-outline-danger" form="att-delete-{{ a.id }}"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
     </form>
+    {# The three actions are forms of their own: no values to restore, so no retry (data-nw-no-retry) #}
+    {% if a.kind.value == "photo" and not a.is_cover and a.maintenance_id not in report_records %}
+    <form id="att-cover-{{ a.id }}" method="post" action="{{ item_path }}/attachments/{{ a.id }}/cover" data-nw-no-retry>{% include "_csrf.html" %}</form>
     {% endif %}
     {% if a.kind.value == "document" %}
-    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/receipt">
+    <form id="att-receipt-{{ a.id }}" method="post" action="{{ item_path }}/attachments/{{ a.id }}/receipt" data-nw-no-retry>
       {% include "_csrf.html" %}
       <input type="hidden" name="value" value="{{ 'false' if a.purchase_receipt else 'true' }}">
-      <button class="btn btn-sm btn-outline-secondary"><i class="bi bi-receipt" aria-hidden="true"></i> {{ _("Nicht mehr als Rechnung des Kaufs") if a.purchase_receipt else _("Als Rechnung des Kaufs") }}</button>
     </form>
     {% endif %}
-    <form method="post" action="{{ item_path }}/attachments/{{ a.id }}/delete" data-confirm="{{ _("„%(title)s“ wirklich löschen?", title=a.title or a.filename) }}">
-      {% include "_csrf.html" %}
-      <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash" aria-hidden="true"></i> {{ _("Löschen") }}</button>
-    </form>
+    <form id="att-delete-{{ a.id }}" method="post" action="{{ item_path }}/attachments/{{ a.id }}/delete" data-nw-no-retry data-confirm="{{ _("„%(title)s“ wirklich löschen?", title=shown_title) }}">{% include "_csrf.html" %}</form>
   </div>
-</details>
+</div>
 {% endmacro %}
 {% macro attachment_size(a) %}{% if a.size_bytes >= 1048576 %}{{ format_number(a.size_bytes / 1048576, 1) }} MB{% else %}{{ ((a.size_bytes / 1024)|round(0, "ceil"))|int }} KB{% endif %}{% endmacro %}
 
@@ -366,6 +386,11 @@
   {% endif %}
   {% endif %}
 </section>
+{% if may_attach %}
+{# The manage dialogs stand outside the lists (#763) #}
+{% for attachment in photos %}{{ attachment_modal(attachment) }}{% endfor %}
+{% for attachment in documents %}{{ attachment_modal(attachment) }}{% endfor %}
+{% endif %}
 {% endif %}
 
 {% if can_write %}

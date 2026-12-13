@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the committee module "Ausschuss": reminder mail to the responsibles of topics (#842). One file per
+# area keeps parallel changes apart; tutti.i18n merges all files of a language.
+# Missing entries: python -m tutti.i18n_tools (see "Übersetzen" in docs/entwicklung.md).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Die Zahl der Tage muss zwischen 1 und 14 liegen."
+msgstr "The number of days must be between 1 and 14."
+
+msgid "Die Uhrzeit muss zwischen 0 und 23 liegen."
+msgstr "The hour must be between 0 and 23."
+
+msgid "Die Zahl der Tage fehlt."
+msgstr "The number of days is missing."
+
+msgid "Die Uhrzeit fehlt."
+msgstr "The hour is missing."
+
+msgid "Erinnerung"
+msgstr "Reminder"
+
+msgid ""
+"Bald ist eine Sitzung, zu der Sie Themen betreuen. Bitte sehen Sie sich diese "
+"noch einmal an."
+msgstr ""
+"A meeting is coming up with topics you are responsible for. Please look at "
+"them again."
+
+msgid "Ihre Themen:"
+msgstr "Your topics:"
+
+msgid "Erinnerung vor Sitzungen"
+msgstr "Reminder before meetings"
+
+msgid ""
+"Die Verantwortlichen der Themen einer Sitzung bekommen vorher eine E-Mail mit "
+"ihren Themen. Vertrauliche Themen nur, wer sie sehen darf."
+msgstr ""
+"The people responsible for the topics of a meeting get an email with their "
+"topics beforehand. Confidential topics only go to those who may see them."
+
+msgid ""
+"Der Versand von E-Mails ist nicht eingerichtet. Es gehen keine Erinnerungen "
+"raus, bis der Betreiber den Mailversand einrichtet."
+msgstr ""
+"Email sending is not set up. No reminders go out until the operator sets up "
+"mail."
+
+msgid "Erinnerungen verschicken"
+msgstr "Send reminders"
+
+msgid "Tage vor der Sitzung"
+msgstr "Days before the meeting"

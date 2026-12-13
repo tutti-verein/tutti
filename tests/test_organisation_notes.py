@@ -744,3 +744,38 @@ def test_api_planner_without_helpers_links_contacts_but_sees_no_details(
         == 403
     )
     assert client.delete(f"{API}/contacts/{drinks.id}", headers=headers).status_code == 403
+
+
+def test_documents_and_contacts_are_managed_in_modals(
+    client: TestClient, settings: Settings, db_session: Session, group: Group, project
+) -> None:
+    """The editor changes and deletes in modals (#764); the routes stay, a member has none."""
+    add_document(db_session, settings, project, AttachmentKind.DOCUMENT, pdf_bytes(), "plan.pdf")
+    drinks = make_contact(db_session, group, "Getränke Muster")
+    link = link_contact(db_session, group, project, drinks.id, "Liefert Getränke")
+    db_session.commit()
+    document = db_session.scalars(select(PlanningAttachment)).one()
+    log_in(client, join(db_session, group, "Ella", Role.EDITOR).user, settings)
+
+    page = client.get(f"{ORG}/projects/{project.id}").text
+
+    assert '<details class="nw-file-edit"' not in page
+    for modal in (
+        "document-modal",
+        "document-delete-modal",
+        "contact-link-modal",
+        "contact-link-remove-modal",
+    ):
+        assert f'id="{modal}"' in page and f'data-bs-target="#{modal}"' in page
+    assert f'data-document-url="{ORG}/documents/{document.id}"' in page
+    assert f'data-delete-url="{ORG}/documents/{document.id}/delete"' in page
+    assert f'data-link-url="{ORG}/contact-links/{link.id}"' in page
+    assert "js/organisation-modals.js" in page
+    # The routes the modals post to are unchanged
+    changed = client.post(f"{ORG}/contact-links/{link.id}", data={"role": "Bar"})
+    gone = client.post(f"{ORG}/documents/{document.id}/delete", follow_redirects=False)
+    assert changed.status_code == 200 and gone.status_code == 303
+
+    member = join(db_session, group, "Max").user
+    log_in(client, member, settings)
+    assert 'id="document-modal"' not in client.get(f"{ORG}/projects/{project.id}").text

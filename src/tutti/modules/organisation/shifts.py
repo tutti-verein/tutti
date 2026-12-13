@@ -499,7 +499,12 @@ def project_shifts(db: Session, project: PlanningProject) -> list[PlanningShift]
         db.scalars(
             select(PlanningShift)
             .where(PlanningShift.project_id == project.id)
-            .order_by(PlanningShift.starts_at, PlanningShift.ends_at)
+            .order_by(
+                PlanningShift.starts_at,
+                PlanningShift.ends_at,
+                PlanningShift.created_at,
+                PlanningShift.id,
+            )
         )
     )
 
@@ -1540,7 +1545,7 @@ def shift_plan(db: Session, group: Group, project: PlanningProject) -> ShiftPlan
         db.scalars(
             select(PlanningShiftRole)
             .where(PlanningShiftRole.project_id == project.id)
-            .order_by(PlanningShiftRole.kind, PlanningShiftRole.created_at)
+            .order_by(PlanningShiftRole.kind, PlanningShiftRole.created_at, PlanningShiftRole.id)
         )
     )
     return ShiftPlan(

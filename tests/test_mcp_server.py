@@ -31,6 +31,7 @@ from tests.factories import (
     make_inventory_item,
     make_project,
     make_score_set,
+    make_setlist,
     make_task,
     make_user,
 )
@@ -47,7 +48,7 @@ from tutti.mcp_server.gateway import (
     McpUser,
     install_overrides,
 )
-from tutti.mcp_server.organisation_tools import match_members
+from tutti.mcp_server.people import match_members
 from tutti.mcp_server.server import McpConfigError, build_server, mcp_settings, metadata_url
 from tutti.models import (
     AccountState,
@@ -66,6 +67,7 @@ from tutti.models import (
     TaskStatus,
     User,
 )
+from tutti.modules.noten.setlists.service import mark_played
 from tutti.modules.organisation.checklists import ChecklistValues, ItemValues, create_checklist
 from tutti.modules.organisation.plan_templates import save_as_template
 from tutti.modules.organisation.service import PackageValues, create_package
@@ -388,6 +390,72 @@ def test_editor_creates_a_setlist(
     assert not created["isError"], created
     assert "Konzert" in json.dumps(payload(listed), ensure_ascii=False)
     assert db_session.scalar(select(Setlist.name)) == "Konzert"
+
+
+def test_editor_sets_the_recordings_of_a_played_setlist(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """``set_setlist_recordings`` replaces the list of a played setlist, ``get_setlist`` shows it"""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    setlist = make_setlist(db_session, group, "Jahreskonzert")
+    mark_played(db_session, setlist)
+    lines = [
+        {"label": "Teil 1", "url": "https://video.example/watch?v=eins"},
+        {"url": "https://video.example/watch?v=zwei"},
+    ]
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        saved = call_tool(
+            test_client,
+            token(idp),
+            "set_setlist_recordings",
+            {"setlist_id": str(setlist.id), "recordings": lines},
+        )
+        read = payload(
+            call_tool(test_client, token(idp), "get_setlist", {"setlist_id": str(setlist.id)})
+        )
+        refused = call_tool(
+            test_client,
+            token(idp),
+            "set_setlist_recordings",
+            {"setlist_id": str(setlist.id), "recordings": [{"url": "javascript:alert(1)"}]},
+        )
+        cleared = call_tool(
+            test_client,
+            token(idp),
+            "set_setlist_recordings",
+            {"setlist_id": str(setlist.id), "recordings": []},
+        )
+    assert payload(saved)["status"] == "played"
+    assert read["recordings"] == [
+        {"label": "Teil 1", "url": "https://video.example/watch?v=eins"},
+        {"label": None, "url": "https://video.example/watch?v=zwei"},
+    ]
+    assert refused["isError"]
+    assert payload(cleared)["recordings"] == []
+
+
+def test_set_setlist_recordings_does_not_overwrite_concurrent_detail_changes(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """The tool sends only the recordings, so a rename that happened before it stays."""
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group, Role.EDITOR, extra_roles=())
+    setlist = make_setlist(db_session, group, "Jahreskonzert")
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        setlist.name = "Umbenannt"
+        db_session.commit()
+        call_tool(
+            test_client,
+            token(idp),
+            "set_setlist_recordings",
+            {"setlist_id": str(setlist.id), "recordings": [{"url": "https://video.example/a"}]},
+        )
+    db_session.refresh(setlist)
+    assert (setlist.name, setlist.recordings) == (
+        "Umbenannt",
+        [{"label": None, "url": "https://video.example/a"}],
+    )
 
 
 def test_lending_is_recorded_under_the_member(
@@ -1336,3 +1404,25 @@ def test_ambiguous_name_in_plan_from_template_creates_nothing(
     assert asked["written"] is False
     assert asked["ambiguous"][0]["name"] == "Anna"
     assert db_session.scalar(select(func.count()).select_from(PlanningProject)) == 1
+
+
+def test_renamed_group_tells_the_assistant_to_reload_the_group_list(
+    app: FastAPI, settings: Settings, db_session: Session, idp: FakeIdp
+) -> None:
+    """A call below a former slug is not followed; the tool says so instead of an empty success."""
+    from tutti.groups.service import rename_group_slug
+
+    group = make_group(db_session, "beispielstadt")
+    member(db_session, group)
+    rename_group_slug(db_session, group, "neustadt")
+    db_session.commit()
+    with mcp_client(app, settings, db_session, idp) as test_client:
+        result = call_tool(
+            test_client,
+            token(idp),
+            "call_api",
+            {"method": "GET", "path": "/setlists", "group": "beispielstadt"},
+        )
+    message = error_text(result)
+    assert "umbenannt" in message and "/api/v1/g/neustadt/setlists" in message
+    assert "list_groups" in message

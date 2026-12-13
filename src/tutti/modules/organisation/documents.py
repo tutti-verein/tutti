@@ -200,7 +200,11 @@ def documents(db: Session, project: PlanningProject, ctx: GroupContext) -> list[
         db.scalars(
             select(PlanningAttachment)
             .where(PlanningAttachment.project_id == project.id, visible_to(ctx))
-            .order_by(PlanningAttachment.kind, PlanningAttachment.created_at.desc())
+            .order_by(
+                PlanningAttachment.kind,
+                PlanningAttachment.created_at.desc(),
+                PlanningAttachment.id.desc(),
+            )
         )
     )
 
@@ -219,7 +223,7 @@ def document_files(db: Session, group: Group) -> list[DocumentFile]:
         for document in db.scalars(
             select(PlanningAttachment)
             .where(PlanningAttachment.group_id == group.id)
-            .order_by(PlanningAttachment.created_at)
+            .order_by(PlanningAttachment.created_at, PlanningAttachment.id)
         )
     ]
 

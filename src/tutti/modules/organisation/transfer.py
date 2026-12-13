@@ -50,6 +50,7 @@ from sqlalchemy.orm import Session
 from tutti.clock import today
 from tutti.config import Settings
 from tutti.filestore import file_store
+from tutti.groups.table_helpers import stored_file_path
 from tutti.groups.transfer_kinds import (
     AccountTransfer,
     ArchiveReader,
@@ -2041,7 +2042,11 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
     """
     entries = []
     for file in document_files(db, group):
-        path = writer.add(file.key, file.filename)
+        path = writer.add(
+            file.key,
+            file.filename,
+            stored_file_path("organisation", "documents", file.document_id, file.filename),
+        )
         if not path:
             continue
         document = db.get(PlanningAttachment, file.document_id)
@@ -2064,7 +2069,17 @@ def export_files(db: Session, group: Group, data: dict[str, Any], writer: Archiv
     pictures = []
     for template in bring_slips.slip_templates(db, group):
         key = bring_slips.image_key(template)
-        path = writer.add(key, f"{template.name}.png") if key is not None else ""
+        path = (
+            writer.add(
+                key,
+                f"{template.name}.png",
+                stored_file_path(
+                    "organisation", "slip-templates", template.id, template.image_name or ""
+                ),
+            )
+            if key is not None
+            else ""
+        )
         if path:
             pictures.append({"template": str(template.id), "path": path})
     # Pictures of the slip templates (#608), by the id of the template in the export

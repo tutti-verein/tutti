@@ -16,7 +16,7 @@ the plan.
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -1617,9 +1617,14 @@ def set_dependencies(
             del wanted[predecessor_of(dependency)]
         else:
             db.delete(dependency)
-    for found in wanted.values():
+    # ``created_at`` carries the order the user chose. The clock may return the same microsecond
+    # for rows of one flush, and the tie would then fall to the random id, so each new row gets
+    # its own, strictly rising stamp.
+    first_stamp = utc_now()
+    for position, found in enumerate(wanted.values()):
         dependency = PlanningDependency(
             id=uuid.uuid4(),
+            created_at=first_stamp + timedelta(microseconds=position),
             group_id=item.group_id,
             task_id=item.id if isinstance(item, PlanningTask) else None,
             milestone_id=item.id if isinstance(item, PlanningMilestone) else None,

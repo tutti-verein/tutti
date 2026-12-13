@@ -245,7 +245,7 @@ def projects_of_contact(
         select(PlanningProject, PlanningContactLink.role)
         .join(PlanningContactLink, PlanningContactLink.project_id == PlanningProject.id)
         .where(PlanningContactLink.contact_id == contact.id)
-        .order_by(PlanningProject.created_at.desc())
+        .order_by(PlanningProject.created_at.desc(), PlanningProject.id.desc())
     ).all()
     return [(row[0], row[1]) for row in rows]
 
@@ -283,6 +283,7 @@ def project_links(db: Session, project: PlanningProject) -> list[LinkRow]:
             PlanningContact.id.is_(None),
             func.lower(PlanningContact.name),
             PlanningContactLink.created_at,
+            PlanningContactLink.id,
         )
     ).all()
     return [LinkRow(row[0], row[1]) for row in rows]

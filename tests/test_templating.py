@@ -8,6 +8,7 @@ itself, CI runs in UTC.
 import time
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -85,3 +86,16 @@ def test_history_value_shows_amounts_the_german_way(
 ) -> None:
     """Amount fields read like ``1299,00 €`` (#327), other text and dates keep their rules."""
     assert format_history_value(value, amount) == shown
+
+
+def test_modal_retry_script_exists_and_every_page_loads_it_after_confirm() -> None:
+    """``modal-retry.js`` (#790) is in ``base.html`` after ``confirm.js`` (focus).
+
+    The behaviour is tested in a browser, see ``tests/test_modal_retry_browser.py``.
+    """
+    root = Path(__file__).parent.parent / "src/tutti"
+    base = (root / "templates/base.html").read_text()
+
+    assert (root / "static/js/modal-retry.js").is_file()
+    assert "js/modal-retry.js" in base
+    assert base.index("js/confirm.js") < base.index("js/modal-retry.js")

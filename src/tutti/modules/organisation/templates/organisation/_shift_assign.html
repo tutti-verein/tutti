@@ -1,0 +1,101 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# The forms to fill one shift (#541, #764): the people with "vorläufig" and "austragen", the form to assign a person or
+   a placeholder of a group. htmx loads it into the modal of the shift plan (``in_modal``); every form then answers
+   with this box again plus the box of the cell as an out-of-band swap, a conflict or refusal shows ``message`` here.
+   Without JavaScript the same forms stand on the page shift_assign.html, post and lead back to it. Every form sends
+   the version of the shift shown here; when somebody else changed it meanwhile, the box comes back fresh with the
+   message. Context: view (ShiftView), plan_url, in_modal, message, warnings, org_base, choices, max_places. #}
+{% set shift = view.shift %}
+{% set figures = view.figures %}
+{% set cell_url = org_base ~ "/shifts/" ~ shift.id %}
+{% set box = "#shift-edit-" ~ shift.id %}
+<div id="shift-edit-{{ shift.id }}" class="nw-shift-assign">
+  <div class="nw-shift-head">
+    <strong>{{ shift.label or view.time_text }}</strong>
+    <span class="nw-badge {{ 'nw-badge-warn' if figures.open else ('nw-badge-accent' if figures.over else 'nw-badge-ok') }}" title="{{ _('besetzt von benötigt') }}">{{ figures.filled }}/{{ figures.needed }}</span>
+  </div>
+  {% if shift.label %}<small class="nw-muted">{{ view.time_text }}</small>{% endif %}
+  {% if message %}<div class="alert alert-warning my-2" role="alert">{{ message }}</div>{% endif %}
+  {% if warnings %}
+  <div class="alert alert-warning my-2" role="status"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _("Überschneidung mit") }} {% for duty in warnings %}{{ duty.title }} {{ duty.time_text }}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+  {% endif %}
+  {% if view.entries %}
+  <ul class="nw-shift-entries">
+    {% for entry in view.entries %}
+    {% set item = entry.assignment %}
+    <li class="nw-shift-entry{% if item.tentative %} nw-shift-tentative{% endif %}{% if entry.kind == 'deleted' %} nw-shift-deleted{% endif %}">
+      <span>
+        {% if entry.kind == "placeholder" %}<i class="bi bi-people" aria-hidden="true"></i> {{ entry.name }} <small>({{ ngettext("%(num)s Platz", "%(num)s Plätze", item.places) }})</small>{% else %}{{ entry.name }}{% endif %}{% if item.tentative %} <span class="nw-badge nw-badge-warn" title="{{ _('vorläufig') }}">?</span><span class="visually-hidden"> {{ _("vorläufig") }}</span>{% endif %}
+        {% if entry.own_time %}<small>{{ entry.own_time }}</small>{% endif %}
+      </span>
+      <span class="nw-shift-entry-forms">
+        {# Switches "vorläufig"; own time and places are sent unchanged #}
+        <form method="post" action="{{ org_base }}/shift-assignments/{{ item.id }}"{% if in_modal %} hx-post="{{ org_base }}/shift-assignments/{{ item.id }}" hx-target="{{ box }}" hx-swap="outerHTML" data-nw-no-retry{% endif %}>
+          {% include "_csrf.html" %}
+          <input type="hidden" name="version" value="{{ shift.version }}">
+          <input type="hidden" name="starts_at" value="{{ item.starts_at.strftime('%H:%M') if item.starts_at else '' }}">
+          <input type="hidden" name="ends_at" value="{{ item.ends_at.strftime('%H:%M') if item.ends_at else '' }}">
+          <input type="hidden" name="places" value="{{ item.places }}">
+          {% if item.placeholder %}<input type="hidden" name="placeholder" value="{{ item.placeholder }}">{% endif %}
+          {% if not item.tentative %}<input type="hidden" name="tentative" value="true">{% endif %}
+          <button class="btn btn-sm btn-outline-secondary" aria-label="{{ entry.name }} {{ _('fest einteilen') if item.tentative else _('als vorläufig markieren') }}" title="{{ _('Fest') if item.tentative else _('Vorläufig') }}">{{ _("fest") if item.tentative else "?" }}</button>
+        </form>
+        <form method="post" action="{{ org_base }}/shift-assignments/{{ item.id }}/delete"{% if in_modal %} hx-post="{{ org_base }}/shift-assignments/{{ item.id }}/delete" hx-target="{{ box }}" hx-swap="outerHTML" data-nw-no-retry{% endif %}>
+          {% include "_csrf.html" %}
+          <input type="hidden" name="version" value="{{ shift.version }}">
+          <button class="btn btn-sm btn-outline-danger" aria-label="{{ _('%(name)s austragen', name=entry.name) }}" title="{{ _('Austragen') }}"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </form>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  <form class="nw-shift-add" method="post" action="{{ cell_url }}/assignments"{% if in_modal %} hx-post="{{ cell_url }}/assignments" hx-target="{{ box }}" hx-swap="outerHTML" data-nw-no-retry{% endif %}>
+    {% include "_csrf.html" %}
+    <input type="hidden" name="version" value="{{ shift.version }}">
+    <div>
+      <label class="form-label" for="person-{{ shift.id }}">{{ _("Person") }}</label>
+      <select class="form-select" id="person-{{ shift.id }}" name="person_id">
+        <option value="">{{ _("– Person aus der Kartei –") }}</option>
+        {% for person_id, name, count in choices %}<option value="{{ person_id }}">{{ name }}{% if count %} ({{ _("%(count)s× eingeteilt", count=count) }}){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <fieldset class="nw-shift-times">
+      <legend class="form-label fs-6">{{ _("Oder Platzhalter für eine Gruppe") }}</legend>
+      <div>
+        <label class="form-label" for="placeholder-{{ shift.id }}">{{ _("Gruppe") }}</label>
+        <input class="form-control" id="placeholder-{{ shift.id }}" name="placeholder" maxlength="200" placeholder="{{ _('z. B. Brassband Musterhausen') }}">
+      </div>
+      <div>
+        <label class="form-label" for="places-{{ shift.id }}">{{ _("Plätze") }}</label>
+        <input class="form-control" type="number" min="1" max="{{ max_places }}" id="places-{{ shift.id }}" name="places" value="1">
+      </div>
+    </fieldset>
+    <div class="nw-shift-times">
+      <div>
+        <label class="form-label" for="from-{{ shift.id }}">{{ _("Eigene Zeit von") }}</label>
+        <input class="form-control" type="time" step="900" id="from-{{ shift.id }}" name="starts_at">
+      </div>
+      <div>
+        <label class="form-label" for="to-{{ shift.id }}">{{ _("bis") }}</label>
+        <input class="form-control" type="time" step="900" id="to-{{ shift.id }}" name="ends_at">
+      </div>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="tentative-{{ shift.id }}" name="tentative" value="true">
+      <label class="form-check-label" for="tentative-{{ shift.id }}">{{ _("vorläufig (?)") }}</label>
+    </div>
+    <div class="nw-actions">
+      <button class="btn btn-primary"><i class="bi bi-person-plus" aria-hidden="true"></i> {{ _("Einteilen") }}</button>
+    </div>
+  </form>
+  <div class="nw-actions mt-3">
+    {# A button in the modal: Bootstrap reads an href with an anchor (#shift-…) as the element to close #}
+    {% if in_modal %}<button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Fertig") }}</button>
+    {% else %}<a class="btn btn-secondary" href="{{ plan_url }}"><i class="bi bi-check-lg" aria-hidden="true"></i> {{ _("Fertig") }}</a>{% endif %}
+    <a class="btn btn-outline-secondary" href="{{ cell_url }}/edit"><i class="bi bi-pencil" aria-hidden="true"></i> {{ _("Schicht ändern") }}</a>
+  </div>
+</div>
+{# The plan behind the modal shows the new state without a reload #}
+{% if in_modal %}{% set oob = true %}{% include "organisation/_shift_cell.html" %}{% endif %}

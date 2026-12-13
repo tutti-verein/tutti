@@ -1,0 +1,19 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Status badge of a meeting (#594). Call ``badge(status, labels)`` with the status value and the label map. With
+   ``imported`` (``meeting.imported``, #603) an open meeting shows "Entwurf" instead of its status: taken-over minutes
+   are neither planned nor held, the stored status (``review``) is only how the minutes become writable. With
+   ``progress`` (signed, required; ``signing.signing_progress``, #756) the badge of minutes waiting for signatures adds
+   "(1 von 2)". #}
+{% macro badge(status, labels, imported=false, progress=none) -%}
+{% set classes = {"planned": "nw-badge-accent", "running": "nw-badge-ok", "review": "nw-badge-warn", "signing": "nw-badge-warn", "final": "nw-badge-muted", "cancelled": "nw-badge-danger"} %}
+{% set tone = classes.get(status.value, "nw-badge-muted") %}
+{% if imported and status.value in ("planned", "running", "review") %}
+<span class="nw-badge nw-badge-warn">{{ _("Entwurf") }}</span>
+{%- else %}
+<span class="nw-badge {{ tone }}">{{ labels[status] }}{% if progress and status.value == "signing" %} ({{ _("%(done)s von %(total)s", done=progress[0], total=progress[1]) }}){% endif %}</span>
+{%- endif %}
+{%- endmacro %}
+{# Marker for a meeting taken over from the time before Tutti (#603). Call ``imported_badge()`` only if ``meeting.imported``. #}
+{% macro imported_badge() -%}
+<span class="nw-badge nw-badge-muted" title="{{ _("Protokoll aus der Zeit vor Tutti") }}">{{ _("Übernommen") }}</span>
+{%- endmacro %}

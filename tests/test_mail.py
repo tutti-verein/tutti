@@ -434,3 +434,34 @@ def test_page_warns_about_an_unencrypted_login(
     as_admin(client, settings, db_session)
 
     assert "Das Passwort geht unverschlüsselt über das Netz" in client.get("/admin/general").text
+
+
+def test_attachments_are_added_to_the_message(settings: Settings) -> None:
+    """A file passed to ``send_mail`` arrives as an attachment with its name and type (#599)."""
+    custom = relay(settings)
+
+    mail.send_mail(
+        custom,
+        "vorstand@example.org",
+        "Betreff",
+        "Hallo",
+        [mail.MailAttachment("protokoll.pdf", b"%PDF-1.4 test", "application/pdf")],
+    )
+
+    (message,) = FakeSMTP.instances[-1].sent
+    (attachment,) = list(message.iter_attachments())
+    assert attachment.get_filename() == "protokoll.pdf"
+    assert attachment.get_content_type() == "application/pdf"
+    assert attachment.get_content() == b"%PDF-1.4 test"
+    assert message.get_body().get_content().strip() == "Hallo"
+
+
+def test_control_characters_in_the_subject_become_spaces(settings: Settings) -> None:
+    """A line break in the subject must not start another header (#599)."""
+    message = mail.build_message(
+        relay(settings), "a@example.org", "Titel\r\nBcc: x@example.org\x00\tEnde", "Text"
+    )
+
+    assert message["Subject"] == "Titel Bcc: x@example.org Ende"
+    assert message["Bcc"] is None
+    assert mail.build_message(relay(settings), "a@example.org", "Gruss", "T")["Subject"] == "Gruss"

@@ -1,0 +1,239 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# English texts of the services of the committee module "Ausschuss" (#592): messages, names of
+# fields and events of the history. One file per area keeps parallel changes apart.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Das Ende liegt vor dem Beginn."
+msgstr "The end is before the start."
+
+msgid "Das Protokoll ist abgeschlossen und kann nicht mehr geändert werden. Zum Ändern muss die Sitzung wieder geöffnet werden."
+msgstr "The minutes are closed and can no longer be changed. Reopen the meeting to change them."
+
+msgid "Der Punkt wurde inzwischen von jemand anderem geändert. Er ist neu geladen, bitte prüfen und noch einmal versuchen."
+msgstr "Somebody else has changed the item in the meantime. It has been reloaded, please check and try again."
+
+msgid "Stimmen können nicht negativ sein."
+msgstr "Votes cannot be negative."
+
+msgid "Der Betrag ist keine Zahl."
+msgstr "The amount is not a number."
+
+msgid "Der Betrag ist zu groß."
+msgstr "The amount is too large."
+
+msgid "Der Beschluss"
+msgstr "The decision"
+
+msgid "Die Bedingung"
+msgstr "The condition"
+
+msgid "Dieser Beschluss kann nicht ersetzt werden."
+msgstr "This decision cannot be replaced."
+
+msgid "Der Punkt gehört nicht zu dieser Sitzung."
+msgstr "The item does not belong to this meeting."
+
+msgid "Thema"
+msgstr "Topic"
+
+msgid "Online-Link"
+msgstr "Online link"
+
+msgid "Protokollführung"
+msgstr "Minute taker"
+
+msgid "Vorbereitung"
+msgstr "Preparation"
+
+msgid "Vertraulich"
+msgstr "Confidential"
+
+msgid "Gewünscht für"
+msgstr "Wanted for"
+
+msgid "Beschluss"
+msgstr "Decision"
+
+msgid "Ja-Stimmen"
+msgstr "Votes in favour"
+
+msgid "Nein-Stimmen"
+msgstr "Votes against"
+
+msgid "Enthaltungen"
+msgstr "Abstentions"
+
+msgid "Betrag"
+msgstr "Amount"
+
+msgid "Bedingung"
+msgstr "Condition"
+
+msgid "Teilnahme geändert"
+msgstr "Attendance changed"
+
+msgid "Wieder geöffnet"
+msgstr "Reopened"
+
+msgid "Verschoben"
+msgstr "Moved"
+
+msgid "Auf die Tagesordnung gesetzt"
+msgstr "Put on the agenda"
+
+msgid "Wieder offen"
+msgstr "Open again"
+
+msgid "Ersetzt"
+msgstr "Replaced"
+
+msgid "Sitzung"
+msgstr "Meeting"
+
+msgid "Tagesordnungspunkt"
+msgstr "Agenda item"
+
+msgid "Die Vorbereitung"
+msgstr "The preparation"
+
+msgid "Die Rubrik gehört zu einer anderen Sitzung."
+msgstr "The rubric belongs to another meeting."
+
+msgid "Ein vertraulicher Punkt mit Beschlüssen, Aufgaben oder Dokumenten kann nicht gelöscht werden. Sie müssen zuerst entfernt werden."
+msgstr "A confidential item with decisions, tasks or documents cannot be deleted. Remove them first."
+
+msgid "Dieses Thema steht schon auf einer Tagesordnung oder ist erledigt."
+msgstr "This topic is already on an agenda or is done."
+
+msgid "Der Online-Link"
+msgstr "The online link"
+
+msgid "Der Online-Link muss mit http:// oder https:// beginnen."
+msgstr "The online link must start with http:// or https://."
+
+msgid "Die Sitzung hat Beschlüsse und kann nicht in ein anderes Jahr verlegt werden."
+msgstr "The meeting has decisions and cannot be moved to another year."
+
+msgid "Aus dem Status „{status}“ geht es nicht nach „{target}“."
+msgstr "A meeting cannot go from \"{status}\" to \"{target}\"."
+
+msgid "Nur ein Protokoll in der Durchsicht lässt sich abschließen."
+msgstr "Only minutes under review can be closed."
+
+msgid "Die Begründung"
+msgstr "The reason"
+
+msgid "Nur ein abgeschlossenes Protokoll lässt sich wieder öffnen."
+msgstr "Only closed minutes can be reopened."
+
+msgid "Die Person fehlt."
+msgstr "The person is missing."
+
+msgid "Geplant"
+msgstr "Planned"
+
+msgid "In Durchsicht"
+msgstr "Under review"
+
+msgid "Wartet auf Unterschriften"
+msgstr "Awaiting signatures"
+
+msgid "Die Rubrik kann nicht entfernt werden."
+msgstr "The rubric cannot be removed."
+
+msgid "Erwartet"
+msgstr "Expected"
+
+msgid "Anwesend"
+msgstr "Present"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Entschuldigt"
+msgstr "Excused"
+
+msgid "Abwesend"
+msgstr "Absent"
+
+msgid "Gast"
+msgstr "Guest"
+
+msgid "Ein eingeplantes Thema lässt sich nicht von Hand ändern."
+msgstr "A scheduled topic cannot be changed by hand."
+
+msgid "Ein Thema wird über die Tagesordnung eingeplant oder zurückgestellt."
+msgstr "A topic is scheduled or postponed through the agenda."
+
+msgid "Die nächste Sitzung lässt sich nur beim Abschließen anlegen."
+msgstr "The next meeting can only be planned while closing."
+
+msgid "Die nächste Sitzung muss nach dieser liegen."
+msgstr "The next meeting must be after this one."
+
+msgid "Die Liste ist zu lang."
+msgstr "The list is too long."
+
+msgid "Jede Person darf nur einmal in der Liste stehen."
+msgstr "Each person may appear only once in the list."
+
+msgid "Punkte ohne Ergebnis: {count}"
+msgstr "Items without a result: {count}"
+
+msgid "Aufgaben ohne Person: {count}"
+msgstr "Tasks without a person: {count}"
+
+msgid "Es ist keine nächste Sitzung geplant."
+msgstr "No next meeting is planned."
+
+msgid "Dafür fehlt das Recht, Protokolle freizugeben."
+msgstr "You lack the right to release minutes."
+
+msgid "Datum der Sitzung"
+msgstr "Date of the meeting"
+
+msgid "Ersetzt durch"
+msgstr "Replaced by"
+
+msgid "Angenommen"
+msgstr "Accepted"
+
+msgid "Abgelehnt"
+msgstr "Rejected"
+
+msgid "Nummer vergeben"
+msgstr "Number given"
+
+msgid "Dieser Platz gehört nicht zur Besetzung."
+msgstr "This seat is not part of the line-up."
+
+msgid "Der Titel lässt sich nach dem Abschluss der Sitzung nicht mehr ändern."
+msgstr "The title can no longer be changed once the meeting is closed."
+
+msgid "Der Punkt lässt sich nach dem Abschluss der Sitzung nicht mehr ändern."
+msgstr "The item can no longer be changed once the meeting is closed."
+
+msgid "Eine Person ist ein Mitglied, ein Platz oder ein Name."
+msgstr "A person is a member, a seat or a name."
+
+msgid "Ein nummerierter Beschluss kann nicht gelöscht werden. Heben Sie ihn stattdessen auf oder ersetzen Sie ihn."
+msgstr "A numbered decision cannot be deleted. Revoke or replace it instead."
+
+msgid "(noch ohne Nummer)"
+msgstr "(no number yet)"
+
+msgid "Themen lassen sich nur in eine geplante oder laufende Sitzung aufnehmen."
+msgstr "Topics can only be taken into a planned or running meeting."
+
+msgid "Es ist kein Thema genannt."
+msgstr "No topic is named."
+
+msgid "Ein Thema ist mehrfach genannt."
+msgstr "A topic is listed more than once."
+
+msgid "Für vertrauliche Themen fehlt das Recht."
+msgstr "The right for confidential topics is missing."

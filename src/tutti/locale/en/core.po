@@ -1001,8 +1001,8 @@ msgstr "Last with %(name)s, returned on %(date)s."
 msgid "Rücknahmebeleg drucken"
 msgstr "Print return receipt"
 
-msgid "Mit dem MCP-Server arbeitet dein KI-Assistent mit Tutti, etwa Noten suchen oder Ausleihen verbuchen. Er darf alles, was du in Tutti darfst, und Änderungen stehen unter deinem Namen im Protokoll."
-msgstr "With the MCP server, your AI assistant works with Tutti, for example to search sheet music or record loans. It may do everything you may do in Tutti, and changes appear under your name in the history."
+msgid "Mit dem MCP-Server arbeitet dein KI-Assistent mit Tutti, etwa Noten suchen oder Ausleihen verbuchen. Er darf fast alles, was du in Tutti darfst, und Änderungen stehen unter deinem Namen im Protokoll. Im Ausschuss bekommt er vertrauliche Punkte nie zu sehen und kann Protokolle weder abschließen noch an den Ausschuss senden."
+msgstr "With the MCP server, your AI assistant works with Tutti, for example to search sheet music or record loans. It may do almost everything you may do in Tutti, and changes appear under your name in the history. In the committee it never sees confidential items and can neither close minutes nor send them to the committee."
 
 msgid "Eingerichtet für:"
 msgstr "Set up for:"
@@ -1740,3 +1740,34 @@ msgstr "To the start page of %(name)s"
 # Sidebar entry of the group start page (formerly "Übersicht")
 msgid "Startseite"
 msgstr "Home"
+
+msgid "Für dieses Modul läuft schon ein Export."
+msgstr "An export of this module is already running."
+
+msgid "Exportieren"
+msgstr "Export"
+
+
+msgid "Der Export ist ein ZIP mit den Daten von „%(module)s“: eine XLSX-Datei mit einem Blatt je Tabelle, dieselben Tabellen als CSV und die zugehörigen Dateien. Er liegt %(days)s Tage zum Download bereit."
+msgstr "The export is a ZIP with the data of “%(module)s”: one XLSX file with a sheet per table, the same tables as CSV and the files that belong to them. It is available for download for %(days)s days."
+
+msgid "Daten, für die dir ein Recht fehlt, stehen nicht im Export."
+msgstr "Data you lack a right for is left out of the export."
+
+msgid "Ein Export läuft gerade. Lade die Seite neu, bis er fertig ist. Dann kannst du einen neuen starten."
+msgstr "An export is running. Reload the page until it is done. Then you can start a new one."
+
+msgid "Bisherige Exporte"
+msgstr "Earlier exports"
+
+msgid "Noch kein Export gestartet."
+msgstr "No export started yet."
+
+msgid "wartet"
+msgstr "waiting"
+
+msgid "abgelaufen"
+msgstr "expired"
+
+msgid "fehlgeschlagen"
+msgstr "failed"

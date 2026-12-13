@@ -61,7 +61,13 @@ MHEAD = [
     "Bemerkungen",
 ]
 SHORT = ["Inventarnummer", "Schaden / Wartungsarbeit", "Gemeldet am", "Status", "Erledigt am"]
-NEXT_DUE = (today() + timedelta(days=90)).isoformat()
+
+
+def next_due_day() -> str:
+    """Returns a day 90 days ahead as ISO text, computed at call time and not while collecting."""
+    return (today() + timedelta(days=90)).isoformat()
+
+
 BASE = "/g/stadt/inventory/import"
 ANALYZE = "/api/v1/g/stadt/inventory/import/analyze"
 APPLY = "/api/v1/g/stadt/inventory/import/apply"
@@ -208,6 +214,7 @@ def test_suggest_plan_maps_the_short_header_names_too():
 
 def test_records_are_planned_for_items_of_the_file_and_written(db_session, group):
     """A row of a new item is planned and apply writes kind, status, days, cost, firm and note."""
+    next_due = next_due_day()
     row = mrow(
         reference="V-17",
         kind="Reparatur",
@@ -215,7 +222,7 @@ def test_records_are_planned_for_items_of_the_file_and_written(db_session, group
         cost="120,50",
         status="Erledigt",
         done="2026-01-20",
-        next_due=NEXT_DUE,
+        next_due=next_due,
         note="Neue Feder",
     )
     report = run(db_session, group, sheets(row))
@@ -236,7 +243,7 @@ def test_records_are_planned_for_items_of_the_file_and_written(db_session, group
     assert record.done_on == date(2026, 1, 20)
     assert record.cost == Decimal("120.50")
     assert record.provider == "Musik Beispiel"
-    assert record.next_due_on == date.fromisoformat(NEXT_DUE)
+    assert record.next_due_on == date.fromisoformat(next_due)
     assert record.note == "Vorgang V-17\nNeue Feder"
     assert record.item_id == item_named(db_session, "IN-0001").id
 
@@ -469,16 +476,22 @@ def test_running_the_import_twice_does_not_duplicate_records(db_session, group):
 @pytest.mark.parametrize(
     ("row", "message"),
     [
-        (mrow(status="Offen", done="2026-01-12"), "Nur erledigte Einträge"),
-        (mrow(reported="2026-01-10", done="2026-01-05"), "Erledigt kann nicht vor der Meldung"),
-        (mrow(reported=(today() + timedelta(days=5)).isoformat()), "in der Zukunft"),
+        (lambda: mrow(status="Offen", done="2026-01-12"), "Nur erledigte Einträge"),
+        (
+            lambda: mrow(reported="2026-01-10", done="2026-01-05"),
+            "Erledigt kann nicht vor der Meldung",
+        ),
+        (lambda: mrow(reported=(today() + timedelta(days=5)).isoformat()), "in der Zukunft"),
     ],
 )
 def test_rows_the_service_check_rejects_are_errors_with_its_message(
     db_session, group, row, message
 ):
-    """Values that ``check_values`` refuses become an error row carrying the service message."""
-    report = run(db_session, group, sheets(row))
+    """Values that ``check_values`` refuses become an error row carrying the service message.
+
+    ``row`` builds the row at run time, so a relative date does not depend on the day of collecting.
+    """
+    report = run(db_session, group, sheets(row()))
 
     result = report.maintenance[0]
     assert result.action == "error"

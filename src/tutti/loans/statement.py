@@ -206,7 +206,7 @@ def open_of(ctx: GroupContext, person: Recipient, kind: LoanKind) -> Select[tupl
             Loan.returned_on.is_(None),
             person.where(),
         )
-        .order_by(Loan.issued_on)
+        .order_by(Loan.issued_on, Loan.created_at, Loan.id)
     )
 
 

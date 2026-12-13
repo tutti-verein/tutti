@@ -1,0 +1,71 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Beschlüsse" of the committee, the decision book (#597, show_decisions in decision_routes.py). Receives ``book``
+   (work_views.DecisionBook), ``filters``, ``problem`` (a filter value that could not be read), ``page_url`` and
+   ``csv_url`` (the export with the same filters). Decisions of confidential items are not in ``book`` for a reader
+   without the right. The book is read-only; decisions are noted and changed at the item of a meeting. #}
+{% extends "group_base.html" %}
+{% from "ausschuss/_work.html" import decision_li with context %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Beschlüsse") }}</h1>
+    <p>{{ _("Das Beschlussbuch des Ausschusses: jeder Beschluss mit Nummer, über alle Sitzungen hinweg.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ csv_url }}" download><i class="bi bi-download" aria-hidden="true"></i> {{ _("Als CSV exportieren") }}</a>
+  </div>
+</div>
+
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-6 col-xl-3">
+      <label class="form-label" for="decision-q">{{ _("Suche") }}</label>
+      <input class="form-control" id="decision-q" name="q" type="search" maxlength="200" value="{{ filters.q }}" placeholder="{{ _("Text oder Bedingung") }}">
+    </div>
+    <div class="col-6 col-md-3 col-xl-2">
+      <label class="form-label" for="decision-year">{{ _("Jahr") }}</label>
+      <select class="form-select" id="decision-year" name="year">
+        <option value="">{{ _("Alle Jahre") }}</option>
+        {% for year in book.years %}<option value="{{ year }}" {{ "selected" if filters.year == year|string }}>{{ year }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3 col-xl-2">
+      <label class="form-label" for="decision-rubric">{{ _("Rubrik") }}</label>
+      <select class="form-select" id="decision-rubric" name="rubric">
+        <option value="">{{ _("Alle Rubriken") }}</option>
+        {% for id, name in book.rubrics %}<option value="{{ id }}" {{ "selected" if filters.rubric == id|string }}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-6 col-md-3 col-xl-2">
+      <label class="form-label" for="decision-min">{{ _("Betrag ab") }}</label>
+      <input class="form-control" id="decision-min" name="amount_min" inputmode="decimal" maxlength="24" value="{{ filters.amount_min }}">
+    </div>
+    <div class="col-6 col-md-3 col-xl-2">
+      <label class="form-label" for="decision-max">{{ _("Betrag bis") }}</label>
+      <input class="form-control" id="decision-max" name="amount_max" inputmode="decimal" maxlength="24" value="{{ filters.amount_max }}">
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+  <div class="form-check nw-list-filter-check mt-2">
+    <input class="form-check-input" type="checkbox" id="decision-open" name="open" value="1" {{ "checked" if filters.open == "1" }}>
+    <label class="form-check-label" for="decision-open">{{ _("Auch Beschlüsse aus Sitzungen, die noch nicht abgeschlossen sind") }}</label>
+  </div>
+</form>
+
+{% if problem %}<div class="alert alert-warning mt-3" role="status">{{ problem }}</div>{% endif %}
+
+<p class="nw-count mt-3">{{ ngettext("%(num)s Beschluss gefunden", "%(num)s Beschlüsse gefunden", book.found) }}{% if book.total_amount is not none %} · {{ _("Summe der angenommenen Beträge") }}: {{ book.total_amount|money_grouped }}{% endif %}{% if book.found > book.views|length %} · {{ _("Gezeigt werden die ersten %(num)s, die Filter grenzen das ein.", num=book.views|length) }}{% endif %}</p>
+{% if book.views %}
+<ul class="nw-list">
+  {% for view in book.views %}{{ decision_li(view, page_url, false, base, false, true) }}{% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-journal-check" aria-hidden="true"></i>
+  <strong>{{ _("Keine Beschlüsse gefunden.") }}</strong>
+  <p>{{ _("Beschlüsse werden am Punkt einer Sitzung notiert und beim Abschluss des Protokolls nummeriert.") }}</p>
+</div>
+{% endif %}
+{% endblock %}

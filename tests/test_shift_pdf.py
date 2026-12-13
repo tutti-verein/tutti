@@ -468,6 +468,26 @@ def test_print_view_offers_a4_and_a3_and_shows_an_svg_logo(
     assert "Sa 03.07.2027" in page.text
 
 
+def test_print_view_puts_the_table_of_each_day_in_a_scroll_container(
+    db_session: Session,
+    group: Group,
+    project: PlanningProject,
+    client: TestClient,
+    settings: Settings,
+) -> None:
+    """A table with many areas scrolls sideways on a phone instead of being cut off (#689)."""
+    fill_day(db_session, group, project, FEST, areas=6, blocks=2, helpers=4)
+    member = add_member(db_session, group, make_user(db_session, "Max Mitglied"), Role.MEMBER)
+    db_session.commit()
+    log_in(client, member.user, settings)
+
+    page = client.get(f"{ORG}/projects/{project.id}/shifts/print", params={"day": FEST.isoformat()})
+
+    assert page.status_code == 200
+    assert re.search(r'<div class="table-scroll">\s*<table class="shift-plan">', page.text)
+    assert page.text.count('class="table-scroll"') == page.text.count('class="shift-plan"')
+
+
 # --- Marks of the working copy (#614) -----------------------------------------------------------
 
 

@@ -46,6 +46,30 @@ def file_key(attachment: InventoryAttachment) -> str:
     return attachment_key(attachment.group_id, attachment.item_id, attachment.stored_name)
 
 
+def archive_name(attachment: InventoryAttachment) -> str:
+    """Name of the file of an attachment in the export archive, shared by JSON and tables.
+
+    The id keeps equal file names apart, the original name stays readable. The result has at most
+    80 characters (the limit of ``readable``) and keeps the extension, so the archive writer does
+    not change it again.
+
+    :param attachment: The attachment.
+    :return: ``<id>-<name>``, without a folder.
+    """
+    from tutti.groups.account_export import readable  # lazy: the export imports the registry
+
+    prefix = f"{attachment.id}-"
+    name = readable(attachment.filename, "datei")
+    room = 80 - len(prefix)
+    if len(name) > room:
+        stem, dot, suffix = name.rpartition(".")
+        if not dot or len(suffix) >= room:
+            name = name[:room]
+        else:
+            name = f"{stem[: room - len(suffix) - 1]}.{suffix}"
+    return prefix + name
+
+
 def preview_key(attachment: InventoryAttachment) -> str | None:
     """Key of the preview of an attachment.
 

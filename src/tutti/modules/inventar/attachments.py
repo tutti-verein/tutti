@@ -128,6 +128,7 @@ def attachments_of(
             InventoryAttachment.kind.desc(),
             InventoryAttachment.position,
             InventoryAttachment.created_at,
+            InventoryAttachment.id,
         )
     )
     result: dict[uuid.UUID, list[InventoryAttachment]] = {}
@@ -369,7 +370,9 @@ def _pick_cover(db: Session, item_id: uuid.UUID) -> None:
             InventoryAttachment.kind == AttachmentKind.PHOTO,
             _not_from_report(),
         )
-        .order_by(InventoryAttachment.position, InventoryAttachment.created_at)
+        .order_by(
+            InventoryAttachment.position, InventoryAttachment.created_at, InventoryAttachment.id
+        )
         .limit(1)
     )
     if successor is not None:

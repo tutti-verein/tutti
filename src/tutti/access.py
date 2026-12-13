@@ -22,7 +22,7 @@ context, so a foreign id fails with 404 before the route body runs.
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -42,6 +42,7 @@ from tutti.i18n import N_, _, _l
 from tutti.models import (
     AccountState,
     Group,
+    GroupSlugAlias,
     Membership,
     Role,
     RolePermission,
@@ -73,6 +74,9 @@ class GroupContext:
     # False for an app admin who opens a group without being its member; the membership is then
     # a stand-in that is never stored (no instruments, no roles)
     is_member: bool = True
+    # True for a call through the MCP server (an AI assistant acts for the member): the
+    # permissions marked ``assistant_blocked`` in the catalog are missing from ``permissions``
+    assistant: bool = False
 
     @property
     def role(self) -> Role:
@@ -128,6 +132,20 @@ def mark_seen(db: DbSession, membership: Membership) -> None:
         db.commit()
 
 
+class GroupRenamedError(Exception):
+    """Raised when a path names a former slug of a group the user may open (#830)."""
+
+    def __init__(self, old_slug: str, new_slug: str) -> None:
+        """Remembers both slugs; ``main.redirect_renamed_group`` builds the redirect.
+
+        :param old_slug: Slug from the path.
+        :param new_slug: Current slug of the group.
+        """
+        super().__init__(old_slug, new_slug)
+        self.old_slug = old_slug
+        self.new_slug = new_slug
+
+
 def load_group_context(
     slug: str,
     user: User,
@@ -135,6 +153,7 @@ def load_group_context(
     request: Request | None = None,
     *,
     write_allowed: bool = False,
+    assistant: bool = False,
 ) -> GroupContext:
     """Loads the group of the path and checks that the user is a member or the app admin.
 
@@ -149,14 +168,28 @@ def load_group_context(
         is checked for writing.
     :param write_allowed: Skip the write check for routes that must work in a read-only account,
         such as leaving the group.
+    :param assistant: The call comes from an AI assistant through the MCP server: the permissions
+        marked ``assistant_blocked`` are taken away, for the app admin too, so everything that asks
+        ``ctx.can`` treats the member as one without them (#602).
     :return: Context with group, user, membership and permissions.
     :raises HTTPException: 404 when the group does not exist, the user is neither member nor app
         admin or the account is marked for deletion, 403 for writing in a read-only account.
+    :raises GroupRenamedError: When the slug is a former one of a group the user may open.
     """
     # Read fresh: rights_version decides whether cached permissions still hold
     group = db.scalar(
         select(Group).where(Group.slug == slug).execution_options(populate_existing=True)
     )
+    renamed = False
+    if group is None:
+        # A former slug (#830): only a user who may open the group learns where it went
+        group = db.scalar(
+            select(Group)
+            .join(GroupSlugAlias, GroupSlugAlias.group_id == Group.id)
+            .where(GroupSlugAlias.slug == slug)
+            .execution_options(populate_existing=True)
+        )
+        renamed = group is not None
     if group is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
 
@@ -169,6 +202,11 @@ def load_group_context(
     state = group.account.state
     if state == AccountState.DELETION:
         raise HTTPException(status.HTTP_404_NOT_FOUND)
+    if renamed:
+        # Same checks as above passed, so the redirect shows nothing an outsider could not see
+        if request is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+        raise GroupRenamedError(slug, group.slug)
     if (
         state == AccountState.READ_ONLY
         and request is not None
@@ -179,16 +217,58 @@ def load_group_context(
     set_actor(db, user)
     if user.is_admin:
         # The admin of the instance holds every permission in every group
+        granted = all_permission_keys()
         if membership is None:
             stand_in = Membership(user_id=user.id, group_id=group.id)
-            return GroupContext(group, user, stand_in, all_permission_keys(), is_member=False)
+            return GroupContext(
+                group, user, stand_in, _for_caller(granted, assistant), False, assistant
+            )
         mark_seen(db, membership)
-        return GroupContext(group, user, membership, all_permission_keys())
+        return GroupContext(
+            group, user, membership, _for_caller(granted, assistant), True, assistant
+        )
     if membership is None:  # pragma: no cover - ruled out above, keeps the type checker sure
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     mark_seen(db, membership)
     shared = getattr(request.app.state, "shared", None) if request is not None else None
-    return GroupContext(group, user, membership, permissions_of(db, group, membership, shared))
+    granted = permissions_of(db, group, membership, shared)
+    return GroupContext(group, user, membership, _for_caller(granted, assistant), True, assistant)
+
+
+def _for_caller(granted: frozenset[str], assistant: bool) -> frozenset[str]:
+    """Takes away what an AI assistant never holds (#602), the one place that decides it.
+
+    :param granted: Permissions of the member.
+    :param assistant: Whether the call comes through the MCP server.
+    :return: ``granted``, without the permissions marked ``assistant_blocked`` for an assistant.
+    """
+    if not assistant:
+        return granted
+    # Imported here: the module registry imports this module
+    from tutti.modules import all_permissions
+
+    return granted - {p.key for p in all_permissions() if p.assistant_blocked}
+
+
+def is_assistant_call() -> bool:
+    """Tells whether the request comes through the MCP server, for routes without a group context.
+
+    ``False`` in the app users reach. The MCP server replaces this dependency (``gateway.py``), so
+    ``GET /me`` there lists the rights an assistant holds, without those marked
+    ``assistant_blocked`` (#602). Nothing in a request can set it.
+
+    :return: ``False``.
+    """
+    return False
+
+
+def without_assistant_blocked(granted: Iterable[str]) -> list[str]:
+    """Takes the permissions an assistant never holds out of a list, for ``GET /me``.
+
+    :param granted: Permission keys.
+    :return: The keys without those marked ``assistant_blocked``, sorted.
+    """
+    return sorted(_for_caller(frozenset(granted), True))
 
 
 def all_permission_keys() -> frozenset[str]:

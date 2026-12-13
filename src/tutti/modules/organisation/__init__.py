@@ -30,6 +30,8 @@ from tutti.modules.organisation.access import (
     WRITE,
 )
 from tutti.modules.organisation.calendar import CALENDAR_KINDS, calendar_entries
+from tutti.modules.organisation.committee_links import PROJECT_LINKS
+from tutti.modules.organisation.export_restrict import restrict_organisation
 from tutti.modules.organisation.history import (
     PROJECT_HISTORY_KIND,
     REQUEST_HISTORY_KIND,
@@ -37,6 +39,7 @@ from tutti.modules.organisation.history import (
 )
 from tutti.modules.organisation.mine import MINE_PATH, personal_tiles
 from tutti.modules.organisation.module_links import RESERVATION_SOURCE
+from tutti.modules.organisation.personal import PERSONAL_TASKS, TASK_TARGET
 from tutti.modules.organisation.stats import (
     STAT_FIGURES,
     overview_charts,
@@ -44,6 +47,7 @@ from tutti.modules.organisation.stats import (
     stat_snapshot,
 )
 from tutti.modules.organisation.suggest import FIELDS as SUGGEST_FIELDS
+from tutti.modules.organisation.table_export import TABLE_SCHEMAS, organisation_tables
 from tutti.modules.organisation.transfer import ACCOUNT_TRANSFER
 from tutti.permissions import Permission
 
@@ -104,6 +108,7 @@ def _load_api_routers() -> list[APIRouter]:
     from tutti.modules.organisation.bring_api import router as bring_router
     from tutti.modules.organisation.bring_slip_api import router as bring_slip_router
     from tutti.modules.organisation.checklist_api import router as checklist_router
+    from tutti.modules.organisation.committee_api import router as committee_router
     from tutti.modules.organisation.contact_api import router as contact_router
     from tutti.modules.organisation.document_api import router as document_router
     from tutti.modules.organisation.helper_api import router as helper_router
@@ -122,6 +127,7 @@ def _load_api_routers() -> list[APIRouter]:
         task_router,
         milestone_router,
         checklist_router,
+        committee_router,
         note_router,
         document_router,
         contact_router,
@@ -179,6 +185,10 @@ MODULE = ModuleSpec(
     load_personal_routers=_load_personal_routers,
     load_personal_api_routers=_load_personal_api_routers,
     personal_tiles=personal_tiles,
+    personal_tasks=PERSONAL_TASKS,
+    task_target=TASK_TARGET,
+    # The committee links items and decisions to projects and reads their state (#772)
+    project_links=PROJECT_LINKS,
     role=ModuleRole("organisation", "Organisation"),
     permissions=(
         Permission(READ, _l("Projekte, Zeitpläne und Checklisten ansehen"), for_members=True),
@@ -330,4 +340,15 @@ MODULE = ModuleSpec(
     # Own tasks, shifts and event days in the personal calendar subscription (#604)
     calendar_kinds=CALENDAR_KINDS,
     calendar_entries=calendar_entries,
+    # The setup right of the module, as for its templates (#728)
+    export_permission=TEMPLATES,
+    # Rights beyond reading and setting up that the export of this module alone looks at: those
+    # of the card index, the shift plan and the feedback, and the read rights of the modules whose
+    # objects projects reserve or link (inventory, score archive). Without one, the matching
+    # tables, columns, rows and files are left out (``export_restrict.py``)
+    export_rights=(HELPERS, SHIFTS, FEEDBACK, "inventar.lesen", "noten.lesen"),
+    export_restrict=restrict_organisation,
+    # Everything the planning stores as tables for the readable export (#728)
+    table_export=organisation_tables,
+    table_schemas=TABLE_SCHEMAS,
 )

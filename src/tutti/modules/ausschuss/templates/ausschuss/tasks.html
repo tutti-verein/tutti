@@ -1,0 +1,97 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Page "Aufgaben" of the committee (#597, show_tasks in task_routes.py). Receives ``page`` (work_views.TasksPage:
+   rows, counts, filter, people, meetings, projects), ``base``, ``page_url``, ``return_url``. Changing a task and
+   handing it over are modals (#760) filled by committee-work.js; a reader without ``ausschuss.schreiben`` sees the
+   list only. Tasks of confidential items are not in ``page`` for a reader without the right. #}
+{% extends "group_base.html" %}
+{% from "ausschuss/_work.html" import task_li, task_modal with context %}
+{% block scripts %}{% if ctx.can("ausschuss.schreiben") %}<script src="{{ url_for('static', path='js/committee-work.js') }}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set can_write = ctx.can("ausschuss.schreiben") %}
+{% set filter_labels = {"open": _("Offen"), "overdue": _("Überfällig"), "done": _("Erledigt"), "all": _("Alle")} %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Aufgaben") }}</h1>
+    <p>{{ _("Alles, was in den Sitzungen des Ausschusses verteilt wurde, über alle Sitzungen hinweg.") }}</p>
+  </div>
+</div>
+
+<p class="nw-count">
+  <span class="nw-badge nw-badge-accent">{{ ngettext("%(num)s offen", "%(num)s offen", page.counts.open) }}</span>
+  {% if page.counts.overdue %}<span class="nw-badge nw-badge-danger"><i class="bi bi-exclamation-circle" aria-hidden="true"></i> {{ ngettext("%(num)s überfällig", "%(num)s überfällig", page.counts.overdue) }}</span>{% endif %}
+</p>
+
+<form method="get" action="{{ page_url }}" class="nw-filters" role="search">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="task-filter-status">{{ _("Stand") }}</label>
+      <select class="form-select" id="task-filter-status" name="status">
+        {% for key in status_filters %}<option value="{{ key }}" {{ "selected" if key == page.status }}>{{ filter_labels[key] }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="task-filter-person">{{ _("Person") }}</label>
+      <select class="form-select" id="task-filter-person" name="person">
+        <option value="">{{ _("Alle Personen") }}</option>
+        {% for id, name in page.members %}<option value="{{ id }}" {{ "selected" if page.person == id|string }}>{{ name }}</option>{% endfor %}
+        {% for name in page.names %}<option value="name:{{ name }}" {{ "selected" if page.person == "name:" ~ name }}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-3">
+      <label class="form-label" for="task-filter-meeting">{{ _("Sitzung") }}</label>
+      <select class="form-select" id="task-filter-meeting" name="meeting">
+        <option value="">{{ _("Alle Sitzungen") }}</option>
+        {% for id, title, day in page.meetings %}<option value="{{ id }}" {{ "selected" if page.meeting == id|string }}>{{ day|date_de }} · {{ title }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+<p class="nw-count mt-3">{{ ngettext("%(num)s Aufgabe gefunden", "%(num)s Aufgaben gefunden", page.found) }}{% if page.found > page.rows|length %} · {{ _("Gezeigt werden die ersten %(num)s, die Filter grenzen das ein.", num=page.rows|length) }}{% endif %}</p>
+{% if page.rows %}
+<ul class="nw-list nw-task-list">
+  {% for row in page.rows %}{{ task_li(row, return_url, can_write, true, base, false, page.projects) }}{% endfor %}
+</ul>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-list-check" aria-hidden="true"></i>
+  <strong>{{ _("Keine Aufgaben gefunden.") }}</strong>
+  <p>{{ _("Aufgaben entstehen am Punkt einer Sitzung, im Protokoll.") }}</p>
+</div>
+{% endif %}
+
+{% if can_write %}
+{{ task_modal(page.members, page.seats, base) }}
+{% if page.projects %}
+<div class="modal fade" id="handover-modal" tabindex="-1" aria-labelledby="handover-title" aria-hidden="true">
+  <div class="modal-dialog modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/tasks">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="handover-title">{{ _("An Projekt übergeben") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p><strong data-handover-name></strong></p>
+        <p>{{ _("Die Aufgabe wird im Projekt zur Aufgabe, hier gilt sie dann als erledigt und verweist dorthin.") }}</p>
+        <p class="form-text">{{ _("Im Projekt bekommt sie die erste zuständige Person, Frist und Notiz.") }}</p>
+        <label class="form-label" for="handover-project">{{ _("Projekt") }}</label>
+        <select class="form-select" id="handover-project" name="project" required>
+          <option value="">{{ _("Projekt wählen") }}</option>
+          {% for project in page.projects %}<option value="{{ project.id }}">{{ project.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Übergeben") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

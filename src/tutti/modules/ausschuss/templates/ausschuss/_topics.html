@@ -1,0 +1,219 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Parts of the topic store of the committee (#598): the shared dialog "Thema", a topic as a row, the suggestions on the
+   page of a planned meeting and the two lists at the end of the minutes. Import with context:
+   ``from "ausschuss/_topics.html" import ... with context``. Rows are ``topic_views.TopicRow``; the dialog is filled by
+   ``static/js/committee-topics.js`` from the ``data-topic`` JSON of the button that opens it, so one dialog serves
+   every row. Confidential topics are not in the data for a reader without the right. #}
+
+{# One topic. ``can_write`` shows the buttons; ``pick`` adds the box to choose it for an agenda (form ``take-form``). #}
+{% from "ausschuss/_responsibles.html" import responsibles_text with context %}
+{% macro topic_li(row, return_to, can_write=false, pick=false, base="", show_rubric=false) %}
+{% set topic = row.topic %}
+{% set back = return_to if "#" in return_to else return_to ~ "#topic-" ~ topic.id %}
+{% set takeable = topic.status.value in ("requested", "deferred") %}
+<li class="nw-row nw-topic" id="topic-{{ topic.id }}">
+  {% if pick and can_write and takeable %}
+  <div class="form-check nw-topic-pick">
+    <input class="form-check-input" type="checkbox" form="take-form" name="topic_ids" value="{{ topic.id }}" id="pick-{{ topic.id }}" data-topic-pick>
+    <label class="form-check-label nw-topic-pick-label" for="pick-{{ topic.id }}">{{ _("„%(title)s“ für die Tagesordnung auswählen", title=topic.title) }}</label>
+  </div>
+  {% endif %}
+  <div class="nw-grow">
+    <a class="nw-topic-title nw-touch-link" href="{{ base }}/topics/{{ topic.id }}"><strong>{{ topic.title }}</strong></a>
+    <span class="nw-task-badges">
+      {% if topic.status.value == "deferred" %}<span class="nw-badge nw-badge-warn">{{ status_labels["deferred"] }}</span>
+      {% elif topic.status.value == "scheduled" %}<span class="nw-badge nw-badge-accent">{{ status_labels["scheduled"] }}</span>
+      {% elif topic.status.value == "done" %}<span class="nw-badge nw-badge-ok">{{ status_labels["done"] }}</span>
+      {% else %}<span class="nw-badge nw-badge-muted">{{ status_labels["requested"] }}</span>{% endif %}
+      {% if topic.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+      {% if topic.is_motion %}<span class="nw-badge nw-badge-accent"><i class="bi bi-chat-square-text" aria-hidden="true"></i> {{ _("Antrag") }}</span>{% endif %}
+    </span>
+    {% if topic.is_motion %}<small class="d-block nw-muted">{{ _("Antragsteller") }}: {{ topic.motion_by or "–" }}{% if topic.received_on %} · {{ _("eingegangen am %(day)s", day=topic.received_on|date_de) }}{% endif %}</small>{% endif %}
+    <small class="d-block nw-muted">
+      {%- if show_rubric and row.rubric_name %}{{ row.rubric_name }} · {% endif -%}
+      {%- if row.requested_by %}<i class="bi bi-person" aria-hidden="true"></i> {{ _("eingereicht von %(name)s", name=row.requested_by) }}{% else %}{{ _("Einreicher unbekannt") }}{% endif -%}
+      {%- if row.wanted %} · <i class="bi bi-calendar" aria-hidden="true"></i> {{ _("gewünscht: %(when)s", when=row.wanted) }}{% endif -%}
+    </small>
+    {% if row.responsibles %}<small class="d-block nw-muted"><i class="bi bi-people" aria-hidden="true"></i> {{ _("Verantwortlich") }}: {{ responsibles_text(row.responsibles, row.responsibles|map(attribute="membership_id")|reject("in", row.own_ids)|list) }}</small>{% endif %}
+    {% if topic.description %}<div class="nw-prep">{{ topic.description|markdown(text_linker(bylaw_links, none)) }}</div>{% endif %}
+  </div>
+  {% if can_write %}
+  <div class="nw-setup-row-actions">
+    {% if topic.status.value in ("requested", "deferred") %}
+    <form method="post" action="{{ base }}/topics/{{ topic.id }}/status">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ back }}">
+      <input type="hidden" name="status" value="done">
+      <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("„%(title)s“ als erledigt abhaken", title=topic.title) }}" title="{{ _("Erledigt") }}"><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+    </form>
+    {% elif topic.status.value == "done" %}
+    <form method="post" action="{{ base }}/topics/{{ topic.id }}/status">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ back }}">
+      <input type="hidden" name="status" value="requested">
+      <button class="btn btn-outline-secondary nw-icon-btn" aria-label="{{ _("„%(title)s“ wieder öffnen", title=topic.title) }}" title="{{ _("Wieder öffnen") }}"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i></button>
+    </form>
+    {% endif %}
+    <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#topic-modal" data-topic="{{ row.payload|tojson|forceescape }}" data-return="{{ back }}" aria-label="{{ _("„%(title)s“ ändern", title=topic.title) }}" title="{{ _("Ändern") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+    <form method="post" action="{{ base }}/topics/{{ topic.id }}/delete" data-confirm="{{ _("Thema „%(title)s“ wirklich löschen?", title=topic.title) }}">
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      <button class="btn btn-outline-danger nw-icon-btn" aria-label="{{ _("„%(title)s“ löschen", title=topic.title) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </form>
+  </div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# The shared dialog "Thema": new (``data-new-topic``) and change (``data-topic``). ``page`` brings rubrics, planned meetings and the right for confidential topics. #}
+{% macro topic_modal(page, base) %}
+<div class="modal fade" id="topic-modal" tabindex="-1" aria-labelledby="topic-modal-title" aria-hidden="true" data-topic-modal>
+  <div class="modal-dialog modal-dialog-scrollable modal-fullscreen-sm-down">
+    <form class="modal-content" method="post" action="{{ base }}/topics" data-topic-form>
+      {% include "_csrf.html" %}
+      <input type="hidden" name="return_to" value="" data-field="return_to">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="topic-modal-title" data-title-new="{{ _("Thema einreichen") }}" data-title-edit="{{ _("Thema ändern") }}">{{ _("Thema einreichen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="topic-title">{{ _("Titel") }}</label>
+          <input class="form-control" id="topic-title" name="title" maxlength="200" required data-field="title">
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="topic-description">{{ _("Beschreibung") }}</label>
+          <textarea class="form-control" id="topic-description" name="description" rows="5" data-field="description"></textarea>
+          <p class="form-text">{{ _("Was ist der Hintergrund, was soll besprochen werden? Markdown ist möglich.") }}</p>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="topic-rubric">{{ _("Rubrik") }}</label>
+          <select class="form-select" id="topic-rubric" name="rubric" data-field="rubric">
+            <option value="">{{ _("Ohne Rubrik") }}</option>
+            {% for id, name in page.rubrics %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
+          </select>
+          <p class="form-text">{{ _("In dieser Rubrik steht der Punkt, wenn das Thema auf die Tagesordnung kommt.") }}</p>
+        </div>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Gewünscht für") }}</legend>
+          <div class="row g-2">
+            <div class="col-12">
+              <label class="form-label" for="topic-wanted-meeting">{{ _("Sitzung") }}</label>
+              <select class="form-select" id="topic-wanted-meeting" name="wanted_meeting" data-field="wanted_meeting">
+                <option value="">{{ _("Keine bestimmte Sitzung") }}</option>
+                {% for id, day, title in page.meetings %}<option value="{{ id }}">{{ day|date_de }}{% if title %} · {{ title }}{% endif %}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="topic-wanted-month">{{ _("oder Monat") }}</label>
+              <input class="form-control" type="month" id="topic-wanted-month" name="wanted_month" data-field="wanted_month">
+            </div>
+          </div>
+          <p class="form-text">{{ _("Leer: kein Wunsch. Das Thema wird dann vorgeschlagen, sobald es wartet.") }}</p>
+        </fieldset>
+        <fieldset class="mb-3">
+          <legend class="form-label fs-6">{{ _("Antrag eines Mitglieds") }}</legend>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="topic-motion" name="is_motion" value="1" data-field="is_motion">
+            <label class="form-check-label" for="topic-motion">{{ _("Das Thema ist ein Antrag an die Mitgliederversammlung") }}</label>
+          </div>
+          <div class="row g-2" data-motion-fields hidden>
+            <div class="col-12 col-sm-7">
+              <label class="form-label" for="topic-motion-by">{{ _("Antragsteller") }}</label>
+              <input class="form-control" id="topic-motion-by" name="motion_by" maxlength="200" data-field="motion_by">
+            </div>
+            <div class="col-12 col-sm-5">
+              <label class="form-label" for="topic-received-on">{{ _("Eingegangen am") }}</label>
+              <input class="form-control" type="date" id="topic-received-on" name="received_on" data-field="received_on">
+            </div>
+          </div>
+          <p class="form-text" data-motion-fields hidden>{{ _("Leer: heute. Ein Antrag, der nach Ablauf der Antragsfrist eingeht, wird als verspätet gekennzeichnet.") }}</p>
+        </fieldset>
+        {% if page.can_confidential %}
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="topic-confidential" name="confidential" value="1" data-field="confidential">
+          <label class="form-check-label" for="topic-confidential">{{ _("Vertraulich") }}</label>
+          <p class="form-text">{{ _("Nur für Berechtigte, nicht für KI-Assistenten") }}</p>
+        </div>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endmacro %}
+
+{# "Vorschläge aus dem Themenspeicher" on the page of a planned meeting; ``rows`` are ``topic_views.SuggestionRow``. #}
+{% macro suggestions(rows, total, meeting_id, return_to, base) %}
+<section class="nw-section" id="vorschlaege">
+  <h2>{{ _("Vorschläge aus dem Themenspeicher") }}</h2>
+  {% if rows %}
+  <p class="nw-muted">{{ _("Zuerst die Themen, die für diesen Zeitraum gewünscht sind, danach die, die am längsten warten.") }}</p>
+  <form method="post" action="{{ base }}/meetings/{{ meeting_id }}/topics">
+    {% include "_csrf.html" %}
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <ul class="nw-list">
+      {% for entry in rows %}
+      {% set topic = entry.row.topic %}
+      <li class="nw-row nw-topic">
+        <div class="form-check nw-topic-pick">
+          <input class="form-check-input" type="checkbox" name="topic_ids" value="{{ topic.id }}" id="suggest-{{ topic.id }}" data-topic-pick>
+          <label class="form-check-label nw-topic-pick-label" for="suggest-{{ topic.id }}">{{ _("„%(title)s“ aufnehmen", title=topic.title) }}</label>
+        </div>
+        <div class="nw-grow">
+          <a class="nw-topic-title nw-touch-link" href="{{ base }}/topics/{{ topic.id }}"><strong>{{ topic.title }}</strong></a>
+          <span class="nw-task-badges">
+            <span class="nw-badge {{ 'nw-badge-accent' if entry.reason.value == 'wanted' else ('nw-badge-warn' if entry.reason.value == 'deferred' else 'nw-badge-muted') }}">{{ entry.label }}</span>
+            {% if topic.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+          </span>
+          <small class="d-block nw-muted">
+            {%- if entry.row.rubric_name %}{{ entry.row.rubric_name }} · {% endif -%}
+            {%- if entry.reason.value == "deferred" %}{{ _("zurückgestellt seit %(day)s", day=topic.updated_at|date_de) }}{% elif entry.row.wanted %}{{ _("gewünscht: %(when)s", when=entry.row.wanted) }}{% else %}{{ _("eingereicht am %(day)s", day=topic.created_at|date_de) }}{% endif -%}
+            {%- if entry.row.requested_by %} · {{ _("von %(name)s", name=entry.row.requested_by) }}{% endif -%}
+          </small>
+          {% if topic.description %}<div class="nw-prep">{{ topic.description|markdown(text_linker(bylaw_links, none)) }}</div>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if total > rows|length %}<p class="nw-muted mt-2">{{ _("Gezeigt werden die ersten %(num)s von %(total)s Themen.", num=rows|length, total=total) }} <a href="{{ base }}/topics">{{ _("Alle Themen ansehen") }}</a></p>{% endif %}
+    <div class="nw-actions mt-3">
+      <button type="submit" class="btn btn-primary" data-topic-take disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _("Aufnehmen") }}</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="nw-muted mb-0">{{ _("Im Themenspeicher wartet kein Thema.") }} <a href="{{ base }}/topics">{{ _("Zu den Themen") }}</a></p>
+  {% endif %}
+</section>
+{% endmacro %}
+
+{# The end of the minutes: "Zurückgestellt" and "Gewünschte Themen"; the rows are ``topic_views.StoreTopic``. #}
+{% macro minutes_topics(deferred, wanted, base) %}
+{% for heading, rows, hint in ((_("Zurückgestellt"), deferred, _("Diese Themen sind nicht erledigt und warten im Themenspeicher.")), (_("Gewünschte Themen"), wanted, _("Eingereichte Themen, die noch keiner Sitzung zugeordnet sind."))) %}
+{% if rows %}
+<section class="nw-section" id="{{ 'zurueckgestellt' if loop.first else 'gewuenscht' }}">
+  <h2>{{ heading }}</h2>
+  <p class="nw-muted">{{ hint }}</p>
+  <ul class="nw-list">
+    {% for topic in rows %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        {% if topic.id %}<a class="nw-touch-link" href="{{ base }}/topics/{{ topic.id }}"><strong>{{ topic.title }}</strong></a>{% else %}<strong>{{ topic.title }}</strong>{% endif %}
+        {% if topic.confidential %}<span class="nw-badge nw-badge-warn"><i class="bi bi-lock" aria-hidden="true"></i> {{ _("Vertraulich") }}</span>{% endif %}
+        <small class="d-block nw-muted">
+          {%- if topic.rubric %}{{ topic.rubric }}{% endif -%}
+          {%- if topic.requested_by %}{{ " · " if topic.rubric }}{{ _("von %(name)s", name=topic.requested_by) }}{% endif -%}
+          {%- if topic.wanted %}{{ " · " if topic.rubric or topic.requested_by }}{{ _("gewünscht: %(when)s", when=topic.wanted) }}{% endif -%}
+        </small>
+        {% if topic.description %}<div class="nw-prep">{{ topic.description|markdown(text_linker(bylaw_links, none)) }}</div>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endfor %}
+{% endmacro %}

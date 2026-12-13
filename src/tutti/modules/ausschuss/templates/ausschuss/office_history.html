@@ -1,0 +1,72 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Chronicle of the offices (#753, office_history_page in election_routes.py): who held which office when, by office. Receives
+   ``groups`` (office_views.ChronicleGroup with the entries of the filter), ``offices`` and ``people`` (membership id, name) for the
+   filter, ``office_filter`` and ``person_filter`` (ids or none), ``total`` (entries without a filter), ``kind_labels``,
+   ``interim_kinds``, ``is_current`` and ``base``. Everyday page of the module menu, readable with ``ausschuss.lesen``. #}
+{% extends "group_base.html" %}
+{% block content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Ämterchronik") }}</h1>
+    <p>{{ _("Wer welches Amt wann innehatte, auch frühere Amtsinhaber. Grundlage für Jubiläen und Ehrungen.") }}</p>
+  </div>
+  <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ base }}/elections"><i class="bi bi-person-check" aria-hidden="true"></i> {{ _("Wahlen fällig") }}</a>
+  </div>
+</div>
+
+<form method="get" action="{{ base }}/office-history" class="nw-filters">
+  <div class="row g-2 align-items-end">
+    <div class="col-12 col-md">
+      <label class="form-label" for="chronicle-office">{{ _("Amt") }}</label>
+      <select class="form-select" id="chronicle-office" name="office">
+        <option value="">{{ _("Alle Ämter") }}</option>
+        {% for office in offices %}<option value="{{ office.id }}"{% if office_filter == office.id %} selected{% endif %}>{{ office.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md">
+      <label class="form-label" for="chronicle-person">{{ _("Person") }}</label>
+      <select class="form-select" id="chronicle-person" name="person">
+        <option value="">{{ _("Alle Personen") }}</option>
+        {% for member_id, member_name in people %}<option value="{{ member_id }}"{% if person_filter == member_id %} selected{% endif %}>{{ member_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-12 col-md-auto">
+      <button class="btn btn-outline-secondary w-100" type="submit">{{ _("Filtern") }}</button>
+    </div>
+  </div>
+</form>
+
+{% for group in groups %}
+<section class="nw-section" aria-labelledby="chronicle-{{ loop.index }}">
+  <h2 id="chronicle-{{ loop.index }}">{{ group.name }}{% if group.office %} <span class="nw-badge nw-badge-muted">{{ appointment_labels[group.office.appointment] }}</span>{% endif %}</h2>
+  <ol class="nw-list">
+    {% for entry in group.entries %}
+    {% set seat = entry.seat %}
+    <li class="nw-row">
+      <div class="nw-grow">
+        <strong>{{ entry.person or "–" }}</strong>
+        {% if is_current(seat) %}<span class="nw-badge nw-badge-ok">{{ _("im Amt") }}</span>{% endif %}
+        {% if seat.kind in interim_kinds %}<span class="nw-badge nw-badge-accent">{{ kind_labels[seat.kind] }}</span>{% endif %}
+        <small class="d-block nw-muted">
+          {{ entry.starts_on|date_de if entry.starts_on else "…" }} – {{ entry.ends_on|date_de if entry.ends_on else _("heute") }}
+          {% if seat.elected_until and is_current(seat) %} · {{ _("gewählt bis %(day)s", day=seat.elected_until|date_de) }}{% endif %}
+        </small>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% else %}
+<div class="nw-empty">
+  <i class="bi bi-clock-history" aria-hidden="true"></i>
+  {% if total %}
+  <strong>{{ _("Dazu gibt es keinen Eintrag.") }}</strong>
+  <p><a href="{{ base }}/office-history">{{ _("Alle Ämter zeigen") }}</a></p>
+  {% else %}
+  <strong>{{ _("Noch keine Ämter besetzt.") }}</strong>
+  <p>{{ _("Sobald die Besetzung Ämter nennt, steht hier, wer sie wann innehatte.") }}</p>
+  {% endif %}
+</div>
+{% endfor %}
+{% endblock %}

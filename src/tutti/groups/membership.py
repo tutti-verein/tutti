@@ -91,7 +91,7 @@ def users_without_membership(db: Session, group: Group) -> Sequence[User]:
         .where(User.id.not_in(members))
         .where(User.id.not_in(anywhere) | User.id.in_(same_account))
         .where(User.oidc_subject.not_like(f"{SERVICE_SUBJECT_PREFIX}%"))
-        .order_by(User.display_name.collate("german"), User.created_at.desc())
+        .order_by(User.display_name.collate("german"), User.created_at.desc(), User.id.desc())
     ).all()
 
 

@@ -465,6 +465,9 @@ MEMBERSHIP_ROUTES = (
     "/g/{slug}/inventory/mine/statement.pdf",
     # "Meine Aufgaben" (#444): the tasks assigned to the own membership
     "/g/{slug}/organisation/mine",
+    # The own tasks from the minutes and the list of all own tasks (#597)
+    "/g/{slug}/committee/mine",
+    "/g/{slug}/mine/tasks",
     # The calendar subscription (#604): the link of the own user, shown under "Für mich"
     "/g/{slug}/calendar",
     # The personal layout of the overview (#672) lives on the own membership
@@ -474,6 +477,12 @@ MEMBERSHIP_ROUTES = (
 # Routes that answer 404 for the objects of the sweep because these lack the stored data (no
 # uploaded file, logo, font, picture or receipt; the synonym is one of the whole installation)
 ROUTES_WITHOUT_DATA = {
+    # Signing and verifying (#756) need closed minutes and a line to sign or a reading right; the
+    # sample meeting is not closed and an app admin without membership has no line
+    "/g/{slug}/committee/meetings/{meeting_id}/sign",
+    "/g/{slug}/committee/meetings/{meeting_id}/verify",
+    # The sample general meeting is not closed, the minutes PDF for members exists only then (#755)
+    "/g/{slug}/committee/assemblies/{meeting_id}/minutes.pdf",
     "/g/{slug}/logo",
     "/g/{slug}/heading-font",
     "/g/{slug}/members/{membership_id}/avatar",
@@ -487,12 +496,26 @@ ROUTES_WITHOUT_DATA = {
     # The sample project document has no file in the store (#449)
     "/g/{slug}/organisation/documents/{document_id}/file",
     "/g/{slug}/organisation/documents/{document_id}/preview",
+    # The sample committee document is a link, without file and preview, and the sweep runs without
+    # a mail relay, so "An Ausschuss senden" answers 404 (#599)
+    "/g/{slug}/committee/documents/{committee_document_id}/file",
+    "/g/{slug}/committee/documents/{committee_document_id}/preview",
+    "/g/{slug}/committee/meetings/{meeting_id}/send",
+    # The dialog "Projekt verknüpfen" (#772) names the item or decision to link in the query; the
+    # sweep sends none, and a call without one is 404
+    "/g/{slug}/committee/meetings/{meeting_id}/project-search",
     "/g/{slug}/admin/instruments/{instrument_id}/synonyms/{synonym_id}/delete",
     # The sample setlist is a concert setlist, only repertoire folders have a table (#408)
     "/g/{slug}/setlists/{setlist_id}/toc.pdf",
     # A folder download job belongs to the member who asked, not even an app admin sees it (#408)
     "/g/{slug}/folder/{setlist_id}/exports/{export_id}",
     "/g/{slug}/folder/{setlist_id}/exports/{export_id}/file",
+} | {
+    # The sample export of one module (#728) has no ZIP in the store, and the sample belongs to
+    # one module only: the downloads of the others are 404 for it
+    route.path
+    for route in all_routes()
+    if route.path.startswith("/g/{slug}/admin/export/") and route.path.endswith("/download")
 }
 
 

@@ -248,7 +248,11 @@ def due_list(request: Request, ctx: InventoryWriteAccess, db: DbSession) -> HTML
                 InventoryMaintenance.kind == MaintenanceKind.REPAIR,
                 InventoryMaintenance.status.in_(OPEN_STATUSES),
             )
-            .order_by(InventoryMaintenance.reported_on)
+            .order_by(
+                InventoryMaintenance.reported_on,
+                InventoryMaintenance.created_at,
+                InventoryMaintenance.id,
+            )
         ):
             open_repairs.setdefault(record.item_id, record)
     reports = open_reports(db, ctx.group)
