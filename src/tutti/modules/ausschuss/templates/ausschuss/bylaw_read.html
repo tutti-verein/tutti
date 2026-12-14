@@ -3,7 +3,7 @@
    ``bylaw``, ``version``, ``sections`` (bylaw_read.ReadSection with anchors ``p8`` and ``p8_5``), ``versions`` (all the reader
    may see, newest first), ``in_force`` (the version in force or none), ``at`` (the day of ``?at=`` or none), ``decision`` and
    ``decision_number`` (the decision that adopted it, only for readers of the minutes), ``decisions_url``, ``kind_labels``,
-   ``status_labels``, ``base``, ``bylaw_url``, ``version_url``, ``pdf_url``, ``print_url``, ``compare_url`` (the default
+   ``status_labels``, ``base``, ``bylaw_url``, ``version_url``, ``pdf_url``, ``current_pdf_url`` (the version in force as PDF or none), ``print_url``, ``compare_url`` (the default
    comparison or none), ``compare_with_url`` and ``maintainer``. A version that was superseded says so in a warning. #}
 {% extends "group_base.html" %}
 {% block content %}
@@ -15,7 +15,8 @@
     <p class="nw-bylaw-nav"><a href="{{ base }}">{{ _("Alle Ordnungen") }}</a> · {{ kind_labels[bylaw.kind] }}{% if version.label %} · {{ version.label }}{% endif %}</p>
   </div>
   <div class="nw-actions">
-    <a class="btn btn-outline-secondary" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}</a>
+    <a class="btn btn-outline-secondary" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF drucken") }}</a>
+    {% if current_pdf_url and in_force.id != version.id %}<a class="btn btn-outline-secondary" href="{{ current_pdf_url }}"><i class="bi bi-file-earmark-check" aria-hidden="true"></i> {{ _("Aktuelle Fassung als PDF") }}</a>{% endif %}
     <a class="btn btn-outline-secondary" href="{{ print_url }}"><i class="bi bi-printer" aria-hidden="true"></i> {{ _("Druckansicht") }}</a>
     {% if compare_with_url %}<a class="btn btn-outline-secondary" href="{{ compare_with_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Änderungen ansehen") }}</a>
     {% elif compare_url %}<a class="btn btn-outline-secondary" href="{{ compare_url }}"><i class="bi bi-arrow-left-right" aria-hidden="true"></i> {{ _("Fassungen vergleichen") }}</a>{% endif %}
@@ -55,6 +56,7 @@
         {% if each.in_force_from %}<small class="nw-muted"> · {{ _("In Kraft ab") }} {{ each.in_force_from|date_de }}</small>{% endif %}
       </div>
       <span class="nw-badge {% if each.status.value == 'in_force' %}nw-badge-ok{% elif each.status.value == 'draft' %}nw-badge-warn{% elif each.status.value == 'adopted' %}nw-badge-accent{% else %}nw-badge-danger{% endif %}">{% if each.status.value == "superseded" %}{{ _("nicht mehr gültig") }}{% else %}{{ status_labels[each.status] }}{% endif %}</span>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ bylaw.id }}/versions/{{ each.id }}.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF drucken") }}<span class="visually-hidden"> {{ each.label or _("Fassung ohne Namen") }}</span></a>
     </li>
     {% endfor %}
   </ul>

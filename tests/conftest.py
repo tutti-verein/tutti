@@ -17,9 +17,11 @@ test of the module runs in a savepoint inside it that is rolled back afterwards 
 
 import os
 import shutil
+import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +50,8 @@ def recreate_database(database_url: str) -> None:
     whose recorded collation version the server cannot confirm. That happens with a local data
     directory created under glibc that now runs in the Alpine image (musl), see #190.
     ``template0`` is skipped by that check and is never changed, so the test database does not
-    depend on what was installed into ``template1`` either.
+    depend on what was installed into ``template1`` either. Commits in it do not wait for the
+    disk (``synchronous_commit = off``), see #781.
 
     :param database_url: URL of the test database, its name is recreated.
     """
@@ -59,6 +62,10 @@ def recreate_database(database_url: str) -> None:
         connection.execute(
             text(f"CREATE DATABASE \"{url.database}\" TEMPLATE template0 ENCODING 'UTF8'")
         )
+        # A test database needs no durable commits: without waiting for the WAL flush every
+        # commit returns at once. Per database, so no superuser and no other database of a
+        # shared server is touched (#781).
+        connection.execute(text(f'ALTER DATABASE "{url.database}" SET synchronous_commit = off'))
     maintenance_engine.dispose()
 
 
@@ -108,6 +115,32 @@ def open_session(connection: Connection) -> Session:
     return Session(
         bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
     )
+
+
+# Modules whose world is too big for one worker (thousands of parametrized tests): their tests are
+# spread over this many xdist groups by a stable hash, so the shared data is built once per group
+# (a few times per run) instead of once per worker, and the work still spreads (#781)
+SPLIT_MODULE_GROUPS = {"test_api_isolation": 4, "test_tenant_isolation": 4}
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Splits the tests of the huge ``module_data`` modules into xdist groups.
+
+    ``--dist loadgroup`` (pyproject.toml) keeps the tests of one group on one worker. Small
+    ``module_data`` modules mark themselves with ``xdist_group`` (one group per module); the modules
+    in ``SPLIT_MODULE_GROUPS`` get a group per hash bucket here. The hash of the test id is stable,
+    so every worker computes the same groups. Needs pytest-xdist 3.9 with pytest 9: 3.8 wrote the
+    group into an attribute pytest 9 no longer reads, so the groups had no effect.
+
+    :param items: The collected tests.
+    """
+    for item in items:
+        module = item.path.stem
+        buckets = SPLIT_MODULE_GROUPS.get(module)
+        if buckets is not None:
+            bucket = zlib.crc32(item.nodeid.encode()) % buckets
+            item.add_marker(pytest.mark.xdist_group(f"{module}-{bucket}"))
 
 
 @pytest.fixture(scope="module")
@@ -187,12 +220,25 @@ def build_settings(database_url: str, data_dir: Path) -> Settings:
     :param data_dir: Directory for the uploaded files.
     :return: Settings with fixed test values.
     """
+    return base_settings(database_url).model_copy(update={"data_dir": data_dir}, deep=True)
+
+
+@cache
+def base_settings(database_url: str) -> Settings:
+    """Validates the fixed test settings once per database URL, without a meaningful data dir.
+
+    Building ``Settings`` reads every field through pydantic-settings and took about 20 ms, once
+    per test; ``build_settings`` copies this instance and sets the data directory (#781).
+
+    :param database_url: URL of the test database.
+    :return: Settings with fixed test values; callers must not change it.
+    """
     return Settings(
         _env_file=None,
         base_url="http://testserver",
         database_url=database_url,
         secret_key="test-secret-key",
-        data_dir=data_dir,
+        data_dir=Path("/nonexistent-test-data"),
         oidc_issuer="http://idp.test",
         oidc_client_id="tutti",
         oidc_client_secret="test-client-secret",
@@ -266,11 +312,14 @@ class SharedApp:
         built = create_app(settings)
         return cls(built, dict(built.state._state), list(built.router.routes))
 
-    def reset(self, settings: Settings, db_session: Session) -> FastAPI:
-        """Puts the app back to how ``create_app`` left it, with the settings of a test.
+    def restore(self, settings: Settings) -> FastAPI:
+        """Puts state, routes and settings back to the build, without touching the overrides.
 
-        :param settings: Settings of the test, applied with ``apply_settings``.
-        :param db_session: Session handed to the routes instead of ``get_db``.
+        Also used by a client that runs the lifespan outside a test (``module_client``): the
+        lifespan then sees the state of the build, not what the previous test left on the
+        shared app, such as a dead session factory or settings that start workers (#781).
+
+        :param settings: Settings to apply, neutral ones when no test supplies its own.
         :return: The app.
         """
         app = self.app
@@ -279,6 +328,16 @@ class SharedApp:
         app.router.routes[:] = self.routes
         app.openapi_schema = None
         apply_settings(app, settings)
+        return app
+
+    def reset(self, settings: Settings, db_session: Session) -> FastAPI:
+        """Puts the app back to how ``create_app`` left it, with the settings of a test.
+
+        :param settings: Settings of the test, applied with ``apply_settings``.
+        :param db_session: Session handed to the routes instead of ``get_db``.
+        :return: The app.
+        """
+        app = self.restore(settings)
         app.dependency_overrides.clear()
         app.dependency_overrides[get_db] = lambda: db_session
         return app

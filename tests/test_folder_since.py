@@ -64,6 +64,7 @@ from tutti.modules.noten.folder.service import (
     folder_metadata,
     plan_folder,
 )
+from tutti.modules.noten.setlists.types import setlist_types
 
 SINCE = date(2026, 11, 1)
 SINCE_QUERY = f"since={SINCE.isoformat()}"
@@ -94,7 +95,12 @@ def build_folder(
     :param name: Name of the folder.
     :return: The folder with entries loaded.
     """
-    folder = Setlist(group_id=group.id, name=name, kind=kind)
+    folder = Setlist(
+        group_id=group.id,
+        name=name,
+        kind=kind,
+        type=None if kind == SetlistKind.REPERTOIRE else setlist_types(db, group)[0],
+    )
     db.add(folder)
     db.commit()
     day_before = SINCE - timedelta(days=1)
@@ -135,7 +141,7 @@ def neu(db_session: Session, settings: Settings, group: Group) -> Setlist:
     :param group: Group of the test.
     :return: The setlist "Herbstkonzert".
     """
-    return build_folder(db_session, settings, group, SetlistKind.CONCERT, "Herbstkonzert")
+    return build_folder(db_session, settings, group, SetlistKind.EVENT, "Herbstkonzert")
 
 
 @pytest.fixture
@@ -563,7 +569,12 @@ def test_plan_takes_the_local_day_not_the_utc_day(
     db_session: Session, settings: Settings, group: Group, trumpeter: User
 ) -> None:
     """23:30 UTC on 31.10. is 00:30 on 01.11. in Berlin, so the piece counts as new since 01.11."""
-    folder = Setlist(group_id=group.id, name="Herbstkonzert", kind=SetlistKind.CONCERT)
+    folder = Setlist(
+        group_id=group.id,
+        name="Herbstkonzert",
+        kind=SetlistKind.EVENT,
+        type=setlist_types(db_session, group)[0],
+    )
     db_session.add(folder)
     db_session.commit()
     score_set = make_score_set(db_session, group, "Walzer")

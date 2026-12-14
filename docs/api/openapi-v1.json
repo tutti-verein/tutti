@@ -30492,9 +30492,62 @@
         "title": "ServerInfo",
         "type": "object"
       },
-      "SetlistDetail": {
-        "description": "A setlist with its rows; a played setlist shows the frozen snapshot.",
+      "SetlistCopyInput": {
+        "description": "What a copy of a setlist gets of its own (#854).",
         "properties": {
+          "event_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date of the copy; ignored for a folder",
+            "title": "Event Date"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place of the copy; ignored for a folder",
+            "title": "Location"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name, at most 100 characters; left out gives `Kopie von <name>`",
+            "title": "Name"
+          }
+        },
+        "title": "SetlistCopyInput",
+        "type": "object"
+      },
+      "SetlistCreated": {
+        "description": "A newly created setlist; tells which pieces of a template could not be taken (#854).",
+        "properties": {
+          "dropped_pieces": {
+            "description": "Titles of the pieces of the template that were left out because their score set was deleted since; empty without a template",
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped Pieces",
+            "type": "array"
+          },
           "event_date": {
             "anyOf": [
               {
@@ -30514,7 +30567,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/SetlistKind",
-            "description": "Occasion; `repertoire` is a folder of the current repertoire without date or location that is never played and lists each score set once"
+            "description": "`event` for the programme of an event, `repertoire` for a folder of the current repertoire without date, location or type that is never played and lists each score set once"
           },
           "location": {
             "anyOf": [
@@ -30573,6 +30626,31 @@
           "total_duration_seconds": {
             "title": "Total Duration Seconds",
             "type": "integer"
+          },
+          "type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Type of the event, one of the types of the group (#853); empty for a folder",
+            "title": "Type Id"
+          },
+          "type_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the type as the group wrote it, e.g. Konzert; empty for a folder",
+            "title": "Type Name"
           }
         },
         "required": [
@@ -30581,6 +30659,135 @@
           "event_date",
           "location",
           "kind",
+          "type_id",
+          "type_name",
+          "status",
+          "played_at",
+          "sort_mode",
+          "rows",
+          "total_duration_seconds",
+          "missing_durations",
+          "dropped_pieces"
+        ],
+        "title": "SetlistCreated",
+        "type": "object"
+      },
+      "SetlistDetail": {
+        "description": "A setlist with its rows; a played setlist shows the frozen snapshot.",
+        "properties": {
+          "event_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SetlistKind",
+            "description": "`event` for the programme of an event, `repertoire` for a folder of the current repertoire without date, location or type that is never played and lists each score set once"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "missing_durations": {
+            "description": "Pieces without a duration, total is incomplete",
+            "title": "Missing Durations",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "played_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Played At"
+          },
+          "recordings": {
+            "description": "Own recordings of the event, e.g. the concert video (#778); in the order they were saved, at most 10. Editable after the setlist was played, not part of the snapshot",
+            "items": {
+              "$ref": "#/components/schemas/RecordingOut"
+            },
+            "title": "Recordings",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sort_mode": {
+            "$ref": "#/components/schemas/SetlistSortMode",
+            "description": "`alphabetical` keeps the pieces sorted by title between two headings; only folders can have it"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SetlistStatus"
+          },
+          "total_duration_seconds": {
+            "title": "Total Duration Seconds",
+            "type": "integer"
+          },
+          "type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Type of the event, one of the types of the group (#853); empty for a folder",
+            "title": "Type Id"
+          },
+          "type_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the type as the group wrote it, e.g. Konzert; empty for a folder",
+            "title": "Type Name"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "event_date",
+          "location",
+          "kind",
+          "type_id",
+          "type_name",
           "status",
           "played_at",
           "sort_mode",
@@ -30632,7 +30839,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/SetlistKind",
-            "description": "Occasion, or `repertoire` for a folder; fixed once the setlist exists"
+            "description": "`event`, or `repertoire` for a folder; fixed once the setlist exists"
           },
           "location": {
             "anyOf": [
@@ -30677,6 +30884,32 @@
               }
             ],
             "description": "Order of the pieces of a folder; left out keeps it (`manual` for a new one), other setlists are always `manual`"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only on create: template whose entries the new setlist starts with (#854), a setlist template for a setlist, a folder template for a folder; not together with `entries`; ignored on a change",
+            "title": "Template Id"
+          },
+          "type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Type of an event, one of the types of the group (#853); left out uses the first type for a new setlist and keeps the current one on a change; ignored for a folder",
+            "title": "Type Id"
           }
         },
         "required": [
@@ -30687,11 +30920,9 @@
         "type": "object"
       },
       "SetlistKind": {
-        "description": "Occasion a setlist is made for.",
+        "description": "Whether a setlist is the programme of an event or a repertoire folder.\n\nWhat kind of event it is (concert, rehearsal, ...) is the ``SetlistType`` of the group (#853).",
         "enum": [
-          "concert",
-          "rehearsal",
-          "parade",
+          "event",
           "repertoire"
         ],
         "title": "SetlistKind",
@@ -30764,7 +30995,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/SetlistKind",
-            "description": "Occasion; `repertoire` is a folder of the current repertoire without date or location that is never played and lists each score set once"
+            "description": "`event` for the programme of an event, `repertoire` for a folder of the current repertoire without date, location or type that is never played and lists each score set once"
           },
           "location": {
             "anyOf": [
@@ -30807,6 +31038,31 @@
           },
           "status": {
             "$ref": "#/components/schemas/SetlistStatus"
+          },
+          "type_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Type of the event, one of the types of the group (#853); empty for a folder",
+            "title": "Type Id"
+          },
+          "type_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the type as the group wrote it, e.g. Konzert; empty for a folder",
+            "title": "Type Name"
           }
         },
         "required": [
@@ -30815,11 +31071,110 @@
           "event_date",
           "location",
           "kind",
+          "type_id",
+          "type_name",
           "status",
           "played_at",
           "sort_mode"
         ],
         "title": "SetlistSummary",
+        "type": "object"
+      },
+      "SetlistTemplateOut": {
+        "description": "A saved list of pieces and headings to start a setlist or folder from (#854).",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SetlistKind",
+            "description": "`event` for a setlist template, `repertoire` for a folder template"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "entries"
+        ],
+        "title": "SetlistTemplateOut",
+        "type": "object"
+      },
+      "SetlistTypeInput": {
+        "description": "A setlist type to create or change (#853).",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name, at most 100 characters, unique in the group ignoring case; required on create, left out keeps the name on a change",
+            "title": "Name"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New place in the list, counted from 0 (too large means last); left out keeps it, on create the type goes last",
+            "title": "Position"
+          }
+        },
+        "title": "SetlistTypeInput",
+        "type": "object"
+      },
+      "SetlistTypeOut": {
+        "description": "A setlist type of the group, e.g. Konzert (#853).",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "description": "Place in the list of the group, counted from 0",
+            "title": "Position",
+            "type": "integer"
+          },
+          "setlist_count": {
+            "description": "Number of setlists with this type",
+            "title": "Setlist Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "position",
+          "setlist_count"
+        ],
+        "title": "SetlistTypeOut",
         "type": "object"
       },
       "ShareInput": {
@@ -36324,6 +36679,75 @@
         "title": "TemplateDocument",
         "type": "object"
       },
+      "TemplateEntryOut": {
+        "description": "One line of a template (#854).",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SetlistEntryKind"
+          },
+          "score_set_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Score set of a piece; empty for a heading and for a piece whose score set was deleted since (it is left out when the template is used)",
+            "title": "Score Set Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text of a heading",
+            "title": "Text"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Title of the piece when the template was saved",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "kind",
+          "score_set_id",
+          "title",
+          "text"
+        ],
+        "title": "TemplateEntryOut",
+        "type": "object"
+      },
+      "TemplateNameInput": {
+        "description": "Name of a template to save or rename (#854).",
+        "properties": {
+          "name": {
+            "description": "At most 100 characters, unique per kind",
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "TemplateNameInput",
+        "type": "object"
+      },
       "TemplateOut": {
         "description": "A template with its whole content.",
         "properties": {
@@ -38569,6 +38993,55 @@
           }
         },
         "summary": "Bylaw At Api",
+        "tags": [
+          "committee"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/committee/bylaws/{bylaw_id}/current.pdf": {
+      "get": {
+        "description": "Draws the version in force of a regulation as a PDF.\n\n:param request: Current request.\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param bylaw: The regulation of the path.\n:return: The PDF (`application/pdf`); 404 while no version is in force.",
+        "operationId": "get_current_pdf_api_v1_g__slug__committee_bylaws__bylaw_id__current_pdf_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bylaw_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Bylaw Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The PDF file"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Current Pdf",
         "tags": [
           "committee"
         ]
@@ -44797,7 +45270,7 @@
         ]
       },
       "put": {
-        "description": "Sets what the group allows when signing the minutes.\n\n:param body: The whole settings.\n:param ctx: Group context with `ausschuss.vorlagen`.\n:param db: Database session of the request.\n:return: The settings as stored.",
+        "description": "Sets what the group allows when signing the minutes.\n\n:param body: The whole settings.\n:param ctx: Group context with `ausschuss.vorlagen`.\n:param db: Database session of the request.\n:return: The settings as stored.\n:raises HTTPException: 403 for an AI assistant (#602): what a group allows when signing is\n    decided by a person, the assistant only reads it.",
         "operationId": "put_signing_settings_api_v1_g__slug__committee_signing_settings_put",
         "parameters": [
           {
@@ -50134,7 +50607,7 @@
     },
     "/api/v1/g/{slug}/inventory/mine/confirm": {
       "post": {
-        "description": "Confirms receipt and loan terms of items issued to the member, all or none (#421).\n\n:param body: The items with the digest of the terms shown for each.\n:param ctx: Group context with ``inventar.eigene``.\n:param db: Database session of the request.\n:return: The items as they are now, in the order given; confirmed before stays as it was.\n:raises HTTPException: 404 for an item not issued to the member (also for an app admin without\n    membership), 409 with code ``terms_changed`` when the terms of an item changed.",
+        "description": "Confirms receipt and loan terms of items issued to the member, all or none (#421).\n\n:param body: The items with the digest of the terms shown for each.\n:param ctx: Group context with ``inventar.eigene``.\n:param db: Database session of the request.\n:return: The items as they are now, in the order given; confirmed before stays as it was.\n:raises HTTPException: 403 for a call through the MCP server (an assistant never confirms for\n    a person), 404 for an item not issued to the member (also for an app admin without\n    membership), 409 with code ``terms_changed`` when the terms of an item changed.",
         "operationId": "confirm_my_equipment_api_v1_g__slug__inventory_mine_confirm_post",
         "parameters": [
           {
@@ -51621,7 +52094,7 @@
     },
     "/api/v1/g/{slug}/members/{membership_id}/roles": {
       "put": {
-        "description": "Sets the roles of a member.\n\n:param data: Ids of the roles the member holds from now on.\n:param ctx: Group context of an owner.\n:param member: Membership from the path.\n:param db: Database session of the request.\n:return: The member with their new roles.\n:raises HTTPException: 400, 404 or 409 when the rules refuse it.",
+        "description": "Sets the roles of a member.\n\n:param data: Ids of the roles the member holds from now on.\n:param ctx: Group context of an owner.\n:param member: Membership from the path.\n:param db: Database session of the request.\n:return: The member with their new roles.\n:raises HTTPException: 403 for a call through the MCP server, 400, 404 or 409 when the rules\n    refuse it.",
         "operationId": "put_member_roles_api_v1_g__slug__members__membership_id__roles_put",
         "parameters": [
           {
@@ -61183,7 +61656,7 @@
         ]
       },
       "post": {
-        "description": "Creates an own role.\n\n:param data: Name and permissions.\n:param ctx: Group context of an owner.\n:param db: Database session of the request.\n:return: The new role.\n:raises HTTPException: 400 or 409 when the rules refuse it.",
+        "description": "Creates an own role.\n\n:param data: Name and permissions.\n:param ctx: Group context of an owner.\n:param db: Database session of the request.\n:return: The new role.\n:raises HTTPException: 403 for a call through the MCP server, 400 or 409\n    when the rules refuse it.",
         "operationId": "post_role_api_v1_g__slug__roles_post",
         "parameters": [
           {
@@ -61295,7 +61768,7 @@
     },
     "/api/v1/g/{slug}/roles/{role_id}": {
       "delete": {
-        "description": "Deletes an own role nobody holds.\n\n:param ctx: Group context of an owner.\n:param role: Role from the path.\n:param db: Database session of the request.\n:return: Empty answer.\n:raises HTTPException: 409 for standard roles and roles still assigned.",
+        "description": "Deletes an own role nobody holds.\n\n:param ctx: Group context of an owner.\n:param role: Role from the path.\n:param db: Database session of the request.\n:return: Empty answer.\n:raises HTTPException: 403 for a call through the MCP server, 409 for standard roles and roles\n    still assigned.",
         "operationId": "remove_role_api_v1_g__slug__roles__role_id__delete",
         "parameters": [
           {
@@ -61339,7 +61812,7 @@
         ]
       },
       "put": {
-        "description": "Renames an own role and replaces its permissions.\n\n:param data: New name and permissions.\n:param ctx: Group context of an owner.\n:param role: Role from the path.\n:param db: Database session of the request.\n:return: The changed role.\n:raises HTTPException: 400 or 409 when the rules refuse it.",
+        "description": "Renames an own role and replaces its permissions.\n\n:param data: New name and permissions.\n:param ctx: Group context of an owner.\n:param role: Role from the path.\n:param db: Database session of the request.\n:return: The changed role.\n:raises HTTPException: 403 for a call through the MCP server, 400 or 409\n    when the rules refuse it.",
         "operationId": "put_role_api_v1_g__slug__roles__role_id__put",
         "parameters": [
           {
@@ -62590,6 +63063,381 @@
         ]
       }
     },
+    "/api/v1/g/{slug}/setlist-templates": {
+      "get": {
+        "description": "Lists the templates of the group by name (#854), for whoever may edit setlists.\n\n:param ctx: Group context, editor role or higher.\n:param db: Database session of the request.\n:param kind: Only `event` (setlist templates) or `repertoire` (folder templates); left out\n    lists both.\n:return: The templates with their entries.",
+        "operationId": "list_setlist_templates_api_v1_g__slug__setlist_templates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SetlistKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SetlistTemplateOut"
+                  },
+                  "title": "Response List Setlist Templates Api V1 G  Slug  Setlist Templates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Setlist Templates",
+        "tags": [
+          "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/setlist-templates/{setlist_template_id}": {
+      "delete": {
+        "description": "Deletes a template; setlists made from it stay (#854).\n\n:param ctx: Group context, editor role or higher.\n:param template: Template from the path, already checked against the group.\n:param db: Database session of the request.\n:return: Empty answer.",
+        "operationId": "delete_setlist_template_api_v1_g__slug__setlist_templates__setlist_template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "setlist_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Setlist Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Setlist Template",
+        "tags": [
+          "noten"
+        ]
+      },
+      "put": {
+        "description": "Renames a template (#854).\n\n:param ctx: Group context, editor role or higher.\n:param template: Template from the path, already checked against the group.\n:param db: Database session of the request.\n:param data: The new name.\n:return: The template.\n:raises HTTPException: 409 when another template of this kind has the name, 422 for an empty\n    or too long name.",
+        "operationId": "rename_setlist_template_api_v1_g__slug__setlist_templates__setlist_template_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "setlist_template_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Setlist Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetlistTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Setlist Template",
+        "tags": [
+          "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/setlist-types": {
+      "get": {
+        "description": "Lists the setlist types of the group in their order (#853).\n\nA group without types gets the defaults Konzert, Probe and Umzug on first use.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:return: The types by position.",
+        "operationId": "list_setlist_types_api_v1_g__slug__setlist_types_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SetlistTypeOut"
+                  },
+                  "title": "Response List Setlist Types Api V1 G  Slug  Setlist Types Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Setlist Types",
+        "tags": [
+          "noten"
+        ]
+      },
+      "post": {
+        "description": "Creates a setlist type at the end of the list (#853).\n\n:param ctx: Group context, editor role or higher.\n:param db: Database session of the request.\n:param data: Name; `position` moves the type there afterwards.\n:return: The new type.\n:raises HTTPException: 409 when the group has a type with this name already, 422 for an\n    empty or too long name.",
+        "operationId": "create_setlist_type_api_v1_g__slug__setlist_types_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetlistTypeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetlistTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Setlist Type",
+        "tags": [
+          "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/setlist-types/{type_id}": {
+      "delete": {
+        "description": "Deletes a setlist type that no setlist uses (#853).\n\n:param ctx: Group context, editor role or higher.\n:param setlist_type: Type from the path, already checked against the group.\n:param db: Database session of the request.\n:return: Empty answer.\n:raises HTTPException: 409 when setlists still use the type or it is the last one.",
+        "operationId": "delete_setlist_type_api_v1_g__slug__setlist_types__type_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Type Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Setlist Type",
+        "tags": [
+          "noten"
+        ]
+      },
+      "put": {
+        "description": "Renames a setlist type and/or moves it in the list (#853).\n\n:param ctx: Group context, editor role or higher.\n:param setlist_type: Type from the path, already checked against the group.\n:param db: Database session of the request.\n:param data: New name and/or position; what is left out stays.\n:return: The changed type.\n:raises HTTPException: 409 when another type has the name, 422 for an empty or too long name.",
+        "operationId": "update_setlist_type_api_v1_g__slug__setlist_types__type_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Type Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetlistTypeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetlistTypeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Setlist Type",
+        "tags": [
+          "noten"
+        ]
+      }
+    },
     "/api/v1/g/{slug}/setlists": {
       "get": {
         "description": "Lists the setlists and repertoire folders of the group, newest event first.\n\n:param ctx: Group context of the request.\n:param db: Database session of the request.\n:param kind: Only this kind, e.g. `repertoire` for the folders; left out lists all.\n:return: The setlists of the group.",
@@ -62653,7 +63501,7 @@
         ]
       },
       "post": {
-        "description": "Creates a setlist, with entries if the request carries them.\n\n:param ctx: Group context, editor role or higher.\n:param db: Database session of the request.\n:param data: Details and optional entries.\n:return: The new setlist.\n:raises HTTPException: 400 for an invalid entry.",
+        "description": "Creates a setlist, with entries if the request carries them or from a template (#854).\n\n:param ctx: Group context, editor role or higher.\n:param db: Database session of the request.\n:param data: Details and optional entries or `template_id`.\n:return: The new setlist; `dropped_pieces` names the pieces of the template that are gone.\n:raises HTTPException: 400 for an invalid entry, 422 for a type of another group, an unknown\n    template, a template of the other kind or `template_id` together with `entries`.",
         "operationId": "create_setlist_api_v1_g__slug__setlists_post",
         "parameters": [
           {
@@ -62681,7 +63529,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SetlistDetail"
+                  "$ref": "#/components/schemas/SetlistCreated"
                 }
               }
             },
@@ -62801,7 +63649,7 @@
         ]
       },
       "put": {
-        "description": "Saves details and, if the request carries them, all entries and recordings in one step.\n\nA played setlist accepts only the recordings (#778): the other fields must equal the stored\nones, so a client can send the setlist back unchanged, and `entries` stay left out.\n\n:param ctx: Group context, editor role or higher.\n:param setlist: Setlist from the path.\n:param db: Database session of the request.\n:param data: Details, optional entries and optional recordings.\n:return: The changed setlist.\n:raises HTTPException: 400 for an invalid entry, 409 when the setlist was played and the\n    request changes more than its recordings, 422 when a setlist would become a folder or the\n    other way round.",
+        "description": "Saves details and, if the request carries them, all entries and recordings in one step.\n\nA played setlist accepts only the recordings (#778): the other fields must equal the stored\nones, so a client can send the setlist back unchanged, and `entries` stay left out.\n\n:param ctx: Group context, editor role or higher.\n:param setlist: Setlist from the path.\n:param db: Database session of the request.\n:param data: Details, optional entries and optional recordings.\n:return: The changed setlist.\n:raises HTTPException: 400 for an invalid entry, 409 when the setlist was played and the\n    request changes more than its recordings, 422 when a setlist would become a folder or the\n    other way round or `type_id` is no type of the group.",
         "operationId": "update_setlist_api_v1_g__slug__setlists__setlist_id__put",
         "parameters": [
           {
@@ -62857,6 +63705,69 @@
           }
         },
         "summary": "Update Setlist",
+        "tags": [
+          "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/setlists/{setlist_id}/copy": {
+      "post": {
+        "description": "Copies a setlist or folder, also a played one, into a new planned one (#854).\n\nThe copy takes entries, type and sort order; not the recordings, share link, played state,\nnor the date and place of the original. A folder stays a folder and takes only the name.\n\n:param ctx: Group context, editor role or higher.\n:param setlist: Setlist from the path, already checked against the group.\n:param db: Database session of the request.\n:param data: Name, date and place of the copy.\n:return: The new setlist.",
+        "operationId": "copy_setlist_route_api_v1_g__slug__setlists__setlist_id__copy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "setlist_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Setlist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetlistCopyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetlistDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Copy Setlist Route",
         "tags": [
           "noten"
         ]
@@ -63077,6 +63988,69 @@
           }
         },
         "summary": "Reopen Setlist",
+        "tags": [
+          "noten"
+        ]
+      }
+    },
+    "/api/v1/g/{slug}/setlists/{setlist_id}/template": {
+      "post": {
+        "description": "Saves the entries of a setlist or folder as a template of the same kind (#854).\n\n:param ctx: Group context, editor role or higher.\n:param setlist: Setlist from the path, already checked against the group; played ones work.\n:param db: Database session of the request.\n:param data: Name of the template.\n:return: The new template.\n:raises HTTPException: 409 when a template of this kind has the name already, 422 for an\n    empty or too long name.",
+        "operationId": "save_setlist_template_api_v1_g__slug__setlists__setlist_id__template_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "setlist_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Setlist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetlistTemplateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Setlist Template",
         "tags": [
           "noten"
         ]

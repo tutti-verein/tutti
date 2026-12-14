@@ -999,6 +999,25 @@ def mine_nav_entries(ctx: GroupContext, calendar: bool = False) -> list[NavEntry
     return entries
 
 
+def _standalone_tile_shown(module: ModuleSpec, tile: OverviewTile, ctx: GroupContext) -> bool:
+    """Tells whether a tile of a module the user may not read is shown all the same (#856).
+
+    The menu offers a ``standalone`` entry to its holders without the read permission of the
+    module (``group_nav_sections``); its tile follows the same rule, so start page and menu never
+    disagree.
+
+    :param module: Module the tile belongs to.
+    :param tile: Tile of the module.
+    :param ctx: Group context of the request.
+    :return: ``True`` when the path of the tile is that of a standalone entry the user sees.
+    """
+    path = tile.path.split("?")[0]
+    return any(
+        entry.standalone and entry.permission and entry.path == path and entry.visible_to(ctx)
+        for entry in module.nav
+    )
+
+
 def overview_sections(
     db: Session | None, ctx: GroupContext, *, include_hidden: bool = False, calendar: bool = False
 ) -> list[OverviewSection]:
@@ -1023,6 +1042,9 @@ def overview_sections(
         them), with the tiles the user may see, in the member's order, by default registry order;
         areas without a visible tile are left out, and so are the tiles of modules that are off.
         Tiles naming an unknown area land in "Weiteres".
+        A module's tiles need its read permission, except the tile of a ``standalone`` menu entry
+        (the regulations, #752, and the general meetings, #856): it shows exactly when the sidebar
+        shows that entry.
     """
     base = f"/g/{ctx.group.slug}"
     modules = ordered_modules(ctx.group)
@@ -1039,13 +1061,16 @@ def overview_sections(
     tiles: list[OverviewTile] = []
     personal: list[OverviewTile] = []
     for module in modules:
-        if module.read_permission is None or ctx.can(module.read_permission):
+        readable = module.read_permission is None or ctx.can(module.read_permission)
+        # The ``standalone`` test is only a shortcut: ``_standalone_tile_shown`` decides per tile
+        if readable or any(entry.standalone for entry in module.nav):
             # A tile whose area is not there (the module it belongs to is off) moves to the
             # module's own area, where the sidebar shows the module's own menu too (#735)
             own = module.overview_areas[0].key if module.overview_areas else ""
             tiles.extend(
                 replace(tile, area=own) if own and tile.area and tile.area not in areas else tile
                 for tile in module.tiles
+                if readable or _standalone_tile_shown(module, tile, ctx)
             )
         if db is not None and module.personal_tiles is not None:
             for tile in module.personal_tiles(db, ctx):

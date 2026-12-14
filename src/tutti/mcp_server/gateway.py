@@ -42,6 +42,25 @@ ME_PATH = "/api/v1/me"
 # A path the tools may call: below a group, plain segments only. No "%": the transport decodes
 # the path before the app sees it, so "%2e%2e" or "%2f" would change the route behind the check
 GROUP_PATH = re.compile(r"^/api/v1/g/(?P<slug>[A-Za-z0-9_-]+)(?:/[A-Za-z0-9_.~:-]+)*/?$")
+# Routes of the member that sit outside a group, as (method, path) pairs: only what the dedicated
+# tools use (the calendar link state and kinds, the avatar with a read for the dry run, the
+# accounts the member owns with their stats and exports, the label formats; UUIDs in lower case
+# only). Reached through ``ApiGateway.call_user``, never by ``call_api``. Creating the calendar
+# link (``POST /me/calendar``) is not among them: the secret link stays a credential of the
+# member
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+USER_ROUTES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("GET", re.compile(r"/api/v1/me/calendar")),
+    ("DELETE", re.compile(r"/api/v1/me/calendar")),
+    ("PUT", re.compile(r"/api/v1/me/calendar/kinds")),
+    ("GET", re.compile(r"/api/v1/me/avatar")),
+    ("DELETE", re.compile(r"/api/v1/me/avatar")),
+    ("GET", re.compile(r"/api/v1/labels/layouts")),
+    ("GET", re.compile(r"/api/v1/accounts")),
+    ("GET", re.compile(rf"/api/v1/accounts/{_UUID}/stats")),
+    ("GET", re.compile(rf"/api/v1/accounts/{_UUID}/exports")),
+    ("POST", re.compile(rf"/api/v1/accounts/{_UUID}/exports")),
+)
 DOT_SEGMENTS = frozenset({".", ".."})
 METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
 # Host of the requests inside the process; never resolved, the transport hands them to the app
@@ -193,6 +212,29 @@ class ApiGateway:
             raise GatewayError(f"Methode {method!r} ist nicht erlaubt.")
         check_path(path)
         return await self._send(user, verb, path, params, body)
+
+    async def call_user(
+        self,
+        user: McpUser,
+        method: str,
+        path: str,
+        body: Any = None,
+    ) -> ApiAnswer:
+        """Sends one request to a route of the member outside any group (``USER_ROUTES``).
+
+        :param user: Member of the tool call.
+        :param method: HTTP method, one of ``METHODS``.
+        :param path: Path such as ``/api/v1/me/calendar`` or ``/api/v1/accounts``.
+        :param body: JSON body, ``None`` for none.
+        :return: Status and body of the answer.
+        :raises GatewayError: For a method or path the gateway does not send, or on a timeout.
+        """
+        verb = method.upper()
+        if verb not in METHODS:
+            raise GatewayError(f"Methode {method!r} ist nicht erlaubt.")
+        if not any(verb == allowed and route.fullmatch(path) for allowed, route in USER_ROUTES):
+            raise GatewayError("Diese Anfrage ist für Werkzeuge ohne Gruppe nicht erlaubt.")
+        return await self._send(user, verb, path, None, body)
 
     async def me(self, user: McpUser) -> ApiAnswer:
         """Reads ``/api/v1/me``: the groups of the member with role, permissions and modules.

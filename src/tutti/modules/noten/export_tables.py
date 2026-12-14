@@ -3,8 +3,10 @@
 
 Tables ``pieces`` (only the works the group's score sets use), ``score_sets`` (with purchase data
 and receipt), ``score_set_lineup`` (the expected parts), ``score_files`` (one row per PDF),
-``score_set_comments``, ``setlists`` (concert, rehearsal and parade programmes and the repertoire
-folders, told apart by ``kind``) and ``setlist_entries`` (their lines in order).
+``score_set_comments``, ``setlist_types`` (the kinds of event of the group, #853), ``setlists``
+(event programmes with their type and the repertoire folders, told apart by ``kind``) and
+``setlist_entries`` (their lines in order), ``setlist_templates`` and ``setlist_template_entries``
+(the saved templates for setlists and folders, #854).
 
 The PDFs and receipts are named with the same paths as the files the account export already
 writes (``score_set_folder`` and friends in ``tutti.groups.account_export``), so the archive holds
@@ -15,6 +17,7 @@ Times are the local time of the instance, see ``tutti.groups.table_export``.
 """
 
 import json
+from collections import Counter
 from typing import Any
 
 from sqlalchemy import select
@@ -36,6 +39,8 @@ from tutti.models import (
     ScoreSetComment,
     ScoreSetLineupEntry,
     Setlist,
+    SetlistTemplate,
+    SetlistType,
     User,
 )
 from tutti.storage import receipt_key, score_file_key
@@ -148,6 +153,18 @@ SCORE_SET_COMMENTS_SCHEMA = TableSchema(
     ),
 )
 
+SETLIST_TYPES_SCHEMA = TableSchema(
+    "setlist_types",
+    "Typen der Setlists",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("name", "Name", _TEXT),
+        ExportColumn("position", "Stelle", _INT),
+        ExportColumn("setlist_count", "Anzahl Setlists", _INT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+    ),
+)
+
 SETLISTS_SCHEMA = TableSchema(
     "setlists",
     "Setlists und Mappen",
@@ -155,6 +172,8 @@ SETLISTS_SCHEMA = TableSchema(
         ExportColumn("id", "ID", _ID),
         ExportColumn("name", "Name", _TEXT),
         ExportColumn("kind", "Art", _TEXT),
+        ExportColumn("type_id", "Typ-ID", _ID),
+        ExportColumn("type_name", "Typ", _TEXT),
         ExportColumn("event_date", "Datum", _DATE),
         ExportColumn("location", "Ort", _TEXT),
         ExportColumn("status", "Status", _TEXT),
@@ -186,14 +205,44 @@ SETLIST_ENTRIES_SCHEMA = TableSchema(
     ),
 )
 
+SETLIST_TEMPLATES_SCHEMA = TableSchema(
+    "setlist_templates",
+    "Vorlagen für Setlists und Mappen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("name", "Name", _TEXT),
+        ExportColumn("kind", "Art", _TEXT),
+        ExportColumn("entry_count", "Anzahl Einträge", _INT),
+        ExportColumn("created_at", "Angelegt am", _DATETIME),
+    ),
+)
+
+SETLIST_TEMPLATE_ENTRIES_SCHEMA = TableSchema(
+    "setlist_template_entries",
+    "Einträge der Vorlagen",
+    (
+        ExportColumn("id", "ID", _ID),
+        ExportColumn("template_id", "Vorlage-ID", _ID),
+        ExportColumn("template_name", "Vorlage", _TEXT),
+        ExportColumn("position", "Stelle", _INT),
+        ExportColumn("kind", "Art", _TEXT),
+        ExportColumn("score_set_id", "Notensatz-ID", _ID),
+        ExportColumn("score_set_title", "Notensatz", _TEXT),
+        ExportColumn("text", "Überschrift", _TEXT),
+    ),
+)
+
 NOTEN_TABLE_SCHEMAS = (
     PIECES_SCHEMA,
     SCORE_SETS_SCHEMA,
     SCORE_SET_LINEUP_SCHEMA,
     SCORE_FILES_SCHEMA,
     SCORE_SET_COMMENTS_SCHEMA,
+    SETLIST_TYPES_SCHEMA,
     SETLISTS_SCHEMA,
     SETLIST_ENTRIES_SCHEMA,
+    SETLIST_TEMPLATES_SCHEMA,
+    SETLIST_TEMPLATE_ENTRIES_SCHEMA,
 )
 
 
@@ -402,7 +451,8 @@ def _setlist_tables(db: Session, group: Group, sets: list[ScoreSet]) -> list[Exp
     :param db: Database session.
     :param group: The group.
     :param sets: Score sets of the group, to name the entries' sets without further queries.
-    :return: The tables ``setlists`` and ``setlist_entries``.
+    :return: The tables ``setlist_types``, ``setlists``, ``setlist_entries``, ``setlist_templates``
+        and ``setlist_template_entries``.
     """
     titles = {s.id: s.piece.title for s in sets}
     setlists = db.scalars(
@@ -416,6 +466,8 @@ def _setlist_tables(db: Session, group: Group, sets: list[ScoreSet]) -> list[Exp
             "id": s.id,
             "name": s.name,
             "kind": s.kind.value,
+            "type_id": s.type_id,
+            "type_name": s.type.name if s.type is not None else None,
             "event_date": s.event_date,
             "location": s.location,
             "status": s.status.value,
@@ -446,9 +498,57 @@ def _setlist_tables(db: Session, group: Group, sets: list[ScoreSet]) -> list[Exp
         for s in setlists
         for e in sorted(s.entries, key=lambda e: e.position)
     ]
+    uses = Counter(s.type_id for s in setlists)
+    type_rows = [
+        {
+            "id": t.id,
+            "name": t.name,
+            "position": t.position,
+            "setlist_count": uses[t.id],
+            "created_at": t.created_at,
+        }
+        for t in db.scalars(
+            select(SetlistType)
+            .where(SetlistType.group_id == group.id)
+            .order_by(SetlistType.position, SetlistType.name)
+        )
+    ]
+    templates = db.scalars(
+        select(SetlistTemplate)
+        .where(SetlistTemplate.group_id == group.id)
+        .options(selectinload(SetlistTemplate.entries))
+        .order_by(SetlistTemplate.created_at, SetlistTemplate.id)
+    ).all()
+    template_rows = [
+        {
+            "id": t.id,
+            "name": t.name,
+            "kind": t.kind.value,
+            "entry_count": len(t.entries),
+            "created_at": t.created_at,
+        }
+        for t in templates
+    ]
+    template_entry_rows = [
+        {
+            "id": e.id,
+            "template_id": t.id,
+            "template_name": t.name,
+            "position": e.position,
+            "kind": e.kind.value,
+            "score_set_id": e.score_set_id,
+            "score_set_title": e.title or "",
+            "text": e.text,
+        }
+        for t in templates
+        for e in sorted(t.entries, key=lambda e: e.position)
+    ]
     return [
+        ExportTable.from_schema(SETLIST_TYPES_SCHEMA, type_rows),
         ExportTable.from_schema(SETLISTS_SCHEMA, list_rows),
         ExportTable.from_schema(SETLIST_ENTRIES_SCHEMA, entry_rows),
+        ExportTable.from_schema(SETLIST_TEMPLATES_SCHEMA, template_rows),
+        ExportTable.from_schema(SETLIST_TEMPLATE_ENTRIES_SCHEMA, template_entry_rows),
     ]
 
 

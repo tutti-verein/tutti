@@ -18,13 +18,15 @@ import re
 import uuid
 import zipfile
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
 from openpyxl import load_workbook
-from sqlalchemy import func, select
+from sqlalchemy import Connection, func, select
 from sqlalchemy.orm import Session
 
+from tests.conftest import build_settings, module_data_session, settings_with_copied_files
 from tests.factories import make_committee_meeting, make_group
 from tests.helpers import count_queries
 from tests.test_account_ausschuss import build_committee
@@ -39,6 +41,7 @@ from tutti.groups.table_export import (
     write_xlsx,
 )
 from tutti.models import (
+    Account,
     CommitteeDecision,
     CommitteeDecisionLink,
     CommitteeDocument,
@@ -61,6 +64,8 @@ from tutti.modules.ausschuss.table_export import (
 )
 from tutti.seed.ausschuss import seed_committee
 from tutti.seed.members import seed_members
+
+pytestmark = [pytest.mark.module_data, pytest.mark.xdist_group("test_table_export_ausschuss")]
 
 MODULE = next(module for module in MODULES if module.key == "ausschuss")
 
@@ -134,17 +139,52 @@ def tables_of(db: Session, group: Group) -> dict[str, ExportTable]:
     return {table.name: table for table in committee_tables(db, group).tables}
 
 
-@pytest.fixture
-def committee(db_session: Session, settings: Settings) -> tuple[Any, Group]:
-    """Builds the demo committee with the extras.
+@pytest.fixture(scope="module")
+def module_world(
+    module_db_connection: Connection, database_url: str, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[uuid.UUID, uuid.UUID, Path]:
+    """Builds the demo committee with the extras once for the module (#781).
 
-    :param db_session: Database session.
-    :param settings: Settings with the file store.
+    Building it takes about four seconds, and every test only reads it or changes it inside the
+    savepoint of the test, which is rolled back.
+
+    :param module_db_connection: Connection with the transaction of the module.
+    :param database_url: URL of the test database.
+    :param tmp_path_factory: Factory for the data directory of the files.
+    :return: Ids of the account and the group, and the data directory with the files.
+    """
+    data_dir = tmp_path_factory.mktemp("table-export")
+    with module_data_session(module_db_connection) as session:
+        account, group = build_committee(session, build_settings(database_url, data_dir))
+        add_extras(session, group)
+        return account.id, group.id, data_dir
+
+
+@pytest.fixture
+def settings(
+    module_world: tuple[uuid.UUID, uuid.UUID, Path], database_url: str, tmp_path: Path
+) -> Settings:
+    """Settings of the test, with a copy of the files of the shared committee.
+
+    :param module_world: The shared committee.
+    :param database_url: URL of the test database.
+    :param tmp_path: Temporary directory of the test.
+    :return: Settings whose data directory holds the copied files.
+    """
+    return settings_with_copied_files(database_url, module_world[2], tmp_path)
+
+
+@pytest.fixture
+def committee(
+    db_session: Session, module_world: tuple[uuid.UUID, uuid.UUID, Path]
+) -> tuple[Any, Group]:
+    """Loads the shared demo committee into the session of the test.
+
+    :param db_session: Database session in the savepoint of the test.
+    :param module_world: The shared committee.
     :return: Account and group.
     """
-    account, group = build_committee(db_session, settings)
-    add_extras(db_session, group)
-    return account, group
+    return db_session.get(Account, module_world[0]), db_session.get(Group, module_world[1])
 
 
 def test_spec_has_the_tables_in_schema_order(db_session: Session, committee: tuple) -> None:

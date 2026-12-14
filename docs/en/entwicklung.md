@@ -150,6 +150,22 @@ Three rules follow from this:
   not yet committed rows of the module transaction lock their unique keys; a second
   connection in the same module would wait for them.
 
+**Distribution over the workers (#781).** `pyproject.toml` sets `--dist loadgroup` (only effective with `-n`, the CI line
+stays unchanged). Without groups, xdist spreads the tests of a file across all workers, and each one builds the module data
+itself: the demo seed, for example, up to eight times. With `loadgroup`, everything marked `xdist_group` runs on one worker, and the data
+is built once per group. xdist orders the units of work by size and starts the largest groups first, which
+shortens the tail at the end. Rules:
+
+- Every module with `module_data` gets `pytest.mark.xdist_group("<module name>")` in `pytestmark` (today `test_seed`,
+  `test_loadtest_small_seed`, `test_loadtest_keeper_seed`, `test_module_export`, `test_module_export_rights`,
+  `test_table_export_ausschuss`, `test_table_export_organisation`).
+- Modules that are too large (route sweep: `test_api_isolation`, `test_tenant_isolation`, over 2,000 tests per file) are spread by
+  `pytest_collection_modifyitems` in `tests/conftest.py` over `SPLIT_MODULE_GROUPS` groups (4) by hash of the test ID:
+  the world is built four times per file instead of eight, and the work stays distributed. A new huge module goes
+  there instead of being grouped as a whole.
+- Groups need pytest-xdist 3.9 or later. With 3.8, xdist attached the group to an attribute that pytest 9 no longer reads
+  and spread every group across all workers again.
+
 Every test has a time limit of 120 seconds (`pytest-timeout`, `addopts` in `pyproject.toml`). A hanging
 test thus ends as a failure with its name and stack trace, instead of CI aborting the whole job (#564).
 If a test legitimately needs longer, it gets `@pytest.mark.timeout(<seconds>)` with the reason in a comment
@@ -174,11 +190,13 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 | Value | State of the last analysis |
 |---|---|
-| Date | 09.12.2026 (baseline, no analysis yet) |
-| Test functions | 4,607 in 216 files under `tests/` |
-| Collected tests (with parametrization) | about 11,977 |
-| Runtime of the `test` job | about 8.5 to 9.5 minutes alone, about 10:45 minutes with three parallel PR runs |
-| Slowest tests | open: the suite is too large for the session container; from now on CI prints the 25 slowest tests with `--durations=25`, and the first analysis records them here |
+| Date | 14.12.2026 (analysis #781) |
+| Test functions | 6,398 in 325 files under `tests/` |
+| Collected tests (with parametrization) | 17,441 (17,360 passed, 81 skipped) |
+| Runtime of the `test` job | pytest 524 s (8:44 minutes) with 8 workers in CI (run on PR #880); before the analysis 655 to 708 s, with the warning above 10 minutes |
+| Slowest tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` about 50 s; building the demo seed in `test_seed.py` about 37 s (once per run); three tests in `test_factory_reset.py` 15 to 17 s each; setup in `test_loadtest_small_seed.py` about 16 s; `test_shift_pdf.py::test_a_day_too_full_for_a4_runs_on_with_the_note` and `test_seed_runs.py::test_failed_import_keeps_the_rest_of_the_demo` about 14.5 s each; building the world of the route sweeps about 15 s per group |
+
+**Result of analysis #781.** The runtime dropped through five changes: the seed is built only once in the tests (#876), the route sweeps share one app with a cached key instead of a new one per test (#877), PDFs use measured font widths (#878), the test databases run with `synchronous_commit = off` (#879), and xdist groups distribute the work with `--dist loadgroup` (#880). Groups need pytest-xdist 3.9 or later: with 3.8, xdist attached the group to an attribute that pytest 9 no longer reads and spread every group across all workers again.
 
 **Content of the analysis.**
 

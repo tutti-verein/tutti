@@ -25,6 +25,7 @@ from tutti.labels.render import (
     MAX_LABELS,
     Label,
     fit_text,
+    font_buffer,
     measuring_font,
     preview_png,
     render_labels,
@@ -589,3 +590,32 @@ def test_label_pdf_is_rate_limited(
         ]
 
     assert answers == [200, 200, 429]
+
+
+@pytest.mark.parametrize("weight", ["regular", "bold"])
+def test_measuring_font_measures_exactly_like_pymupdf(weight: str) -> None:
+    """The remembered advances give the very same width as ``pymupdf.Font`` (#781)."""
+    plain = pymupdf.Font(fontbuffer=font_buffer(weight))
+    measuring = measuring_font(weight)
+    texts = [
+        "",
+        "Böhmischer Traum äöüß ÄÖÜ",
+        "Zu lang für die Zeile …",
+        "中文 😀 ohne Glyph",
+        "Mixed 123 / (x)",
+    ]
+
+    for text in texts:
+        for size in (4.5, 6.5, 8, 11, 17.25):
+            assert measuring.text_length(text, fontsize=size) == plain.text_length(
+                text, fontsize=size
+            ), (text, size)
+        # A second pass runs on the remembered advances
+        assert measuring.text_length(text, fontsize=9) == plain.text_length(text, fontsize=9)
+    # With language or small caps the text goes through PyMuPDF itself
+    assert measuring.text_length("Böhmisch", fontsize=9, language="de") == plain.text_length(
+        "Böhmisch", fontsize=9, language="de"
+    )
+    assert measuring.text_length("Böhmisch", fontsize=9, small_caps=True) == plain.text_length(
+        "Böhmisch", fontsize=9, small_caps=True
+    )

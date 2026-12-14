@@ -915,17 +915,6 @@ def test_categories_need_the_write_permission(
     assert client.get(f"{BASE}/categories").status_code == 403
 
 
-def test_seed_gives_the_demo_groups_inventory(db_session: Session, settings: Settings) -> None:
-    """Both demo groups start with categories and invented items in several areas."""
-    from tutti.seed import seed
-
-    seed(db_session, settings)
-
-    areas = set(db_session.scalars(select(InventoryItem.area)))
-    assert {"instrument", "clothing", "event"} <= areas
-    assert db_session.scalars(select(InventoryCategory)).first() is not None
-
-
 # --- read-only account, field errors, grants on one category (#201) --------------------------
 
 

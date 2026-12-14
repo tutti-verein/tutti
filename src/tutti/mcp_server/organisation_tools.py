@@ -578,7 +578,11 @@ def register_organisation_tools(server: MCPServer, call: CallApi) -> None:
                 body = TaskPatch.model_validate(patch).model_dump(mode="json", exclude_unset=True)
             except ValidationError as error:
                 raise ToolError(f"Ungültige Angaben: {error}") from error
-            result = await call(ctx, group, "PATCH", path, body=body)
+            if set(body) == {"status"} and body["status"] == TaskStatus.DONE.value:
+                # Ticking off has its own route
+                result = await call(ctx, group, "POST", f"{path}/done")
+            else:
+                result = await call(ctx, group, "PATCH", path, body=body)
         if note:
             result = await call(ctx, group, "POST", f"{path}/notes", body={"note": note})
         return result

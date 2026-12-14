@@ -27,13 +27,14 @@ from tutti.groups.role_admin import log_action_label, log_detail
 from tutti.groups.roles import display_role_name
 from tutti.groups.service import visible_groups
 from tutti.history.anonymous import shown_recipient
-from tutti.i18n import _l, format_money, format_money_grouped
+from tutti.i18n import _, _l, format_money, format_money_grouped
 from tutti.loans.terms import terms_blocks
 from tutti.markdown_text import render_linked_text, render_markdown, text_linker
 from tutti.models import (
     ASSIGNABLE_ROLES,
     Group,
     ScoreSetStatus,
+    Setlist,
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
@@ -67,12 +68,19 @@ SCORE_STATUS_LABELS = {
     ScoreSetStatus.INCOMPLETE: _l("Unvollständig"),
     ScoreSetStatus.MISSING: _l("Fehlt"),
 }
-SETLIST_KIND_LABELS = {
-    SetlistKind.CONCERT: _l("Konzert"),
-    SetlistKind.REHEARSAL: _l("Probe"),
-    SetlistKind.PARADE: _l("Umzug"),
-    SetlistKind.REPERTOIRE: _l("Mappe"),
-}
+
+
+def setlist_label(setlist: Setlist) -> str:
+    """Names what a setlist is: the type of an event, or "Mappe" for a repertoire folder (#853).
+
+    :param setlist: The setlist; an event has its type loaded with it.
+    :return: Name of the type, or the label of a folder in the language of the reader.
+    """
+    if setlist.kind == SetlistKind.REPERTOIRE or setlist.type is None:
+        return str(_("Mappe"))
+    return setlist.type.name
+
+
 SETLIST_SORT_LABELS = {
     SetlistSortMode.MANUAL: _l("Manuell"),
     SetlistSortMode.ALPHABETICAL: _l("Alphabetisch je Kategorie"),
@@ -253,7 +261,7 @@ templates.env.globals["role_label"] = display_role_name
 templates.env.globals["role_log_detail"] = log_detail
 templates.env.globals["role_log_action"] = log_action_label
 templates.env.globals["SCORE_STATUS_LABELS"] = SCORE_STATUS_LABELS
-templates.env.globals["SETLIST_KIND_LABELS"] = SETLIST_KIND_LABELS
+templates.env.globals["setlist_label"] = setlist_label
 templates.env.globals["SETLIST_SORT_LABELS"] = SETLIST_SORT_LABELS
 templates.env.globals["SETLIST_STATUS_LABELS"] = SETLIST_STATUS_LABELS
 # Free texts as Markdown without raw HTML (#594)

@@ -1,0 +1,61 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Modals "Als Vorlage speichern" and "Kopieren" of the detail page (#854, template_routes.py). Included by setlists/detail.html for editors; ``base_url`` and ``is_repertoire`` come from there. A copy of a folder takes only the name. #}
+<div class="modal fade" id="save-template-modal" tabindex="-1" aria-labelledby="save-template-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base_url }}/save-template">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="save-template-title">{{ _("Als Vorlage speichern") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="nw-muted">{% if is_repertoire %}{{ _("Speichert die Stücke und Überschriften dieser Mappe als Vorlage für neue Mappen.") }}{% else %}{{ _("Speichert die Stücke und Überschriften dieser Setlist als Vorlage für neue Setlists. Datum, Ort und Typ gehören nicht dazu.") }}{% endif %}</p>
+        <label class="form-label" for="template-name">{{ _("Name der Vorlage") }}</label>
+        <input class="form-control" id="template-name" name="name" maxlength="100" required autofocus>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="copy-modal" tabindex="-1" aria-labelledby="copy-title" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base_url }}/copy">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="copy-title">{{ _("Kopieren") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-12">
+            <label class="form-label" for="copy-name">{{ _("Name") }}</label>
+            <input class="form-control" id="copy-name" name="name" value="{{ _("Kopie von %(name)s", name=setlist.name)[:100] }}" maxlength="100" required>
+          </div>
+          {% if not is_repertoire %}
+          <div class="col-12 col-md-6">
+            <label class="form-label" for="copy-date">{{ _("Datum") }}</label>
+            <input class="form-control" id="copy-date" name="event_date" type="date">
+          </div>
+          <div class="col-12 col-md-6">
+            <label class="form-label" for="copy-location">{{ _("Ort") }}</label>
+            <input class="form-control" id="copy-location" name="location">
+          </div>
+          {% endif %}
+        </div>
+        {% if is_repertoire %}
+        <p class="form-text mb-0">{{ _("Die Kopie übernimmt die Stücke und ihre Reihenfolge.") }}</p>
+        {% else %}
+        <p class="form-text mb-0">{{ _("Die Kopie ist geplant und hat keine Aufnahmen und keinen öffentlichen Link.") }}</p>
+        {% endif %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Kopieren") }}</button>
+      </div>
+    </form>
+  </div>
+</div>

@@ -89,7 +89,8 @@ jobs:
           previous_tag=$(git describe --tags --abbrev=0 "${VERSION}^" 2>/dev/null || true)
           # The changes of the release commit, without the internal hashes (empty field)
           git log -1 --format=%b "${VERSION}" > body.txt
-          sed -n 's/^\* \(.*\)$/\x1f\1/p' body.txt > changes.txt
+          # Bullet points inside a highlight section are text, not changes
+          sh scripts/release_notes.sh --changes-body body.txt changes.txt
           # The categories come from the "### <heading>" lines of the body, mapped to the stable
           # keys by the table of release_notes.sh (#682); an older release without headings
           # gives an empty file and the app shows a flat list

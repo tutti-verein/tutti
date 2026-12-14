@@ -87,6 +87,15 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `DELETE /g/{slug}/scores/{score_set_id}/comments/{comment_id}` | Autor oder Notenwart | noten |
 | `GET /g/{slug}/pieces/suggest` | Notenwart | noten |
 | `GET /g/{slug}/suggest/{field}` | Mitglied mit Berechtigung des Feldes | Modul des Feldes |
+| `GET /g/{slug}/setlist-types` | Mitglied | noten |
+| `POST /g/{slug}/setlist-types` | Notenwart | noten |
+| `PUT /g/{slug}/setlist-types/{type_id}` | Notenwart | noten |
+| `DELETE /g/{slug}/setlist-types/{type_id}` | Notenwart | noten |
+| `GET /g/{slug}/setlist-templates` | Notenwart | noten |
+| `PUT /g/{slug}/setlist-templates/{setlist_template_id}` | Notenwart | noten |
+| `DELETE /g/{slug}/setlist-templates/{setlist_template_id}` | Notenwart | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/template` | Notenwart | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/copy` | Notenwart | noten |
 | `GET /g/{slug}/setlists` | Mitglied | noten |
 | `POST /g/{slug}/setlists` | Notenwart | noten |
 | `GET /g/{slug}/setlists/{setlist_id}` | Mitglied | noten |
@@ -396,7 +405,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `GET /g/{slug}/committee/meetings/{meeting_id}/versions` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/versions/{meeting_version_id}/minutes` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/signing-settings` | Mitglied mit `ausschuss.lesen` | ausschuss |
-| `PUT /g/{slug}/committee/signing-settings` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
+| `PUT /g/{slug}/committee/signing-settings` | Mitglied mit `ausschuss.vorlagen`; nie über den MCP-Server | ausschuss |
 | `GET /g/{slug}/committee/reminder-settings` | Mitglied mit `ausschuss.lesen` | ausschuss |
 | `PUT /g/{slug}/committee/reminder-settings` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/mine/signatures` | Mitglied mit `ausschuss.eigene` | ausschuss |
@@ -427,6 +436,7 @@ Zu jedem Endpunkt stehen **Rolle** (wer ihn aufrufen darf) und **Modul** (ohne e
 | `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/parse` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/status` | Mitglied mit `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/current.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf` | Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/sync` | Mitglied mit `ausschuss.lesen` | ausschuss |
@@ -624,7 +634,7 @@ Listet die Kacheln der Übersicht der Gruppe, nach Bereichen geordnet, wie die S
 
 - **Rolle:** Mitglied. **Modul:** Kern.
 - **Abfrage:** `include_hidden` (Wahrheitswert, Standard `false`): ausgeblendete Kacheln einschließen.
-- **Antwort `200`:** Liste von [`OverviewAreaOut`](modelle.md#overviewareaout) in der Reihenfolge der Seitenleiste (#735: „Für mich“, Module, „Ausleihe“, „Weiteres“), die Kacheln eines Bereichs in der persönlichen Reihenfolge des Mitglieds (#672). Es erscheinen nur Kacheln eingeschalteter Module, die der Benutzer öffnen darf; Bereiche ohne Kachel fehlen. Kacheln, die das Mitglied ausgeblendet hat, fehlen standardmäßig (`hidden` ist dann immer `false`, ältere Apps bleiben unverändert lauffähig; ein Bereich, dessen Kacheln alle ausgeblendet sind, fehlt auch). Mit `include_hidden=true` stehen sie mit `hidden: true` in der Liste, für den Bearbeitungsmodus der App (etwa abgeblendet), damit man sie wieder einblenden kann. Maßgeblich ist die Reihenfolge der Liste; `order` der Bereiche steigt in Listenreihenfolge und ist die Position in dieser Reihenfolge, kein fester Wert des Bereichs. Eigene Dinge des Mitglieds (ausgegebene Ausrüstung, eigene Aufgaben) stehen im Bereich `mine`, solange es etwas gibt. Titel und Beschreibungen folgen `Accept-Language`.
+- **Antwort `200`:** Liste von [`OverviewAreaOut`](modelle.md#overviewareaout) in der Reihenfolge der Seitenleiste (#735: „Für mich“, Module, „Ausleihe“, „Weiteres“), die Kacheln eines Bereichs in der persönlichen Reihenfolge des Mitglieds (#672). Es erscheinen nur Kacheln eingeschalteter Module, die der Benutzer öffnen darf (die Kacheln „Satzung“ und „Mitgliederversammlungen“ auch ohne `ausschuss.lesen`, für Inhaber der Satzungsrechte); Bereiche ohne Kachel fehlen. Kacheln, die das Mitglied ausgeblendet hat, fehlen standardmäßig (`hidden` ist dann immer `false`, ältere Apps bleiben unverändert lauffähig; ein Bereich, dessen Kacheln alle ausgeblendet sind, fehlt auch). Mit `include_hidden=true` stehen sie mit `hidden: true` in der Liste, für den Bearbeitungsmodus der App (etwa abgeblendet), damit man sie wieder einblenden kann. Maßgeblich ist die Reihenfolge der Liste; `order` der Bereiche steigt in Listenreihenfolge und ist die Position in dieser Reihenfolge, kein fester Wert des Bereichs. Eigene Dinge des Mitglieds (ausgegebene Ausrüstung, eigene Aufgaben) stehen im Bereich `mine`, solange es etwas gibt. Titel und Beschreibungen folgen `Accept-Language`.
 - **Pfade:** `path` ist relativ zur Gruppe (`/music`); der Web-Pfad ist `/g/{slug}` davor.
 - **Icons:** `icon` ist der Name eines Bootstrap-Icons ohne Präfix (`file-music`). Die Apps ordnen ihn selbst einem Symbol zu (SF Symbols, Material); ein unbekannter Name bekommt ein neutrales Symbol.
 - **Schlüssel:** `key` von Bereich und Kachel ist stabil und erscheint nie in einer anderen Bedeutung; Titel und Pfad können sich ändern.
@@ -1040,7 +1050,7 @@ Legt eine eigene Rolle an.
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Body:** [`RoleInput`](modelle.md#roleinput). Der Name darf nicht leer und höchstens 60 Zeichen lang sein, Groß- und Kleinschreibung zählt beim Vergleich nicht.
 - **Antwort `201`:** [`RoleOut`](modelle.md#roleout)
-- **Fehler:** `400` bei leerem oder zu langem Namen oder unbekannter Berechtigung, `409`, wenn es den Namen in der Gruppe schon gibt
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent, #865: Rollen und Rechte ändert eine Person), `400` bei leerem oder zu langem Namen oder unbekannter Berechtigung, `409`, wenn es den Namen in der Gruppe schon gibt
 
 ### PUT /api/v1/g/{slug}/roles/{role_id}
 
@@ -1049,7 +1059,7 @@ Benennt eine eigene Rolle um und ersetzt ihre Berechtigungen.
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Body:** [`RoleInput`](modelle.md#roleinput)
 - **Antwort `200`:** [`RoleOut`](modelle.md#roleout)
-- **Fehler:** `400` wie beim Anlegen, `404` bei einer Rolle einer fremden Gruppe, `409` bei einer Standardrolle, bei doppeltem Namen oder wenn die Gruppe danach keinen Besitzer mehr hätte
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent, #865), `400` wie beim Anlegen, `404` bei einer Rolle einer fremden Gruppe, `409` bei einer Standardrolle, bei doppeltem Namen oder wenn die Gruppe danach keinen Besitzer mehr hätte
 
 ### DELETE /api/v1/g/{slug}/roles/{role_id}
 
@@ -1057,7 +1067,7 @@ Löscht eine eigene Rolle, die kein Mitglied trägt.
 
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Antwort `204`** ohne Inhalt
-- **Fehler:** `404`, `409` bei einer Standardrolle oder einer Rolle, die noch Mitgliedern zugewiesen ist
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent, #865), `404`, `409` bei einer Standardrolle oder einer Rolle, die noch Mitgliedern zugewiesen ist
 
 ### GET /api/v1/g/{slug}/roles/log
 
@@ -1083,7 +1093,7 @@ Legt fest, welche Rollen ein Mitglied trägt. Die Berechtigungen aller Rollen ad
 - **Rolle:** Besitzer. **Modul:** Kern.
 - **Body:** [`MemberRolesInput`](modelle.md#memberrolesinput)
 - **Antwort `200`:** [`MemberOut`](modelle.md#memberout)
-- **Fehler:** `400` ohne Rolle, `404` bei einem Mitglied oder einer Rolle einer fremden Gruppe, `409`, wenn die Gruppe danach keinen Besitzer mehr hätte
+- **Fehler:** `403` immer für einen Aufruf über den MCP-Server (KI-Assistent, #865), `400` ohne Rolle, `404` bei einem Mitglied oder einer Rolle einer fremden Gruppe, `409`, wenn die Gruppe danach keinen Besitzer mehr hätte
 
 ---
 
@@ -1313,23 +1323,58 @@ Eine **Mappe** (`kind` = `repertoire`) ist eine Setlist für das aktuelle Repert
 
 Eine **Setlist** ist die geordnete Liste der Stücke für einen Auftritt, mit Zwischenüberschriften. Sie ist **geplant** (`planned`) oder **gespielt** (`played`). Eine gespielte Setlist zeigt den Stand von damals (Snapshot) und ist schreibgeschützt, bis ein Notenwart sie wieder öffnet.
 
+Der **Typ** einer Setlist (Konzert, Probe, Umzug oder eigene, #853) ist eine Liste je Gruppe. Eine Gruppe ohne Typen bekommt beim ersten Gebrauch Konzert, Probe und Umzug. Eine Mappe hat keinen Typ (`type_id` = `null`).
+
+### GET /api/v1/g/{slug}/setlist-types
+
+Listet die Setlist-Typen der Gruppe in ihrer Reihenfolge.
+
+- **Rolle:** Mitglied. **Modul:** `noten`.
+- **Antwort `200`:** Liste von [`SetlistTypeOut`](modelle.md#setlisttypeout)
+
+### POST /api/v1/g/{slug}/setlist-types
+
+Legt einen Typ an, am Ende der Liste.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Body:** [`SetlistTypeInput`](modelle.md#setlisttypeinput) mit `name` (Pflicht); `position` setzt den Typ gleich an diese Stelle.
+- **Antwort `201`:** [`SetlistTypeOut`](modelle.md#setlisttypeout)
+- **Fehler:** `409`, wenn die Gruppe schon einen Typ mit diesem Namen hat (Groß- und Kleinschreibung zählen nicht), `422` bei leerem oder zu langem Namen (über 100 Zeichen).
+
+### PUT /api/v1/g/{slug}/setlist-types/{type_id}
+
+Benennt einen Typ um und/oder verschiebt ihn. Die Setlists folgen, weil sie auf den Typ zeigen.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Body:** [`SetlistTypeInput`](modelle.md#setlisttypeinput). Was fehlt, bleibt. Eine `position` hinter dem Ende heißt „ans Ende“, die übrigen Typen rücken nach.
+- **Antwort `200`:** [`SetlistTypeOut`](modelle.md#setlisttypeout)
+- **Fehler:** `404` (unbekannt oder in einer anderen Gruppe), `409` (anderer Typ mit diesem Namen), `422` (leerer oder zu langer Name).
+
+### DELETE /api/v1/g/{slug}/setlist-types/{type_id}
+
+Löscht einen Typ, den keine Setlist benutzt. Die Lücke in der Reihenfolge schließt sich.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Antwort `204`**
+- **Fehler:** `404` (unbekannt oder in einer anderen Gruppe), `409` (Setlists benutzen den Typ noch, ihre Zahl steht im `detail`, oder es ist der letzte Typ der Gruppe).
+
 ### GET /api/v1/g/{slug}/setlists
 
 Listet alle Setlists und Mappen der Gruppe, ohne Zeilen.
 
 - **Rolle:** Mitglied. **Modul:** `noten`.
-- **Parameter:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): nur diese Art, z. B. `repertoire` für die Mappen. Weggelassen: alle.
+- **Parameter:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): nur diese Art, `event` für Auftritte und Proben oder `repertoire` für die Mappen, ein anderer Wert ergibt `422`. Weggelassen: alle.
 - **Reihenfolge:** das jüngste Datum der Veranstaltung zuerst, Setlists ohne Datum zuletzt, bei gleichem Datum die zuletzt angelegte zuerst.
 - **Antwort `200`:** Liste von [`SetlistSummary`](modelle.md#setlistsummary)
 
 ### POST /api/v1/g/{slug}/setlists
 
-Legt eine Setlist an, wahlweise gleich mit Einträgen.
+Legt eine Setlist an, wahlweise gleich mit Einträgen oder aus einer Vorlage (#854).
 
 - **Rolle:** Notenwart. **Modul:** `noten`.
-- **Body:** [`SetlistInput`](modelle.md#setlistinput). Mit `entries` entstehen die Einträge in der angegebenen Reihenfolge, ohne bleibt die Setlist leer.
-- **Antwort `201`:** [`SetlistDetail`](modelle.md#setlistdetail)
-- **Fehler:** `400` bei ungültigen Einträgen (Überschrift ohne Text, Stück ohne `score_set_id`, Notensatz gehört nicht zur Gruppe oder gibt es nicht). Dann wird **nichts** angelegt. Bei einer Mappe zusätzlich `400`, wenn ein Notensatz mehrfach vorkommt. `422` (kein Name).
+- **Body:** [`SetlistInput`](modelle.md#setlistinput). Mit `entries` entstehen die Einträge in der angegebenen Reihenfolge, ohne bleibt die Setlist leer. Mit `template_id` startet sie mit den Einträgen der Vorlage (eine Setlist-Vorlage für eine Setlist, eine Mappen-Vorlage für eine Mappe), nicht zusammen mit `entries`. Stücke der Vorlage, deren Notensatz inzwischen gelöscht ist, fehlen und stehen in `dropped_pieces`. Der Verlauf nennt die Vorlage.
+- **Antwort `201`:** [`SetlistCreated`](modelle.md#setlistcreated) (ein `SetlistDetail` mit `dropped_pieces`)
+- **Fehler:** `400` bei ungültigen Einträgen (Überschrift ohne Text, Stück ohne `score_set_id`, Notensatz gehört nicht zur Gruppe oder gibt es nicht). Dann wird **nichts** angelegt. Bei einer Mappe zusätzlich `400`, wenn ein Notensatz mehrfach vorkommt. `422` (kein Name, oder `type_id` ist kein Typ der Gruppe). Außerdem `422` bei einer unbekannten Vorlage, einer Vorlage der anderen Art oder `template_id` zusammen mit `entries`. Ohne `type_id` bekommt ein Auftritt den ersten Typ der Gruppe.
 
 ### GET /api/v1/g/{slug}/setlists/{setlist_id}
 
@@ -1345,9 +1390,9 @@ Speichert Angaben und, wenn mitgeschickt, **alle** Einträge und **alle** Aufnah
 
 - **Rolle:** Notenwart. **Modul:** `noten`.
 - **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` weggelassen (oder `null`) lässt die Einträge unverändert, eine leere Liste entfernt alle, eine Liste ersetzt alle (Reihenfolge = Reihenfolge der Liste). `recordings` weggelassen (oder `null`) lässt die Aufnahmen unverändert, eine leere Liste löscht alle, eine Liste ersetzt alle (höchstens 10). Alles wird ganz oder gar nicht gespeichert. Jede Änderung erhöht den Sync-Stand (`GET /changes` liefert die Setlist neu).
-- **Gespielte Setlist:** Erlaubt sind nur die Aufnahmen. `name`, `kind`, `event_date`, `location` (und `sort_mode`, falls angegeben) müssen den gespeicherten Werten entsprechen, `entries` muss fehlen. So kann die App die Setlist unverändert zurückschicken und nur `recordings` ändern, ohne vorher `reopen` aufzurufen.
+- **Gespielte Setlist:** Erlaubt sind nur die Aufnahmen. `name`, `kind`, `type_id` (falls angegeben), `event_date`, `location` (und `sort_mode`, falls angegeben) müssen den gespeicherten Werten entsprechen, `entries` muss fehlen. So kann die App die Setlist unverändert zurückschicken und nur `recordings` ändern, ohne vorher `reopen` aufzurufen.
 - **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
-- **Fehler:** `400` (ungültiger Eintrag, nichts wird geändert), `409` (die Setlist ist gespielt und die Anfrage ändert mehr als die Aufnahmen: andere Angaben oder `entries`, sonst erst `reopen`), `422` (kein Name, eine Aufnahme ohne gültige Webadresse (nur `http` oder `https` mit Host), mehr als 10 Aufnahmen, eine Bezeichnung über 100 Zeichen, nicht leere `recordings` bei einer Mappe (Aufnahmen gibt es nur für Auftritte), oder die Setlist würde zur Mappe bzw. eine Mappe zur Setlist: `kind` ist fest). Bei einer Mappe `400` auch bei Dubletten (ein Notensatz doppelt in `entries`)
+- **Fehler:** `400` (ungültiger Eintrag, nichts wird geändert), `409` (die Setlist ist gespielt und die Anfrage ändert mehr als die Aufnahmen: andere Angaben, auch ein anderer Typ, oder `entries`, sonst erst `reopen`), `422` (kein Name, eine Aufnahme ohne gültige Webadresse (nur `http` oder `https` mit Host), mehr als 10 Aufnahmen, eine Bezeichnung über 100 Zeichen, nicht leere `recordings` bei einer Mappe (Aufnahmen gibt es nur für Auftritte), oder die Setlist würde zur Mappe bzw. eine Mappe zur Setlist: `kind` ist fest, oder `type_id` ist kein Typ der Gruppe). Bei einer Mappe `400` auch bei Dubletten (ein Notensatz doppelt in `entries`)
 
 ### PUT /api/v1/g/{slug}/setlists/{setlist_id}/recordings
 
@@ -1379,6 +1424,49 @@ Macht eine gespielte Setlist wieder bearbeitbar. Der Snapshot wird beim nächste
 
 - **Rolle:** Notenwart. **Modul:** `noten`. **Body:** keiner.
 - **Antwort `200`:** [`SetlistDetail`](modelle.md#setlistdetail) mit `status` = `planned`. Bei einer ohnehin geplanten Setlist ändert sich nichts.
+
+### GET /api/v1/g/{slug}/setlist-templates
+
+Listet die Vorlagen der Gruppe nach Name (#854). Eine Vorlage hält nur die Einträge (Stücke und Überschriften in Reihenfolge) einer Setlist oder einer Mappe, nicht Typ, Datum, Ort oder Sortierung.
+
+- **Rolle:** Notenwart (wie beim Bearbeiten von Setlists). **Modul:** `noten`.
+- **Parameter:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): `event` für Setlist-Vorlagen, `repertoire` für Mappen-Vorlagen. Weggelassen: beide.
+- **Antwort `200`:** Liste von [`SetlistTemplateOut`](modelle.md#setlisttemplateout)
+
+### PUT /api/v1/g/{slug}/setlist-templates/{setlist_template_id}
+
+Benennt eine Vorlage um.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Body:** [`TemplateNameInput`](modelle.md#templatenameinput)
+- **Antwort `200`:** [`SetlistTemplateOut`](modelle.md#setlisttemplateout)
+- **Fehler:** `404` (unbekannt oder in einer anderen Gruppe), `409` (eine andere Vorlage derselben Art hat den Namen, Groß- und Kleinschreibung zählen nicht), `422` (leerer oder zu langer Name, über 100 Zeichen).
+
+### DELETE /api/v1/g/{slug}/setlist-templates/{setlist_template_id}
+
+Löscht eine Vorlage. Setlists, die aus ihr entstanden sind, bleiben unverändert.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Antwort `204`**
+- **Fehler:** `404` (unbekannt oder in einer anderen Gruppe)
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/template
+
+Speichert die Einträge einer Setlist oder Mappe als Vorlage derselben Art (`event` bzw. `repertoire`). Auch eine gespielte Setlist geht, es zählen ihre gespeicherten Einträge.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Body:** [`TemplateNameInput`](modelle.md#templatenameinput)
+- **Antwort `201`:** [`SetlistTemplateOut`](modelle.md#setlisttemplateout)
+- **Fehler:** `404` (Setlist unbekannt oder in einer anderen Gruppe), `409` (die Gruppe hat für diese Art schon eine Vorlage mit dem Namen), `422` (leerer oder zu langer Name).
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/copy
+
+Kopiert eine Setlist oder Mappe in eine neue, geplante (#854), auch eine gespielte. Die Kopie übernimmt Einträge, Typ und Sortierung. Aufnahmen, Freigabelink, Gespielt-Stand und Datum und Ort des Originals übernimmt sie nicht. Eine Mappe bleibt eine Mappe und bekommt nur den Namen (`event_date` und `location` werden ignoriert). Der Verlauf der Kopie nennt das Original.
+
+- **Rolle:** Notenwart. **Modul:** `noten`.
+- **Body:** [`SetlistCopyInput`](modelle.md#setlistcopyinput), alle Felder optional (`{}` genügt). Ohne `name` heißt die Kopie `Kopie von <Name>`. Ohne `event_date` und `location` bleiben beide leer.
+- **Antwort `201`:** [`SetlistDetail`](modelle.md#setlistdetail)
+- **Fehler:** `404` (Setlist unbekannt oder in einer anderen Gruppe)
 
 ### GET /api/v1/g/{slug}/setlists/{setlist_id}/gema.csv
 
@@ -1544,7 +1632,7 @@ Vergleicht die gelesene Datei mit dem Bestand und schreibt auf Wunsch. Der Body 
 | `dry_run` | nein | `true` (Standard) berichtet nur, `false` schreibt |
 
 - **Entscheidung je Werk** ([`WorkDecision`](modelle.md#workdecision)): `score_set_id` weggelassen behält die automatische Zuordnung, `null` ordnet das Werk keinem Notensatz zu, eine UUID wählt einen Notensatz der Gruppe. `take` nennt die Feldnamen, deren forScore-Wert einen abweichenden Wert in Tutti ersetzt. Leere Felder werden immer gefüllt, abweichende bleiben sonst unberührt.
-- **Schreiben (`dry_run: false`):** Alles in einer Transaktion. Die gewählten Setlists entstehen als **Entwurf** (Status `geplant`, Typ Konzert), Zeilen zu Werken mit Notensatz verweisen darauf, die übrigen werden Hinweiszeilen (Überschriften): „Nicht zugeordnet: <Titel>“ für ein unsicheres Werk (Kandidaten, aber keine Wahl), „Nicht im Bestand: <Titel>“ für ein Werk ohne Kandidaten. Werke ohne Notensatz bleiben unberührt.
+- **Schreiben (`dry_run: false`):** Alles in einer Transaktion. Die gewählten Setlists entstehen als **Entwurf** (Status `geplant`, erster Typ der Gruppe), Zeilen zu Werken mit Notensatz verweisen darauf, die übrigen werden Hinweiszeilen (Überschriften): „Nicht zugeordnet: <Titel>“ für ein unsicheres Werk (Kandidaten, aber keine Wahl), „Nicht im Bestand: <Titel>“ für ein Werk ohne Kandidaten. Werke ohne Notensatz bleiben unberührt.
 - **Antwort `200`:** [`SyncResultOut`](modelle.md#syncresultout). Mit `dry_run` sind `pieces_changed` = 0 und `created_setlist_ids` leer, der Bericht zeigt, was geschehen würde.
 - **Fehler:** `400` bei kaputtem `source`, unbekannter Bibliothek, einer Setlist, die es in der Datei oder der gewählten Bibliothek nicht gibt, oder einem Notensatz einer anderen Gruppe (auch in `decisions`) oder einer Quelle über den Grenzen (höchstens 5000 Dateien, 500 Setlists, 1000 Zeilen je Setlist und 20000 Zeilen über alle Setlists zusammen). `429` beim Limit.
 
@@ -1567,7 +1655,7 @@ Lädt ein oder mehrere PDFs oder forScore-Setlist-Exporte hoch, je PDF entsteht 
 
 - **Rolle:** Notenwart. **Modul:** `import`.
 - **Body:** `multipart/form-data` mit dem Feld `files` (mehrfach für mehrere Dateien). Jede Datei muss ein gültiges, nicht verschlüsseltes PDF oder ein forScore-Setlist-Export sein (siehe unten). Optional das Feld `target_score_set_id` (UUID eines Notensatzes der Gruppe): Alle Aufträge dieses Aufrufs merken sich den Notensatz als Ziel, `ImportJobOut.target_score_set_id` nennt ihn und `target_score_sets` der Prüfung bietet ihn zuerst an. Für die PDFs eines forScore-Exports gilt `target_score_set_id` nicht.
-- **forScore-Setlist-Export (`.4ss`, #390):** Erkannt wird er an der Endung `.4ss` oder an gzip-Daten. Je `.4ss` entsteht eine **geplante Setlist** (Typ Konzert, Name = Dateiname ohne `.4ss`): Trenner werden Überschriften, jedes Stück zunächst eine Hinweiszeile „Noch nicht importiert: <Titel>“, Zeilen ohne PDF im Export heißen „Ohne PDF im Export: <Titel>“. Je PDF im Export entsteht ein Auftrag mit `source` = `forscore` und `setlist_id` der Setlist. Die Aufträge stehen in der Antwortliste. Wer einen Export hochlädt, braucht zusätzlich die Berechtigung `noten.schreiben`.
+- **forScore-Setlist-Export (`.4ss`, #390):** Erkannt wird er an der Endung `.4ss` oder an gzip-Daten. Je `.4ss` entsteht eine **geplante Setlist** (erster Typ der Gruppe, Name = Dateiname ohne `.4ss`): Trenner werden Überschriften, jedes Stück zunächst eine Hinweiszeile „Noch nicht importiert: <Titel>“, Zeilen ohne PDF im Export heißen „Ohne PDF im Export: <Titel>“. Je PDF im Export entsteht ein Auftrag mit `source` = `forscore` und `setlist_id` der Setlist. Die Aufträge stehen in der Antwortliste. Wer einen Export hochlädt, braucht zusätzlich die Berechtigung `noten.schreiben`.
 - **Antwort `201`:** Liste von [`ImportJobOut`](modelle.md#importjobout) mit `status` = `queued`, in der Reihenfolge der Dateien (bei einem Export die Aufträge seiner PDFs an der Stelle der Datei)
 - **Fehler:** `400`, wenn eine Datei kein gültiges PDF oder zu groß ist (`detail` nennt den Dateinamen). Dateien davor bleiben angenommen, ab der fehlerhaften wird nichts mehr verarbeitet. `404`, wenn `target_score_set_id` kein Notensatz der Gruppe ist (dann wird nichts angenommen). `400` auch für ein forScore-Backup (`.4sb`, wird nicht angenommen, nur Setlist-Exporte `.4ss`; der Text verweist auf den [forScore-Abgleich](#noten-forscore-abgleich)), für einen kaputten `.4ss`-Export und für einen Export mit mehr als 200 PDFs (dann entsteht keine Setlist). `403`, wenn ein Setlist-Export ohne `noten.schreiben` hochgeladen wird (aus dem Export wird nichts angelegt, Dateien davor bleiben angenommen). `409` mit Fehlercode `quota_exceeded`, wenn der Speicher oder die Importseiten des Monats aufgebraucht sind (Dateien davor bleiben angenommen; ist das Kontingent schon vor einem Export voll, entsteht keine Setlist, läuft es mitten im Export aus, bleiben die Setlist und die bis dahin angelegten Aufträge bestehen). `413` bei zu großer Gesamtanfrage.
 
@@ -1640,6 +1728,8 @@ Das Inventar einer Gruppe hat feste **Bereiche** (`instrument`, `clothing`, `off
 **Brechende Änderung (11.12.2026, #735):** Die Reihenfolge der Bereiche der Übersicht ist fest und folgt der Seitenleiste („Für mich“, die Module in Modulreihenfolge, „Ausleihe“, „Weiteres“); ein Mitglied kann sie nicht mehr ändern. Das Feld `areas` von `PUT /g/{slug}/overview/preferences` entfällt (`OverviewPreferencesIn`); ein weiterhin gesendetes Feld wird ignoriert (kein `422`), eine früher gespeicherte Reihenfolge der Bereiche wirkt nicht mehr. Kacheln lassen sich weiter ordnen und ausblenden. Neu ist der Bereich `loans` („Ausleihe“) mit den Kacheln `loans` und `loan-people`, sichtbar wie das Menü gleichen Namens. Tutti ist in der Alpha, die Änderung geschah ausnahmsweise innerhalb von `/api/v1`.
 
 **Brechende Änderung (12.12.2026, #756):** Der Abschluss eines Protokolls (`POST /g/{slug}/committee/meetings/{meeting_id}/status` mit `final`) liefert jetzt `status: signing` statt `final`, wenn in der Sitzung eine Person für die Unterschriftszeile Leitung oder Protokollführung eingetragen ist; erst die letzte Unterschrift (`POST …/signatures`) setzt `final`. Ohne eingetragene Person bleibt es bei `final`. Clients, die nach dem Abschluss `final` erwarten, müssen `signing` als geschlossenen Stand behandeln (Änderungen antworten wie bisher mit `409`). Wieder öffnen geht auch aus `signing` und lässt alle Unterschriften verfallen. Neu sind die Routen unter `…/signatures`, `…/verify`, `…/versions`, `…/signing-settings` und `…/mine/signatures` sowie die frühere Fassung mit Status `superseded` im Kopf des Protokolls. Tutti ist in der Alpha, die Änderung geschah ausnahmsweise innerhalb von `/api/v1`.
+
+**Brechende Änderung (14.12.2026, #853):** `kind` von Setlists kennt nur noch `event` (Auftritt oder Probe, mit Typ) und `repertoire` (Mappe). Die Werte `concert`, `rehearsal` und `parade` entfallen in `SetlistSummary`, `SetlistDetail`, `SetlistInput` und im Filter `GET /g/{slug}/setlists?kind=` (`422`). Was sie ausdrückten, steht im Typ der Gruppe: `type_id` und `type_name` in Antworten, `type_id` in `SetlistInput` (weggelassen: beim Anlegen der erste Typ, beim Ändern bleibt der Typ; bei Mappen ignoriert; ein Typ einer anderen Gruppe oder ein unbekannter `422`; ein anderer Typ bei einer gespielten Setlist `409`). Neu sind die Routen unter `/g/{slug}/setlist-types`. Die Migration hat die alten Arten in Typen umgezogen. Tutti ist in der Alpha, die Änderung geschah ausnahmsweise innerhalb von `/api/v1`.
 
 Allgemeine Regeln für alle Endpunkte dieses Abschnitts:
 
@@ -2112,7 +2202,7 @@ Das Mitglied bestätigt in der App den Empfang der an es ausgegebenen Gegenstän
 - **Schon bestätigt:** Ein Gegenstand, den das Mitglied schon bestätigt hat, bleibt unverändert (erste Bestätigung mit Zeitpunkt und Text bleibt, kein neues Ereignis).
 - **Protokoll:** Am Gegenstand entsteht das Ereignis `confirmed` („Empfang bestätigt“), `data` wie bei anderen Ausleih-Ereignissen plus `terms` (Bezeichnung des Bereichs der Bedingungen oder `null`). Ohne Ausleihrecht sind von Ausleih-Ereignissen nur die Daten und `terms` sichtbar.
 - **Antwort `200`:** Liste von [`MyItemOut`](modelle.md#myitemout) in der Reihenfolge der Anfrage.
-- **Fehler:** `403` ohne `inventar.eigene` und bei schreibgeschütztem Konto (`read_only`). `404` für ein Nicht-Mitglied, bei ausgeschaltetem Modul und für jeden Gegenstand, der nicht offen an die eigene Mitgliedschaft dieser Gruppe ausgegeben ist (fremde Ausgabe, zurückgenommen, Freitext-Empfänger, andere Gruppe; auch für einen App-Admin ohne Mitgliedschaft). `409` mit `detail` = `{"code": "terms_changed", "message": "…"}`, wenn sich die Leihbedingungen seit dem Lesen geändert haben: Die App liest `GET …/inventory/mine` neu, zeigt den Text und sendet erneut. `422` bei ungültigem Body (leere oder zu lange Liste, `terms_digest` keine 64 Hex-Zeichen).
+- **Fehler:** `403` ohne `inventar.eigene`, bei schreibgeschütztem Konto (`read_only`) und für einen KI-Assistenten am MCP-Server (er bestätigt nie für eine Person, #862). `404` für ein Nicht-Mitglied, bei ausgeschaltetem Modul und für jeden Gegenstand, der nicht offen an die eigene Mitgliedschaft dieser Gruppe ausgegeben ist (fremde Ausgabe, zurückgenommen, Freitext-Empfänger, andere Gruppe; auch für einen App-Admin ohne Mitgliedschaft). `409` mit `detail` = `{"code": "terms_changed", "message": "…"}`, wenn sich die Leihbedingungen seit dem Lesen geändert haben: Die App liest `GET …/inventory/mine` neu, zeigt den Text und sendet erneut. `422` bei ungültigem Body (leere oder zu lange Liste, `terms_digest` keine 64 Hex-Zeichen).
 
 ### POST /api/v1/g/{slug}/inventory/mine/{item_id}/reports
 
@@ -4474,7 +4564,7 @@ Setzt die Einstellungen der Gruppe zum Unterschreiben (#756); der Body ersetzt a
 - **Rolle:** Mitglied mit `ausschuss.vorlagen`. **Modul:** `ausschuss`.
 - **Body:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody)
 - **Antwort `200`:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody) wie gespeichert
-- **Fehler:** `403` ohne `ausschuss.vorlagen`, `404` bei ausgeschaltetem Modul, `422` bei einem Wert, der kein Wahrheitswert ist.
+- **Fehler:** `403` ohne `ausschuss.vorlagen` und immer für einen Aufruf über den MCP-Server (KI-Assistent, #602: was beim Unterschreiben erlaubt ist, entscheidet eine Person), `404` bei ausgeschaltetem Modul, `422` bei einem Wert, der kein Wahrheitswert ist.
 
 ### GET /api/v1/g/{slug}/committee/reminder-settings
 
@@ -5049,9 +5139,17 @@ Vergleicht zwei Fassungen derselben Ordnung je Paragraph und Absatz. Der Pfad ne
 - **Antwort `200`:** [`CommitteeBylawDiffOut`](modelle.md#committeebylawdiffout). Die Paragraphen stehen in der Reihenfolge der Fassung `to`, entfallene hinter dem, der ihnen voranging. `change` ist `added`, `changed`, `removed`, `moved` (gleicher Text an anderer Stelle) oder `unchanged`.
 - **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied und für Objekte einer anderen Gruppe; `404` auch, wenn `to` keine Fassung dieser Ordnung ist oder der Aufrufer sie nicht sehen darf (Entwurf, beschlossene Fassung ohne `ausschuss.vorlagen`). `422` bei fehlendem oder ungültigem `to`.
 
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/current.pdf
+
+Druckt die geltende Fassung der Ordnung als PDF (#859, „Aktuelle Fassung“), ein stabiler Pfad ohne Fassungs-ID. Inhalt, Antwort, Design und Sprache wie bei [`GET …/versions/{version_id}.pdf`](#get-apiv1gslugcommitteebylawsbylaw_idversionsversion_idpdf) für die Fassung im Status `in_force`.
+
+- **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
+- **Antwort `200`:** `application/pdf`
+- **Fehler:** `403` ohne eines der drei Rechte, `404` bei ausgeschaltetem Modul, für ein Nicht-Mitglied, für Objekte einer anderen Gruppe und solange keine Fassung in Kraft ist. `429` beim Rate-Limit `committee_pdf`.
+
 ### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf
 
-Druckt eine Fassung der Ordnung als PDF (#752). Die Antwort ist die Datei (`application/pdf`), `Content-Disposition: inline` mit einem Dateinamen aus Titel der Ordnung und Name der Fassung (etwa `Satzung_Fassung_2027.pdf`), `Cache-Control: private, no-store`. Das PDF trägt das Design der Gruppe (Briefkopf, Logo, Farbe). Eine Fassung, die nicht in Kraft ist, trägt auf jeder Seite ein Wasserzeichen: „Entwurf“ für Entwurf und beschlossene Fassung, „Abgelöst“ für eine abgelöste. Die Sprache des PDFs folgt der Anfrage (`Accept-Language`).
+Druckt eine Fassung der Ordnung als PDF (#752, #859), in jedem Status und für jede Art der Ordnung. Die Antwort ist die Datei (`application/pdf`), `Content-Disposition: inline` mit einem Dateinamen aus Titel der Ordnung und Name der Fassung (etwa `Satzung_Fassung_2027.pdf`), `Cache-Control: private, no-store`. Das PDF trägt das Design der Gruppe (Briefkopf, Logo, Farbe, Schmuckschrift) und auf jeder Seite die Fußzeile mit „Seite x von y“. Es nennt Status, Beschlussdatum, beschließendes Organ (`adopted_by`) und Datum des Inkrafttretens, soweit gespeichert. Eine Fassung, die nicht in Kraft ist, trägt unter dem Titel einen Hinweis und auf jeder Seite ein Wasserzeichen. Der Hinweis lautet „Entwurf – nicht beschlossen“ für einen Entwurf, „Beschlossen, aber noch nicht in Kraft“ für eine beschlossene Fassung und „Abgelöste Fassung“ für eine abgelöste, das Wasserzeichen „Entwurf“, „Noch nicht in Kraft“ bzw. „Abgelöst“. Absätze, Aufzählungen (a), b), c)) und Überschriften brechen über Seiten so um, dass eine Überschrift nie allein am Seitenende steht. Die Sprache des PDFs folgt der Anfrage (`Accept-Language`).
 
 - **Rolle:** Mitglied mit `ausschuss.satzung`, `ausschuss.lesen` oder `ausschuss.vorlagen`. **Modul:** `ausschuss`.
 - **Antwort `200`:** `application/pdf`

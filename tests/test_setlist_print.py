@@ -197,6 +197,7 @@ def test_share_link_works_without_login(
 
     assert response.status_code == 200
     assert "data-print-base" in response.text
+    assert 'data-fit-columns="2"' in response.text
     assert "Böhmischer Traum" in response.text
     assert "Norbert Gälle" in response.text
 
@@ -685,3 +686,30 @@ def test_logo_sits_in_the_top_right_corner_of_the_print_header() -> None:
     assert "order: 2;" in header_image_rule
     assert "margin-left: auto;" in header_image_rule
     assert "align-self: flex-start;" in header_image_rule
+
+
+def test_narrow_tables_are_marked_for_two_columns(
+    client: TestClient, settings: Settings, setlist: Setlist, member: User
+) -> None:
+    """Only title plus at most one short column may print in two columns (#852)."""
+    log_in(client, member, settings)
+
+    assert 'data-fit-columns="2"' in print_page(client, setlist, "variante=musiker")
+    assert 'data-fit-columns="2"' in print_page(client, setlist, "anpassen=1&spalten=")
+    assert 'data-fit-columns="2"' in print_page(client, setlist, "anpassen=1&spalten=duration")
+    assert 'data-fit-columns="2"' in print_page(
+        client, setlist, "anpassen=1&spalten=archive_number"
+    )
+    assert 'data-fit-columns="2"' not in print_page(client, setlist, "variante=orga")
+    assert 'data-fit-columns="2"' not in print_page(client, setlist, "variante=gema")
+    assert 'data-fit-columns="2"' not in print_page(client, setlist, "anpassen=1&spalten=musical")
+    assert 'data-fit-columns="2"' not in print_page(client, setlist, "variante=musiker&aufnahmen=1")
+
+
+def test_print_view_gives_the_printable_width_to_measure_at(
+    client: TestClient, settings: Settings, setlist: Setlist, member: User
+) -> None:
+    """print.js measures at 210 mm minus the @page margins, whatever the window width is (#852)."""
+    log_in(client, member, settings)
+
+    assert 'data-fit-width="178mm"' in print_page(client, setlist, "variante=orga")

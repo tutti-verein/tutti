@@ -62,13 +62,11 @@ Wie vollständig die Stimmen eines Notensatzes sind.
 
 ### SetlistKind
 
-Anlass einer Setlist.
+Art einer Setlist. Was ein Auftritt ist (Konzert, Probe, Umzug …), steht im Typ.
 
 | Wert | Bedeutung |
 |---|---|
-| `concert` | Konzert |
-| `rehearsal` | Probe |
-| `parade` | Umzug, Marsch |
+| `event` | Auftritt oder Probe, mit einem Typ der Gruppe ([SetlistTypeOut](#setlisttypeout)). Ersetzt `concert`, `rehearsal` und `parade` (brechend, #853) |
 | `repertoire` | Mappe: aktuelles Repertoire ohne Datum und Ort. Wird nie gespielt, jeder Notensatz steht nur einmal darin. Die Art ist nach dem Anlegen fest. Neuer Wert |
 
 ### SetlistSortMode
@@ -1135,7 +1133,9 @@ Eine Setlist in einer Liste.
 | `name` | Text | Name |
 | `event_date` | Datum? | Tag der Veranstaltung |
 | `location` | Text? | Ort |
-| `kind` | [SetlistKind](#setlistkind) | Anlass, `repertoire` für eine Mappe |
+| `kind` | [SetlistKind](#setlistkind) | `event` oder `repertoire` für eine Mappe |
+| `type_id` | UUID? | Typ des Auftritts ([SetlistTypeOut](#setlisttypeout)), `null` bei einer Mappe. Neues Feld |
+| `type_name` | Text? | Name des Typs, wie die Gruppe ihn schreibt (z. B. Konzert), `null` bei einer Mappe. Neues Feld |
 | `status` | [SetlistStatus](#setliststatus) | geplant oder gespielt (eine Mappe ist immer `planned`) |
 | `played_at` | Zeitpunkt? | wann als gespielt markiert |
 | `sort_mode` | [SetlistSortMode](#setlistsortmode) | Reihenfolge der Stücke. Neues Feld |
@@ -1188,11 +1188,13 @@ Anfrage von `POST` und `PUT /g/{slug}/setlists…`.
 | Feld | Typ | Pflicht | Bedeutung |
 |---|---|---|---|
 | `name` | Text | ja | Name, mindestens ein Zeichen |
-| `kind` | [SetlistKind](#setlistkind) | ja | Anlass, oder `repertoire` für eine Mappe. Nach dem Anlegen nicht mehr änderbar |
+| `kind` | [SetlistKind](#setlistkind) | ja | `event` oder `repertoire` für eine Mappe. Nach dem Anlegen nicht mehr änderbar |
+| `type_id` | UUID? | nein | Typ des Auftritts, einer der Typen der Gruppe. Weggelassen: beim Anlegen der erste Typ, beim Ändern bleibt der Typ. Bei einer Mappe ignoriert. Ein Typ einer anderen Gruppe oder ein unbekannter ergibt `422`, ein anderer Typ bei einer gespielten Setlist `409`. Neues optionales Feld |
 | `event_date` | Datum? | nein | Tag der Veranstaltung, bei einer Mappe ignoriert |
 | `location` | Text? | nein | Ort, bei einer Mappe ignoriert |
 | `sort_mode` | [SetlistSortMode](#setlistsortmode)? | nein | Reihenfolge der Stücke einer Mappe. Weggelassen: behalten (bei neuen `manual`). Andere Setlists sind immer `manual`. Neues optionales Feld |
 | `entries` | Liste von [EntryInput](#entryinput)? | nein | alle Einträge in Reihenfolge. Weggelassen oder `null`: Einträge unverändert (beim Anlegen: leer). `[]`: alle entfernen. Bei einer gespielten Setlist muss es fehlen |
+| `template_id` | UUID? | nein | Nur beim Anlegen: Vorlage, deren Einträge die neue Setlist bekommt (#854). Eine Setlist-Vorlage für `event`, eine Mappen-Vorlage für `repertoire`, sonst `422`; nicht zusammen mit `entries`. Beim Ändern ignoriert. Neues optionales Feld |
 | `recordings` | Liste von [RecordingInput](#recordinginput)? | nein | alle Aufnahmen, höchstens 10. Weggelassen oder `null`: unverändert (beim Anlegen: keine). `[]`: alle löschen. Ersetzt die ganze Liste. Auch bei gespielten Setlists erlaubt. Nur für Auftritte: nicht leer bei einer Mappe (`kind` = `repertoire`) ergibt `422`. Zum alleinigen Ändern gibt es `PUT …/recordings`. Neues optionales Feld |
 
 ### RecordingInput
@@ -1203,6 +1205,74 @@ Eine Aufnahme beim Speichern einer Setlist.
 |---|---|---|---|
 | `label` | Text? | nein | Bezeichnung, höchstens 100 Zeichen, leer bedeutet keine |
 | `url` | Text | ja | Webadresse, nur `http` oder `https` mit Host, sonst `422` |
+
+### SetlistCreated
+
+Antwort von `POST /g/{slug}/setlists`. Hat alle Felder von [SetlistDetail](#setlistdetail) und zusätzlich:
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `dropped_pieces` | Liste von Text | Titel der Stücke der Vorlage, die ausgelassen wurden, weil ihr Notensatz inzwischen gelöscht ist. Leer ohne Vorlage. Neues Feld |
+
+### SetlistTemplateOut
+
+Eine Vorlage für Setlists oder Mappen (#854).
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id der Vorlage |
+| `name` | Text | Name, höchstens 100 Zeichen, je Art in der Gruppe eindeutig (Groß- und Kleinschreibung zählen nicht) |
+| `kind` | [SetlistKind](#setlistkind) | `event` für eine Setlist-Vorlage, `repertoire` für eine Mappen-Vorlage |
+| `entries` | Liste von [TemplateEntryOut](#templateentryout) | Zeilen in Reihenfolge |
+
+### TemplateEntryOut
+
+Eine Zeile einer Vorlage.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `kind` | [SetlistEntryKind](#setlistentrykind) | Stück oder Überschrift |
+| `score_set_id` | UUID? | Notensatz eines Stücks. `null` bei Überschriften und bei einem Stück, dessen Notensatz gelöscht wurde (es wird beim Anwenden ausgelassen) |
+| `title` | Text? | Titel des Stücks beim Speichern der Vorlage |
+| `text` | Text? | Text einer Überschrift |
+
+### TemplateNameInput
+
+Anfrage von `POST /g/{slug}/setlists/{setlist_id}/template` und `PUT /g/{slug}/setlist-templates/{setlist_template_id}`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text | ja | Name der Vorlage, höchstens 100 Zeichen |
+
+### SetlistCopyInput
+
+Anfrage von `POST /g/{slug}/setlists/{setlist_id}/copy`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text? | nein | Name der Kopie, höchstens 100 Zeichen (sonst 422). Weggelassen: `Kopie von <Name>` |
+| `event_date` | Datum? | nein | Datum der Kopie, bei einer Mappe ignoriert |
+| `location` | Text? | nein | Ort der Kopie, bei einer Mappe ignoriert |
+
+### SetlistTypeOut
+
+Ein Typ, den eine Setlist haben kann (#853). Jede Gruppe pflegt ihre Liste, neue Gruppen beginnen mit Konzert, Probe und Umzug.
+
+| Feld | Typ | Bedeutung |
+|---|---|---|
+| `id` | UUID | Id des Typs |
+| `name` | Text | Name, höchstens 100 Zeichen, in der Gruppe eindeutig (Groß- und Kleinschreibung zählen nicht) |
+| `position` | Zahl | Stelle in der Liste, ab 0 |
+| `setlist_count` | Zahl | wie viele Setlists den Typ haben |
+
+### SetlistTypeInput
+
+Anfrage von `POST` und `PUT /g/{slug}/setlist-types…`.
+
+| Feld | Typ | Pflicht | Bedeutung |
+|---|---|---|---|
+| `name` | Text? | beim Anlegen | Name. Beim Ändern weggelassen: bleibt |
+| `position` | Zahl? | nein | neue Stelle in der Liste ab 0, hinter dem Ende heißt „ans Ende“. Weggelassen: bleibt, beim Anlegen steht der Typ am Ende |
 
 ### EntryInput
 

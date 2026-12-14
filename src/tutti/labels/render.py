@@ -71,14 +71,78 @@ def font_buffer(weight: str) -> bytes:
     return buffer.getvalue()
 
 
+class MeasuringFont(pymupdf.Font):
+    """A PyMuPDF font whose ``text_length`` remembers the advance of every character.
+
+    ``pymupdf.Font.text_length`` looks up the glyph of each character through several SWIG calls,
+    about 20 µs a character. The layout of a PDF measures the same few thousand characters again
+    and again (every font size, every wrapping attempt), which made a dense shift plan take half
+    a minute (#781). The advance of a character does not depend on the size, so it is looked up
+    once; the sum and the multiplication by the size run in the same order as in PyMuPDF, the
+    widths are identical to its own.
+
+    The cache grows with every new character, per instance. It is bounded by the characters
+    actually used (a few thousand at most, a few MB in the worst case).
+    """
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Opens the font and starts with no known advances.
+
+        :param args: Arguments of ``pymupdf.Font``.
+        :param kwargs: Keyword arguments of ``pymupdf.Font``.
+        """
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self._advances: dict[str, float] = {}
+
+    def text_length(self, text: str, fontsize: float = 11, **options: object) -> float:  # type: ignore[override]
+        """Measures a text like ``pymupdf.Font.text_length``, with remembered advances.
+
+        :param text: The text.
+        :param fontsize: Font size in points.
+        :param options: Further arguments of PyMuPDF (language, small caps ...); with any of them
+            the text is measured by PyMuPDF itself.
+        :return: Width in points.
+        :raises TypeError: When ``text`` is not a string.
+        """
+        if options or not isinstance(text, str):
+            return super().text_length(text, fontsize=fontsize, **options)  # type: ignore[arg-type]
+        advances = self._advances
+        total = 0
+        for character in text:
+            advance = advances.get(character)
+            if advance is None:
+                advance = advances[character] = super().text_length(character, fontsize=1)
+            total += advance
+        return total * fontsize
+
+
+def keep_balanced(page: pymupdf.Page) -> pymupdf.Page:
+    """Stops PyMuPDF from recounting the whole page every time something is drawn on it.
+
+    Before each ``insert_text`` or ``draw_rect`` PyMuPDF counts the ``q``/``Q`` pairs of the
+    complete content of the page to be sure it is balanced, and every call adds a stream, so a
+    page with thousands of drawings took longer with each one (quadratic; a dense shift plan or a
+    long agenda spent a quarter of its time in it, #781). What PyMuPDF itself draws is balanced,
+    so the count is only needed once: the first ``wrap_contents`` below is for content the page may
+    already have. Call this on a new
+    page before drawing, and draw on it only with PyMuPDF's own methods or balanced content.
+
+    :param page: A page of a document being built.
+    :return: The same page.
+    """
+    page.wrap_contents()
+    page.wrap_contents = lambda: None  # type: ignore[method-assign]
+    return page
+
+
 @cache
 def measuring_font(weight: str) -> pymupdf.Font:
     """Returns the font for measuring text widths.
 
     :param weight: ``regular`` or ``bold``.
-    :return: The PyMuPDF font.
+    :return: The font, a ``MeasuringFont``.
     """
-    return pymupdf.Font(fontbuffer=font_buffer(weight))
+    return MeasuringFont(fontbuffer=font_buffer(weight))
 
 
 def fit_text(text: str, weight: str, size: float, width: float) -> str:

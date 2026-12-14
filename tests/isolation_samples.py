@@ -63,6 +63,7 @@ from tutti.models import (
     SetlistEntry,
     SetlistEntryKind,
     SetlistKind,
+    SetlistTemplate,
     ShareLevel,
     ShiftRoleKind,
 )
@@ -85,6 +86,7 @@ from tutti.modules.ausschuss.tasks import TaskValues as CommitteeTaskValues
 from tutti.modules.ausschuss.tasks import create_task as create_committee_task
 from tutti.modules.ausschuss.templates import SectionValues, TemplateValues
 from tutti.modules.ausschuss.templates import create_template as create_committee_template
+from tutti.modules.noten.setlists.types import setlist_types
 from tutti.modules.organisation.blueprint import (
     Blueprint,
     ChecklistPlan,
@@ -194,7 +196,13 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         size_bytes=1,
         page_count=1,
     )
-    setlist = Setlist(group_id=foreign.id, name="Fremde Setlist", kind=SetlistKind.CONCERT)
+    setlist_type = setlist_types(db, foreign)[0]
+    setlist = Setlist(
+        group_id=foreign.id,
+        name="Fremde Setlist",
+        kind=SetlistKind.EVENT,
+        type=setlist_type,
+    )
     import_job = ImportJob(
         group_id=foreign.id,
         filename="fremd.pdf",
@@ -209,6 +217,11 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
     db.add(role)
     db.flush()
     db.add_all([own_instrument, piece, score_set, comment, score_file, setlist, import_job, role])
+    db.flush()
+    setlist_template = SetlistTemplate(
+        group_id=foreign.id, kind=SetlistKind.EVENT, name="Fremde Vorlage"
+    )
+    db.add(setlist_template)
     db.flush()
     entry = SetlistEntry(
         group_id=foreign.id,
@@ -527,6 +540,9 @@ def build_foreign_objects(db: Session, foreign: Group) -> dict[str, str]:
         "user_id": str(foreign_user.id),
         "score_set_id": str(score_set.id),
         "setlist_id": str(setlist.id),
+        "type_id": str(setlist_type.id),
+        "setlist_type_id": str(setlist_type.id),
+        "setlist_template_id": str(setlist_template.id),
         "share_id": str(share.id),
         "category_id": str(category.id),
         "item_id": str(item.id),

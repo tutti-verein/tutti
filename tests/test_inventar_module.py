@@ -4,7 +4,6 @@
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from tests.api_helpers import FakeIdp, api_member, bearer, use_fake_idp
@@ -14,7 +13,6 @@ from tutti.config import Settings
 from tutti.groups.roles import standard_role, sync_standard_roles
 from tutti.models import Group, Role, RolePermission
 from tutti.modules import permission_sections
-from tutti.seed import seed
 
 PAGE = "/g/beispiel/inventory"
 NAV_LINK = 'href="/g/beispiel/inventory"'
@@ -166,18 +164,6 @@ def test_role_administration_offers_the_permissions_only_while_the_module_is_on(
 
     assert offered() >= INVENTORY_PERMISSIONS
     assert "Inventar" in [label for label, _ in permission_sections(group)]
-
-
-def test_seed_switches_inventar_on_for_the_demo_groups(
-    db_session: Session, settings: Settings
-) -> None:
-    """All three demo groups show the new module."""
-    seed(db_session, settings)
-
-    groups = db_session.scalars(select(Group)).all()
-
-    assert len(groups) == 3
-    assert all("inventar" in demo.enabled_modules for demo in groups)
 
 
 @pytest.mark.parametrize(

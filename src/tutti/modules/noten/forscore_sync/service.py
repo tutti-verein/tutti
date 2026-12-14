@@ -54,6 +54,7 @@ from tutti.models import (
 from tutti.modules.noten.catalog.service import piece_for_editing
 from tutti.modules.noten.forscore_sync.source import Source, SyncFileError
 from tutti.modules.noten.setlists.hints import MISSING_PREFIX, UNMATCHED_PREFIX
+from tutti.modules.noten.setlists.types import default_setlist_type
 from tutti.musical_keys import MusicalKey
 
 # Fields of the piece forScore may fill, in the order of the edit form, with their German label
@@ -833,7 +834,8 @@ def apply_sync(db: Session, group: Group, report: Report) -> SyncResult:
         setlist = Setlist(
             group_id=group.id,
             name=plan.name[:MAX_NAME_LENGTH],
-            kind=SetlistKind.CONCERT,
+            kind=SetlistKind.EVENT,
+            type=default_setlist_type(db, group),
             status=SetlistStatus.PLANNED,
         )
         db.add(setlist)

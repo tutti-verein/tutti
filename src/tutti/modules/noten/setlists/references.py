@@ -15,16 +15,8 @@ from sqlalchemy.orm import Session
 
 from tutti.clock import today
 from tutti.i18n import _, _l
-from tutti.models import Setlist, SetlistKind
+from tutti.models import Setlist
 from tutti.references.kinds import ReferenceKind, ReferenceTarget
-
-# German names of the occasions, as the lists of setlists show them
-KIND_LABELS = {
-    SetlistKind.CONCERT: _l("Konzert"),
-    SetlistKind.REHEARSAL: _l("Probe"),
-    SetlistKind.PARADE: _l("Umzug"),
-    SetlistKind.REPERTOIRE: _l("Repertoire"),
-}
 
 
 def target_of(setlist: Setlist) -> ReferenceTarget:
@@ -33,7 +25,8 @@ def target_of(setlist: Setlist) -> ReferenceTarget:
     :param setlist: The setlist.
     :return: Name, occasion and day, the page of the setlist and its folder ("Mappe").
     """
-    facts = [str(KIND_LABELS.get(setlist.kind, ""))]
+    # The type of an event as the group named it (#853); a folder is shown as repertoire
+    facts = [str(_("Repertoire")) if setlist.type is None else setlist.type.name]
     if setlist.event_date is not None:
         facts.append(setlist.event_date.strftime("%d.%m.%Y"))
     if setlist.location:

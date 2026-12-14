@@ -62,13 +62,11 @@ How complete the parts of a score set are.
 
 ### SetlistKind
 
-Occasion of a setlist.
+Kind of a setlist. What an event is (concert, rehearsal, parade ...) is in the type.
 
 | Value | Meaning |
 |---|---|
-| `concert` | Concert |
-| `rehearsal` | Rehearsal |
-| `parade` | Parade, march |
+| `event` | Performance or rehearsal, with a type of the group ([SetlistTypeOut](#setlisttypeout)). Replaces `concert`, `rehearsal` and `parade` (breaking, #853) |
 | `repertoire` | Folder: current repertoire without date and place. Is never played, each score set appears only once in it. The kind is fixed after creation. New value |
 
 ### SetlistSortMode
@@ -1140,7 +1138,9 @@ A setlist in a list.
 | `name` | text | Name |
 | `event_date` | date? | Day of the event |
 | `location` | text? | Place |
-| `kind` | [SetlistKind](#setlistkind) | Occasion, `repertoire` for a folder |
+| `kind` | [SetlistKind](#setlistkind) | `event`, or `repertoire` for a folder |
+| `type_id` | UUID? | Type of the event ([SetlistTypeOut](#setlisttypeout)), `null` for a folder. New field |
+| `type_name` | text? | Name of the type as the group wrote it (e.g. Konzert), `null` for a folder. New field |
 | `status` | [SetlistStatus](#setliststatus) | planned or played (a folder is always `planned`) |
 | `played_at` | timestamp? | when marked as played |
 | `sort_mode` | [SetlistSortMode](#setlistsortmode) | Order of the pieces. New field |
@@ -1193,11 +1193,13 @@ Request of `POST` and `PUT /g/{slug}/setlists…`.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | text | yes | Name, at least one character |
-| `kind` | [SetlistKind](#setlistkind) | yes | Occasion, or `repertoire` for a folder. Cannot be changed after creation |
+| `kind` | [SetlistKind](#setlistkind) | yes | `event`, or `repertoire` for a folder. Cannot be changed after creation |
+| `type_id` | UUID? | no | Type of the event, one of the types of the group. Omitted: the first type on create, the type stays on a change. Ignored for a folder. A type of another group or an unknown one gives `422`, a different type on a played setlist `409`. New optional field |
 | `event_date` | date? | no | Day of the event, ignored for a folder |
 | `location` | text? | no | Place, ignored for a folder |
 | `sort_mode` | [SetlistSortMode](#setlistsortmode)? | no | Order of the pieces of a folder. If omitted: keep (`manual` for new ones). Other setlists are always `manual`. New optional field |
 | `entries` | list of [EntryInput](#entryinput)? | no | all entries in order. Omitted or `null`: entries unchanged (when creating: empty). `[]`: remove all. Must be absent for a played setlist |
+| `template_id` | UUID? | no | Only on create: template whose entries the new setlist gets (#854). A setlist template for `event`, a folder template for `repertoire`, otherwise `422`; not together with `entries`. Ignored on a change. New optional field |
 | `recordings` | list of [RecordingInput](#recordinginput)? | no | all recordings, at most 10. Omitted or `null`: unchanged (when creating: none). `[]`: delete all. Replaces the whole list. Also allowed for played setlists. Events only: non-empty for a folder (`kind` = `repertoire`) gives `422`. To change only the recordings use `PUT …/recordings`. New optional field |
 
 ### RecordingInput
@@ -1208,6 +1210,74 @@ A recording when saving a setlist.
 |---|---|---|---|
 | `label` | text? | no | Label, at most 100 characters, empty means none |
 | `url` | text | yes | Web address, only `http` or `https` with a host, otherwise `422` |
+
+### SetlistCreated
+
+Response of `POST /g/{slug}/setlists`. Has all fields of [SetlistDetail](#setlistdetail) and additionally:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `dropped_pieces` | list of text | Titles of the pieces of the template that were left out because their score set was deleted since. Empty without a template. New field |
+
+### SetlistTemplateOut
+
+A template for setlists or folders (#854).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | Id of the template |
+| `name` | text | Name, at most 100 characters, unique per kind in the group (case does not matter) |
+| `kind` | [SetlistKind](#setlistkind) | `event` for a setlist template, `repertoire` for a folder template |
+| `entries` | list of [TemplateEntryOut](#templateentryout) | Lines in order |
+
+### TemplateEntryOut
+
+One line of a template.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | [SetlistEntryKind](#setlistentrykind) | Piece or heading |
+| `score_set_id` | UUID? | Score set of a piece. `null` for headings and for a piece whose score set was deleted (it is left out when the template is used) |
+| `title` | text? | Title of the piece when the template was saved |
+| `text` | text? | Text of a heading |
+
+### TemplateNameInput
+
+Request of `POST /g/{slug}/setlists/{setlist_id}/template` and `PUT /g/{slug}/setlist-templates/{setlist_template_id}`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text | yes | Name of the template, at most 100 characters |
+
+### SetlistCopyInput
+
+Request of `POST /g/{slug}/setlists/{setlist_id}/copy`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text? | no | Name of the copy, at most 100 characters (else 422). Omitted: `Kopie von <name>` |
+| `event_date` | date? | no | Date of the copy, ignored for a folder |
+| `location` | text? | no | Place of the copy, ignored for a folder |
+
+### SetlistTypeOut
+
+A type a setlist can have (#853). Each group keeps its own list; new groups start with Konzert, Probe and Umzug.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | UUID | ID of the type |
+| `name` | text | Name, at most 100 characters, unique in the group (case is ignored) |
+| `position` | number | Place in the list, from 0 |
+| `setlist_count` | number | how many setlists have the type |
+
+### SetlistTypeInput
+
+Request of `POST` and `PUT /g/{slug}/setlist-types…`.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `name` | text? | on create | Name. Omitted on a change: stays |
+| `position` | number? | no | new place in the list from 0, past the end means "to the end". Omitted: stays, on create the type goes last |
 
 ### EntryInput
 

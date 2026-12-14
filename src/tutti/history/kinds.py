@@ -47,6 +47,8 @@ class HistoryKind:
         the request (#581): keys become labels, raw values text. Called with the event and its
         details, returns new details; it must read the German labels of older entries as well.
         ``None`` shows the details as stored.
+    :param core_events: Keys of ``CORE_EVENTS`` that apply to this kind and are offered in the
+        filter; ``None`` offers all. A kind without loans leaves out the loan events.
     """
 
     key: str
@@ -57,6 +59,7 @@ class HistoryKind:
     fields: Mapping[str, str] = field(default_factory=dict)
     amounts: frozenset[str] = frozenset()
     present: Callable[[str, Mapping[str, Any]], dict[str, Any]] | None = None
+    core_events: tuple[str, ...] | None = None
 
     def shown_data(self, event: str, data: Mapping[str, Any]) -> dict[str, Any]:
         """Describes the details of an event in the language of the request.
@@ -90,6 +93,12 @@ class HistoryKind:
     def all_events(self) -> dict[str, str]:
         """Lists all events of this kind for the filter.
 
-        :return: Stored name to German name, core events first.
+        :return: Stored name to German name, core events first; only the ``core_events`` that
+            apply to this kind.
         """
-        return {key: shown(label) for key, label in {**CORE_EVENTS, **self.events}.items()}
+        core = {
+            key: label
+            for key, label in CORE_EVENTS.items()
+            if self.core_events is None or key in self.core_events
+        }
+        return {key: shown(label) for key, label in {**core, **self.events}.items()}

@@ -356,6 +356,18 @@ Die Anmerkungen zu den Notensätzen (zum Beispiel, welche Stimme fehlt), ältest
 | `body` | Text | Text der Anmerkung |
 | `created_at` | Zeit | Wann sie geschrieben wurde |
 
+### setlist_types
+
+Die Typen, die eine Setlist haben kann (Konzert, Probe, Umzug oder eigene), in der Reihenfolge der Gruppe.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Typs |
+| `name` | Text | Name |
+| `position` | Zahl | Stelle in der Liste, ab 0 |
+| `setlist_count` | Zahl | Wie viele Setlists diesen Typ haben |
+| `created_at` | Zeit | Wann der Typ angelegt wurde |
+
 ### setlists
 
 Die Setlists der Gruppe und die Mappen des Repertoires (`kind` = `repertoire`).
@@ -364,7 +376,9 @@ Die Setlists der Gruppe und die Mappen des Repertoires (`kind` = `repertoire`).
 |---|---|---|
 | `id` | ID | ID der Setlist |
 | `name` | Text | Name |
-| `kind` | Text | Art (`concert`, `rehearsal`, `parade`, `repertoire`) |
+| `kind` | Text | Art (`event` für einen Auftritt oder eine Probe, `repertoire` für eine Mappe) |
+| `type_id` | ID | ID des Typs (`setlist_types`), leer bei Mappen |
+| `type_name` | Text | Name des Typs, z. B. Konzert, leer bei Mappen |
 | `event_date` | Datum | Datum des Auftritts oder der Probe, leer bei Mappen |
 | `location` | Text | Ort |
 | `status` | Text | `planned` oder `played` |
@@ -393,6 +407,33 @@ Die Zeilen der Setlists und Mappen in ihrer Reihenfolge: Stücke und Überschrif
 | `score_set_title` | Text | Titel des Werks |
 | `text` | Text | Text einer Überschrift |
 | `added_at` | Zeit | Wann der Eintrag in die Liste kam |
+
+### setlist_templates
+
+Die gespeicherten Vorlagen für Setlists (`kind` = `event`) und Mappen (`kind` = `repertoire`).
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID der Vorlage |
+| `name` | Text | Name, je Art eindeutig |
+| `kind` | Text | `event` für eine Setlist-Vorlage, `repertoire` für eine Mappen-Vorlage |
+| `entry_count` | Zahl | Anzahl der Einträge (`setlist_template_entries`) |
+| `created_at` | Zeit | Wann die Vorlage angelegt wurde |
+
+### setlist_template_entries
+
+Die Zeilen der Vorlagen in ihrer Reihenfolge: Stücke und Überschriften.
+
+| Spalte | Typ | Bedeutung |
+|---|---|---|
+| `id` | ID | ID des Eintrags |
+| `template_id` | ID | ID der Vorlage |
+| `template_name` | Text | Name der Vorlage |
+| `position` | Zahl | Stelle in der Liste, ab 0 |
+| `kind` | Text | `piece` oder `heading` |
+| `score_set_id` | ID | ID des Notensatzes bei einem Stück, leer, wenn er gelöscht wurde |
+| `score_set_title` | Text | Titel des Werks beim Speichern der Vorlage |
+| `text` | Text | Text einer Überschrift |
 
 ## Import
 

@@ -19,7 +19,7 @@
       <i class="bi bi-list-ol nw-icon" aria-hidden="true"></i>
       <span class="nw-grow">
         <strong>{{ setlist.name }}</strong>
-        <small>{{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}</small>
+        <small>{{ setlist_label(setlist) }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}</small>
       </span>
       {# Has recordings (#778): a small symbol with a text for screen readers #}
       {% if setlist.recordings %}<span class="nw-recordings-mark" title="{{ _("Mit Aufnahmen") }}"><i class="bi bi-play-circle" aria-hidden="true"></i><span class="visually-hidden">{{ _("Mit Aufnahmen") }}</span></span>{% endif %}

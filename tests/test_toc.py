@@ -119,6 +119,7 @@ def setlist(db_session: Session, group: Group) -> Setlist:
     """
     folder = make_setlist(db_session, group, "Sommerfest")
     folder.kind = SetlistKind.REPERTOIRE
+    folder.type = None
     db_session.commit()
     add_piece_entry(db_session, folder, make_score_set(db_session, group, "Eröffnung"))
     add_heading_entry(db_session, folder, "Märsche")

@@ -64,17 +64,21 @@
       {% elif entry.event == "reset" and data.checklist %}
       {# Every tick of a checklist cleared at once, e.g. for the next day (organisation, #451) #}
       <p>{{ data.checklist }}: {{ ngettext("%(num)s Haken entfernt", "%(num)s Haken entfernt", data.cleared) }}</p>
-      {% elif entry.event in ("updated", "ended") and data.changes %}
+      {% elif entry.event in ("updated", "ended") and (data.changes or data.entries_summary) %}
       <ul class="nw-history-changes">
-        {% for field, values in data.changes.items() %}
+        {% for field, values in (data.changes or {}).items() %}
         <li>{{ kind.field_label(field) }}: {{ values[0]|history_value(field in kind.amounts) }} → {{ values[1]|history_value(field in kind.amounts) }}</li>
         {% endfor %}
+        {# Pieces and headings of a setlist added, removed or moved (noten, #853) #}
+        {% if data.entries_summary %}<li>{{ _("Einträge") }}: {{ data.entries_summary }}</li>{% endif %}
       </ul>
       {% elif entry.event == "sections" and data.sections %}
       {# Rubrics of a committee template before and after (ausschuss, #593) #}
       <p>{{ data.sections[0]|history_value }} → {{ data.sections[1]|history_value }}</p>
       {% elif entry.event in ("created", "deleted", "copied", "from_meeting") %}
       <p>{{ data.archive_number ~ " " if data.archive_number else "" }}{{ data.title or data.name or data.person or "" }}{% if data.storage_location %} · {{ data.storage_location }}{% endif %}</p>
+      {# A setlist made from a template or copied from another one (noten, #854) #}
+      {% if data.origin_text %}<p class="small text-body-secondary">{{ data.origin_text }}</p>{% endif %}
       {% elif entry.event == "signed" %}
       {# A line under the minutes was signed (ausschuss, #756) #}
       {% set role_labels = {"chair": _("Sitzungsleitung"), "minutes": _("Protokollführung"), "other": _("Weitere Unterschrift")} %}
@@ -137,7 +141,7 @@
     {% include "_csrf.html" %}
     <label class="form-label" for="history-note">{{ _("Korrektur eintragen") }}</label>
     <textarea class="form-control" id="history-note" name="note" rows="2" maxlength="2000" placeholder="{{ _("z. B. Rückgabe war schon am 12.03.") }}" required></textarea>
-    <p class="form-text">{{ _("Einträge lassen sich nicht ändern. Eine Korrektur steht als eigener Eintrag im Verlauf.") }}</p>
+    <p class="form-text">{{ _("Der Verlauf lässt sich nicht ändern, nur ergänzen. Eine Korrektur steht als eigener Eintrag darin.") }}</p>
     <button class="btn btn-outline-secondary btn-sm">{{ _("Korrektur speichern") }}</button>
   </form>
   {% endif %}

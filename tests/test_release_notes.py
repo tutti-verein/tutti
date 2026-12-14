@@ -5,6 +5,7 @@ The script runs offline against a directory of cached API answers (RELEASE_NOTES
 """
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -385,7 +386,7 @@ def test_pr_without_section_gives_no_highlight(tmp_path: Path) -> None:
 def test_github_highlight_has_no_numbers_or_forgejo_links(tmp_path: Path) -> None:
     """The public list drops "#<nr>", Forgejo URLs and "Fixes" lines."""
     body = (
-        "## Release-Notes\n\n### Überblick\n\nSiehe #12 und [Doku]({s}/o/r/issues/3) "
+        "## Release notes (English)\n\n### Überblick\n\nSiehe #12 und [Doku]({s}/o/r/issues/3) "
         "oder {s}/o/r/pulls/4 (#5).\nFixes #7\n"
     ).replace("{s}", SERVER)
     result = run_notes(
@@ -394,7 +395,186 @@ def test_github_highlight_has_no_numbers_or_forgejo_links(tmp_path: Path) -> Non
         prs={1: {"labels": labels("Kind/Feature"), "body": body}},
         style="github",
     )
-    head = "### ✨ Neu: Add thing\n\n**Überblick**\n\nSiehe und Doku oder .\n\n###"
+    head = "### ✨ New: Add thing\n\n**Überblick**\n\nSiehe und Doku oder .\n\n###"
     assert result.github.startswith(head)
     assert "#" not in result.github.split("### 🚀")[0].replace("### ✨", "").replace("###", "")
     assert SERVER not in result.github
+
+
+# BusyBox as in the Alpine job of build.yaml: from $BUSYBOX or the PATH, else the test is skipped
+BUSYBOX = Path(os.environ.get("BUSYBOX") or shutil.which("busybox") or "/nonexistent/busybox")
+
+
+def en_body(text: str = "New export.") -> str:
+    """Builds a description with both release notes sections.
+
+    :param text: Text of the English section.
+    :return: The pull request body.
+    """
+    german = "## Release-Notes\n\nNeuer Export.\n\n"
+    return f"{german}## Release notes (English)\n\n{text}\n\n## Geprüft\n\nok\n"
+
+
+def test_github_highlight_is_english_and_forgejo_german(tmp_path: Path) -> None:
+    """Each list takes its own section, with "Neu" or "New" in the heading (#882)."""
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add export (#1)")],
+        prs={1: {"labels": labels("Kind/Feature"), "body": en_body("New export (#5).\nFixes #7")}},
+    )
+    assert result.stdout.startswith("### ✨ Neu: Add export\n\nNeuer Export.\n\n### 🚀")
+    assert result.github.startswith("### ✨ New: Add export\n\nNew export.\n\n### 🚀")
+    assert result.stderr == ""
+
+
+def test_missing_english_section_warns_and_skips_github_highlight(tmp_path: Path) -> None:
+    """A German section alone gives a Forgejo highlight, no GitHub one and a warning."""
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add export (#1)")],
+        prs={1: {"labels": labels("Kind/Feature"), "body": "## Release-Notes\n\nNeuer Export.\n"}},
+    )
+    assert "Neu: Add export" in result.stdout
+    assert "✨" not in result.github
+    assert "::warning::" in result.stderr and "#1 Add export" in result.stderr
+
+
+def test_section_ends_at_footer_and_rule(tmp_path: Path) -> None:
+    """The footer line and a "---" line end the section and are not part of the text."""
+    for number, end in enumerate(
+        ("---\nmore", "🤖 Generated with [Claude Code](https://x.invalid)")
+    ):
+        body = f"## Release notes (English)\n\nText.\n\n{end}\n"
+        sub = tmp_path / f"case-{number}"
+        sub.mkdir()
+        result = run_notes(
+            sub,
+            [("a1", "Add a (#1)")],
+            prs={1: {"labels": labels("Kind/Feature"), "body": body}},
+        )
+        assert result.github.startswith("### ✨ New: Add a\n\nText.\n\n### 🚀")
+
+
+def test_pr_into_module_branch_gives_no_highlight(tmp_path: Path) -> None:
+    """Only PRs that do not target module/* give highlights; the module PR itself does."""
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add part (#1)")],
+        prs={
+            1: {"labels": labels("Kind/Feature"), "base": {"ref": "module/x"}, "body": en_body()},
+            9: {"title": "Add module", "labels": [], "base": {"ref": "develop"}, "body": en_body()},
+        },
+        merges=[("m1", "Merge pull request 'Add module' (#9) from module/x into develop")],
+    )
+    assert result.stdout.count("✨") == 1
+    assert result.github.count("✨ New: Add module") == 1
+    assert "Add part\n" not in result.github.split("### 🚀")[0]
+    assert result.stderr == ""
+
+
+def test_module_pr_with_only_german_section_gives_no_warning(tmp_path: Path) -> None:
+    """A PR into module/* gives no highlight, so a missing English section is no problem."""
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add part (#1)")],
+        prs={
+            1: {
+                "labels": labels("Kind/Feature"),
+                "base": {"ref": "module/x"},
+                "body": "## Release-Notes\n\nNeuer Teil.\n",
+            }
+        },
+    )
+    assert result.stderr == ""
+    assert "✨" not in result.stdout and "✨" not in result.github
+
+
+def test_english_only_section_gives_github_highlight_only(tmp_path: Path) -> None:
+    """Without the German section the Forgejo list has no highlight, GitHub has one."""
+    result = run_notes(
+        tmp_path,
+        [("a1", "Add export (#1)")],
+        prs={
+            1: {
+                "labels": labels("Kind/Feature"),
+                "body": "## Release notes (English)\n\nNew export.\n",
+            }
+        },
+    )
+    assert "✨" not in result.stdout
+    assert result.github.startswith("### ✨ New: Add export\n\nNew export.\n\n### 🚀")
+    assert result.stderr == ""
+
+
+def test_changes_body_skips_bullet_points_of_highlights(tmp_path: Path) -> None:
+    """Bullets inside a highlight are text: not in the changes, not in the categories (#882)."""
+    body = tmp_path / "body.md"
+    body.write_text(
+        "### ✨ New: Thing\n\nIntro:\n\n* point one\n* point two\n\n"
+        "### 🚀 Features\n\n* Add thing\n\n### 🐛 Bug fixes\n\n* Fix bug\n"
+    )
+    changes, cats = tmp_path / "changes.txt", tmp_path / "cats.txt"
+    subprocess.run(["sh", str(SCRIPT), "--changes-body", str(body), str(changes)], check=True)
+    subprocess.run(["sh", str(SCRIPT), "--categorize-body", str(body), str(cats)], check=True)
+    assert changes.read_text() == f"{SEP}Add thing\n{SEP}Fix bug\n"
+    assert len(cats.read_text().splitlines()) == len(changes.read_text().splitlines())
+
+
+def test_changes_body_keeps_bullets_of_old_bodies_without_headings(tmp_path: Path) -> None:
+    """Releases before the headings had a flat list: every bullet is a change."""
+    body = tmp_path / "body.md"
+    body.write_text("* One\n* Two\n")
+    changes = tmp_path / "changes.txt"
+    subprocess.run(["sh", str(SCRIPT), "--changes-body", str(body), str(changes)], check=True)
+    assert changes.read_text() == f"{SEP}One\n{SEP}Two\n"
+
+
+def test_categorize_body_ignores_english_highlight(tmp_path: Path) -> None:
+    """ "### ✨ New: " is a highlight like "### ✨ Neu: ": its text gets no category."""
+    body = tmp_path / "body.md"
+    body.write_text("### ✨ New: Thing\n\n* text in highlight\n\n### 🚀 Features\n\n* Add thing\n")
+    out = tmp_path / "cats.txt"
+    subprocess.run(["sh", str(SCRIPT), "--categorize-body", str(body), str(out)], check=True)
+    assert out.read_text() == f"feature{SEP}{SEP}Add thing\n"
+
+
+def test_script_has_no_gnu_only_sed_flags() -> None:
+    """BusyBox sed has no "I" flag on addresses; it emptied the GitHub highlight in CI (#882)."""
+    text = SCRIPT.read_text()
+    assert "/Id'" not in text and "/I'" not in text and "/Ig" not in text
+
+
+@pytest.mark.skipif(
+    not BUSYBOX.exists() or shutil.which("jq") is None, reason="no busybox binary or no jq"
+)
+def test_highlights_work_with_busybox_tools(tmp_path: Path) -> None:
+    """With sed, awk, grep, tr and the rest from BusyBox the GitHub highlight keeps its text."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    applets = ["sh", "sed", "awk", "grep", "tr", "cut", "sort", "wc", "cat", "printf", "mktemp"]
+    applets += ["rm", "cp", "dirname", "printenv"]
+    for name in applets:
+        (tools / name).symlink_to(BUSYBOX)
+    jq = shutil.which("jq")
+    (tools / "jq").symlink_to(jq)
+    work = tmp_path / "w"
+    work.mkdir()
+    cache = work / "cache"
+    cache.mkdir()
+    (cache / "pr-1.json").write_text(
+        json.dumps({"labels": labels("Kind/Feature"), "body": en_body("New export.\nFixes #3")})
+    )
+    changes = work / "c.txt"
+    changes.write_text(f"a1{SEP}Add export (#1)\n")
+    out_f, out_g = work / "f.md", work / "g.md"
+    env = {"PATH": str(tools), "RELEASE_NOTES_CACHE": str(cache)}
+    subprocess.run(
+        [str(tools / "sh"), str(SCRIPT), str(changes), "https://forge.invalid", "o/r", ""]
+        + [str(out_f), str(out_g)],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    assert out_g.read_text().startswith("### ✨ New: Add export\n\nNew export.\n\n### 🚀")
+    assert "Fixes" not in out_g.read_text()
+    assert out_f.read_text().startswith("### ✨ Neu: Add export\n\nNeuer Export.\n\n### 🚀")

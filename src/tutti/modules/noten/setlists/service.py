@@ -24,8 +24,10 @@ from tutti.models import (
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
+    SetlistType,
 )
 from tutti.models.base import utc_now
+from tutti.modules.noten.setlists.history import note_entry_changes
 from tutti.modules.noten.setlists.ordering import piece_key, sort_entries, sort_in_blocks
 from tutti.musical_keys import musical_summary
 from tutti.web_links import safe_url
@@ -194,10 +196,12 @@ class SetlistDetails:
     """Details of a setlist as entered in the form or sent to the API.
 
     :param name: Name, already stripped.
-    :param kind: Occasion, or ``repertoire`` for a folder.
+    :param kind: ``event``, or ``repertoire`` for a folder.
     :param event_date: Date of the event; ignored for a folder.
     :param location: Place of the event; ignored for a folder.
     :param sort_mode: Order of the pieces; other setlists than folders stay manual.
+    :param type: Type of the event, a type of the group of the setlist (#853); required for an
+        event, ignored for a folder.
     """
 
     name: str
@@ -205,6 +209,7 @@ class SetlistDetails:
     event_date: date | None = None
     location: str | None = None
     sort_mode: SetlistSortMode = SetlistSortMode.MANUAL
+    type: SetlistType | None = None
 
 
 def is_repertoire(setlist: Setlist) -> bool:
@@ -226,19 +231,26 @@ def apply_details(setlist: Setlist, details: SetlistDetails) -> None:
     :param setlist: New setlist, or a planned one; its entries are loaded when not yet there.
     :param details: Details to write.
     :raises KindChangeError: When a saved setlist would become a folder or the other way round;
-        a folder lists each piece once and has no running order, so the kind is fixed.
+        a folder lists each piece once and has no running order, so the kind is fixed. Its type
+        may change, for as long as the setlist is planned; date, place and entries stay.
+    :raises ValueError: When an event comes without a type.
     """
     if setlist.kind is not None and (setlist.kind == SetlistKind.REPERTOIRE) != (
         details.kind == SetlistKind.REPERTOIRE
     ):
         raise KindChangeError(_("Eine Mappe bleibt eine Mappe, eine Setlist bleibt eine Setlist."))
+    if details.kind == SetlistKind.EVENT and details.type is None:
+        raise ValueError("An event setlist needs a type")
     setlist.name = details.name
     setlist.kind = details.kind
     if details.kind == SetlistKind.REPERTOIRE:
+        setlist.type = None
+        setlist.type_id = None
         setlist.event_date = None
         setlist.location = None
         setlist.sort_mode = details.sort_mode
     else:
+        setlist.type = details.type
         setlist.event_date = details.event_date
         setlist.location = details.location
         setlist.sort_mode = SetlistSortMode.MANUAL
@@ -304,14 +316,17 @@ def replace_entries(db: Session, setlist: Setlist, drafts: Sequence[EntryDraft])
     piece_ids = [draft.score_set_id for draft in drafts if draft.score_set_id is not None]
     if is_repertoire(setlist) and len(piece_ids) != len(set(piece_ids)):
         raise InvalidEntryError(_("Jeder Notensatz steht nur einmal in einer Mappe."))
-    score_sets = {
-        score_set.id: score_set
-        for score_set in db.scalars(
-            select(ScoreSet)
-            .where(ScoreSet.id.in_(set(piece_ids)), ScoreSet.group_id == setlist.group_id)
-            .options(selectinload(ScoreSet.piece))
-        )
-    }
+    # No autoflush: it would write the field changes of the setlist before the history has been
+    # told about the entries, and the save would give two events
+    with db.no_autoflush:
+        score_sets = {
+            score_set.id: score_set
+            for score_set in db.scalars(
+                select(ScoreSet)
+                .where(ScoreSet.id.in_(set(piece_ids)), ScoreSet.group_id == setlist.group_id)
+                .options(selectinload(ScoreSet.piece))
+            )
+        }
     if set(piece_ids) - score_sets.keys():
         raise InvalidEntryError(_("Ein Stück ist nicht mehr vorhanden."))
 
@@ -322,6 +337,14 @@ def replace_entries(db: Session, setlist: Setlist, drafts: Sequence[EntryDraft])
             lambda draft: piece_key(score_sets[draft.score_set_id].piece, draft.score_set_id),
         )
 
+    # The history gets the counted difference; the two flushes below could not compare them
+    note_entry_changes(
+        db,
+        setlist,
+        [_entry_key(entry.kind, entry.score_set_id, entry.text) for entry in setlist.entries],
+        [_entry_key(draft.kind, draft.score_set_id, draft.text) for draft in drafts],
+        ordered=setlist.sort_mode == SetlistSortMode.MANUAL,
+    )
     added: dict[tuple, Any] = {}
     for entry in setlist.entries:
         added.setdefault(_entry_key(entry.kind, entry.score_set_id, entry.text), entry.added_at)

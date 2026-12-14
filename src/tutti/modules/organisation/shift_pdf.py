@@ -59,7 +59,7 @@ from tutti.access import GroupContext
 from tutti.clock import today
 from tutti.filestore import FileStore
 from tutti.i18n import N_, _, babel_locale, format_day, ngettext
-from tutti.labels.render import FONT_NAMES, PT_PER_MM, measuring_font, wrap_all
+from tutti.labels.render import FONT_NAMES, PT_PER_MM, keep_balanced, measuring_font, wrap_all
 from tutti.models import Group, PlanningProject
 from tutti.modules.organisation.access import HELPERS
 from tutti.modules.organisation.helpers import asked_people
@@ -808,7 +808,7 @@ class Drawing:
         """
         width, height = self.sheet.size
         margin = self.sheet.margin
-        page = self.document.new_page(width=width, height=height)
+        page = keep_balanced(self.document.new_page(width=width, height=height))
         self.fonts.add_to(page)
         layout = self.head_layout(compact)
         box = pymupdf.Rect(margin, margin, width - margin, height - margin)

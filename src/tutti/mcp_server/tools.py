@@ -29,10 +29,31 @@ from pydantic import Field, ValidationError
 
 from tutti.api.schema import build_schema
 from tutti.loans.api import ExtendInput, LoanInput, ReturnInput
+from tutti.mcp_server.bring_tools import register_bring_tools
+from tutti.mcp_server.bylaw_tools import register_bylaw_tools
+from tutti.mcp_server.committee_meeting_tools import register_committee_meeting_tools
+from tutti.mcp_server.committee_record_tools import register_committee_record_tools
+from tutti.mcp_server.committee_setup_tools import register_committee_setup_tools
 from tutti.mcp_server.committee_tools import register_committee_tools
+from tutti.mcp_server.core_tools import register_core_tools
 from tutti.mcp_server.feedback_tools import register_feedback_tools
 from tutti.mcp_server.gateway import API_PREFIX, ApiAnswer, ApiGateway, GatewayError, McpUser
+from tutti.mcp_server.helper_tools import register_helper_tools
+from tutti.mcp_server.import_tools import register_import_tools
+from tutti.mcp_server.inventory_admin_tools import register_inventory_admin_tools
+from tutti.mcp_server.inventory_count_tools import register_inventory_count_tools
+from tutti.mcp_server.inventory_loan_tools import register_inventory_loan_tools
+from tutti.mcp_server.inventory_tools import register_inventory_tools
+from tutti.mcp_server.organisation_record_tools import register_organisation_record_tools
 from tutti.mcp_server.organisation_tools import register_organisation_tools
+from tutti.mcp_server.organisation_work_tools import register_organisation_work_tools
+from tutti.mcp_server.people import fold
+from tutti.mcp_server.project_tools import register_project_tools
+from tutti.mcp_server.score_tools import register_score_tools
+from tutti.mcp_server.setlist_template_tools import register_setlist_template_tools
+from tutti.mcp_server.setlist_tools import register_setlist_tools
+from tutti.mcp_server.setlist_type_tools import register_setlist_type_tools
+from tutti.mcp_server.shift_edit_tools import register_shift_edit_tools
 from tutti.mcp_server.shift_tools import register_shift_tools
 from tutti.modules.inventar.maintenance_api import MaintenanceInput, MaintenancePatch
 from tutti.modules.noten.api import RecordingInput, ScoreSetInput
@@ -287,6 +308,22 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
             raise ToolError(str(error)) from error
         return unpack(answer)
 
+    async def call_user(ctx: Context, method: str, path: str, body: Any = None) -> Any:
+        """Sends one request to a route of the member outside any group.
+
+        :param ctx: Context of the tool call.
+        :param method: HTTP method.
+        :param path: Path below ``/api/v1``, starting with ``/`` (``/me/calendar``, ``/accounts``).
+        :param body: JSON body.
+        :return: The result of the tool.
+        :raises ToolError: For a refused path or an error of the API.
+        """
+        try:
+            answer = await gateway.call_user(user_of(ctx), method, f"/api/v1{path}", body)
+        except GatewayError as error:
+            raise ToolError(str(error)) from error
+        return unpack(answer)
+
     @server.tool(annotations=READ)
     async def list_groups(ctx: Context) -> dict[str, Any]:
         """List the groups (clubs, bands) the signed-in member belongs to, with their roles
@@ -460,17 +497,34 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
         return await call(ctx, group, "PUT", f"/scores/{score_set_id}", body=body)
 
     @server.tool(annotations=READ)
-    async def list_setlists(ctx: Context, group: GroupArg = None) -> Any:
-        """List the setlists (programmes of concerts and rehearsals) of a group.
+    async def list_setlists(
+        ctx: Context,
+        group: GroupArg = None,
+        type_name: Annotated[
+            str | None,
+            Field(description="Only events of this type, e.g. Konzert (see list_setlist_types)"),
+        ] = None,
+    ) -> Any:
+        """List the setlists (programmes of concerts, rehearsals and other events) of a group.
+
+        Each event has the type its group gave it (type_name, e.g. Konzert or Probe).
 
         Repertoire folders (the pieces a group plays all season, in categories) are listed too,
-        with kind 'repertoire'.
+        with kind 'repertoire' and no type.
         """
-        return await call(ctx, group, "GET", "/setlists")
+        found = await call(ctx, group, "GET", "/setlists")
+        if type_name is None:
+            return found
+        wanted = fold(type_name)
+        return [item for item in found if fold(item.get("type_name") or "") == wanted]
 
     @server.tool(annotations=READ)
     async def get_setlist(ctx: Context, setlist_id: IdArg, group: GroupArg = None) -> Any:
-        """Get one setlist or repertoire folder with its pieces in order."""
+        """Get one setlist or repertoire folder with its pieces in order.
+
+        An event shows its type (type_id and type_name, e.g. Konzert); kind is event or
+        repertoire, a folder has no type.
+        """
         return await call(ctx, group, "GET", f"/setlists/{setlist_id}")
 
     @server.tool(annotations=WRITE)
@@ -641,12 +695,42 @@ def register_tools(server: MCPServer, gateway: ApiGateway) -> None:
 
     # Projects, tasks and checklists of the organisation module (#455)
     register_organisation_tools(server, call)
+    register_project_tools(server, call, require)
+    register_organisation_record_tools(server, call, require)
+    register_organisation_work_tools(server, call, require)
     # Shift plan and card index of helpers of the organisation module (#588)
     register_shift_tools(server, call, require)
+    register_shift_edit_tools(server, call, require)
+    register_helper_tools(server, call, require)
+    register_bring_tools(server, call, require)
     # Feedback of events: note, evaluate, carry into the template (#620)
     register_feedback_tools(server, call, require, user_of)
     # Meetings, minutes, tasks and decisions of the committee, reading and writing (#602)
     register_committee_tools(server, call)
+    # Satzung and Ordnungen of the committee: versions, sections, comparison (#858)
+    register_bylaw_tools(server, call, require)
+    # Meetings of the committee beyond planning and minutes: status, attendance, elections (#864)
+    register_committee_meeting_tools(server, call)
+    # Committee setup (offices, line-up, rubrics, templates, settings) and records (#864)
+    register_committee_setup_tools(server, call, require)
+    register_committee_record_tools(server, call, require)
+    # Setlist types of a group: list, create, rename and move, delete (#853)
+    register_setlist_type_tools(server, call)
+    # Setlist templates and copies of setlists: list, save, rename, delete, copy (#854)
+    register_setlist_template_tools(server, call)
+    # Create, change, play and edit the entries of setlists and folders (#851)
+    register_setlist_tools(server, call, require)
+    # Inventory items, loans, stocktaking, categories, lists and lending settings (#862)
+    register_inventory_tools(server, call)
+    register_inventory_loan_tools(server, call)
+    register_inventory_count_tools(server, call)
+    register_inventory_admin_tools(server, call)
+    # Accounts, roles and members (read only), overview, own tasks, calendar, modules, usage (#865)
+    register_core_tools(server, call, call_user)
+    # Score sets beyond the details (create, delete, comments, history, parts, lineup, receipt),
+    # input help and label formats, and the import assistant (#861)
+    register_score_tools(server, call, call_user)
+    register_import_tools(server, call)
 
     @server.tool(annotations=READ)
     async def get_statistics(ctx: Context, group: GroupArg = None) -> Any:

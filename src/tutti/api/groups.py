@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from tutti.access import ApiGroupAdminAccess, ApiRolesAdminAccess
+from tutti.access import ApiGroupAdminAccess, ApiRolesAdminAccess, refuse_assistant
 from tutti.api.schemas import (
     DayValue,
     MemberOut,
@@ -48,6 +48,7 @@ from tutti.groups.role_admin import (
     set_member_roles,
     update_role,
 )
+from tutti.i18n import _
 from tutti.models import GroupRole, Membership, User
 from tutti.modules import (
     MODULES,
@@ -322,8 +323,10 @@ def post_role(data: RoleInput, ctx: ApiRolesAdminAccess, db: DbSession) -> RoleO
     :param ctx: Group context of an owner.
     :param db: Database session of the request.
     :return: The new role.
-    :raises HTTPException: 400 or 409 when the rules refuse it.
+    :raises HTTPException: 403 for a call through the MCP server, 400 or 409
+        when the rules refuse it.
     """
+    refuse_assistant(ctx, _("Das Ändern von Rollen und Berechtigungen"))
     try:
         role = create_role(db, ctx.group, data.name, data.permissions, Actor.of(ctx.user))
     except RoleError as error:
@@ -343,8 +346,10 @@ def put_role(
     :param role: Role from the path.
     :param db: Database session of the request.
     :return: The changed role.
-    :raises HTTPException: 400 or 409 when the rules refuse it.
+    :raises HTTPException: 403 for a call through the MCP server, 400 or 409
+        when the rules refuse it.
     """
+    refuse_assistant(ctx, _("Das Ändern von Rollen und Berechtigungen"))
     try:
         update_role(db, ctx.group, role, data.name, data.permissions, Actor.of(ctx.user))
     except RoleError as error:
@@ -361,8 +366,10 @@ def remove_role(ctx: ApiRolesAdminAccess, role: GroupRoleByPath, db: DbSession) 
     :param role: Role from the path.
     :param db: Database session of the request.
     :return: Empty answer.
-    :raises HTTPException: 409 for standard roles and roles still assigned.
+    :raises HTTPException: 403 for a call through the MCP server, 409 for standard roles and roles
+        still assigned.
     """
+    refuse_assistant(ctx, _("Das Ändern von Rollen und Berechtigungen"))
     try:
         delete_role(db, ctx.group, role, Actor.of(ctx.user))
     except RoleError as error:
@@ -400,8 +407,10 @@ def put_member_roles(
     :param member: Membership from the path.
     :param db: Database session of the request.
     :return: The member with their new roles.
-    :raises HTTPException: 400, 404 or 409 when the rules refuse it.
+    :raises HTTPException: 403 for a call through the MCP server, 400, 404 or 409 when the rules
+        refuse it.
     """
+    refuse_assistant(ctx, _("Das Ändern der Rollen eines Mitglieds"))
     try:
         set_member_roles(db, ctx.group, member, data.role_ids, Actor.of(ctx.user))
     except RoleError as error:

@@ -81,7 +81,7 @@ NEW_SETLIST = {
     "method": "POST",
     "path": "/setlists",
     "group": "beispielstadt",
-    "body": {"name": "Konzert", "kind": "concert"},
+    "body": {"name": "Konzert", "kind": "event"},
 }
 
 

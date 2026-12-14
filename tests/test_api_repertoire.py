@@ -207,7 +207,7 @@ def test_concert_with_alphabetical_is_stored_as_manual(
     client: TestClient, idp: FakeIdp, pieces: dict[str, ScoreSet], editor: User
 ) -> None:
     """Only folders sort alphabetically; a concert is stored as `manual` in the order sent."""
-    body = folder_body(pieces, kind="concert", name="Frühjahrskonzert")
+    body = folder_body(pieces, kind="event", name="Frühjahrskonzert")
     body["entries"] = [piece(pieces["Zephyr-Marsch"]), piece(pieces["Adagio für Beispielstadt"])]
 
     response = client.post(f"{BASE}/setlists", json=body, headers=auth(idp, editor))
@@ -226,7 +226,7 @@ def test_folder_cannot_become_a_concert(
 
     response = client.put(
         f"{BASE}/setlists/{created['id']}",
-        json={"name": "Umbenannt", "kind": "concert", "entries": []},
+        json={"name": "Umbenannt", "kind": "event", "entries": []},
         headers=headers,
     )
 
@@ -252,7 +252,7 @@ def test_concert_cannot_become_a_folder(
 
     after = client.get(f"{BASE}/setlists/{concert.id}", headers=headers).json()
     assert response.status_code == 422
-    assert after["kind"] == "concert"
+    assert after["kind"] == "event"
     assert after["name"] == "Frühjahrskonzert"
 
 

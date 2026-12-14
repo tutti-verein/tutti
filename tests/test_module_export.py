@@ -10,15 +10,18 @@ the module exports.
 
 import io
 import re
+import uuid
 import zipfile
 from contextlib import nullcontext
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Connection, select
 from sqlalchemy.orm import Session
 
+from tests.conftest import build_settings, module_data_session, settings_with_copied_files
 from tests.factories import add_member, make_group, make_score_set, make_user
 from tests.helpers import log_in
 from tests.test_account_ausschuss import build_committee
@@ -60,6 +63,8 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules import MODULES
 
+pytestmark = [pytest.mark.module_data, pytest.mark.xdist_group("test_module_export")]
+
 SECRET_TITLE = "Personalie Dirigent (vertraulich)"
 SETUP = "ausschuss.vorlagen"
 READ = "ausschuss.lesen"
@@ -85,15 +90,54 @@ def role_member(db: Session, group: Group, name: str, *permissions: str) -> User
     return user
 
 
-@pytest.fixture
-def committee(db_session: Session, settings: Settings) -> tuple[Account, Group]:
-    """Builds the demo committee group with every module on.
+@pytest.fixture(scope="module")
+def module_committee(
+    module_db_connection: Connection, database_url: str, tmp_path_factory: pytest.TempPathFactory
+) -> tuple[uuid.UUID, uuid.UUID, Path]:
+    """Builds the demo committee group with every module on once for the module (#781).
 
-    :param db_session: Database session of the test.
-    :param settings: Settings with the file store.
+    Building it takes about four seconds, and the tests only read it or change it inside the
+    savepoint of the test, which is rolled back.
+
+    :param module_db_connection: Connection with the transaction of the module.
+    :param database_url: URL of the test database.
+    :param tmp_path_factory: Factory for the data directory of the files.
+    :return: Ids of the account and the group, and the data directory with the files.
+    """
+    data_dir = tmp_path_factory.mktemp("module-export")
+    with module_data_session(module_db_connection) as session:
+        account, group = build_committee(session, build_settings(database_url, data_dir))
+        # The demo plan some tests build next to it has the slug "beispielstadt"
+        group.slug = "ausschuss-beispielstadt"
+        session.commit()
+        return account.id, group.id, data_dir
+
+
+@pytest.fixture
+def settings(
+    module_committee: tuple[uuid.UUID, uuid.UUID, Path], database_url: str, tmp_path: Path
+) -> Settings:
+    """Settings of the test, with a copy of the files of the shared committee.
+
+    :param module_committee: The shared committee.
+    :param database_url: URL of the test database.
+    :param tmp_path: Temporary directory of the test.
+    :return: Settings whose data directory holds the copied files.
+    """
+    return settings_with_copied_files(database_url, module_committee[2], tmp_path)
+
+
+@pytest.fixture
+def committee(
+    db_session: Session, module_committee: tuple[uuid.UUID, uuid.UUID, Path]
+) -> tuple[Account, Group]:
+    """Loads the shared demo committee into the session of the test.
+
+    :param db_session: Database session in the savepoint of the test.
+    :param module_committee: The shared committee.
     :return: Account and group.
     """
-    return build_committee(db_session, settings)
+    return db_session.get(Account, module_committee[0]), db_session.get(Group, module_committee[1])
 
 
 def run_export_of(

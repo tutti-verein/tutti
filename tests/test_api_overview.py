@@ -15,6 +15,7 @@ from tutti.config import Settings
 from tutti.loans.service import record_loan
 from tutti.models import GroupRole, Role, RolePermission
 from tutti.modules import ModuleSpec, OverviewTile
+from tutti.modules.ausschuss.access import SATZUNG
 from tutti.modules.inventar.access import OWN
 from tutti.modules.inventar.service import ITEM_LOAN_KIND
 
@@ -286,6 +287,45 @@ def test_get_drops_an_area_whose_tiles_are_all_hidden_unless_asked_for(
     assert "music" not in keys(client.get(url, headers=headers).json())
     full = client.get(url, headers=headers, params={"include_hidden": "true"}).json()
     assert keys(full)["music"] == music
+
+
+def test_bylaws_holder_gets_the_statute_tile_and_can_hide_it(
+    client: TestClient, idp: FakeIdp, db_session: Session
+) -> None:
+    group = make_group(db_session, "beispielstadt")
+    if "ausschuss" not in group.enabled_modules:
+        group.enabled_modules = [*group.enabled_modules, "ausschuss"]
+    membership = api_member(db_session, group, Role.MEMBER)
+    role = GroupRole(group_id=group.id, name="Satzung")
+    role.permissions = [RolePermission(permission=SATZUNG)]
+    membership.roles = [*membership.roles, role]
+    db_session.commit()
+    headers = bearer(idp.token())
+    url = "/api/v1/g/beispielstadt/overview"
+
+    def committee_tiles(**params: str) -> dict[str, bool]:
+        body = client.get(url, headers=headers, params=params).json()
+        return {
+            tile["key"]: tile["hidden"]
+            for area in body
+            for tile in area["tiles"]
+            if tile["key"].startswith("ausschuss")
+        }
+
+    assert "ausschuss-satzung" in committee_tiles()
+    # "ausschuss-mine" is the personal tile of "Für mich", not a committee tile
+    assert set(committee_tiles()) - {"ausschuss-mine"} == {
+        "ausschuss-satzung",
+        "ausschuss-assemblies",
+    }
+
+    assert (
+        client.put(PREFS, headers=headers, json={"hidden": ["ausschuss-satzung"]}).status_code
+        == 200
+    )
+
+    assert "ausschuss-satzung" not in committee_tiles()
+    assert committee_tiles(include_hidden="true")["ausschuss-satzung"] is True
 
 
 def test_area_order_is_the_order_of_the_sidebar_and_areas_are_ignored(

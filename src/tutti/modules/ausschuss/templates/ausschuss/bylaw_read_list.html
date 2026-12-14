@@ -35,7 +35,7 @@
     </p>
     <div class="nw-actions">
       <a class="btn btn-sm btn-primary" href="{{ base }}/{{ bylaw.id }}"><i class="bi bi-book" aria-hidden="true"></i> {{ _("Lesen") }}<span class="visually-hidden"> {{ bylaw.title }}</span></a>
-      {% if in_force %}<a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ bylaw.id }}/versions/{{ in_force.id }}.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("PDF") }}<span class="visually-hidden"> {{ bylaw.title }}</span></a>{% endif %}
+      {% if in_force %}<a class="btn btn-sm btn-outline-secondary" href="{{ base }}/{{ bylaw.id }}/current.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Aktuelle Fassung als PDF") }}<span class="visually-hidden"> {{ bylaw.title }}</span></a>{% endif %}
     </div>
   </div>
   {% endfor %}

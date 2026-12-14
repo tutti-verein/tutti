@@ -339,7 +339,17 @@ def test_group_administration_is_split_into_sections() -> None:
 
     assert admin_outline(sections) == [
         ("Gruppe", ["Allgemein", "Mitglieder", "Rollen", "Export"]),
-        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich", "Export"]),
+        (
+            "Noten",
+            [
+                "Instrumente & Stimmen",
+                "Bestandsimport",
+                "forScore-Abgleich",
+                "Setlist-Typen",
+                "Setlist-Vorlagen",
+                "Export",
+            ],
+        ),
         ("Ausleihe", ["Leihbedingungen"]),
         ("Einkauf", ["Shops & Händler"]),
         ("Auswertung", ["Statistik", "Verbrauch"]),
@@ -353,6 +363,8 @@ def test_group_administration_is_split_into_sections() -> None:
         "/g/beispiel/admin/instruments",
         "/g/beispiel/admin/stock-import",
         "/g/beispiel/admin/forscore",
+        "/g/beispiel/admin/setlist-types",
+        "/g/beispiel/admin/setlist-templates",
         "/g/beispiel/admin/export/noten",
         "/g/beispiel/admin/loan-terms",
         "/g/beispiel/admin/shops",
@@ -368,7 +380,17 @@ def test_tutti_sees_only_the_sections_of_the_score_archive() -> None:
     sections = group_admin_sections(context(Role.EDITOR), "/g/beispiel/admin")
 
     assert admin_outline(sections) == [
-        ("Noten", ["Instrumente & Stimmen", "Bestandsimport", "forScore-Abgleich", "Export"]),
+        (
+            "Noten",
+            [
+                "Instrumente & Stimmen",
+                "Bestandsimport",
+                "forScore-Abgleich",
+                "Setlist-Typen",
+                "Setlist-Vorlagen",
+                "Export",
+            ],
+        ),
         ("Ausleihe", ["Leihbedingungen"]),
         ("Einkauf", ["Shops & Händler"]),
         ("Auswertung", ["Statistik"]),

@@ -34,6 +34,7 @@ from tutti.labels.render import (
     PT_PER_MM,
     draw_qr,
     fit_text,
+    keep_balanced,
     wrap_all,
     wrap_text,
 )
@@ -174,7 +175,7 @@ class Writer:
 
         :return: The new page.
         """
-        page = self.document.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT)
+        page = keep_balanced(self.document.new_page(width=PAGE_WIDTH, height=PAGE_HEIGHT))
         self.fonts.add_to(page)
         return page
 
@@ -703,11 +704,12 @@ def _draw_return(writer: Writer, slip: Slip) -> None:
     writer.y = top + QR_EDGE
 
 
-def draw_footers(document: pymupdf.Document, sheet: Sheet) -> None:
+def draw_footers(document: pymupdf.Document, sheet: Sheet, always_number: bool = False) -> None:
     """Writes the small footer with the day on every page, with the page number on several.
 
     :param document: The finished document.
     :param sheet: The slip, the receipt or another sheet.
+    :param always_number: Number a single page as well ("Seite 1 von 1"), as a regulation does.
     """
     count = document.page_count
     for number, page in enumerate(document, start=1):
@@ -718,7 +720,7 @@ def draw_footers(document: pymupdf.Document, sheet: Sheet) -> None:
                 _("erstellt am {day}").format(day=format_day(sheet.created_on)),
             )
         )
-        if count > 1:
+        if count > 1 or always_number:
             footer += " · " + _("Seite {number} von {count}").format(number=number, count=count)
         page.insert_text(
             (MARGIN, PAGE_HEIGHT - MARGIN),

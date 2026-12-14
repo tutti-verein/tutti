@@ -583,7 +583,10 @@ def put_signing_settings(
     :param ctx: Group context with `ausschuss.vorlagen`.
     :param db: Database session of the request.
     :return: The settings as stored.
+    :raises HTTPException: 403 for an AI assistant (#602): what a group allows when signing is
+        decided by a person, the assistant only reads it.
     """
+    refuse_assistant(ctx, _("Das Ändern der Einstellungen zum Unterschreiben"))
     store_signing_settings(db, ctx.group, SigningSettings(**body.model_dump()))
     db.commit()
     return CommitteeSigningSettingsBody(**vars(signing_settings(db, ctx.group)))

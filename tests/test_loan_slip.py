@@ -1363,3 +1363,21 @@ def test_partner_group_slip_shows_the_facts_of_shared_items_but_no_purchase_data
     text = flat(pdf_text(response.content))
     for purchase in ("Musikhaus Beispielstadt", "MB-2026-17", "2450", "2.450"):
         assert purchase not in text
+
+
+def test_slip_pages_stay_balanced_and_draw_the_same_with_keep_balanced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``keep_balanced`` leaves wrapped, balanced pages and the same text as without it (#781)."""
+    lines = tuple(SlipLine(f"A-{number} Stück {number}", "", None) for number in range(60))
+    slip = make_slip(lines)
+
+    kept = pymupdf.open("pdf", render_slip(slip))
+    monkeypatch.setattr(slip_render, "keep_balanced", lambda page: page)
+    plain = pymupdf.open("pdf", render_slip(slip))
+
+    assert kept.page_count == plain.page_count > 1
+    for page in kept:
+        assert page.is_wrapped
+        assert page._count_q_balance() == (0, 0)
+    assert [page.get_text() for page in kept] == [page.get_text() for page in plain]

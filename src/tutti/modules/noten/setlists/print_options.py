@@ -46,6 +46,9 @@ PUBLIC_COLUMNS = frozenset({"composer", "arranger", "duration"})
 # Columns that get their own table column; composer and arranger share the line under the title
 TABLE_COLUMNS = ("musical", "publisher", "gema_work_number", "archive_number", "duration")
 
+# Table columns short enough that the table still reads well at half the page width (#852)
+NARROW_COLUMNS = frozenset({"archive_number", "duration"})
+
 
 @dataclass(frozen=True)
 class PrintOptions:
@@ -64,6 +67,18 @@ class PrintOptions:
     def table_columns(self) -> list[str]:
         """Columns that need a table cell, in table order."""
         return [column for column in TABLE_COLUMNS if column in self.columns]
+
+    @property
+    def two_columns_allowed(self) -> bool:
+        """Whether a long list may be printed in two columns side by side (#852).
+
+        Only a narrow table qualifies: title plus at most one short extra column (duration or
+        archive number), and no recording links, whose long addresses need the full width. Wide
+        variants (organizers, GEMA) always stay in one column. ``print.js`` decides at print time
+        whether the list needs the second column at all.
+        """
+        extra = self.table_columns
+        return not self.recordings and len(extra) <= 1 and set(extra) <= NARROW_COLUMNS
 
     @property
     def column_count(self) -> int:

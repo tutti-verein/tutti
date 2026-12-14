@@ -259,14 +259,15 @@ tr {
     padding: 16px;
   }
 
-  .archive,
-  .publisher,
-  .gema {
+  /* print.js sets .fit-measuring on the sheet while it measures for paper: the paper shows these columns */
+  .sheet:not(.fit-measuring) .archive,
+  .sheet:not(.fit-measuring) .publisher,
+  .sheet:not(.fit-measuring) .gema {
     display: none;
   }
 
   /* On a phone the title needs the room more than one line of key and tempo */
-  .musical {
+  .sheet:not(.fit-measuring) .musical {
     width: auto;
     white-space: normal;
   }
@@ -802,3 +803,25 @@ tr {
 .bylaw-text p, .bylaw-text ul, .bylaw-text ol { margin: 0 0 1.5mm; }
 .bylaw-warning { margin: 3mm 0 0; font-weight: 700; color: #9b1c1c; }
 .bylaw-facts { margin: 2mm 0 0; color: #555; }
+
+/* Long setlist in two columns (#852): print.js splits the table into two tables side by side, the head repeats */
+.fit-columns {
+  display: flex;
+  gap: 8mm;
+  align-items: flex-start;
+}
+
+.fit-columns > table {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Tighter rows in two columns (#852), so a long list still fits at a readable size */
+.fit-columns td {
+  padding: 1.1mm 2mm;
+  line-height: 1.2;
+}
+
+.fit-columns .heading-row td {
+  padding-top: 2.5mm;
+}

@@ -67,6 +67,9 @@ from tutti.models import (
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
+    SetlistTemplate,
+    SetlistTemplateEntry,
+    SetlistType,
     User,
 )
 from tutti.models.base import utc_now
@@ -77,6 +80,12 @@ from tutti.modules.noten.setlists.ordering import sort_entries
 from tutti.modules.noten.setlists.recordings import safe_recordings
 from tutti.modules.noten.setlists.references import REFERENCE_KIND as SETLIST_REFERENCE
 from tutti.modules.noten.setlists.service import SetlistDetails, apply_details
+from tutti.modules.noten.setlists.types import (
+    SetlistTypeError,
+    clean_name,
+    setlist_types,
+    type_by_name,
+)
 from tutti.musical_keys import MusicalKey, check_tempo, clean_time_signature
 from tutti.parts import PartError, clean_part, clean_tuning, part_sort_key, split_tuned_name
 from tutti.purchase import (
@@ -363,7 +372,9 @@ def _import(
                 db, settings, archive, group, set_data, instruments, notes, budget
             )
             set_ids[str(set_data.get("id"))] = score_set.id
-        setlist_ids = _import_setlists(db, group, group_data.get("setlists", []), set_ids)
+        types = _import_setlist_types(db, group, group_data.get("setlist_types"))
+        setlist_ids = _import_setlists(db, group, group_data.get("setlists", []), set_ids, types)
+        _import_setlist_templates(db, group, group_data.get("setlist_templates"), set_ids)
         objects.update({(SCORE_SET_KIND, old): new for old, new in set_ids.items()})
         # Projects of the organisation refer to setlists by their id in the export (#451)
         objects.update({(SETLIST_REFERENCE_KIND, old): new for old, new in setlist_ids.items()})
@@ -1159,8 +1170,73 @@ def _import_terms(db: Session, group: Group, terms: object, notes: list[str]) ->
         )
 
 
+# Positions of the types the occasions of exports before #853 become
+LEGACY_KIND_POSITIONS = {"concert": 0, "rehearsal": 1, "parade": 2}
+
+
+def _import_setlist_types(db: Session, group: Group, names: Any) -> list[SetlistType]:
+    """Creates the setlist types of an export (#853) in their order.
+
+    :param db: Database session.
+    :param group: Group the types join.
+    :param names: Names as written under ``setlist_types``; exports from before have none, the
+        group then gets the default types.
+    :return: The types of the group in their order, never empty.
+    """
+    if not isinstance(names, list) or not names:
+        return setlist_types(db, group)
+    types: list[SetlistType] = []
+    for name in names:
+        try:
+            cleaned = clean_name(str(name))
+        except SetlistTypeError:
+            continue
+        if type_by_name(types, cleaned) is None:
+            types.append(SetlistType(group_id=group.id, name=cleaned, position=len(types)))
+    if not types:
+        return setlist_types(db, group)
+    db.add_all(types)
+    db.flush()
+    return types
+
+
+def _setlist_type_of(
+    db: Session, group: Group, types: list[SetlistType], setlist_data: dict[str, Any]
+) -> SetlistType:
+    """Finds the type of an event setlist of an export.
+
+    :param db: Database session.
+    :param group: Group the setlist joins.
+    :param types: Types of the group, as ``_import_setlist_types`` returned them.
+    :param setlist_data: Setlist as written by the export; ``type`` names the type, the kinds
+        ``concert``, ``rehearsal`` and ``parade`` of older exports map to the first three types.
+    :return: The type; a name the group does not have is created, an unknown one falls back to
+        the first type.
+    """
+    name = setlist_data.get("type")
+    if isinstance(name, str):
+        found = type_by_name(types, name)
+        if found is not None:
+            return found
+        try:
+            cleaned = clean_name(name)
+        except SetlistTypeError:
+            return types[0]
+        created = SetlistType(group_id=group.id, name=cleaned, position=len(types))
+        db.add(created)
+        db.flush()
+        types.append(created)
+        return created
+    position = LEGACY_KIND_POSITIONS.get(str(setlist_data.get("kind")), 0)
+    return types[position] if position < len(types) else types[0]
+
+
 def _import_setlists(
-    db: Session, group: Group, setlists: list[dict[str, Any]], set_ids: dict[str, uuid.UUID]
+    db: Session,
+    group: Group,
+    setlists: list[dict[str, Any]],
+    set_ids: dict[str, uuid.UUID],
+    types: list[SetlistType] | None = None,
 ) -> dict[str, uuid.UUID]:
     """Creates the setlists of a group, pointing their entries at the new score sets.
 
@@ -1168,12 +1244,17 @@ def _import_setlists(
     :param group: Group the setlists join.
     :param setlists: Setlists as written by the export.
     :param set_ids: New score set ids by the id in the export.
+    :param types: Setlist types of the group, see ``_import_setlist_types``; the group's own
+        (the defaults for a group without any) when left out.
     :return: New setlist ids by the id in the export; exports before #451 carry none.
     """
     found: dict[str, uuid.UUID] = {}
+    types = setlist_types(db, group) if types is None else types
     for setlist_data in setlists:
         event_date = setlist_data.get("event_date")
-        kind = SetlistKind(setlist_data.get("kind", SetlistKind.CONCERT.value))
+        # Exports before #853 name the occasion as the kind: concert, rehearsal or parade
+        raw_kind = str(setlist_data.get("kind", SetlistKind.EVENT.value))
+        kind = SetlistKind.EVENT if raw_kind in LEGACY_KIND_POSITIONS else SetlistKind(raw_kind)
         setlist = Setlist(group_id=group.id)
         # The same rules as in the app: a folder has no date and is never played, only a folder
         # sorts alphabetically. Exports from before #408 have no sort mode and no entry dates.
@@ -1182,6 +1263,11 @@ def _import_setlists(
             SetlistDetails(
                 name=str(setlist_data.get("name") or "Setlist"),
                 kind=kind,
+                type=(
+                    None
+                    if kind == SetlistKind.REPERTOIRE
+                    else _setlist_type_of(db, group, types, setlist_data)
+                ),
                 event_date=date.fromisoformat(event_date) if event_date else None,
                 location=setlist_data.get("location"),
                 sort_mode=SetlistSortMode(
@@ -1227,3 +1313,54 @@ def _import_setlists(
         if setlist_data.get("id") is not None:
             found[str(setlist_data["id"])] = setlist.id
     return found
+
+
+def _import_setlist_templates(
+    db: Session, group: Group, templates: Any, set_ids: dict[str, uuid.UUID]
+) -> None:
+    """Creates the setlist and folder templates of a group (#854).
+
+    Exports from before have none. A line whose score set is not in the import keeps its title and
+    loses the score set, like a template whose score set was deleted. A name that is empty, too
+    long or taken for the kind is skipped.
+
+    :param db: Database session.
+    :param group: Group the templates join.
+    :param templates: Templates as written under ``setlist_templates``.
+    :param set_ids: New score set ids by the id in the export.
+    """
+    if not isinstance(templates, list):
+        return
+    taken: set[tuple[SetlistKind, str]] = set()
+    for data in templates:
+        try:
+            kind = SetlistKind(str(data.get("kind")))
+            name = clean_name(str(data.get("name") or ""))
+        except (ValueError, AttributeError, SetlistTypeError):
+            continue
+        if (kind, name.lower()) in taken:
+            continue
+        taken.add((kind, name.lower()))
+        template = SetlistTemplate(group_id=group.id, kind=kind, name=name)
+        seen: set[uuid.UUID] = set()
+        for entry in data.get("entries") or []:
+            entry_kind = SetlistEntryKind(entry.get("kind", SetlistEntryKind.HEADING.value))
+            score_set_id = set_ids.get(str(entry.get("score_set")))
+            if entry_kind == SetlistEntryKind.HEADING:
+                score_set_id = None
+            elif score_set_id is not None:
+                if kind == SetlistKind.REPERTOIRE and score_set_id in seen:
+                    continue
+                seen.add(score_set_id)
+            template.entries.append(
+                SetlistTemplateEntry(
+                    group_id=group.id,
+                    position=int(entry.get("position", len(template.entries))),
+                    kind=entry_kind,
+                    score_set_id=score_set_id,
+                    title=entry.get("title"),
+                    text=entry.get("text"),
+                )
+            )
+        db.add(template)
+    db.flush()

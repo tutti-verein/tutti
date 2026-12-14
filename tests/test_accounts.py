@@ -254,7 +254,7 @@ def test_read_only_account_blocks_writing_but_not_reading(
 
     read = client.get("/g/beispiel/scores")
     write = client.post("/g/beispiel/admin/roles", data={"name": "Neu"})
-    setlist = client.post("/g/beispiel/setlists", data={"name": "X", "kind": "concert"})
+    setlist = client.post("/g/beispiel/setlists", data={"name": "X", "kind": "event"})
 
     assert read.status_code == 200
     assert write.status_code == setlist.status_code == 403

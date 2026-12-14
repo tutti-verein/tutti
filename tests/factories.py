@@ -33,6 +33,7 @@ from tutti.models import (
     SetlistKind,
     User,
 )
+from tutti.modules.noten.setlists.types import setlist_types
 
 
 def make_user(db: Session, name: str = "Max", *, is_admin: bool = False) -> User:
@@ -155,7 +156,7 @@ def make_score_set(
 def make_setlist(
     db: Session, group: Group, name: str = "Frühjahrskonzert", **values: object
 ) -> Setlist:
-    """Creates a concert setlist.
+    """Creates an event setlist of the first type of the group (Konzert).
 
     :param db: Database session, committed at the end.
     :param group: Group owning the setlist.
@@ -163,7 +164,8 @@ def make_setlist(
     :param values: Further column values, for example ``status`` or ``share_token``.
     :return: The new setlist.
     """
-    setlist = Setlist(group_id=group.id, name=name, kind=SetlistKind.CONCERT, **values)
+    values.setdefault("type", setlist_types(db, group)[0])
+    setlist = Setlist(group_id=group.id, name=name, kind=SetlistKind.EVENT, **values)
     db.add(setlist)
     db.commit()
     return setlist

@@ -710,3 +710,6 @@ msgstr "Export stock"
 
 msgid "Alle Gegenstände in Benutzung aus allen Bereichen. Einzelne Bereiche exportierst du gefiltert aus der Liste."
 msgstr "All items in use from all areas. Export single areas filtered from the list."
+
+msgid "Das Bestätigen der Ausrüstung"
+msgstr "Confirming equipment"

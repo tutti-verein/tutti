@@ -40,6 +40,7 @@ from tutti.modules.noten.setlists.service import (
     setlist_rows,
     total_duration,
 )
+from tutti.modules.noten.setlists.types import setlist_types
 
 
 @pytest.fixture
@@ -103,12 +104,14 @@ def test_editor_creates_setlist(
 ) -> None:
     """A new setlist is planned and shows its German occasion."""
     log_in(client, editor, settings)
+    parade = setlist_types(db_session, group)[2]
 
     response = client.post(
         "/g/beispiel/setlists",
         data={
             "name": "Sommerfest",
-            "kind": "parade",
+            "kind": "event",
+            "type_id": str(parade.id),
             "event_date": "2027-06-12",
             "location": "Beispiel",
         },
@@ -117,7 +120,8 @@ def test_editor_creates_setlist(
 
     created = db_session.scalar(select(Setlist))
     assert response.status_code == 303
-    assert created.kind == SetlistKind.PARADE
+    assert created.kind == SetlistKind.EVENT
+    assert created.type_id == parade.id
     assert created.event_date == date(2027, 6, 12)
     assert created.status == SetlistStatus.PLANNED
     # A new setlist opens in the edit mode to add the pieces
@@ -133,12 +137,15 @@ def test_date_is_optional(
 
     response = client.post(
         "/g/beispiel/setlists",
-        data={"name": "Probe", "kind": "rehearsal", "event_date": ""},
+        data={"name": "Probe", "event_date": ""},
         follow_redirects=False,
     )
 
     assert response.status_code == 303
-    assert db_session.scalar(select(Setlist)).event_date is None
+    created = db_session.scalar(select(Setlist))
+    assert created.event_date is None
+    # Without a type in the form the first type of the group is used
+    assert created.type.name == "Konzert"
 
 
 def test_list_shows_newest_event_first(
@@ -257,7 +264,7 @@ def test_details_without_entry_marker_keep_the_entries(
     add_heading_entry(db_session, setlist, "Bleibt")
     log_in(client, editor, settings)
 
-    client.post(f"/g/beispiel/setlists/{setlist.id}/edit", data={"name": "Neu", "kind": "concert"})
+    client.post(f"/g/beispiel/setlists/{setlist.id}/edit", data={"name": "Neu", "kind": "event"})
 
     db_session.refresh(setlist)
     assert setlist.name == "Neu"
@@ -309,7 +316,7 @@ def test_unequal_entry_lists_are_refused(
 
     response = client.post(
         f"/g/beispiel/setlists/{setlist.id}/edit",
-        data={"name": "X", "kind": "concert", "entries": "1", "entry_kind": ["heading"]},
+        data={"name": "X", "kind": "event", "entries": "1", "entry_kind": ["heading"]},
     )
 
     assert response.status_code == 400
@@ -566,7 +573,7 @@ def test_played_setlist_is_read_only(
 
     responses = [
         client.get(f"{base}/edit"),
-        client.post(f"{base}/edit", data={"name": "Neu", "kind": "concert"}),
+        client.post(f"{base}/edit", data={"name": "Neu", "kind": "event"}),
         save(client, setlist, [("piece", str(score_set.id))]),
         client.post(f"{base}/played"),
     ]

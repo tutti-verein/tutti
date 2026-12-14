@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    String,
     UniqueConstraint,
     false,
     text,
@@ -26,13 +27,35 @@ from tutti.models.catalog import ScoreSet
 
 
 class SetlistKind(StrEnum):
-    """Occasion a setlist is made for."""
+    """Whether a setlist is the programme of an event or a repertoire folder.
 
-    CONCERT = "concert"
-    REHEARSAL = "rehearsal"
-    PARADE = "parade"
-    # A folder of the current repertoire (#408): no date, never played, each score set once
+    What kind of event it is (concert, rehearsal, ...) is the ``SetlistType`` of the group (#853).
+    """
+
+    # Programme of an event with a date and a place; it has a type of the group
+    EVENT = "event"
+    # A folder of the current repertoire (#408): no date, never played, each score set once, no type
     REPERTOIRE = "repertoire"
+
+
+class SetlistType(Base):
+    """One type of event setlists of a group, e.g. "Konzert" or "Probe" (#853).
+
+    Every group keeps its own ordered list; ``tutti.modules.noten.setlists.types`` creates the
+    defaults when a group has none. Repertoire folders have no type. A type that setlists still
+    use cannot be deleted.
+    """
+
+    __tablename__ = "setlist_types"
+    __table_args__ = (UniqueConstraint("group_id", "name", name="uq_setlist_types_group_id_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
+    position: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class SetlistStatus(StrEnum):
@@ -73,6 +96,8 @@ class Setlist(Base):
     __table_args__ = (
         UniqueConstraint("group_id", "id", name="uq_setlists_group_id_id"),
         Index("ix_setlists_group_id_change_seq", "group_id", "change_seq"),
+        # Exactly the repertoire folders have no type (#853)
+        CheckConstraint("(type_id IS NULL) = (kind = 'repertoire')", name="repertoire_has_no_type"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -81,6 +106,11 @@ class Setlist(Base):
     event_date: Mapped[date | None] = mapped_column(Date)
     location: Mapped[str | None]
     kind: Mapped[SetlistKind] = mapped_column(string_enum(SetlistKind))
+    # Type of the event (#853); ``None`` exactly for repertoire folders. RESTRICT keeps a type
+    # that is still in use, the service reports it before the database does.
+    type_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("setlist_types.id", ondelete="RESTRICT"), index=True
+    )
     status: Mapped[SetlistStatus] = mapped_column(
         string_enum(SetlistStatus), default=SetlistStatus.PLANNED
     )
@@ -107,6 +137,7 @@ class Setlist(Base):
     # Change number in the group for the offline sync, set by tutti.modules.noten.sync
     change_seq: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text("0"))
 
+    type: Mapped[SetlistType | None] = relationship(lazy="selectin")
     entries: Mapped[list["SetlistEntry"]] = relationship(
         back_populates="setlist",
         cascade="all, delete-orphan",
@@ -148,3 +179,73 @@ class SetlistEntry(Base):
 
     setlist: Mapped[Setlist] = relationship(back_populates="entries", overlaps="score_set")
     score_set: Mapped[ScoreSet | None] = relationship(overlaps="entries,setlist")
+
+
+class SetlistTemplate(Base):
+    """A saved list of pieces and headings a new setlist or folder can start from (#854).
+
+    ``kind`` tells what the template is for: ``event`` for a setlist, ``repertoire`` for a
+    folder (Mappe). It holds only the entries; type, date, place and sort order are chosen when
+    it is used. The name is unique per group and kind.
+    """
+
+    __tablename__ = "setlist_templates"
+    __table_args__ = (
+        UniqueConstraint("group_id", "id", name="uq_setlist_templates_group_id_id"),
+        UniqueConstraint("group_id", "kind", "name", name="uq_setlist_templates_group_kind_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[SetlistKind] = mapped_column(string_enum(SetlistKind))
+    name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    entries: Mapped[list["SetlistTemplateEntry"]] = relationship(
+        back_populates="template",
+        cascade="all, delete-orphan",
+        order_by="SetlistTemplateEntry.position",
+        overlaps="score_set",
+    )
+
+
+class SetlistTemplateEntry(Base):
+    """One line of a template: a piece (by its score set) or a heading.
+
+    A piece keeps the title it had when the template was saved. When its score set is deleted
+    later the database empties ``score_set_id`` and the title still names the piece, so applying
+    the template can report which pieces it had to leave out.
+    """
+
+    __tablename__ = "setlist_template_entries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["group_id", "template_id"],
+            ["setlist_templates.group_id", "setlist_templates.id"],
+            ondelete="CASCADE",
+            name="fk_setlist_template_entries_template",
+        ),
+        # Only the score set column is emptied, the group stays
+        ForeignKeyConstraint(
+            ["group_id", "score_set_id"],
+            ["score_sets.group_id", "score_sets.id"],
+            ondelete="SET NULL (score_set_id)",
+            name="fk_setlist_template_entries_score_set",
+        ),
+        CheckConstraint("kind = 'piece' OR score_set_id IS NULL", name="heading_has_no_score_set"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    group_id: Mapped[uuid.UUID]
+    template_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    position: Mapped[int]
+    kind: Mapped[SetlistEntryKind] = mapped_column(string_enum(SetlistEntryKind))
+    score_set_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    # Title of the piece when the template was saved; ``None`` for a heading
+    title: Mapped[str | None]
+    text: Mapped[str | None]
+
+    template: Mapped[SetlistTemplate] = relationship(back_populates="entries")
+    score_set: Mapped[ScoreSet | None] = relationship(overlaps="entries,template")

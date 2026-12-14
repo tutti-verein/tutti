@@ -23,17 +23,21 @@
 # Issues are only fetched when the PR has no category label, or when it is a breaking change
 # without a description paragraph (forgejo list).
 #
-# Highlights: a pull request whose description has a section "## Release-Notes" (text up to the
-# next "## " heading) gets its own section "### ✨ Neu: <PR title>" before all categories, in both
-# lists, so a new module or a bigger change is visible at the top of the release. This covers
+# Highlights: a pull request whose description has a section "## Release-Notes" (German, text up
+# to the next "## " or "# " heading, a "---" line or the footer "🤖 Generated with") gets its own
+# section "### ✨ Neu: <PR title>" before all categories in the Forgejo list. The GitHub list (public,
+# English, also shown on the website) takes the section "## Release notes (English)" instead and
+# writes "### ✨ New: <PR title>"; without it the PR has no GitHub highlight and a "::warning::"
+# names it (#882). Pull requests that target a "module/<name>" branch give no highlight, only the
+# module pull request itself does. A new module or a bigger change is visible at the top. This covers
 # the squash commits of the changes file and the merge commits of RELEASE_NOTES_MERGES (below):
 # a module is merged with a merge commit, which "git log --no-merges" does not list. The merge
 # commit subject is "Merge pull request '<title>' (#<nr>) from <head> into <base>"; merges
 # without a PR number and merges from "develop" or "main" (release merges) are ignored. A
 # highlight is no change of its own: the PRs of a module still appear in their categories, and
 # the highlight is not in the categories file (build_info.json lists commits only; the
-# --categorize-body form skips the section). The github list drops "#<nr>" references and links
-# to the Forgejo server from the text, it is public. HTML comments are removed from the text,
+# --categorize-body and --changes-body forms skip both "Neu" and "New" sections). The github
+# text drops "#<nr>" references and links to the Forgejo server, it is public. HTML comments are removed from the text,
 # headings inside it become bold lines.
 #
 # Each section heading starts with an icon ("### 🐛 Bug fixes", #747); the app shows the same
@@ -67,6 +71,12 @@
 #                 lines below them
 #   categories-out as above, with an empty hash; a heading that is not in the table gives "other",
 #                 lines before the first heading give no category (key empty)
+# Third form, same workflow: the changes file for scripts/build_info.sh from the same body.
+#   scripts/release_notes.sh --changes-body <body-file> <changes-out>
+#   changes-out   one change per "* <subject>" line: an empty hash, the unit separator, the
+#                 subject. Bullet points inside a highlight section ("### ✨ Neu/New") are
+#                 text, not changes, and are skipped. build_info.sh matches the changes file
+#                 and the categories file by subject, not by line.
 #
 # RELEASE_NOTES_MERGES optionally names a file in the format of the changes file with the merge
 # commits of the range ("git log --merges --pretty=format:'%h%x1f%s'"); only their pull requests
@@ -97,6 +107,7 @@ Kind/Testing|testing|Tests|🧪
 usage() {
   echo "Usage: $0 <changes-file> <server> <repo> <token-env> <forgejo-out> <github-out> [<categories-out>]" >&2
   echo "       $0 --categorize-body <body-file> <categories-out>" >&2
+  echo "       $0 --changes-body <body-file> <changes-out>" >&2
   exit 2
 }
 
@@ -126,12 +137,37 @@ categorize_body() {
   key=""
   while IFS= read -r line || [ -n "${line}" ]; do
     case "${line}" in
-      "### ✨ Neu: "*) key="" ;;
+      "### ✨ Neu: "* | "### ✨ New: "*) key="" ;;
       "### "*) key=$(key_of_heading "${line#\#\#\# }") ;;
       "* "*) [ -z "${key}" ] || printf '%s\037\037%s\n' "${key}" "${line#\* }" >> "$2" ;;
     esac
   done < "$1"
 }
+
+# Reads the body of a public release commit and writes the changes file from its "* " lines,
+# except those inside a highlight section, whose bullet points are free text (#882).
+#
+# @param $1 body file
+# @param $2 changes file to write
+# @return nothing
+changes_of_body() {
+  [ -r "$1" ] || usage
+  : > "$2"
+  in_highlight=0
+  while IFS= read -r line || [ -n "${line}" ]; do
+    case "${line}" in
+      "### ✨ Neu: "* | "### ✨ New: "*) in_highlight=1 ;;
+      "### "*) in_highlight=0 ;;
+      "* "*) [ "${in_highlight}" -eq 1 ] || printf '\037%s\n' "${line#\* }" >> "$2" ;;
+    esac
+  done < "$1"
+}
+
+if [ "${1:-}" = "--changes-body" ]; then
+  [ "$#" -eq 3 ] || usage
+  changes_of_body "$2" "$3"
+  exit 0
+fi
 
 if [ "${1:-}" = "--categorize-body" ]; then
   [ "$#" -eq 3 ] || usage
@@ -260,16 +296,26 @@ icon_of_heading() {
   done
 }
 
-# Prints the text of the section "## Release-Notes" of a pull request, up to the next "## "
-# heading: without HTML comments, without blank lines at both ends, headings as bold lines.
+# Prints the text of a release notes section of a pull request: "## Release-Notes" (German,
+# for the Forgejo list) or "## Release notes (English)" (for the GitHub list and the website).
+# The text ends at the next "## " or "# " heading, at a "---" line or at the footer line
+# "🤖 Generated with ..."; those lines are not part of it. HTML comments are removed, blank lines
+# at both ends too, headings become bold lines. The two heading patterns exclude each other
+# (hyphen versus blank and "(English)").
 #
 # @param $1 JSON file with a "body" field
+# @param $2 language, "de" or "en"
 # @return the text, or nothing
 release_notes_text() {
   [ -s "$1" ] || return 0
-  jq -r '(.body // "") | gsub("\r"; "") | gsub("<!--[\\s\\S]*?-->"; "")' "$1" | awk '
-    /^##[ \t]+[Rr]elease-[Nn]otes[ \t]*$/ { on = 1; next }
-    on && (/^## / || /^# /) { exit }
+  if [ "$2" = "en" ]; then
+    start='^##[ \t]+[Rr]elease[ \t]+[Nn]otes[ \t]*\\([Ee]nglish\\)[ \t]*$'
+  else
+    start='^##[ \t]+[Rr]elease-[Nn]otes[ \t]*$'
+  fi
+  jq -r '(.body // "") | gsub("\r"; "") | gsub("<!--[\\s\\S]*?-->"; "")' "$1" | awk -v start="${start}" '
+    $0 ~ start { on = 1; next }
+    on && (/^## / || /^# / || /^---[ \t]*$/ || /^🤖 Generated with/) { exit }
     on {
       if ($0 ~ /^#+ /) { sub(/^#+ +/, ""); $0 = "**" $0 "**" }
       a[++n] = $0
@@ -290,27 +336,44 @@ public_text() {
   sed -E \
     -e "s|\[([^]]*)\]\(${server}[^)]*\)|\1|g" \
     -e "s|${server}[^[:space:])>]*||g" \
-    -e '/^[[:space:]]*(Fixes|Refs|Closes|Resolves)[[:space:]]+#[0-9]+[[:space:]]*$/Id' \
+    -e '/^[[:space:]]*([Ff][Ii][Xx][Ee][Ss]|[Rr][Ee][Ff][Ss]|[Cc][Ll][Oo][Ss][Ee][Ss]|[Rr][Ee][Ss][Oo][Ll][Vv][Ee][Ss])[[:space:]]+#[0-9]+[[:space:]]*$/d' \
     -e 's/ ?\(#[0-9]+\)//g' \
     -e 's/ ?#[0-9]+//g' \
     -e 's/[[:space:]]+$//'
 }
 
 highlight_count=0
+# Pull requests with a German section but without the English one (warning at the end)
+missing_english=""
 
-# Stores the highlight of a pull request when its description has a "## Release-Notes" section.
+# Stores the highlights of a pull request. The Forgejo list takes the German section
+# "## Release-Notes" ("### ✨ Neu: <title>"), the GitHub list the English section
+# "## Release notes (English)" ("### ✨ New: <title>"). A pull request that targets a module
+# branch ("module/<name>") gives none: only the module pull request itself counts. A German
+# section without the English one gives no GitHub highlight and a warning.
 #
 # @param $1 pull request title (a conventional "type: " prefix is dropped)
 # @param $2 JSON file of the pull request
+# @param $3 pull request number, for the warning
 # @return nothing
 add_highlight() {
-  text=$(release_notes_text "$2")
-  [ -n "${text}" ] || return 0
+  case "$(jq -r '.base.ref // ""' "$2" 2> /dev/null || true)" in module/*) return 0 ;; esac
+  text_de=$(release_notes_text "$2" de)
+  text_en=$(release_notes_text "$2" en)
+  if [ -n "${text_de}" ] && [ -z "${text_en}" ]; then
+    missing_english="${missing_english}
+  #$3 $1"
+  fi
+  [ -n "${text_de}${text_en}" ] || return 0
   title=$(printf '%s' "$1" | sed -E 's/^[a-z]+(\([^)]*\))?: //')
   highlight_count=$((highlight_count + 1))
   n=$(printf '%03d' "${highlight_count}")
-  printf '### ✨ Neu: %s\n\n%s\n' "${title}" "${text}" > "${work}/hl-f-${n}"
-  printf '### ✨ Neu: %s\n\n%s\n' "${title}" "$(printf '%s\n' "${text}" | public_text)" > "${work}/hl-g-${n}"
+  if [ -n "${text_de}" ]; then
+    printf '### ✨ Neu: %s\n\n%s\n' "${title}" "${text_de}" > "${work}/hl-f-${n}"
+  fi
+  if [ -n "${text_en}" ]; then
+    printf '### ✨ New: %s\n\n%s\n' "${title}" "$(printf '%s\n' "${text_en}" | public_text)" > "${work}/hl-g-${n}"
+  fi
 }
 
 # Writes the highlights of one list, each followed by a blank line.
@@ -371,7 +434,7 @@ while IFS="${sep}" read -r hash subject || [ -n "${hash}${subject}" ]; do
     attempted=$((attempted + 1))
     if fetch pr "${pr}"; then
       fetched=$((fetched + 1))
-      add_highlight "$(printf '%s' "${subject}" | sed -E 's/ \(#[0-9]+\)$//')" "${work}/pr-${pr}.json"
+      add_highlight "$(printf '%s' "${subject}" | sed -E 's/ \(#[0-9]+\)$//')" "${work}/pr-${pr}.json" "${pr}"
       heading=$(labels_of "${work}/pr-${pr}.json" | category_of)
       issues=$(jq -r '(.body // "") | scan("(?i)(?:fixes|refs|closes|resolves)\\s+#([0-9]+)") | .[0]' "${work}/pr-${pr}.json" | sort -un)
       issue_files=""
@@ -434,7 +497,7 @@ if [ -n "${RELEASE_NOTES_MERGES:-}" ] && [ -r "${RELEASE_NOTES_MERGES}" ] && [ "
     head_branch=${merged#* }
     case "${head_branch}" in develop | main) continue ;; esac
     if fetch pr "${pr}"; then
-      add_highlight "$(jq -r '.title // ""' "${work}/pr-${pr}.json")" "${work}/pr-${pr}.json"
+      add_highlight "$(jq -r '.title // ""' "${work}/pr-${pr}.json")" "${work}/pr-${pr}.json" "${pr}"
     fi
   done < "${RELEASE_NOTES_MERGES}"
 fi
@@ -450,6 +513,10 @@ fi
 if [ -n "${failed}" ]; then
   echo "::warning::release notes: lookups failed, affected changes are listed under Other (see log)" >&2
   printf '%s\n' "${failed}" | sed '/^$/d' >&2
+fi
+if [ -n "${missing_english}" ]; then
+  echo "::warning::release notes: no English section \"## Release notes (English)\", no GitHub highlight for:" >&2
+  printf '%s\n' "${missing_english}" | sed '/^$/d' >&2
 fi
 if [ -n "${unlabeled}" ]; then
   # BSD wc pads the number with blanks, tr keeps the warning the same on macOS and Linux

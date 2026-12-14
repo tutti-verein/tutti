@@ -87,6 +87,15 @@ Overview:
 | `DELETE /g/{slug}/scores/{score_set_id}/comments/{comment_id}` | Author or Music librarian | noten |
 | `GET /g/{slug}/pieces/suggest` | Music librarian | noten |
 | `GET /g/{slug}/suggest/{field}` | Member with permission for the field | module of the field |
+| `GET /g/{slug}/setlist-types` | Member | noten |
+| `POST /g/{slug}/setlist-types` | Music librarian | noten |
+| `PUT /g/{slug}/setlist-types/{type_id}` | Music librarian | noten |
+| `DELETE /g/{slug}/setlist-types/{type_id}` | Music librarian | noten |
+| `GET /g/{slug}/setlist-templates` | Music librarian | noten |
+| `PUT /g/{slug}/setlist-templates/{setlist_template_id}` | Music librarian | noten |
+| `DELETE /g/{slug}/setlist-templates/{setlist_template_id}` | Music librarian | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/template` | Music librarian | noten |
+| `POST /g/{slug}/setlists/{setlist_id}/copy` | Music librarian | noten |
 | `GET /g/{slug}/setlists` | Member | noten |
 | `POST /g/{slug}/setlists` | Music librarian | noten |
 | `GET /g/{slug}/setlists/{setlist_id}` | Member | noten |
@@ -396,7 +405,7 @@ Overview:
 | `GET /g/{slug}/committee/meetings/{meeting_id}/versions` | Member with `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/meetings/{meeting_id}/versions/{meeting_version_id}/minutes` | Member with `ausschuss.lesen` | ausschuss |
 | `GET /g/{slug}/committee/signing-settings` | Member with `ausschuss.lesen` | ausschuss |
-| `PUT /g/{slug}/committee/signing-settings` | Member with `ausschuss.vorlagen` | ausschuss |
+| `PUT /g/{slug}/committee/signing-settings` | Member with `ausschuss.vorlagen`; never through the MCP server | ausschuss |
 | `GET /g/{slug}/committee/reminder-settings` | Member with `ausschuss.lesen` | ausschuss |
 | `PUT /g/{slug}/committee/reminder-settings` | Member with `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/mine/signatures` | Member with `ausschuss.eigene` | ausschuss |
@@ -427,6 +436,7 @@ Overview:
 | `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/parse` | Member with `ausschuss.vorlagen` | ausschuss |
 | `POST /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/status` | Member with `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
+| `GET /g/{slug}/committee/bylaws/{bylaw_id}/current.pdf` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}/diff.pdf` | Member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen` | ausschuss |
 | `GET /g/{slug}/committee/sync` | Member with `ausschuss.lesen` | ausschuss |
@@ -624,7 +634,7 @@ Lists the tiles of the overview of the group, sorted into areas, as the start pa
 
 - **Role:** member. **Module:** Core.
 - **Query:** `include_hidden` (boolean, default `false`): include hidden tiles.
-- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the order of the sidebar (#735: "Für mich", modules, "Ausleihe", "Weiteres"), the tiles of an area in the member's own order (#672). Only tiles of enabled modules that the user may open appear; areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `order` of the areas rises along the list and is the position in that order, not a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`.
+- **Response `200`:** list of [`OverviewAreaOut`](modelle.md#overviewareaout) in the order of the sidebar (#735: "Für mich", modules, "Ausleihe", "Weiteres"), the tiles of an area in the member's own order (#672). Only tiles of enabled modules that the user may open appear (the tiles "Statute" and "General meetings" also without `ausschuss.lesen`, for holders of the statute rights); areas without a tile are left out. Tiles the member hid are left out by default (`hidden` is then always `false`, older apps keep working unchanged; an area whose tiles are all hidden is left out too). With `include_hidden=true` they are in the list with `hidden: true`, for the edit mode of the app (for example dimmed) so they can be shown again. The order of the list is what counts; `order` of the areas rises along the list and is the position in that order, not a fixed value of the area. The member's own things (issued equipment, own tasks) are in the area `mine` as long as there is something. Titles and descriptions follow `Accept-Language`.
 - **Paths:** `path` is relative to the group (`/music`); the web path has `/g/{slug}` in front.
 - **Icons:** `icon` is the name of a Bootstrap Icons icon without prefix (`file-music`). The apps map it to a symbol of their own (SF Symbols, Material); an unknown name gets a neutral symbol.
 - **Keys:** `key` of area and tile is stable and never reused for another meaning; title and path may change.
@@ -1040,7 +1050,7 @@ Creates a custom role.
 - **Role:** Owner. **Module:** Core.
 - **Body:** [`RoleInput`](modelle.md#roleinput). The name must not be empty and at most 60 characters long; upper and lower case do not matter in the comparison.
 - **Response `201`:** [`RoleOut`](modelle.md#roleout)
-- **Errors:** `400` for an empty or too long name or an unknown permission, `409` if the name already exists in the group
+- **Errors:** `403` always for a call through the MCP server (AI assistant, #865: a person changes roles and rights), `400` for an empty or too long name or an unknown permission, `409` if the name already exists in the group
 
 ### PUT /api/v1/g/{slug}/roles/{role_id}
 
@@ -1049,7 +1059,7 @@ Renames a custom role and replaces its permissions.
 - **Role:** Owner. **Module:** Core.
 - **Body:** [`RoleInput`](modelle.md#roleinput)
 - **Response `200`:** [`RoleOut`](modelle.md#roleout)
-- **Errors:** `400` as for creating, `404` for a role of another group, `409` for a default role, a duplicate name, or if the group would have no owner afterwards
+- **Errors:** `403` always for a call through the MCP server (AI assistant, #865), `400` as for creating, `404` for a role of another group, `409` for a default role, a duplicate name, or if the group would have no owner afterwards
 
 ### DELETE /api/v1/g/{slug}/roles/{role_id}
 
@@ -1057,7 +1067,7 @@ Deletes a custom role that no member holds.
 
 - **Role:** Owner. **Module:** Core.
 - **Response `204`** without content
-- **Errors:** `404`, `409` for a default role or a role still assigned to members
+- **Errors:** `403` always for a call through the MCP server (AI assistant, #865), `404`, `409` for a default role or a role still assigned to members
 
 ### GET /api/v1/g/{slug}/roles/log
 
@@ -1083,7 +1093,7 @@ Sets which roles a member holds. The permissions of all roles add up.
 - **Role:** Owner. **Module:** Core.
 - **Body:** [`MemberRolesInput`](modelle.md#memberrolesinput)
 - **Response `200`:** [`MemberOut`](modelle.md#memberout)
-- **Errors:** `400` without a role, `404` for a member or a role of another group, `409` if the group would have no owner afterwards
+- **Errors:** `403` always for a call through the MCP server (AI assistant, #865), `400` without a role, `404` for a member or a role of another group, `409` if the group would have no owner afterwards
 
 ---
 
@@ -1313,23 +1323,58 @@ A **folder** (`kind` = `repertoire`) is a setlist for the current repertoire: wi
 
 A **setlist** is the ordered list of pieces for a performance, with subheadings. It is **planned** (`planned`) or **played** (`played`). A played setlist shows the state of back then (snapshot) and is write-protected until a Music librarian reopens it.
 
+The **type** of a setlist (concert, rehearsal, parade or custom ones, #853) is a list per group. A group without types gets Konzert, Probe and Umzug on first use. A folder has no type (`type_id` = `null`).
+
+### GET /api/v1/g/{slug}/setlist-types
+
+Lists the setlist types of the group in their order.
+
+- **Role:** Member. **Module:** `noten`.
+- **Response `200`:** list of [`SetlistTypeOut`](modelle.md#setlisttypeout)
+
+### POST /api/v1/g/{slug}/setlist-types
+
+Creates a type at the end of the list.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`SetlistTypeInput`](modelle.md#setlisttypeinput) with `name` (required); `position` puts the type at that place right away.
+- **Response `201`:** [`SetlistTypeOut`](modelle.md#setlisttypeout)
+- **Errors:** `409` if the group already has a type with this name (case is ignored), `422` for an empty or too long name (over 100 characters).
+
+### PUT /api/v1/g/{slug}/setlist-types/{type_id}
+
+Renames a type and/or moves it. The setlists follow because they point at the type.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`SetlistTypeInput`](modelle.md#setlisttypeinput). What is omitted stays. A `position` past the end means "to the end", the other types move up.
+- **Response `200`:** [`SetlistTypeOut`](modelle.md#setlisttypeout)
+- **Errors:** `404` (unknown or in another group), `409` (another type has this name), `422` (empty or too long name).
+
+### DELETE /api/v1/g/{slug}/setlist-types/{type_id}
+
+Deletes a type that no setlist uses. The gap in the order closes.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `204`**
+- **Errors:** `404` (unknown or in another group), `409` (setlists still use the type, their number is in `detail`, or it is the last type of the group).
+
 ### GET /api/v1/g/{slug}/setlists
 
 Lists all setlists and folders of the group, without rows.
 
 - **Role:** Member. **Module:** `noten`.
-- **Parameter:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): only this kind, e.g. `repertoire` for the folders. Omitted: all.
+- **Parameter:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): only this kind, `event` for performances and rehearsals or `repertoire` for the folders, any other value gives `422`. Omitted: all.
 - **Order:** the most recent event date first, setlists without a date last, for the same date the most recently created first.
 - **Response `200`:** list of [`SetlistSummary`](modelle.md#setlistsummary)
 
 ### POST /api/v1/g/{slug}/setlists
 
-Creates a setlist, optionally right away with entries.
+Creates a setlist, optionally right away with entries or from a template (#854).
 
 - **Role:** Music librarian. **Module:** `noten`.
-- **Body:** [`SetlistInput`](modelle.md#setlistinput). With `entries`, the entries are created in the given order; without, the setlist stays empty.
-- **Response `201`:** [`SetlistDetail`](modelle.md#setlistdetail)
-- **Errors:** `400` for invalid entries (heading without text, piece without `score_set_id`, score set does not belong to the group or does not exist). Then **nothing** is created. For a folder additionally `400` if a score set appears more than once. `422` (no name).
+- **Body:** [`SetlistInput`](modelle.md#setlistinput). With `entries`, the entries are created in the given order; without, the setlist stays empty. With `template_id` it starts with the entries of the template (a setlist template for a setlist, a folder template for a folder), not together with `entries`. Pieces of the template whose score set was deleted since are missing and listed in `dropped_pieces`. The history names the template.
+- **Response `201`:** [`SetlistCreated`](modelle.md#setlistcreated) (a `SetlistDetail` with `dropped_pieces`)
+- **Errors:** `400` for invalid entries (heading without text, piece without `score_set_id`, score set does not belong to the group or does not exist). Then **nothing** is created. For a folder additionally `400` if a score set appears more than once. `422` (no name, or `type_id` is not a type of the group). Also `422` for an unknown template, a template of the other kind or `template_id` together with `entries`. Without `type_id` an event gets the first type of the group.
 
 ### GET /api/v1/g/{slug}/setlists/{setlist_id}
 
@@ -1345,9 +1390,9 @@ Saves details and, if sent along, **all** entries and **all** recordings in one 
 
 - **Role:** Music librarian. **Module:** `noten`.
 - **Body:** [`SetlistInput`](modelle.md#setlistinput). `entries` omitted (or `null`) leaves the entries unchanged, an empty list removes all, a list replaces all (order = order of the list). `recordings` omitted (or `null`) leaves the recordings unchanged, an empty list deletes all, a list replaces all (at most 10). Everything is saved completely or not at all. Every change raises the sync state (`GET /changes` returns the setlist again).
-- **Played setlist:** Only the recordings are allowed. `name`, `kind`, `event_date`, `location` (and `sort_mode`, if given) must equal the stored values, and `entries` must be absent. So the app can send the setlist back unchanged and change only `recordings` without calling `reopen` first.
+- **Played setlist:** Only the recordings are allowed. `name`, `kind`, `type_id` (if given), `event_date`, `location` (and `sort_mode`, if given) must equal the stored values, and `entries` must be absent. So the app can send the setlist back unchanged and change only `recordings` without calling `reopen` first.
 - **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail)
-- **Errors:** `400` (invalid entry, nothing is changed), `409` (the setlist is played and the request changes more than the recordings: other details or `entries`, otherwise `reopen` first), `422` (no name, a recording without a valid web address (only `http` or `https` with a host), more than 10 recordings, a label over 100 characters, non-empty `recordings` for a folder (recordings exist only for events), or the setlist would become a folder or a folder a setlist: `kind` is fixed). For a folder, `400` also for duplicates (a score set twice in `entries`)
+- **Errors:** `400` (invalid entry, nothing is changed), `409` (the setlist is played and the request changes more than the recordings: other details, including another type, or `entries`, otherwise `reopen` first), `422` (no name, a recording without a valid web address (only `http` or `https` with a host), more than 10 recordings, a label over 100 characters, non-empty `recordings` for a folder (recordings exist only for events), or the setlist would become a folder or a folder a setlist: `kind` is fixed, or `type_id` is not a type of the group). For a folder, `400` also for duplicates (a score set twice in `entries`)
 
 ### PUT /api/v1/g/{slug}/setlists/{setlist_id}/recordings
 
@@ -1379,6 +1424,49 @@ Makes a played setlist editable again. At the next "played", the snapshot is rep
 
 - **Role:** Music librarian. **Module:** `noten`. **Body:** none.
 - **Response `200`:** [`SetlistDetail`](modelle.md#setlistdetail) with `status` = `planned`. For a setlist that is planned anyway, nothing changes.
+
+### GET /api/v1/g/{slug}/setlist-templates
+
+Lists the templates of the group by name (#854). A template holds only the entries (pieces and headings in order) of a setlist or a folder, not type, date, place or sort order.
+
+- **Role:** Music librarian (as for editing setlists). **Module:** `noten`.
+- **Parameters:** `kind` (optional, [`SetlistKind`](modelle.md#setlistkind)): `event` for setlist templates, `repertoire` for folder templates. Omitted: both.
+- **Response `200`:** list of [`SetlistTemplateOut`](modelle.md#setlisttemplateout)
+
+### PUT /api/v1/g/{slug}/setlist-templates/{setlist_template_id}
+
+Renames a template.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`TemplateNameInput`](modelle.md#templatenameinput)
+- **Response `200`:** [`SetlistTemplateOut`](modelle.md#setlisttemplateout)
+- **Errors:** `404` (unknown or in another group), `409` (another template of the same kind has the name, case does not matter), `422` (empty or too long name, over 100 characters).
+
+### DELETE /api/v1/g/{slug}/setlist-templates/{setlist_template_id}
+
+Deletes a template. Setlists made from it stay unchanged.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Response `204`**
+- **Errors:** `404` (unknown or in another group)
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/template
+
+Saves the entries of a setlist or folder as a template of the same kind (`event` or `repertoire`). A played setlist works too, its stored entries count.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`TemplateNameInput`](modelle.md#templatenameinput)
+- **Response `201`:** [`SetlistTemplateOut`](modelle.md#setlisttemplateout)
+- **Errors:** `404` (setlist unknown or in another group), `409` (the group has a template of this kind with the name already), `422` (empty or too long name).
+
+### POST /api/v1/g/{slug}/setlists/{setlist_id}/copy
+
+Copies a setlist or folder into a new planned one (#854), a played one too. The copy takes entries, type and sort order. It does not take recordings, share link, played state, nor the date and place of the original. A folder stays a folder and takes only the name (`event_date` and `location` are ignored). The history of the copy names the original.
+
+- **Role:** Music librarian. **Module:** `noten`.
+- **Body:** [`SetlistCopyInput`](modelle.md#setlistcopyinput), all fields optional (`{}` is enough). Without `name` the copy is called `Kopie von <name>` (`Copy of <name>` for requests in English). Without `event_date` and `location` both stay empty.
+- **Response `201`:** [`SetlistDetail`](modelle.md#setlistdetail)
+- **Errors:** `404` (setlist unknown or in another group)
 
 ### GET /api/v1/g/{slug}/setlists/{setlist_id}/gema.csv
 
@@ -1544,7 +1632,7 @@ Compares the file that was read with the stock and, on request, writes. The body
 | `dry_run` | no | `true` (default) only reports, `false` writes |
 
 - **Decision per work** ([`WorkDecision`](modelle.md#workdecision)): `score_set_id` omitted keeps the automatic assignment, `null` assigns the work to no score set, a UUID chooses a score set of the group. `take` names the field names whose forScore value replaces a differing value in Tutti. Empty fields are always filled; differing ones otherwise stay untouched.
-- **Writing (`dry_run: false`):** Everything in one transaction. The chosen setlists are created as a **draft** (status `geplant`, type concert); rows for works with a score set refer to it, the others become note rows (headings): "Nicht zugeordnet: <title>" (not assigned) for an uncertain work (candidates, but no choice), "Nicht im Bestand: <title>" (not in stock) for a work without candidates. Works without a score set stay untouched.
+- **Writing (`dry_run: false`):** Everything in one transaction. The chosen setlists are created as a **draft** (status `geplant`, first type of the group); rows for works with a score set refer to it, the others become note rows (headings): "Nicht zugeordnet: <title>" (not assigned) for an uncertain work (candidates, but no choice), "Nicht im Bestand: <title>" (not in stock) for a work without candidates. Works without a score set stay untouched.
 - **Response `200`:** [`SyncResultOut`](modelle.md#syncresultout). With `dry_run`, `pieces_changed` = 0 and `created_setlist_ids` is empty; the report shows what would happen.
 - **Errors:** `400` for a broken `source`, an unknown library, a setlist that does not exist in the file or the chosen library, or a score set of another group (also in `decisions`) or a source beyond the limits (at most 5000 files, 500 setlists, 1000 rows per setlist, and 20000 rows across all setlists together). `429` at the limit.
 
@@ -1567,7 +1655,7 @@ Uploads one or more PDFs or forScore setlist exports; each PDF creates a job in 
 
 - **Role:** Music librarian. **Module:** `import`.
 - **Body:** `multipart/form-data` with the field `files` (repeated for multiple files). Each file must be a valid, unencrypted PDF or a forScore setlist export (see below). Optionally the field `target_score_set_id` (UUID of a score set of the group): all jobs of this call remember the score set as the target, `ImportJobOut.target_score_set_id` names it, and `target_score_sets` of the review offers it first. `target_score_set_id` does not apply to the PDFs of a forScore export.
-- **forScore setlist export (`.4ss`, #390):** It is recognized by the extension `.4ss` or by gzip data. Each `.4ss` creates a **planned setlist** (type concert, name = file name without `.4ss`): separators become headings, each piece initially a note row "Noch nicht importiert: <title>" (not yet imported), rows without a PDF in the export are called "Ohne PDF im Export: <title>" (without PDF in the export). Each PDF in the export creates a job with `source` = `forscore` and the setlist's `setlist_id`. The jobs are in the response list. Whoever uploads an export additionally needs the permission `noten.schreiben`.
+- **forScore setlist export (`.4ss`, #390):** It is recognized by the extension `.4ss` or by gzip data. Each `.4ss` creates a **planned setlist** (first type of the group, name = file name without `.4ss`): separators become headings, each piece initially a note row "Noch nicht importiert: <title>" (not yet imported), rows without a PDF in the export are called "Ohne PDF im Export: <title>" (without PDF in the export). Each PDF in the export creates a job with `source` = `forscore` and the setlist's `setlist_id`. The jobs are in the response list. Whoever uploads an export additionally needs the permission `noten.schreiben`.
 - **Response `201`:** list of [`ImportJobOut`](modelle.md#importjobout) with `status` = `queued`, in the order of the files (for an export, the jobs of its PDFs at the position of the file)
 - **Errors:** `400` if a file is not a valid PDF or is too large (`detail` names the file name). Files before it stay accepted; from the faulty one on, nothing is processed. `404` if `target_score_set_id` is not a score set of the group (then nothing is accepted). `400` also for a forScore backup (`.4sb`, not accepted, only setlist exports `.4ss`; the text points to the [forScore sync](#sheet-music-forscore-sync)), for a broken `.4ss` export, and for an export with more than 200 PDFs (then no setlist is created). `403` if a setlist export is uploaded without `noten.schreiben` (nothing is created from the export, files before it stay accepted). `409` with error code `quota_exceeded` if the storage or the month's import pages are used up (files before it stay accepted; if the quota is already full before an export, no setlist is created, if it runs out in the middle of an export, the setlist and the jobs created so far remain). `413` for a request that is too large overall.
 
@@ -1640,6 +1728,8 @@ A group's inventory has fixed **areas** (`instrument`, `clothing`, `office`, `te
 **Breaking change (2026-12-11, #735):** The order of the areas of the overview is fixed and follows the sidebar ("Für mich", the modules in module order, "Ausleihe", "Weiteres"); a member can no longer change it. The field `areas` of `PUT /g/{slug}/overview/preferences` is gone (`OverviewPreferencesIn`); a field that is still sent is ignored (no `422`), an area order stored earlier no longer has any effect. Tiles can still be ordered and hidden. New is the area `loans` ("Ausleihe") with the tiles `loans` and `loan-people`, visible like the menu of the same name. Tutti is in the alpha, the change was made within `/api/v1` as an exception.
 
 **Breaking change (2026-12-12, #756):** Closing minutes (`POST /g/{slug}/committee/meetings/{meeting_id}/status` with `final`) now answers `status: signing` instead of `final` when the meeting names a person for the signature line chair or keeper of the minutes; only the last signature (`POST …/signatures`) sets `final`. Without a named person it stays `final`. Clients that expect `final` after closing must treat `signing` as a closed state (changes answer `409` as before). Reopening also works from `signing` and revokes all signatures. New are the routes under `…/signatures`, `…/verify`, `…/versions`, `…/signing-settings` and `…/mine/signatures` and the earlier version with status `superseded` in the header of the minutes. Tutti is in alpha, the change was made exceptionally within `/api/v1`.
+
+**Breaking change (2026-12-14, #853):** `kind` of setlists now knows only `event` (performance or rehearsal, with a type) and `repertoire` (folder). The values `concert`, `rehearsal` and `parade` are gone from `SetlistSummary`, `SetlistDetail`, `SetlistInput` and the filter `GET /g/{slug}/setlists?kind=` (`422`). What they expressed is now the type of the group: `type_id` and `type_name` in responses, `type_id` in `SetlistInput` (omitted: the first type on create, the type stays on a change; ignored for folders; a type of another group or an unknown one `422`; a different type on a played setlist `409`). New are the routes under `/g/{slug}/setlist-types`. The migration turned the old kinds into types. Tutti is in the alpha, the change was made within `/api/v1` as an exception.
 
 General rules for all endpoints in this section:
 
@@ -2112,7 +2202,7 @@ In the app, the member confirms receipt of the items issued to them and the loan
 - **Already confirmed:** An item that the member has already confirmed stays unchanged (the first confirmation with time and text stays, no new event).
 - **Log:** The event `confirmed` ("Receipt confirmed") is created on the item, `data` as for other loan events plus `terms` (name of the area of the terms or `null`). Without loan permission, only the data and `terms` of loan events are visible.
 - **Response `200`:** list of [`MyItemOut`](modelle.md#myitemout) in the order of the request.
-- **Errors:** `403` without `inventar.eigene` and for a write-protected account (`read_only`). `404` for a non-member, if the module is switched off, and for any item that is not openly issued to this group's own membership (foreign issue, taken back, free-text recipient, other group; also for an app admin without membership). `409` with `detail` = `{"code": "terms_changed", "message": "…"}` if the loan terms have changed since reading: the app reads `GET …/inventory/mine` again, shows the text, and sends again. `422` for an invalid body (empty or too long list, `terms_digest` not 64 hex characters).
+- **Errors:** `403` without `inventar.eigene`, for a write-protected account (`read_only`), and for an AI assistant on the MCP server (it never confirms for a person, #862). `404` for a non-member, if the module is switched off, and for any item that is not openly issued to this group's own membership (foreign issue, taken back, free-text recipient, other group; also for an app admin without membership). `409` with `detail` = `{"code": "terms_changed", "message": "…"}` if the loan terms have changed since reading: the app reads `GET …/inventory/mine` again, shows the text, and sends again. `422` for an invalid body (empty or too long list, `terms_digest` not 64 hex characters).
 
 ### POST /api/v1/g/{slug}/inventory/mine/{item_id}/reports
 
@@ -4474,7 +4564,7 @@ Sets the settings of the group for signing (#756); the body replaces all setting
 - **Role:** member with `ausschuss.vorlagen`. **Module:** `ausschuss`.
 - **Body:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody)
 - **Response `200`:** [`CommitteeSigningSettingsBody`](modelle.md#committeesigningsettingsbody) as stored
-- **Errors:** `403` without `ausschuss.vorlagen`, `404` when the module is off, `422` for a value that is not a boolean.
+- **Errors:** `403` without `ausschuss.vorlagen` and always for a call through the MCP server (AI assistant, #602: what is allowed when signing is decided by a person), `404` when the module is off, `422` for a value that is not a boolean.
 
 ### GET /api/v1/g/{slug}/committee/reminder-settings
 
@@ -5049,9 +5139,17 @@ Compares two versions of the same regulation per section and paragraph. The path
 - **Response `200`:** [`CommitteeBylawDiffOut`](modelle.md#committeebylawdiffout). The sections come in the order of the version `to`, removed ones after the one that preceded them. `change` is `added`, `changed`, `removed`, `moved` (same text, other place) or `unchanged`.
 - **Errors:** `403` without any of the three permissions, `404` when the module is off, for a non-member and for objects of another group; `404` also when `to` is no version of this regulation or the caller may not see it (draft, adopted version without `ausschuss.vorlagen`). `422` for a missing or invalid `to`.
 
+### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/current.pdf
+
+Prints the version of the regulations in force as a PDF (#859, "Aktuelle Fassung"), a stable path without a version id. Content, response, design and language as for [`GET …/versions/{version_id}.pdf`](#get-apiv1gslugcommitteebylawsbylaw_idversionsversion_idpdf) for the version with status `in_force`.
+
+- **Role:** member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
+- **Response `200`:** `application/pdf`
+- **Errors:** `403` without one of the three permissions, `404` if the module is switched off, for a non-member, for objects of another group and while no version is in force. `429` at the rate limit `committee_pdf`.
+
 ### GET /api/v1/g/{slug}/committee/bylaws/{bylaw_id}/versions/{version_id}.pdf
 
-Prints a version of the regulations as a PDF (#752). The response is the file (`application/pdf`), `Content-Disposition: inline` with a file name made of the title of the regulations and the name of the version (for example `Satzung_Fassung_2027.pdf`), `Cache-Control: private, no-store`. The PDF carries the design of the group (letterhead, logo, colour). A version that is not in force carries a watermark on every page: "Entwurf" (draft) for a draft and an adopted version, "Abgelöst" (superseded) for a superseded one. The language of the PDF follows the request (`Accept-Language`).
+Prints a version of the regulations as a PDF (#752, #859), in every status and for every kind of regulations. The response is the file (`application/pdf`), `Content-Disposition: inline` with a file name made of the title of the regulations and the name of the version (for example `Satzung_Fassung_2027.pdf`), `Cache-Control: private, no-store`. The PDF carries the design of the group (letterhead, logo, colour, heading font) and the footer "Seite x von y" on every page. It names the status, the day adopted, the body that adopted it (`adopted_by`) and the day it came in force, as far as they are stored. A version that is not in force carries a notice below the title and a watermark on every page. The notice reads "Draft – not adopted" for a draft, "Adopted, but not in force yet" for an adopted version and "Superseded version" for a superseded one; the watermark reads "Draft", "Not in force yet" or "Superseded". Paragraphs, enumerations (a), b), c)) and headings break across pages so that a heading never stands alone at the end of a page. The language of the PDF follows the request (`Accept-Language`).
 
 - **Role:** member with `ausschuss.satzung`, `ausschuss.lesen` or `ausschuss.vorlagen`. **Module:** `ausschuss`.
 - **Response `200`:** `application/pdf`

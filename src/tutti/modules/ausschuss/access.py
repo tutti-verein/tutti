@@ -14,8 +14,9 @@ anyway (decision of 26.11.2026, "Der Vorstand darf alles").
 
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 
+# refuse_assistant moved to tutti.access (core must not import module code); re-exported here
 from tutti.access import (
     GroupContext,
     RequireApiPermission,
@@ -23,7 +24,7 @@ from tutti.access import (
     RequirePermission,
     RequireRight,
 )
-from tutti.i18n import _
+from tutti.access import refuse_assistant as refuse_assistant  # noqa: PLC0414  (re-export)
 
 # Seeing meetings, agendas, minutes, decisions and tasks; the read permission of the module
 READ = "ausschuss.lesen"
@@ -95,25 +96,3 @@ def own_confidential_visible(ctx: GroupContext) -> bool:
     :return: ``False`` for a call through the MCP server.
     """
     return not ctx.assistant
-
-
-def refuse_assistant(ctx: GroupContext, action: str) -> None:
-    """Refuses what an AI assistant never does: closing minutes and sending mail (#602).
-
-    Decision of the issue: closing, signing and reopening minutes and sending the agenda or the
-    minutes to the committee stay with the member in Tutti itself, so what an assistant prepared is
-    read by a person before it becomes final or leaves the house. The check sits in the API, so it
-    holds for the tools of the MCP server and for ``call_api`` alike.
-
-    :param ctx: Group context of the request.
-    :param action: What was asked, as the message names it (``Das Abschließen des Protokolls``).
-    :raises HTTPException: 403 with a message for a call through the MCP server.
-    """
-    if not ctx.assistant:
-        return
-    raise HTTPException(
-        status.HTTP_403_FORBIDDEN,
-        _(
-            "{action} ist über einen KI-Assistenten nicht möglich. Bitte direkt in Tutti erledigen."
-        ).format(action=action),
-    )

@@ -145,6 +145,8 @@ from tutti.models import (
     SetlistEntryKind,
     SetlistKind,
     SetlistSortMode,
+    SetlistTemplate,
+    SetlistTemplateEntry,
     SignatureKind,
     SignatureRole,
     User,
@@ -167,7 +169,9 @@ from tutti.modules.inventar.service import (
     item_type,
 )
 from tutti.modules.inventar.types import CUT_OPTIONS
+from tutti.modules.noten.setlists.history import ORIGIN_COPY, note_origin
 from tutti.modules.noten.setlists.ordering import piece_key
+from tutti.modules.noten.setlists.types import create_type, setlist_types
 from tutti.modules.organisation.blueprint import read_project
 from tutti.modules.organisation.plan_templates import people_of, save_as_template
 from tutti.modules.organisation.service import TASK_KIND
@@ -309,6 +313,9 @@ class SeedSize:
     :ivar setlists: Setlists per group.
     :ivar entries: Pieces per setlist.
     :ivar items: Inventory items per group.
+    :ivar setlist_templates: Setlist templates per group (#854), saved from the first setlists,
+        and one folder template when the group has a folder; the group also gets one setlist
+        copied from its first, so the history shows an origin; 0 for none.
     :ivar repertoire: Pieces of the repertoire folder of each group (#408), 0 for none.
     :ivar returns: Returned handovers of two single items per group (#423), 0 for none; fewer
         when the group has not that many single items that are not issued.
@@ -393,6 +400,7 @@ class SeedSize:
     entries: int = 12
     items: int = 150
     repertoire: int = 60
+    setlist_templates: int = 2
     returns: int = 5
     reserved: int = 3
     stocks: int = 2
@@ -691,13 +699,18 @@ def seed_group(
         db.execute(insert(ScoreFile), rows)
 
     start = date(2027, 1, 1)
+    types = setlist_types(db, group)
+    # One type of the group's own besides the defaults, used by every third setlist (#853)
+    own_type = create_type(db, group, "Frühschoppen")
+    made: list[Setlist] = []
     for index in range(size.setlists):
         setlist = Setlist(
             group_id=group.id,
             name=f"Konzert {index + 1}",
             event_date=start + timedelta(weeks=4 * index),
             location="Bürgerhaus",
-            kind=SetlistKind.CONCERT if index % 2 == 0 else SetlistKind.REHEARSAL,
+            kind=SetlistKind.EVENT,
+            type=own_type if index % 3 == 2 else types[0] if index % 2 == 0 else types[1],
             recordings=(
                 [{"label": None, "url": f"https://video.example/watch?v=konzert-{index + 1}"}]
                 if index % SETLIST_RECORDING_EVERY == 0
@@ -715,8 +728,13 @@ def seed_group(
             for position, score_set in enumerate(chosen)
         ]
         db.add(setlist)
+        made.append(setlist)
+    folder = None
     if size.repertoire:
-        seed_repertoire(db, group, score_sets, size.repertoire, rng)
+        folder = seed_repertoire(db, group, score_sets, size.repertoire, rng)
+    # After the setlists and the folder and without random numbers, so no other data changes (#854)
+    if size.setlist_templates:
+        seed_setlist_templates(db, group, made, folder, size.setlist_templates)
     if size.items:
         seed_inventory(db, group, size.items, members, rng)
     # Drawn last, so the other data of a group stays the same as before the terms came (#419)
@@ -1763,7 +1781,7 @@ REPERTOIRE_CATEGORIES = ("Unterhaltung", "Marschbuch", "Kirchennoten")
 
 def seed_repertoire(
     db: Session, group: Group, score_sets: list[ScoreSet], count: int, rng: random.Random
-) -> None:
+) -> Setlist:
     """Creates an alphabetical repertoire folder with its pieces spread over a few categories.
 
     :param db: Database session, the caller commits.
@@ -1771,6 +1789,7 @@ def seed_repertoire(
     :param score_sets: Score sets of the group with their pieces.
     :param count: Number of pieces, at most the number of score sets.
     :param rng: Random numbers of the seed.
+    :return: The folder.
     """
     chosen = rng.sample(score_sets, min(count, len(score_sets)))
     folder = Setlist(
@@ -1796,6 +1815,63 @@ def seed_repertoire(
         line.position = position
     folder.entries = lines
     db.add(folder)
+    return folder
+
+
+def seed_setlist_templates(
+    db: Session, group: Group, setlists: list[Setlist], folder: Setlist | None, count: int
+) -> None:
+    """Saves templates from the first setlists and the folder and copies the first setlist (#854).
+
+    Built directly from the entries in memory, as ``save_as_template`` would, but without
+    loading them again. The copy announces its origin like ``copy_setlist``, so the history of
+    the new setlist names the original.
+
+    :param db: Database session, the caller commits.
+    :param group: The group.
+    :param setlists: Setlists of the group in order, entries in memory.
+    :param folder: The repertoire folder, ``None`` for none.
+    :param count: Setlist templates, at most the number of setlists.
+    """
+    sources = [(f"Vorlage {index + 1}", setlist) for index, setlist in enumerate(setlists[:count])]
+    if folder is not None:
+        sources.append(("Mappenvorlage", folder))
+    for name, source in sources:
+        template = SetlistTemplate(group_id=group.id, kind=source.kind, name=name)
+        template.entries = [
+            SetlistTemplateEntry(
+                group_id=group.id,
+                position=position,
+                kind=entry.kind,
+                score_set_id=entry.score_set_id,
+                title=entry.score_set.piece.title if entry.score_set else None,
+                text=entry.text,
+            )
+            for position, entry in enumerate(source.entries)
+        ]
+        db.add(template)
+    if setlists:
+        original = setlists[0]
+        copy = Setlist(
+            group_id=group.id,
+            name=f"Kopie von {original.name}",
+            event_date=original.event_date + timedelta(weeks=52),
+            location=original.location,
+            kind=SetlistKind.EVENT,
+            type=original.type,
+        )
+        copy.entries = [
+            SetlistEntry(
+                group_id=group.id,
+                position=position,
+                kind=entry.kind,
+                score_set_id=entry.score_set_id,
+                text=entry.text,
+            )
+            for position, entry in enumerate(original.entries)
+        ]
+        note_origin(db, copy, ORIGIN_COPY, original.name)
+        db.add(copy)
 
 
 # Name of the clothing parts only Locust issues, several at once (#435)

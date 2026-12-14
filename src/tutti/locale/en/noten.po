@@ -358,15 +358,6 @@ msgstr "Organization"
 msgid "GEMA"
 msgstr "GEMA"
 
-msgid "Konzert"
-msgstr "Concert"
-
-msgid "Probe"
-msgstr "Rehearsal"
-
-msgid "Umzug"
-msgstr "Parade"
-
 msgid "Mappe"
 msgstr "Folder"
 
@@ -1762,3 +1753,145 @@ msgstr "The public page shows the recordings."
 
 msgid "Die öffentliche Seite zeigt die Aufnahmen nicht."
 msgstr "The public page does not show the recordings."
+
+msgid "Der Name darf nicht leer sein."
+msgstr "The name must not be empty."
+
+msgid "Der Name darf höchstens %(count)s Zeichen haben."
+msgstr "The name must not be longer than %(count)s characters."
+
+msgid "Es gibt schon einen Typ „%(name)s“."
+msgstr "There is already a type “%(name)s”."
+
+msgid "Unbekannte Richtung."
+msgstr "Unknown direction."
+
+msgid "Unbekannter Typ."
+msgstr "Unknown type."
+
+msgid "Der Typ „%(name)s“ wird noch von %(count)s Setlists benutzt. Ändere zuerst deren Typ."
+msgstr "The type “%(name)s” is still used by %(count)s setlists. Change their type first."
+
+msgid "Der letzte Typ kann nicht gelöscht werden."
+msgstr "The last type cannot be deleted."
+
+msgid "Setlist-Typen"
+msgstr "Setlist types"
+
+msgid "Die Arten von Auftritten und Terminen, die eine Setlist haben kann, zum Beispiel „Konzert“ oder „Probe“. Umbenennen gilt auch für bestehende Setlists."
+msgstr "The kinds of events a setlist can have, for example “Concert” or “Rehearsal”. Renaming also applies to existing setlists."
+
+msgid "Typ hinzufügen"
+msgstr "Add type"
+
+msgid "Typ umbenennen"
+msgstr "Rename type"
+
+msgid "Typ löschen"
+msgstr "Delete type"
+
+msgid "Typ „%(name)s“ wirklich löschen?"
+msgstr "Really delete the type “%(name)s”?"
+
+msgid "Wird benutzt, ändere zuerst den Typ der Setlists."
+msgstr "In use, change the type of its setlists first."
+
+msgid "Typ „%(name)s“ angelegt."
+msgstr "Type “%(name)s” added."
+
+msgid "Typ gespeichert."
+msgstr "Type saved."
+
+msgid "Typ „%(name)s“ gelöscht."
+msgstr "Type “%(name)s” deleted."
+
+msgid "Als gespielt markiert"
+msgstr "Marked as played"
+
+msgid "%(num)s Eintrag hinzugefügt"
+msgid_plural "%(num)s Einträge hinzugefügt"
+msgstr[0] "%(num)s entry added"
+msgstr[1] "%(num)s entries added"
+
+msgid "%(num)s Eintrag entfernt"
+msgid_plural "%(num)s Einträge entfernt"
+msgstr[0] "%(num)s entry removed"
+msgstr[1] "%(num)s entries removed"
+
+msgid "Einträge"
+msgstr "Entries"
+
+msgid "Aus Vorlage „%(name)s“"
+msgstr "From template “%(name)s”"
+
+msgid "Kopie von „%(name)s“"
+msgstr "Copy of “%(name)s”"
+
+msgid "Kopie von %(name)s"
+msgstr "Copy of %(name)s"
+
+msgid "Es gibt schon eine Vorlage mit diesem Namen."
+msgstr "There is already a template with this name."
+
+msgid "Eine Vorlage für Mappen passt nicht zu einer Setlist und umgekehrt."
+msgstr "A folder template does not fit a setlist and the other way round."
+
+msgid "Entweder eine Vorlage oder Einträge, nicht beides."
+msgstr "Either a template or entries, not both."
+
+msgid "Unbekannte Vorlage."
+msgstr "Unknown template."
+
+msgid "Setlist-Vorlagen"
+msgstr "Setlist templates"
+
+msgid "Vorlagen halten die Stücke und Überschriften einer Setlist oder Mappe fest. Beim Anlegen einer neuen Setlist oder Mappe wählst du eine Vorlage als Start."
+msgstr "Templates keep the pieces and headings of a setlist or folder. When you create a new setlist or folder you pick a template to start from."
+
+msgid "Vorlagen für Setlists"
+msgstr "Setlist templates"
+
+msgid "Vorlagen für Mappen"
+msgstr "Folder templates"
+
+msgid "Noch keine Vorlage für Mappen. Öffne eine Mappe und wähle „Als Vorlage speichern“."
+msgstr "No folder template yet. Open a folder and choose “Save as template”."
+
+msgid "Noch keine Vorlage für Setlists. Öffne eine Setlist und wähle „Als Vorlage speichern“."
+msgstr "No setlist template yet. Open a setlist and choose “Save as template”."
+
+msgid "Vorlage umbenennen"
+msgstr "Rename template"
+
+msgid "Vorlage „%(name)s“ wirklich löschen? Setlists und Mappen, die daraus entstanden sind, bleiben unverändert."
+msgstr "Really delete template “%(name)s”? Setlists and folders made from it stay as they are."
+
+msgid "Keine, leer beginnen"
+msgstr "None, start empty"
+
+msgid "Speichert die Stücke und Überschriften dieser Mappe als Vorlage für neue Mappen."
+msgstr "Saves the pieces and headings of this folder as a template for new folders."
+
+msgid "Speichert die Stücke und Überschriften dieser Setlist als Vorlage für neue Setlists. Datum, Ort und Typ gehören nicht dazu."
+msgstr "Saves the pieces and headings of this setlist as a template for new setlists. Date, place and type are not part of it."
+
+msgid "Die Kopie ist geplant und hat keine Aufnahmen und keinen öffentlichen Link."
+msgstr "The copy is planned and has no recordings and no public link."
+
+msgid "Die Kopie übernimmt die Stücke und ihre Reihenfolge."
+msgstr "The copy keeps the pieces and their order."
+
+msgid "Vorlage „%(name)s“ gespeichert."
+msgstr "Template “%(name)s” saved."
+
+msgid "Vorlage „%(name)s“ gelöscht."
+msgstr "Template “%(name)s” deleted."
+
+msgid "Mappe kopiert."
+msgstr "Folder copied."
+
+msgid "Setlist kopiert."
+msgstr "Setlist copied."
+
+msgid "Diese Stücke gibt es nicht mehr und fehlen deshalb: %(titles)s"
+msgstr "These pieces no longer exist and are therefore missing: %(titles)s"

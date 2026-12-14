@@ -250,7 +250,7 @@ def test_other_edit_routes_stay_locked_for_a_played_setlist(
     """Only the recordings are the exception: edit page and save are still 409."""
     log_in(client, editor, settings)
     assert client.get(f"{BASE}/{played.id}/edit").status_code == 409
-    saved = client.post(f"{BASE}/{played.id}/edit", data={"name": "Neu", "kind": "concert"})
+    saved = client.post(f"{BASE}/{played.id}/edit", data={"name": "Neu", "kind": "event"})
     assert saved.status_code == 409
 
 
@@ -451,7 +451,7 @@ def test_api_changes_only_the_recordings_of_a_played_setlist(
     """PUT with unchanged details sets, replaces and clears; left out keeps; more is 409."""
     headers = auth(idp, editor)
     url = f"{API}/setlists/{played.id}"
-    details = {"name": played.name, "kind": "concert"}
+    details = {"name": played.name, "kind": "event"}
 
     changed = client.put(
         url,
@@ -471,7 +471,7 @@ def test_api_changes_only_the_recordings_of_a_played_setlist(
 
     # Anything beyond the recordings is still refused, and nothing is saved then
     renamed = client.put(
-        url, json={"name": "Anders", "kind": "concert", "recordings": []}, headers=headers
+        url, json={"name": "Anders", "kind": "event", "recordings": []}, headers=headers
     )
     assert renamed.status_code == 409
     with_entries = client.put(
@@ -505,7 +505,7 @@ def test_api_refuses_invalid_recordings(
     """Bad addresses, empty ones, too many and long labels are 422 and change nothing."""
     response = client.put(
         f"{API}/setlists/{played.id}",
-        json={"name": played.name, "kind": "concert", "recordings": recordings},
+        json={"name": played.name, "kind": "event", "recordings": recordings},
         headers=auth(idp, editor),
     )
     assert response.status_code == 422
@@ -520,7 +520,7 @@ def test_api_planned_setlist_saves_details_entries_and_recordings_together(
     setlist = make_setlist(db_session, group, "Frühjahrskonzert")
     response = client.put(
         f"{API}/setlists/{setlist.id}",
-        json={"name": "Frühjahr", "kind": "concert", "recordings": [{"url": VIDEO}]},
+        json={"name": "Frühjahr", "kind": "event", "recordings": [{"url": VIDEO}]},
         headers=auth(idp, editor),
     )
     assert response.status_code == 200
@@ -534,7 +534,7 @@ def test_a_plain_member_may_not_write_recordings_through_the_api(
     """Writing needs the right to edit setlists."""
     response = client.put(
         f"{API}/setlists/{played.id}",
-        json={"name": played.name, "kind": "concert", "recordings": []},
+        json={"name": played.name, "kind": "event", "recordings": []},
         headers=auth(idp, member),
     )
     assert response.status_code == 403
@@ -551,7 +551,7 @@ def test_a_change_of_the_recordings_reaches_the_offline_sync(
 
     client.put(
         f"{API}/setlists/{played.id}",
-        json={"name": played.name, "kind": "concert", "recordings": [{"url": PLAYLIST}]},
+        json={"name": played.name, "kind": "event", "recordings": [{"url": PLAYLIST}]},
         headers=headers,
     )
     db_session.refresh(played)

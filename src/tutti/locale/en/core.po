@@ -821,8 +821,8 @@ msgstr "Add a correction"
 msgid "z. B. Rückgabe war schon am 12.03."
 msgstr "e.g. the return was already on March 12"
 
-msgid "Einträge lassen sich nicht ändern. Eine Korrektur steht als eigener Eintrag im Verlauf."
-msgstr "Entries cannot be changed. A correction appears as its own entry in the history."
+msgid "Der Verlauf lässt sich nicht ändern, nur ergänzen. Eine Korrektur steht als eigener Eintrag darin."
+msgstr "The history cannot be changed, only added to. A correction appears as its own entry in it."
 
 msgid "Korrektur speichern"
 msgstr "Save correction"
@@ -1561,15 +1561,6 @@ msgstr "Incomplete"
 msgid "Fehlt"
 msgstr "Missing"
 
-msgid "Konzert"
-msgstr "Concert"
-
-msgid "Probe"
-msgstr "Rehearsal"
-
-msgid "Umzug"
-msgstr "Parade"
-
 msgid "Mappe"
 msgstr "Folder"
 
@@ -1771,3 +1762,9 @@ msgstr "expired"
 
 msgid "fehlgeschlagen"
 msgstr "failed"
+
+msgid "Das Ändern von Rollen und Berechtigungen"
+msgstr "Changing roles and permissions"
+
+msgid "Das Ändern der Rollen eines Mitglieds"
+msgstr "Changing the roles of a member"

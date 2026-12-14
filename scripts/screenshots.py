@@ -126,6 +126,9 @@ MOTIFS = (
     Motif("ausgabe", f"/g/{GROUP}/inventory/clothing?status=issued", "desktop"),
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "desktop"),
     Motif("setlist", f"/g/{GROUP}/setlists/{{setlist}}", "handy"),
+    # The group's own setlist types in the administration (#853)
+    Motif("setlist-typen", f"/g/{GROUP}/admin/setlist-types", "desktop"),
+    Motif("setlist-vorlagen", f"/g/{GROUP}/admin/setlist-templates", "desktop"),
     # The recordings of a played setlist (#778): links below the entries, editable after the event
     Motif(
         "setlist-aufnahmen",

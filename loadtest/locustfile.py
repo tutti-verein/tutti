@@ -459,6 +459,17 @@ class Musician(WebUser):
         self.page(f"/g/{self.slug}/setlists", name="/g/[slug]/setlists")
 
     @task(1)
+    def setlist_history(self) -> None:
+        """Opens the history part of a setlist, as the detail page loads it (#853)."""
+        if not self.group_data["setlists"]:
+            return
+        setlist_id = random.choice(self.group_data["setlists"])
+        self.page(
+            f"/g/{self.slug}/setlists/{setlist_id}/history",
+            name="/g/[slug]/setlists/[id]/history",
+        )
+
+    @task(1)
     def print_view(self) -> None:
         """Opens the print view of a setlist for the musicians, with the recording links (#530)."""
         if not self.group_data["setlists"]:
@@ -678,6 +689,10 @@ class Editor(WebUser):
         start page of the organisation module with its figures and charts as the board sees it
         and the statistics through the API, with the figures of the modules (#450)."""
         self.page(f"/g/{self.slug}/admin/stats", name="/g/[slug]/admin/stats")
+        self.page(f"/g/{self.slug}/admin/setlist-types", name="/g/[slug]/admin/setlist-types")
+        self.page(
+            f"/g/{self.slug}/admin/setlist-templates", name="/g/[slug]/admin/setlist-templates"
+        )
         self.page(f"/g/{self.slug}/organisation", name="/g/[slug]/organisation")
         if self.token:
             self.client.get(
@@ -1103,6 +1118,21 @@ class AppClient(HttpUser):
             headers={"Authorization": f"Bearer {self.token}"},
             name="/api/v1/me/onboarding",
         )
+
+    @task(1)
+    def setlist_types(self) -> None:
+        """Reads the setlist types of the group, as the app does for the type picker (#853)."""
+        self.api(f"/api/v1/g/{self.slug}/setlist-types", "/api/v1/g/[slug]/setlist-types")
+
+    @task(1)
+    def setlist_templates(self) -> None:
+        """Reads the setlist and folder templates of the group (#854), only as an editor.
+
+        The list needs ``noten.schreiben``, so a plain member would only measure a 403.
+        """
+        if not self.person["editor"]:
+            return
+        self.api(f"/api/v1/g/{self.slug}/setlist-templates", "/api/v1/g/[slug]/setlist-templates")
 
     @task(4)
     def sync(self) -> None:

@@ -133,7 +133,7 @@ IdP-Herkunft). Wer dort andere Werte braucht, baut seine eigene App mit `create_
 
 Daten, deren Aufbau teuer ist, baut ein Modul einmal statt für jeden Test (#564): die Welt des Routen-Sweeps
 (`module_world` in `tests/test_tenant_isolation.py`, auch für `tests/test_api_isolation.py`), den Demo-Seed
-(`tests/test_seed.py`) und den Lasttest-Seed in der Größe `SMALL` (`tests/test_loadtest_small_seed.py`). Solche
+(`tests/test_seed.py`) und den Lasttest-Seed in den Größen `SMALL` (`tests/test_loadtest_small_seed.py`) und `KEEPER` (`tests/test_loadtest_keeper_seed.py`). Solche
 Module tragen die Markierung `module_data`. Ihre Daten liegen in einer Transaktion pro Modul
 (`module_db_connection`), jeder Test läuft darin in einem Savepoint, der danach zurückgerollt wird. Auch ein
 erfolgreicher POST oder DELETE ist für den nächsten Test also weg. Was nicht in der Datenbank liegt, ist pro Test
@@ -146,9 +146,25 @@ Daraus folgen drei Regeln:
 - Modul-Fixtures bauen ihre Daten mit `module_data_session`, nie mit `db_session`, sonst wären sie nach dem ersten
   Test zurückgerollt.
 - Ein Test, der eine leere Datenbank braucht, den Seed selbst mehrmals oder kaputt aufruft oder eine andere Größe
-  seedet, gehört nicht in ein Modul mit `module_data` (`tests/test_seed_runs.py`, `tests/test_loadtest.py`). Die
+  seedet, gehört nicht in ein Modul mit `module_data` (`tests/test_seed_runs.py`, `tests/test_loadtest.py`). Mehrere Tests einer Größe teilen sich besser einen Seed in einem eigenen Modul wie `tests/test_loadtest_keeper_seed.py`. Die
   noch nicht festgeschriebenen Zeilen der Modul-Transaktion sperren ihre eindeutigen Schlüssel, eine zweite
   Verbindung im selben Modul würde auf sie warten.
+
+**Verteilung auf die Worker (#781).** `pyproject.toml` setzt `--dist loadgroup` (wirkt nur mit `-n`, die CI-Zeile bleibt
+unverändert). Ohne Gruppen verteilt xdist die Tests einer Datei auf alle Worker, jeder baut dann die Modul-Daten
+selbst: der Demo-Seed etwa bis zu achtmal. Mit `loadgroup` läuft alles mit `xdist_group` auf einem Worker, die Daten
+entstehen einmal pro Gruppe. xdist ordnet die Arbeitseinheiten nach Größe, die größten Gruppen starten zuerst, das
+verkürzt den Schwanz am Ende. Regeln:
+
+- Jedes Modul mit `module_data` bekommt `pytest.mark.xdist_group("<modulname>")` in `pytestmark` (heute `test_seed`,
+  `test_loadtest_small_seed`, `test_loadtest_keeper_seed`, `test_module_export`, `test_module_export_rights`,
+  `test_table_export_ausschuss`, `test_table_export_organisation`).
+- Zu große Module (Routen-Sweep: `test_api_isolation`, `test_tenant_isolation`, über 2.000 Tests je Datei) verteilt
+  `pytest_collection_modifyitems` in `tests/conftest.py` per Hash der Test-ID auf `SPLIT_MODULE_GROUPS` Gruppen
+  (4): die Welt entsteht je Datei viermal statt achtmal, die Arbeit bleibt verteilt. Ein neues riesiges Modul kommt dort
+  hinein, statt als Ganzes gruppiert zu werden.
+- Gruppen brauchen pytest-xdist ab 3.9. Mit 3.8 hängte xdist die Gruppe an ein Attribut, das pytest 9 nicht mehr liest,
+  und verteilte jede Gruppe wieder auf alle Worker.
 
 Jeder Test hat ein Zeitlimit von 120 Sekunden (`pytest-timeout`, `addopts` in `pyproject.toml`). Ein hängender
 Test endet so als Fehlschlag mit seinem Namen und Stacktrace, statt dass die CI den ganzen Job abbricht (#564).
@@ -174,11 +190,13 @@ grep -rEh '^\s*(async )?def test_' tests --include='*.py' | wc -l
 
 | Wert | Stand der letzten Analyse |
 |---|---|
-| Datum | 09.12.2026 (Ausgangswerte, noch keine Analyse) |
-| Testfunktionen | 4.607 in 216 Dateien unter `tests/` |
-| Gesammelte Tests (mit Parametrisierung) | rund 11.977 |
-| Laufzeit des Jobs `test` | rund 8,5 bis 9,5 Minuten allein, rund 10:45 Minuten bei drei parallelen PR-Läufen |
-| Langsamste Tests | offen: Die Suite ist für den Sitzungs-Container zu groß, die CI gibt die 25 langsamsten Tests ab jetzt mit `--durations=25` aus, die erste Analyse hält sie hier fest |
+| Datum | 14.12.2026 (Analyse #781) |
+| Testfunktionen | 6.398 in 325 Dateien unter `tests/` |
+| Gesammelte Tests (mit Parametrisierung) | 17.441 (17.360 bestanden, 81 übersprungen) |
+| Laufzeit des Jobs `test` | pytest 524 s (8:44 Minuten) mit 8 Workern in der CI (Lauf auf PR #880); vor der Analyse 655 bis 708 s, mit Warnung über 10 Minuten |
+| Langsamste Tests | `test_demo.py::test_reset_deletes_everything_and_seeds_again` rund 50 s; Aufbau des Demo-Seeds in `test_seed.py` rund 37 s (einmal je Lauf); drei Tests in `test_factory_reset.py` je 15 bis 17 s; Aufbau in `test_loadtest_small_seed.py` rund 16 s; `test_shift_pdf.py::test_a_day_too_full_for_a4_runs_on_with_the_note` und `test_seed_runs.py::test_failed_import_keeps_the_rest_of_the_demo` je rund 14,5 s; Aufbau der Welt der Routen-Sweeps rund 15 s je Gruppe |
+
+**Ergebnis der Analyse #781.** Die Laufzeit sank durch fünf Änderungen: Der Seed entsteht in den Tests nur noch einmal (#876), die Routen-Sweeps teilen sich eine App mit zwischengespeichertem Schlüssel statt je Test eine neue (#877), PDFs nutzen gemessene Schriftbreiten (#878), die Testdatenbanken laufen mit `synchronous_commit = off` (#879), und xdist-Gruppen verteilen die Arbeit mit `--dist loadgroup` (#880). Gruppen brauchen pytest-xdist ab 3.9: Mit 3.8 hängte xdist die Gruppe an ein Attribut, das pytest 9 nicht mehr liest, und verteilte jede Gruppe wieder auf alle Worker.
 
 **Inhalt der Analyse.**
 

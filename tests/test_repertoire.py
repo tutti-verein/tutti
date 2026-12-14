@@ -379,7 +379,7 @@ def test_folder_cannot_become_a_concert_setlist(
     folder = make_folder(db_session, group)
     log_in(client, editor, settings)
 
-    response = save(client, folder, [], kind="concert")
+    response = save(client, folder, [], kind="event")
 
     db_session.expire_all()
     assert response.status_code == 400
@@ -400,7 +400,7 @@ def test_concert_setlist_cannot_become_a_folder(
     assert response.status_code == 400
     assert "Eine Mappe bleibt eine Mappe" in response.text
     stored = db_session.get(Setlist, setlist.id)
-    assert stored.kind == SetlistKind.CONCERT
+    assert stored.kind == SetlistKind.EVENT
     assert stored.sort_mode == SetlistSortMode.MANUAL
 
 
@@ -490,7 +490,7 @@ def test_import_of_an_old_export_defaults_to_manual_and_setlist_date(
     _import_setlists(
         db_session,
         group,
-        [{"name": "Alt", "kind": "concert", "entries": [{"kind": "piece", "score_set": "old-1"}]}],
+        [{"name": "Alt", "kind": "event", "entries": [{"kind": "piece", "score_set": "old-1"}]}],
         {"old-1": score_set.id},
     )
     db_session.commit()

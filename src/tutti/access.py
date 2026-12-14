@@ -262,6 +262,28 @@ def is_assistant_call() -> bool:
     return False
 
 
+def refuse_assistant(ctx: GroupContext, action: str) -> None:
+    """Refuses what an AI assistant never does: closing minutes and sending mail (#602).
+
+    Decision of the issue: closing, signing and reopening minutes and sending the agenda or the
+    minutes to the committee stay with the member in Tutti itself, so what an assistant prepared is
+    read by a person before it becomes final or leaves the house. The check sits in the API, so it
+    holds for the tools of the MCP server and for ``call_api`` alike.
+
+    :param ctx: Group context of the request.
+    :param action: What was asked, as the message names it (``Das Abschließen des Protokolls``).
+    :raises HTTPException: 403 with a message for a call through the MCP server.
+    """
+    if not ctx.assistant:
+        return
+    raise HTTPException(
+        status.HTTP_403_FORBIDDEN,
+        _(
+            "{action} ist über einen KI-Assistenten nicht möglich. Bitte direkt in Tutti erledigen."
+        ).format(action=action),
+    )
+
+
 def without_assistant_blocked(granted: Iterable[str]) -> list[str]:
     """Takes the permissions an assistant never holds out of a list, for ``GET /me``.
 

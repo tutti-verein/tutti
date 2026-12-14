@@ -17,6 +17,7 @@ from tests.test_my_folder import add_part
 from tutti.config import Settings
 from tutti.models import Group, Role, ScoreSet, SyncDeletion
 from tutti.models.base import utc_now
+from tutti.modules.noten.setlists.types import rename_type, setlist_types
 from tutti.modules.noten.sync import api as sync_api
 from tutti.modules.noten.sync.service import CHANGES_RETENTION
 
@@ -279,3 +280,19 @@ def test_object_deleted_while_loading_is_skipped(
 
     assert [s["id"] for s in body["score_sets"]] == [str(score_set.id)]
     assert body["setlists"] == []
+
+
+def test_renaming_a_setlist_type_reaches_its_setlists(
+    client: TestClient, headers: dict[str, str], db_session: Session, group: Group
+) -> None:
+    setlist = make_setlist(db_session, group)
+    other = make_setlist(db_session, group, "Probe 1", type=setlist_types(db_session, group)[1])
+    cursor = sync(client, headers)["cursor"]
+
+    rename_type(db_session, setlist.type, "Galakonzert")
+    db_session.commit()
+    body = sync(client, headers, cursor)
+
+    assert [s["id"] for s in body["setlists"]] == [str(setlist.id)]
+    assert str(other.id) not in str(body)
+    assert body["setlists"][0]["type_name"] == "Galakonzert"

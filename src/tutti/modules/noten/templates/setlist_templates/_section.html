@@ -1,0 +1,68 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Macros of setlist_templates/list.html: one section with the templates of a kind and the rename and delete dialogs of its templates (#854). #}
+{% macro template_section(title, items, kind) -%}
+<section class="nw-section" aria-labelledby="templates-{{ kind }}">
+  <h2 id="templates-{{ kind }}">{{ title }}</h2>
+  {% if items %}
+  <ul class="nw-list">
+    {% for item in items %}
+    <li class="nw-row nw-setup-row" id="template-{{ item.id }}">
+      <div class="nw-grow">
+        <strong>{{ item.name }}</strong>
+        {% set count = item.entries|length %}
+        <small class="d-block nw-muted">{{ ngettext("%(num)s Eintrag", "%(num)s Einträge", count) }}</small>
+      </div>
+      <div class="nw-setup-row-actions">
+        <button type="button" class="btn btn-outline-secondary nw-icon-btn" data-bs-toggle="modal" data-bs-target="#rename-template-{{ item.id }}" aria-label="{{ _("%(name)s umbenennen", name=item.name) }}" title="{{ _("Umbenennen") }}"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        <button type="button" class="btn btn-outline-danger nw-icon-btn" data-bs-toggle="modal" data-bs-target="#delete-template-{{ item.id }}" aria-label="{{ _("%(name)s löschen", name=item.name) }}" title="{{ _("Löschen") }}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="nw-muted">{% if kind == "folder" %}{{ _("Noch keine Vorlage für Mappen. Öffne eine Mappe und wähle „Als Vorlage speichern“.") }}{% else %}{{ _("Noch keine Vorlage für Setlists. Öffne eine Setlist und wähle „Als Vorlage speichern“.") }}{% endif %}</p>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{% macro template_modals(items, base) -%}
+{% for item in items %}
+<div class="modal fade" id="rename-template-{{ item.id }}" tabindex="-1" aria-labelledby="rename-template-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}">
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="rename-template-title-{{ item.id }}">{{ _("Vorlage umbenennen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <label class="form-label" for="rename-template-name-{{ item.id }}">{{ _("Name") }}</label>
+        <input class="form-control" id="rename-template-name-{{ item.id }}" name="name" value="{{ item.name }}" maxlength="100" required autofocus>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-primary">{{ _("Speichern") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="modal fade" id="delete-template-{{ item.id }}" tabindex="-1" aria-labelledby="delete-template-title-{{ item.id }}" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ base }}/{{ item.id }}/delete" data-nw-no-retry>
+      {% include "_csrf.html" %}
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="delete-template-title-{{ item.id }}">{{ _("Vorlage löschen") }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _("Schließen") }}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-0">{{ _("Vorlage „%(name)s“ wirklich löschen? Setlists und Mappen, die daraus entstanden sind, bleiben unverändert.", name=item.name) }}</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ _("Abbrechen") }}</button>
+        <button type="submit" class="btn btn-danger">{{ _("Löschen") }}</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endfor %}
+{%- endmacro %}

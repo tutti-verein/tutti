@@ -5,7 +5,8 @@ The pages are the members' side of the regulations: ``/satzung`` lists what may 
 statute first), ``/satzung/{id}`` shows the version in force (``?at=YYYY-MM-DD`` the one that
 applied on a day, for references from minutes), ``/satzung/{id}/versions/{vid}`` a named version
 (an earlier one is marked as no longer valid), ``/satzung/{id}/compare`` compares two versions and
-the ``.pdf`` routes (``versions/{vid}.pdf``, ``compare.pdf``) draw the version or the comparison.
+the ``.pdf`` routes (``versions/{vid}.pdf``, ``current.pdf`` for the version in force,
+``compare.pdf``) draw the version or the comparison.
 ``?print=1`` shows the print view.
 
 It is a personal router of the module (``ModuleSpec.load_personal_routers``): the registry checks
@@ -192,6 +193,7 @@ def _read_page(
         "bylaw_url": base,
         "version_url": f"{base}/versions/{version.id}",
         "pdf_url": f"{base}/versions/{version.id}.pdf",
+        "current_pdf_url": f"{base}/current.pdf" if in_force else None,
         "print_url": f"{base}/versions/{version.id}?print=1",
         "compare_url": f"{base}/compare" if pair else None,
         "compare_with_url": (
@@ -227,6 +229,26 @@ def version_pdf_page(
     """
     bylaw = _load(db, ctx, bylaw_id)
     return draw_version_answer(request, db, ctx, bylaw, _load_version(db, ctx, bylaw, version_id))
+
+
+@router.get("/{bylaw_id}/current.pdf", response_class=Response)
+def current_pdf_page(
+    request: Request, ctx: BylawReadAccess, db: DbSession, bylaw_id: uuid.UUID
+) -> Response:
+    """Draws the version in force as a PDF, a stable address for "Aktuelle Fassung".
+
+    :param request: Current request.
+    :param ctx: Group context.
+    :param db: Database session of the request.
+    :param bylaw_id: Id of the regulation from the path.
+    :return: The PDF; 404 while no version is in force.
+    """
+    bylaw = _load(db, ctx, bylaw_id)
+    try:
+        version = bylaw_read.version_in_force(db, bylaw)
+    except LookupError:
+        raise not_found() from None
+    return draw_version_answer(request, db, ctx, bylaw, version)
 
 
 @router.get("/{bylaw_id}/compare.pdf", response_class=Response)

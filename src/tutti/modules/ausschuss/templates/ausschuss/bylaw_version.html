@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One version of a regulation (#752, show_version in bylaw_routes.py). Receives ``bylaw``, ``version``, ``outline``
    (bylaws.SectionView), ``editable`` (a draft), ``decision`` and ``decision_number`` (the decision that adopted it, or none),
-   ``kind_labels``, ``status_labels``, ``bylaw_url``, ``page`` and ``stamp`` (state of the outline, a hidden field of every change). Only a draft shows the buttons to change it. Their forms
+   ``kind_labels``, ``status_labels``, ``bylaw_url``, ``page``, ``pdf_url`` (the PDF of this version) and ``stamp`` (state of the outline, a hidden field of every change). Only a draft shows the buttons to change it. Their forms
    come into one shared dialog by htmx (``…/form/{kind}``), the dialog is the only modal of the page (#760). #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ bylaw.title }}{% endblock %}
@@ -23,17 +23,16 @@
       <span class="nw-badge {% if version.status.value == 'in_force' %}nw-badge-ok{% elif version.status.value == 'draft' %}nw-badge-warn{% elif version.status.value == 'adopted' %}nw-badge-accent{% endif %}">{{ status_labels[version.status] }}</span></h1>
     <p><a href="{{ bylaw_url }}">{{ _("Alle Fassungen") }}</a></p>
   </div>
-  {% if editable %}
   <div class="nw-actions">
+    <a class="btn btn-outline-secondary" href="{{ pdf_url }}"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF drucken") }}</a>
+    {% if editable %}
     {{ load("paste", "btn btn-outline-secondary", "clipboard", _("Text einfügen")) }}
     {{ load("section", "btn btn-outline-secondary", "plus-lg", _("Paragraph hinzufügen")) }}
     {% if outline %}{{ load("adopt", "btn btn-primary", "check2-circle", _("Als beschlossen eintragen")) }}{% endif %}
-  </div>
-  {% elif version.status.value == "adopted" %}
-  <div class="nw-actions">
+    {% elif version.status.value == "adopted" %}
     {{ load("force", "btn btn-primary", "calendar-check", _("In Kraft setzen")) }}
+    {% endif %}
   </div>
-  {% endif %}
 </div>
 
 <dl class="nw-facts nw-facts-stacked">

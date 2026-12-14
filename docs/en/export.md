@@ -356,6 +356,18 @@ The notes on score sets (for example which part is missing), oldest first.
 | `body` | text | Text of the note |
 | `created_at` | time | When it was written |
 
+### setlist_types
+
+The types a setlist can have (concert, rehearsal, parade or custom), in the order of the group.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the type |
+| `name` | text | Name |
+| `position` | number | Place in the list, from 0 |
+| `setlist_count` | number | How many setlists have this type |
+| `created_at` | time | When the type was created |
+
 ### setlists
 
 The group's setlists and the folders of the repertoire (`kind` = `repertoire`).
@@ -364,7 +376,9 @@ The group's setlists and the folders of the repertoire (`kind` = `repertoire`).
 |---|---|---|
 | `id` | ID | ID of the setlist |
 | `name` | text | Name |
-| `kind` | text | Kind (`concert`, `rehearsal`, `parade`, `repertoire`) |
+| `kind` | text | Kind (`event` for an event or rehearsal, `repertoire` for a folder) |
+| `type_id` | ID | ID of the type (`setlist_types`), empty for folders |
+| `type_name` | text | Name of the type, e.g. Concert, empty for folders |
 | `event_date` | date | Date of the event or rehearsal, empty for folders |
 | `location` | text | Place |
 | `status` | text | `planned` or `played` |
@@ -393,6 +407,33 @@ The lines of the setlists and folders in order: pieces and headings.
 | `score_set_title` | text | Title of the work |
 | `text` | text | Text of a heading |
 | `added_at` | time | When the entry came into the list |
+
+### setlist_templates
+
+The saved templates for setlists (`kind` = `event`) and folders (`kind` = `repertoire`).
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the template |
+| `name` | text | Name, unique per kind |
+| `kind` | text | `event` for a setlist template, `repertoire` for a folder template |
+| `entry_count` | number | Number of entries (`setlist_template_entries`) |
+| `created_at` | time | When the template was created |
+
+### setlist_template_entries
+
+The lines of the templates in order: pieces and headings.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | ID | ID of the entry |
+| `template_id` | ID | ID of the template |
+| `template_name` | text | Name of the template |
+| `position` | number | Place in the list, from 0 |
+| `kind` | text | `piece` or `heading` |
+| `score_set_id` | ID | ID of the score set for a piece, empty once it was deleted |
+| `score_set_title` | text | Title of the work when the template was saved |
+| `text` | text | Text of a heading |
 
 ## Import
 

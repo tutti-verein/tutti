@@ -56,6 +56,8 @@ from tutti.models import (
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
+    SetlistTemplate,
+    SetlistType,
 )
 from tutti.modules.noten.access import WRITE, ApiWriteAccess
 from tutti.modules.noten.catalog.service import (
@@ -111,6 +113,31 @@ from tutti.modules.noten.setlists.service import (
     replace_entries,
     setlist_rows,
     total_duration,
+)
+from tutti.modules.noten.setlists.templates import (
+    TemplateError,
+    TemplateNameTakenError,
+    apply_template,
+    check_fits,
+    copy_setlist,
+    delete_template,
+    list_templates,
+    note_template_origin,
+    rename_template,
+    save_as_template,
+    template_for_group,
+)
+from tutti.modules.noten.setlists.types import (
+    SetlistTypeError,
+    clean_name,
+    create_type,
+    default_setlist_type,
+    delete_type,
+    rename_type,
+    set_type_order,
+    setlist_count,
+    setlist_types,
+    type_for_group,
 )
 from tutti.musical_keys import MAX_TEMPO, MIN_TEMPO, MusicalKey, clean_time_signature
 from tutti.parts import (
@@ -481,8 +508,15 @@ class SetlistSummary(BaseModel):
     event_date: date | None
     location: str | None
     kind: SetlistKind = Field(
-        description="Occasion; `repertoire` is a folder of the current repertoire without date "
-        "or location that is never played and lists each score set once"
+        description="`event` for the programme of an event, `repertoire` for a folder of the "
+        "current repertoire without date, location or type that is never played and lists each "
+        "score set once"
+    )
+    type_id: uuid.UUID | None = Field(
+        description="Type of the event, one of the types of the group (#853); empty for a folder"
+    )
+    type_name: str | None = Field(
+        description="Name of the type as the group wrote it, e.g. Konzert; empty for a folder"
     )
     status: SetlistStatus
     played_at: datetime | None
@@ -545,7 +579,12 @@ class SetlistInput(BaseModel):
 
     name: str = Field(min_length=1)
     kind: SetlistKind = Field(
-        description="Occasion, or `repertoire` for a folder; fixed once the setlist exists"
+        description="`event`, or `repertoire` for a folder; fixed once the setlist exists"
+    )
+    type_id: uuid.UUID | None = Field(
+        None,
+        description="Type of an event, one of the types of the group (#853); left out uses the "
+        "first type for a new setlist and keeps the current one on a change; ignored for a folder",
     )
     event_date: date | None = Field(None, description="Date of the event; ignored for a folder")
     location: str | None = Field(None, description="Place of the event; ignored for a folder")
@@ -555,6 +594,12 @@ class SetlistInput(BaseModel):
         "one), other setlists are always `manual`",
     )
     entries: list[EntryInput] | None = None
+    template_id: uuid.UUID | None = Field(
+        None,
+        description="Only on create: template whose entries the new setlist starts with (#854), "
+        "a setlist template for a setlist, a folder template for a folder; not together with "
+        "`entries`; ignored on a change",
+    )
     recordings: list[RecordingInput] | None = Field(
         None,
         max_length=MAX_RECORDINGS,
@@ -563,10 +608,11 @@ class SetlistInput(BaseModel):
         "saved: its other fields must then equal the stored ones and `entries` stay left out",
     )
 
-    def details(self, current: SetlistSortMode) -> SetlistDetails:
+    def details(self, current: SetlistSortMode, setlist_type: SetlistType | None) -> SetlistDetails:
         """Turns the request into the details the service writes.
 
         :param current: Sort mode to keep when the request leaves it out.
+        :param setlist_type: Type of the event as ``event_type_of`` resolved it.
         :return: The details.
         """
         return SetlistDetails(
@@ -575,7 +621,83 @@ class SetlistInput(BaseModel):
             event_date=self.event_date,
             location=blank_to_none(self.location),
             sort_mode=self.sort_mode or current,
+            type=setlist_type,
         )
+
+
+class SetlistCreated(SetlistDetail):
+    """A newly created setlist; tells which pieces of a template could not be taken (#854)."""
+
+    dropped_pieces: list[str] = Field(
+        description="Titles of the pieces of the template that were left out because their score "
+        "set was deleted since; empty without a template"
+    )
+
+
+class TemplateEntryOut(BaseModel):
+    """One line of a template (#854)."""
+
+    kind: SetlistEntryKind
+    score_set_id: uuid.UUID | None = Field(
+        description="Score set of a piece; empty for a heading and for a piece whose score set "
+        "was deleted since (it is left out when the template is used)"
+    )
+    title: str | None = Field(description="Title of the piece when the template was saved")
+    text: str | None = Field(description="Text of a heading")
+
+
+class SetlistTemplateOut(BaseModel):
+    """A saved list of pieces and headings to start a setlist or folder from (#854)."""
+
+    id: uuid.UUID
+    name: str
+    kind: SetlistKind = Field(
+        description="`event` for a setlist template, `repertoire` for a folder template"
+    )
+    entries: list[TemplateEntryOut]
+
+
+class TemplateNameInput(BaseModel):
+    """Name of a template to save or rename (#854)."""
+
+    name: str = Field(min_length=1, description="At most 100 characters, unique per kind")
+
+
+class SetlistCopyInput(BaseModel):
+    """What a copy of a setlist gets of its own (#854)."""
+
+    name: str | None = Field(
+        None,
+        max_length=100,
+        description="Name, at most 100 characters; left out gives `Kopie von <name>`",
+    )
+    event_date: date | None = Field(None, description="Date of the copy; ignored for a folder")
+    location: str | None = Field(None, description="Place of the copy; ignored for a folder")
+
+
+class SetlistTypeOut(BaseModel):
+    """A setlist type of the group, e.g. Konzert (#853)."""
+
+    id: uuid.UUID
+    name: str
+    position: int = Field(description="Place in the list of the group, counted from 0")
+    setlist_count: int = Field(description="Number of setlists with this type")
+
+
+class SetlistTypeInput(BaseModel):
+    """A setlist type to create or change (#853)."""
+
+    name: str | None = Field(
+        None,
+        description="Name, at most 100 characters, unique in the group ignoring case; required "
+        "on create, left out keeps the name on a change",
+    )
+    position: int | None = Field(
+        None,
+        ge=0,
+        description="New place in the list, counted from 0 (too large means last); left out "
+        "keeps it, on create the type goes last",
+    )
 
 
 # --- Loading objects of the group ------------------------------------------------------------
@@ -846,6 +968,8 @@ def setlist_summary(setlist: Setlist) -> SetlistSummary:
         event_date=setlist.event_date,
         location=setlist.location,
         kind=setlist.kind,
+        type_id=setlist.type_id,
+        type_name=setlist.type.name if setlist.type is not None else None,
         status=setlist.status,
         played_at=setlist.played_at,
         sort_mode=setlist.sort_mode,
@@ -1347,6 +1471,154 @@ def delete_comment(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# --- Setlist types ---------------------------------------------------------------------------
+
+
+def get_setlist_type(type_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession) -> SetlistType:
+    """Loads the setlist type of the path, restricted to the group.
+
+    :param type_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: The type.
+    :raises HTTPException: 404 when it does not exist or belongs to another group.
+    """
+    setlist_type = type_for_group(db, ctx.group, type_id)
+    if setlist_type is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return setlist_type
+
+
+GroupSetlistType = Annotated[SetlistType, Depends(get_setlist_type)]
+
+
+def setlist_type_out(db: Session, setlist_type: SetlistType) -> SetlistTypeOut:
+    """Describes a setlist type with the number of its setlists.
+
+    :param db: Database session.
+    :param setlist_type: The type.
+    :return: The description.
+    """
+    return SetlistTypeOut(
+        id=setlist_type.id,
+        name=setlist_type.name,
+        position=setlist_type.position,
+        setlist_count=setlist_count(db, setlist_type),
+    )
+
+
+@router.get("/setlist-types")
+def list_setlist_types(ctx: ApiGroupAccess, db: DbSession) -> list[SetlistTypeOut]:
+    """Lists the setlist types of the group in their order (#853).
+
+    A group without types gets the defaults Konzert, Probe and Umzug on first use.
+
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: The types by position.
+    """
+    types = setlist_types(db, ctx.group)
+    db.commit()
+    return [setlist_type_out(db, item) for item in types]
+
+
+@router.post("/setlist-types", status_code=status.HTTP_201_CREATED)
+def create_setlist_type(
+    ctx: ApiWriteAccess, db: DbSession, data: SetlistTypeInput
+) -> SetlistTypeOut:
+    """Creates a setlist type at the end of the list (#853).
+
+    :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
+    :param data: Name; `position` moves the type there afterwards.
+    :return: The new type.
+    :raises HTTPException: 409 when the group has a type with this name already, 422 for an
+        empty or too long name.
+    """
+    name = checked_type_name(data.name)
+    try:
+        setlist_type = create_type(db, ctx.group, name)
+        if data.position is not None:
+            place_type(db, ctx, setlist_type, data.position)
+    except SetlistTypeError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    db.commit()
+    return setlist_type_out(db, setlist_type)
+
+
+@router.put("/setlist-types/{type_id}")
+def update_setlist_type(
+    ctx: ApiWriteAccess, setlist_type: GroupSetlistType, db: DbSession, data: SetlistTypeInput
+) -> SetlistTypeOut:
+    """Renames a setlist type and/or moves it in the list (#853).
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist_type: Type from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: New name and/or position; what is left out stays.
+    :return: The changed type.
+    :raises HTTPException: 409 when another type has the name, 422 for an empty or too long name.
+    """
+    try:
+        if data.name is not None:
+            rename_type(db, setlist_type, checked_type_name(data.name))
+        if data.position is not None:
+            place_type(db, ctx, setlist_type, data.position)
+    except SetlistTypeError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    db.commit()
+    return setlist_type_out(db, setlist_type)
+
+
+@router.delete("/setlist-types/{type_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_setlist_type(
+    ctx: ApiWriteAccess, setlist_type: GroupSetlistType, db: DbSession
+) -> Response:
+    """Deletes a setlist type that no setlist uses (#853).
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist_type: Type from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    :raises HTTPException: 409 when setlists still use the type or it is the last one.
+    """
+    try:
+        delete_type(db, setlist_type)
+    except SetlistTypeError as error:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def checked_type_name(name: str | None) -> str:
+    """Tidies a type name from a request.
+
+    :param name: Name as sent, may be missing.
+    :return: The cleaned name.
+    :raises HTTPException: 422 when it is missing, empty or too long.
+    """
+    try:
+        return clean_name(name or "")
+    except SetlistTypeError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+def place_type(db: Session, ctx: ApiGroupAccess, setlist_type: SetlistType, position: int) -> None:
+    """Moves a type to a place of the list; a place past the end means last.
+
+    :param db: Database session; flushed, not committed.
+    :param ctx: Group context of the request.
+    :param setlist_type: Type to move.
+    :param position: Wanted place, counted from 0.
+    """
+    others = [item.id for item in setlist_types(db, ctx.group) if item.id != setlist_type.id]
+    others.insert(min(position, len(others)), setlist_type.id)
+    set_type_order(db, ctx.group, others)
+
+
 # --- Setlists --------------------------------------------------------------------------------
 
 
@@ -1423,19 +1695,42 @@ def get_setlist_toc(request: Request, ctx: ApiGroupAccess, setlist: GroupSetlist
 
 
 @router.post("/setlists", status_code=status.HTTP_201_CREATED)
-def create_setlist(ctx: ApiWriteAccess, db: DbSession, data: SetlistInput) -> SetlistDetail:
-    """Creates a setlist, with entries if the request carries them.
+def create_setlist(ctx: ApiWriteAccess, db: DbSession, data: SetlistInput) -> SetlistCreated:
+    """Creates a setlist, with entries if the request carries them or from a template (#854).
 
     :param ctx: Group context, editor role or higher.
     :param db: Database session of the request.
-    :param data: Details and optional entries.
-    :return: The new setlist.
-    :raises HTTPException: 400 for an invalid entry.
+    :param data: Details and optional entries or `template_id`.
+    :return: The new setlist; `dropped_pieces` names the pieces of the template that are gone.
+    :raises HTTPException: 400 for an invalid entry, 422 for a type of another group, an unknown
+        template, a template of the other kind or `template_id` together with `entries`.
     """
-    setlist = Setlist(group_id=ctx.group.id)
-    apply_details(setlist, data.details(SetlistSortMode.MANUAL))
+    template = None
+    if data.template_id is not None:
+        if data.entries is not None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                _("Entweder eine Vorlage oder Einträge, nicht beides."),
+            )
+        template = template_for_group(db, ctx.group, data.template_id)
+        if template is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannte Vorlage."))
+        try:
+            check_fits(template, data.kind)
+        except TemplateError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    # The id is set up front: the history matches the counted entries to the setlist by it
+    setlist = Setlist(group_id=ctx.group.id, id=uuid.uuid4())
+    apply_details(setlist, data.details(SetlistSortMode.MANUAL, event_type_of(db, ctx, data)))
+    if template is not None:
+        note_template_origin(db, setlist, template)
     db.add(setlist)
-    db.commit()
+    dropped: list[str] = []
+    if template is not None:
+        # Entries and origin reach the history together: one transaction, one "created" event
+        dropped = apply_template(db, setlist, template).dropped
+    else:
+        db.commit()
     if data.entries is not None:
         try:
             save_entries(db, setlist, data.entries)
@@ -1444,7 +1739,9 @@ def create_setlist(ctx: ApiWriteAccess, db: DbSession, data: SetlistInput) -> Se
             db.delete(setlist)
             db.commit()
             raise
-    return setlist_detail(get_setlist(setlist.id, ctx, db))
+    return SetlistCreated(
+        **setlist_detail(get_setlist(setlist.id, ctx, db)).model_dump(), dropped_pieces=dropped
+    )
 
 
 @router.put("/setlists/{setlist_id}")
@@ -1463,15 +1760,20 @@ def update_setlist(
     :return: The changed setlist.
     :raises HTTPException: 400 for an invalid entry, 409 when the setlist was played and the
         request changes more than its recordings, 422 when a setlist would become a folder or the
-        other way round.
+        other way round or `type_id` is no type of the group.
     """
     if setlist.status == SetlistStatus.PLAYED:
-        if data.entries is not None or not same_details(setlist, data):
+        if data.entries is not None or not same_details(
+            setlist, data, event_type_of(db, ctx, data, setlist)
+        ):
             raise HTTPException(status.HTTP_409_CONFLICT, _(ALREADY_PLAYED))
     else:
         try:
             # Details first: the sort mode decides the order in which the entries are stored
-            apply_details(setlist, data.details(setlist.sort_mode))
+            apply_details(
+                setlist,
+                data.details(setlist.sort_mode, event_type_of(db, ctx, data, setlist)),
+            )
         except KindChangeError as error:
             db.rollback()
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
@@ -1515,18 +1817,44 @@ def replace_setlist_recordings(
     return setlist_detail(get_setlist(setlist.id, ctx, db))
 
 
-def same_details(setlist: Setlist, data: SetlistInput) -> bool:
+def event_type_of(
+    db: Session, ctx: ApiGroupAccess, data: SetlistInput, current: Setlist | None = None
+) -> SetlistType | None:
+    """Resolves the type of an event from a request (#853).
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param data: The request.
+    :param current: The stored setlist on a change, whose type stays when the request names none.
+    :return: ``None`` for a folder; else the named type, the current one or the first type.
+    :raises HTTPException: 422 when ``type_id`` is not a type of the group.
+    """
+    if data.kind == SetlistKind.REPERTOIRE:
+        return None
+    if data.type_id is None:
+        if current is not None and current.type is not None:
+            return current.type
+        return default_setlist_type(db, ctx.group)
+    setlist_type = type_for_group(db, ctx.group, data.type_id)
+    if setlist_type is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannter Typ."))
+    return setlist_type
+
+
+def same_details(setlist: Setlist, data: SetlistInput, setlist_type: SetlistType | None) -> bool:
     """Tells whether a request leaves the details of a setlist as they are.
 
     :param setlist: The stored setlist.
     :param data: The request.
-    :return: ``True`` when name, kind, date and place equal the stored ones (a folder has neither
-        date nor place; a left out sort mode counts as unchanged).
+    :param setlist_type: Type of the request as ``event_type_of`` resolved it.
+    :return: ``True`` when name, kind, type, date and place equal the stored ones (a folder has
+        neither date nor place; a left out sort mode counts as unchanged).
     """
-    details = data.details(setlist.sort_mode)
+    details = data.details(setlist.sort_mode, setlist_type)
     return (
         details.name == setlist.name
         and details.kind == setlist.kind
+        and details.type == setlist.type
         and details.sort_mode == setlist.sort_mode
         and details.event_date == setlist.event_date
         and details.location == setlist.location
@@ -1607,6 +1935,161 @@ def reopen_setlist(ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession) ->
     """
     reopen(db, setlist)
     return setlist_detail(setlist)
+
+
+# --- Setlist templates and copies ------------------------------------------------------------
+
+
+def get_setlist_template(
+    setlist_template_id: uuid.UUID, ctx: ApiGroupAccess, db: DbSession
+) -> SetlistTemplate:
+    """Loads the template of the path, restricted to the group.
+
+    :param setlist_template_id: Id from the path.
+    :param ctx: Group context of the request.
+    :param db: Database session of the request.
+    :return: The template.
+    :raises HTTPException: 404 when it does not exist or belongs to another group.
+    """
+    template = template_for_group(db, ctx.group, setlist_template_id)
+    if template is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
+    return template
+
+
+GroupSetlistTemplate = Annotated[SetlistTemplate, Depends(get_setlist_template)]
+
+
+def template_out(template: SetlistTemplate) -> SetlistTemplateOut:
+    """Describes a template with its lines in order.
+
+    :param template: Template with entries loaded.
+    :return: The description.
+    """
+    return SetlistTemplateOut(
+        id=template.id,
+        name=template.name,
+        kind=template.kind,
+        entries=[
+            TemplateEntryOut(
+                kind=entry.kind,
+                score_set_id=entry.score_set_id,
+                title=entry.title,
+                text=entry.text,
+            )
+            for entry in sorted(template.entries, key=lambda e: e.position)
+        ],
+    )
+
+
+@router.get("/setlist-templates")
+def list_setlist_templates(
+    ctx: ApiWriteAccess, db: DbSession, kind: SetlistKind | None = None
+) -> list[SetlistTemplateOut]:
+    """Lists the templates of the group by name (#854), for whoever may edit setlists.
+
+    :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
+    :param kind: Only `event` (setlist templates) or `repertoire` (folder templates); left out
+        lists both.
+    :return: The templates with their entries.
+    """
+    return [template_out(item) for item in list_templates(db, ctx.group, kind)]
+
+
+@router.put("/setlist-templates/{setlist_template_id}")
+def rename_setlist_template(
+    ctx: ApiWriteAccess, template: GroupSetlistTemplate, db: DbSession, data: TemplateNameInput
+) -> SetlistTemplateOut:
+    """Renames a template (#854).
+
+    :param ctx: Group context, editor role or higher.
+    :param template: Template from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: The new name.
+    :return: The template.
+    :raises HTTPException: 409 when another template of this kind has the name, 422 for an empty
+        or too long name.
+    """
+    try:
+        rename_template(db, template, data.name)
+    except TemplateError as error:
+        db.rollback()
+        raise HTTPException(template_error_status(error), str(error)) from error
+    db.commit()
+    return template_out(template)
+
+
+@router.delete("/setlist-templates/{setlist_template_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_setlist_template(
+    ctx: ApiWriteAccess, template: GroupSetlistTemplate, db: DbSession
+) -> Response:
+    """Deletes a template; setlists made from it stay (#854).
+
+    :param ctx: Group context, editor role or higher.
+    :param template: Template from the path, already checked against the group.
+    :param db: Database session of the request.
+    :return: Empty answer.
+    """
+    delete_template(db, template)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def template_error_status(error: TemplateError) -> int:
+    """Picks the status for a failed template name.
+
+    :param error: The error of the service.
+    :return: 409 when the name is taken, else 422.
+    """
+    if isinstance(error, TemplateNameTakenError):
+        return status.HTTP_409_CONFLICT
+    return status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+@router.post("/setlists/{setlist_id}/template", status_code=status.HTTP_201_CREATED)
+def save_setlist_template(
+    ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession, data: TemplateNameInput
+) -> SetlistTemplateOut:
+    """Saves the entries of a setlist or folder as a template of the same kind (#854).
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group; played ones work.
+    :param db: Database session of the request.
+    :param data: Name of the template.
+    :return: The new template.
+    :raises HTTPException: 409 when a template of this kind has the name already, 422 for an
+        empty or too long name.
+    """
+    try:
+        template = save_as_template(db, setlist, data.name)
+    except TemplateError as error:
+        db.rollback()
+        raise HTTPException(template_error_status(error), str(error)) from error
+    db.commit()
+    return template_out(template)
+
+
+@router.post("/setlists/{setlist_id}/copy", status_code=status.HTTP_201_CREATED)
+def copy_setlist_route(
+    ctx: ApiWriteAccess, setlist: GroupSetlist, db: DbSession, data: SetlistCopyInput
+) -> SetlistDetail:
+    """Copies a setlist or folder, also a played one, into a new planned one (#854).
+
+    The copy takes entries, type and sort order; not the recordings, share link, played state,
+    nor the date and place of the original. A folder stays a folder and takes only the name.
+
+    :param ctx: Group context, editor role or higher.
+    :param setlist: Setlist from the path, already checked against the group.
+    :param db: Database session of the request.
+    :param data: Name, date and place of the copy.
+    :return: The new setlist.
+    """
+    try:
+        copy = copy_setlist(db, setlist, data.name, data.event_date, blank_to_none(data.location))
+    except TemplateError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return setlist_detail(get_setlist(copy.id, ctx, db))
 
 
 @router.put("/scores/{score_set_id}/lineup")

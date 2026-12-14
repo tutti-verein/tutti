@@ -1,0 +1,19 @@
+{# SPDX-License-Identifier: AGPL-3.0-or-later #}
+{# Setlist and folder templates of the group in the administration (#854, list_templates_page in setlists/template_routes.py). Receives ``setlist_templates``, ``folder_templates`` (SetlistTemplate with entries) and ``base``. Templates are saved from a setlist or folder, here they are renamed and deleted; forms are modals (#760). #}
+{% extends "admin/group_base.html" %}
+{% from "setlist_templates/_section.html" import template_section, template_modals with context %}
+{% block admin_title %}{{ _("Setlist-Vorlagen") }}{% endblock %}
+{% block admin_content %}
+<div class="nw-page-head">
+  <div>
+    <h1>{{ _("Setlist-Vorlagen") }}</h1>
+    <p>{{ _("Vorlagen halten die Stücke und Überschriften einer Setlist oder Mappe fest. Beim Anlegen einer neuen Setlist oder Mappe wählst du eine Vorlage als Start.") }}</p>
+  </div>
+</div>
+
+{{ template_section(_("Vorlagen für Setlists"), setlist_templates, "setlist") }}
+{{ template_section(_("Vorlagen für Mappen"), folder_templates, "folder") }}
+
+{{ template_modals(setlist_templates, base) }}
+{{ template_modals(folder_templates, base) }}
+{% endblock %}

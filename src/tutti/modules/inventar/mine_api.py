@@ -20,8 +20,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from tutti.access import refuse_assistant
 from tutti.conditions import Condition
 from tutti.db import DbSession
+from tutti.i18n import _
 from tutti.loans.people import Recipient
 from tutti.loans.service import TermsChangedError, own_loan_kinds
 from tutti.loans.statement_routes import statement_response
@@ -258,9 +260,12 @@ def confirm_my_equipment(
     :param ctx: Group context with ``inventar.eigene``.
     :param db: Database session of the request.
     :return: The items as they are now, in the order given; confirmed before stays as it was.
-    :raises HTTPException: 404 for an item not issued to the member (also for an app admin without
+    :raises HTTPException: 403 for a call through the MCP server (an assistant never confirms for
+        a person), 404 for an item not issued to the member (also for an app admin without
         membership), 409 with code ``terms_changed`` when the terms of an item changed.
     """
+    # Confirming receipt and terms is a signature of the person, an assistant never gives it (#862)
+    refuse_assistant(ctx, _("Das Bestätigen der Ausrüstung"))
     try:
         confirmed = confirm_items(
             db, ctx, [(line.item_id, line.terms_digest) for line in body.items]

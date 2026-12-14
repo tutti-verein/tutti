@@ -50,6 +50,7 @@ from tutti.modules.importer.forscore import (
     hint_text,
 )
 from tutti.modules.importer.service import create_job
+from tutti.modules.noten.setlists.types import default_setlist_type
 from tutti.quotas.usage import QuotaExceededError, ensure_room
 from tutti.storage import RejectedUploadError
 
@@ -180,7 +181,8 @@ def import_setlist_export(
     setlist = Setlist(
         group_id=group_id,
         name=export.setlist.name[:MAX_NAME_LENGTH],
-        kind=SetlistKind.CONCERT,
+        kind=SetlistKind.EVENT,
+        type=default_setlist_type(db, db.get(Group, group_id)),
         status=SetlistStatus.PLANNED,
     )
     db.add(setlist)

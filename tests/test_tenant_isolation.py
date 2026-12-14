@@ -11,15 +11,18 @@ leaves the world unchanged for the next test (#564). In-process caches start emp
 
 import re
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import pytest
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from tests.conftest import module_data_session
+from tests.conftest import SharedApp, build_settings, module_data_session
 from tests.factories import add_member, make_group, make_user
 from tests.helpers import iter_routes, log_in
 from tests.isolation_samples import GLOBAL_PARAMETERS, build_foreign_objects, store_sample_files
@@ -336,6 +339,74 @@ def world(module_world: World, db_session: Session, settings: Settings) -> World
     )
 
 
+@contextmanager
+def started_client(shared_app: SharedApp, settings: Settings) -> Iterator[TestClient]:
+    """Runs the lifespan of the shared app on the state of the build, with neutral settings.
+
+    No per-test ``app`` fixture has run yet when a module-wide client starts, so the app may
+    still carry what the last test of the worker left on it (a dead session factory, settings
+    that start workers). The state goes back to the build before the lifespan starts and again
+    before it shuts down (#781).
+
+    :param shared_app: The app built once per worker.
+    :param settings: Neutral settings to apply.
+    :return: Iterator yielding the started client; ``initial_headers`` holds its default headers.
+    """
+    shared_app.restore(settings)
+    with TestClient(shared_app.app) as test_client:
+        test_client.initial_headers = dict(test_client.headers)  # type: ignore[attr-defined]
+        try:
+            yield test_client
+        finally:
+            shared_app.restore(settings)
+
+
+@pytest.fixture(scope="module")
+def module_client(
+    shared_app: SharedApp, database_url: str, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[TestClient]:
+    """Starts one test client for all tests of the module, with the lifespan run once.
+
+    Starting a client per test costs a thread with an event loop, the lifespan and their shutdown,
+    about 0.15 s of the 0.2 s a sweep test took (#781). The sweeps never test the lifespan, and its
+    work (standard roles, workers) does not touch the uncommitted world of the module anyway.
+
+    :param shared_app: The app built once per worker.
+    :param database_url: URL of the test database.
+    :param tmp_path_factory: Factory for the data directory of the neutral settings.
+    :return: Iterator yielding the client, closed after the last test of the module.
+    """
+    settings = build_settings(database_url, tmp_path_factory.mktemp("module-client-data"))
+    with started_client(shared_app, settings) as test_client:
+        yield test_client
+
+
+def fresh_client(module_client: TestClient) -> TestClient:
+    """Returns the client of the module without cookies and with the default headers.
+
+    :param module_client: Client of the module.
+    :return: The same client; a login of an earlier test (cookie, CSRF header) is gone (#781).
+    """
+    module_client.cookies.clear()
+    module_client.headers.clear()
+    module_client.headers.update(module_client.initial_headers)  # type: ignore[attr-defined]
+    return module_client
+
+
+@pytest.fixture
+def client(app: FastAPI, module_client: TestClient) -> TestClient:  # noqa: F811
+    """Hands the client of the module to a test, see ``fresh_client``.
+
+    Replaces the ``client`` of ``tests/conftest.py`` for the route sweeps: the app is reset by
+    ``app`` before the test, the client keeps only its running event loop (#781).
+
+    :param app: The app under test, reset for this test.
+    :param module_client: Client of the module.
+    :return: The client.
+    """
+    return fresh_client(module_client)
+
+
 @pytest.fixture
 def act_as(client: TestClient, settings: Settings) -> Callable[[User], TestClient]:
     """Provides a function that logs the test client in as a given user.
@@ -635,3 +706,36 @@ def test_anonymous_visitor_is_sent_to_login_from_the_app_administration(
     # The interim page (#589) forwards to the login via meta refresh instead of a redirect
     assert response.status_code == 200
     assert 'http-equiv="refresh" content="0; url=/auth/login?next=' in response.text
+
+
+def test_module_client_starts_on_the_build_state_of_the_app(
+    shared_app: SharedApp, settings: Settings
+) -> None:
+    """The lifespan of the module client ignores what an earlier test left on the shared app."""
+
+    def dead_session_factory() -> None:
+        raise OperationalError("SELECT 1", {}, Exception("connection is dead"))
+
+    shared_app.app.state.session_factory = dead_session_factory
+    shared_app.app.state.settings = settings.model_copy(update={"demo_mode": True})
+    try:
+        with started_client(shared_app, settings) as test_client:
+            assert shared_app.app.state.session_factory is shared_app.state["session_factory"]
+            assert shared_app.app.state.settings.demo_mode is False
+            assert test_client.get("/health/live").status_code < 500
+        assert shared_app.app.state.session_factory is shared_app.state["session_factory"]
+    finally:
+        shared_app.restore(settings)
+
+
+def test_fresh_client_drops_login_and_headers(
+    module_client: TestClient, world: World, settings: Settings
+) -> None:
+    """``fresh_client`` removes cookies and extra headers of an earlier login (#781)."""
+    log_in(module_client, world.member_of_home, settings)
+    assert module_client.cookies
+    assert "X-CSRF-Token" in module_client.headers
+    returned = fresh_client(module_client)
+    assert returned is module_client
+    assert not returned.cookies
+    assert dict(returned.headers) == module_client.initial_headers  # type: ignore[attr-defined]

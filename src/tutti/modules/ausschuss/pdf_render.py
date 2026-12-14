@@ -349,6 +349,7 @@ class Drawing:
         color: RGB = BLACK,
         bullet: str = "",
         keep: int = 1,
+        keep_end: int = 1,
     ) -> None:
         """Writes wrapped text, over as many pages as it needs.
 
@@ -360,12 +361,16 @@ class Drawing:
         :param bullet: Mark at the first line, drawn left of ``x``.
         :param keep: Lines that stay together at the start (the paragraph moves on when they do
             not fit).
+        :param keep_end: Lines that stay together at the end, so a page does not start with the
+            last line of a paragraph alone (a widow); ``1`` allows it.
         """
         lines = wrap_runs(runs, size, width)
         leading = size * LEADING
         for number, pieces in enumerate(lines):
             if number == 0:
                 self.writer.ensure(leading * min(keep, len(lines)))
+            elif keep_end > 1 and number == len(lines) - keep_end and number >= keep:
+                self.writer.ensure(leading * keep_end)
             else:
                 self.writer.ensure(leading)
             self.writer.y += leading

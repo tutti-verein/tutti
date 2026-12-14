@@ -38,6 +38,7 @@ from tutti.models import (
     Role,
     ShiftDayKind,
 )
+from tutti.modules.organisation import shift_pdf
 from tutti.modules.organisation.helpers import (
     PersonValues,
     add_requests,
@@ -818,7 +819,6 @@ def test_a_day_that_fits_only_without_the_number_drops_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """When "2 fehlen" would push the day onto a second page, the PDF keeps the bars only."""
-    from tutti.modules.organisation import shift_pdf
 
     staffed_day(db_session, group, project)
     fitting = shift_pdf._fitting_table
@@ -845,3 +845,21 @@ def test_a_day_that_fits_only_without_the_number_drops_it(
     # The "?" lines keep their highlight without the number
     assert len(filled(document[0], GAP_MARK_RGB)) == 3 + 1
     assert not re.search(r"\d fehl", document[0].get_text())
+
+
+def test_pages_stay_balanced_and_draw_the_same_with_keep_balanced(
+    db_session: Session, group: Group, project: PlanningProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``keep_balanced`` leaves wrapped, balanced pages and the same text as without it (#781)."""
+    fill_day(db_session, group, project, FEST, areas=12, blocks=6, helpers=60)
+    fill_day(db_session, group, project, FEST + timedelta(days=1), areas=8, blocks=5, helpers=40)
+
+    kept = draw(db_session, group, project, Paper.A3)
+    monkeypatch.setattr(shift_pdf, "keep_balanced", lambda page: page)
+    plain = draw(db_session, group, project, Paper.A3)
+
+    assert kept.page_count == plain.page_count == 2
+    for page in kept:
+        assert page.is_wrapped
+        assert page._count_q_balance() == (0, 0)
+    assert [page.get_text() for page in kept] == [page.get_text() for page in plain]

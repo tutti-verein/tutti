@@ -2,6 +2,7 @@
 """Helpers for API tests: a fake identity provider that signs access tokens and serves its keys."""
 
 import time
+from functools import cache
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -21,8 +22,22 @@ ISSUER = "http://idp.test"
 AUDIENCE = "tutti-api"
 
 
+@cache
+def default_signing_key() -> RSAKey:
+    """Returns the RSA key that ``FakeIdp`` signs with, generated once per process.
+
+    Generating a 2048-bit key took about 0.1 s and every API test built its own IdP, which made it
+    a large part of the run time of the route sweeps (#781). The key is a throw-away test key, so
+    sharing it between tests changes nothing; tests that need a second key (rotation, foreign
+    signer) generate their own with ``RSAKey.generate_key``.
+
+    :return: The shared private key with ``kid`` ``key-1``.
+    """
+    return RSAKey.generate_key(2048, parameters={"kid": "key-1"})
+
+
 class FakeIdp:
-    """Signs tokens with a throw-away RSA key and answers discovery, JWKS and userinfo."""
+    """Signs tokens with a shared throw-away RSA key and answers discovery, JWKS and userinfo."""
 
     def __init__(self, issuer: str = ISSUER) -> None:
         """Creates the signing key and an empty userinfo table.
@@ -32,7 +47,7 @@ class FakeIdp:
         """
         self.issuer = issuer
         self._prefix = urlsplit(issuer).path.rstrip("/")
-        self.key = RSAKey.generate_key(2048, parameters={"kid": "key-1"})
+        self.key = default_signing_key()
         self.userinfo: dict[str, dict[str, Any]] = {}
         self.requests: list[str] = []
         # Outage modes: ``down`` refuses connections, ``slow`` lets every call time out

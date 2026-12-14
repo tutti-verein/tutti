@@ -28,8 +28,8 @@
 {% endblock %}
 {% block content %}
   <main class="sheet">
-    <div class="sheet-body" data-fit>
-    {% call sheet_head(group, logo_url, setlist.name) %}{{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}{% endcall %}
+    <div class="sheet-body" data-fit data-fit-width="178mm"{% if options.two_columns_allowed %} data-fit-columns="2"{% endif %}>
+    {% call sheet_head(group, logo_url, setlist.name) %}{{ setlist_label(setlist) }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}{% endcall %}
 
     <table>
       <thead>

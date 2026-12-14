@@ -26,6 +26,7 @@ from tutti.modules.noten.loans import LEND, LOAN_KIND
 
 # Keeps alphabetical setlists sorted when a piece is renamed, whatever renames it
 from tutti.modules.noten.setlists import ordering  # noqa: F401
+from tutti.modules.noten.setlists.history import HISTORY_KIND as SETLIST_HISTORY_KIND
 from tutti.modules.noten.setlists.references import REFERENCE_KIND as SETLIST_REFERENCE
 from tutti.modules.noten.stats import (
     STAT_FIGURES,
@@ -51,8 +52,14 @@ def _load_routers() -> list[APIRouter]:
     from tutti.modules.noten.overview_routes import router as overview_router
     from tutti.modules.noten.scores.receipt_routes import router as receipt_router
     from tutti.modules.noten.scores.routes import router as scores_router
+    from tutti.modules.noten.setlists.history_routes import router as setlist_history_router
     from tutti.modules.noten.setlists.routes import repertoire_router
     from tutti.modules.noten.setlists.routes import router as setlists_router
+    from tutti.modules.noten.setlists.template_routes import (
+        admin_router as setlist_templates_router,
+    )
+    from tutti.modules.noten.setlists.template_routes import setlist_router as setlist_copy_router
+    from tutti.modules.noten.setlists.type_routes import router as setlist_types_router
     from tutti.modules.noten.stock_import.routes import router as stock_import_router
 
     return [
@@ -63,6 +70,10 @@ def _load_routers() -> list[APIRouter]:
         scores_router,
         receipt_router,
         setlists_router,
+        setlist_history_router,
+        setlist_types_router,
+        setlist_templates_router,
+        setlist_copy_router,
         repertoire_router,
         folder_router,
         stock_import_router,
@@ -238,10 +249,24 @@ MODULE = ModuleSpec(
             "/admin/forscore",
             "noten.schreiben",
         ),
+        NavEntry(
+            "setlist-types",
+            _l("Setlist-Typen"),
+            "tags",
+            "/admin/setlist-types",
+            "noten.schreiben",
+        ),
+        NavEntry(
+            "setlist-templates",
+            _l("Setlist-Vorlagen"),
+            "files",
+            "/admin/setlist-templates",
+            "noten.schreiben",
+        ),
     ),
     template_dir=Path(__file__).parent / "templates",
     suggest_fields=SUGGEST_FIELDS,
-    history_kinds=(HISTORY_KIND,),
+    history_kinds=(HISTORY_KIND, SETLIST_HISTORY_KIND),
     loan_kinds=(LOAN_KIND,),
     link_kinds=(LINK_KIND,),
     # Projects of the organisation name the setlists of their concerts (#453)

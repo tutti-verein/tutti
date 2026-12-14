@@ -250,6 +250,20 @@ def default_version(
     raise LookupError(bylaw.id)
 
 
+def version_in_force(db: Session, bylaw: CommitteeBylaw) -> CommitteeBylawVersion:
+    """Finds the version in force, the one "Aktuelle Fassung" stands for.
+
+    :param db: Database session.
+    :param bylaw: The regulation.
+    :return: The version in force; it is public, every reader may see it.
+    :raises LookupError: while none is in force (the pages answer 404).
+    """
+    found = bylaws.list_versions(db, bylaw, (BylawStatus.IN_FORCE,))
+    if not found:
+        raise LookupError(bylaw.id)
+    return found[0]
+
+
 def default_pair(
     db: Session, ctx: GroupContext, bylaw: CommitteeBylaw
 ) -> tuple[CommitteeBylawVersion, CommitteeBylawVersion] | None:

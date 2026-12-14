@@ -19,6 +19,8 @@ from tests.test_tenant_isolation import (
     RouteCase,
     World,
     all_routes,
+    client,  # noqa: F401 - pytest fixture: the client of the module, see test_tenant_isolation
+    module_client,  # noqa: F401 - pytest fixture: one client per module instead of one per test
     module_world,  # noqa: F401 - pytest fixture shared with the sweep of the web routes
     nested_calls,
     world,  # noqa: F401 - pytest fixture shared with the sweep of the web routes
@@ -187,7 +189,7 @@ def test_anonymous_call_is_401(case: RouteCase, world: World, client: TestClient
 def test_outsider_cannot_tell_that_a_group_exists(
     case: RouteCase,
     world: World,  # noqa: F811
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     idp: FakeIdp,
 ) -> None:
     url = case.url(world.foreign.slug, world.objects_of_foreign_group)
@@ -203,7 +205,7 @@ def test_outsider_cannot_tell_that_a_group_exists(
 def test_object_of_foreign_group_is_not_reachable_from_own_group(
     case: RouteCase,
     world: World,  # noqa: F811
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     idp: FakeIdp,
 ) -> None:
     url = case.url(world.home.slug, world.objects_of_foreign_group)
@@ -219,7 +221,7 @@ def test_object_of_foreign_group_is_not_reachable_from_own_group(
 def test_member_cannot_use_routes_above_member_level(
     case: RouteCase,
     world: World,  # noqa: F811
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     idp: FakeIdp,
 ) -> None:
     url = case.url(world.home.slug, world.objects_of_foreign_group)
@@ -242,7 +244,7 @@ def test_every_api_route_with_a_custom_check_exists() -> None:
 def test_app_admin_reaches_every_route_of_a_group_without_membership(
     case: RouteCase,
     world: World,  # noqa: F811
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     idp: FakeIdp,
 ) -> None:
     url = case.url(world.foreign.slug, world.objects_of_foreign_group)
@@ -262,7 +264,7 @@ def test_app_admin_reaches_every_route_of_a_group_without_membership(
 def test_app_admin_with_plain_membership_holds_every_right(
     case: RouteCase,
     world: World,  # noqa: F811
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     idp: FakeIdp,
 ) -> None:
     url = case.url(world.home.slug, world.objects_of_foreign_group)

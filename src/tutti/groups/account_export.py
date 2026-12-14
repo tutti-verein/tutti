@@ -16,6 +16,11 @@ add what the lists miss. A module adds its part through
 ``tutti.modules.inventar.transfer``, the planning in ``tutti.modules.organisation.transfer``
 (#451). Setlists carry their id, so the planning can point at them again after an import, and their
 own recordings (#778) travel under the optional keys ``recordings`` and ``share_show_recordings``.
+The types of setlists (#853) travel as the ordered names under ``setlist_types`` of the group and
+as ``type`` (the name, ``null`` for a folder) of each setlist; ``kind`` is ``event`` or
+``repertoire`` since then, the import still reads the old ``concert``, ``rehearsal`` and ``parade``.
+Templates for setlists and folders (#854) travel under ``setlist_templates`` with their entries; a
+piece names its score set by id and keeps its title.
 Members appear by display name and roles only, never with IdP data such as subject or email. The
 job runs in the background; the file lies below ``DATA_DIR/accounts/<account_id>/exports`` and is
 removed after ``EXPORT_RETENTION_DAYS`` days.
@@ -65,6 +70,8 @@ from tutti.models import (
     ScoreFile,
     ScoreSet,
     Setlist,
+    SetlistTemplate,
+    SetlistType,
     User,
     ValueList,
 )
@@ -426,6 +433,12 @@ def _group_data(
         .options(selectinload(Setlist.entries))
         .order_by(Setlist.created_at, Setlist.id)
     ).all()
+    templates = db.scalars(
+        select(SetlistTemplate)
+        .where(SetlistTemplate.group_id == group.id)
+        .options(selectinload(SetlistTemplate.entries))
+        .order_by(SetlistTemplate.created_at, SetlistTemplate.id)
+    ).all()
     memberships = db.scalars(
         select(Membership)
         .where(Membership.group_id == group.id)
@@ -443,6 +456,14 @@ def _group_data(
         },
         "slip": _slip_data(group),
         "score_sets": sets,
+        "setlist_types": [
+            setlist_type.name
+            for setlist_type in db.scalars(
+                select(SetlistType)
+                .where(SetlistType.group_id == group.id)
+                .order_by(SetlistType.position, SetlistType.name)
+            )
+        ],
         "setlists": [
             {
                 # Since #451: projects of the organisation name the setlists they play by this id
@@ -451,6 +472,7 @@ def _group_data(
                 "event_date": setlist.event_date.isoformat() if setlist.event_date else None,
                 "location": setlist.location,
                 "kind": setlist.kind.value,
+                "type": setlist.type.name if setlist.type is not None else None,
                 "status": setlist.status.value,
                 "sort_mode": setlist.sort_mode.value,
                 "played_at": setlist.played_at.isoformat() if setlist.played_at else None,
@@ -470,6 +492,23 @@ def _group_data(
                 ],
             }
             for setlist in setlists
+        ],
+        "setlist_templates": [
+            {
+                "name": template.name,
+                "kind": template.kind.value,
+                "entries": [
+                    {
+                        "position": entry.position,
+                        "kind": entry.kind.value,
+                        "score_set": str(entry.score_set_id) if entry.score_set_id else None,
+                        "title": entry.title,
+                        "text": entry.text,
+                    }
+                    for entry in template.entries
+                ],
+            }
+            for template in templates
         ],
         "members": [
             {
@@ -825,7 +864,7 @@ def build_archive(db: Session, settings: Settings, account: Account, target: Pat
                         setlist["name"],
                         setlist["event_date"],
                         setlist["location"],
-                        setlist["kind"],
+                        setlist["type"] or setlist["kind"],
                         setlist["status"],
                         len(setlist["entries"]),
                     ]

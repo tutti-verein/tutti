@@ -63,6 +63,7 @@ from tutti.models import (
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
+    SetlistTemplate,
     ShareLevel,
     UsageDaily,
     User,
@@ -96,7 +97,11 @@ from tutti.web_links import clean_url
 GERMAN_SLUGS = ("beispielstadt", "musterhausen")
 
 # Every test starts with the demo of the module, see the docstring of the module
-pytestmark = [pytest.mark.module_data, pytest.mark.usefixtures("seeded")]
+pytestmark = [
+    pytest.mark.module_data,
+    pytest.mark.xdist_group("test_seed"),
+    pytest.mark.usefixtures("seeded"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -1926,6 +1931,27 @@ def test_seed_switches_ausschuss_on_for_the_demo_groups(db_session: Session) -> 
     assert all("ausschuss" in demo.enabled_modules for demo in groups)
 
 
+def test_seed_switches_inventar_on_for_the_demo_groups(db_session: Session) -> None:
+    """All three demo groups show the module Inventar.
+
+    Moved here from ``tests/test_inventar_module.py``, where it seeded the whole demo again (#781).
+    """
+    groups = db_session.scalars(select(Group)).all()
+
+    assert len(groups) == 3
+    assert all("inventar" in demo.enabled_modules for demo in groups)
+
+
+def test_seed_gives_the_demo_groups_inventory(db_session: Session) -> None:
+    """The demo groups start with categories and invented items in several areas.
+
+    Moved here from ``tests/test_inventar_pages.py``, where it seeded the whole demo again (#781).
+    """
+    areas = set(db_session.scalars(select(InventoryItem.area)))
+    assert {"instrument", "clothing", "event"} <= areas
+    assert db_session.scalars(select(InventoryCategory)).first() is not None
+
+
 @pytest.mark.parametrize("slug", ["beispielstadt", "musterhausen", "exampleton"])
 def test_seed_line_up_has_exactly_one_person_without_read_right(
     db_session: Session, slug: str
@@ -2579,3 +2605,41 @@ def test_seed_signs_the_closed_minutes_and_leaves_one_line_open(
         ).all()
         == []
     )
+
+
+def test_seed_gives_every_group_templates_and_a_copied_setlist(
+    db_session: Session, settings: Settings
+) -> None:
+    """Each demo group has a setlist and a folder template; the copy names its origin (#854)."""
+
+    for group in db_session.scalars(select(Group)):
+        templates = {
+            template.kind: template
+            for template in db_session.scalars(
+                select(SetlistTemplate).where(SetlistTemplate.group_id == group.id)
+            )
+        }
+        assert set(templates) == {SetlistKind.EVENT, SetlistKind.REPERTOIRE}
+        event = templates[SetlistKind.EVENT]
+        assert event.name == (
+            "Christmas Concert" if group.slug == "exampleton" else "Weihnachtskonzert"
+        )
+        assert any(entry.kind == SetlistEntryKind.HEADING for entry in event.entries)
+        assert any(entry.score_set_id for entry in event.entries)
+        assert templates[SetlistKind.REPERTOIRE].entries
+
+        copy_name = "Advent Concert" if group.slug == "exampleton" else "Adventskonzert"
+        copy = db_session.scalars(
+            select(Setlist).where(Setlist.group_id == group.id, Setlist.name == copy_name)
+        ).one()
+        assert copy.status == SetlistStatus.PLANNED and copy.entries
+        created = db_session.scalars(
+            select(ObjectEvent).where(
+                ObjectEvent.object_id == copy.id, ObjectEvent.event == "created"
+            )
+        ).one()
+        origin = created.data["origin"]
+        assert origin["type"] == "copy"
+        assert origin["name"] == (
+            "Church Concert" if group.slug == "exampleton" else "Kirchenkonzert"
+        )

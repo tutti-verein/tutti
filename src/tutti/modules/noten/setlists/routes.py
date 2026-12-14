@@ -14,7 +14,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import nulls_last, select
-from sqlalchemy.orm import object_session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from tutti.access import GroupAccess, GroupContext
 from tutti.clock import today
@@ -34,6 +34,7 @@ from tutti.models import (
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
+    SetlistType,
 )
 from tutti.modules import module_enabled
 from tutti.modules.noten.access import WriteAccess
@@ -74,7 +75,20 @@ from tutti.modules.noten.setlists.service import (
     setlist_rows,
     total_duration,
 )
+from tutti.modules.noten.setlists.templates import (
+    TemplateError,
+    apply_template,
+    check_fits,
+    list_templates,
+    note_template_origin,
+    template_for_group,
+)
 from tutti.modules.noten.setlists.toc import build_toc, render_toc
+from tutti.modules.noten.setlists.types import (
+    default_setlist_type,
+    setlist_types,
+    type_for_group,
+)
 from tutti.ratelimit import enforce
 from tutti.templating import templates
 
@@ -202,20 +216,44 @@ def late_loans(setlist: Setlist, loans: Mapping[uuid.UUID, Loan]) -> set[uuid.UU
     }
 
 
+def flash_dropped(request: Request, titles: list[str]) -> None:
+    """Warns that pieces of a template were left out because they no longer exist (#854).
+
+    :param request: Current request, the message is queued in its session.
+    :param titles: Titles of the pieces left out; nothing is shown for an empty list.
+    """
+    if titles:
+        message = _("Diese Stücke gibt es nicht mehr und fehlen deshalb: %(titles)s") % {
+            "titles": ", ".join(titles)
+        }
+        flash(request, message, "warning")
+
+
 def render_setlist_form(
-    request: Request, ctx: GroupContext, *, repertoire: bool = False
+    request: Request, ctx: GroupContext, db: Session, *, repertoire: bool = False
 ) -> HTMLResponse:
     """Renders the form for a new setlist or folder; existing ones use the edit mode.
 
     :param request: Current request.
     :param ctx: Group context of the request.
+    :param db: Database session; the default types of a new group are created and committed.
     :param repertoire: ``True`` for the form of a new repertoire folder.
-    :return: Rendered form.
+    :return: Rendered form; a new setlist offers the types of the group, the first preselected.
     """
+    types = [] if repertoire else setlist_types(db, ctx.group)
+    db.commit()
     return templates.TemplateResponse(
         request,
         "setlists/form.html",
-        {"ctx": ctx, "setlist": None, "repertoire": repertoire},
+        {
+            "ctx": ctx,
+            "setlist": None,
+            "repertoire": repertoire,
+            "types": types,
+            "setlist_templates": list_templates(
+                db, ctx.group, SetlistKind.REPERTOIRE if repertoire else SetlistKind.EVENT
+            ),
+        },
     )
 
 
@@ -261,25 +299,46 @@ def repertoire_list(request: Request, ctx: GroupAccess, db: DbSession) -> HTMLRe
 
 
 @repertoire_router.get("/new", response_class=HTMLResponse)
-def new_repertoire_form(request: Request, ctx: WriteAccess) -> HTMLResponse:
+def new_repertoire_form(request: Request, ctx: WriteAccess, db: DbSession) -> HTMLResponse:
     """Shows the empty form of a repertoire folder.
 
     :param request: Current request.
     :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
     :return: Rendered form.
     """
-    return render_setlist_form(request, ctx, repertoire=True)
+    return render_setlist_form(request, ctx, db, repertoire=True)
 
 
 @router.get("/new", response_class=HTMLResponse)
-def new_setlist_form(request: Request, ctx: WriteAccess) -> HTMLResponse:
+def new_setlist_form(request: Request, ctx: WriteAccess, db: DbSession) -> HTMLResponse:
     """Shows the empty setlist form.
 
     :param request: Current request.
     :param ctx: Group context, editor role or higher.
+    :param db: Database session of the request.
     :return: Rendered form.
     """
-    return render_setlist_form(request, ctx)
+    return render_setlist_form(request, ctx, db)
+
+
+def _event_type(
+    db: Session, ctx: GroupContext, kind: SetlistKind, type_id: uuid.UUID | None
+) -> SetlistType | None:
+    """Picks the type of a form submission.
+
+    :param db: Database session.
+    :param ctx: Group context of the request.
+    :param kind: Kind from the form.
+    :param type_id: Type id from the form, ``None`` when the field was left out.
+    :return: ``None`` for a folder; for an event the named type of the group, the first type when
+        none is named, and ``None`` when the id is not a type of the group.
+    """
+    if kind == SetlistKind.REPERTOIRE:
+        return None
+    if type_id is None:
+        return default_setlist_type(db, ctx.group)
+    return type_for_group(db, ctx.group, type_id)
 
 
 @router.post("")
@@ -288,10 +347,12 @@ def create_setlist(
     ctx: WriteAccess,
     db: DbSession,
     name: Annotated[str, Form(min_length=1)],
-    kind: Annotated[SetlistKind, Form()],
+    kind: Annotated[SetlistKind, Form()] = SetlistKind.EVENT,
+    type_id: Annotated[uuid.UUID | None, Form()] = None,
     event_date: Annotated[date | None, Form()] = None,
     location: Annotated[str, Form()] = "",
     sort_mode: Annotated[SetlistSortMode, Form()] = SetlistSortMode.MANUAL,
+    template_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> Response:
     """Creates a setlist or repertoire folder.
 
@@ -299,19 +360,45 @@ def create_setlist(
     :param ctx: Group context, editor role or higher.
     :param db: Database session of the request.
     :param name: Name of the setlist.
-    :param kind: Occasion, or ``repertoire`` for a folder.
+    :param kind: ``event``, or ``repertoire`` for a folder.
+    :param type_id: Type of the event from the group; without one the first type is used.
     :param event_date: Date of the event, optional; ignored for a folder.
     :param location: Place of the event, optional; ignored for a folder.
     :param sort_mode: Order of the pieces of a folder.
+    :param template_id: Template of the same kind whose entries the new setlist starts with (#854);
+        pieces deleted since are left out and named in a notice.
     :return: Redirect to the edit mode of the new setlist.
+    :raises HTTPException: 422 when ``type_id`` is not a type of this group, or when the template
+        is unknown or of the other kind.
     """
-    setlist = Setlist(group_id=ctx.group.id)
+    # The id is set up front: the history matches the counted entries to the setlist by it
+    setlist = Setlist(group_id=ctx.group.id, id=uuid.uuid4())
+    setlist_type = _event_type(db, ctx, kind, type_id)
+    if kind == SetlistKind.EVENT and setlist_type is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannter Typ."))
+    template = None
+    if template_id is not None:
+        template = template_for_group(db, ctx.group, template_id)
+        if template is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, _("Unbekannte Vorlage."))
+        try:
+            check_fits(template, kind)
+        except TemplateError as error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     apply_details(
         setlist,
-        SetlistDetails(name.strip(), kind, event_date, location.strip() or None, sort_mode),
+        SetlistDetails(
+            name.strip(), kind, event_date, location.strip() or None, sort_mode, setlist_type
+        ),
     )
+    if template is not None:
+        note_template_origin(db, setlist, template)
     db.add(setlist)
-    db.commit()
+    if template is not None:
+        # Entries and origin reach the history together: one transaction, one "created" event
+        flash_dropped(request, apply_template(db, setlist, template).dropped)
+    else:
+        db.commit()
     # A new setlist is empty, so it opens in edit mode to add the pieces
     flash(request, _("Mappe angelegt.") if is_repertoire(setlist) else _("Setlist angelegt."))
     return RedirectResponse(setlist_path(ctx, setlist) + "/edit", status.HTTP_303_SEE_OTHER)
@@ -340,28 +427,38 @@ def setlist_detail(request: Request, ctx: GroupAccess, setlist: GroupSetlist) ->
 
 
 @router.get("/{setlist_id}/edit", response_class=HTMLResponse)
-def edit_setlist_page(request: Request, ctx: WriteAccess, setlist: PlannedSetlist) -> HTMLResponse:
+def edit_setlist_page(
+    request: Request, ctx: WriteAccess, setlist: PlannedSetlist, db: DbSession
+) -> HTMLResponse:
     """Shows the edit mode: details, entries to sort, add and remove, saved together.
 
     :param request: Current request.
     :param ctx: Group context, editor role or higher.
     :param setlist: Planned setlist from the path.
+    :param db: Database session of the request.
     :return: Rendered edit page.
     """
-    return render_edit_page(request, ctx, setlist)
+    return render_edit_page(request, ctx, setlist, db)
 
 
 def render_edit_page(
-    request: Request, ctx: GroupContext, setlist: Setlist, error: str | None = None
+    request: Request,
+    ctx: GroupContext,
+    setlist: Setlist,
+    db: Session,
+    error: str | None = None,
 ) -> HTMLResponse:
     """Renders the edit mode of a setlist, optionally with an error from the last save.
 
     :param request: Current request.
     :param ctx: Group context of the request.
     :param setlist: Planned setlist with entries loaded.
+    :param db: Database session; supplies the types of the group.
     :param error: Message shown above the form; the status is 400 then.
     :return: Rendered edit page.
     """
+    types = [] if is_repertoire(setlist) else setlist_types(db, ctx.group)
+    db.commit()
     return templates.TemplateResponse(
         request,
         "setlists/edit.html",
@@ -369,6 +466,7 @@ def render_edit_page(
             "ctx": ctx,
             "setlist": setlist,
             "error": error,
+            "types": types,
             "nav_path": nav_path(ctx, setlist),
             **rows_context(setlist),
         },
@@ -383,7 +481,8 @@ def update_setlist(
     setlist: PlannedSetlist,
     db: DbSession,
     name: Annotated[str, Form(min_length=1)],
-    kind: Annotated[SetlistKind, Form()],
+    kind: Annotated[SetlistKind, Form()] = SetlistKind.EVENT,
+    type_id: Annotated[uuid.UUID | None, Form()] = None,
     event_date: Annotated[date | None, Form()] = None,
     location: Annotated[str, Form()] = "",
     sort_mode: Annotated[SetlistSortMode, Form()] = SetlistSortMode.MANUAL,
@@ -401,7 +500,8 @@ def update_setlist(
     :param setlist: Planned setlist from the path.
     :param db: Database session of the request.
     :param name: Name of the setlist.
-    :param kind: Occasion; a folder stays a folder.
+    :param kind: ``event`` or ``repertoire``; a folder stays a folder and an event an event.
+    :param type_id: New type of an event, a type of the group; the current one when left out.
     :param event_date: Date of the event, optional; ignored for a folder.
     :param location: Place of the event, optional; ignored for a folder.
     :param sort_mode: Order of the pieces of a folder.
@@ -411,17 +511,23 @@ def update_setlist(
     :return: Redirect to the setlist, or the edit page with an error (400).
     """
     try:
+        # Without a type in the form the setlist keeps its own
+        setlist_type = setlist.type if type_id is None else _event_type(db, ctx, kind, type_id)
+        if kind == SetlistKind.EVENT and type_id is not None and setlist_type is None:
+            raise InvalidEntryError(_("Unbekannter Typ."))
         # Details first: the sort mode decides the order in which the entries are stored
         apply_details(
             setlist,
-            SetlistDetails(name.strip(), kind, event_date, location.strip() or None, sort_mode),
+            SetlistDetails(
+                name.strip(), kind, event_date, location.strip() or None, sort_mode, setlist_type
+            ),
         )
         if entries:
             drafts = parse_entry_drafts(entry_kind or [], entry_value or [])
             replace_entries(db, setlist, drafts)
     except (InvalidEntryError, KindChangeError) as error:
         db.rollback()
-        return render_edit_page(request, ctx, setlist, str(error))
+        return render_edit_page(request, ctx, setlist, db, str(error))
     db.commit()
     flash(request, _("Mappe gespeichert.") if is_repertoire(setlist) else _("Setlist gespeichert."))
     return RedirectResponse(setlist_path(ctx, setlist), status.HTTP_303_SEE_OTHER)

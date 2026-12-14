@@ -90,3 +90,30 @@ msgstr "If a group has switched on the committee, the export also contains its c
 
 msgid "{name}: Das Ziel der Übergabe fehlt im Archiv, der Verweis entfällt."
 msgstr "{name}: The target of the hand-over is missing in the archive, the reference is dropped."
+
+msgid "Punkte, Beschlüsse, Aufgaben und Themen durchsuchen."
+msgstr "Search items, decisions, tasks and topics."
+
+msgid "Sitzungen planen, Tagesordnung vorbereiten und Protokoll führen."
+msgstr "Plan meetings, prepare the agenda and keep the minutes."
+
+msgid "Termine des Ausschusses und Geburtstage bis zur nächsten Sitzung."
+msgstr "Appointments of the committee and birthdays until the next meeting."
+
+msgid "Gewünschte und vertagte Themen für kommende Sitzungen."
+msgstr "Requested and postponed topics for upcoming meetings."
+
+msgid "Offene Aufgaben aus den Sitzungen und wer sie übernommen hat."
+msgstr "Open tasks from the meetings and who has taken them on."
+
+msgid "Beschlüsse des Ausschusses nachschlagen."
+msgstr "Look up decisions of the committee."
+
+msgid "Anstehende Wahlen und die Chronik der Ämter."
+msgstr "Upcoming elections and the chronicle of the offices."
+
+msgid "Satzung und Ordnungen des Vereins lesen."
+msgstr "Read the bylaws and regulations of the club."
+
+msgid "Einladungen, Tagesordnung und Ergebnisse der Mitgliederversammlungen."
+msgstr "Invitations, agenda and results of the general meetings."

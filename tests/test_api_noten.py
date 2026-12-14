@@ -472,7 +472,7 @@ def test_editor_builds_a_setlist_and_plays_it(
         f"{BASE}/setlists",
         json={
             "name": "Konzert",
-            "kind": "concert",
+            "kind": "event",
             "event_date": "2026-12-24",
             "entries": [
                 {"kind": "heading", "text": "Teil 1"},
@@ -484,7 +484,7 @@ def test_editor_builds_a_setlist_and_plays_it(
     setlist_id = created.json()["id"]
     kept = client.put(
         f"{BASE}/setlists/{setlist_id}",
-        json={"name": "Weihnachtskonzert", "kind": "concert"},
+        json={"name": "Weihnachtskonzert", "kind": "event"},
         headers=headers,
     )
     played = client.post(f"{BASE}/setlists/{setlist_id}/played", headers=headers)
@@ -504,7 +504,7 @@ def test_played_setlist_is_read_only_until_reopened(
     setlist = make_setlist(db_session, group)
     add_piece_entry(db_session, setlist, score_set)
     headers = auth(idp, editor)
-    body = {"name": "Neu", "kind": "concert", "entries": []}
+    body = {"name": "Neu", "kind": "event", "entries": []}
     client.post(f"{BASE}/setlists/{setlist.id}/played", headers=headers)
     score_set.piece.title = "Umbenannt"
     db_session.commit()
@@ -534,7 +534,7 @@ def test_invalid_entries_change_nothing(
     def put(entries: list[dict]) -> int:
         return client.put(
             f"{BASE}/setlists/{setlist.id}",
-            json={"name": "X", "kind": "concert", "entries": entries},
+            json={"name": "X", "kind": "event", "entries": entries},
             headers=headers,
         ).status_code
 
@@ -575,7 +575,7 @@ def test_invalid_entries_on_create_leave_no_setlist(
 ) -> None:
     response = client.post(
         f"{BASE}/setlists",
-        json={"name": "Konzert", "kind": "concert", "entries": [{"kind": "heading", "text": " "}]},
+        json={"name": "Konzert", "kind": "event", "entries": [{"kind": "heading", "text": " "}]},
         headers=auth(idp, editor),
     )
 

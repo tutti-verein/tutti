@@ -22,6 +22,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 
+import pymupdf
 from fastapi import Request, Response
 from sqlalchemy.orm import Session
 
@@ -39,6 +40,7 @@ from tutti.modules.ausschuss.bylaws import Change, ParagraphChange, SectionChang
 from tutti.modules.ausschuss.pdf_render import (
     BODY,
     LEADING,
+    LIST_INDENT,
     NUMBER_WIDTH,
     TITLE_SIZE,
     Content,
@@ -46,7 +48,7 @@ from tutti.modules.ausschuss.pdf_render import (
     PdfSheet,
     RenderOptions,
 )
-from tutti.modules.ausschuss.pdf_text import RGB, Run
+from tutti.modules.ausschuss.pdf_text import RGB, Run, markdown_blocks, wrap_runs
 from tutti.print_design import BLACK, load_print_design
 from tutti.ratelimit import enforce
 
@@ -57,6 +59,17 @@ ADDED_RGB: RGB = (0.07, 0.45, 0.2)
 REMOVED_RGB: RGB = (0.7, 0.1, 0.1)
 # Characters a file name keeps
 _FILENAME_UNSAFE = re.compile(r"[^0-9A-Za-z]+")
+# "a) text", "(a) text" or "1. text" at the start of a line: an enumeration the paste stores as a
+# list item; a single letter with a dot ("z. B.") is no marker, nor is a word ("ca.", "bzw.")
+_ENUMERATOR = re.compile(r"^(\(?[a-z0-9]{1,3}\)|[0-9]{1,3}\.)\s+(?=\S)")
+# "a) text" at the start of a line that is no list item yet (typed by hand, one line per entry)
+_LOOSE_ENUMERATOR = re.compile(r"(?m)^(?=\(?[a-z]\)\s+\S)")
+# Colour of the band that marks a version that does not apply (yet) and its tint
+_NOTICE_RGB: RGB = (0.7, 0.1, 0.1)
+_NOTICE_TINT_RGB: RGB = (0.99, 0.93, 0.93)
+# Colour of the band of an adopted version that is not in force yet
+_ADOPTED_RGB: RGB = (0.6, 0.38, 0.0)
+_ADOPTED_TINT_RGB: RGB = (0.99, 0.96, 0.89)
 
 
 def _filename(bylaw: CommitteeBylaw, *parts: str | None) -> str:
@@ -94,13 +107,56 @@ class BylawDrawing(Drawing):
         """
         super().__init__(content)
         self.status = status
+        # Text of the footer on every page; empty for the title of the sheet
+        self.footer_title = ""
 
     def watermark_text(self) -> str:
-        """Names the watermark: drafts and adopted versions are no text in force yet.
+        """Names the watermark: only a version in force is drawn without one.
 
-        :return: ``Abgelöst`` for a superseded version, else ``Entwurf``.
+        :return: ``Abgelöst`` for a superseded version, ``Noch nicht in Kraft`` for an adopted
+            one, else ``Entwurf``.
         """
-        return _("Abgelöst") if self.status == BylawStatus.SUPERSEDED else _("Entwurf")
+        if self.status == BylawStatus.SUPERSEDED:
+            return _("Abgelöst")
+        if self.status == BylawStatus.ADOPTED:
+            return _("Noch nicht in Kraft")
+        return _("Entwurf")
+
+    def notice(self, status: BylawStatus) -> None:
+        """Draws the band that tells a reader the version does not apply, below the title.
+
+        :param status: Status of the version; a version in force gets no band.
+        """
+        texts = {
+            BylawStatus.DRAFT: _("Entwurf – nicht beschlossen. Diese Fassung gilt noch nicht."),
+            BylawStatus.ADOPTED: _(
+                "Beschlossen, aber noch nicht in Kraft. Diese Fassung gilt noch nicht."
+            ),
+            BylawStatus.SUPERSEDED: _("Abgelöste Fassung – diese Fassung gilt nicht mehr."),
+        }
+        if status not in texts:
+            return
+        colour, tint = (
+            (_ADOPTED_RGB, _ADOPTED_TINT_RGB)
+            if status == BylawStatus.ADOPTED
+            else (_NOTICE_RGB, _NOTICE_TINT_RGB)
+        )
+        size = BODY + 0.5
+        lines = wrap_runs((Run(texts[status], True),), size, CONTENT_WIDTH - 16)
+        height = len(lines) * size * LEADING + 10
+        self.writer.ensure(height + 6)
+        self.writer.y += 4
+        self.writer.page.draw_rect(
+            pymupdf.Rect(MARGIN, self.writer.y, MARGIN + CONTENT_WIDTH, self.writer.y + height),
+            color=colour,
+            fill=tint,
+            width=0.8,
+        )
+        self.writer.y += 5
+        for pieces in lines:
+            self.writer.y += size * LEADING
+            self.line(pieces, MARGIN + 8, size, colour)
+        self.writer.y += 5
 
     # --- Pieces -----------------------------------------------------------------------------
 
@@ -111,8 +167,58 @@ class BylawDrawing(Drawing):
         """
         draw_head(self.writer, self.content.sheet)
         self.writer.y += TITLE_SIZE
-        self.paragraph((Run(title, True),), MARGIN, CONTENT_WIDTH, TITLE_SIZE, BLACK)
+        for index, line in enumerate(self.title_lines(title)):
+            if index:
+                self.writer.y += TITLE_SIZE * LEADING
+            self.writer.display(line, TITLE_SIZE, CONTENT_WIDTH, BLACK)
         self.writer.y += 6
+
+    def title_lines(self, title: str) -> list[str]:
+        """Breaks a title into lines that fit the width in the heading font.
+
+        ``display`` shortens a line with "…"; a long name of a version must stay complete, so it
+        wraps at spaces and a word wider than the line is broken letter by letter.
+
+        :param title: Name of the version or of the comparison.
+        :return: The lines; at least one.
+        """
+        fonts = self.writer.fonts
+
+        def fits(text: str) -> bool:
+            return fonts.heading_width(text, TITLE_SIZE) <= CONTENT_WIDTH
+
+        lines: list[str] = []
+        current = ""
+        for word in title.split():
+            if current and fits(f"{current} {word}"):
+                current = f"{current} {word}"
+                continue
+            if current:
+                lines.append(current)
+            current = word
+            while not fits(current):
+                cut = len(current) - 1
+                while cut > 1 and not fits(current[:cut]):
+                    cut -= 1
+                lines.append(current[:cut])
+                current = current[cut:]
+        if current or not lines:
+            lines.append(current)
+        return lines
+
+    @staticmethod
+    def status_name(status: BylawStatus) -> str:
+        """Names a status.
+
+        :param status: The status of a version.
+        :return: The word for a fact line.
+        """
+        return {
+            BylawStatus.DRAFT: _("Entwurf"),
+            BylawStatus.ADOPTED: _("Beschlossen"),
+            BylawStatus.IN_FORCE: _("In Kraft"),
+            BylawStatus.SUPERSEDED: _("Abgelöst"),
+        }[status]
 
     def version_facts(self, version: CommitteeBylawVersion, label: str = "") -> None:
         """Writes the facts of a version.
@@ -120,27 +226,24 @@ class BylawDrawing(Drawing):
         :param version: The version.
         :param label: Label of the first fact; the status label stays when empty.
         """
-        statuses = {
-            BylawStatus.DRAFT: _("Entwurf"),
-            BylawStatus.ADOPTED: _("Beschlossen"),
-            BylawStatus.IN_FORCE: _("In Kraft"),
-            BylawStatus.SUPERSEDED: _("Abgelöst"),
-        }
-        self.fact(label or _("Status"), statuses[version.status])
+        self.fact(label or _("Status"), self.status_name(version.status))
         if version.adopted_on:
             self.fact(_("Beschlossen am"), localized_day(version.adopted_on))
         self.fact(_("Beschlossen von"), version.adopted_by or "")
         if version.in_force_from:
             self.fact(_("In Kraft ab"), localized_day(version.in_force_from))
 
-    def section_line(self, number: str, runs: tuple[Run, ...], tag: str = "") -> None:
-        """Writes the heading line of a section.
+    def section_line(
+        self, number: str, runs: tuple[Run, ...], tag: str = "", follow: float = BODY * LEADING * 3
+    ) -> None:
+        """Writes the heading line of a section; the heading never stays alone at a page end.
 
         :param number: Number of the section.
         :param runs: The heading in styled pieces.
         :param tag: Kind of change in words (comparison only).
+        :param follow: Height of the text that has to fit below the heading on the same page.
         """
-        self.writer.ensure(SECTION_SIZE * LEADING * 4)
+        self.writer.ensure(SECTION_SIZE * LEADING * 2 + SECTION_SIZE * 1.2 + 2 + follow)
         self.gap(SECTION_SIZE * 1.2)
         lead = Run(f"§ {number} ", True, False, self.accent)
         tail = (Run(f"  [{tag}]", False, False, GREY),) if tag else ()
@@ -163,6 +266,45 @@ class BylawDrawing(Drawing):
             self.writer.y = top
         write(MARGIN + NUMBER_WIDTH, CONTENT_WIDTH - NUMBER_WIDTH)
 
+    def text_blocks(
+        self, text: str | None, x: float, width: float, size: float = BODY, color: RGB = BLACK
+    ) -> None:
+        """Writes the text of a paragraph with enumerations set as a hanging list.
+
+        An entry such as ``a) text`` (also typed by hand, one per line) gets its marker as the
+        bullet of a hanging indent, so a long entry wraps under its own text and not under the
+        marker, and never carries a second bullet. A line that ends in a colon moves to the next
+        page together with the first entry that follows, and the last two lines of a block
+        stay together.
+
+        :param text: The Markdown source.
+        :param x: Left edge.
+        :param width: Available width.
+        :param size: Font size.
+        :param color: Colour of the text.
+        """
+        blocks = markdown_blocks(_LOOSE_ENUMERATOR.sub("- ", text or ""))
+        for index, block in enumerate(blocks):
+            runs, bullet = block.runs, block.bullet
+            found = _ENUMERATOR.match(runs[0].text) if block.kind == "item" else None
+            if found:
+                bullet = found.group(1)
+                runs = (replace(runs[0], text=runs[0].text[found.end() :]), *runs[1:])
+            indent = LIST_INDENT * (block.depth + (1 if block.kind == "item" else 0))
+            lines = len(wrap_runs(runs, size, width - indent))
+            introduces = (
+                block.kind != "item"
+                and index + 1 < len(blocks)
+                and blocks[index + 1].kind == "item"
+                and "".join(run.text for run in runs).rstrip().endswith(":")
+            )
+            if introduces:
+                self.writer.ensure(size * LEADING * (lines + 2))
+            self.paragraph(
+                runs, x + indent, width - indent, size, color, bullet=bullet, keep=2, keep_end=2
+            )
+            self.writer.y += size * (0.25 if block.kind == "item" else 0.5)
+
     # --- A version --------------------------------------------------------------------------
 
     def draw_version(self, version: CommitteeBylawVersion, outline: list[SectionView]) -> bytes:
@@ -173,13 +315,14 @@ class BylawDrawing(Drawing):
         :return: The PDF file.
         """
         self.title_block(_version_name(version))
+        self.notice(version.status)
         self.version_facts(version)
-        if version.status == BylawStatus.SUPERSEDED:
-            self.fact(_("Hinweis"), _("Diese Fassung gilt nicht mehr."), REMOVED_RGB, True)
-        elif version.status != BylawStatus.IN_FORCE:
-            self.fact(_("Hinweis"), _("Diese Fassung gilt noch nicht."), REMOVED_RGB, True)
         for section in outline:
-            self.section_line(section.number, (Run(section.heading or "", True),))
+            self.section_line(
+                section.number,
+                (Run(section.heading or "", True),),
+                follow=BODY * LEADING * (2 if section.paragraphs else 0),
+            )
             for paragraph in section.paragraphs:
                 self.numbered(
                     paragraph.number,
@@ -217,8 +360,9 @@ class BylawDrawing(Drawing):
         :return: The PDF file.
         """
         self.title_block(_("Vergleich der Fassungen"))
-        self.fact(_("Bisher"), _version_name(earlier))
-        self.fact(_("Neu"), _version_name(later))
+        self.notice(later.status)
+        self.fact(_("Bisher"), f"{_version_name(earlier)} ({self.status_name(earlier.status)})")
+        self.fact(_("Neu"), f"{_version_name(later)} ({self.status_name(later.status)})")
         if later.adopted_on:
             self.fact(_("Beschlossen am"), localized_day(later.adopted_on))
         self.fact(_("Beschlossen von"), later.adopted_by or "")
@@ -272,7 +416,10 @@ class BylawDrawing(Drawing):
         :param watermark: Whether the pages carry the watermark.
         :return: The PDF file.
         """
-        draw_footers(self.document, self.content.sheet)
+        sheet = self.content.sheet
+        if self.footer_title:
+            sheet = replace(sheet, title=self.footer_title)
+        draw_footers(self.document, sheet, always_number=True)
         if watermark:
             self.watermark()
         self.document.set_metadata({"title": self.content.sheet.title})
@@ -317,10 +464,11 @@ def version_pdf(
     :param settings: Settings naming the file store; the process settings without.
     :return: The PDF bytes and the file name.
     """
-    content = Content("bylaw", {}, _sheet(db, ctx, bylaw.title, settings), RenderOptions())
-    data = BylawDrawing(content, version.status).draw_version(
-        version, bylaws.outline_of(db, version)
-    )
+    sheet = _sheet(db, ctx, bylaw.title, settings)
+    content = Content("bylaw", {}, sheet, RenderOptions())
+    drawing = BylawDrawing(content, version.status)
+    drawing.footer_title = f"{bylaw.title} · {_version_name(version)}"
+    data = drawing.draw_version(version, bylaws.outline_of(db, version))
     return data, _filename(bylaw, _version_name(version))
 
 
@@ -344,9 +492,9 @@ def compare_pdf(
     """
     changes = bylaws.compare(bylaws.outline_of(db, earlier), bylaws.outline_of(db, later))
     sheet = _sheet(db, ctx, bylaw.title, settings)
-    data = BylawDrawing(Content("bylaw", {}, sheet, RenderOptions()), later.status).draw_compare(
-        earlier, later, changes
-    )
+    drawing = BylawDrawing(Content("bylaw", {}, sheet, RenderOptions()), later.status)
+    drawing.footer_title = f"{bylaw.title} · {_('Vergleich der Fassungen')}"
+    data = drawing.draw_compare(earlier, later, changes)
     return data, _filename(bylaw, _("Vergleich"), _version_name(earlier), _version_name(later))
 
 

@@ -177,6 +177,9 @@ from tutti.models.setlist import (
     SetlistKind,
     SetlistSortMode,
     SetlistStatus,
+    SetlistTemplate,
+    SetlistTemplateEntry,
+    SetlistType,
 )
 from tutti.models.sync import SyncDeletion
 from tutti.models.user import OnboardingState, User
@@ -342,6 +345,9 @@ __all__ = [
     "SetlistKind",
     "SetlistSortMode",
     "SetlistStatus",
+    "SetlistTemplate",
+    "SetlistTemplateEntry",
+    "SetlistType",
     "SyncDeletion",
     "TaskPriority",
     "TaskStatus",

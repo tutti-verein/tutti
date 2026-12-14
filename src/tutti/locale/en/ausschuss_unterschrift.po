@@ -49,6 +49,9 @@ msgstr "A confirmation carries no drawing."
 msgid "Das Unterschreiben von Protokollen"
 msgstr "Signing minutes"
 
+msgid "Das Ändern der Einstellungen zum Unterschreiben"
+msgstr "Changing the signing settings"
+
 msgid "Frühere Fassung von {name}"
 msgstr "Earlier version of {name}"
 

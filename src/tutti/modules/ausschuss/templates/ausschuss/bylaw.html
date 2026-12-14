@@ -1,7 +1,7 @@
 {# SPDX-License-Identifier: AGPL-3.0-or-later #}
 {# One regulation in the administration (#752, show_bylaw in bylaw_routes.py). Receives ``bylaw``, ``versions`` (newest first),
    ``has_draft``, ``has_kept`` (a version beyond a draft exists, so the regulation cannot be deleted), ``kinds``,
-   ``kind_labels``, ``status_labels``, ``base`` (list) and ``page`` (this regulation). Forms are modals (#760). #}
+   ``kind_labels``, ``status_labels``, ``base`` (list), ``page`` (this regulation) and ``read_base`` (the reading pages of this regulation, they draw the PDFs). Forms are modals (#760). #}
 {% extends "admin/group_base.html" %}
 {% block admin_title %}{{ bylaw.title }}{% endblock %}
 {% block admin_content %}
@@ -32,6 +32,9 @@
         {% if version.adopted_on %}{{ _("Beschlossen am") }} {{ version.adopted_on|date_de }}{% if version.adopted_by %} ({{ version.adopted_by }}){% endif %}{% else %}{{ _("Noch nicht beschlossen") }}{% endif %}
         {% if version.in_force_from %} · {{ _("In Kraft ab") }} {{ version.in_force_from|date_de }}{% endif %}
       </p>
+      <div class="nw-actions mt-2">
+        <a class="btn btn-sm btn-outline-secondary" href="{{ read_base }}/versions/{{ version.id }}.pdf"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {{ _("Als PDF drucken") }}<span class="visually-hidden"> {{ version.label or _("Fassung ohne Namen") }}</span></a>
+      </div>
     </div>
     {% endfor %}
   </div>

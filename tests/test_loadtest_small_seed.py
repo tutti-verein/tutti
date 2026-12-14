@@ -40,6 +40,7 @@ from tutti.models import (
     Loan,
     MemberInstrument,
     Membership,
+    ObjectEvent,
     Piece,
     PlanningAttachment,
     QuotaMetric,
@@ -51,6 +52,7 @@ from tutti.models import (
     SetlistEntryKind,
     SetlistKind,
     SetlistSortMode,
+    SetlistTemplate,
     User,
 )
 from tutti.modules.inventar.service import ITEM_LOAN_KIND, categories
@@ -63,7 +65,11 @@ from tutti.storage import score_file_key
 from tutti.web_links import clean_url
 
 # Every test starts with the seed of the module, see the docstring of the module
-pytestmark = [pytest.mark.module_data, pytest.mark.usefixtures("seeded")]
+pytestmark = [
+    pytest.mark.module_data,
+    pytest.mark.xdist_group("test_loadtest_small_seed"),
+    pytest.mark.usefixtures("seeded"),
+]
 
 
 @pytest.fixture(scope="module")
@@ -148,7 +154,8 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
             .join(Setlist)
             .where(Setlist.group_id == group.id, Setlist.kind != SetlistKind.REPERTOIRE)
         )
-        == 2 * 3
+        # The two setlists and the copy of the first one (#854)
+        == 3 * 3
     )
     # Every second setlist has an own recording (#778)
     recordings = db_session.scalars(
@@ -156,7 +163,8 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
         .where(Setlist.group_id == group.id, Setlist.kind != SetlistKind.REPERTOIRE)
         .order_by(Setlist.event_date)
     ).all()
-    assert [bool(lines) for lines in recordings] == [True, False]
+    # The copy (#854) is the last one by date and has none
+    assert [bool(lines) for lines in recordings] == [True, False, False]
     assert recordings[0][0]["url"].startswith("https://video.example/")
     # One repertoire folder with every piece in categories, sorted by title within each (#408)
     folder = db_session.scalars(
@@ -191,7 +199,8 @@ def test_seed_fills_a_small_database(db_session: Session, settings: Settings, se
     assert sorted(data["groups"]) == ["lastgruppe-000", "lastgruppe-001"]
     assert len(data["groups"]["lastgruppe-000"]["score_sets"]) == 4
     assert len(data["groups"]["lastgruppe-000"]["score_sets"][0]["files"]) == 3
-    assert len(data["groups"]["lastgruppe-000"]["setlists"]) == 3
+    # Two setlists, the copy of the first (#854) and the folder
+    assert len(data["groups"]["lastgruppe-000"]["setlists"]) == 4
     # One of them is the repertoire folder, the only kind with a table of contents
     assert len(data["groups"]["lastgruppe-000"]["repertoire"]) == 1
     assert (
@@ -752,3 +761,26 @@ def test_seed_writes_the_statute_in_three_versions(db_session: Session, settings
         select(CommitteeBylawSection).where(CommitteeBylawSection.group_id == group.id)
     ).all()
     assert len(sections) == 12
+
+
+def test_seed_saves_templates_and_a_copy_with_its_origin(db_session: Session, seeded: dict) -> None:
+    """Every group has templates and a folder template; the copy names the original (#854)."""
+    for group in db_session.scalars(select(Group).where(Group.slug.startswith("lastgruppe"))):
+        templates = db_session.scalars(
+            select(SetlistTemplate).where(SetlistTemplate.group_id == group.id)
+        ).all()
+        kinds = [template.kind for template in templates]
+        assert kinds.count(SetlistKind.EVENT) == SMALL.setlist_templates
+        assert kinds.count(SetlistKind.REPERTOIRE) == 1
+        assert all(template.entries for template in templates)
+        copy = db_session.scalars(
+            select(Setlist).where(
+                Setlist.group_id == group.id, Setlist.name == "Kopie von Konzert 1"
+            )
+        ).one()
+        created = db_session.scalars(
+            select(ObjectEvent).where(
+                ObjectEvent.object_id == copy.id, ObjectEvent.event == "created"
+            )
+        ).one()
+        assert created.data["origin"] == {"type": "copy", "name": "Konzert 1"}

@@ -11,12 +11,14 @@ grants without the right to share.
 
 import uuid
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from tests.conftest import settings_with_copied_files
 from tests.helpers import log_in
 from tests.test_account_ausschuss import build_committee  # noqa: F401  (used via fixture)
 from tests.test_account_inventory import build_world
@@ -27,6 +29,7 @@ from tests.test_module_export import (
     READ,
     SETUP,
     committee,  # noqa: F401  (fixture)
+    module_committee,  # noqa: F401  (fixture)
     role_member,
     run_export_of,
 )
@@ -48,6 +51,27 @@ from tutti.models.base import utc_now
 from tutti.modules import MODULES
 from tutti.modules.ausschuss.export_restrict import restrict_committee
 from tutti.modules.organisation.export_restrict import restrict_organisation
+
+pytestmark = [pytest.mark.module_data, pytest.mark.xdist_group("test_module_export_rights")]
+
+
+@pytest.fixture
+def settings(
+    module_committee: tuple[uuid.UUID, uuid.UUID, Path],  # noqa: F811
+    database_url: str,
+    tmp_path: Path,
+) -> Settings:
+    """Settings of the test, with a copy of the files of the committee built for this module (#781).
+
+    The committee is built once for this module with the fixture of ``tests.test_module_export``,
+    it is not shared with the tests of that module.
+
+    :param module_committee: The committee of this module.
+    :param database_url: URL of the test database.
+    :param tmp_path: Temporary directory of the test.
+    :return: Settings whose data directory holds the copied files.
+    """
+    return settings_with_copied_files(database_url, module_committee[2], tmp_path)
 
 
 def _drop_right(db: Session, user_name: str, group: Group, permission: str) -> None:

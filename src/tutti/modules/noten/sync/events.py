@@ -2,11 +2,11 @@
 """Mapper events that number every change of score sets and setlists per group.
 
 Whatever changes what the app keeps offline gets the next change number of its group: a score set
-when its own row, one of its files or its piece changes, a setlist when its row, one of its
-entries or the piece of an entry changes. A deleted score set or setlist leaves a
-``SyncDeletion``. The number comes from ``groups.change_seq``; raising it locks the group row until
-the transaction ends, so a reader never sees number 7 before number 6 is committed and a cursor
-cannot skip a change.
+when its own row, one of its files or its piece changes, a setlist when its row, one of its entries
+or the piece of an entry changes, or when its setlist type is renamed. A deleted score set or
+setlist leaves a ``SyncDeletion``. The number comes from ``groups.change_seq``; raising it locks the
+group row until the transaction ends, so a reader never sees number 7 before number 6 is committed
+and a cursor cannot skip a change.
 
 Like the quota events, this relies on rows being written through the session; bulk ``update()``
 and ``delete()`` statements fire no events and must not be used on these tables.
@@ -23,6 +23,7 @@ from tutti.models import (
     ScoreSet,
     Setlist,
     SetlistEntry,
+    SetlistType,
     SyncDeletion,
 )
 from tutti.models.base import utc_now
@@ -172,3 +173,23 @@ def piece_changed(mapper, connection, target: Piece) -> None:  # noqa: ANN001
         for object_id, group_id in rows:
             seq = next_change(connection, group_id)
             connection.execute(update(table).where(table.id == object_id).values(change_seq=seq))
+
+
+@event.listens_for(SetlistType, "after_update")
+def setlist_type_changed(mapper, connection, target: SetlistType) -> None:  # noqa: ANN001
+    """Numbers the setlists of a renamed type, so the apps reload its name.
+
+    The setlist detail carries the type name. Setlists are visited in a fixed order, and a type is
+    only deleted when no setlist uses it, so no deletion needs handling here.
+
+    :param mapper: Mapper of ``SetlistType``.
+    :param connection: Connection of the flush.
+    :param target: The type.
+    """
+    if not has_changes(target):
+        return
+    setlist_ids = connection.execute(
+        select(Setlist.id).where(Setlist.type_id == target.id).order_by(Setlist.id)
+    ).scalars()
+    for setlist_id in list(setlist_ids):
+        mark_changed(connection, Setlist, setlist_id)

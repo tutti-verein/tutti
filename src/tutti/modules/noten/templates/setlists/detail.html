@@ -20,9 +20,9 @@
     <h1>{{ setlist.name }}</h1>
     <p>
       {% if is_repertoire %}
-      <span class="nw-badge nw-badge-accent">{{ SETLIST_KIND_LABELS[setlist.kind] }}</span> · {{ SETLIST_SORT_LABELS[setlist.sort_mode] }}
+      <span class="nw-badge nw-badge-accent">{{ setlist_label(setlist) }}</span> · {{ SETLIST_SORT_LABELS[setlist.sort_mode] }}
       {% else %}
-      {{ SETLIST_KIND_LABELS[setlist.kind] }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}
+      {{ setlist_label(setlist) }}{% if setlist.event_date %} · {{ setlist.event_date|date_de }}{% endif %}{% if setlist.location %} · {{ setlist.location }}{% endif %}
       · <span class="nw-badge{% if planned %} nw-badge-accent{% endif %}">{{ SETLIST_STATUS_LABELS[setlist.status] }}</span>
       {% endif %}
     </p>
@@ -49,6 +49,8 @@
         <a class="dropdown-item" href="{{ base_url }}/gema.csv"><i class="bi bi-filetype-csv" aria-hidden="true"></i>{{ _("GEMA-Musikfolge als CSV") }}</a>
         {% endif %}
         <a class="dropdown-item" href="#teilen"><i class="bi bi-link-45deg" aria-hidden="true"></i>{{ _("Öffentlicher Link") }}</a>
+        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#save-template-modal"><i class="bi bi-files" aria-hidden="true"></i>{{ _("Als Vorlage speichern") }}</button>
+        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#copy-modal"><i class="bi bi-copy" aria-hidden="true"></i>{{ _("Kopieren") }}</button>
         <div class="dropdown-divider"></div>
         <form method="post" action="{{ base_url }}/delete" data-confirm="{% if is_repertoire %}{{ _("Mappe „%(name)s“ wirklich löschen? Das lässt sich nicht rückgängig machen.", name=setlist.name) }}{% else %}{{ _("Setlist „%(name)s“ wirklich löschen? Das lässt sich nicht rückgängig machen.", name=setlist.name) }}{% endif %}">
           {% include "_csrf.html" %}
@@ -85,6 +87,7 @@
 {{ recordings_section(ctx, setlist, editor) }}
 {% if editor %}{{ recordings_modal(ctx, setlist, max_recordings) }}{% endif %}
 {% endif %}
+{% if editor %}{% include "setlists/_template_modals.html" %}{% endif %}
 
 {% if editor %}
 <section class="nw-section" id="teilen" aria-labelledby="share-heading">
@@ -126,4 +129,8 @@
   </div>
 </section>
 {% endif %}
+{# Part "Verlauf", replaced completely by templates/_history.html (#853) #}
+<div id="verlauf" hx-get="{{ base_url }}/history" hx-trigger="load" hx-swap="outerHTML">
+  <p class="nw-muted">{{ _("Verlauf wird geladen …") }}</p>
+</div>
 {% endblock %}

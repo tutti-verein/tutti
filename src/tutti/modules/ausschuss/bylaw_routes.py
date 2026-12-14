@@ -447,6 +447,7 @@ def show_bylaw(
             ],
             "base": bylaws_page(ctx),
             "page": bylaw_page(ctx, bylaw),
+            "read_base": f"{committee_path(ctx, '/satzung')}/{bylaw.id}",
         },
     )
 
@@ -565,6 +566,7 @@ def show_version(
             "base": bylaws_page(ctx),
             "bylaw_url": bylaw_page(ctx, bylaw),
             "page": version_page(ctx, version),
+            "pdf_url": (f"{committee_path(ctx, '/satzung')}/{bylaw.id}/versions/{version.id}.pdf"),
             "stamp": outline_stamp(version),
         },
     )

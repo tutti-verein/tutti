@@ -44,7 +44,7 @@ dev = [
     "pip-licenses>=5",
     "pytest>=9",
     "pytest-timeout>=2.4",
-    "pytest-xdist>=3.8",
+    "pytest-xdist>=3.9",
     "ruff>=0.17",
     "watchfiles>=1",
 ]
@@ -65,7 +65,10 @@ pythonpath = ["src"]
 # A hanging test fails with its name and stack after 120 s instead of the CI job running into its
 # own limit without a result (#564); a test that legitimately needs longer sets
 # @pytest.mark.timeout(n) with the reason
-addopts = "-ra --timeout=120"
+# loadgroup: tests marked xdist_group run on one worker, so a module_data module builds its data once
+# (#781); xdist orders the groups by size, biggest first; --dist is ignored without -n, but
+# pytest stops on it with -p no:xdist
+addopts = "-ra --timeout=120 --dist loadgroup"
 markers = [
     "module_data: the tests of the module share data built once per module, each test runs in a savepoint that is rolled back (tests/conftest.py, #564)",
 ]

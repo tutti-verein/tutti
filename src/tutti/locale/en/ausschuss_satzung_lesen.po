@@ -8,9 +8,6 @@ msgstr ""
 "Language: en\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "Diese Fassung gilt nicht mehr."
-msgstr "This version no longer applies."
-
 msgid "Diese Fassung gilt noch nicht."
 msgstr "This version does not apply yet."
 
@@ -126,3 +123,22 @@ msgstr "No statute entered yet."
 
 msgid "Sobald der Verein eine Fassung in Kraft gesetzt hat, kannst du sie hier lesen."
 msgstr "As soon as the club has put a version in force, you can read it here."
+
+# #859: print every version as a PDF, in every status
+msgid "Als PDF drucken"
+msgstr "Print as PDF"
+
+msgid "Aktuelle Fassung als PDF"
+msgstr "Current version as PDF"
+
+msgid "Noch nicht in Kraft"
+msgstr "Not in force yet"
+
+msgid "Entwurf – nicht beschlossen. Diese Fassung gilt noch nicht."
+msgstr "Draft – not adopted. This version does not apply yet."
+
+msgid "Beschlossen, aber noch nicht in Kraft. Diese Fassung gilt noch nicht."
+msgstr "Adopted, but not in force yet. This version does not apply yet."
+
+msgid "Abgelöste Fassung – diese Fassung gilt nicht mehr."
+msgstr "Superseded version – this version no longer applies."

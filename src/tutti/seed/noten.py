@@ -52,8 +52,11 @@ from tutti.models import (
 from tutti.models.base import utc_now
 from tutti.modules.noten.catalog.service import SCORE_SET_KIND
 from tutti.modules.noten.scores.lineup import lineup_status
+from tutti.modules.noten.setlists.history import ORIGIN_COPY, note_origin
 from tutti.modules.noten.setlists.ordering import sort_entries
 from tutti.modules.noten.setlists.service import live_rows, serialize_row
+from tutti.modules.noten.setlists.templates import save_as_template
+from tutti.modules.noten.setlists.types import create_type, setlist_types
 from tutti.purchase import (
     PurchaseValues,
     apply_purchase,
@@ -433,7 +436,7 @@ def seed_scores(
     return score_sets
 
 
-# Names and notes of the two concerts, German and English (#576)
+# Names and notes of the setlists, German and English (#576)
 SETLIST_TEXTS = {
     "spring": "Jahreskonzert",
     "spring_place": "Bürgerhaus",
@@ -443,6 +446,12 @@ SETLIST_TEXTS = {
     "repeat": "mit Wiederholung",
     "awards": "Ehrungen",
     "recording": "Konzertmitschnitt",
+    "summer": "Sommerfest",
+    "summer_place": "Festwiese",
+    "summer_type": "Unterhaltungsauftritt",
+    "template": "Weihnachtskonzert",
+    "folder_template": "Mappe für Unterhaltung",
+    "copy": "Adventskonzert",
 }
 SETLIST_TEXTS_EN = {
     "spring": "Annual Concert",
@@ -453,11 +462,18 @@ SETLIST_TEXTS_EN = {
     "repeat": "with repeat",
     "awards": "Awards",
     "recording": "Concert recording",
+    "summer": "Summer Fair",
+    "summer_place": "Village Green",
+    "summer_type": "Entertainment",
+    "template": "Christmas Concert",
+    "folder_template": "Entertainment Folder Template",
+    "copy": "Advent Concert",
 }
 
 
 def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None:
-    """Creates an upcoming concert, one that was played a month ago and a repertoire folder.
+    """Creates an upcoming concert, one that was played a month ago, an upcoming event of an own
+    type (#853) and a repertoire folder.
 
     The played one is frozen like ``mark_played`` does, without its commit, so the seed stays one
     transaction. Both dates follow the day of the seed, the demo always has one of each.
@@ -467,19 +483,31 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
     :param score_sets: Score sets in the order of ``PIECES``.
     """
     texts = SETLIST_TEXTS_EN if english(group) else SETLIST_TEXTS
+    concert = setlist_types(db, group, english=english(group))[0]
+    entertainment = create_type(db, group, texts["summer_type"])
     spring = Setlist(
         group_id=group.id,
         name=texts["spring"],
         event_date=today() + timedelta(days=60),
         location=texts["spring_place"],
-        kind=SetlistKind.CONCERT,
+        kind=SetlistKind.EVENT,
+        type=concert,
     )
     autumn = Setlist(
         group_id=group.id,
         name=texts["autumn"],
         event_date=today() - timedelta(days=30),
         location=texts["autumn_place"],
-        kind=SetlistKind.CONCERT,
+        kind=SetlistKind.EVENT,
+        type=concert,
+    )
+    summer = Setlist(
+        group_id=group.id,
+        name=texts["summer"],
+        event_date=today() + timedelta(days=20),
+        location=texts["summer_place"],
+        kind=SetlistKind.EVENT,
+        type=entertainment,
     )
     # Own recordings of the concert that was played (#778), under the reserved domain ".example"
     # so no link leads to a real page; the second line has no label, so both forms show
@@ -487,7 +515,7 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
         {"label": texts["recording"], "url": "https://video.example/watch?v=kirchenkonzert"},
         {"label": None, "url": "https://video.example/playlist?list=kirchenkonzert"},
     ]
-    db.add_all([spring, autumn])
+    db.add_all([spring, autumn, summer])
     db.flush()
     plans = {
         spring: [
@@ -505,6 +533,10 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
             SetlistEntry(kind=SetlistEntryKind.HEADING, text=texts["awards"]),
             SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[3].id),
         ],
+        summer: [
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[2].id),
+            SetlistEntry(kind=SetlistEntryKind.PIECE, score_set_id=score_sets[1].id),
+        ],
     }
     for setlist, entries in plans.items():
         for position, entry in enumerate(entries):
@@ -518,7 +550,51 @@ def seed_setlists(db: Session, group: Group, score_sets: list[ScoreSet]) -> None
     autumn.status = SetlistStatus.PLAYED
     # Played on the evening of the concert, not on the day of the seed
     autumn.played_at = datetime.combine(autumn.event_date, time(22, 0)).astimezone()
-    seed_repertoire(db, group, score_sets)
+    folder = seed_repertoire(db, group, score_sets)
+    seed_setlist_templates(db, group, autumn, folder, texts)
+
+
+def seed_setlist_templates(
+    db: Session, group: Group, played: Setlist, folder: Setlist | None, texts: dict[str, str]
+) -> None:
+    """Creates a setlist template and a folder template and a setlist copied from the played one
+    (#854).
+
+    The templates come from the played concert and the folder through ``save_as_template``. The
+    copy takes the entries of the played concert and announces its origin like ``copy_setlist``
+    does, so the history of the new setlist says where it came from; ``copy_setlist`` itself
+    commits, which the seed must not.
+
+    :param db: Database session, the caller commits.
+    :param group: The new demo group.
+    :param played: The setlist played a month ago, entries loaded.
+    :param folder: The repertoire folder, ``None`` when the group has none.
+    :param texts: German or English texts of the setlists.
+    """
+    save_as_template(db, played, texts["template"])
+    if folder is not None:
+        save_as_template(db, folder, texts["folder_template"])
+    copy = Setlist(
+        group_id=group.id,
+        name=texts["copy"],
+        event_date=today() + timedelta(days=90),
+        location=played.location,
+        kind=SetlistKind.EVENT,
+        type=played.type,
+    )
+    copy.entries = [
+        SetlistEntry(
+            group_id=group.id,
+            position=position,
+            kind=entry.kind,
+            score_set_id=entry.score_set_id,
+            text=entry.text,
+        )
+        for position, entry in enumerate(sorted(played.entries, key=lambda e: e.position))
+    ]
+    note_origin(db, copy, ORIGIN_COPY, played.name)
+    db.add(copy)
+    db.flush()
 
 
 def seed_folder_exports(db: Session, group: Group, user: User) -> None:
@@ -603,7 +679,7 @@ REPERTOIRE: dict[str, tuple[str, SetlistSortMode, list[str | int]]] = {
 RECENTLY_ADDED = {3}
 
 
-def seed_repertoire(db: Session, group: Group, score_sets: list[ScoreSet]) -> None:
+def seed_repertoire(db: Session, group: Group, score_sets: list[ScoreSet]) -> Setlist | None:
     """Creates the repertoire folder of a demo group.
 
     Entries are listed in a deliberately unsorted order; an alphabetical folder is sorted as
@@ -612,10 +688,11 @@ def seed_repertoire(db: Session, group: Group, score_sets: list[ScoreSet]) -> No
     :param db: Database session, the caller commits.
     :param group: The new demo group.
     :param score_sets: Score sets in the order of ``PIECES``.
+    :return: The folder, ``None`` when the group has no plan.
     """
     plan = REPERTOIRE.get(group.slug)
     if plan is None:
-        return
+        return None
     name, sort_mode, lines = plan
     folder = Setlist(
         group_id=group.id,
@@ -642,6 +719,7 @@ def seed_repertoire(db: Session, group: Group, score_sets: list[ScoreSet]) -> No
     db.flush()
     db.refresh(folder, ["entries"])
     sort_entries(folder)
+    return folder
 
 
 def seed_score_loans(

@@ -44,6 +44,7 @@ from tutti.filestore import file_store
 from tutti.main import SESSION_COOKIE_NAME, create_app
 from tutti.models import Group, Membership, QuotaMetric, User
 from tutti.quotas.entitlements import entitlements_for, limits_enforced
+from tutti.seed import GROUPS
 
 
 @pytest.fixture
@@ -323,6 +324,38 @@ def reset_database(database_url: str) -> Iterator[str]:
     maintenance.dispose()
 
 
+@pytest.fixture
+def small_demo_seed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Lets ``prepare_demo`` seed for real and the reset after it seed empty groups.
+
+    The test checks that the reset calls the seed again and what it deletes around it, not what
+    the seed builds; that is ``tests/test_seed.py``. The first run stays real, so a seed that fails
+    on a fresh schema still fails here; a second full run took about 40 s of the suite (#781).
+
+    :param monkeypatch: Replaces ``seed`` in ``tutti.demo.reset`` after its first call.
+    """
+    calls: list[int] = []
+    real_seed = demo_reset.seed
+
+    def seed_once_for_real(db: Session, settings: Settings) -> int:
+        """Runs the real seed the first time, then creates the same groups without content.
+
+        :param db: Database session, committed here.
+        :param settings: Settings naming the file store.
+        :return: Number of groups created.
+        """
+        calls.append(1)
+        if len(calls) == 1:
+            return real_seed(db, settings)
+        for slug, name in GROUPS:
+            make_group(db, slug, name)
+        db.commit()
+        return len(GROUPS)
+
+    monkeypatch.setattr("tutti.demo.reset.seed", seed_once_for_real)
+
+
+@pytest.mark.usefixtures("small_demo_seed")
 def test_reset_deletes_everything_and_seeds_again(
     demo_settings: Settings, reset_database: str
 ) -> None:

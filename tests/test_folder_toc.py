@@ -51,6 +51,7 @@ def mappe(db_session: Session, settings: Settings, group: Group) -> Setlist:  # 
     """
     folder = Setlist(group_id=group.id, name="Standardmappe Beispielstadt")
     folder.kind = SetlistKind.REPERTOIRE
+    folder.type = None
     db_session.add(folder)
     db_session.commit()
     for title, pages in (("Frühlingsmarsch", 2), ("Abendlied", 3)):

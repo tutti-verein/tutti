@@ -275,7 +275,7 @@ def test_upload_creates_planned_setlist_with_hints_and_one_job_per_pdf(
     setlist = only_setlist(db_session)
     assert (setlist.name, setlist.kind, setlist.status, setlist.group_id) == (
         "Konzert Beispielstadt",
-        SetlistKind.CONCERT,
+        SetlistKind.EVENT,
         SetlistStatus.PLANNED,
         group.id,
     )

@@ -136,7 +136,9 @@ def person(db: Session, group: Group, last: str, first: str = "Mia") -> Planning
     :param first: First name.
     :return: The person.
     """
-    created = create_person(db, group, PersonValues(last_name=last, first_name=first, phone="0123"))
+    created = create_person(
+        db, group, PersonValues(last_name=last, first_name=first, phone="0176 555 0123")
+    )
     db.commit()
     return created
 
@@ -671,7 +673,7 @@ def test_pdf_has_a_page_per_day(
     document = pymupdf.open(stream=data, filetype="pdf")
     text = "".join(page.get_text() for page in document)
     assert document.page_count == 2
-    assert "Mia Muster" in text and "0123" not in text and "Kasse" in text
+    assert "Mia Muster" in text and "0176 555 0123" not in text and "Kasse" in text
 
 
 # --- Pages --------------------------------------------------------------------------------------
@@ -730,7 +732,7 @@ def test_pages_of_the_plan(
     ):
         page = client.get(url)
         assert page.status_code == 200, url
-        assert "0123" not in page.text, url
+        assert "0176 555 0123" not in page.text, url
     assert "data-print-base" in client.get(f"{base}/print").text
     pdf = client.get(f"{base}.pdf", params={"day": FEST.isoformat()})
     assert pdf.headers["content-type"] == "application/pdf"
@@ -756,7 +758,7 @@ def test_members_read_names_only(
 
     page = client.get(base, params={"day": FEST.isoformat()})
     assert page.status_code == 200 and "Mia Muster" in page.text
-    assert "Einteilen" not in page.text and "0123" not in page.text
+    assert "Einteilen" not in page.text and "0176 555 0123" not in page.text
     for url in (
         f"{base}/setup",
         f"{base}/roles",
@@ -897,7 +899,7 @@ def test_api_plan_and_changes(
     body = read.json()
     assert read.status_code == 200 and len(body["days"]) == 3 and len(body["shifts"]) == 4
     assert body["summary"]["total"]["needed"] == 9
-    assert "0123" not in read.text
+    assert "0176 555 0123" not in read.text
     people = client.get(f"{API}/projects/{project.id}/shift-plan/people", headers=headers)
     assert people.json()[0]["name"] == "Mia Muster"
 
